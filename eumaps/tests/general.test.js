@@ -187,7 +187,7 @@ export async function generalTests({ ok, eq, section, K, foodPlaces, WED_NOON })
     ok(card.querySelector('[data-act="coords"]') && card.querySelector('[data-act="save"]'), 'coordinates can be copied; the place can be saved');
     const mallCard = document.createElement('div');
     renderPlaceCard(mallCard, mall, { query: 'toilets', units: 'metric', full: true, likelyHere: K.likelyHere(mall.place, 'DE') });
-    ok(/OpenStreetMap says it has: toilets \(toilets=yes\)/.test(mallCard.querySelector('.tagged-here').textContent) && !/toilets/.test(mallCard.querySelector('.likely-here').textContent), 'what a tag states is said as OpenStreetMap’s word, apart from the guesses');
+    ok(/^Listed in OpenStreetMap as having: toilets \(toilets=yes\)/.test(mallCard.querySelector('.tagged-here').textContent) && !/toilets/.test(mallCard.querySelector('.likely-here').textContent), 'what a tag states is said as OpenStreetMap’s word, apart from the guesses');
     ok(/emergency .* cannot infer/.test(K.kindHours.get('pharmacy')) && /early/.test(K.kindHours.get('bakery')), 'hours knowledge by kind: bakeries early; a pharmacy’s emergency service not inferable');
     const quick = document.createElement('div');
     let picked = null, more = 0;

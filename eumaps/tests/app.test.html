@@ -116,6 +116,7 @@
       { const a = sheet.getBoundingClientRect(), b = paneR(); ok(Math.abs(a.top - b.top) < 1 && Math.abs(a.bottom - b.bottom) < 1 && Math.abs(a.left - b.left) < 1 && Math.abs(a.right - b.right) < 1 && getComputedStyle(sheet).backgroundColor !== 'rgba(0, 0, 0, 0)', `it takes the list's place exactly, opaque — the list is not seen behind it (${Math.round(a.top)}–${Math.round(a.bottom)})`); }
       ok(getComputedStyle(sheet.querySelector('.card-details')).display !== 'none', 'its details follow its head, to scroll to');
       eq([...sheet.querySelectorAll('.card-actions > *')].map((n) => n.dataset.act), ['route', 'maps', 'share', 'more'], 'Route, Google Maps, Share, More — the way there is one tap from the strip');
+      eq([...sheet.querySelectorAll('.card-quick > *')].map((n) => n.dataset.act), ['call', 'website', 'save'], 'and Call, Website, Save right under it, without “More” (2026-11-22)');
       eq([...sheet.querySelectorAll('.card-actions > *')].map((n) => n.textContent), ['Route', 'Google Maps', '', 'More'], '…Share as its icon, so all four fit one line');
       ok([...sheet.querySelectorAll('.card-actions > *')].every((n) => n.getBoundingClientRect().right <= sheet.getBoundingClientRect().right - 8) && new Set([...sheet.querySelectorAll('.card-actions > *')].map((n) => Math.round(n.getBoundingClientRect().top))).size === 1, 'all four on one line, inside the card');
       ok(sheet.querySelector('.card-state').textContent.trim().length > 0, `the open/closed slot is never blank: “${sheet.querySelector('.card-state').textContent}”`);
@@ -141,7 +142,7 @@
       sheet.querySelector('[data-act="more"]').click(); await sleep(260);
       ok(sheet.classList.contains('is-full') && d.querySelector('#map-wrap').getBoundingClientRect().height < mapH0 - 40, `More gives the details the room (map ${Math.round(mapH0)} → ${Math.round(d.querySelector('#map-wrap').getBoundingClientRect().height)} px)`);
       eq([...sheet.querySelectorAll('.card-actions > *')].map((n) => n.textContent), ['Route', 'Google Maps', '', 'Less'], 'the actions stay where they were');
-      ok(sheet.textContent.includes('Check reviews for') && sheet.textContent.includes('Fix in OSM') && !!sheet.querySelector('.handoff-note'), 'details hold reviews, the OSM fix and how exact the hand-off is');
+      ok(sheet.textContent.includes('Check reviews for') && sheet.textContent.includes('Correct this place (OpenStreetMap)') && !!sheet.querySelector('.handoff-note'), 'details hold reviews, the OSM fix and how exact the hand-off is');
       ok(!!sheet.querySelector('details.more'), 'the raw record sits behind a further fold');
       sheet.querySelector('[data-act="more"]').click(); await sleep(260);
       ok(!sheet.classList.contains('is-full') && Math.abs(d.querySelector('#map-wrap').getBoundingClientRect().height - mapH0) < 3, 'Less puts the card back where it stood');
@@ -191,7 +192,11 @@
       sheet.querySelector('[data-act="more"]').click(); await sleep(20);
       ok(w.__eumapsBack() === true && !sheet.hidden && !sheet.classList.contains('is-full'), 'Back closes the details first');
       ok(w.__eumapsBack() === true && sheet.hidden, 'then the card');
+      // (2026-11-22) …then the search: words typed with no earlier search to step back to are cleared; only then is Back Android's.
+      const typedWas = A.state.query;
+      ok(typedWas !== '' && w.__eumapsBack() === true && A.state.query === '' && d.querySelector('#q').value === '', 'then the search (its words are cleared)');
       ok(w.__eumapsBack() === false, 'then it is Android\'s');
+      { const qb = d.querySelector('#q'); qb.value = typedWas; qb.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(700); } // (the words back, for what follows)
       // The divider: the whole height is the map's to take, and a tap hides and shows it.
       const div = d.querySelector('#divider'), mw = d.querySelector('#map-wrap');
       // (The rows tapped above eased the map to their places: let that finish, and put the map back where it was searched.)
@@ -323,11 +328,14 @@
       d.querySelector('#ranked-btn').click(); await sleep(20);
       ok(!legend.hidden && /Recommended/.test(legend.querySelector('[data-line="order"]').textContent), 'the order’s words by the list open the same explanation');
       legend.querySelector('.icon-btn').click();
-      // Settings opens from the brand mark.
-      d.querySelector('#brand').click();
+      // Settings opens from the gear › “Open settings” — and NOT from the mark any more (2026-11-22: it was a second, unlabelled Settings button).
+      d.querySelector('#brand').click(); await sleep(60);
+      ok(d.querySelector('#settings').hidden && d.querySelector('#brand').tagName !== 'BUTTON', 'the mark is the mark: a tap on it opens nothing');
+      d.querySelector('#gear').click(); await sleep(40);
+      d.querySelector('#gear-menu [data-open="settings"]').click();
       const t0 = performance.now();
       for (let i = 0; i < 80 && d.querySelector('#settings').hidden; i++) await sleep(50); // IndexedDB in headless Chrome can take its 2.5 s timeout
-      ok(!d.querySelector('#settings').hidden && d.querySelector('#settings').textContent.includes('Proxy address'), `settings open from the mark and show the proxy fields (${Math.round(performance.now() - t0)} ms)`);
+      ok(!d.querySelector('#settings').hidden && d.querySelector('#settings').textContent.includes('Proxy address'), `settings open from the gear and show the proxy fields (${Math.round(performance.now() - t0)} ms)`);
       ok(d.querySelector('#settings').textContent.includes('eumaps'), 'lowercase eumaps in settings');
       d.querySelector('#scrim').click(); await sleep(20);
       ok(d.querySelector('#settings').hidden, 'scrim closes settings');

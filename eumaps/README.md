@@ -71,7 +71,7 @@ been exercised against the live API yet.
 - **The way there.** A card's details start with *Getting there*: Walk · Bike
   (· Transit) each with its minutes — a tap draws the way on the map and
   lists its steps — and the same three ways handed to Google Maps. Where the
-  device has no street network, a route, "Get real times" (one request for
+  device has no street network, a route, "Get exact minutes" (one request for
   the 25 places at the head of the list) or transit departures are asked of
   a server **only on that tap, only after the app has said what is sent to
   whom** (`docs/ROUTING.md`). A long press on the map marks any spot;
@@ -149,7 +149,7 @@ The web app is plain ES modules; any static server works:
 Zoom into a city (or tap the location button). Outside a baked food layer
 places are asked of public Overpass servers: one request per search, one
 server at a time, the status line saying exactly what a server did when it
-does not answer (`docs/LIVE_DATA.md`). Gear › **Keep this area** holds a
+does not answer (`docs/LIVE_DATA.md`). Gear › **Save this area for offline** holds a
 searched area's places on the device for use with no connection.
 Places and the location dot are map layers (not DOM markers). The bar between
 map and list drags to size the map and taps to hide it (a pull down at the top
@@ -344,7 +344,7 @@ What each thing does with less:
 - **Getting there** tells nobody anything where a street network is on the
   device (the baked regions) and for estimates. Elsewhere, three things can
   ask a server, each only on its own tap and only after an ask that names
-  the server and what it is sent: *Get real times* (your starting point to
+  the server and what it is sent: *Get exact minutes* (your starting point to
   within ~55 m and the positions of up to 25 listed places → the routing
   server), a *route* (starting point and the place → the routing server),
   *Transit times* (starting point and the place → the transit server). The

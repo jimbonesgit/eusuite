@@ -140,7 +140,7 @@ export function atArrival(rules, now, minutes) {
  * from where the phone is. With Google's own id for the place, the destination is that place.
  */
 export function directionsUrl(place, mode) {
-  const travel = { walk: 'walking', bike: 'bicycling', transit: 'transit' }[mode] || 'walking';
+  const travel = { walk: 'walking', bike: 'bicycling', transit: 'transit', drive: 'driving' }[mode] || 'walking';
   const at = `${place.lat.toFixed(6)},${place.lon.toFixed(6)}`;
   const id = place.google?.id ? `&destination_place_id=${encodeURIComponent(place.google.id)}` : '';
   return `https://www.google.com/maps/dir/?api=1&destination=${id ? encodeURIComponent(place.name || at) : at}${id}&travelmode=${travel}`;

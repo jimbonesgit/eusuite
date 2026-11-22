@@ -71,13 +71,13 @@ class MainActivity : Activity() {
         web = newWebView()
         // Opened from a geo: link (the family's map tiles, an address tapped in another app):
         // start there. Otherwise see [startUrl]: a fresh start opens clean, a return resumes.
-        web.loadUrl(geoUrl(intent) ?: openNowUrl(intent) ?: startUrl(savedInstanceState))
+        web.loadUrl(geoUrl(intent) ?: navUrl(intent) ?: openNowUrl(intent) ?: shortcutUrl(intent) ?: startUrl(savedInstanceState))
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        (geoUrl(intent) ?: openNowUrl(intent))?.let { web.loadUrl(it) } // the same page with a new #state: the page follows it without a reload
+        (geoUrl(intent) ?: navUrl(intent) ?: openNowUrl(intent) ?: shortcutUrl(intent))?.let { web.loadUrl(it) } // the same page with a new #state: the page follows it without a reload
     }
 
     /**
@@ -91,6 +91,32 @@ class MainActivity : Activity() {
         val parts = mutableListOf("f=open", "s=nearest")
         lastUrl().substringAfter('#', "").split('&').firstOrNull { it.startsWith("v=") }?.let { parts += it }
         if (locationReady()) parts += "here=1" // "open now" is open now near YOU, when location is allowed and on
+        return "$ORIGIN/index.html#" + parts.joinToString("&")
+    }
+
+    /**
+     * "Navigate to …" from another app — google.navigation:q=51.34,12.37&mode=w, or q=an address.
+     * The link goes to the page whole (`nav=`): the page reads it (plain.js parseNavLink — one
+     * engine) and opens the destination's card with Getting there on show. The map view the
+     * page last had rides along, so a first start has somewhere to stand.
+     */
+    private fun navUrl(intent: Intent?): String? {
+        val uri = intent?.data ?: return null
+        if (intent.action != Intent.ACTION_VIEW || uri.scheme != "google.navigation") return null
+        val parts = mutableListOf("nav=" + Uri.encode(uri.toString()))
+        lastUrl().substringAfter('#', "").split('&').firstOrNull { it.startsWith("v=") }?.let { parts += it }
+        return "$ORIGIN/index.html#" + parts.joinToString("&")
+    }
+
+    /**
+     * The launcher's long-press shortcuts (res/xml/shortcuts.xml): "Search here" — the map where
+     * it last was (around you, when location is allowed and on), the search box ready; "Saved" —
+     * the list of saved places. Doors only: the page acts on `find=1` / `saved=1` once.
+     */
+    private fun shortcutUrl(intent: Intent?): String? {
+        val door = when (intent?.action) { ACTION_SEARCH_HERE -> "find=1"; ACTION_SAVED -> "saved=1"; else -> return null }
+        val parts = mutableListOf(door)
+        lastUrl().substringAfter('#', "").split('&').firstOrNull { it.startsWith("v=") }?.let { parts += it }
         return "$ORIGIN/index.html#" + parts.joinToString("&")
     }
 
@@ -546,6 +572,9 @@ class MainActivity : Activity() {
     companion object {
         /** "Food open now": what the home-screen widget opens (see [openNowUrl]). */
         const val ACTION_OPEN_NOW = "com.eumeter.eumaps.action.OPEN_NOW"
+        /** The launcher shortcuts (res/xml/shortcuts.xml; see [shortcutUrl]). */
+        const val ACTION_SEARCH_HERE = "com.eumeter.eumaps.action.SEARCH_HERE"
+        const val ACTION_SAVED = "com.eumeter.eumaps.action.SAVED"
         private const val GOOGLE_MAPS = "com.google.android.apps.maps"
         private const val HOST = "appassets.androidplatform.net"
         private const val ORIGIN = "https://$HOST"

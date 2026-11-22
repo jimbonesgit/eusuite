@@ -22,6 +22,7 @@ import { languageTests } from './languages.test.js';
 import { transitTests } from './transit.test.js';
 import { navTests } from './nav.test.js';
 import { realtimeTests } from './realtime.test.js';
+import { usabilityTests } from './usability.test.js';
 
 const out = [];
 let pass = 0, fail = 0;
@@ -467,6 +468,7 @@ async function main() {
 
   await liveTests();
   await routingTests({ ok, eq, section, K });
+  await usabilityTests({ ok, eq, section });
   await generalTests({ ok, eq, section, K, foodPlaces: places, WED_NOON });
   await languageTests({ ok, eq, section, K, WED_NOON });
   await transitTests({ ok, eq, section });
@@ -480,14 +482,14 @@ async function main() {
     const changes = []; let opened = 0;
     renderGearMenu(box, { prefs, onChange: (k, v) => { prefs[k] = v; changes.push([k, v]); }, onOpenSettings: () => { opened++; } });
     const items = () => [...box.querySelectorAll('.menu-item')];
-    eq(items().map((b) => b.textContent), ['Map styleDark', 'DistancesMy locale', 'MinutesOn foot', 'Open settings'], 'closed: each choice with what is chosen, Open settings last');
+    eq(items().map((b) => b.textContent), ['Map styleDark', 'DistancesMy locale', 'Travel timesOn foot', 'Open settings'], 'closed: each choice with what is chosen, Open settings last');
     ok(box.lastElementChild.dataset.open === 'settings' && box.lastElementChild.previousElementSibling.tagName === 'HR', 'Open settings sits under a divider');
     box.querySelector('[data-pref="mapStyle"]').click();
-    eq(items().map((b) => b.textContent), ['Map styleDark', 'Dark', 'Liberty', 'Light', 'Bright', 'DistancesMy locale', 'MinutesOn foot', 'Open settings'], 'a tap unfolds the options under the choice');
+    eq(items().map((b) => b.textContent), ['Map styleDark', 'Dark', 'Liberty', 'Light', 'Bright', 'DistancesMy locale', 'Travel timesOn foot', 'Open settings'], 'a tap unfolds the options under the choice');
     ok(box.querySelector('.sub.is-on').textContent === 'Dark' && box.querySelector('.sub.is-on').getAttribute('aria-checked') === 'true', 'the chosen option is marked');
     box.querySelector('[data-value="positron"]').click();
     eq(changes, [['mapStyle', 'positron']], 'picking an option changes that preference');
-    eq(items().map((b) => b.textContent), ['Map styleLight', 'DistancesMy locale', 'MinutesOn foot', 'Open settings'], 'and folds the choice again, showing the new one');
+    eq(items().map((b) => b.textContent), ['Map styleLight', 'DistancesMy locale', 'Travel timesOn foot', 'Open settings'], 'and folds the choice again, showing the new one');
     box.querySelector('[data-pref="units"]').click(); box.querySelector('[data-value="imperial"]').click();
     eq(changes[1], ['units', 'imperial'], 'distances likewise');
     box.querySelector('[data-open="settings"]').click();
@@ -501,7 +503,7 @@ async function main() {
     renderGearMenu(box, { prefs, onChange() {}, onOpenSettings() {}, keep: { enabled: false, onKeep: () => keptTaps++ } });
     const ghost = box.querySelector('[data-act="keep"]');
     ghost.click();
-    ok(ghost.textContent === 'Keep this area' && ghost.disabled && keptTaps === 0 && box.lastElementChild.dataset.open === 'settings', 'Keep this area is shown ghosted (not hidden) with nothing live to keep; Open settings stays last');
+    ok(ghost.textContent === 'Save this area for offline' && ghost.disabled && keptTaps === 0 && box.lastElementChild.dataset.open === 'settings', 'Keep this area is shown ghosted (not hidden) with nothing live to keep; Open settings stays last');
     renderGearMenu(box, { prefs, onChange() {}, onOpenSettings() {}, keep: { enabled: true, onKeep: () => keptTaps++ } });
     box.querySelector('[data-act="keep"]').click();
     eq(keptTaps, 1, 'and keeps when there is');
@@ -639,9 +641,12 @@ async function main() {
     const draw = (r, opts = {}) => { const box = document.createElement('aside'); renderPlaceCard(box, r, { query: '', units: 'metric', onClose() {}, onToggle() {}, onShare() {}, onCopyAndOpen() {}, ...opts }); return box; };
     const shape = (box) => [[...box.children].map((n) => n.className), [...box.querySelector('.card-head .card-text').children].map((n) => n.className), [...box.querySelector('.card-line').children].map((n) => n.className), [...box.querySelectorAll('.card-actions > *')].map((n) => `${n.dataset.act}:${n.textContent}`)];
     const a = draw(rich), b = draw(bare), c = draw(odd);
-    eq(shape(a), [['grab', 'card-head', 'card-actions', 'sheet-body card-details'], ['card-name', 'card-line'], ['card-kind', 'card-dist', 'card-state'], ['maps:Google Maps', 'share:', 'more:More']], 'the card: name; kind · distance · state; Google Maps, Share (its icon), More');
+    eq(shape(a), [['grab', 'card-head', 'card-actions', 'sheet-body card-details'], ['card-name', 'card-line', 'card-today'], ['card-kind', 'card-dist', 'card-state'], ['maps:Google Maps', 'share:', 'more:More']], 'the card: name; kind · distance · state; today’s hours; Google Maps, Share (its icon), More');
     eq(shape(b), shape(a), 'a place with almost nothing known has exactly the same parts');
     eq(shape(c), shape(a), 'so does one whose hours cannot be read');
+    eq([a.querySelector('.card-today').textContent.startsWith('Today: '), b.querySelector('.card-today').textContent, c.querySelector('.card-today').textContent], [true, '', ''], 'today’s hours on the head where they are known; the line stays, empty, where not');
+    const quickOf = (box) => [...box.querySelectorAll('.card-quick > *')].map((n) => `${n.dataset.act}:${n.tagName === 'A' ? 'link' : n.disabled ? 'ghost' : 'button'}`);
+    eq([quickOf(draw(rich, { onSave() {} })), quickOf(draw(bare, { onSave() {} }))], [['call:link', 'website:link', 'save:button'], ['call:ghost', 'website:ghost', 'save:button']], 'Call · Website · Save lead the details, under the strip: live where the place has them, ghosted (not hidden) where not');
     eq([a.querySelector('.card-kind').textContent, a.querySelector('.card-dist').textContent, a.querySelector('.card-state').textContent], ['Restaurant · italian · pizza', '≈ 110 m', 'open until 22:00'], 'line 2 of a full record');
     eq([b.querySelector('.card-name').textContent, b.querySelector('.card-kind').textContent, b.querySelector('.card-state').textContent], ['unnamed', 'Kiosk', 'hours unknown'], 'no name, no hours: the slots stay, quietly (“hours?”)');
     eq(c.querySelector('.card-state').textContent, 'hours unknown', 'unreadable hours say “hours unknown” too');
@@ -649,7 +654,7 @@ async function main() {
     const full = draw(rich, { full: true, query: 'pizza' });
     ok(full.classList.contains('is-full') && full.querySelector('[data-act="more"]').textContent === 'Less' && full.querySelector('[data-act="more"]').getAttribute('aria-expanded') === 'true', 'opened: More reads Less');
     eq(shape(full).slice(0, 3), shape(a).slice(0, 3), 'opened, the strip keeps its shape');
-    ok(/Hainstraße 1/.test(full.querySelector('.card-details').textContent) && /Check reviews for “pizza”/.test(full.textContent) && /Fix in OSM/.test(full.textContent), 'the details hold the address, the review check and the OSM fix');
+    ok(/Hainstraße 1/.test(full.querySelector('.card-details').textContent) && /Check reviews for “pizza”/.test(full.textContent) && /Correct this place \(OpenStreetMap\)/.test(full.textContent), 'the details hold the address, the review check and the OSM fix');
     eq([a.querySelector('[data-act="maps"]').dataset.how, b.querySelector('[data-act="maps"]').dataset.how], ['address', 'pin'], 'the hand-off is as exact as each place allows');
     ok(/pin on the exact spot/.test(b.querySelector('.handoff-note').textContent) && /keeps it to this door/.test(a.querySelector('.handoff-note').textContent), 'and the details say which it is');
     ok(!draw(rich).querySelector('[data-act="geo"]') && draw(rich, { geoLinks: true }).querySelector('[data-act="geo"]').textContent === 'Other map apps', 'the any-map-app link only where a phone can answer it');

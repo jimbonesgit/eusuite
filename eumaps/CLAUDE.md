@@ -68,7 +68,7 @@ where the spec left them open.
   what is sent to whom (`ensureConsent` in main.js) — never from a search,
   a pan or a timer. Everything about those servers is the `ROUTE` object in
   `web/src/route.js`. The place card stands in the list's place (Jim,
-  2026-11-18) with its strip Route · Google Maps · Share · More; the rest of
+  2026-11-18) with its strip Route · Google Maps · Share · More and, since 2026-11-22, a second line under it, Call · Website · Save (ghosted where the place has none; Jim to confirm the second line); the rest of
   routing lives in its details. Transit: `docs/TRANSIT_PLAN.md` (plan, › Built, › Per city, on demand) — baked
   city timetables (`bake/bake_transit.py` → the shelf `bake/timetables/transit/` = versioned
   `<id>-<hash>.bin` + `catalogue.json`; RAPTOR in a worker; feeds in the gitignored

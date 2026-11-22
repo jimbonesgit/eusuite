@@ -49,12 +49,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A long press on the icon: "Search here", "Saved" (res/xml/shortcuts.xml). -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- A map app: geo: links (the family's Maps tile, an address in another app) can open here. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="geo" />
+            </intent-filter>
+            <!-- "Navigate to …" from another app (google.navigation:q=…, a scheme any map app may answer):
+                 eumaps is offered beside the others, and opens with that destination on its card,
+                 Getting there on show. Nothing is routed until the person taps Route. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="google.navigation" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -10,6 +10,7 @@ import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf,
 import { renderTransitPlan, lineColor, lineLabel, lineText, alertList, feedWords } from './transit/view.js';
 import { cityState, newerIn, dayWords as shelfDay, sizeWords, isKept, inBox, TIMETABLES } from './transit/shelf.js';
 import { HOSTED_LAYER } from './foodlayer.js';
+import { chipTap } from './plain.js';
 
 export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
@@ -42,6 +43,12 @@ const ICONS = {
   transit: 'M12,2c-4,0 -8,0.5 -8,4v9.5C4,17.43 5.57,19 7.5,19L6,20.5v0.5h2l2,-2h4l2,2h2v-0.5L16.5,19c1.93,0 3.5,-1.57 3.5,-3.5V6c0,-3.5 -3.58,-4 -8,-4zM12,4c3.71,0 5.13,0.46 5.67,1H6.43c0.6,-0.52 2.05,-1 5.57,-1zM6,7h5v3H6V7zM18,15.5c0,0.83 -0.67,1.5 -1.5,1.5h-9C6.67,17 6,16.33 6,15.5V12h12v3.5zM18,10h-5V7h5v3zM8.5,12.5a1.5,1.5 0 1,0 0,3a1.5,1.5 0 1,0 0,-3zM15.5,12.5a1.5,1.5 0 1,0 0,3a1.5,1.5 0 1,0 0,-3z',
   // Material Outlined Copyright: the map's credits.
   copyright: 'M10.08,10.86c0.05,-0.33 0.16,-0.62 0.3,-0.87s0.34,-0.46 0.59,-0.62c0.24,-0.15 0.54,-0.22 0.91,-0.23 0.23,0.01 0.44,0.05 0.63,0.13 0.2,0.09 0.38,0.21 0.52,0.36s0.25,0.33 0.34,0.53 0.13,0.42 0.14,0.64h1.79c-0.02,-0.47 -0.11,-0.9 -0.28,-1.29s-0.4,-0.73 -0.7,-1.01 -0.66,-0.5 -1.08,-0.66 -0.88,-0.23 -1.39,-0.23c-0.65,0 -1.22,0.11 -1.7,0.34s-0.88,0.53 -1.2,0.92 -0.56,0.84 -0.71,1.36S8,11.29 8,11.87v0.27c0,0.58 0.08,1.12 0.23,1.64s0.39,0.97 0.71,1.35 0.72,0.69 1.2,0.91 1.05,0.34 1.7,0.34c0.47,0 0.91,-0.08 1.32,-0.23s0.77,-0.36 1.08,-0.63 0.56,-0.58 0.74,-0.94 0.29,-0.74 0.3,-1.15h-1.79c-0.01,0.21 -0.06,0.4 -0.15,0.58s-0.21,0.33 -0.36,0.46 -0.32,0.23 -0.52,0.3c-0.19,0.07 -0.39,0.09 -0.6,0.1 -0.36,-0.01 -0.66,-0.08 -0.89,-0.23 -0.25,-0.16 -0.45,-0.37 -0.59,-0.62s-0.25,-0.55 -0.3,-0.88 -0.08,-0.67 -0.08,-1v-0.27c0,-0.35 0.03,-0.68 0.08,-1.01zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z',
+  // The card's strip (2026-11-22): call, website, save — and the car of the Google Maps hand-off for driving.
+  call: 'M20.01,15.38c-1.23,0 -2.42,-0.2 -3.53,-0.56c-0.35,-0.12 -0.74,-0.03 -1.01,0.24l-1.57,1.97c-2.83,-1.35 -5.48,-3.9 -6.89,-6.83l1.95,-1.66c0.27,-0.28 0.35,-0.67 0.24,-1.02c-0.37,-1.11 -0.56,-2.3 -0.56,-3.53c0,-0.54 -0.45,-0.99 -0.99,-0.99H4.19C3.65,3 3,3.24 3,3.99C3,13.28 10.73,21 20.01,21c0.71,0 0.99,-0.63 0.99,-1.18v-3.45c0,-0.54 -0.45,-0.99 -0.99,-0.99z',
+  web: 'M11.99,2C6.47,2 2,6.48 2,12s4.47,10 9.99,10C17.52,22 22,17.52 22,12S17.52,2 11.99,2zM18.92,8h-2.95c-0.32,-1.25 -0.78,-2.45 -1.38,-3.56 1.84,0.63 3.37,1.91 4.33,3.56zM12,4.04c0.83,1.2 1.48,2.53 1.91,3.96h-3.82c0.43,-1.43 1.08,-2.76 1.91,-3.96zM4.26,14C4.1,13.36 4,12.69 4,12s0.1,-1.36 0.26,-2h3.38c-0.08,0.66 -0.14,1.32 -0.14,2 0,0.68 0.06,1.34 0.14,2H4.26zM5.08,16h2.95c0.32,1.25 0.78,2.45 1.38,3.56 -1.84,-0.63 -3.37,-1.9 -4.33,-3.56zM8.03,8H5.08c0.96,-1.66 2.49,-2.93 4.33,-3.56C8.81,5.55 8.35,6.75 8.03,8zM12,19.96c-0.83,-1.2 -1.48,-2.53 -1.91,-3.96h3.82c-0.43,1.43 -1.08,2.76 -1.91,3.96zM14.34,14H9.66c-0.09,-0.66 -0.16,-1.32 -0.16,-2 0,-0.68 0.07,-1.35 0.16,-2h4.68c0.09,0.65 0.16,1.32 0.16,2 0,0.68 -0.07,1.34 -0.16,2zM14.59,19.56c0.6,-1.11 1.06,-2.31 1.38,-3.56h2.95c-0.96,1.65 -2.49,2.93 -4.33,3.56zM16.36,14c0.08,-0.66 0.14,-1.32 0.14,-2 0,-0.68 -0.06,-1.34 -0.14,-2h3.38c0.16,0.64 0.26,1.31 0.26,2s-0.1,1.36 -0.26,2h-3.38z',
+  star: 'M12,17.27L18.18,21l-1.64,-7.03L22,9.24l-7.19,-0.61L12,2 9.19,8.63 2,9.24l5.46,4.73L5.82,21z',
+  starOutline: 'M22,9.24l-7.19,-0.62L12,2 9.19,8.63 2,9.24l5.46,4.73L5.82,21 12,17.27 18.18,21l-1.63,-7.03L22,9.24zM12,15.4l-3.76,2.27 1,-4.28 -3.32,-2.88 4.38,-0.38L12,6.1l1.71,4.04 4.38,0.38 -3.32,2.88 1,4.28L12,15.4z',
+  car: 'M18.92,6.01C18.72,5.42 18.16,5 17.5,5h-11c-0.66,0 -1.21,0.42 -1.42,1.01L3,12v8c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h12v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-8l-2.08,-5.99zM6.5,16c-0.83,0 -1.5,-0.67 -1.5,-1.5S5.67,13 6.5,13s1.5,0.67 1.5,1.5S7.33,16 6.5,16zM17.5,16c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM5,11l1.5,-4.5h11L19,11H5z',
   locate: 'M12,8c-2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4 -1.79,-4 -4,-4zM20.94,11c-0.46,-4.17 -3.77,-7.48 -7.94,-7.94L13,1h-2v2.06C6.83,3.52 3.52,6.83 3.06,11L1,11v2h2.06c0.46,4.17 3.77,7.48 7.94,7.94L11,23h2v-2.06c4.17,-0.46 7.48,-3.77 7.94,-7.94L23,13v-2h-2.06zM12,19c-3.87,0 -7,-3.13 -7,-7s3.13,-7 7,-7 7,3.13 7,7 -3.13,7 -7,7z',
 };
 export function icon(name) {
@@ -116,9 +123,11 @@ export function kindWords(p, cuisines = 3) {
  * want most — then one "More kinds" for everything that is not food. A tap is a search.
  * food: [{ kind, label }]
  */
-export function renderQuickKinds(container, { food = [], onPick, onMore }) {
+export function renderQuickKinds(container, { food = [], onPick, onMore, onSaved = null }) {
   container.replaceChildren();
   container.hidden = false;
+  // The door to the saved places, on the main screen (2026-11-22): always there; with none saved yet its sheet says how to save one.
+  if (onSaved) container.append(el('button', { type: 'button', class: 'chip quick saved-door with-icon', dataset: { act: 'saved-door' }, 'aria-haspopup': 'dialog', title: 'Your saved places', onClick: onSaved }, icon('star'), el('span', { class: 'label' }, 'Saved')));
   for (const f of food) container.append(el('button', { type: 'button', class: 'chip quick', dataset: { kind: f.kind }, onClick: () => onPick(f) }, el('span', { class: 'label' }, f.label)));
   container.append(el('button', { type: 'button', class: 'chip quick more-kinds', dataset: { act: 'more-kinds' }, 'aria-haspopup': 'dialog', onClick: onMore }, el('span', { class: 'label' }, 'More kinds')));
 }
@@ -165,8 +174,10 @@ export function renderGotoRow(hit, { units, onGo }) {
 
 // ── chips ─────────────────────────────────────────────────────────────────
 /**
- * Chips row. Tapping a chip cycles its weight ●●● → ●●○ → ●○○ → removed → back to ●●●.
- * `onChange(key, weight)` receives the new weight (0 = removed).
+ * Chips row. A TAP switches a chip off or on (2026-11-22: a tap used to step its weight down, so
+ * tapping a suggestion weakened it). How much it counts — ●●● / ●●○ / ●○○ — is its own small menu
+ * on the chip, shown by the dots and a caret.
+ * `onChange(keys, weight)` receives the new weight (0 = off; null = on again at the search's own weight).
  * Several terms ("pizza, late night"): an All / Any switch leads the row and each
  * term's chips sit after the term's name. One term looks exactly as before.
  */
@@ -182,16 +193,21 @@ export function renderChips(container, chips, overrides, onChange, { terms = [],
     const w = Math.max(...group.map(eff));
     const removed = w <= 0;
     const n = countOf(group);
-    return el('button', {
-      type: 'button',
-      class: `chip${group.every((x) => x.origin === 'graph' || x.origin === 'lexicon') ? ' is-graph' : ''}${removed ? ' is-removed' : ''}${n === 0 ? ' is-empty' : ''}`,
-      title: `${chipTitle(c)} ${n === 0 ? 'Nothing here matches it.' : `${n} place${n === 1 ? '' : 's'} here.`}`,
-      onClick: () => {
-        const dots = weightToDots(w);
-        const next = removed ? 3 : dots - 1;
-        onChange(group.map((x) => x.key), dotsToWeight(next));
-      },
-    }, el('span', { class: 'label' }, c.label), el('span', { class: 'dots', 'aria-hidden': 'true' }, removed ? '○○○' : weightDots(w)), el('span', { class: 'n' }, String(n)));
+    const keys = group.map((x) => x.key);
+    const cls = `${group.every((x) => x.origin === 'graph' || x.origin === 'lexicon') ? ' is-graph' : ''}${removed ? ' is-removed' : ''}${n === 0 ? ' is-empty' : ''}`;
+    const toggle = el('button', {
+      type: 'button', class: `chip${cls}`, 'aria-pressed': String(!removed), dataset: { chip: c.key },
+      title: `${chipTitle(c)} ${n === 0 ? 'Nothing here matches it.' : `${n} place${n === 1 ? '' : 's'} here.`} Tap to switch it ${removed ? 'on' : 'off'}.`,
+      onClick: () => onChange(keys, chipTap(w)),
+    }, el('span', { class: 'label' }, c.label), el('span', { class: 'n' }, String(n)));
+    // How much it counts: the phone's own menu (a <select>), so nothing is clipped by the row and nothing needs a long press.
+    const dots = Math.max(1, weightToDots(w));
+    const weight = el('select', { class: `chip-weight${cls}`, dataset: { weight: c.key }, 'aria-label': `How much “${c.label}” counts`, title: 'How much it counts — tap to change', disabled: removed ? true : null,
+      onChange: (e) => onChange(keys, dotsToWeight(+e.target.value)) });
+    const og = el('optgroup', { label: 'How much it counts' });
+    for (const [v, l] of [[3, '●●● fully'], [2, '●●○ less'], [1, '●○○ a little']]) og.append(el('option', { value: String(v), selected: !removed && dots === v }, l));
+    weight.append(og);
+    return el('span', { class: `chip-pair${cls}` }, toggle, weight);
   };
   const group_w = (g) => g.map((x) => (overrides[x.key] !== undefined ? overrides[x.key] : x.weight));
   // How many places a chip brings here (the same label may stand for several chips).
@@ -222,13 +238,13 @@ export function renderChips(container, chips, overrides, onChange, { terms = [],
     for (const g of groups(tunable)) container.append(chipNode(g));
   }
   const anyOverride = Object.keys(overrides).length > 0;
-  if (anyOverride) container.append(el('button', { type: 'button', class: 'chip is-graph', onClick: () => onChange(null, null) }, 'reset'));
+  if (anyOverride) container.append(el('button', { type: 'button', class: 'chip is-graph', dataset: { act: 'chips-reset' }, title: 'Every suggestion back on, at the weight the search gave it', onClick: () => onChange(null, null) }, 'Reset suggestions'));
 }
 
 function chipTitle(c) {
   const how = { typed: 'what you typed', dish: 'from the dish', graph: 'a neighbouring cuisine', lexicon: 'what that word usually means', text: 'name match' }[c.origin] || '';
-  if (c.type === 'thing') return `${c.label}: places that have it — tagged so in OpenStreetMap, or likely by their kind. Tap to change its weight.`;
-  return `${c.type}: ${c.label} — ${how}. Tap to change its weight.`;
+  if (c.type === 'thing') return `${c.label}: places that have it — tagged so in OpenStreetMap, or likely by their kind.`;
+  return `${c.type}: ${c.label} — ${how}.`;
 }
 
 // ── result rows ───────────────────────────────────────────────────────────
@@ -250,10 +266,12 @@ export function evidenceBadge(e) {
     el('span', { class: 'src' }, e.source), e.likely ? el('span', { class: 'likely-tag' }, say('likely')) : null, bdi(e.text), e.learned ? el('span', { class: 'learned' }, ' · learned') : null);
 }
 
-export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCount = 0 }) {
+export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCount = 0, num = 0 }) {
   const p = result.place;
   const g = p.google || {};
-  const li = el('li', { class: `row${active ? ' is-active' : ''}`, dataset: { key: p.key }, tabindex: '0', role: 'button' });
+  // The first rows carry a number, and so does their dot on the map (2026-11-22): the two can be told to be the same place.
+  // Drawn by the stylesheet from data-num, so the name's own text stays the name (it is selected, copied and read as such).
+  const li = el('li', { class: `row${active ? ' is-active' : ''}`, dataset: num ? { key: p.key, num: String(num) } : { key: p.key }, tabindex: '0', role: 'button' });
   li.append(
     el('div', { class: 'name' }, ...nameNodes(p, p.label)),
     // How long it takes · how far. "about" marks an estimate; a bare number was measured (route.js).
@@ -316,7 +334,10 @@ function unknownLabel(p) {
  *
  *   line 1   its name
  *   line 2   what it is · how far · open or closed ("hours unknown" when unknown)
- *   actions  Google Maps · Share · More — always these three, always in this order
+ *   line 3   today's hours (the line is always there; empty where they are not known)
+ *   actions  Route · Google Maps · Share · More — always these, always in this order
+ *   quick    Call · Website · Save — the first line under the strip, on show without "More" (2026-11-22: they
+ *            were under More, and Save at the bottom of the details); ghosted where the place has none
  *   details  everything else, only once "More" (or a pull up) asks for it
  *
  * A fact that is missing leaves its slot quiet; it never reshapes the card. The card
@@ -353,6 +374,10 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
   const facts = factRows(p, g);
   const contact = contactRows(p, g, addr);
   const cuisines = [...new Set(p.cuisines || [])];
+  // The plain answers first: today's hours on the head; the phone and the website in the strip.
+  const today = !spot && p.hours ? weekHours(p.hours, now || new Date())[0]?.text || '' : '';
+  const phone = String(p.phone || p.tags?.mobile || p.tags?.['contact:mobile'] || '').split(/\s*;\s*/)[0].trim();
+  const web = [p.website, g.websiteUri].find((u) => u && /^https?:/i.test(u)) || '';
   container.classList.add('place-card');
   container.classList.toggle('is-full', !!full);
   container.dataset.key = p.key;
@@ -366,6 +391,8 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
           el('span', { class: 'card-dist' }, ...(Array.isArray(dist) ? dist : [dist])),
           el('span', { class: 'card-state' }, spot ? null : stateLabel(result)),
         ),
+        // (Always there, empty and unseen when the hours are not known: the head keeps its one shape.)
+        el('div', { class: 'card-today', dataset: { line: 'today' } }, today ? `Today: ${today}` : null),
       ),
       el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close')),
     ),
@@ -378,6 +405,15 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'more' }, 'aria-expanded': String(!!full), title: full ? 'Less' : 'More about this place', onClick: () => onToggle?.() }, ...lbl(full ? 'down' : 'up', full ? 'Less' : 'More')),
     ),
     el('div', { class: 'sheet-body card-details' },
+      // THE STRIP'S SECOND LINE (2026-11-22): Call · Website · Save, on show as soon as the card is up — they were
+      // under More, and Save at the very bottom. Always these three, so every card keeps one shape and one height:
+      // what a place has not got is ghosted, not hidden (and says why on a long look).
+      spot && !onSave ? null : el('div', { class: 'card-quick', role: 'group', 'aria-label': 'Call, website, save' },
+        phone ? el('a', { class: 'btn text with-icon', dataset: { act: 'call' }, href: `tel:${phone.replace(/\s+/g, '')}`, title: `Call ${phone}` }, ...lbl('call', 'Call'))
+          : el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'call' }, disabled: true, 'aria-disabled': 'true', title: 'No phone number is known for this place' }, ...lbl('call', 'Call')),
+        web ? el('a', { class: 'btn text with-icon', dataset: { act: 'website' }, href: web, target: '_blank', rel: 'noopener', title: web.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') }, ...lbl('web', 'Website'))
+          : el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'website' }, disabled: true, 'aria-disabled': 'true', title: 'No website is known for this place' }, ...lbl('web', 'Website')),
+        onSave ? el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'save' }, 'aria-pressed': String(!!saved), title: saved ? 'Take it off your saved places' : 'Keep this place in your saved places, on this device', onClick: () => onSave(p) }, ...lbl(saved ? 'star' : 'starOutline', saved ? 'Saved' : 'Save')) : null),
       // What is here (a marked spot): the street the map shows, the nearest known place, the town — all from this device.
       ...here.map((line) => el('div', { class: 'line here-line' }, line)),
       // A way asked for (a route, journeys, departures): Getting there comes FIRST, where the tap that asked
@@ -392,7 +428,7 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
         result.local && (result.localArea || areaName) ? el('div', { class: 'line local-line' }, `Local cuisine for ${result.localArea || areaName}.`) : null,
         // The traveller's help: what stands on the sign of a place of this kind, in the language of where the map is.
         ...signWords(p).map((s2) => el('div', { class: 'line sign-line', lang: s2.lang }, `${say('on_signs')[0].toUpperCase()}${say('on_signs').slice(1)}: `, bdi(s2.text, 'sign-word'), ` (${languageName(s2.lang)})`)),
-        stated.length ? el('div', { class: 'line tagged-here' }, `OpenStreetMap says it has: ${stated.map((x) => `${x.label.toLowerCase()} (${x.tag})`).join(', ')}.`) : null,
+        stated.length ? el('div', { class: 'line tagged-here' }, `Listed in OpenStreetMap as having: ${stated.map((x) => `${x.label.toLowerCase()} (${x.tag})`).join(', ')}.`) : null,
         guessed.length ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, say('likely')), ` ${guessed.map((x) => `${x.label.toLowerCase()}${x.how === 'sometimes' ? ' (sometimes)' : ''}`).join(', ')} — what a ${(KINDS[p.kind] || 'place like this').toLowerCase()} usually has; no tag says so.`) : null,
         g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? el('div', { class: 'line' }, el('b', {}, g.businessStatus.replace(/_/g, ' ').toLowerCase())) : null,
         p.thin ? el('div', { class: 'line' }, p.general ? 'From the map so far — its hours and details come from OpenStreetMap once a search asks for it.' : 'From the map so far — its cuisine, hours and diet come from OpenStreetMap once it answers.') : null,
@@ -423,14 +459,13 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
         onCopyCoords ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'coords' }, title: 'Copy the coordinates (latitude, longitude)', onClick: () => onCopyCoords(p) }, 'Copy coordinates') : null,
         // Compare two places (2026-11-21, minimal): the first tap remembers this one; on another place, "Compare with …" shows both side by side.
         compare ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'compare' }, title: compare.with ? `Side by side with ${compare.with}` : 'Remember this place, then open another to see both side by side', onClick: () => compare.onClick() }, compare.with ? `Compare with ${compare.with}` : compare.picked ? 'Picked to compare — open another place' : 'Compare…') : null,
-        onSave ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'save' }, 'aria-pressed': String(!!saved), title: saved ? 'Take it off your saved places' : 'Keep this place in your saved places, on this device', onClick: () => onSave(p) }, saved ? 'Remove from saved' : 'Save place') : null,
         geoLinks ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'geo' }, title: 'The same spot in any map app on this phone', onClick: () => onOpenUrl?.(geoUri(p)) }, 'Other map apps') : null,
         handoff.how !== 'pin' && !g.id ? el('a', { class: 'btn text', dataset: { act: 'pin' }, href: `https://www.google.com/maps/search/?api=1&query=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`, target: '_blank', rel: 'noopener', title: 'Google Maps, as a pin on the exact spot' }, 'Exact spot as a pin') : null,
-        el('a', { class: 'btn text', href: `https://www.openstreetmap.org/edit?${p.osm ? `${p.osm.type}=${p.osm.id}` : `#map=19/${p.lat}/${p.lon}`}`, target: '_blank', rel: 'noopener', title: 'Something wrong? Fix it in OpenStreetMap for everyone' }, 'Fix in OSM'),
+        el('a', { class: 'btn text', href: `https://www.openstreetmap.org/edit?${p.osm ? `${p.osm.type}=${p.osm.id}` : `#map=19/${p.lat}/${p.lon}`}`, target: '_blank', rel: 'noopener', dataset: { act: 'correct' }, title: 'Something wrong? Correct it in OpenStreetMap, the open map these places come from — for everyone' }, 'Correct this place (OpenStreetMap)'),
       ),
       el('div', { class: 'line coords' }, `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`),
       el('details', { class: 'more' },
-        el('summary', {}, 'The record'),
+        el('summary', {}, 'Everything on file for this place'),
         Object.keys(p.names).length ? el('div', { class: 'line' }, 'Also: ', Object.entries(p.names).map(([l, n]) => `${n} (${l})`).join(' · ')) : null,
         p.osm ? el('div', { class: 'line' }, el('a', { href: osmUrl(p), target: '_blank', rel: 'noopener' }, `OpenStreetMap ${p.osm.type} ${p.osm.id}`), p.osm.timestamp ? ` · edited ${p.osm.timestamp.slice(0, 10)}` : '') : null,
         g.id ? el('div', { class: 'line' }, `Google place id: ${g.id}`) : null,
@@ -454,7 +489,7 @@ const PRICE = { PRICE_LEVEL_INEXPENSIVE: '€', PRICE_LEVEL_MODERATE: '€€', 
 /**
  * Everything a place's tags say it offers, as [label, value] rows — diet, how it serves, who it
  * suits, how to pay, who runs it, Google's word where it was asked. A fact nobody recorded is
- * simply not a row (never "unknown"); the raw tags stay under "The record".
+ * simply not a row (never "unknown"); the raw tags stay under "Everything on file for this place".
  */
 export function factRows(p, g = {}) {
   const t = p.tags || {};
@@ -589,7 +624,7 @@ export function renderCatFilters(container, { cats = [], on = [], onEdit, onNew 
  * of places here it would take in follows as it is written.
  * cat: { id, name, terms: [{ text, w }], saved }; preview(draft) → number.
  */
-export function renderCatEditor(container, { cat, preview, onSave, onDelete, onClose }) {
+export function renderCatEditor(container, { cat, preview, onSave, onDelete, onClose, onCancel = null }) {
   const draft = cat;
   let timer = null;
   const count = el('div', { class: 'cat-count', 'aria-live': 'polite' });
@@ -621,7 +656,7 @@ export function renderCatEditor(container, { cat, preview, onSave, onDelete, onC
           if (!draft.terms.length && !draft.saved) { if (!draft.terms.length) draft.terms.push({ text: '', w: 3 }); drawTerms(); count.textContent = 'Add a term, or let your saved places belong to it.'; return; }
           onSave(draft);
         } }, 'Save'),
-        el('button', { type: 'button', class: 'btn text', onClick: onClose }, 'Cancel'),
+        el('button', { type: 'button', class: 'btn text', dataset: { act: 'cancel-cat' }, onClick: onCancel || onClose }, 'Cancel'),
         onDelete ? el('button', { type: 'button', class: 'btn text danger', dataset: { act: 'delete-cat' }, onClick: onDelete }, 'Delete') : null,
       ),
     ),
@@ -645,7 +680,8 @@ export function stepLine(step, units = 'metric') {
  *   In Google Maps          the same three ways, handed to the phone's map app
  *
  * go: { mode, times: { walk, bike, transit? }, route, transit, transitPlan, routeHint, canTransit, canPlan, transitHost, liveHost,
- *       isOrigin, canOrigin, onRoute(mode), onTransit(), onTransitWhen(when), onSelectJourney(i), onOrigin() }
+ *       isOrigin, canOrigin, onRoute(mode), onTransit(), onTransitWhen(when), onSelectJourney(i), onOrigin(),
+ *       fromName, onChangeFrom(), transitWhy, onGetTimetable() }
  *   (a drawn way is cleared by the strip's Route button and the map's pill, never from here)
  *   canPlan: a timetable on this device covers the way (journeys worked out here; transitPlan holds them)
  *   route:   null | { busy, mode } | { error, mode } | { mode, seconds, metres, steps, src, credit }
@@ -709,7 +745,17 @@ function goSection(p, go, units) {
     el('div', { class: 'go-modes' },
       drawn ? el('span', { class: 'go-label' }, 'Or') : null,
       drawn === 'walk' ? null : modeBtn('walk'), drawn === 'bike' ? null : modeBtn('bike'),
-      (go.canPlan || go.canTransit) && drawn !== 'transit' ? el('button', { type: 'button', class: 'btn text with-icon small', dataset: { act: 'transit' }, 'aria-pressed': 'false', title: 'Journeys by public transport', onClick: () => go.onTransit() }, ...lbl('transit', planned ? `${toMinutes((planned.arr - planned.dep) / 1000)} min` : go.times?.transit ? fmtTravel(go.times.transit) : go.canPlan ? 'Transit' : 'Transit times')) : null),
+      (go.canPlan || go.canTransit) && drawn !== 'transit' ? el('button', { type: 'button', class: 'btn text with-icon small', dataset: { act: 'transit' }, 'aria-pressed': 'false', title: 'Journeys by public transport', onClick: () => go.onTransit() }, ...lbl('transit', planned ? `${toMinutes((planned.arr - planned.dep) / 1000)} min` : go.times?.transit ? fmtTravel(go.times.transit) : go.canPlan ? 'Transit' : 'Transit times')) : null,
+      // Driving (Jim, 2026-11-22): eumaps has no driving routes yet — a hand-off to Google Maps, said on the button.
+      el('a', { class: 'btn text with-icon small', dataset: { act: 'drive' }, href: directionsUrl(p, 'drive'), target: '_blank', rel: 'noopener', title: 'Driving directions open in Google Maps, from where you are — eumaps has no driving routes of its own yet' }, ...lbl('car', 'Drive (in Google Maps)'))),
+    // Transit never just vanishes: where neither a timetable nor a server can answer, that is said, with what to do.
+    !(go.canPlan || go.canTransit) && drawn !== 'transit' ? el('div', { class: 'line go-no-transit', dataset: { line: 'no-transit' } },
+      icon('transit'), el('span', {}, go.transitWhy || 'Transit: no timetable for this city is on this device.'),
+      go.onGetTimetable ? el('button', { type: 'button', class: 'btn text small', dataset: { act: 'get-timetable' }, onClick: () => go.onGetTimetable() }, 'Get one') : null,
+      el('a', { class: 'btn text small', dataset: { act: 'transit-google' }, href: directionsUrl(p, 'transit'), target: '_blank', rel: 'noopener' }, 'Transit in Google Maps')) : null,
+    // Where the way starts, said before the steps — and changed here (2026-11-22: it was only in the legend).
+    go.fromName ? el('div', { class: 'line go-from', dataset: { line: 'go-from' } }, 'From: ', el('b', {}, go.fromName),
+      go.onChangeFrom ? el('button', { type: 'button', class: 'btn text small', dataset: { act: 'change-from' }, title: 'Start from where you are, from the middle of the map, or from another place', onClick: () => go.onChangeFrom() }, 'Change') : null) : null,
     !drawn && (go.routeHint || go.canTransit || go.canPlan) ? el('p', { class: 'note go-hint' }, [go.routeHint, go.canPlan ? `Transit from the timetable on this device${go.liveHost ? `; live delays are asked of ${go.liveHost}, once per tap` : ''}.` : go.canTransit ? `Transit times asks ${go.transitHost}, once per tap.` : null].filter(Boolean).join(' ')) : null,
   ];
   if (go.route?.busy) out.push(el('div', { class: 'line go-busy' }, 'Finding the way…'));
@@ -778,12 +824,14 @@ export class Chips {
   say(text) { return this.add(text, null, null); }
   /** A word with a way back: pressing `action` runs `undo` once and the chip goes. */
   offer(text, undo, action = 'Undo') { return this.add(text, action, undo); }
-  add(text, action, run) {
+  /** Something that did NOT happen: it stays until it is tapped or swiped away (never timed out unseen). */
+  warn(text, action = null, run = null) { return this.add(text, action, run, { sticky: true }); }
+  add(text, action, run, { sticky = false } = {}) {
     if (!this.host) return null;
-    const chip = el('div', { class: 'eu-chip', role: 'status' });
+    const chip = el('div', { class: `eu-chip${sticky ? ' is-warn' : ''}`, role: sticky ? 'alert' : 'status' });
     const go = () => { clearTimeout(chip.timer); chip.remove(); };
     const words = el('span', { class: 'eu-chip-text' }, text);
-    if (!action) words.addEventListener('click', () => { if (!window.getSelection()?.toString()) go(); });
+    if (!action || sticky) words.addEventListener('click', () => { if (!window.getSelection()?.toString()) go(); });
     chip.append(words);
     if (action) chip.append(el('span', { class: 'eu-chip-rule', 'aria-hidden': 'true' }), el('button', { type: 'button', class: 'eu-chip-act', dataset: { act: 'chip-action' }, onClick: () => { go(); run?.(); } }, action));
     // Swiped sideways, it goes (80 px, as eumeter's).
@@ -792,7 +840,7 @@ export class Chips {
     chip.addEventListener('pointermove', (e) => { if (x0 == null) return; dx = e.clientX - x0; if (Math.abs(dx) > 6) chip.style.transform = `translateX(${dx}px)`; });
     const end = () => { if (x0 == null) return; x0 = null; if (Math.abs(dx) > 80) go(); else chip.style.transform = ''; };
     chip.addEventListener('pointerup', end); chip.addEventListener('pointercancel', end); chip.addEventListener('pointerleave', end);
-    chip.timer = setTimeout(go, this.lifeMs);
+    if (!sticky) chip.timer = setTimeout(go, this.lifeMs);
     this.host.append(chip);
     while (this.host.children.length > this.max) { clearTimeout(this.host.firstChild.timer); this.host.firstChild.remove(); }
     return chip;
@@ -806,7 +854,7 @@ export class Chips {
 export const MAP_STYLES = [['dark', 'Dark'], ['liberty', 'Liberty'], ['positron', 'Light'], ['bright', 'Bright']];
 export const DISTANCE_UNITS = [['auto', 'My locale'], ['metric', 'Kilometres'], ['imperial', 'Miles']];
 export const TRAVEL_MODES = [['walk', 'On foot'], ['bike', 'By bike'], ['transit', 'By transit']];
-export function renderGearMenu(container, { prefs, onChange, onOpenSettings, keep = null, saved = null, recent = null }) {
+export function renderGearMenu(container, { prefs, onChange, onOpenSettings, keep = null, saved = null, recent = null, mark = null }) {
   let unfolded = null;
   const draw = () => {
     const choice = (key, label, options) => {
@@ -820,10 +868,12 @@ export function renderGearMenu(container, { prefs, onChange, onOpenSettings, kee
     container.replaceChildren(
       ...choice('mapStyle', 'Map style', MAP_STYLES),
       ...choice('units', 'Distances', DISTANCE_UNITS),
-      ...choice('travelMode', 'Minutes', TRAVEL_MODES),
+      ...choice('travelMode', 'Travel times', TRAVEL_MODES),
       // Places that came live can be held on the device for a trip (keep.js). Ghosted, not hidden,
       // where there is nothing live to keep (a baked region, or nothing loaded yet).
-      ...(keep ? [el('button', { type: 'button', class: 'menu-item', role: 'menuitem', disabled: keep.enabled ? null : true, 'aria-disabled': String(!keep.enabled), title: 'Hold the places of the searched area on this device, for use without a connection', dataset: { act: 'keep' }, onClick: () => { if (keep.enabled) keep.onKeep(); } }, 'Keep this area')] : []),
+      ...(keep ? [el('button', { type: 'button', class: 'menu-item', role: 'menuitem', disabled: keep.enabled ? null : true, 'aria-disabled': String(!keep.enabled), title: 'Hold the places of the searched area on this device, for use without a connection', dataset: { act: 'keep' }, onClick: () => { if (keep.enabled) keep.onKeep(); } }, 'Save this area for offline')] : []),
+      // The visible door to what a long press on the map does: a spot marked where the map's middle is (its card: the way there, measure from here, save).
+      ...(mark ? [el('button', { type: 'button', class: 'menu-item', role: 'menuitem', dataset: { act: 'mark' }, title: 'The same as holding a finger on the map', onClick: () => mark.onMark() }, 'Mark the middle of the map')] : []),
       // Places a person saved from a card: ghosted while there are none.
       ...(saved ? [el('button', { type: 'button', class: 'menu-item', role: 'menuitem', disabled: saved.count ? null : true, 'aria-disabled': String(!saved.count), dataset: { act: 'saved' }, onClick: () => { if (saved.count) saved.onOpen(); } }, 'Saved places')] : []),
       // Places opened lately (on this device only): ghosted while there are none.
@@ -897,7 +947,7 @@ export function renderTimetables(t) {
   return out;
 }
 
-export function renderSettings(container, { prefs, usage, usageError, cacheInfo, proxyConfigured, onChange, onClose, onClearCache, onRefreshUsage, onTeach, unknownTerms, kept = [], liveDefaults = [], onRemoveKept = () => {}, graphInfo = '', onWithdraw = () => {}, taught = [], onForget = () => {}, namesInfo = '', timetables = null, routinePlaces = null, record = null }) {
+export function renderSettings(container, { prefs, usage, usageError, cacheInfo, proxyConfigured, onChange, onClose, onClearCache, onRefreshUsage, onTeach, unknownTerms, kept = [], liveDefaults = [], onRemoveKept = () => {}, graphInfo = '', onWithdraw = () => {}, taught = [], onForget = () => {}, namesInfo = '', timetables = null, routinePlaces = null, record = null, focus = '' }) {
   const field = (label, input) => el('div', {}, el('label', {}, label), input);
   container.replaceChildren(
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
@@ -924,7 +974,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       ),
       el('h3', {}, 'Getting there'),
       el('p', { class: 'note' }, `${graphInfo} Minutes are worked out at ${ROUTE.speeds.walkKmh} km/h on foot (stairs at half) and ${ROUTE.speeds.bikeKmh} km/h by bike (${ROUTE.speeds.bikeUnpavedKmh} on loose ground); where no street network is on this device they are estimates — the straight-line distance × ${ROUTE.detour} — and say “about”.`),
-      field('Minutes on the list', (() => {
+      field('Travel times on the list', (() => {
         const s = el('select', { dataset: { pref: 'travelMode' }, onChange: (e) => onChange('travelMode', e.target.value) });
         for (const [v, l] of TRAVEL_MODES) s.append(el('option', { value: v, selected: (prefs.travelMode || 'walk') === v }, l));
         return s;
@@ -940,9 +990,9 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       // Transitous asks the apps that use it to name a contact; on the web build this page is what names it.
       el('p', { class: 'note', dataset: { line: 'transit-contact' } }, `eumaps is open source and non-commercial; its contact for transit servers: ${TRANSITOUS_CONTACT}.`),
       // Servers are asked only on a tap, after saying what is sent. Their addresses are settings, like the live servers'.
-      el('details', { class: 'more', open: prefs.routeWalkUrl || prefs.routeBikeUrl || prefs.transitUrl || prefs.nameSearchUrl || Object.keys(prefs.routeConsent || {}).length ? true : null },
+      el('details', { class: 'more', dataset: { line: 'servers' }, open: focus === 'names' || prefs.routeWalkUrl || prefs.routeBikeUrl || prefs.transitUrl || prefs.nameSearchUrl || Object.keys(prefs.routeConsent || {}).length ? true : null },
         el('summary', {}, 'Routing, transit and place-name servers'),
-        el('p', { class: 'note' }, 'Where no street network is on this device, eumaps can ask a routing server — only when you tap “Get real times” or a route button, one request per tap, and only after telling you what is sent to whom. Switched off, those taps use the estimate and the Google Maps hand-off instead.'),
+        el('p', { class: 'note' }, 'Where no street network is on this device, eumaps can ask a routing server — only when you tap “Get exact minutes” or a route button, one request per tap, and only after telling you what is sent to whom. Switched off, those taps use the estimate and the Google Maps hand-off instead.'),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: prefs.routeAsk !== false, dataset: { pref: 'routeAsk' }, onChange: (e) => onChange('routeAsk', e.target.checked) }), ' Allow asking a routing server (walking, cycling)'),
         field('Walking routes server', el('input', { type: 'url', value: prefs.routeWalkUrl || '', placeholder: ROUTE.services.walk.url, dataset: { pref: 'routeWalkUrl' }, onChange: (e) => onChange('routeWalkUrl', e.target.value.trim()) })),
         field('Cycling routes server', el('input', { type: 'url', value: prefs.routeBikeUrl || '', placeholder: ROUTE.services.bike.url, dataset: { pref: 'routeBikeUrl' }, onChange: (e) => onChange('routeBikeUrl', e.target.value.trim()) })),
@@ -969,7 +1019,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       ),
       // The Google proxy is optional and usually unset: it waits behind "More" until someone has one.
       el('details', { class: 'more', open: proxyConfigured ? true : null },
-        el('summary', {}, 'Google, through a group proxy'),
+        el('summary', {}, 'Google ratings (needs a server your group runs)'),
         el('p', { class: 'note' }, 'Optional. The proxy holds the Google key and the shared cache; nothing Google-related happens without it. Everything from OpenStreetMap works either way.'),
         field('Proxy address', el('input', { type: 'url', value: prefs.proxyUrl || '', placeholder: 'https://eumaps-proxy.example.workers.dev', onChange: (e) => onChange('proxyUrl', e.target.value.trim()) })),
         field('Group key', el('input', { type: 'password', value: prefs.proxyKey || '', autocomplete: 'off', onChange: (e) => onChange('proxyKey', e.target.value.trim()) })),
@@ -1043,8 +1093,8 @@ export function whatLeaves(prefs = {}, liveDefaults = [], record = null) {
       ? `Place names elsewhere: only when you tap “Search place names”, and only after you agreed — the words you typed and your phone’s language go to ${names.join(', ')}. One request per tap, never while typing; not your position. And, once you have agreed: when you search an area whose country or region this device cannot tell by itself, the middle of that area (rounded to about 1 km) goes there once, to learn the region — the answer is kept a year. ${consent.some((h) => names.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
       : prefs.nameAsk === false ? 'Place names from a server: switched off — nothing is sent.' : 'Place names from a server: no server is set — nothing is sent.',
     routing.length
-      ? `Routes and “real times”: only when you tap for them, and only after you agreed — your starting point and the destination(s) go to ${routing.join(', ')}. One request per tap. ${consent.some((h) => routing.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
-      : 'Routes and “real times” from a server: switched off — nothing is sent.',
+      ? `Routes and “exact minutes”: only when you tap for them, and only after you agreed — your starting point and the destination(s) go to ${routing.join(', ')}. One request per tap. ${consent.some((h) => routing.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
+      : 'Routes and “exact minutes” from a server: switched off — nothing is sent.',
     'Nothing, for transit journeys and “By transit” minutes where a timetable is on this device: they are worked out here.',
     prefs.transitFeeds !== false
       ? 'A city’s own live feed (where its timetable has one): downloaded whole from its operator while a journey or a stop’s departures are open, at most once a minute — nothing is sent with it.'

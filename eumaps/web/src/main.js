@@ -7,7 +7,8 @@ import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KI
 import { Gazetteer } from './names.js';
 import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER, nameTyped, foldedNames, openRank } from './search.js';
 import { FOOD_SHOPS } from './kinds.js';
-import { readState, writeState, forgetWritten } from './state.js';
+import { readState, writeState, forgetWritten, encodeState } from './state.js';
+import { clearedFilters, filterNames, filterLine, backStep, parseNavLink, fromWords } from './plain.js';
 import { nowAt, nowIn, evaluate as evaluateHours } from './hours.js';
 import { lonToX, latToY, TILE_ZOOM } from './overpass.js';
 import { Proxy, linkGoogleResults, restoreLinks, RatingsLoader, CapReached } from './google.js';
@@ -16,7 +17,7 @@ import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
 import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
-import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
+import { DOT, GOOGLE_ONLY_COLOR, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
 import { Chips, renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
@@ -39,10 +40,12 @@ const MIN_ZOOM_FOR_PLACES = 12;
 const PLACES_SRC = 'eumaps-places';
 const PLACES_HIT = 'eumaps-places-hit';
 const LABEL_LAYERS = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-active'];
+const NUM_LAYER = 'eumaps-places-num'; // the list's first rows, numbered on their dots
 const ME_SRC = 'eumaps-me';
 const ROUTE_SRC = 'eumaps-route'; // the way to one place, in the family's accent
 const TRANSIT_SRC = 'eumaps-transit'; // a transit journey: each leg in its line's colour, walks dashed
 const NAV_SRC = 'eumaps-nav';     // following a route: the part already behind you, drawn as passed
+const SAVED_SRC = 'eumaps-saved'; // the places a person saved: stars
 const SPOT_SRC = 'eumaps-spot';   // a spot marked by a long press, and the spot the minutes are measured from
 /** A plain ground for when no tile style can load: the dots still mean something. */
 const EMPTY_STYLE = { version: 8, sources: {}, layers: [{ id: 'eumaps-ground', type: 'background', paint: { 'background-color': '#1C1815' } }] };
@@ -54,6 +57,19 @@ const IN_ANDROID_APP = /\beumaps-android\//.test(navigator.userAgent);
 // the map starts where the person IS, not where it was left (Jim, 2026-11-20). Read before the
 // page writes its own URL.
 const START_HERE = /(?:^|[#&])here=1(?:&|$)/.test(location.hash);
+/**
+ * A door another app or the launcher opened, read from the URL before the page writes its own:
+ * nav=<a google.navigation: link> (a destination for the route sheet), find=1 (the launcher's
+ * "Search here"), saved=1 (its "Saved"). None of it is state: it is acted on once.
+ */
+function doorFromHash(hash = location.hash) {
+  const p = new URLSearchParams(hash.replace(/^#/, ''));
+  if (p.get('nav')) return { nav: parseNavLink(p.get('nav')), raw: p.get('nav') };
+  if (p.get('find') === '1') return { find: true };
+  if (p.get('saved') === '1') return { saved: true };
+  return null;
+}
+const START_DOOR = doorFromHash();
 const AWAY_RECENTRE_MS = 30 * 60 * 1000; // back after this long: the map comes back to you
 if (IN_ANDROID_APP) document.documentElement.classList.add('in-android-app');
 
@@ -162,7 +178,13 @@ function setStatus(text, isError = false, actions = []) {
   s.classList.toggle('is-error', !!isError);
   s.classList.toggle('has-acts', !!(text && actions.length));
   if (text) for (const a of actions) s.append(' ', el('button', { type: 'button', class: 'status-act', dataset: { act: a.act || '' }, onClick: a.onClick }, a.label));
+  // A thing that did not happen must be SEEN (2026-11-22): with the map folded away, or too small to
+  // show its line, the same words come as a chip that stays until it is put away — with its action.
+  if (text && isError && app.chips && mapOutOfSight()) {
+    if (!(app.errChip?.isConnected && app.errChipText === text)) { app.errChip?.remove(); app.errChip = app.chips.warn(text, actions[0]?.label || null, actions[0]?.onClick || null); app.errChipText = text; }
+  } else if (app.errChip) { app.errChip.remove(); app.errChip = null; app.errChipText = ''; }
 }
+function mapOutOfSight() { const w = $('#map-wrap'); return !w || w.classList.contains('is-collapsed') || w.getBoundingClientRect().height < 64; }
 
 function units() {
   if (app.prefs.units !== 'auto') return app.prefs.units;
@@ -194,7 +216,10 @@ async function boot() {
   app.rtFeeds = new RealtimeFeeds({ pageHeaders: !IN_ANDROID_APP, send: (key, kind, bytes, fetchedAt, url) => app.travel.transit.realtime({ key, kind, url, bytes, fetchedAt }) });
   refreshShelf().then(() => app.shelf.sweep()).then(() => app.shelf.keepUpToDate()).then((done) => {
     if (done?.length) { refreshShelf(); notify(`Timetable kept up to date: ${done.length} cit${done.length === 1 ? 'y' : 'ies'} refreshed.`); }
-  }).catch(() => {});
+  }).catch(() => {
+    // Asked for ("Keep up to date") and not done: said, once, where it is seen — not while offline (then nothing could be checked anyway).
+    if (navigator.onLine !== false && (app.travel?.cities || []).some((c) => c.keepUp)) notify('The timetables you keep up to date could not be checked just now — they stay as they are (Settings › Transit: Refresh).');
+  });
   if (IN_ANDROID_APP) { try { window.EumapsAndroid?.transitClient?.(TRANSIT_CLIENT); } catch { /* an older app */ } }
   app.from = readFrom();
   setFoodLayer();
@@ -228,6 +253,7 @@ async function boot() {
   initControls();
   applyStateToControls();
   runSearch(); // chips for a query that arrived in the URL, before any places load
+  drawSaved();
   // Opened afresh: where you are, when location is allowed and on (the app says so with here=1; a web
   // page opened without a view of its own asks the browser whether it was allowed already).
   if (START_HERE || (!IN_ANDROID_APP && !app.urlHadView)) locateQuietly();
@@ -240,15 +266,18 @@ async function boot() {
     onChange: () => { if (!$('#settings').hidden) openSettings(); },
   });
   // The Android app's Back: close what is open first; false = let Android step back.
-  window.__eumapsBack = () => {
-    if (!$('#ask').hidden) { answerAsk(false); return true; }
-    if (!$('#settings').hidden || !$('#filters').hidden || !$('#kinds').hidden || !$('#gear-menu').hidden || !$('#legend').hidden) { closeModals(); return true; }
-    if (!$('#sheet').hidden) { if (app.cardFull) setCardFull(false); else closePlace(); return true; } // details → strip → gone
-    return false;
-  };
+  window.__eumapsBack = () => backOnce();
+  // The browser's own Back (and the Android app's, once nothing here is open) closes what is open first: see syncHistory.
+  window.addEventListener('popstate', onPopState);
+  if (START_DOOR) openDoor(START_DOOR);
   // A hook for the UI smoke test (tests/app.test.html): inject an Overpass fixture and read results.
-  window.__eumaps = { app, cityHere, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, planTransit, selectJourney, closeRoutes, showStopPopup, transitFeatures, drawRoute, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
+  window.__eumaps = { app, openSettings, backOnce, openDoor, clearFilters, cityHere, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, planTransit, selectJourney, closeRoutes, showStopPopup, transitFeatures, drawRoute, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
   window.addEventListener('hashchange', () => {
+    // Back over an entry this page wrote for a card or a route (syncHistory): the URL already says what is shown.
+    if (location.hash.replace(/^#/, '') === encodeState(app.state)) return;
+    // A door (a navigation link from another app, a launcher shortcut): acted on once; the search and the map stay as they are.
+    const door = doorFromHash();
+    if (door) { forgetWritten(); persist(); openDoor(door); return; }
     const here = /(?:^|[#&])here=1(?:&|$)/.test(location.hash); // the widget's door, location allowed: around you
     forgetWritten();
     app.state = readState();
@@ -309,6 +338,7 @@ function initMap() {
   for (const id of LABEL_LAYERS) app.map.on('click', id, onMapTap); // a name is as good a target as its dot
   app.map.on('click', onMapLabelTap); // …and so is any other name the map draws: the same card for it
   app.map.on('click', 'eumaps-transit-stops', onStopTap); // a stop of the drawn journey: its name and times
+  app.map.on('click', 'eumaps-saved', onSavedTap); // a star: that saved place's card
   app.map.on('mouseenter', 'eumaps-transit-stops', () => { app.map.getCanvas().style.cursor = 'pointer'; });
   app.map.on('mouseleave', 'eumaps-transit-stops', () => { app.map.getCanvas().style.cursor = ''; });
   app.map.on('mouseenter', PLACES_HIT, () => { app.map.getCanvas().style.cursor = 'pointer'; });
@@ -538,6 +568,10 @@ function ensureLayers() {
     });
   }
   ensureLabels();
+  // Saved places: stars over the dots (a tap opens the place).
+  if (!m.getSource(SAVED_SRC)) m.addSource(SAVED_SRC, { type: 'geojson', data: savedFeatures() });
+  try { if (!m.hasImage('eumaps-star')) m.addImage('eumaps-star', starImage(), { pixelRatio: 2.6 }); } catch { /* a map that takes no images */ }
+  if (!m.getLayer('eumaps-saved')) m.addLayer({ id: 'eumaps-saved', type: 'symbol', source: SAVED_SRC, layout: { 'icon-image': 'eumaps-star', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   // A marked spot is a ring (not a place's dot); the spot the minutes are measured from is a filled one.
   if (!m.getSource(SPOT_SRC)) m.addSource(SPOT_SRC, { type: 'geojson', data: spotFeatures() });
   if (!m.getLayer('eumaps-spot')) m.addLayer({ id: 'eumaps-spot', type: 'circle', source: SPOT_SRC, paint: { 'circle-radius': 8, 'circle-color': ['case', ['==', ['get', 'role'], 'from'], '#E4DACD', 'rgba(0,0,0,0)'], 'circle-stroke-color': ['case', ['==', ['get', 'role'], 'from'], '#14110E', '#E8B84B'], 'circle-stroke-width': 3 } });
@@ -569,6 +603,10 @@ function ensureLabels() {
   const add = (layer) => { if (!m.getLayer(layer.id)) { try { m.addLayer(layer); } catch { /* a style without usable fonts: dots only */ } } };
   add({ id: LABEL_LAYERS[0], type: 'symbol', source: PLACES_SRC, minzoom: LABEL_ALL_ZOOM, filter: ['all', named, ['!=', ['get', 'lead'], 1], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#CDBFAE') });
   add({ id: LABEL_LAYERS[1], type: 'symbol', source: PLACES_SRC, filter: ['all', named, ['==', ['get', 'lead'], 1], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#F3E9DC') });
+  // The first rows' numbers on their dots (the list shows the same number): how a row and a dot are told to be one place.
+  add({ id: NUM_LAYER, type: 'symbol', source: PLACES_SRC, filter: ['>', ['get', 'num'], 0],
+    layout: { 'text-field': ['to-string', ['get', 'num']], 'text-font': layout['text-font'], 'text-size': 11, 'text-ignore-placement': true, 'symbol-sort-key': ['get', 'num'] },
+    paint: { 'text-color': '#14110E', 'text-halo-color': '#F3E9DC', 'text-halo-width': 1.4 } });
   add({ id: LABEL_LAYERS[2], type: 'symbol', source: PLACES_SRC, filter: ['all', named, ['==', ['get', 'rank'], 'active']], layout: { ...layout, 'text-size': 13, 'text-allow-overlap': true }, paint: paint(DOT.active.color) });
 }
 
@@ -604,7 +642,7 @@ function onMapLabelTap(e) {
   if (Date.now() - (app.spotAt || 0) < 900) return; // the finger lifting after a long press is not a tap on a label
   let feats = [];
   try {
-    const ours = [PLACES_HIT, ...LABEL_LAYERS, 'eumaps-transit-stops'].filter((id) => m.getLayer(id));
+    const ours = [PLACES_HIT, ...LABEL_LAYERS, 'eumaps-transit-stops', 'eumaps-saved'].filter((id) => m.getLayer(id));
     if (ours.length && m.queryRenderedFeatures(e.point, { layers: ours }).length) return; // a result: onMapTap has it
     feats = m.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]]);
   } catch { return; }
@@ -629,7 +667,6 @@ function initControls() {
   $('#search-area').addEventListener('click', () => { if (searchHere('rigid')) { $('#list-wrap').scrollTop = 0; scheduleGoogle(); } });
   $('#legend-btn').addEventListener('click', toggleLegend);
   $('#ranked-btn').addEventListener('click', toggleLegend);
-  $('#brand').addEventListener('click', openSettings);
   initGearMenu();
   initDivider();
   initListPull();
@@ -638,6 +675,7 @@ function initControls() {
   initSheetSwipe($('#kinds'));
   $('#filters-btn').addEventListener('click', () => { const f = $('#filters'); const open = f.hidden; closeModals(); if (open) { f.hidden = false; $('#scrim').hidden = false; $('#filters-btn').setAttribute('aria-expanded', 'true'); } });
   $('#filters-close').addEventListener('click', closeModals);
+  for (const id of ['#clear-filters', '#filters-clear']) $(id)?.addEventListener('click', clearFilters);
   initSheetSwipe($('#filters'));
   // Filter and sort live in the list's own header. They narrow and reorder the SAME search: the area stays.
   const reorder = () => { app.state.scroll = 0; persist(); applyStateToControls(); runSearch(); $('#list-wrap').scrollTop = 0; };
@@ -652,11 +690,13 @@ function initControls() {
     reorder();
   });
   $('#within').addEventListener('change', (e) => { app.state.filters.withinMin = +e.target.value || 0; reorder(); });
-  for (const b of document.querySelectorAll('#mode-seg .seg-btn')) b.addEventListener('click', () => setMode(b.dataset.mode));
+  // Transit is always offered: where no timetable covers the starting point it says why, and what to do (2026-11-22: it used to vanish).
+  for (const b of document.querySelectorAll('#mode-seg .seg-btn')) b.addEventListener('click', () => { if (b.dataset.mode === 'transit' && !transitHere()) noTimetable(); else setMode(b.dataset.mode); });
   $('#from-pill').addEventListener('click', () => setFrom(null));
   $('#real-times').addEventListener('click', realTimes);
   $('#ask-yes').addEventListener('click', () => answerAsk(true));
   $('#ask-no').addEventListener('click', () => answerAsk(false));
+  $('#ask-alt')?.addEventListener('click', () => answerAsk('alt'));
   $('#ask').addEventListener('click', (e) => { if (e.target === $('#ask')) answerAsk(false); });
   const kf = $('#kind-filters');
   for (const g of KIND_GROUPS) {
@@ -675,7 +715,8 @@ function initControls() {
   });
   $('#list-wrap').addEventListener('scroll', () => { clearTimeout(app.scrollTimer); app.scrollTimer = setTimeout(() => { app.state.scroll = $('#list-wrap').scrollTop; persist(); }, 250); }, { passive: true });
   $('#scrim').addEventListener('click', closeModals);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__eumapsBack(); });
+  // Escape closes what is open, as Back does — but never wipes the words typed (that step is Back's alone).
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') backOnce({ keepSearch: true }); });
   document.addEventListener('pointerdown', (e) => { if (!$('#legend').hidden && !e.target.closest('#legend, #legend-btn, #ranked-btn')) closeLegend(); });
   // In the Android app every outside link (Google Maps, a website, a phone number) is the phone's to open.
   document.addEventListener('click', (e) => {
@@ -728,18 +769,53 @@ function applyStateToControls() {
   const within = $('#within');
   within.value = String(s.filters.withinMin || 0); within.classList.toggle('is-on', !!s.filters.withinMin);
   syncModeSeg();
-  // "By transit" is offered only where a timetable on this device covers where the minutes are measured from.
+  // "By transit" works where a timetable on this device covers where the minutes are measured from; elsewhere it
+  // stays on show, ghosted — a tap says why and offers the timetable (never hidden: feedback_sleek_until_asked "ghost, don't hide").
   const tb = $('#mode-seg [data-mode="transit"]');
-  if (tb) tb.hidden = !app.travel?.cityAt(app.originUsed || app.from || (app.map ? { lat: app.map.getCenter().lat, lon: app.map.getCenter().lng } : null));
+  if (tb) { const can = transitHere(); tb.hidden = false; tb.classList.toggle('is-ghost', !can); tb.title = can ? 'Minutes by public transport, from the timetable on this device' : 'No timetable for this city is on this device — tap for what to do'; }
   $('#from-pill').hidden = !app.from;
   $('#from-name').textContent = app.from ? `From ${app.from.name}` : '';
-  const ownPill = new Set(['openNow', 'openArrive', 'openFor', 'withinMin']); // these have their own controls in the header
-  const n = Object.entries(s.filters).reduce((acc, [k, v]) => acc + (ownPill.has(k) ? 0 : Array.isArray(v) ? v.length : v ? 1 : 0), 0);
+  // The Filters pill counts EVERY filter that is on (2026-11-22) — the header's own pills too: they scroll out
+  // of sight, and a filter narrowing the list unseen is the fault this count is for.
+  const n = activeFilterNames().length;
   const fb = $('#filters-btn');
   fb.classList.toggle('is-on', n > 0); fb.classList.toggle('has-count', n > 0); fb.dataset.count = n;
+  fb.setAttribute('aria-label', n ? `Filters, ${n} on` : 'Filters');
+  const fc = $('#filters-clear'); if (fc) fc.hidden = !n;
+}
+
+/** The filters that are on, by the names their controls carry (plain.js). */
+function activeFilterNames() {
+  return filterNames(app.state.filters, { kindName: (k) => KINDS[k] || k, catName: (id) => app.cats.find((c) => c.id === id)?.name || null });
+}
+
+/** "Clear filters": every filter off at once — with the way back. The search, the area and the order stay. */
+function clearFilters() {
+  const was = JSON.parse(JSON.stringify(app.state.filters));
+  const put = (f) => { app.state.filters = f; app.state.scroll = 0; persist(); applyStateToControls(); app.listSig = ''; runSearch(); $('#list-wrap').scrollTop = 0; };
+  put(clearedFilters());
+  notify('Filters cleared.', () => put(was));
+}
+
+/** Under the list's header while any filter is on: how many places pass, which filters, and the way out. */
+function syncFilterLine() {
+  const line = $('#filter-line');
+  if (!line) return;
+  const text = filterLine({ shown: app.results.length, total: app.unfiltered, names: app.filterNames || [] });
+  line.hidden = !text;
+  const w = $('#filter-words');
+  if (w.textContent !== text) w.textContent = text;
+}
+
+/** Does a timetable on this device cover where the minutes are measured from? */
+function transitHere() { return !!app.travel?.cityAt(app.originUsed || app.from || (app.map ? { lat: app.map.getCenter().lat, lon: app.map.getCenter().lng } : null)); }
+function noTimetable() {
+  if (!app.chips) return;
+  app.chips.offer('No timetable for this city is on this device, so minutes by public transport cannot be shown here.', () => openSettings({ focus: 'timetables' }), 'Get one');
 }
 
 function persist(opts) {
+  if (opts?.push) app.searchPushes = (app.searchPushes || 0) + 1; // a search to step back to (backOnce)
   writeState(app.state, opts);
   // The map's last view, kept apart from the URL: a start with a bare URL returns to it.
   if (app.state.view) { try { localStorage.setItem(LAST_VIEW_KEY, JSON.stringify(app.state.view)); } catch { /* storage may be blocked */ } }
@@ -798,7 +874,9 @@ function initDivider() {
     const h = height();
     if (moved) settle(h);
     else if (isClosed() || h < 8) settle(openH()); // a tap on the bar at the bottom brings the list back; on a folded map, the map
-    else settle(0); // a tap: hide the map
+    // A tap with both on show does NOT hide the map any more (2026-11-22: a stray touch on a 28 px bar took the
+    // whole map away). The bar is for dragging; said once, where the finger is.
+    else { settle(h, { remember: false, exact: true }); if (!app.barHinted) { app.barHinted = true; notify('Drag this bar up or down to size the map.'); } }
   };
   d.addEventListener('pointerup', end);
   d.addEventListener('pointercancel', end);
@@ -822,7 +900,7 @@ function syncBar() {
   const folded = !closed && $('#map-wrap').classList.contains('is-collapsed');
   $('#divider').classList.toggle('map-folded', folded);
   $('#bar-label').textContent = closed ? 'List' : folded ? 'Show the map' : 'List';
-  $('#divider').setAttribute('aria-label', closed ? 'Show the list' : folded ? 'Show the map' : 'Map size: drag, or tap to hide and show the map');
+  $('#divider').setAttribute('aria-label', closed ? 'Show the list' : folded ? 'Show the map' : 'Map size: drag up or down');
 }
 
 /**
@@ -1027,7 +1105,12 @@ function searchBounds() { return app.session.area || paddedArea(currentBounds())
  */
 function searchHere(mode = 'around') {
   if (!app.map) return false;
-  if (app.map.getZoom() < MIN_ZOOM_FOR_PLACES) { setStatus('Zoom in to search (city level).'); return false; }
+  if (app.map.getZoom() < MIN_ZOOM_FOR_PLACES) {
+    // Never only "zoom in" (2026-11-22): what to do, with the one tap that does it.
+    setStatus(app.state.query.trim() ? 'The map is too far out to look for that. Is it a town or an address? The list below takes you there — or zoom in to a city.' : 'The map is too far out to list places. Type a town in the search box, zoom in to a city, or use your location.', false, [{ label: 'Use my location', act: 'locate', onClick: locate }]);
+    app.listSig = ''; // the list's own words follow
+    return false;
+  }
   app.session.searchAt(currentView(), mode);
   app.areaSettled = false;
   app.areaDeviceOnly = false; // this one asks for what the device lacks
@@ -1047,7 +1130,7 @@ function syncOffer() {
   const b = $('#search-area'), q = !!app.state.query.trim();
   // Nothing searched and the list followed the map onto ground this device does not hold: the
   // one way to bring its cuisines and hours is a tap, never the pan itself (docs/LIVE_DATA.md).
-  b.textContent = q ? 'Search this area' : 'Load places here';
+  // ONE label for the one act (2026-11-22; it was “Load places here” without words): look for places where the map is now.
   b.hidden = !((q ? app.session.offer : app.areaDeviceOnly) && app.map.getZoom() >= MIN_ZOOM_FOR_PLACES);
 }
 
@@ -1328,7 +1411,8 @@ async function lookupStreets() {
  */
 async function searchNamesOnline() {
   const q = app.state.query.trim();
-  if (!q || !serviceOn(app.prefs, 'names')) return;
+  if (!q) return;
+  if (!serviceOn(app.prefs, 'names')) { setUpNames(); return; }
   if (!(await ensureConsent('names', 'names', { q, about: ROUTE.services.names.about }))) return;
   const host = serverHost(serviceUrl(app.prefs, 'names'));
   setStatus(`Asking ${host} for “${q}”…`);
@@ -1339,6 +1423,17 @@ async function searchNamesOnline() {
     setStatus(r.hits.length ? `${r.asked ? host : 'Already on this device'}: ${r.hits.length} place${r.hits.length === 1 ? '' : 's'} by that name.` : `${host} knows no place called “${q}”.`);
   } catch (e) { setStatus(routeMessage(e), true); }
   app.listSig = ''; renderList();
+}
+
+/**
+ * "Search place names online" where no place-name server is set (none is built in — route.js): the
+ * button opens the ONE setting that switches it on, at that setting; once it is set there, the
+ * search for the words typed runs (after its ask). No server is picked by the app.
+ */
+function setUpNames() {
+  app.wantNames = app.state.query.trim();
+  openSettings({ focus: 'names' });
+  notify(app.prefs.nameAsk === false ? 'One step first: tick “Allow asking a place-name server” here.' : 'One step first: choose a place-name search here. Your search then runs — after asking you once.');
 }
 
 /** The "Go there" rows for the current query: the baked gazetteer's, the streets', the server's. */
@@ -1371,17 +1466,48 @@ function goTo(hit) {
   // "By that name, nearby" (a place of the typed name just beyond the searched area): the list moves
   // there with the same words (Jim, 2026-11-21) — that tap is the search there.
   if (hit.near && app.state.query.trim() && searchHere('around')) { notify(`${hit.name} — the list is now around it.`); return; }
-  notify(`${hit.name} — ${app.state.query.trim() ? '“Search this area” looks for places here' : 'its places come with “Load places here” or a search'}.`);
+  notify(`${hit.name} — ${app.state.query.trim() ? '“Search this area” looks for places here' : 'its places come with “Search this area” or a search'}.`);
 }
 
 // ── saved places, taught words (both on this device only) ─────────────────
 function isSaved(p) { return app.saved.some((x) => x.key === p.key); }
 async function toggleSaved(p) {
+  const was = app.saved;
   app.saved = isSaved(p) ? app.saved.filter((x) => x.key !== p.key) : [...app.saved, { key: p.key, name: p.name || p.label || `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, what: p.kind === 'spot' ? 'Marked spot' : p.kind === 'named_place' ? p.label || 'Place' : KINDS[p.kind] || p.label || 'Place', kind: p.kind, lat: p.lat, lon: p.lon }];
-  await settings.set('saved', app.saved);
+  // Not kept (storage full or blocked): said, and the star is not left lit over nothing.
+  try { await settings.set('saved', app.saved); } catch { app.saved = was; drawSaved(); redrawCard(); app.chips?.warn('Could not save this on the device — its storage is full or blocked for eumaps.'); return; }
   tellFamilyPlaces(app.saved, app.prefs);
-  notify(isSaved(p) ? 'Saved on this device — the gear lists your saved places.' : 'Taken off your saved places.', () => toggleSaved(p));
+  drawSaved();
+  notify(isSaved(p) ? 'Saved on this device — a star on the map, and listed under “Saved”.' : 'Taken off your saved places.', () => toggleSaved(p));
   redrawCard();
+}
+
+/** A saved place as the place its card shows when it is not among the results. */
+function savedPlace(s) {
+  return app.places.get(s.key) || { key: s.key, source: 'goto', osm: null, kind: s.kind && KINDS[s.kind] ? s.kind : 'named_place', label: s.what, name: s.name, lat: s.lat, lon: s.lon, cuisines: [], diet: {}, names: {}, tags: {}, hours: null, hoursRaw: null, general: true };
+}
+/** The saved places on the map: a star each (2026-11-22: they were only a list behind the gear). */
+function savedFeatures() {
+  return { type: 'FeatureCollection', features: (app.saved || []).filter((s) => isFinite(s.lat) && isFinite(s.lon)).map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: { key: s.key, name: s.name || '' } })) };
+}
+function drawSaved() { app.map?.getSource(SAVED_SRC)?.setData(savedFeatures()); }
+function onSavedTap(e) {
+  const s = (app.saved || []).find((x) => x.key === e.features?.[0]?.properties?.key);
+  if (!s) return;
+  const r = app.results.find((x) => x.place.key === s.key);
+  if (r) openPlace(r); else openLoose(savedPlace(s));
+}
+/** The star, drawn here (no image file, no font needed): the family's amber on a dark edge. */
+function starImage(size = 56) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d'), r = size / 2;
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rad = i % 2 ? r * 0.4 : r * 0.88; g[i ? 'lineTo' : 'moveTo'](r + rad * Math.cos(a), r + rad * Math.sin(a)); }
+  g.closePath();
+  g.lineJoin = 'round'; g.lineWidth = size / 12; g.strokeStyle = '#14110E'; g.stroke();
+  g.fillStyle = '#E8B84B'; g.fill();
+  return g.getImageData(0, 0, size, size);
 }
 
 // ── two places side by side (2026-11-21, minimal: docs/DECISIONS.md › Compare) ──
@@ -1447,8 +1573,8 @@ function openKinds({ teach = '', saved = false, recent = false } = {}) {
     actions: [{ label: 'Clear recent places', act: 'clear-recent', onClick: async () => { const was = app.recent || []; closeModals(); await clearRecent(); notify('Recent places cleared.', async () => { app.recent = was; await settings.set('recent', was); }); } }],
   } : saved ? {
     title: 'Saved places', groups: [], onClose: closeModals,
-    note: 'Kept on this device only. A tap goes there; its card offers “Minutes from here”.',
-    saved: app.saved.map((p) => ({ ...p, onGo: () => { closeModals(); goTo({ name: p.name, what: p.what, kind: p.kind === 'spot' ? null : p.kind, key: p.key, lat: p.lat, lon: p.lon, zoom: 16.5 }); }, onRemove: async () => { app.saved = app.saved.filter((x) => x.key !== p.key); await settings.set('saved', app.saved); tellFamilyPlaces(app.saved, app.prefs); if (app.saved.length) openKinds({ saved: true }); else closeModals(); } })),
+    note: app.saved.length ? 'Kept on this device only, and drawn on the map as stars. A tap goes there; its card offers “Minutes from here”.' : 'Nothing saved yet. Open any place and tap “Save” (the star) on its card: it is kept on this device, listed here and drawn on the map as a star.',
+    saved: app.saved.map((p) => ({ ...p, onGo: () => { closeModals(); goTo({ name: p.name, what: p.what, kind: p.kind === 'spot' ? null : p.kind, key: p.key, lat: p.lat, lon: p.lon, zoom: 16.5 }); }, onRemove: async () => { app.saved = app.saved.filter((x) => x.key !== p.key); await settings.set('saved', app.saved); tellFamilyPlaces(app.saved, app.prefs); drawSaved(); redrawCard(); if (app.saved.length) openKinds({ saved: true }); else closeModals(); notify(`${p.name} taken off your saved places.`, () => toggleSaved(p)); } })),
   } : teach ? {
     title: `What is “${teach}”?`, groups: [...food, ...general], onClose: closeModals,
     note: 'Pick the kind of place it means. eumaps remembers it on this device; Settings lists what you taught.',
@@ -1638,6 +1764,10 @@ function runSearch() {
   app.results = searchPlaces(inView, chips, filters, app.state.sort, ctx);
   applyCats(inView, ctx);
   liftNamed(app.results);
+  // With any filter on: how many places the same search finds WITHOUT them — the list says "12 of 84 pass
+  // your filters: …" (2026-11-22: an emptied list used to blame the map and name no filter).
+  app.filterNames = activeFilterNames();
+  app.unfiltered = app.filterNames.length ? searchPlaces(inView, chips, { ...DEFAULT_FILTERS }, 'nearest', ctx).length : null;
   if (hasWords) findNamedBeyond(b, origin);
   // Nothing searched: what is around here, over every food place in the area (renderOverview) — with
   // Open now (or Open for…) on, over the places that are open, as the list is (Jim, 2026-11-21).
@@ -1651,16 +1781,17 @@ function runSearch() {
   } else app.overview = null;
   renderChips($('#chips'), app.parsed.chips, app.state.chipOverrides, (key, weight) => {
     if (key === null) app.state.chipOverrides = {};
-    else for (const k of [].concat(key)) app.state.chipOverrides[k] = weight;
+    else for (const k of [].concat(key)) { if (weight == null) delete app.state.chipOverrides[k]; else app.state.chipOverrides[k] = weight; } // null: on again, at the search's own weight
     persist(); runSearch();
   }, { terms: app.parsed.terms, match: app.state.match, counts: chipCounts(inView, filters, ctx), onMatch: (m) => { app.state.match = m; app.state.scroll = 0; persist(); runSearch(); scheduleGoogle(); } });
   // A word that means different things in two languages: the reading taken, the other one tap away.
   renderReadings($('#readings'), app.parsed.readings, { onPick: (phrase, lang) => { app.state.readings = { ...(app.state.readings || {}), [phrase]: lang }; app.state.chipOverrides = {}; app.state.scroll = 0; persist(); runSearch(); explicitSearch(); } });
   // Nothing searched: food kinds first, then one "More kinds" for everything else.
   if (hasWords || !app.knowledge.quickFood.length) $('#quick').hidden = true;
-  else if ($('#quick').hidden || !$('#quick').childElementCount) renderQuickKinds($('#quick'), { food: app.knowledge.quickFood.map((k) => ({ kind: k, label: KINDS[k] })), onPick: (f) => searchKind(f.label), onMore: () => openKinds() });
+  else if ($('#quick').hidden || !$('#quick').childElementCount) renderQuickKinds($('#quick'), { food: app.knowledge.quickFood.map((k) => ({ kind: k, label: KINDS[k] })), onPick: (f) => searchKind(f.label), onMore: () => openKinds(), onSaved: () => openKinds({ saved: true }) });
   if (app.listQuery === app.state.query) $('#chips').scrollLeft = chipScroll; // a reload of the same search leaves the row where it was scrolled
   renderList();
+  syncFilterLine();
   renderMarkers();
   // The place named in the URL (or open before a restart): open it once it is here.
   if (app.pendingPlace) {
@@ -1736,11 +1867,18 @@ function catPreview(draft) {
 /** The editor for one category (null = a new one), in the sheet the kinds use. */
 function openCatEditor(cat) {
   closeModals();
+  // Work half done survives the sheet being put away (×, Back, a tap outside): only Cancel, Save and Delete end it.
+  const blank = cat ? JSON.parse(JSON.stringify(cat)) : { id: '', name: '', terms: [{ text: '', w: 3 }], saved: false };
+  const kept = app.catDraft && app.catDraft.id === blank.id ? app.catDraft : null;
+  if (kept && JSON.stringify(kept) !== JSON.stringify(blank)) notify('What you hadn’t saved is back. Save to keep it, Cancel to drop it.');
+  app.catDraft = kept || blank;
   renderCatEditor($('#kinds'), {
-    cat: cat ? JSON.parse(JSON.stringify(cat)) : { id: '', name: '', terms: [{ text: '', w: 3 }], saved: false },
+    cat: app.catDraft,
     preview: catPreview,
     onClose: () => { closeModals(); openFilters(); },
+    onCancel: () => { app.catDraft = null; closeModals(); openFilters(); },
     onSave: async (c) => {
+      app.catDraft = null;
       const isNew = !c.id;
       if (isNew) c.id = Math.random().toString(36).slice(2, 8);
       app.cats = isNew ? [...app.cats, c] : app.cats.map((x) => (x.id === c.id ? c : x));
@@ -1750,6 +1888,7 @@ function openCatEditor(cat) {
       closeModals(); openFilters();
     },
     onDelete: cat ? async () => {
+      app.catDraft = null;
       app.cats = app.cats.filter((x) => x.id !== cat.id);
       app.state.filters.cats = (app.state.filters.cats || []).filter((id) => id !== cat.id);
       await settings.set('categories', app.cats);
@@ -1961,8 +2100,10 @@ function initLongPress() {
 
 // The ask before something leaves the phone: what, to whom, when (route.js consentText). One at a time.
 let askDone = null;
-function ask({ title, lines, confirm }) {
+function ask({ title, lines, confirm, alt = '' }) {
   answerAsk(false);
+  const ab = $('#ask-alt');
+  if (ab) { ab.hidden = !alt; ab.textContent = alt; } // a second way to say yes (resolves 'alt')
   $('#ask-title').textContent = title;
   $('#ask-body').replaceChildren(...lines.map((l) => el('p', {}, l)));
   $('#ask-yes').textContent = confirm;
@@ -1972,7 +2113,7 @@ function ask({ title, lines, confirm }) {
 function answerAsk(yes) {
   $('#ask').hidden = true;
   const done = askDone; askDone = null;
-  done?.(!!yes);
+  done?.(yes === 'alt' ? 'alt' : !!yes);
 }
 
 /**
@@ -2014,6 +2155,35 @@ async function realTimes() {
 
 function redrawCard() { if (app.openResult && !$('#sheet').hidden) showCard(app.openResult); }
 
+// ── where a way starts (2026-11-22: it started from "the middle of the searched area" with only the legend saying so) ──
+/**
+ * Route was tapped: from where? A spot the person chose, or their position, needs no question. With
+ * neither, they are ASKED — their location (the usual permission, on this tap), or the middle of
+ * the map (remembered until the page closes), with how to pick any other start, in words.
+ * → {} (the list's own starting point) | { from } | null (not now).
+ */
+async function routeStart() {
+  if (app.from || app.me || app.startChoice) return {};
+  const a = await ask({ title: 'Route from where?', lines: ['eumaps does not know where you are yet.', 'With your location, the way starts where you stand. Without it, it starts from the middle of the map.', 'Any other start: open that place (search for it, or hold a finger on the map) and tap “Minutes from here” on its card.'], confirm: 'Use my location', alt: 'From the middle of the map' });
+  if (a === 'alt') { app.startChoice = 'centre'; return {}; }
+  if (!a) return null;
+  const me = await whereAmI();
+  return me ? { from: { lat: me.lat, lon: me.lon, name: 'Where you are' } } : null;
+}
+async function startThen(run) { const s = await routeStart(); if (s) run(s.from ? { from: s.from } : {}); }
+
+/** "Change" on the From line: the same two starts, and the way drawn is found again from the one chosen. */
+async function changeStart(res) {
+  const p = res.place;
+  const a = await ask({ title: 'Start from where?', lines: ['The way can start where you are, or at the middle of the map as it stands now.', 'Any other start: open that place (search for it, or hold a finger on the map) and tap “Minutes from here” on its card.'], confirm: 'Where I am', alt: 'The middle of the map' });
+  if (!a) return;
+  let from;
+  if (a === 'alt') { const b = currentBounds(); from = { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2, name: 'the middle of the map' }; app.startChoice = 'centre'; }
+  else { const me = await whereAmI(); if (!me) return; from = { lat: me.lat, lon: me.lon, name: 'Where you are' }; }
+  if (app.tplan?.key === p.key && !app.route?.coords) showTransit(res, { from });
+  else showRoute(app.route?.key === p.key && app.route.mode ? app.route.mode : travelMode() === 'bike' ? 'bike' : 'walk', res, { from });
+}
+
 /**
  * The way to the open place, by `mode`: from the street network on this device where there is
  * one; otherwise ONE request to the routing server — after the ask, and only if servers are
@@ -2037,7 +2207,7 @@ async function showRoute(mode = travelMode(), res = app.openResult, { from = nul
     if (!route) return fail('No way there was found.');
   }
   if (app.route !== ask) return; // closed, or another route asked for, meanwhile
-  app.route = { key, ...route, mode, res, name: p.name || '' };
+  app.route = { key, ...route, mode, res, name: p.name || '', fromName: from?.name || '' };
   drawRoute(); redrawCard();
   // The way is drawn on the map: show some map if the card had all of it.
   if (stackedLayout() && app.divider && app.divider.height() < 140) app.divider.settle(Math.round($('.main').clientHeight * 0.42), { remember: false });
@@ -2114,7 +2284,7 @@ async function askTransitServer(res = app.openResult, when = null, { from = null
   const journeys = rows.map((x) => x.j);
   const result = { journeys, walk: r.walk, city: null, server: { host: r.host, credit: r.credit, at: r.at, live: rows.some((x) => x.live?.anyLive) } };
   const sel = journeys.length ? bestJourney(journeys, when.mode === 'arrive') : 0;
-  app.tplan = { key, when, result, sel, live: rows[sel]?.live ? { ...rows[sel].live, host: r.host, credit: r.credit } : null, liveRows: rows.map((x) => x.live), liveHost: r.host, res, name: p.name || '' };
+  app.tplan = { key, when, result, sel, live: rows[sel]?.live ? { ...rows[sel].live, host: r.host, credit: r.credit } : null, liveRows: rows.map((x) => x.live), liveHost: r.host, res, name: p.name || '', fromName: from?.name || '' };
   if (journeys.length && app.route) { app.route = null; drawRoute(); }
   drawTransit(); redrawCard();
   if (journeys.length) bringIntoView(journeyCoords(journeys[sel]));
@@ -2150,6 +2320,7 @@ function drawRoutePill() {
   const pill = $('#route-pill');
   syncRouteFocus();
   syncNav();
+  syncHistory();
   if (!pill) return;
   if (app.nav) { drawNavPill(pill); return; }
   const t = app.tplan, j = t?.result?.journeys?.[t.sel || 0];
@@ -2307,7 +2478,7 @@ function syncRouteFocus() {
     m.setPaintProperty('eumaps-places-dot', 'circle-opacity', on ? faded : app.dotPaint.o);
     m.setPaintProperty('eumaps-places-dot', 'circle-stroke-opacity', on ? faded : app.dotPaint.so);
     m.setPaintProperty('eumaps-places-glow', 'circle-opacity', on ? 0 : app.dotPaint.g);
-    for (const id of LABEL_LAYERS.slice(0, 2)) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible');
+    for (const id of [...LABEL_LAYERS.slice(0, 2), NUM_LAYER]) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible');
   } catch { /* a style without our layers yet: set again on the next draw */ app.routeFocus = undefined; }
 }
 
@@ -2374,7 +2545,7 @@ async function planTransit(when = null, res = app.openResult, { from = null } = 
     app.tplan = { key, when, error: r.why === 'none' ? 'No timetable on this device covers this journey.' : `Could not work out journeys here (${r.why}).` };
     redrawCard(); return;
   }
-  app.tplan = { key, when, result: r, sel: bestJourney(r.journeys, when.mode === 'arrive'), live: null, res, name: p.name || '' };
+  app.tplan = { key, when, result: r, sel: bestJourney(r.journeys, when.mode === 'arrive'), live: null, res, name: p.name || '', fromName: from?.name || '' };
   if (!r.journeys.length && r.walk && !r.outside) {
     // no ride is worth it: walking is the way — drawn like any walking route (the card says why)
     drawTransit(); redrawCard();
@@ -2524,7 +2695,8 @@ function renderList() {
   const namesHere = aName && !canAskNames && app.prefs.nameAsk !== false && !serviceUrl(app.prefs, 'names');
   const ov = app.overview;
   const ovSig = ov ? [ov.total, ov.open, ov.cats.map((c) => c.n), ov.cuisines.slice(0, 12).map((c) => c.n), ov.thick?.dir, (app.state.filters.kinds || []).join()] : null;
-  const sig = JSON.stringify([ovSig, app.state.query, u, app.results.length, answers, goto.map((h) => h.name), canAskNames, namesHere, app.remote?.q === app.state.query ? app.remote.host : '', shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.hours.opensDay, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length, r.travel?.min, r.travel?.src, r.arrive?.state])]);
+  const farOut = !app.state.view || !!(app.map && app.map.getZoom() < MIN_ZOOM_FOR_PLACES);
+  const sig = JSON.stringify([farOut, !$('#search-area').hidden, app.filterNames, app.unfiltered, hasConsent(app.prefs, serverHost(serviceUrl(app.prefs, 'names'))), ovSig, app.state.query, u, app.results.length, answers, goto.map((h) => h.name), canAskNames, namesHere, app.remote?.q === app.state.query ? app.remote.host : '', shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.hours.opensDay, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length, r.travel?.min, r.travel?.src, r.arrive?.state])]);
   const same = sig === app.listSig && app.listQuery === app.state.query;
   const keepTop = app.listQuery === app.state.query ? wrap.scrollTop : 0;
   app.listSig = sig;
@@ -2557,7 +2729,7 @@ function renderList() {
     const prev = i ? shown[i - 1].tier : TIER.ANSWER;
     if (app.state.query && r.tier !== TIER.ANSWER && (i === 0 || prev === TIER.ANSWER) && r.tier < TIER.RELATED) frag.append(possibleHeading(answers));
     if (app.state.query && r.tier === TIER.RELATED && (i === 0 || prev < TIER.RELATED)) frag.append(relatedHeading(answers || shown.some((x) => x.tier < TIER.RELATED)));
-    const row = renderRow(r, { units: u, active: r.place.key === app.openKey, onOpen: openPlace, termCount: app.parsed.terms.length });
+    const row = renderRow(r, { units: u, active: r.place.key === app.openKey, onOpen: openPlace, termCount: app.parsed.terms.length, num: i < TOP_N ? i + 1 : 0 });
     if (r.place.google?.id && app.ratings.needs(r.place)) app.ratings.observe(row, r.place);
     frag.append(row);
   }
@@ -2567,8 +2739,12 @@ function renderList() {
     frag.append(el('li', { class: 'more-rows' }, el('button', { type: 'button', class: 'btn text', onClick: () => { app.listLimit += 300; app.listSig = ''; renderList(); renderMarkers(); } }, `Show ${more} more`)));
   }
   // A name nobody on this device knows: offer to ask the place-name server — on this tap only, after the ask.
-  const askNames = () => el('button', { type: 'button', class: 'btn text small', dataset: { act: 'ask-names' }, title: 'One request, after you agree: only the words you typed are sent', onClick: searchNamesOnline }, `Search place names on ${serverHost(serviceUrl(app.prefs, 'names'))}`);
-  const namesOnDevice = () => el('div', { class: 'names-here', dataset: { line: 'names-here' } }, 'Names are looked up on this device only. An online name search can be switched on in Settings › Getting there.');
+  // (2026-11-22: a BUTTON right here — it used to be a pointer to Settings. No server is chosen by the app: with
+  // none set, the button opens the one setting that switches the search on, and the search then runs.)
+  const nameHost = serverHost(serviceUrl(app.prefs, 'names'));
+  const askNames = () => el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'ask-names' }, title: 'One request, after you agree: only the words you typed are sent', onClick: searchNamesOnline }, `Search place names online${hasConsent(app.prefs, nameHost) ? '' : ' (asks once)'} · ${nameHost}`);
+  const namesOnDevice = () => el('div', { class: 'names-here', dataset: { line: 'names-here' } }, el('div', {}, 'Names are looked up on this device only so far.'),
+    el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'names-setup' }, title: 'Opens the one setting that switches the online name search on; nothing is sent before you agree', onClick: setUpNames }, 'Search place names online (asks once)'));
   if (canAskNames && app.results.length) frag.append(el('li', { class: 'goto-more' }, askNames()));
   else if (namesHere && app.results.length) frag.append(el('li', { class: 'goto-more' }, namesOnDevice()));
   list.append(frag);
@@ -2578,14 +2754,42 @@ function renderList() {
   $('#count').textContent = total ? `${app.state.query ? `${answers} answer${answers === 1 ? '' : 's'}` : `${total} place${total === 1 ? '' : 's'}`}${app.session.mode === 'rigid' ? ' in this view' : ''}` : '';
   if (!total) {
     empty.hidden = false;
+    // (What was being typed into “Where to?” survives a redraw of these words.)
+    const whereTyped = empty.querySelector('.where-box')?.value || '', whereFocus = !!document.activeElement?.classList?.contains('where-box');
     empty.replaceChildren();
     // The DOM's own append() writes null as the word "null": absent lines (thinNote) are dropped here.
     const say = (...nodes) => empty.append(...nodes.filter((n) => n != null && n !== false));
-    if (!app.places.size) {
-      if (!app.state.view || (app.map && app.map.getZoom() < MIN_ZOOM_FOR_PLACES)) say(el('div', { class: 'big' }, 'Where are you eating?'), el('div', {}, 'Zoom the map into a city, or use your location.'), el('button', { type: 'button', class: 'btn tonal', onClick: locate }, 'Use my location'));
-      else say(el('div', { class: 'big' }, 'No food places here yet'), el('div', {}, 'Waiting for the map and OpenStreetMap…'));
+    const here = () => el('button', { type: 'button', class: 'btn tonal', dataset: { act: 'empty-locate' }, onClick: locate }, 'Use my location');
+    const searchAgain = () => el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'empty-search' }, onClick: () => { if (searchHere('around')) scheduleGoogle(); } }, 'Search this area');
+    if (app.filterNames?.length && app.unfiltered > 0) {
+      // Places are here — the filters hide them all: say which, and offer the way out (never blame the map).
+      say(el('div', { class: 'big', dataset: { line: 'filtered-out' } }, filterLine({ shown: 0, total: app.unfiltered, names: app.filterNames })),
+        el('div', {}, 'Nothing here passes all of them.'),
+        el('button', { type: 'button', class: 'btn tonal', dataset: { act: 'empty-clear-filters' }, onClick: clearFilters }, 'Clear filters'));
+    } else if (farOut && !app.places.size) {
+      // FIRST OPEN, no location, no place (2026-11-22): a question and a box to answer it in — not the whole world and "zoom in".
+      const q = app.state.query.trim();
+      if (!q) {
+        const box = el('input', { type: 'search', class: 'where-box', name: 'where', placeholder: 'A town or an address', 'aria-label': 'Where to? A town or an address', enterkeyhint: 'search', autocomplete: 'off', spellcheck: 'false' });
+        box.value = whereTyped;
+        if (whereFocus) setTimeout(() => box.focus(), 0);
+        say(el('div', { class: 'big' }, 'Where to?'),
+          el('form', { class: 'where-form', role: 'search', dataset: { act: 'where' }, onSubmit: (e) => { e.preventDefault(); const t = box.value.trim(); if (!t) { box.focus(); return; } $('#q').value = t; setQuery(t, { push: true }); explicitSearch(); } }, box, el('button', { type: 'submit', class: 'btn tonal' }, 'Find')),
+          el('div', {}, 'eumaps takes the map there, then lists the food and places around it. Or start from where you are:'), here());
+      } else if (goto.length) {
+        say(el('div', {}, 'Tap a place above: the map goes there, and its food and places are listed.'));
+      } else if (!app.parsed.unknown.length) {
+        // Words eumaps knows ("pizza") with the whole world on the map: it needs a place to look in.
+        say(el('div', { class: 'big' }, `Where should eumaps look for “${q}”?`), el('div', {}, 'Zoom the map in to a city, or start from where you are:'), here());
+      } else {
+        say(el('div', { class: 'big' }, `“${q}” is not a place this device knows`),
+          el('div', {}, canAskNames || namesHere ? 'An online search of place names can find it:' : 'Check the spelling, try the town’s name alone, or start from where you are:'));
+        if (!canAskNames && !namesHere) say(here());
+      }
+    } else if (!app.places.size) {
+      say(el('div', { class: 'big' }, 'No places here yet'), el('div', {}, navigator.onLine === false ? 'This device is offline, and holds nothing for this part of the map.' : 'Waiting for the map and OpenStreetMap…'), navigator.onLine === false ? searchAgain() : null);
     } else if (!app.state.query) {
-      say(el('div', { class: 'big' }, 'No food places around here'), el('div', {}, 'Move the map somewhere busier and tap “Search this area”.'));
+      say(el('div', { class: 'big' }, 'No food places around here'), el('div', {}, 'Look again where the map is now, or move it somewhere busier — the list follows the map.'), searchAgain());
     } else if (app.parsed.terms.length > 1 && app.state.match === 'all') {
       say(el('div', { class: 'big' }, 'Nothing here matches all of them'), el('div', {}, `“${app.parsed.terms.map((t) => t.raw).join('”, “')}”`), thinNote(),
         el('button', { type: 'button', class: 'btn tonal small', onClick: () => { app.state.match = 'any'; persist(); runSearch(); scheduleGoogle(); } }, 'Show places matching any'));
@@ -2593,9 +2797,9 @@ function renderList() {
       // Not in the area searched, but places of that name are on this device just beyond it (listed above).
       say(el('div', { class: 'big' }, `“${app.state.query}” is not in the area searched`), el('div', {}, 'Places by that name nearby are listed above: a tap takes the map there.'));
     } else {
-      say(el('div', { class: 'big' }, `No matches for “${app.state.query}” here`), thinNote(), el('div', {}, app.parsed.unknown.length ? `“${app.parsed.unknown.join('”, “')}” isn’t a word eumaps knows yet. ` : '', 'Try a cuisine, a dish, a kind of place or a thing you need, or zoom out.'));
+      say(el('div', { class: 'big' }, `No matches for “${app.state.query}” here`), thinNote(), el('div', {}, app.parsed.unknown.length ? `“${app.parsed.unknown.join('”, “')}” isn’t a word eumaps knows yet. ` : '', 'Try a cuisine, a dish, a kind of place or a thing you need — or move the map to where more places are.'));
       // A word nobody knows: say what it means (kept on this device) — or, as a name, ask where it is.
-      if (app.parsed.unknown.length) say(el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'teach' }, onClick: () => openKinds({ teach: app.parsed.unknown[0] }) }, 'Teach eumaps this word'));
+      if (app.parsed.unknown.length) say(el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'teach' }, onClick: () => openKinds({ teach: app.parsed.unknown[0] }) }, `Tell eumaps what “${app.parsed.unknown[0]}” means`));
     }
     // …wherever nothing is listed, a name can still be asked after (on this tap only).
     if (canAskNames) say(askNames());
@@ -2618,7 +2822,7 @@ function renderMarkers() {
       geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
       // order: the list's order — names are placed in it, so the leaders get the room. lead: named at any zoom.
       // cat, lit: before a search a dot's colour says what kind of place it is, and how lit it is whether it is open now.
-      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0, cat: categoryOf(p), lit: LIT[r.hours?.state] ?? LIT.unknown, crowd: Math.round(crowd[i] * 100) / 100 },
+      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0, num: i < TOP_N ? i + 1 : 0, cat: categoryOf(p), lit: LIT[r.hours?.state] ?? LIT.unknown, crowd: Math.round(crowd[i] * 100) / 100 },
     };
   });
   app.map?.getSource(PLACES_SRC)?.setData({ type: 'FeatureCollection', features: app.placeFeatures });
@@ -2697,6 +2901,7 @@ function openPlace(result, { reveal = true } = {}) {
   for (const li of document.querySelectorAll('.row')) li.classList.toggle('is-active', li.dataset.key === app.openKey);
   renderMarkers();
   if (result.place.google?.id) app.ratings.want(result.place);
+  syncHistory();
 }
 
 /** A place as a few plain lines: its name, what it is, its address when OSM has one, and a map link. */
@@ -2707,9 +2912,11 @@ function sharePlace(place) {
   // The local name first — it is what stands there and what a map finds — with the reader's form in brackets.
   const text = [nameLine(place, phoneLanguages()) || what, place.name ? what : null, streetAddress(place).line || null, ...(place.loose ? [at, `geo:${at}`] : []), googleMapsUrl(place)].filter(Boolean).join('\n');
   if (window.EumapsAndroid?.share) { window.EumapsAndroid.share(text); return; }
-  if (navigator.share) { navigator.share({ title: place.name || 'eumaps', text }).catch(() => {}); return; }
+  // (Put away by the person: nothing to say. Anything else that stops it: the lines are copied instead, and that is said.)
+  const copyInstead = () => copyText(text).then(() => notify('Copied — paste it where you want to share it.'), () => setStatus('This browser cannot share or copy here.', true));
+  if (navigator.share) { navigator.share({ title: place.name || 'eumaps', text }).catch((e) => { if (e?.name !== 'AbortError') copyInstead(); }); return; }
   // Nothing here shares: the same lines go to the clipboard, and the app says so.
-  copyText(text).then(() => notify('Copied — paste it where you want to share it.'), () => setStatus('This browser cannot share or copy here.', true));
+  copyInstead();
 }
 
 /**
@@ -2799,15 +3006,19 @@ function showCard(result) {
       routeHint: mode === 'transit' ? '' : onDevice ? 'A tap shows the way, from the street map on this device.' : mayAsk ? `No street map on this device here: a tap asks ${serverHost(serviceUrl(app.prefs, mode))} for that one route.` : 'No street map on this device here: the minutes are estimates.',
       canTransit, transitHost: canTransit ? serverHost(serviceUrl(app.prefs, 'transit')) : '',
       canOrigin: true, isOrigin: !!app.from && app.from.key === p.key,
+      // Where the way starts, said above the steps, with the way to change it; transit that cannot answer says what to do.
+      fromName: fromWords((app.route?.key === p.key && app.route.fromName) || (app.tplan?.key === p.key && app.tplan.fromName) || app.originName),
+      onChangeFrom: () => changeStart(result),
+      onGetTimetable: () => openSettings({ focus: 'timetables' }),
       // A way chosen here is THE way: the header and the rows follow (setMode), the old line goes.
-      onRoute: (m) => { if (m !== app.prefs.travelMode) setMode(m).then(() => { if (!(app.route?.key === p.key && app.route.mode === m)) showRoute(m, result); }); else showRoute(m, result); },
-      onTransit: () => { if (app.travel?.cityAt(app.originUsed) && app.prefs.travelMode !== 'transit') setMode('transit').then(() => { if (app.tplan?.key !== p.key) showTransit(result); }); else showTransit(result); },
+      onRoute: (m) => startThen((o) => { if (m !== app.prefs.travelMode) setMode(m).then(() => { if (!(app.route?.key === p.key && app.route.mode === m)) showRoute(m, result, o); }); else showRoute(m, result, o); }),
+      onTransit: () => startThen((o) => { if (app.travel?.cityAt(app.originUsed) && app.prefs.travelMode !== 'transit') setMode('transit').then(() => { if (app.tplan?.key !== p.key) showTransit(result, o); }); else showTransit(result, o); }),
       // The strip's own "Route": the way there by the minutes' mode, drawn on the map; a second tap clears it.
       // Whatever way is drawn to this place (on foot, by bike, by transit), a second tap clears it.
       onQuickRoute: () => {
         const here = (app.route?.key === p.key && !app.route.busy) || (app.tplan?.key === p.key && !app.tplan.busy);
         if (here) { closeRoutes(); return; }
-        if (mode === 'transit') showTransit(result); else showRoute(mode, result);
+        startThen((o) => { if (mode === 'transit') showTransit(result, o); else showRoute(mode, result, o); });
       },
       onOrigin: () => setFrom(app.from && app.from.key === p.key ? null : p),
     } : null,
@@ -2830,7 +3041,7 @@ function showCard(result) {
     onShare: sharePlace,
     onOpenUrl: openExternal,
     onCopyAndOpen: async (place, q) => {
-      try { await copyText(q); notify(`Copied “${q}” — paste it into the review search in Google Maps.`); } catch { /* clipboard may be blocked */ }
+      try { await copyText(q); notify(`Copied “${q}” — paste it into the review search in Google Maps.`); } catch { notify(`Could not copy here — type “${q}” into the review search in Google Maps.`); }
       openExternal(googleMapsUrl(place));
     },
   });
@@ -2913,6 +3124,7 @@ function closePlace() {
     for (const li of document.querySelectorAll('.row.is-active')) li.classList.remove('is-active');
     renderMarkers();
   }
+  syncHistory();
 }
 
 /** The order of the list in a few words, on the link that opens the whole rule (markers.js orderWords). */
@@ -2935,7 +3147,10 @@ function toggleLegend() {
   const sort = app.state.sort === 'google' && !app.state.query ? 'evidence' : app.state.sort;
   const minutes = app.originUsed && app.results.length ? minutesLegend({ mode: travelMode(), ...app.travel.stats(app.results), originName: app.originName }) : '';
   const general = app.parsed.chips.some((c) => c.general), likely = app.results.filter((r) => r.likely).length;
-  renderLegend(box, legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general, likely }), { onClose: closeLegend, cats: app.state.query ? null : CATEGORIES, key: legendKey({ hasQuery: !!app.state.query, general, likely }) });
+  const lines = legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general, likely });
+  lines.push(['Numbers', `The first ${TOP_N} places of the list carry their number on the map too.`]);
+  if (app.saved.length) lines.push(['Stars', 'Your saved places (“Saved” under the search box lists them).']);
+  renderLegend(box, lines, { onClose: closeLegend, cats: app.state.query ? null : CATEGORIES, key: legendKey({ hasQuery: !!app.state.query, general, likely }) });
   box.hidden = false;
   $('#legend-btn').setAttribute('aria-expanded', 'true');
 }
@@ -3041,7 +3256,8 @@ async function keepHere() {
   const subs = app.area?.subdivisions || [];
   const name = subs[subs.length - 1]?.name || app.area?.subdivisionName || app.area?.countryName || `${((app.session.area.north + app.session.area.south) / 2).toFixed(3)}, ${((app.session.area.east + app.session.area.west) / 2).toFixed(3)}`;
   const rec = await keepArea({ name, bounds: app.session.area }, app.overpass.db);
-  setStatus(rec ? `Kept on this device: ${rec.name}, ${rec.places} place${rec.places === 1 ? '' : 's'} — listed in Settings.` : 'Nothing here to keep yet.');
+  if (rec) notify(`Saved for offline: ${rec.name}, ${rec.places} place${rec.places === 1 ? '' : 's'} — listed in Settings › Kept areas.`);
+  else app.chips?.warn('Nothing here to save for offline yet — search this area first.');
 }
 
 // THE GEAR (docs/FAMILY_UI.md §6): a tap drops down the quick settings; "Open settings" under them is the
@@ -3061,6 +3277,7 @@ function initGearMenu() {
       keep: { enabled: !!(app.liveHere && app.session.area && app.areaSettled), onKeep: () => { closeGearMenu(); keepHere(); } },
       saved: { count: app.saved.length, onOpen: () => { closeGearMenu(); openKinds({ saved: true }); } },
       recent: { count: (app.recent || []).length, onOpen: () => { closeGearMenu(); openKinds({ recent: true }); } },
+      mark: { onMark: () => { closeGearMenu(); const b = currentBounds(); openSpot({ lat: (b.north + b.south) / 2, lng: (b.east + b.west) / 2 }); } },
       onOpenSettings: () => { closeGearMenu(); openSettings(); },
     });
     menu.hidden = false;
@@ -3070,12 +3287,15 @@ function initGearMenu() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { closeGearMenu(); gear.focus(); } });
 }
 
-async function openSettings() {
+async function openSettings(opts) {
   const panel = $('#settings');
+  // focus: 'names' | 'timetables' — the one setting a button elsewhere led to: unfolded, scrolled to, marked.
+  let focus = typeof opts?.focus === 'string' ? opts.focus : '';
   let usage = null, usageError = null;
   const draw = async () => {
     const [tiles, google, kept] = await Promise.all([db.count('tiles'), db.count('google'), keptAreas(app.overpass.db)]);
     renderSettings(panel, {
+      focus,
       prefs: app.prefs, usage, usageError, proxyConfigured: !!app.prefs.proxyUrl,
       cacheInfo: `${app.baked ? `Places here come from the food layer baked ${app.baked}. ` : ''}${tiles} map tiles and ${google} Google records cached here.`,
       unknownTerms: app.parsed.unknown,
@@ -3098,6 +3318,8 @@ async function openSettings() {
       onClose: closeModals,
       onChange: async (k, v) => {
         await applyPref(k, v);
+        // The place-name search was switched on from the list's button: the search that was waiting for it runs now (after its ask).
+        if ((k === 'nameSearchUrl' || k === 'nameAsk') && app.wantNames && app.wantNames === app.state.query.trim() && serviceOn(app.prefs, 'names')) { app.wantNames = ''; closeModals(); searchNamesOnline(); return; }
         if (k === 'proxyUrl' || k === 'proxyKey') { app.proxy = new Proxy({ baseUrl: app.prefs.proxyUrl, key: app.prefs.proxyKey }); app.ratings = new RatingsLoader(app.proxy, { enabled: app.prefs.lazyRatings !== false, onUpdate: onRatings }); usage = null; usageError = null; loadUsage(); }
         draw(); runSearch();
       },
@@ -3109,8 +3331,8 @@ async function openSettings() {
         try {
           const r = await app.proxy.expandTerm(terms.join(' '), { query: app.state.query, area: app.area });
           if (r?.entries?.length) { app.knowledge.addLearned(r.entries); notify(`Learned ${r.entries.length} new meaning${r.entries.length > 1 ? 's' : ''} for “${terms.join(' ')}”.`); runSearch(); }
-          else setStatus(`Nothing learned for “${terms.join(' ')}”.`);
-        } catch (e) { setStatus(`Could not learn: ${e.message}`, true); }
+          else notify(`Nothing was learned for “${terms.join(' ')}”.`);
+        } catch (e) { app.chips?.warn(`Could not learn “${terms.join(' ')}”: ${e.message}`); }
         closeModals();
       },
     });
@@ -3124,6 +3346,79 @@ async function openSettings() {
   loadUsage();
   panel.hidden = false;
   $('#scrim').hidden = false;
+  if (focus) {
+    const sel = focus === 'names' ? (app.prefs.nameAsk === false ? '[data-pref="nameAsk"]' : '[data-act="use-osm-names"], [data-pref="nameSearchUrl"]') : '[data-line="tt-picker"]';
+    focus = ''; // only the first drawing unfolds it: a later redraw leaves things as the person put them
+    requestAnimationFrame(() => { const t = panel.querySelector(sel); if (!t) return; t.scrollIntoView({ block: 'center' }); t.classList.add('is-focus'); });
+  }
+}
+
+// ── BACK (2026-11-22): one step at a time — following → the route → the card → the search → leave ──
+/** One step back; false = nothing here to close (the Android app then steps back through searches, or leaves). */
+function backOnce(opts) {
+  const modal = !$('#settings').hidden || !$('#filters').hidden || !$('#kinds').hidden || !$('#gear-menu').hidden || !$('#legend').hidden;
+  const step = backStep({ ask: !$('#ask').hidden, modal, nav: !!app.nav, route: !!(app.route || app.tplan), card: !$('#sheet').hidden, cardFull: app.cardFull, query: opts?.keepSearch !== true && !!app.state.query.trim(), history: (app.searchPushes || 0) > 0 });
+  if (step === 'ask') answerAsk(false);
+  else if (step === 'modal') closeModals();
+  else if (step === 'nav') { stopNav(); drawRoutePill(); notify('Stopped following — the route stays drawn.'); }
+  else if (step === 'route') closeRoutes();
+  else if (step === 'card-less') setCardFull(false);
+  else if (step === 'card') closePlace();
+  else if (step === 'search') { $('#q').value = ''; setQuery('', { push: false }); }
+  else return false;
+  syncHistory();
+  return true;
+}
+
+// The browser's Back: while a card, a route or following is open, ONE extra history entry stands for
+// "something is open here". Back lands on the entry under it → one step is closed (and the entry is
+// put back while something is still open). Closed by hand, the entry is taken away again. The URL of
+// whichever entry is current always says what is on screen (persist), so a link still reopens it.
+const hist = { open: false, ignore: 0 };
+function unwindable() { return !!(app.nav || app.route || app.tplan || !$('#sheet').hidden); }
+function syncHistory() {
+  const open = unwindable();
+  try {
+    if (open && !hist.open) { history.pushState({ eumaps: 'open' }, '', location.href); hist.open = true; }
+    else if (!open && hist.open) { hist.open = false; hist.ignore++; history.back(); }
+  } catch { /* a page without history (an embedded frame): Back simply leaves */ }
+}
+function onPopState() {
+  if (hist.ignore) { hist.ignore--; forgetWritten(); persist(); return; }
+  if (!hist.open) { app.searchPushes = Math.max(0, (app.searchPushes || 0) - 1); return; } // an earlier search: the hashchange that follows restores it
+  hist.open = false;
+  forgetWritten(); persist(); // this entry now says what is on screen…
+  backOnce();                 // …and one thing closes
+}
+
+/** A door from outside (doorFromHash): the launcher's shortcuts, a navigation link from another app. */
+function openDoor(door) {
+  if (door.find) { closeModals(); const q = $('#q'); q.focus(); q.select?.(); return; }
+  if (door.saved) { openKinds({ saved: true }); return; }
+  if (door.nav) openDestination(door.nav);
+  else app.chips?.warn('eumaps could not read the destination another app sent. Type it in the search box.');
+}
+
+/**
+ * A destination handed over by another app (google.navigation:): its card comes up with Getting
+ * there on show — the way itself is asked for by the person's own tap on Route (a routing server
+ * is never asked from a link). Words instead of a point: a search for them.
+ */
+function openDestination(d) {
+  if (!app.map) return;
+  closeModals();
+  if (d.lat == null) {
+    $('#q').value = d.q; setQuery(d.q, { push: true }); explicitSearch();
+    notify(`Looking for “${d.q}”, sent by another app. Open it from the list, then tap Route.`);
+    return;
+  }
+  const place = { key: `goto:${d.lat.toFixed(5)},${d.lon.toFixed(5)}`, source: 'goto', osm: null, kind: 'named_place', label: 'Destination', name: d.name || '', lat: d.lat, lon: d.lon, cuisines: [], diet: {}, names: {}, tags: {}, hours: null, hoursRaw: null, general: true };
+  app.searchOnArrive = true; // as any link to somewhere: the places around it are listed
+  app.map.jumpTo({ center: [d.lon, d.lat], zoom: Math.max(15, Math.min(app.map.getZoom(), 17)) });
+  app.cardDirty = true;
+  openLoose(place);
+  setCardFull(true);
+  notify(`Destination from another app${d.name ? `: ${d.name}` : ''}. Tap Route for the way${d.mode === 'drive' ? ' — driving is “Drive (in Google Maps)” under Getting there' : ''}.`);
 }
 
 /** Put away what sits OVER the app (settings, filters, the gear's menu, the legend). The place card is not one of them. */
@@ -3176,9 +3471,38 @@ async function locateQuietly() {
       app.watching = true;
       if (app.watchId == null && !document.hidden) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
     },
-    () => { /* no fix (indoors, location just switched off): the map stays where it was */ },
+    // No fix (indoors, location just switched off): the map stays where it was — said quietly, with the way to try again, unless the line is busy with something else.
+    () => { if (!$('#status').textContent) setStatus('Could not find where you are just now — the map is where you left it.', false, [{ label: 'Try again', act: 'locate', onClick: locate }]); },
     { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 },
   );
+}
+
+/** No position came: said, with what can be done about it (the app: Android's settings; a browser: its own; else try again). */
+function locateFailed(err) {
+  const typeIt = { label: 'Type a town', act: 'where', onClick: () => { setStatus(''); $('#q').focus(); } };
+  // Declined (now or for good): say so, and in the app offer the one place it can be allowed again.
+  if (err.code === 1) {
+    if (IN_ANDROID_APP) setStatus('Location is not allowed for eumaps — move the map by hand, or allow it.', true, window.EumapsAndroid?.recordOpenSettings ? [{ label: 'Allow', act: 'location-settings', onClick: () => { try { window.EumapsAndroid.recordOpenSettings(); } catch { app.chips?.warn('Android’s settings could not be opened from here — allow location for eumaps in the phone’s Settings › Apps.'); } } }] : [typeIt]);
+    else setStatus('Location is not allowed for eumaps in this browser — allow it in the site’s settings (by the address bar), or type a town.', true, [typeIt]);
+  } else setStatus(err.code === 3 ? 'No location yet — is location switched on in the phone? Try again outdoors.' : 'Could not get a location — is location switched on in the phone?', true, [{ label: 'Try again', act: 'locate', onClick: locate }, typeIt]);
+}
+
+/** Where you are, for a route's start: asked on that tap (the usual permission); the map and the list stay where they are. → app.me | null */
+function whereAmI() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) { setStatus('Location is not available in this browser.', true); resolve(null); return; }
+    setStatus('Finding you…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setMe(pos); setStatus('');
+        app.watching = true;
+        if (app.watchId == null) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
+        resolve(app.me);
+      },
+      (err) => { locateFailed(err); resolve(null); },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+    );
+  });
 }
 
 function locate() {
@@ -3197,11 +3521,7 @@ function locate() {
       app.record?.maybeAsk(); // once ever: would they like eumaps to record where they go? (record.js)
       if (app.watchId == null) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
     },
-    (err) => {
-      // Declined (now or for good): say so, and in the app offer the one place it can be allowed again.
-      if (err.code === 1) setStatus('Location is not allowed for eumaps — move the map by hand, or allow it.', true, IN_ANDROID_APP && window.EumapsAndroid?.recordOpenSettings ? [{ label: 'Allow', act: 'location-settings', onClick: () => { try { window.EumapsAndroid.recordOpenSettings(); } catch { /* an older app */ } } }] : []);
-      else setStatus(err.code === 3 ? 'No location yet — is location switched on in the phone? Try again outdoors.' : 'Could not get a location — is location switched on in the phone?', true);
-    },
+    locateFailed,
     { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
   );
 }

@@ -51,8 +51,7 @@ a { color: var(--gold); }
 
 /* ── top bar ───────────────────────────────────────────────────────────── */
 .top { display: flex; align-items: center; gap: 8px; padding: calc(8px + var(--inset-top)) 12px 8px; }
-.brand { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--surface); cursor: pointer; flex: 0 0 auto; }
-.brand:hover { background: var(--elevated); }
+.brand { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--surface); flex: 0 0 auto; }
 .search { flex: 1; position: relative; display: flex; }
 .search input { width: 100%; height: 44px; padding: 0 44px 0 14px; border: 1px solid var(--outline); border-radius: 22px; background: var(--surface); color: var(--text); outline: none; }
 .search input::placeholder { color: var(--muted); }
@@ -548,3 +547,59 @@ table.compare thead th .btn { padding: 0; font-weight: 600; text-align: left; }
 .eu-chip-act { flex: 0 0 auto; padding: 8px 16px 8px 12px; border: 0; background: transparent; color: var(--muted); font: inherit; white-space: nowrap; cursor: pointer; border-radius: 0 28px 28px 0; }
 .eu-chip-act:hover, .eu-chip-act:focus-visible { color: var(--text); }
 
+
+/* ── the usability pass of 2026-11-22 (docs/DECISIONS.md) ─────────────────── */
+/* Filters first and pinned at the head of the header's line; the rest scrolls under it. */
+.tool-pin { position: sticky; left: 0; z-index: 1; flex: 0 0 auto; display: inline-flex; margin-left: -12px; padding: 0 6px 0 12px; background: var(--bg); box-shadow: 6px 0 6px -4px var(--bg); }
+.tool-pin .pill { background: var(--bg); }
+.tool-pin .pill.is-on { background: #2B2110; }
+/* While a filter is on: how many pass, which, and Clear filters. */
+.filter-line { display: flex; align-items: baseline; gap: 12px; padding: 4px 14px 0; font-size: 13px; color: var(--text); }
+.filter-line[hidden] { display: none; }
+.filter-line #filter-words { flex: 1 1 auto; min-width: 0; user-select: text; }
+.filter-line .link-btn { min-height: 28px; }
+.sheet-head #filters-clear { align-self: center; flex: 0 0 auto; }
+/* The line on the map: readable, and an error is a notice, not small grey print. */
+.status { font-size: 13px; }
+.status.is-error { font-size: 14px; color: var(--text); background: var(--elevated); border: 1px solid var(--error); pointer-events: auto; user-select: text; }
+.eu-chip.is-warn { border: 1px solid var(--error); color: var(--text); }
+/* A suggestion chip: the tap is on/off; how much it counts is its own small menu, joined to it. */
+.chip-pair { flex: 0 0 auto; display: inline-flex; align-items: stretch; }
+.chip-pair .chip { border-radius: 15px 0 0 15px; border-right: 0; padding-right: 8px; }
+.chip-weight { appearance: none; -webkit-appearance: none; height: 30px; padding: 0 8px 0 6px; border: 1px solid var(--outline); border-left: 1px solid var(--outline); border-radius: 0 15px 15px 0; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath fill='%239A8878' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E") no-repeat right 7px center / 8px 5px; padding-right: 20px; color: var(--amber); font: inherit; font-size: 9px; letter-spacing: 1px; cursor: pointer; max-width: 64px; text-overflow: clip; }
+.chip-weight option, .chip-weight optgroup { background: var(--elevated); color: var(--text); font-size: 14px; letter-spacing: 0; }
+.chip-weight.is-graph { border-style: dashed; color: var(--amber-dim); }
+.chip-weight.is-removed, .chip-weight:disabled { opacity: 0.45; }
+.chip-weight.is-empty { opacity: 0.45; }
+.chip.saved-door { gap: 4px; padding-left: 8px; color: var(--amber); border-color: var(--amber); }
+.chip.saved-door .ic { width: 16px; height: 16px; }
+/* The first rows' numbers (the same number is on the dot). */
+.row[data-num] .name::before { content: attr(data-num); display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 6px; padding: 0 4px; border-radius: 9px; background: #F3E9DC; color: #14110E; font-size: 11px; font-weight: 600; vertical-align: 1px; }
+/* The card: today's hours on its head (the line is always there, so every card is one height); Call · Website · Save lead the details, right under the strip. */
+.card-today { color: var(--muted); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.card-today { min-height: 18px; }
+.card-quick { display: flex; gap: 4px; margin: 0 -4px 8px; }
+.card-quick .btn { flex: 1 1 0; min-width: 0; padding: 0 8px 0 6px; }
+.card-quick .btn:disabled { opacity: 0.38; cursor: default; }
+.card-quick .btn[data-act=save][aria-pressed=true] { color: var(--amber); }
+/* Getting there: where the way starts; transit that cannot answer. */
+.go-from, .go-no-transit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.go-no-transit .ic { width: 18px; height: 18px; color: var(--muted); flex: 0 0 auto; }
+.seg-btn.is-ghost { opacity: 0.45; }
+/* First open: "Where to?" */
+.where-form { display: flex; gap: 8px; max-width: 420px; margin: 10px auto 12px; }
+.where-box { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--amber); border-radius: 22px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+.where-form .btn { margin-top: 0; height: 44px; }
+.names-here { display: grid; gap: 6px; justify-items: center; }
+/* The one setting a button elsewhere led to. */
+.settings .is-focus { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 6px; }
+/* A three-way question: its buttons may take two lines. */
+.ask-acts .btn { white-space: normal; text-align: right; }
+/* A finger's size (44 px) for what a finger taps, on a touch screen: chips, pills, the status line's action. (The bar between map and list keeps its height: it is dragged, and a tap no longer hides the map.) */
+@media (pointer: coarse) {
+  .chip, .chips .match, .chip-weight, .pill, .seg, .seg-btn, .status-act, .link-btn, .eu-chip-act { min-height: 44px; }
+  .chip, .chips .match, .chip-weight, .pill { height: 44px; border-radius: 22px; }
+  .chip-pair .chip { border-radius: 22px 0 0 22px; }
+  .chip-weight { border-radius: 0 22px 22px 0; }
+  .list-sub .link-btn, .filter-line .link-btn { display: inline-flex; align-items: center; }
+}

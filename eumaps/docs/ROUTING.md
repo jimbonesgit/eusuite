@@ -215,7 +215,7 @@ timetable bake; hand off guidance (**3**) and never build car navigation.
   Header, one line, scrolling sideways: Open now · **Open on arrival** ·
   sorts · **walk | bike** · **Within N min** · Filters. "Nearest" is by
   minutes. Under it, where the minutes are estimates and a routing server
-  may be asked: **Get real times**.
+  may be asked: **Get exact minutes**.
 - *Origin*: a spot chosen with "Minutes from here" (kept until let go; a
   pill in the header says "From …"), else your location when you are on the
   searched ground, else the middle of the searched area. Never the live map
@@ -254,7 +254,7 @@ request to each server says exactly this):
 
 | Tap | Server (default) | Sent | Kept |
 |---|---|---|---|
-| Get real times | routing server for the list's mode — `routing.openstreetmap.de/routed-foot` or `/routed-bike` (FOSSGIS) | ONE table request: the starting point rounded to a 0.0005° grid (≈ 55 m) and up to 25 place positions at 4 decimals (≈ 11 m) | 7 days per origin cell; a second tap in the same cell sends only places not yet answered — usually nothing |
+| Get exact minutes | routing server for the list's mode — `routing.openstreetmap.de/routed-foot` or `/routed-bike` (FOSSGIS) | ONE table request: the starting point rounded to a 0.0005° grid (≈ 55 m) and up to 25 place positions at 4 decimals (≈ 11 m) | 7 days per origin cell; a second tap in the same cell sends only places not yet answered — usually nothing |
 | Walk / Bike on a card (no graph here) | the same | ONE route request: starting point and the place at 5 decimals (≈ 1 m: the line has to end at the door) | 7 days |
 | Transit times | **none by default**; whatever "Transit journeys server" holds | ONE plan request: starting point and the place at 4 decimals; no time (the server plans from "now"), or the time chosen under "Leave at" / "Arrive by" (`time`, `arriveBy`); `detailedLegs=true` (the legs' shapes, to draw the journey on the map — 2026-11-20), `maxItineraries=4` | 60 s |
 
@@ -349,7 +349,7 @@ routing or transit API**, from this machine or any other):
    remembered** — the about page names the profiles but not the URLs.
 2. **Whether the `table` service is enabled there**, and how many
    coordinates it accepts (OSRM's default limit is 100; 26 are sent). The
-   about page does not mention tables. If it is off, "Get real times"
+   about page does not mention tables. If it is off, "Get exact minutes"
    answers "routing.openstreetmap.de answered with something else than
    expected" and the estimates stay; routes still work.
 3. **The full German policy** (`fossgis.de/arbeitsgruppen/osm-server/

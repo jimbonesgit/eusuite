@@ -1306,3 +1306,66 @@ said evidence. Now ONE rule (`searchPlaces`, THE ORDER in search.js), in three s
   the strip's Route, the map's pill and Getting there; a transit journey: its minutes only). Otherwise it
   gives the straight line, marked "≈ 340 m" (titled "Straight-line distance; the way there is longer").
   It used to give the straight line beside a drawn route's walked length — two distances for one place.
+
+
+## 2026-11-22 — the usability pass (root docs/USABILITY_2026-11-21.md: U18, U19, U28–U35, U78, U98–U101; Jim's decisions of 2026-11-22)
+
+Read from code, compiled, the pure parts tested (`tests/usability.test.js`); **not run in a browser or on a phone** by the
+agent that built it. What was chosen where the list left it open:
+
+- **Filters are never unseen** (U19, U28). `Filters` is first in the header's line and pinned (the rest scrolls under it);
+  its count is EVERY filter that is on — the header's own pills too (it used to leave Open now / Open for / Within out).
+  While any is on, a line under the header says "12 of 84 places pass your filters: Open now, Vegetarian · Clear filters"
+  (`filterLine`, `filterNames` in `web/src/plain.js`; the 84 is the same search run without filters). An emptied list says
+  the same in large, with Clear filters — it no longer blames the map. Clear filters has Undo. An empty state names only a
+  button it carries itself.
+- **First open** (U18). With the world on the map and nothing loaded: "Where to?", a box, Find, and "Use my location".
+  A name the device does not know: "Search place names online (asks once)" right there. **No server is picked by the app**
+  (unchanged: none is built in, route.js): with none set the button opens Settings at the one setting that switches it on;
+  once it is set there, the waiting search runs (after its ask). `searchHere` no longer answers only "Zoom in".
+- **The card** (U29). The strip stays Route · Google Maps · Share · More. **Call · Website · Save are a second line right
+  under it** (`.card-quick`, the first thing in the details, on show without More) — not in the strip itself: seven
+  buttons do not fit 360 px, and a strip that wraps for some places breaks "every card the same shape and height". For the
+  same reason Call and Website are ghosted, not hidden, where a place has none. Today's hours are a third line of the head
+  (always there, empty when unknown). "Save place" left the bottom of the details.
+- **Saved** (U30): a "Saved" chip leads the row under the search box (before the food kinds: it must not need a sideways
+  scroll); saved places are stars on the map (drawn on a canvas, no font or file), a tap opens the place.
+- **Where a way starts** (U31). "From: … · Change" in Getting there. Route tapped with no position and no chosen spot ASKS:
+  "Use my location" (the position is read for the route; the map and the list stay) or "From the middle of the map"
+  (remembered until the page closes), with how to pick any other start, in words. With a position known nothing is asked:
+  the start is the list's own, as before, and the From line says which.
+- **Driving and transit** (U32; Jim: driving later, a hand-off until then). "Drive (in Google Maps)" among the ways —
+  a link, never a request. Transit is always there: the header's button is ghosted where no timetable covers the start
+  and a tap says why, with "Get one" (Settings › Transit, at the picker — the list of cities is still read only on the
+  person's own tap there); the card says "Transit: no timetable for this city is on this device · Get one · Transit in
+  Google Maps".
+- **Chips** (U33): a tap is on / off (`chipTap`). How much a chip counts is its own small menu on the chip — the phone's
+  own (a `<select>`: ●●● fully / ●●○ less / ●○○ a little), so nothing needs a long press. "reset" reads "Reset suggestions".
+- **Panning** (U34): ONE label, "Search this area" ("Load places here" is gone). **The behaviour was left as Jim set it**
+  — with words the list stays and the button appears; without words the list follows the map from what the device holds.
+  Making them one needs his call: following with words would re-rank under a person looking around, and may not ask a
+  server on a pan (LIVE_DATA.md); never following takes away "the list follows the map".
+- **Back** (U35): one step at a time — a question, a sheet, following → the route → the card (details, then the card) →
+  the search (cleared only where there is no earlier search to step back to) → leave (`backStep`). On the web (and in the
+  WebView's own history) ONE extra history entry stands for "a card or a route is open": Back closes one thing and the
+  entry is put back while something is still open; closed by hand, the entry is taken away (`syncHistory`). The URL of the
+  current entry always says what is on screen. Escape does the same but never wipes typed words.
+- **Other apps** (U78): the Android app answers `google.navigation:` links. The link goes to the page whole
+  (`#nav=…`, `parseNavLink`): the destination's card opens with Getting there on show. Nothing is routed until the person
+  taps Route (a routing server is asked only from a tap, as ever). Launcher shortcuts: "Search here", "Saved".
+- **Small ones** (U98–U101). An error on the map's line is a bordered notice at 14 px; with the map folded away it comes as
+  a chip that STAYS (`Chips.warn`) with its action. Location refused on the web offers "Type a town"; no fix offers "Try
+  again". A tap on the bar between map and list no longer hides the map (drag does; a folded map still comes back on a
+  tap). The first 10 rows carry a number and so does their dot. On a touch screen chips, pills and the status action are
+  44 px. Words: "Correct this place (OpenStreetMap)", "Everything on file for this place", "Tell eumaps what “x” means",
+  "Get exact minutes", "Save this area for offline", "Travel times" (the mode), "Google ratings (needs a server your group
+  runs)". The mark at the top left is the mark, not a second Settings button (the gear is). The gear has "Mark the middle
+  of the map" — the visible door to the long press.
+- Also: a half-written category survives the sheet being put away (only Cancel, Save, Delete end it); a save that the
+  device refuses says so; share that fails copies instead and says so.
+- **Not done — an interface language (U102).** Every shown string is written in `index.html`, `ui.js`, `main.js`,
+  `plain.js`, `route.js`, `markers.js`, `transit/view.js`, `record.js` (roughly 600 strings, many built from parts:
+  plurals, "open until …", the legend's sentences). A translation system needs: every string behind one `t(id, vars)`
+  with plural rules (Intl.PluralRules) — the knowledge layer's `t()` already does this for a handful; sentence templates
+  instead of concatenation; dates and hours through Intl with the chosen locale; a language setting; and one file per
+  language beside `web/data/words/`. Several days of mechanical work plus the translations themselves.

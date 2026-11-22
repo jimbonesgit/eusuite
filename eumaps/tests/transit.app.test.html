@@ -51,7 +51,8 @@
       A.services.fetch = async (url) => { asked.push(String(url)); return liveAnswer ? liveAnswer(String(url)) : answer(503, {}); };
       const rows = () => $$('#list .row');
       const row = (name) => rows().find((r) => r.querySelector('.name').textContent.startsWith(name))?.querySelector('.dist').textContent;
-      const openSettings = async () => { $('#brand').click(); await until(() => !$('#settings').hidden); };
+      const openSettings = async () => { E.openSettings(); await until(() => !$('#settings').hidden); };
+      A.startChoice = 'centre'; // (as if "From the middle of the map" had been answered to "Route from where?": these tests have no location)
       const closeSettings = async () => { $('#scrim').click(); await sleep(40); };
 
       // the made-up network's timetable is on a "host" (the fixture shelf): nothing is on the device until a person gets it
@@ -87,7 +88,7 @@
       $('#sheet [data-act="origin"]').click(); await sleep(200);
       $('#sheet .icon-btn')?.click(); await sleep(60);
       const tb = $('#mode-seg [data-mode="transit"]');
-      ok(await until(() => !tb.hidden), '"By transit" appears in the header where a timetable covers the starting point');
+      ok(await until(() => !tb.hidden && !tb.classList.contains('is-ghost')), '"By transit" is live in the header where a timetable covers the starting point');
       tb.click();
       ok(await until(() => row('South End') === '17 min · 1.7 km'), `the rows: South End Café by tram and bus, 16½ min, measured on the device: ${row('South End')}`);
       ok(/^\d+ min/.test(row('Second Bakery')) && /^about \d+ min/.test(row('Far Away Inn') || 'about 1 min'), `a place near the start: walking or riding, whichever is quicker (${row('Second Bakery')}); one beyond the timetable keeps an estimate`);
@@ -233,7 +234,7 @@
       $('#settings [data-city="town"] [data-act="tt-remove"]').click();
       ok(await until(() => !A.travel.cities.length && /No timetable is on this device yet/.test($('#settings [data-line="transit-cities"]').textContent)), 'Remove takes the city off this device');
       await closeSettings();
-      ok(await until(() => $('#mode-seg [data-mode="transit"]').hidden), '… and "By transit" is no longer offered there');
+      ok(await until(() => $('#mode-seg [data-mode="transit"]').classList.contains('is-ghost')), '… and "By transit" is ghosted there (a tap says why, and offers the timetable)');
       // the city you are in comes by itself (once eumaps knows where you are), not kept: it goes after 14 days away
       w.Date.now = () => NOW + 15 * 864e5; // past the two weeks a city removed by hand is left alone
       A.cityHereAt = 0; A.me = { lat: S('C:A').lat, lon: S('C:A').lon, accuracy: 10, at: w.Date.now() };

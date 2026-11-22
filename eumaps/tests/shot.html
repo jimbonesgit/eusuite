@@ -23,7 +23,7 @@
     f.contentWindow.__eumaps.runSearch();
     f.contentWindow.__eumaps.setStatus('');
     if (params.get('p')) { await sleep(50); f.contentWindow.document.querySelector('#list .row')?.click(); }
-    if (params.get('settings')) { await sleep(50); f.contentWindow.document.querySelector('#brand')?.click(); }
+    if (params.get('settings')) { await sleep(50); f.contentWindow.__eumaps.openSettings(); }
     document.title = 'SHOT READY';
   </script>
 </body>

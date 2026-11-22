@@ -168,7 +168,7 @@ gets an answer).
 | Neighbour-tile poisoning fixed (an element outside the asked tiles is shown, not filed) | `loadBounds` |
 | Cap raised from 20 tiles in 5 requests to 36 tiles in 1; the cap now counts only tiles that must actually be asked | `loadBounds` |
 | Region lookup: never beside a failing place request, never repeated within 10 min, nothing when offline — and since the evening of 2026-11-17 found on the device, no request at all by default (§10) | `areaCodes`, `src/region.js` |
-| **Keep this area** (§5.1) | `src/keep.js`, gear menu, Settings › Kept areas |
+| **Save this area for offline** (§5.1) | `src/keep.js`, gear menu, Settings › Kept areas |
 | Service worker `eumaps-v12` | `sw.js` |
 
 Request volume, for scale: a week in a new city, searching twenty different
@@ -177,9 +177,9 @@ then from the device), where it was 60–100 plus hedges.
 
 ## 5. The structural answer for travel
 
-### 5.1 Keep this area (built)
+### 5.1 Save this area for offline (built)
 
-Gear menu › **Keep this area** (ghosted until something live is loaded). The
+Gear menu › **Save this area for offline** (ghosted until something live is loaded). The
 tiles of the searched area are marked kept: never refetched by themselves,
 never expired, spared by "Clear cached map data", listed (and removable) in
 Settings › Kept areas. It costs **no request** — it marks what the search
@@ -293,7 +293,7 @@ flight; fail-over order A → B, then C only when asked again; nothing sent
 while all are set aside; back-off 2 → 4 → … → 60 min and cleared by an
 answer; `Retry-After` obeyed and capped; set-asides surviving a restart;
 every error kind; no request on pan, zoom or resize in the real app; the
-status text and the "Try another server" button; Keep this area, its
+status text and the "Try another server" button; Save this area for offline, its
 survival of "Clear cached map data", and a search a year later with no
 network.
 
@@ -312,7 +312,7 @@ Nothing above changes; this is what was added to the live path.
 | Never | "everything": no query asks for all tags of an area |
 | When | only on an explicit search: Enter, a kind chip, "Search this area", the location button, the status line's **Search**. **Typing sends nothing** — the status says "Not on this device yet — a search asks OpenStreetMap once." |
 | How many | still **one** request per explicit search: new ground and a kind together are one query holding both parts |
-| Kept | per kind and tile (`g/<kind>/<tile>` in the tile store), a week, empty tiles included; a name search's answer with the box it covered. The same kind or name again in the same ground asks nothing. "Keep this area" keeps the kinds searched there too |
+| Kept | per kind and tile (`g/<kind>/<tile>` in the tile store), a week, empty tiles included; a name search's answer with the box it covered. The same kind or name again in the same ground asks nothing. "Save this area for offline" keeps the kinds searched there too |
 | Declared cost, fail-over, set-asides | unchanged — the same `LIVE`, the same `OverpassClient.run` |
 | In a baked region | nothing is sent: the layer's `places/` bundles answer |
 | What the server learns | which kinds of place were asked for (as tags), or one word of a name — beside the rectangle it learned anyway. Not the words as typed |

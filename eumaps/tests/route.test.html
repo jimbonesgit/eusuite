@@ -63,7 +63,8 @@
       const dists = () => rows().map((r) => r.querySelector('.dist').textContent);
       const minOf = (t) => +(/(\d+) min/.exec(t) || [0, NaN])[1];
       const setField = async (sel, value) => { const i = $(sel); if (i.type === 'checkbox') { i.checked = value; } else i.value = value; i.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(250); };
-      const openSettings = async () => { $('#brand').click(); await until(() => !$('#settings').hidden); };
+      const openSettings = async () => { E.openSettings(); await until(() => !$('#settings').hidden); };
+      A.startChoice = 'centre'; // (as if "From the middle of the map" had been answered to "Route from where?": these tests have no location)
       const closeSettings = async () => { $('#scrim').click(); await sleep(40); };
 
       // ═══ 1. Lima: nothing baked ═══════════════════════════════════════════
@@ -82,7 +83,7 @@
       ok(await until(() => minOf(dists()[dists().length - 1]) < walkMins[walkMins.length - 1]), `by bike the same places are fewer minutes away: ${dists()[dists().length - 1]} (on foot ${walkMins[walkMins.length - 1]} min)`);
       ok(A.prefs.travelMode === 'bike' && $('#mode-seg [data-mode="bike"]').getAttribute('aria-pressed') === 'true', 'the choice is a setting (it stays)');
       $('#gear').click(); await sleep(40);
-      ok(/MinutesBy bike/.test($('#gear-menu').textContent), 'and the gear\'s menu shows it');
+      ok(/Travel timesBy bike/.test($('#gear-menu').textContent), 'and the gear\'s menu shows it');
       $('#gear').click(); await sleep(40);
       $('#mode-seg [data-mode="walk"]').click(); await until(() => minOf(dists()[dists().length - 1]) === walkMins[walkMins.length - 1]);
       await setField('#within', '10');
@@ -102,7 +103,7 @@
 
       // ── "Get real times": the ask first, then ONE request ──────────────────
       const real = $('#real-times');
-      ok(!real.hidden && real.textContent === 'Get real times', '"Get real times" is offered where the minutes are estimates');
+      ok(!real.hidden && real.textContent === 'Get exact minutes', '"Get real times" is offered where the minutes are estimates');
       real.click(); await sleep(60);
       const askText = $('#ask').textContent;
       ok(!$('#ask').hidden && asked.length === 0, 'the first tap asks the person, not the server');

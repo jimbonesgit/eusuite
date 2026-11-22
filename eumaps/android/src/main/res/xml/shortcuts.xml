@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on the eumaps icon: two doors into the app (MainActivity.shortcutUrl).
+     Nothing runs behind them; each opens the app as a tap would, at that place. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search_here"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_search"
+        android:shortcutLongLabel="@string/shortcut_search">
+        <intent
+            android:action="com.eumeter.eumaps.action.SEARCH_HERE"
+            android:targetPackage="com.eumeter.eumaps"
+            android:targetClass="com.eumeter.eumaps.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="saved"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_saved"
+        android:shortcutLongLabel="@string/shortcut_saved">
+        <intent
+            android:action="com.eumeter.eumaps.action.SAVED"
+            android:targetPackage="com.eumeter.eumaps"
+            android:targetClass="com.eumeter.eumaps.MainActivity" />
+    </shortcut>
+</shortcuts>
