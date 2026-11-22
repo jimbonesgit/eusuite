@@ -78,13 +78,13 @@ No document could answer these; the design above depends on them.
 5. On the desktop: what the Spotify client and a browser tab expose over MPRIS
    (a browser shows one player for the whole browser, not one per tab).
 
-## Open
+## Settled (Jim, 2026-11-22)
 
-- **Your own files**: does eumusic also play local music itself (a real player
-  with its own queue, which the terms allow freely), or is it purely the
-  controller, with files left to whatever player the person uses?
-- **A visible YouTube player inside eumusic** (YouTube's embedded player, on
-  screen, video showing) is permitted, but means using YouTube's API terms
-  (attribution, privacy policy, no background play). Wanted, or is controlling
-  YouTube's own app enough?
-- Desktop and phone together, or phone first?
+- **Your own files**: eumusic need not play them itself. euview is the better
+  place for playing a file; eumusic controls euview like any other player (so
+  euview must publish a proper media session: play/pause/seek, title, position).
+- **YouTube**: controlling YouTube's own app is enough, as long as it can be
+  seen in eumusic (what is playing, its controls). Only if that turns out not
+  to be possible on the phone would YouTube's API and embedded player be
+  considered.
+- **Phone first.**
