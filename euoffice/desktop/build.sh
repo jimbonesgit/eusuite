@@ -66,9 +66,23 @@ make
 lay_engine "$TREE/engine/instdir"
 
 # 3 · the Qt app and the editor (browser/), with upstream's branding switches; no server built.
+#     WHICH Qt (2026-11-22): the app needs Qt 6.6 or newer (configure.ac, and for real:
+#     QWebEngineUrlScheme::FetchApiAllowed). Where the system's Qt is new enough it is used and
+#     the package depends on it. Where it is not (Ubuntu 24.04: 6.4.2), the Qt that fetch_qt.sh
+#     pins is built against and CARRIED in the package under $PREFIX/lib/qt (carry_qt below),
+#     as Collabora's own Flatpak brings its Qt with it.
+QT_CARRIED=""
+if ! pkg-config --exists 'Qt6Core >= 6.6' Qt6WebEngineWidgets 2>/dev/null; then
+  "$HERE/fetch_qt.sh"
+  QT_CARRIED="$("$HERE/fetch_qt.sh" --where)"
+  export PKG_CONFIG_PATH="$QT_CARRIED/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  export PATH="$QT_CARRIED/bin:$PATH"
+  export LDFLAGS="${LDFLAGS:-} -Wl,-rpath,$PREFIX/lib/qt/lib"
+  echo "euoffice: the system's Qt is older than 6.6; building with and carrying $QT_CARRIED"
+fi
 cd "$TREE"
 [ -x configure ] || ./autogen.sh
-STAMP="$NAME|$VENDOR|$INFO_URL|$BRANDING|$PREFIX"
+STAMP="$NAME|$VENDOR|$INFO_URL|$BRANDING|$PREFIX|$QT_CARRIED"
 if [ ! -f config.status ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "$STAMP" ]; then
   ./configure --prefix="$PREFIX" --enable-qtapp --disable-server \
               --with-lo-builddir="$TREE/engine" --with-lokit-path="$TREE/engine/include" \
@@ -127,6 +141,52 @@ office_templates() {
   echo "euoffice: ${#listed[@]} gallery template(s) as Office files"
 }
 office_templates
+
+# 4c · the carried Qt (only when the system's is too old, see step 3): what the app needs to run
+#      and no more. The libraries are the ones the program, WebEngine's helper and the plugins
+#      actually load from the fetched Qt (ldd); qt.conf beside coda-qt points Qt at them. The
+#      system packages those binaries need besides become the package's Depends (dpkg -S).
+QT_DEPENDS="libqt6webenginewidgets6, libqt6webenginecore6, libqt6webchannel6, libqt6websockets6, libqt6dbus6"
+carry_qt() {
+  local q="$STAGE$PREFIX/lib/qt" d f lib pkgs needed
+  mkdir -p "$q/lib" "$q/libexec" "$q/plugins" "$q/translations"
+  install -m755 "$QT_CARRIED/libexec/QtWebEngineProcess" "$q/libexec/QtWebEngineProcess"
+  cp -a "$QT_CARRIED/resources" "$q/resources"
+  cp -a "$QT_CARRIED/translations/qtwebengine_locales" "$q/translations/"
+  cp -a "$QT_CARRIED"/translations/qtbase_*.qm "$QT_CARRIED"/translations/qtwebengine_*.qm "$q/translations/" 2>/dev/null || true
+  for d in platforms platforminputcontexts platformthemes xcbglintegrations imageformats iconengines \
+           tls networkinformation printsupport \
+           wayland-decoration-client wayland-graphics-integration-client wayland-shell-integration; do
+    if [ -d "$QT_CARRIED/plugins/$d" ]; then cp -a "$QT_CARRIED/plugins/$d" "$q/plugins/"; fi
+  done
+  find "$q/plugins" -name '*.debug' -delete
+  printf '[Paths]\nPrefix = ../lib/qt\n' > "$STAGE$PREFIX/bin/qt.conf"
+  if LD_LIBRARY_PATH="$QT_CARRIED/lib" ldd "$STAGE$PREFIX/bin/coda-qt" | grep 'not found' >&2; then
+    echo "euoffice: coda-qt needs libraries nothing here provides (above)" >&2; exit 1
+  fi
+  # every library those load, in one list: Qt's own are copied, the system's are named
+  needed="$(mktemp)"
+  { echo "$STAGE$PREFIX/bin/coda-qt"; echo "$q/libexec/QtWebEngineProcess"; find "$q/plugins" -name '*.so'; } \
+    | while read -r f; do
+        LD_LIBRARY_PATH="$QT_CARRIED/lib" ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }'
+      done | sort -u > "$needed"
+  pkgs=""
+  while read -r lib; do
+    case "$lib" in
+      "$QT_CARRIED"/lib/*) cp -L "$lib" "$q/lib/$(basename "$lib")" ;;
+      "$TREE"/*|"$STAGE"/*) ;;
+      *) pkgs="$pkgs $( { dpkg -S "$lib" 2>/dev/null || dpkg -S "/usr$lib" 2>/dev/null || true; } | head -1 | cut -d: -f1)" ;;
+    esac
+  done < "$needed"
+  rm -f "$needed"
+  QT_DEPENDS="$(printf '%s\n' $pkgs | sort -u | paste -sd, | sed 's/,/, /g')"
+  [ -n "$QT_DEPENDS" ] || { echo "euoffice: could not name the system packages the carried Qt needs" >&2; exit 1; }
+  # Ubuntu lets a program make the user namespace WebEngine's sandbox needs only if it has a
+  # named profile; Ubuntu's own names the system Qt's path, so ours is named here.
+  install -Dm644 "$HERE/layer/euoffice.apparmor" "$STAGE/etc/apparmor.d/euoffice"
+  echo "euoffice: carrying Qt from $QT_CARRIED ($(du -sh "$q" | cut -f1))"
+}
+[ -z "$QT_CARRIED" ] || carry_qt
 install -Dm755 "$HERE/layer/euoffice" "$STAGE$PREFIX/bin/euoffice"
 install -Dm644 "$HERE/layer/euoffice-family.py" "$STAGE$PREFIX/lib/euoffice/euoffice-family.py"
 install -Dm644 "$HERE/layer/euoffice.desktop" "$STAGE/usr/share/applications/euoffice.desktop"
@@ -147,7 +207,7 @@ Architecture: amd64
 Maintainer: the eu family <noreply@localhost>
 Section: editors
 Priority: optional
-Depends: python3, libglib2.0-bin, libqt6webenginewidgets6, libqt6webenginecore6, libqt6webchannel6, libqt6websockets6, libqt6dbus6, libnss3, fontconfig
+Depends: python3, libglib2.0-bin, $QT_DEPENDS, libnss3, fontconfig
 Recommends: fonts-noto-cjk, hunspell-en-us, hunspell-fr, hunspell-de-de, hyphen-en-us, hyphen-fr, hyphen-de, mythes-en-us, mythes-fr, mythes-de
 Description: euoffice - the eu family's office
  Documents, spreadsheets and presentations: Collabora Office (MPL-2.0,
@@ -158,7 +218,11 @@ cat > "$STAGE/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+if [ -f /etc/apparmor.d/euoffice ] && command -v apparmor_parser >/dev/null; then
+  apparmor_parser -r /etc/apparmor.d/euoffice 2>/dev/null || true
+fi
 EOF
+[ ! -f "$STAGE/etc/apparmor.d/euoffice" ] || echo /etc/apparmor.d/euoffice > "$STAGE/DEBIAN/conffiles"
 chmod 755 "$STAGE/DEBIAN/postinst"
 rm -f "$OUT"/euoffice_*.deb
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT/euoffice_${VER}_amd64.deb"

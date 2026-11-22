@@ -1,0 +1,16 @@
+# euoffice, when it carries its own Qt (euoffice/desktop/build.sh, carry_qt).
+# Like Ubuntu's own /etc/apparmor.d/QtWebEngineProcess: it confines nothing
+# and exists to give the two programs a name, so that Ubuntu (24.04 and
+# later: kernel.apparmor_restrict_unprivileged_userns) lets the editor's page
+# run inside Qt WebEngine's own sandbox. Ubuntu's profile names only the
+# system's Qt path; ours lives under /opt/euoffice.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile euoffice /opt/euoffice/{bin/coda-qt,lib/qt/libexec/QtWebEngineProcess} flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/euoffice>
+}

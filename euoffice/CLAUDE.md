@@ -70,6 +70,7 @@ taking a new Collabora release one command (`fetch.sh <tag>`, then build).
 | `android/layer/lib-java/`, `lib-res/` | Laid into the editor module (`android/lib`): `EuofficeAuthorName.java` (the "Your name" question) and `eu_strings.xml` (its texts and the "Use DOCX/XLSX Format" button; en, fr, ja, de). |
 | `android/build.sh` | Lays, builds the engine (cross, arm64), the app, signs with the family key → `android/out/euoffice.apk`. Hours the first time. |
 | `desktop/apply.py` | Desktop PATCHES: own session-bus name and desktop identity (else a second launch hands files to an installed Collabora Office), command-line texts, new documents as .docx/.xlsx/.pptx (templates keep their own format), the tour's and Zotero's "Collabora Online" swapped for the name at run time, and "local Zotero" (the plugin starts without a web key when local Zotero answers; the page may reach localhost:23119). Both scripts append the font aliases (`engine/fc_euoffice.snippet`) to the engine's fontconfig snippet (`layer.lay_font_aliases`). |
+| `desktop/fetch_qt.sh` | Fetches the pinned Qt the desktop package carries where the system's is older than 6.6 (`../euoffice-collabora/qt`). |
 | `desktop/layer/` | The launcher `euoffice` (passes upstream's `--edit`: existing documents open ready to edit), the family door `euoffice-family.py` (socket `$XDG_RUNTIME_DIR/eu/euoffice.sock`: hello, status, show, recent, open), the menu entry. |
 | `desktop/build.sh` | Lays, builds the engine and the Qt6 app; after the engine, converts the template gallery to .docx/.pptx twins (step 4b, the engine's headless converter; `branding.js` points the gallery at them); packages `desktop/out/euoffice_<ver>_amd64.deb` (installs under `/opt/euoffice`). Hours the first time. |
 | `engine/euoffice.xcd` | **The engine's defaults** (a configuration layer read beside the engine's own, laid into its `share/registry` by both build.sh): Microsoft save formats, no "keep format?" question, Office lock files, Excel formula syntax, Excel files recalculated on load, fallback-table rows (a backstop). No replacement-table rows: in this engine only "Always" rows apply and the apps never read the table (docs/EUOFFICE.md §5.3). |
@@ -128,9 +129,20 @@ which holds the build packages and a Node 22, since the release wants Node
   it needed: the `pocheck` patch (`layer.lay_cross_pocheck`: upstream's
   cross build runs it but never builds it for the build machine) and
   `ANDROID_HOME` exported in `build.sh`. Never installed or run on a phone.
-- **Desktop: the engine BUILT** (so the "Simple Markup" C++ compiles and
-  `euoffice.xcd` is laid), **the app did not**: Collabora's Qt app needs
-  Qt 6.6 or newer (`configure.ac`, and for real: `coda-qt.cpp` uses
-  `QWebEngineUrlScheme::FetchApiAllowed`), and Ubuntu 24.04 has Qt 6.4.2,
-  whatever upstream's qt/README says about 24.04. No .deb until Jim
-  chooses: a newer Qt carried inside the package, or a newer Ubuntu.
+- **Desktop: BUILT** (`desktop/out/euoffice_26.04.5.3-1+eu1_amd64.deb`,
+  about 465 MB). Collabora's Qt app needs Qt 6.6 or newer (`configure.ac`,
+  and for real: `coda-qt.cpp` uses `QWebEngineUrlScheme::FetchApiAllowed`)
+  and Ubuntu 24.04 has 6.4.2, whatever upstream's qt/README says. Jim
+  left the choice to us (2026-11-22): the package CARRIES Qt 6.11.3, the
+  line Collabora's own Flatpak brings (`desktop/fetch_qt.sh`, pinned; under
+  `/opt/euoffice/lib/qt`, about 360 MB), and `build.sh` uses the system's Qt
+  instead as soon as it is 6.6 or newer, so the carried copy goes away with
+  a later Ubuntu. A Flatpak was weighed and left: a second install route,
+  and a sandbox between euoffice and the family's files and socket. With
+  the carried Qt comes `/etc/apparmor.d/euoffice` (`desktop/layer/
+  euoffice.apparmor`): like Ubuntu's own QtWebEngineProcess profile it
+  confines nothing, it names the program so WebEngine's sandbox may start.
+  While we carry Qt, its security updates are ours: a new patch release =
+  `QT_VERSION` in `fetch_qt.sh`, rebuild (minutes; the engine is not
+  rebuilt). Started offscreen from the staged tree in an empty home: it
+  came up and stayed up. Never installed, never seen in a window.
