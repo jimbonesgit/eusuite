@@ -10,8 +10,7 @@ import com.eumeter.euweather.core.TempUnit
 import com.eumeter.euweather.core.Units
 import com.eumeter.euweather.core.WindUnit
 import com.eumeter.euweather.core.dayLine
-import com.eumeter.euweather.core.hourStrip
-import com.eumeter.euweather.core.nowFigures
+import com.eumeter.euweather.core.lineFigure
 import com.eumeter.euweather.core.unitsFor
 import com.eumeter.euweather.core.uvWord
 import org.junit.Assert.assertEquals
@@ -57,39 +56,22 @@ class PlainTest {
         assertEquals("Today: high 54° · low 39° · rain 60% · 0.09 in", dayLine(day(), "Today", Units(TempUnit.F, WindUnit.MPH, RainUnit.IN)))
     }
 
-    @Test fun theHoursStripSaysTheHourThatFollows() {
-        val f = forecast(chance = { if (it == 11) 70f else nan }, rain = { if (it == 13) 1.2f else 0f })
-        val cells = hourStrip(f, 10, Units())
-        assertEquals(25, cells.size)                       // now and the next 24
-        assertEquals(10, cells.first().index)
-        assertEquals("70%", cells[0].rain)                 // the chance of the hour starting at 10 is column 11
-        assertEquals("", cells[1].rain)                    // neither chance nor rain: nothing said
-        assertEquals("1.2 mm", cells[2].rain)              // no chance given, but it is wet: the amount
-        assertTrue(cells[0].night.not())
-        // never past the forecast's end, and nothing outside it
-        assertEquals(3, hourStrip(f, 45, Units()).size)
-        assertTrue(hourStrip(f, -1, Units()).isEmpty())
-    }
-
-    @Test fun nowInPlainFigures() {
-        val f = forecast()
-        val clock: (LocalDateTime) -> String = { String.format("%02d:%02d", it.hour, it.minute) }
-        val figs = nowFigures(f, 10, 10f, Units(), null, clock)
-        val by = figs.associateBy { it.name }
-        assertEquals("18 km/h NW", by.getValue("Wind").value); assertEquals("gusts 35 km/h", by.getValue("Wind").more)
-        assertEquals("72%", by.getValue("Humidity").value); assertEquals(Line.HUMIDITY, by.getValue("Humidity").line)
-        assertEquals("6°", by.getValue("Dew point").value)
-        assertEquals("3.4", by.getValue("UV index").value); assertEquals("moderate", by.getValue("UV index").more)
-        assertEquals("1012 hPa", by.getValue("Pressure").value)
-        // the air not fetched yet: offered, not a made-up figure
-        assertEquals("–", by.getValue("Air quality").value); assertEquals(Line.AIR, by.getValue("Air quality").line)
-        assertEquals("07:41 – 16:12", by.getValue("Sun").value); assertNull(by.getValue("Sun").line)
-        // fetched: the index and its band
+    @Test fun eachLineSaysItsFigureAtTheHour() {
+        val f = forecast(chance = { if (it == 11) 70f else nan })
+        fun fig(l: Line, of: com.eumeter.euweather.core.Forecast = f, air: Air? = null) = lineFigure(l, of, 10, 10f, Units(), air, null)
+        assertEquals("6°", fig(Line.DEW))
+        assertEquals("72%", fig(Line.HUMIDITY))
+        assertEquals("18 / 35 km/h", fig(Line.WIND))           // wind / gusts, as the line is named
+        assertEquals("3.4 moderate", fig(Line.UV))
+        assertEquals("1012 hPa", fig(Line.PRESSURE))
+        assertEquals("70%", fig(Line.CHANCE))                   // the chance of the hour starting at 10 is column 11
+        // the air and the likely range not fetched: nothing said, never a made-up figure
+        assertEquals("", fig(Line.AIR)); assertEquals("", fig(Line.SPREAD))
         val air = Air(FloatArray(48) { 42f }, FloatArray(48) { nan }, FloatArray(48) { nan }, FloatArray(48) { nan }, FloatArray(48) { nan })
-        val withAir = nowFigures(f, 10, 10f, Units(), air, clock).first { it.name == "Air quality" }
-        assertEquals("42", withAir.value); assertEquals("moderate", withAir.more)
+        assertEquals("42 moderate", fig(Line.AIR, air = air))
         // what the forecast does not give is left out, never 0
-        assertTrue(nowFigures(forecast(uv = nan), 10, 10f, Units(), null, clock).none { it.name == "UV index" })
+        assertEquals("", fig(Line.UV, forecast(uv = nan)))
+        assertEquals("", lineFigure(Line.DEW, f, -1, Float.NaN, Units(), null, null))
         assertEquals("extreme", uvWord(11f)); assertEquals("low", uvWord(0f))
     }
 

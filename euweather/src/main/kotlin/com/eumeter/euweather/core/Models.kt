@@ -18,14 +18,14 @@ enum class Model(val id: String, val title: String, val about: String) {
     GEM("gem_seamless", "GEM", "Canada's weather service. Global at 15 km, 2.5 km over Canada."),
 }
 
-/** The forecast when no model is chosen, as a word on a chip; [BEST_MATCH_ABOUT] says what it is. */
-const val AUTO_MODEL = "Automatic"
+/** The forecast when no model is chosen, as the word on a chip and a line's name: the service's own term for it; [BEST_MATCH_ABOUT] says what it is. */
+const val BEST_MATCH = "Best match"
 
-/** The same where there is room to say it: what "automatic" picks. */
-const val AUTO_MODEL_LONG = "Automatic (the finest model for each hour)"
+/** The same where there is room to say it. */
+const val BEST_MATCH_LONG = "Best match of models"
 
 /** What the plain forecast is when no model is chosen. */
-const val BEST_MATCH_ABOUT = "Automatic is what Open-Meteo calls its “best match”: the service picks, hour by hour, the finest model that covers this place — local high-resolution " +
+const val BEST_MATCH_ABOUT = "The service picks, hour by hour, the finest model that covers this place — local high-resolution " +
     "models for the first days, global ones further out."
 
 /** One model's hours, laid on the SAME index as the forecast it is compared with. */

@@ -76,7 +76,6 @@ class PlacePagePreview {
             val store = Store(DeskEnv(home), java.util.Locale.GERMANY)
             val st = PlaceState().apply { forecast = f }
             if (shot != "plain") {
-                store.useCompareModels(true)
                 for (l in Line.entries) if (l != Line.SPREAD) store.setLine(l, true)
                 st.runs = Model.entries.mapIndexed { k, m -> ModelRun(m, FloatArray(n) { f.hourly.temp[it] + k - 2 }, FloatArray(n) { f.hourly.rain[it] * (1 + k / 3f) }) }
                 st.air = Air(FloatArray(n) { 105f }, FloatArray(n) { 30f }, FloatArray(n) { 40f }, FloatArray(n) { 20f }, FloatArray(n) { 60f })

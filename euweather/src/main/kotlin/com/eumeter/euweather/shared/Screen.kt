@@ -81,8 +81,7 @@ import com.eumeter.euweather.core.aqiWord
 import com.eumeter.euweather.core.at
 import com.eumeter.euweather.core.codeWord
 import com.eumeter.euweather.core.dayLine
-import com.eumeter.euweather.core.hourStrip
-import com.eumeter.euweather.core.nowFigures
+import com.eumeter.euweather.core.lineFigure
 import com.eumeter.euweather.core.compass
 import com.eumeter.euweather.core.ensembleUrl
 import com.eumeter.euweather.core.hourSpread
@@ -176,7 +175,7 @@ class PlaceState {
     var spread by mutableStateOf<Spread?>(null)
     var air by mutableStateOf<Air?>(null)
     var scores by mutableStateOf<List<ModelScore>>(emptyList())
-    /** Why the other models are not there, when "Compare models" asked for them and they could not be had. */
+    /** Why the other models are not there, when none of them could be had (nothing kept, nothing fetched). */
     var runsProblem by mutableStateOf<String?>(null)
     /** Why the thirty years could not be got, after "Get it" was tapped. */
     var climateProblem by mutableStateOf<String?>(null)
@@ -265,14 +264,13 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
     }
     LaunchedEffect(st.note) { if (st.note != null) { delay(3_000); st.note = null } }
 
-    // The other models — only while "Compare models" is on (off until asked
-    // for, 2026-11-22): then one extra request beside each fresh forecast,
-    // kept like it. It is an extra — a failure here leaves the forecast
-    // exactly as it is, and is SAID where the models' chips would be.
-    val compare = store.compareModels
-    LaunchedEffect(st.shownKey, st.forecast?.fetchedAt, active, compare) {
+    // The other models — all of them, by default: one extra request beside
+    // each fresh forecast, kept like it. It is an extra — a failure here
+    // leaves the forecast exactly as it is; with none of them to show, why
+    // not is said (quietly) where their chips would be.
+    LaunchedEffect(st.shownKey, st.forecast?.fetchedAt, active) {
         val f = st.forecast
-        if (f == null || st.shownKey != wantKey || !compare) { st.runs = emptyList(); st.runsProblem = null; return@LaunchedEffect }
+        if (f == null || st.shownKey != wantKey) { st.runs = emptyList(); st.runsProblem = null; return@LaunchedEffect }
         val want = store.models
         val kept = withContext(Dispatchers.IO) { store.cachedModels(place, want, f) }
         st.runs = kept?.first.orEmpty()
@@ -289,7 +287,7 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Keep whatever was kept. With nothing kept the person asked for a comparison and got none: say why.
+            // Keep whatever was kept; nothing is said over the forecast. With nothing kept, why there are no models is said under the graph.
             if (st.runs.none { it.known }) st.runsProblem = "The other models couldn't be fetched: " + OpenMeteo.whyFailed(e) + "."
         }
     }
@@ -386,8 +384,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             Choice("Wind", WindUnit.entries.map { it.label }, u.wind.ordinal) { store.useUnits(u.copy(wind = WindUnit.entries[it])) }
             Choice("Rain", RainUnit.entries.map { it.label }, u.rain.ordinal) { store.useUnits(u.copy(rain = RainUnit.entries[it])) }
             Divider()
-            // The other models' lines over the forecast: the same switch as the chip under the graph.
-            Switch("Compare models", store.compareModels) { store.useCompareModels(it) }
+            // All of the other models' lines at once; one at a time by its chip under the graph, or in settings.
+            Switch("Models' lines", store.hiddenModels.size < Model.entries.size) { store.showModels(it) }
             Divider()
             Switch("Notify me: rain", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
             Switch("Notify me: frost", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
@@ -709,12 +707,11 @@ private fun PlacePage(
     val air = st.air?.takeIf { it.aqi.size == h.size }
     val conditions = store.conditions
     // The model the forecast itself comes from (Settings › Forecast from) is the forecast's own line — not drawn twice.
-    // The other models are there only while "Compare models" is on; inside it each is plainly shown or hidden.
-    val compare = store.compareModels
-    val known = if (compare) st.runs.filter { it.known && it.model != store.source } else emptyList()
+    val known = st.runs.filter { it.known && it.model != store.source }
     val hidden = store.hiddenModels
+    val focus = st.focus?.takeIf { m -> m !in hidden && known.any { it.model == m } }
     val drawn = known.filter { it.model !in hidden }
-    val modelLines = drawn.map { ModelLine(it.model.title, modelColor(it.model), it.temp, it.rain) }
+    val modelLines = drawn.map { ModelLine(it.model.title, modelColor(it.model), it.temp, it.rain, strong = it.model == focus, dim = focus != null && it.model != focus) }
     val host = LocalHost.current
 
     val nowF = f.indexAt(nowMs)
@@ -744,11 +741,6 @@ private fun PlacePage(
                     )
                     if (whole >= 0) SkyGlyph(skyOf(h.code[whole]), colors.warmA, colors.warmB, colors.rain, Modifier.size(64.dp), night = !h.isDay[whole])
                 }
-                // THE DAY IN ONE LINE, right under the temperature (2026-11-22: the high and low were a screen and a half down):
-                // today's — or, while another hour is looked at, that hour's day's. The service's daily figures (Source says which).
-                val dayOn = f.days.firstOrNull { it.date == seen }
-                val dayWords = dayOn?.let { dayLine(it, if (it.date == today) "Today" else weekday(it.date), units) }.orEmpty()
-                if (dayWords.isNotEmpty()) Text(dayWords, style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                     val line = when {
                         look != null -> listOf("${weekday(h.time[look].toLocalDate())} ${clock(h.time[look])}", codeWord(h.code[look]))
@@ -757,7 +749,7 @@ private fun PlacePage(
                         else -> ""
                     }
                     // While another hour is looked at the line names it IN THE ACCENT: the big figure above is that hour's, not now's.
-                    Text(line, style = MaterialTheme.typography.bodyLarge, color = if (look != null) scheme.primary else scheme.onSurface, modifier = Modifier.weight(1f))
+                    Text(line, style = MaterialTheme.typography.titleMedium, color = if (look != null) scheme.primary else scheme.onSurface, modifier = Modifier.weight(1f))
                     // Back to the present — there only while the finger has left it. Otherwise the radar, one named tap from the top.
                     if (look != null) Pill("Now", onClick = { st.cursor = null }, glyph = Glyph.NOW, modifier = Modifier.padding(start = 8.dp))
                     else Pill("Radar", onClick = onMap, glyph = Glyph.MAP, modifier = Modifier.padding(start = 8.dp))
@@ -778,56 +770,61 @@ private fun PlacePage(
                     ) + conditions.filter { it.holds(h, whole) }.map { it.name }
                     Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
+                // The day's high, low and rain, as one quiet line (today's — or, while another hour is looked at, that hour's
+                // day's): the service's daily figures, the same as the day's row below. One line; the graph stays next.
+                val dayOn = f.days.firstOrNull { it.date == seen }
+                val dayWords = dayOn?.let { dayLine(it, if (it.date == today) "Today" else weekday(it.date), units) }.orEmpty()
+                if (dayWords.isNotEmpty()) Text(dayWords, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 // (Sunrise and sunset are on the graph, at its foot, and in the Sun fold — not said again here.)
             }
         }
 
-        // ── The coming hours, plainly: time, sky, temperature, chance of rain. A tap reads that hour above. ──
-        if (nowIdx >= 0) HourStrip(f, nowIdx, look, units, colors, ::clock) { i -> st.cursor = i.takeIf { it != nowIdx } }
-        // ── The figures of now (or of the hour looked at); each draws itself on the graph below when tapped. ──
-        if (whole >= 0) NowBlock(f, whole, at, look != null, units, air, store, ::clock)
-
+        // ── THE GRAPH, straight under the head: nothing stands between the temperature and the forecast drawn
+        // (Jim, 2026-11-22: an hourly strip and a "Now" block above it said the graph's own figures again, crowded). ──
         Spacer(Modifier.height(10.dp))
         if (count >= 2) Meteogram(
             f, start, count, nowF, look, onCursor = { st.cursor = it }, lines = store.lines, units = units,
             hourTick = { hourTickText(it, words.h24) }, dayLabel = { weekday(it.toLocalDate()) }, colors = colors,
             conditions = conditions, models = modelLines, usual = usualOf,
-            spread = spread, air = air?.aqi, clock = ::clock, holdToScrub = !host.pointer,
+            spread = spread, air = air?.aqi, clock = ::clock, mainDim = focus != null, holdToScrub = !host.pointer,
         )
-        // How the graph is read, said once under it: nothing here is found only by trying.
-        if (count >= 2) Text(
-            if (host.pointer) "Click or drag along the graph to read an hour."
-            else "Tap the graph to read an hour; hold, then drag, to move along it. A swipe turns to the next place.",
+        // The one thing about the graph that trying does not find (touch only: a plain drag is the pages' swipe).
+        if (count >= 2 && !host.pointer) Text(
+            "Tap the graph for an hour; hold, then drag, to move along it.",
             Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
         )
         // ── How wide the graph looks: half a day to the whole forecast. ──
         if (spans.size > 1) SpanSlider(spans, spanAt) { store.useGraphSpan(spans[it]) }
-        // ── What else the graph can show: a chip per line, on and off right here (also in Settings). ──
-        LineChips(store)
+        // ── What else the graph can show: ONE row, a chip per line — it draws the line and says its figure
+        // at the hour looked at (also in Settings). ──
+        LineChips(store) { l -> if (whole >= 0) lineFigure(l, f, whole, at, units, air, spread) else "" }
         // A line switched on that has nothing to draw says why, right here (it was silence before).
         for (why in st.extraProblems.values) Text(why, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = scheme.error)
-        // ── COMPARE MODELS: one control, off until asked for (2026-11-22). On, the other models' lines are drawn
-        // and each has a chip with its reading at the hour looked at; a tap on a chip hides or shows that model. ──
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.FilterChip(selected = compare, onClick = { store.useCompareModels(!compare) }, label = { EuLabel("Compare models") })
-            if (known.isNotEmpty()) {
-                // The forecast's own line (the thick warm one), named among them: "Automatic" or the model chosen in Settings.
-                ModelChip(forecastLineName(store.source), null, units.temp(h.temp.at(at)), ChipState.SHOWN, warm = Brush.horizontalGradient(listOf(colors.warmA, colors.warmB)), onClick = null)
+        // ── The models, right at the graph: a chip each, with its reading at the hour looked at. ──
+        if (known.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The forecast's own line (the thick warm one), named among them: "Best match" or the model chosen
+                // in Settings. A tap on it puts back a model picked out, so the forecast is the line that stands out again.
+                ModelChip(
+                    forecastLineName(store.source), null, units.temp(h.temp.at(at)), ChipState.SHOWN,
+                    warm = Brush.horizontalGradient(listOf(colors.warmA, colors.warmB)), onClick = if (focus != null) ({ st.focus = null }) else null,
+                )
                 for (r in known) {
-                    val off = r.model in hidden
+                    val state = when { r.model in hidden -> ChipState.HIDDEN; r.model == focus -> ChipState.PICKED; else -> ChipState.SHOWN }
                     val rain = r.rain.getOrNull(whole + 1)?.takeIf { !it.isNaN() && it >= WET_MM }
                     ModelChip(
-                        r.model.title, modelColor(r.model), units.temp(r.temp.at(at)) + (rain?.let { " · ${units.rain(it)}" } ?: ""),
-                        if (off) ChipState.HIDDEN else ChipState.SHOWN, onClick = { store.hideModel(r.model, !off) },
+                        r.model.title, modelColor(r.model), units.temp(r.temp.at(at)) + (rain?.let { " · ${units.rain(it)}" } ?: ""), state,
+                        onClick = {
+                            // One tap picks the model out, the next puts it away, the next brings it back.
+                            when (state) {
+                                ChipState.SHOWN -> st.focus = r.model
+                                ChipState.PICKED -> { st.focus = null; store.hideModel(r.model, true) }
+                                ChipState.HIDDEN -> store.hideModel(r.model, false)
+                            }
+                        },
                     )
                 }
             }
-        }
-        if (compare && known.isEmpty()) Text(
-            st.runsProblem ?: "Getting the other models…", Modifier.padding(horizontal = 8.dp),
-            style = MaterialTheme.typography.bodySmall, color = if (st.runsProblem != null) scheme.error else scheme.onSurfaceVariant,
-        )
-        if (known.isNotEmpty()) {
             SelectionContainer {
                 Column(Modifier.padding(horizontal = 8.dp)) {
                     if (whole >= 0) hourSpread(drawn, whole)?.let { sp ->
@@ -839,12 +836,16 @@ private fun PlacePage(
                         )
                     }
                     Text(
-                        "Thick warm line: the forecast — ${if (store.source == null) "Automatic, the service's pick of the finest model for each hour" else "${store.source!!.title}, as chosen in Settings"}. " +
-                            "Thin lines: each other model's temperature; thin steps over the rain bars: its rain. Tap a model to hide it or show it. All from Open-Meteo (Source, below).",
+                        "Thick warm line: the forecast — ${if (store.source == null) "Best match, the service's pick of the finest model for each hour" else "${store.source!!.title}, as chosen in Settings"}" +
+                            (if (focus != null) " (faint while ${focus.title} is picked out)" else "") + ". " +
+                            "Thin lines: each other model's temperature; thin steps over the rain bars: its rain. Tap a model to pick it out, again to hide it, again to bring it back.",
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
                     )
                 }
             }
+        } else st.runsProblem?.let {
+            // None of the other models to show: why, once, quietly (an extra never shouts over the forecast).
+            Text(it, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
 
         // ── The days: Today first, always; a tap opens a day into its hours, in place. ──
@@ -950,7 +951,7 @@ private fun PlacePage(
         val fetchedLocal = java.time.Instant.ofEpochMilli(f.fetchedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         Fold(
             "Source",
-            "${store.source?.title ?: com.eumeter.euweather.core.AUTO_MODEL_LONG} via Open-Meteo" + (if (f.elevation.isNaN()) "" else " · grid point ${coords(f.gridLat, f.gridLon)}, ${f.elevation.toInt()} m") + " · fetched ${clock(fetchedLocal)}",
+            "${store.source?.title ?: com.eumeter.euweather.core.BEST_MATCH_LONG} via Open-Meteo" + (if (f.elevation.isNaN()) "" else " · grid point ${coords(f.gridLat, f.gridLon)}, ${f.elevation.toInt()} m") + " · fetched ${clock(fetchedLocal)}",
             key = "main-source",
         ) {
             ForecastFacts(store, place, f)
@@ -977,18 +978,28 @@ internal fun SpanSlider(spans: List<Int>, at: Int, onPick: (Int) -> Unit) {
 
 /**
  * THE GRAPH'S OTHER LINES, right under it (Jim, 2026-11-18: "where are the
- * chart buttons to see other data points for the day?"): a chip per line —
- * feels like, dew point, rain chance, wind, cloud, pressure, humidity, UV,
- * air, how sure — on and off in place; the same switches as Settings'.
- * Every graph in the app (the days' too) draws the same set.
+ * chart buttons to see other data points for the day?"): ONE row, a chip per
+ * line — feels like, dew point, rain chance, wind, cloud, pressure, humidity,
+ * UV, air, likely range. A chip draws its line on and off in place (the same
+ * switches as Settings') AND says the line's figure at the hour looked at
+ * ([figure]; "" = nothing to say, and then the name stands alone). They are
+ * the only controls for these lines on the page (Jim, 2026-11-22: the
+ * figures were liked; a second, figure-less row for the same switches was
+ * not). Every graph in the app (the days' too) draws the same set.
  */
 @Composable
-internal fun LineChips(store: Store) {
+internal fun LineChips(store: Store, figure: (Line) -> String = { "" }) {
     ChipRow(Modifier.padding(vertical = 2.dp)) {
-        for (l in Line.entries) androidx.compose.material3.FilterChip(
-            selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) },
-            label = { EuLabel(if (l == Line.SPREAD) "Likely range" else l.title) },
-        )
+        for (l in Line.entries) {
+            val on = l in store.lines
+            val name = if (l == Line.SPREAD) "Likely range" else l.title
+            val value = figure(l)
+            androidx.compose.material3.FilterChip(
+                selected = on, onClick = { store.setLine(l, !on) },
+                label = { EuLabel(if (value.isEmpty()) name else "$name  $value") },
+                modifier = Modifier.semantics { contentDescription = "$name${if (value.isEmpty()) "" else " $value"}. ${if (on) "Drawn on the graph" else "Not drawn"}" },
+            )
+        }
     }
 }
 
@@ -1040,89 +1051,3 @@ internal fun clockText(hour: Int, minute: Int, h24: Boolean): String {
 /** The graph's hour ticks: "06", or "6a". */
 internal fun hourTickText(hour: Int, h24: Boolean): String =
     if (h24) String.format(Locale.ROOT, "%02d", hour) else "${if (hour % 12 == 0) 12 else hour % 12}${if (hour < 12) "a" else "p"}"
-
-/**
- * THE COMING HOURS AS A STRIP (2026-11-22: "tomorrow afternoon" needed the
- * graph read): the next day's hours side by side — the time, the sky, the
- * temperature, and the chance of rain in the hour that follows (its amount
- * where the service gives no chance). It scrolls sideways; a tap on an hour
- * reads it in the header above, as a tap on the graph does ([look] is the
- * hour looked at). Under it, what the figures are and whose — the rule that
- * every claim carries its source.
- */
-@Composable
-private fun HourStrip(f: Forecast, now: Int, look: Int?, units: com.eumeter.euweather.core.Units, colors: GraphColors, clock: (LocalDateTime) -> String, onPick: (Int) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val cells = remember(f, now, units) { hourStrip(f, now, units) }
-    if (cells.size < 2) return
-    androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(top = 6.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
-        items(cells.size, key = { cells[it].index }) { k ->
-            val c = cells[k]
-            val on = c.index == look || (look == null && c.index == now)
-            Column(
-                Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) scheme.surfaceVariant.copy(alpha = 0.6f) else Color.Transparent)
-                    .clickable(role = Role.Button, onClickLabel = "Read this hour") { onPick(c.index) }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .semantics(mergeDescendants = true) {},
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val small = MaterialTheme.typography.labelMedium
-                Text(if (c.index == now) "Now" else clock(c.time), style = small, color = if (on) scheme.primary else scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-                SkyGlyph(c.sky, colors.warmA, colors.warmB, colors.rain, Modifier.padding(vertical = 3.dp).size(26.dp), night = c.night)
-                Text(units.temp(c.temp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
-                // Always a line here, so the hours stand level whether or not rain is said.
-                Text(c.rain.ifEmpty { " " }, style = small, color = colors.rain.copy(alpha = if (c.likely) 1f else 0.45f), maxLines = 1, softWrap = false)
-            }
-        }
-    }
-    Text(
-        "Each hour: sky, temperature, chance of rain in the hour after (≥ 0.1 mm). The forecast's hourly figures, Open-Meteo. Tap an hour to read it.",
-        Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
-    )
-}
-
-/**
- * NOW, IN PLAIN FIGURES (2026-11-22: UV, humidity, pressure and the air were
- * only ever graph strips, off until found): wind, humidity, dew point, UV,
- * pressure, cloud, the air, the sun's times — the forecast's own value for
- * the hour, never an average. Each figure that has a line on the graph is a
- * button: a tap draws that line (again: takes it away), and the figure's
- * frame is in the accent while it is drawn. The air is one more request,
- * made when its figure is first tapped. They wrap; nothing is cut at any
- * width or text size.
- */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun NowBlock(f: Forecast, i: Int, at: Float, looking: Boolean, units: com.eumeter.euweather.core.Units, air: Air?, store: Store, clock: (LocalDateTime) -> String) {
-    val scheme = MaterialTheme.colorScheme
-    val figures = nowFigures(f, i, at, units, air, clock)
-    if (figures.isEmpty()) return
-    Text(
-        if (looking) "At ${clock(f.hourly.time[i])}" else "Now", Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.labelLarge, color = if (looking) scheme.primary else scheme.onSurfaceVariant,
-    )
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        for (fig in figures) {
-            val drawn = fig.line != null && fig.line in store.lines
-            val shape = RoundedCornerShape(12.dp)
-            Column(
-                Modifier.clip(shape).background(scheme.surfaceVariant.copy(alpha = 0.32f))
-                    .then(if (drawn) Modifier.border(1.dp, scheme.primary, shape) else Modifier)
-                    .then(if (fig.line != null) Modifier.clickable(role = Role.Switch, onClickLabel = if (drawn) "Take ${fig.name} off the graph" else "Draw ${fig.name} on the graph") { store.setLine(fig.line, !drawn) } else Modifier)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .semantics(mergeDescendants = true) {},
-            ) {
-                Text(fig.name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-                Text(fig.value, style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
-                if (fig.more.isNotEmpty()) Text(fig.more, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-            }
-        }
-    }
-    Text(
-        "The forecast's figures for this hour, Open-Meteo (air: Copernicus, European index). Tap one to draw it on the graph.",
-        Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
-    )
-}

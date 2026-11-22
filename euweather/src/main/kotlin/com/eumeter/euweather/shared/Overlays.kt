@@ -316,22 +316,22 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             ChipRow {
                 for (l in Line.entries) FilterChip(selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) }, label = { EuLabel(l.title) })
             }
-            // The other models over the forecast: one switch (off until asked for), then which of them — the same as under the graph.
-            SwitchRow("Compare models", store.compareModels) { store.useCompareModels(it) }
-            if (store.compareModels) ChipRow {
+            // Which of the other models are drawn over the forecast — the same switches as the chips under the graph.
+            Note("The other models' lines:")
+            ChipRow {
                 for (m in Model.entries) FilterChip(selected = m !in store.hiddenModels, onClick = { store.hideModel(m, m !in store.hiddenModels) }, label = { EuLabel(m.title) })
             }
             Note(
-                "“Compare models” draws each other model's temperature and rain thinly over the forecast (one more request beside it, only while it is on); a model is hidden or shown by its chip, here or under the graph. " +
+                "A model's line can also be picked out or put away by its chip under the graph. " +
                     "“Likely range” draws where ECMWF's 51 ensemble runs lie around the forecast: the middle half, and nine in ten. " +
                     "“Air quality” is the European index from the Copernicus atmosphere models. Each is one more request beside the forecast, only while it is on.",
             )
         }
 
         // WHOSE forecast this is — said plainly, and the person's to choose.
-        Fold("Forecast from", store.source?.title ?: com.eumeter.euweather.core.AUTO_MODEL_LONG, key = "more-source") {
+        Fold("Forecast from", store.source?.title ?: com.eumeter.euweather.core.BEST_MATCH_LONG, key = "more-source") {
             ChipRow {
-                FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { EuLabel(com.eumeter.euweather.core.AUTO_MODEL) })
+                FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { EuLabel(com.eumeter.euweather.core.BEST_MATCH) })
                 for (m in Model.entries) FilterChip(selected = store.source == m, onClick = { store.useSource(m) }, label = { EuLabel(m.title) })
             }
             Note(store.source?.about ?: BEST_MATCH_ABOUT)

@@ -156,15 +156,11 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
         prefs.edit().putStringSet("models_hidden", hiddenModels.map { it.id }.toSet()).apply()
     }
 
-    /**
-     * "Compare models": the other models' lines over the forecast, and their
-     * chips under the graph. OFF until asked for (2026-11-22: five extra lines
-     * on a first look answered a question nobody had put) — and while it is
-     * off their request is not sent either. Which of them are drawn once it
-     * is on is [hiddenModels], kept as it was.
-     */
-    var compareModels by mutableStateOf(prefs.getBoolean("models_compare", false)); private set
-    fun useCompareModels(on: Boolean) { compareModels = on; prefs.edit().putBoolean("models_compare", on).apply() }
+    /** Every other model's line at once: all drawn, or all put away (the gear's switch). */
+    fun showModels(on: Boolean) {
+        hiddenModels = if (on) emptySet() else Model.entries.toSet()
+        prefs.edit().putStringSet("models_hidden", hiddenModels.map { it.id }.toSet()).apply()
+    }
 
     /** Your conditions, in the order they were made. */
     var conditions by mutableStateOf(

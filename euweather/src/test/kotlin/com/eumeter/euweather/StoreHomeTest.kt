@@ -119,11 +119,13 @@ class StoreHomeTest {
         assertTrue(Store(e, Locale.GERMANY).h24(false))
     }
 
-    @Test fun comparingModelsIsOffUntilAskedFor() {
+    @Test fun theModelsAreDrawnUntilPutAway() {
         val e = env()
         val s = Store(e, Locale.GERMANY)
-        assertFalse(s.compareModels)
-        s.useCompareModels(true)
-        assertTrue(Store(e, Locale.GERMANY).compareModels)
+        assertTrue(s.hiddenModels.isEmpty())                       // every model's line, by default
+        s.showModels(false)
+        assertEquals(com.eumeter.euweather.core.Model.entries.toSet(), Store(e, Locale.GERMANY).hiddenModels)
+        s.showModels(true)
+        assertTrue(Store(e, Locale.GERMANY).hiddenModels.isEmpty())
     }
 }

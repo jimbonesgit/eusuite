@@ -237,8 +237,10 @@ private fun DayDetailView(
             spread = st.spread, air = st.air?.aqi, clock = words::clock, mainDim = modelLines.any { it.strong },
             holdToScrub = !LocalHost.current.pointer,
         )
-        // The other lines, switched on and off right at the day's graph too.
-        LineChips(store)
+        // The other lines, switched on and off right at the day's graph too — each with its figure at the hour
+        // looked at in this day, or at the present when it falls in it; on another day with no hour chosen, the name alone.
+        val hour = look ?: nowF.takeIf { !it.isNaN() && it >= d.first && it < d.first + d.count }?.toInt()
+        LineChips(store) { l -> if (hour == null) "" else com.eumeter.euweather.core.lineFigure(l, f, hour, if (look == null) nowF else hour.toFloat(), units, st.air, st.spread) }
         SelectionContainer {
             Column(Modifier.padding(top = 6.dp)) {
                 Figure("Rain") {

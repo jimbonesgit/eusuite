@@ -23,12 +23,16 @@ places, asked any way — its own screen since 2026-11-21) and settings.
 
 ## The plain screen
 
-Temperature · one sentence ("Light rain until 14:00") · the next 48 hours
+Temperature · one sentence ("Light rain until 14:00") · two quiet lines
+(feels like and wind; the day's high, low and rain) · the next 48 hours
 as a graph (temperature line, rain bars, night bands, the sun's rising and
 setting as dashed lines with their times at the graph's FOOT) · a slider
-for how wide the graph looks (12 hours to the whole forecast) · a chip per
-extra line (feels like, dew, wind, cloud, pressure, humidity, UV, air, how
-sure) · the models' chips · the days. Drag down to update. Touch the graph to ask about an hour ("Now" appears, to go back);
+for how wide the graph looks (12 hours to the whole forecast) · ONE row of
+chips, one per extra line (feels like, dew point, rain chance, wind, cloud,
+pressure, humidity, UV, air, likely range), each drawing its line AND
+saying its figure at the hour looked at (`core/Plain.kt` `lineFigure`) ·
+the models' chips · the days. Nothing stands between the head and the
+graph: the graph is the forecast. Drag down to update. Touch the graph to ask about an hour ("Now" appears, to go back);
 tap a day to open it INTO ITS DETAIL in place — its hours as the same
 graph, rain, wind, sun, what each model makes of it — and again to close.
 
@@ -432,22 +436,15 @@ After `docs/USABILITY_2026-11-21.md` (U49–U55, U110–U112, and its six
 recurring faults). Compiled, unit-tested and rendered at 360 dp / font 1.3
 (`PlacePagePreview`, into `build/preview/place-*.png`); not run on a phone.
 
-- **The top of a place's page** now answers in plain figures before the
-  graph: under the temperature, the day in one line ("Today: high 12° · low
-  4° · rain 60% · 2.4 mm", `core/Plain.kt` `dayLine`); the sentence, with a
-  **Radar** pill beside it (to the Map page); the next 24 hours as a strip
-  that scrolls sideways (time, sky, temperature, chance of rain in the hour
-  after; a tap reads that hour); and **Now**: wind, humidity, dew point, UV,
-  pressure, cloud, air, sun — the forecast's own value for the hour, each a
-  button that draws its line on the graph. Each block says whose figures
-  they are.
+- **The top of a place's page** (as corrected the same day, below): under
+  the sentence, the day in one quiet line ("Today: high 12° · low 4° · rain
+  60% · 2.4 mm", `core/Plain.kt` `dayLine`), and a **Radar** pill beside the
+  sentence (to the Map page).
 - **A swipe over the graph turns the page.** A tap still reads an hour;
-  scrubbing is press-and-hold, then drag (a plain drag with a mouse). While
-  another hour is looked at its name is in the accent. The page marks are
-  larger. A day's row carries the fold arrow.
-- **Compare models** is one chip under the graph (and a gear switch), OFF
-  until asked for; while off the models' request is not sent. On, a tap on a
-  model's chip hides or shows it (the three-state pick-out is gone).
+  scrubbing is press-and-hold, then drag (a plain drag with a mouse; one
+  line under the graph says so on a phone). While another hour is looked at
+  its name is in the accent. The page marks are larger. A day's row carries
+  the fold arrow.
 - **Home** (Places › a place's ⋮ › Make home): the place the widgets and the
   notices are about — no longer the page last looked at. Until chosen:
   "Here" where there is one, else the first place (older stores too). On the
@@ -457,14 +454,39 @@ recurring faults). Compiled, unit-tested and rendered at 360 dp / font 1.3
   mph in Britain), written down at once; a store from before stays metric.
   **Clock**: as the device, or 12- / 24-hour (Settings › Units and clock).
 - **Words**: Tell me → Notify me; Your conditions → Weather to look out for;
-  How sure → Likely range; Best match → Automatic; Around here → Nearby,
-  100 km around.
+  How sure → Likely range; Around here → Nearby, 100 km around. ("Best
+  match" was made "Automatic" and is "Best match" again: it is the service's
+  own term for what it does.)
 - **Said, not silent**: a line switched on that could not be fetched (the
-  likely range, the air), the other models, the thirty years after "Get it",
+  likely range, the air), the other models when none could be had (quietly,
+  where their chips would be), the thirty years after "Get it",
   a refused location (with the way on), a home screen that won't take a
   widget. **Kept**: which view was open, a half-typed place name, and a
   condition being edited outlive the app being ended; leaving that editor
   with changes asks.
+
+### Taken back the same day (Jim, on his phone)
+
+"Looks significantly worse and noisier … the hour by hour above the graph
+is exact same info in crowded way. Graph was fine. And the 'now' info is
+not justified being so high above main info graph … only thing I like is
+the buttons for things like dewpoint etc show … current values"; "the way
+different models were shown and the info was also clearer before".
+
+- **Gone:** the hourly strip (its time, temperature and chance of rain are
+  the graph's own; its sky mark is the head's for the hour tapped) and the
+  "Now" block above the graph. The graph is first again, straight under
+  the head.
+- **Kept, as the only controls:** the figures he liked are now ON the line
+  chips under the graph — one row, each chip switching its line and saying
+  its figure at the hour looked at (in an opened day too). The figure-less
+  row is that same row; there is no second one.
+- **The models as before:** every model's line on by default, a chip each
+  with its reading, a tap picks one out (the others and the forecast go
+  faint), the next hides it, the next brings it back; the models' range at
+  the hour and what each line is, said under the chips; "Models' lines" in
+  the gear. "Compare models" (off by default) is gone, and so is its
+  setting (`models_compare` is no longer read).
 
 ## Not built
 

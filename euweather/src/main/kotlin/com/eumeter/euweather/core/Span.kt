@@ -55,9 +55,8 @@ fun <T> movedWithin(list: List<T>, from: Int, to: Int, pinned: (T) -> Boolean): 
 
 /**
  * What the forecast's OWN line is called, under the graph and in its
- * legend: the model chosen in Settings › Forecast from, or "Automatic" —
- * the service's pick of the finest model for each hour (what Open-Meteo
- * calls its "best match"; the plain word since 2026-11-22). Every line on the
+ * legend: the model chosen in Settings › Forecast from, or "Best match" —
+ * the service's pick of the finest model for each hour. Every line on the
  * graph says what it is (euweather's transparency rule).
  */
-fun forecastLineName(source: Model?): String = source?.title ?: AUTO_MODEL
+fun forecastLineName(source: Model?): String = source?.title ?: BEST_MATCH
