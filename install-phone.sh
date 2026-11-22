@@ -134,6 +134,7 @@ install_to() {
 # says how old that build is. With no build yet it is skipped, loudly, and
 # the others still go on.
 DONE=()
+MISSED=()
 for app in "${APPS[@]}"; do
   apk=$(apk_of "$app")
   # (eumail and euoffice are built the same way, by <app>/android/build.sh — their CLAUDE.md;
@@ -141,6 +142,7 @@ for app in "${APPS[@]}"; do
   if [ "$app" = eubrowser ] || [ "$app" = eumail ] || [ "$app" = euoffice ]; then
     if [ ! -f "$apk" ]; then
       echo "$app: NOT installed — no build yet. Run $app/android/build.sh, then this again."
+      MISSED+=("$app")
       continue
     fi
     echo "$app: installing the build of $(date -r "$apk" '+%Y-%m-%d %H:%M') (rebuild: $app/android/build.sh)"
@@ -165,3 +167,10 @@ for app in "${DONE[@]}"; do
     | awk -F= '/lastUpdateTime/ { print $2; exit }')
   echo "  $pkg  updated ${stamp:-unknown}"
 done
+# …and what it does NOT carry, said last, where it is read: one line in the
+# middle of the build's output was easy to miss, and the app then simply
+# wasn't on the phone.
+if [ "${#MISSED[@]}" -gt 0 ]; then
+  echo "NOT installed (no build yet): ${MISSED[*]}"
+  echo "  build each with <app>/android/build.sh, then run this again"
+fi

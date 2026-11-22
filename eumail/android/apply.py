@@ -70,7 +70,7 @@ BOLT_NAME = {"SurfaceInverse": "inverseSurface", "OnSurfaceInverse": "inverseOnS
 # services, its donation pages, its desktop program). Grown as releases need.
 KEEP_THUNDERBIRD = {
     "about_app_authors_thunderbird",          # "Thunderbird Mobile Team": who wrote it
-    "settings_ui_telemetry_description",      # Mozilla's data collection is about Thunderbird (and is off in eumail: docs/EUMAIL.md)
+    "settings_ui_telemetry_description",      # Mozilla's data collection is about Thunderbird (to be OFF by default in eumail: stage M1 of docs/EUMAIL.md, NOT DONE YET: until it is, this build still has it on)
     "onboarding_welcome_developed_by",        # "Developed by … MZLA Technologies …": who made it
     "migration_qrcode_scanning_instructions", # the QR code comes from Thunderbird Desktop, truly
 }

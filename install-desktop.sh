@@ -120,19 +120,45 @@ fi
 # euoffice: not a Gradle module either (euoffice/CLAUDE.md). Its .deb is made by
 # euoffice/desktop/build.sh, whose first run takes hours, so it is never built
 # here: this installs the last build, if there is one, and says how old it is.
-# A running euoffice is stopped first (the same reason as above).
+# A running euoffice is NOT stopped unless EUOFFICE_STOP=1 (it holds unsaved documents).
 if [ "$WANT_EUOFFICE" = 1 ]; then
   EUOFFICE_DEB=$(ls -t euoffice/desktop/out/euoffice_*.deb 2>/dev/null | head -1 || true)
   if [ -z "$EUOFFICE_DEB" ]; then
     echo "euoffice: NOT installed — no build yet. Run euoffice/desktop/build.sh, then this again."
   else
     echo "euoffice: installing the build of $(date -r "$EUOFFICE_DEB" '+%Y-%m-%d %H:%M') (rebuild: euoffice/desktop/build.sh)"
-    if pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null; then
-      pkill -f "^/opt/euoffice/bin/coda-qt" 2>/dev/null || true
-      for _ in $(seq 1 20); do pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null || break; sleep 0.5; done
-      pkill -9 -f "^/opt/euoffice/bin/coda-qt" 2>/dev/null || true
-      echo "euoffice was stopped for the install — start it from the menu when ready"
+    # A RUNNING euoffice IS NOT KILLED (2026-11-22). The family's own apps
+    # save as you type, so stopping them loses nothing; an office document
+    # does not, and pkill -9 here threw away whatever was open and unsaved
+    # without a word. So: say it is running and leave it, unless the person
+    # says the documents are saved (EUOFFICE_STOP=1).
+    if pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null && [ "${EUOFFICE_STOP:-0}" != 1 ]; then
+      echo "euoffice: NOT installed — it is running, and stopping it would lose unsaved documents." >&2
+      echo "          Save and close euoffice, then run this again (or: EUOFFICE_STOP=1 $0 euoffice)." >&2
+    else
+      if pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null; then
+        pkill -f "^/opt/euoffice/bin/coda-qt" 2>/dev/null || true
+        for _ in $(seq 1 20); do pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null || break; sleep 0.5; done
+        pkill -9 -f "^/opt/euoffice/bin/coda-qt" 2>/dev/null || true
+        echo "euoffice was stopped for the install — start it from the menu when ready"
+      fi
+      if sudo dpkg -i "$EUOFFICE_DEB"; then
+        : # installed and configured
+      else
+        # dpkg -i installs the deb it is given but resolves nothing: on a
+        # machine that isn't the build box the package is left unconfigured
+        # for want of its Depends (Qt6 WebEngine). apt finishes the job.
+        echo "euoffice: fetching what it depends on…"
+        sudo apt-get install -f -y || echo "euoffice NOT fully installed — see the message above" >&2
+      fi
+      # Its Recommends (spelling dictionaries, the fonts for Japanese and for
+      # Microsoft documents) are what make "check my French" and a .docx from
+      # someone else look right; dpkg -i never installs those. Asked for by
+      # name, one at a time, so one missing package doesn't stop the rest.
+      for pkg in $(dpkg-deb -f "$EUOFFICE_DEB" Recommends 2>/dev/null | tr ',' '\n' | sed 's/|.*//; s/(.*//; s/[[:space:]]//g' | grep -v '^$' || true); do
+        dpkg -s "$pkg" >/dev/null 2>&1 || sudo apt-get install -y "$pkg" \
+          || echo "euoffice: couldn't install $pkg (spelling or fonts may be missing for some languages)" >&2
+      done
     fi
-    sudo dpkg -i "$EUOFFICE_DEB" || echo "euoffice NOT installed — see the message above" >&2
   fi
 fi
