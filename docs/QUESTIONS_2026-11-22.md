@@ -1,0 +1,100 @@
+# Questions for Jim — 2026-11-22
+
+The open questions from today's round, in one place. Answer by number; "yes/no"
+or a few words is enough. Each says what happens if left as it is. New
+questions from work still running are added at the end.
+
+## euweather
+
+1. **"Today: high · low · rain" line above the graph.** It was not in the old
+   layout; kept as one quiet line. Keep or remove? (Left as is: stays.)
+2. **Radar pill beside the sentence** (adds no height). Keep or remove?
+3. **Scrubbing the graph on the phone**: hold, then drag (so a plain swipe
+   turns the page), or plain drag scrubs as before (then swipes over the graph
+   scrub instead of paging)?
+4. **Wordings** "Likely range", "Notify me", "Nearby" were kept; only "Best
+   match" was put back. Keep the new words, or all the old ones ("How sure",
+   "Tell me", "Around here")?
+
+## eumaps
+
+5. **Geography zoomed out**, once you have looked at it on the phone: fine as
+   it is; or brighten the base map's country/city/water labels ourselves; or
+   use a style with terrain at the wide zooms (a few more requests to the same
+   tile host); or a different tile source?
+6. **City zoom**: density shown as small points (as built), or count badges
+   ("23 places")?
+7. **Your saved stars**: visible at every zoom, smaller and quieter far out (as
+   built), or hidden below some zoom?
+
+## euoffice
+
+8. **"Hamburger top right"** in the editor: was the problem the glyph (now
+   drawn as three dots, still top right, where every family app's menu is) or
+   the position (it can move to sit right after the back button)?
+9. **The start screen's gear** (replacing the hamburger and side drawer) costs
+   about 12 changed lines of Collabora's Java, the edge of the "few lines"
+   rule. Keep it?
+10. **Further consistency, each optional**: (a) start-screen bar flat on the
+    page ground like the family's (small); (b) editor close button as the
+    family's back arrow (small); (c) the document's name in the phone editor's
+    top bar (medium: a change in Collabora's TypeScript). Which, if any?
+
+## euview
+
+11. **One-finger drag across a video to seek**: add it? (It never existed; the
+    jumping was the double-tap skip, now fixed. Left as is: seek by the bar,
+    ±10 s, double tap on a side.)
+
+## Routines and hiding the clock
+
+12. **A room calling a routine**: that routine's Record steps write to the
+    general record, at a moment the room's session set. Acceptable, or may a
+    room only call routines that record nothing?
+13. **Conditions (and/or/not) and several triggers per routine**: build as
+    designed in `docs/ROUTINES.md` §11? The catch: a device still on an older
+    build ignores the condition and runs the routine anyway.
+14. **Hide the status bar over eumeter's home** while the clock is hidden? No
+    permission needed, but the last change of that kind caused the September
+    freeze, so it would need your test on the phone.
+15. **Lock screen and other apps**: may euhome be given "display over other
+    apps" or accessibility access so the clock can be covered there too? (The
+    real clock would still flash first on the lock screen. Left as is: nothing
+    of the kind is added, and the clock is hidden only on our own surfaces.)
+
+## eutime
+
+16. **The "Stopwatch" metrics eutime forced into your record**: approve a
+    one-time cleanup that lists duration metrics named "Stopwatch" /
+    "Stopwatch (N)" made on or after 2026-11-21, with their entry counts, and
+    deletes only the ones you confirm? It means reading that part of your
+    record, and deleting one removes every run recorded in it, for good.
+    (Left as is: nothing is touched; you can delete them yourself in eumeter:
+    Manage metrics › Archive › Delete permanently.)
+17. **eumeter's own running-timer notification**: add a Discard button? It
+    means editing the timer engine, left alone so far because of the ring path.
+18. **Editing older runs in eutime**: should eutime read a linked metric's
+    entries from eumeter (a new read through the seam), or should "Keep every
+    run here" default to on?
+19. **eumeter's capture dialog** still offers "A new duration metric
+    'Stopwatch'" as a line to pick; no family app uses it any more. Remove it?
+20. **Quick timers** ("Start once") still make a timer metric named "Quick
+    timer" in eumeter so that its engine rings them. Keep, or is that the same
+    offence as the forced Stopwatch metric?
+21. **Timer tiles**: should they also get a "log runs into…" link to a metric,
+    as stopwatches have?
+
+## eumusic
+
+22. **Plan eumusic** as: a proper player for your own files, plus one queue and
+    one set of controls that drives Spotify and whatever else is playing
+    through Android's media controls (not one audio engine mixing services,
+    which their terms do not allow)? I would check their current terms first.
+
+## Still to come
+
+Work running now will add questions here: eutime tiles already placed on your
+home, euweather as a grid, eumessages' mail switches, eubrowser's new-tab grid
+on the phone.
+
+Older open points are in `docs/USABILITY_2026-11-21.md` ("Waiting on Jim").
