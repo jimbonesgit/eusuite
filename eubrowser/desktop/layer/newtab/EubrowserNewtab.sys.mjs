@@ -35,7 +35,7 @@
  * paid, nothing of Mozilla's content services. Nothing is reported anywhere.
  */
 
-import { pinAt, unpinned, merged } from "./grid.mjs";
+import { pinAt, unpinned, merged, isSite } from "./grid.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -43,6 +43,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   NewTabUtils: "resource://gre/modules/NewTabUtils.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
 });
 
 export const PAGE = "resource://eubrowser-newtab/newtab.html";
@@ -145,6 +146,9 @@ export async function onLoad(actor, data) {
   if (!mine(actor)) return null;
   const want = Array.isArray(data?.kinds) ? KINDS.filter(k => data.kinds.includes(k)) : [];
   const out = { layout: storedLayout(), privateWindows: !!lazy.PrivateBrowsingUtils.enabled };
+  // The icons of the sites placed as tiles of their own (the arrangement keeps only address and name).
+  out.icons = {};
+  for (const t of out.layout?.tiles || []) if (t.url) out.icons[t.url] = await icon(t.url);
   for (const k of want) {
     try {
       out[k] = await LISTS[k]();
@@ -161,6 +165,7 @@ export function onSave(actor, data) {
   const layout = cleanLayout(data?.layout);
   if (layout) Services.prefs.setStringPref(PREF_LAYOUT, JSON.stringify(layout));
   else Services.prefs.clearUserPref(PREF_LAYOUT);
+  pushSites(); // a site placed as its own tile leaves the sites tile; one taken off the page returns to it
   return true;
 }
 
@@ -177,14 +182,21 @@ function storedLayout() {
  * grid.mjs decides what is a sensible arrangement; this only refuses to keep
  * anything that is not one. */
 export function cleanLayout(raw) {
-  if (!raw || typeof raw !== "object" || !Array.isArray(raw.tiles) || raw.tiles.length > 16) return null;
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.tiles) || raw.tiles.length > 40) return null;
   const tiles = [];
   for (const t of raw.tiles) {
-    if (!t || typeof t.id !== "string" || !/^[a-z]{1,16}$/.test(t.id)) return null;
+    if (!t || typeof t.id !== "string" || !/^[a-z]{1,16}[0-9]{0,2}$/.test(t.id)) return null;
     const n = { id: t.id };
     for (const k of ["x", "y", "w", "h"]) {
       if (!Number.isInteger(t[k]) || t[k] < 0 || t[k] > 200) return null;
       n[k] = t[k];
+    }
+    // A site the person placed as a tile of its own carries its address and name; nothing else does.
+    if (isSite(t.id)) {
+      const site = cleanSite(t);
+      if (!site) return null;
+      n.url = site.url;
+      n.title = site.title;
     }
     tiles.push(n);
   }
@@ -205,6 +217,8 @@ export function cleanSite(raw) {
 
 /** A place among the sites, from the page: a small whole number, or null. */
 export const cleanPlace = v => (Number.isInteger(v) && v >= 0 && v < SITES_MAX ? v : null);
+
+const SEARCH_NAME = /^@[\w.-]{1,40}$/;
 
 const guid = v => (typeof v === "string" && /^[A-Za-z0-9_-]{12}$/.test(v) ? v : null);
 
@@ -261,13 +275,16 @@ function pinEntry(site, was) {
 const LISTS = {
   /* Pinned sites at their places; the most visited (never a dismissed one,
    * never a second from a site already pinned) in the places left. A search
-   * shortcut Firefox pinned ("@…") is not a site and is not shown; its place
-   * is filled like a free one. Nothing paid exists in this list at all. */
+   * shortcut Firefox pinned ("@google") is shown as Firefox shows it (Jim,
+   * 2026-11-22: "search shortcuts are good"). Nothing paid exists in this
+   * list at all. */
   async sites() {
     const N = lazy.NewTabUtils;
     const all = pins();
-    const shown = all.map(p => (p && web(p.url) && !p.searchTopSite ? p : null));
-    const taken = new Set(shown.filter(Boolean).map(p => host(p.url)));
+    // A site placed on the page as a tile of its own is not shown here as well.
+    const placed = new Set((storedLayout()?.tiles || []).filter(t => t.url).map(t => t.url));
+    const shown = all.map(p => (p && web(p.url) && !placed.has(p.url) ? p : null));
+    const taken = new Set(shown.filter(p => p && !p.searchTopSite).map(p => host(p.url)));
     let frequent = [];
     try {
       // Firefox's own measure for its shortcuts (TopSitesFeed: 30 days, 5 visits).
@@ -279,13 +296,15 @@ const LISTS = {
     } catch (e) {
       console.error("eubrowser new tab: most visited", e);
     }
-    frequent = frequent.filter(l => l && web(l.url) && !taken.has(host(l.url)));
+    frequent = frequent.filter(l => l && web(l.url) && !taken.has(host(l.url)) && !placed.has(l.url));
     const list = merged(shown, frequent, SITES_MAX);
-    return Promise.all(list.map(async s => s && {
-      url: s.url,
-      title: (shown.includes(s) && s.label) || shortName(s.url),
-      icon: await icon(s.url),
-      pinned: shown.includes(s),
+    return Promise.all(list.map(async s => {
+      if (!s) return null;
+      const pinned = shown.includes(s);
+      const out = { url: s.url, title: (pinned && s.label) || shortName(s.url), icon: await icon(s.url), pinned };
+      // A search shortcut Firefox pinned ("@google"): a press starts a search with that engine in the address bar.
+      if (pinned && s.searchTopSite && SEARCH_NAME.test(s.label || "")) out.search = s.label;
+      return out;
     }));
   },
 
@@ -403,6 +422,20 @@ export function onOpen(actor, data) {
   if (priv && !lazy.PrivateBrowsingUtils.enabled) return false;
   // As Firefox's own new tab opens them (PlacesFeed.openLink).
   win.openTrustedLinkIn(site.url, "window", { private: priv });
+  return true;
+}
+
+/** A search shortcut was pressed: the address bar starts a search with that engine, as from Firefox's own page (PlacesFeed.fillSearchTopSiteTerm). */
+export async function onFill(actor, data) {
+  if (!mine(actor)) return false;
+  const label = typeof data?.label === "string" && SEARCH_NAME.test(data.label) ? data.label : null;
+  const win = windowOf(actor);
+  if (!label || !win?.gURLBar) return false;
+  // Only a shortcut that is really pinned, and only an engine that exists.
+  if (!pins().some(p => p?.searchTopSite && p.label === label)) return false;
+  const searchEngine = await lazy.SearchService.getEngineByAlias(label);
+  if (!searchEngine) return false;
+  win.gURLBar.search(label, { searchEngine, searchModeEntry: "topsites_newtab" });
   return true;
 }
 

@@ -224,9 +224,7 @@ Where things are kept:
   Firefox's own measure for shortcuts (30 days, 5 visits; one per site;
   dismissed ones left out). **Not** Firefox's new-tab store: the page works
   whether or not Firefox's own new-tab machinery is running.
-- A search shortcut Firefox pinned ("@google", "@amazon") is not a site and is
-  not shown; its place is filled like a free one. Nothing paid exists in the
-  list at all.
+- Nothing paid exists in the list at all.
 - The arrangement: `eubrowser.newtab.layout` in the profile (absent = the
   suggested arrangement). **Resizing the sites tile no longer writes
   Firefox's "rows of shortcuts" setting** (question 31): our tile shows what
@@ -256,17 +254,35 @@ Also different from Firefox's page, by necessity:
 - An extension that sets its own new tab wins over it.
 - Firefox's wallpapers do not apply to it.
 
+**A site as a tile of its own** (Jim, 2026-11-22, asked whether a single
+site should be placeable anywhere at its own size: "yes"). "Place on the
+page" in a site's, a bookmark's or a visit's menu, or, while arranging,
+dragging a site's ICON out of the sites tile (the rest of that tile moves the
+tile), makes it a tile like any other: moved, resized from one column by two
+rows upward, taken off with ×. It is kept in OUR arrangement
+(`eubrowser.newtab.layout`: `{ id: "site1"…, url, title, x, y, w, h }`, at
+most 24), never in Firefox's pinned list, and is then not shown among the
+sites as well. Its own menu: Edit… · Open in new window · Open in private
+window · Copy address · Take off the page | Arrange the page. Taking it off
+dismisses nothing: the site is one of the sites again if it is pinned or
+visited. Outside arranging each of these is followed by a pill with Undo;
+while arranging they are steps for the bar's Undo; "Suggested arrangement"
+puts every placed site back.
+
+**Search shortcuts** ("@google", "@amazon": Jim, 2026-11-22: "search
+shortcuts are good"): a search shortcut Firefox pinned is shown among the
+sites as Firefox shows it, and a press starts a search with that engine in
+the address bar (`gURLBar.search`, as Firefox's `PlacesFeed` does; only for a
+shortcut that is really pinned and an engine that exists). Its menu: Unpin |
+Arrange the page. Firefox's own page is unchanged.
+
 Not done, and why:
-- **A site tile of its own size anywhere on the grid.** Sites live in the
-  Sites tile (which is sized and placed like any tile, 1 to 6 rows); a single
-  site cannot be pulled out of it to stand alone at 1×1 or larger. It needs a
-  second kind of pin (ours, beside Firefox's list). Say if wanted.
 - Moving a pinned site by keyboard (the mouse drag and Edit are the ways).
 
 Checked (2026-11-22, second round):
 - `tests/newtab_grid_test.mjs` (Node): the arrangement rules, where pinned
-  and most-visited sites go, and the checks on what the page hands over: 68
-  checks pass.
+  and most-visited sites go, and the checks on what the page hands over, placed sites
+  included: 83 checks pass.
 - `tests/newtab_page_test.sh`: the real page in a headless Chrome with a
   stand-in for the browser side: the suggested page, a pinned site keeping
   its place, the menu by right-click / hold / button, Pin, Unpin, Open in
@@ -274,13 +290,15 @@ Checked (2026-11-22, second round):
   Add a site, drag onto a place, bookmarks folders in and back, Pin to
   sites, hold elsewhere → arranging with the tile in hand, move, resize, ×,
   add back, Undo, Suggested, keyboard, no sideways overflow, nothing asked of
-  the network: 64 checks pass. `…/newtab_page_test.html?show` (also
+  the network; placing a site (menu, bookmark, pulled out while arranging),
+  its menu, edit, size, ×, Undo, Suggested arrangement: 84 checks pass. `…/newtab_page_test.html?show` (also
   `&all`, `&arranging`, `&menu`, `&edit`, `&folder`, `&empty`) is the page to
   look at in any browser. It now takes a free port (the fixed one collided
   with another test and "tested" that test's server).
 - `tests/newtab_browser_test.py`: a COPY of the engine, a temporary profile
-  given a few made-up sites and bookmarks, headless, three runs: 46 checks
-  pass. As installed: our page is the new tab, in its own web process,
+  given a few made-up sites and bookmarks, headless, three runs: 54 checks
+  pass (a placed site kept in our arrangement and out of both Firefox's list
+  and the sites tile; a search shortcut shown and starting a search). As installed: our page is the new tab, in its own web process,
   address bar empty and focused; it shows the profile's most visited and its
   toolbar bookmarks; Pin, Edit, a pin placed before another, Dismiss, its
   Undo and Unpin, asked for through the page's own door, land in Firefox's

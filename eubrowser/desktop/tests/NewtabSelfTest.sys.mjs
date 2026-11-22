@@ -13,6 +13,7 @@ import { AboutNewTab } from "resource:///modules/AboutNewTab.sys.mjs";
 import { NewTabUtils } from "resource://gre/modules/NewTabUtils.sys.mjs";
 import { PlacesUtils } from "resource://gre/modules/PlacesUtils.sys.mjs";
 import { PrivateBrowsingUtils } from "resource://gre/modules/PrivateBrowsingUtils.sys.mjs";
+import { SearchService } from "moz-src:///toolkit/components/search/SearchService.sys.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitFor(what, cond, ms = 15000) {
@@ -185,6 +186,40 @@ async function run(win) {
     steps.unpin = { answer: await tell(browser, "Unpin", { url: SITES[2] }), pins: pinned(), seen: (await seen()).sites };
     // Firefox's own list of top sites (its new tab, the address bar's empty list) heard of the pin.
     steps.firefoxKnows = AboutNewTab.getTopSites().filter(s => s?.isPinned).map(s => s.url);
+    // A site placed on the page as a tile of its own: kept in OUR arrangement, not in Firefox's pinned list,
+    // and not shown among the sites as well; taken off the page it is one of the sites again.
+    const base = [{ id: "search", x: 2, y: 0, w: 8, h: 1 }, { id: "sites", x: 1, y: 2, w: 10, h: 4 }, { id: "bookmarks", x: 1, y: 6, w: 10, h: 3 }];
+    const pinsBefore = pinned();
+    const placed = (steps.placed = {});
+    placed.answer = await tell(browser, "Save", { layout: { v: 1, tiles: [...base, { id: "site1", url: SITES[0], title: "Mine", x: 0, y: 0, w: 2, h: 3, extra: "x" }] } });
+    placed.kept = Services.prefs.getStringPref("eubrowser.newtab.layout", "");
+    placed.pinsSame = JSON.stringify(pinned()) === JSON.stringify(pinsBefore);
+    placed.sites = (await seen()).sites;
+    placed.refused = await tell(browser, "Save", { layout: { v: 1, tiles: [...base, { id: "site1", url: "javascript:alert(1)", title: "x", x: 0, y: 0, w: 1, h: 2 }] } });
+    placed.afterRefused = Services.prefs.getStringPref("eubrowser.newtab.layout", "");
+    const again = await tell(browser, "Load", { kinds: ["sites"] });
+    placed.loaded = { tile: again?.layout?.tiles?.find(t => t.id === "site1") || null, icons: Object.keys(again?.icons || {}), sites: (again?.sites || []).filter(Boolean).map(x => x.url) };
+    placed.back = await tell(browser, "Save", { layout: null });
+    placed.sitesBack = (await seen()).sites;
+    placed.blocked = NewTabUtils.blockedLinks.isBlocked({ url: SITES[0] });
+
+    // A search shortcut as Firefox pins them ("@…"): shown among the sites, a press starts a search with that engine.
+    const search = (steps.search = {});
+    const engine = (await SearchService.getAppProvidedEngines().catch(() => []))?.find(e => (e.aliases || []).some(a => a.startsWith("@")));
+    search.alias = engine ? engine.aliases.find(a => a.startsWith("@")) : null;
+    if (search.alias) {
+      NewTabUtils.pinnedLinks.pin({ url: "https://search.eubrowser-test.invalid/", label: search.alias, searchTopSite: true }, 5);
+      search.shown = ((await tell(browser, "Load", { kinds: ["sites"] }))?.sites || []).filter(x => x && x.search).map(x => [x.title, x.search, x.pinned]);
+      search.answer = await tell(browser, "Fill", { label: search.alias });
+      await sleep(500);
+      search.mode = win.gURLBar.searchMode?.engineName || null;
+      search.engine = engine.name;
+      search.refused = [await tell(browser, "Fill", { label: "@nonesuch" }), await tell(browser, "Fill", { label: "javascript:alert(1)" })];
+      win.gURLBar.searchMode = null;
+      win.gURLBar.handleRevert?.();
+      NewTabUtils.pinnedLinks.unpin({ url: "https://search.eubrowser-test.invalid/" });
+    }
+
     // Bookmarks: where the tile starts, a folder, and nothing that is not a folder.
     const names = v => v && v.items && v.items.map(i => (i.folder ? i.title + "/" : i.title));
     const top = await tell(browser, "Folder", { folder: null });

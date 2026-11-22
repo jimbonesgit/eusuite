@@ -23,6 +23,17 @@ export const TILES = {
   mark:      { title: "eubrowser",        w: 4,  h: 2, minW: 2, minH: 1, maxH: 3,  stepH: 1 },
 };
 
+/* A site (or a bookmark) the person placed on the page as a tile of its own:
+ * { id: "site1"…, url, title, x, y, w, h }. It is kept in the arrangement,
+ * not in Firefox's list of pinned sites, and is not offered in "add back":
+ * taken off the page, the site is simply one of the sites again. */
+export const SITE = { title: "Site", w: 1, h: 2, minW: 1, minH: 2, maxH: 8, stepH: 1 };
+export const PLACED_MAX = 24;
+export const isSite = id => typeof id === "string" && /^site[0-9]{1,2}$/.test(id);
+/** What a tile is: its sizes, and the name it goes by. */
+export const spec = id => (isSite(id) ? SITE : TILES[id]);
+const known = t => (isSite(t.id) ? typeof t.url === "string" && /^https?:\/\//i.test(t.url) : Object.hasOwn(TILES, t.id));
+
 /* Names a tile had in an earlier build → its name now. */
 const WAS = { shortcuts: "sites" };
 
@@ -42,11 +53,13 @@ const int = (v, d) => (Number.isFinite(+v) ? Math.round(+v) : d);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 function fit(t) {
-  const k = TILES[t.id];
+  const k = spec(t.id);
   const w = clamp(int(t.w, k.w), k.minW, COLS);
   let h = clamp(int(t.h, k.h), k.minH, k.maxH);
   h = Math.max(k.minH, h - (h % k.stepH));
-  return { id: t.id, x: clamp(int(t.x, 0), 0, COLS - w), y: clamp(int(t.y, 0), 0, MAX_Y), w, h };
+  const n = { id: t.id, x: clamp(int(t.x, 0), 0, COLS - w), y: clamp(int(t.y, 0), 0, MAX_Y), w, h };
+  if (isSite(t.id)) { n.url = t.url; n.title = typeof t.title === "string" ? t.title : ""; }
+  return n;
 }
 
 const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -74,8 +87,9 @@ export function normalise(raw) {
   for (const one of raw.tiles) {
     if (!one || typeof one !== "object") continue;
     const t = Object.hasOwn(WAS, one.id) ? { ...one, id: WAS[one.id] } : one;
-    if (!Object.hasOwn(TILES, t.id) || seen.has(t.id)) continue;
+    if (typeof t.id !== "string" || !known(t) || seen.has(t.id) || (isSite(t.id) && seen.has(t.url))) continue;
     seen.add(t.id);
+    if (isSite(t.id)) seen.add(t.url); // a site is placed once
     tiles.push(fit(t));
   }
   return { v: 1, tiles: settle(tiles) };
@@ -109,7 +123,33 @@ export const remove = (layout, id) => ({ v: 1, tiles: layout.tiles.filter(t => t
 export function add(layout, id) {
   if (!Object.hasOwn(TILES, id) || tile(layout, id)) return layout;
   const k = TILES[id];
-  const n = { id, x: 0, y: 0, w: k.w, h: k.h };
+  return firstFree(layout, { id, x: 0, y: 0, w: k.w, h: k.h });
+}
+
+/** The sites the person placed as tiles of their own. */
+export const placed = layout => layout.tiles.filter(t => isSite(t.id));
+
+/** [site] ({ url, title }) as a tile of its own: at cell (x, y) if given (what is there makes room), else in the first free place.
+ * A site already placed, or one more than PLACED_MAX, changes nothing. */
+export function place(layout, site, x, y) {
+  if (!site || typeof site.url !== "string" || !/^https?:\/\//i.test(site.url)) return layout;
+  const have = placed(layout);
+  if (have.some(t => t.url === site.url) || have.length >= PLACED_MAX) return layout;
+  let n = 1;
+  while (tile(layout, "site" + n)) n++;
+  const t = { id: "site" + n, url: site.url, title: typeof site.title === "string" ? site.title : "", x: 0, y: 0, w: SITE.w, h: SITE.h };
+  if (!Number.isFinite(+x) || !Number.isFinite(+y)) return firstFree(layout, t);
+  const at = fit({ ...t, x, y });
+  return { v: 1, tiles: settle([...layout.tiles.map(o => ({ ...o })), at], at.id) };
+}
+
+/** A placed site's name and address changed; it stays where it is. */
+export function renamed(layout, id, site) {
+  if (!isSite(id) || !tile(layout, id) || layout.tiles.some(t => t.id !== id && t.url === site.url)) return layout;
+  return { v: 1, tiles: layout.tiles.map(t => (t.id === id ? { ...t, url: site.url, title: site.title || "" } : { ...t })) };
+}
+
+function firstFree(layout, n) {
   for (let y = 0; y <= MAX_Y; y++) {
     for (let x = 0; x + n.w <= COLS; x++) {
       const at = { ...n, x, y };

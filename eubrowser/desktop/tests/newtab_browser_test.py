@@ -155,13 +155,28 @@ def main():
             check(st.get("firefoxKnows") == [two + "timetable"], "Firefox's own list of top sites (its new tab, the address bar's empty list) heard of it (%s)" % st.get("firefoxKnows"))
         else:
             print("  --   NOT CHECKED: whether Firefox's own list of top sites follows (its new-tab machinery %s in this profile)" % st.get("firefoxStarted"))
+        pl = st.get("placed") or {}
+        kept = json.loads(pl.get("kept") or "null") or {}
+        mine = [t for t in kept.get("tiles", []) if t.get("id") == "site1"]
+        check(pl.get("answer") is True and mine == [{"id": "site1", "x": 0, "y": 0, "w": 2, "h": 3, "url": one, "title": "Mine"}], "a site placed as a tile of its own is kept in our arrangement, with its address, name and size and nothing else (%s)" % mine)
+        check(pl.get("pinsSame") is True, "Firefox's list of pinned sites is not touched by it")
+        check(N1 not in (pl.get("sites") or [N1]) and len(pl.get("sites") or []) == 2, "and the site is not shown among the sites as well (%s)" % pl.get("sites"))
+        check(pl.get("refused") is True and pl.get("afterRefused") == "", "an arrangement whose placed tile is not a web address is not kept (the page is back at the suggested one)")
+        check(pl.get("back") is True and N1 in (pl.get("sitesBack") or []) and pl.get("blocked") is False, "taken off the page, the site is among the sites again, and was never dismissed (%s)" % pl.get("sitesBack"))
+        sh = st.get("search") or {}
+        if sh.get("alias"):
+            check(sh.get("shown") == [[sh["alias"], sh["alias"], True]], "a search shortcut Firefox pinned is shown among the sites (%s)" % sh.get("shown"))
+            check(sh.get("answer") is True and sh.get("mode") == sh.get("engine"), "a press starts a search with that engine in the address bar (%s)" % sh.get("mode"))
+            check(sh.get("refused") == [False, False], "only for a shortcut that is pinned")
+        else:
+            print("  --   NOT CHECKED: search shortcuts (no engine with an @ alias in this profile)")
         k = st.get("bookmarks") or {}
         check("Marked" in (k.get("top") or []) and "Trips/" in (k.get("top") or []), "bookmarks: where the tile starts (%s)" % k.get("top"))
         check(k.get("trips") == ["Inside"] and k.get("tripsUp") is None, "a folder opens; a bookmark that is not a web address (a bookmarklet) is not offered (%s)" % k.get("trips"))
         check("In the menu" in (k.get("menu") or []) and k.get("gone") is None, "the bookmarks menu opens as a folder; a folder that does not exist gives nothing")
         m = st.get("menu") or {}
         check(m.get("prevented") is True and m.get("open") is True and m.get("closed") is True, "a right-click on a site opens its menu on the real page, Escape closes it (%s)" % m)
-        check(m.get("words") == ["Pin", "Edit…", "Open in new window", "Open in private window", "Copy address", "Dismiss", "|", "Arrange the page"], "the menu: %s" % m.get("words"))
+        check(m.get("words") == ["Pin", "Edit…", "Place on the page", "Open in new window", "Open in private window", "Copy address", "Dismiss", "|", "Arrange the page"], "the menu: %s" % m.get("words"))
         o = st.get("open") or {}
         check(o.get("answers") == [True, True] and o.get("window") == {"private": False} and o.get("private") == {"private": True}, "a new window and a new private window open when asked (%s)" % o)
         check(r.get("privateNewTabURL") == "about:privatebrowsing", "a private window keeps Firefox's page (%s)" % r.get("privateNewTabURL"))

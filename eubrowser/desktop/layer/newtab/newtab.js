@@ -9,7 +9,10 @@
  * its "…" button opens its menu (pin / unpin, edit, open in a new or a
  * private window, copy the address, dismiss); dragging it onto another place
  * pins it there. Bookmarks and visits have the same menu, with "Pin to
- * sites". A hold on any other part of the page, or the Arrange button, starts
+ * sites". "Place on the page" in those menus (or, while arranging, dragging
+ * a site's icon out of the sites tile) makes the site a tile of its own, to
+ * put and size like any other; taken off the page it is one of the sites
+ * again. A hold on any other part of the page, or the Arrange button, starts
  * arranging: drag a tile to move it, drag its corner to resize it, × takes it
  * off, the bar adds one back, undoes, or returns to the suggested arrangement.
  *
@@ -43,6 +46,10 @@ let shownRows = 0; // rows of sites now drawn
 let perRow = 0; // sites across, as now drawn
 let capacity = 0; // places the sites tile now shows
 let folderAt = null; // the bookmarks folder now open (null: where the tile starts)
+const icons = new Map(); // address → icon, of everything shown so far (a placed site's tile draws from it)
+const remember = list => { for (const i of list || []) if (i?.url && i.icon) icons.set(i.url, i.icon); };
+const titleOf = t => (G.isSite(t.id) ? t.title || hostOf(t.url) : G.TILES[t.id].title);
+const hostOf = url => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return url; } };
 
 // ── talking to the browser ────────────────────────────────────────────────
 let seq = 0;
@@ -62,6 +69,7 @@ window.addEventListener("EubrowserNewtab:recv", e => {
     waiting.delete(m.id);
   } else if (m.name === "Sites") {
     data.sites = m.data || [];
+    remember(data.sites);
     fill("sites");
   } else if (m.name === "SearchState") {
     searchState(m.data);
@@ -77,6 +85,7 @@ async function load() {
   if (!first) return;
   if (!arranging) layout = G.normalise(first.layout); // while arranging, the page's own is the newest
   privateWindows = first.privateWindows !== false;
+  for (const [url, icon] of Object.entries(first.icons || {})) if (icon) icons.set(url, icon);
   // The stored arrangement may show more than the suggested one this was asked for.
   const more = kinds().filter(k => !(k in first));
   const rest = more.length ? await ask("Load", { kinds: more }) : null;
@@ -84,6 +93,7 @@ async function load() {
   take(rest);
   render();
   for (const k of KINDS) fill(k);
+  for (const t of G.placed(layout)) fill(t.id);
   if (folderAt && G.tile(layout, "bookmarks")) openFolder(folderAt); // stay in the folder that was open
 }
 function take(o) {
@@ -91,6 +101,7 @@ function take(o) {
   if (Array.isArray(o.sites)) data.sites = o.sites;
   if (Array.isArray(o.visited)) data.visited = o.visited;
   if (o.bookmarks && Array.isArray(o.bookmarks.items) && !folderAt) data.bookmarks = o.bookmarks;
+  remember(o.sites); remember(o.visited); remember(o.bookmarks?.items);
 }
 
 function save() {
@@ -134,14 +145,16 @@ function render() {
     if (!e) {
       e = el("section", { class: "tile" },
         el("div", { class: "content" }),
-        el("button", { class: "away", type: "button", title: "Take off the page", ariaLabel: "Take " + G.TILES[t.id].title + " off the page" }, picture("close")),
+        el("button", { class: "away", type: "button", title: "Take off the page", ariaLabel: "Take " + titleOf(t) + " off the page" }, picture("close")),
         el("div", { class: "size", title: "Drag to resize" }));
       e.dataset.id = t.id;
-      e.setAttribute("aria-label", G.TILES[t.id].title);
+      if (G.isSite(t.id)) e.classList.add("placed");
       tiles.set(t.id, e);
       grid.append(e);
       fill(t.id);
     }
+    if (G.isSite(t.id) && (e.dataset.url !== t.url || e.dataset.name !== t.title)) fill(t.id); // edited, or back from an undo
+    e.setAttribute("aria-label", titleOf(t));
     e.style.gridColumn = `${t.x + 1} / span ${t.w}`;
     e.style.gridRow = `${t.y + 1} / span ${t.h}`;
     e.tabIndex = arranging ? 0 : -1;
@@ -192,7 +205,9 @@ function sitesAcross() {
 }
 
 function siteTile(s, place) {
-  const go = el("a", { class: "go", href: s.url, title: s.url }, el("span", { class: "face" }, linkFace(s, 32)), el("span", { class: "name", textContent: s.title }));
+  const go = el("a", { class: "go", href: s.url, title: s.search ? "Search with " + s.search.slice(1) : s.url }, el("span", { class: "face" }, linkFace(s, 32)), el("span", { class: "name", textContent: s.title }));
+  // A search shortcut ("@google"): a press starts a search with that engine in the address bar.
+  if (s.search) go.addEventListener("click", ev => { ev.preventDefault(); if (!arranging) ask("Fill", { label: s.search }); });
   const more = el("button", { class: "more", type: "button", title: "More", ariaLabel: "More for " + s.title }, picture("more"));
   const e = el("div", { class: "site" + (s.pinned ? " pinned" : "") }, go, more);
   e.dataset.place = place;
@@ -208,7 +223,18 @@ function siteTile(s, place) {
 function fill(id) {
   const box = tiles.get(id)?.querySelector(".content");
   if (!box) return;
-  if (id === "mark") {
+  if (G.isSite(id)) {
+    // A site placed as a tile of its own: the whole tile is the site.
+    const t = G.tile(layout, id);
+    const s = { url: t.url, title: titleOf(t), icon: icons.get(t.url) || "" };
+    const e = tiles.get(id);
+    e.dataset.url = t.url;
+    e.dataset.name = t.title;
+    const go = el("a", { class: "go", href: s.url, title: s.url }, el("span", { class: "face" }, linkFace(s, 32)), el("span", { class: "name", textContent: s.title }));
+    const one = el("div", { class: "site" }, go);
+    items.set(one, { site: s, tile: id });
+    box.replaceChildren(one);
+  } else if (id === "mark") {
     const img = el("img", { alt: "", src: "mark.png" });
     img.addEventListener("error", () => img.remove());
     box.replaceChildren(el("div", { class: "mark" }, img, el("span", { textContent: "eubrowser" })));
@@ -284,11 +310,19 @@ function searchState(state) {
 
 // ── a site's menu ─────────────────────────────────────────────────────────
 function siteMenu(s, place) {
+  if (s.search) {
+    return [
+      { label: "Unpin", act: () => ask("Unpin", { url: s.url }) },
+      null,
+      { label: "Arrange the page", act: () => setArranging(true) },
+    ];
+  }
   return [
     s.pinned
       ? { label: "Unpin", act: () => ask("Unpin", { url: s.url }) }
       : { label: "Pin", act: () => ask("Pin", { url: s.url, title: s.title, index: place }) },
     { label: "Edit…", act: () => editSite(s, place) },
+    { label: "Place on the page", act: () => placeSite(s) },
     ...openItems(s),
     { label: "Dismiss", act: () => dismiss(s, place) },
     null,
@@ -299,7 +333,18 @@ function siteMenu(s, place) {
 function linkMenu(s) {
   return [
     ...(G.tile(layout, "sites") ? [{ label: "Pin to sites", act: () => pinNew(s) }] : []),
+    ...(G.placed(layout).some(t => t.url === s.url) ? [] : [{ label: "Place on the page", act: () => placeSite(s) }]),
     ...openItems(s),
+    null,
+    { label: "Arrange the page", act: () => setArranging(true) },
+  ];
+}
+/** The menu of a site placed as a tile of its own. */
+function placedMenu(s, id) {
+  return [
+    { label: "Edit…", act: () => editSite(s, undefined, id) },
+    ...openItems(s),
+    { label: "Take off the page", act: () => change(G.remove(layout, id), "Taken off the page") },
     null,
     { label: "Arrange the page", act: () => setArranging(true) },
   ];
@@ -360,6 +405,7 @@ function itemAt(target) {
   return it ? { ...it, element: e } : null;
 }
 function menuFor(it) {
+  if (it.tile) return placedMenu(it.site, it.tile);
   return it.place === undefined ? linkMenu(it.site) : siteMenu(it.site, it.place);
 }
 
@@ -378,6 +424,25 @@ function pinNew(s) {
     }
   }
   ask("Pin", { url: s.url, title: s.title, index: at });
+}
+
+/** A site (or a bookmark, or a visit) as a tile of its own, in the first free place. */
+function placeSite(s) {
+  if (s.icon) icons.set(s.url, s.icon);
+  const next = G.place(layout, s);
+  if (next !== layout) change(next, "Placed on the page");
+}
+
+/* A change to the arrangement made from a menu. While arranging it is a step
+ * like any other (Undo in the bar); otherwise the word after it offers Undo. */
+function change(next, word) {
+  if (arranging) { commit(next); return; }
+  if (G.same(next, layout)) return;
+  const before = layout;
+  layout = next;
+  save();
+  show();
+  say(word, "Undo", () => { layout = before; save(); show(); });
 }
 
 function dismiss(s, place) {
@@ -432,9 +497,9 @@ export function address(typed) {
 
 /* Edit a site's name and address, or (s null) add one at [place]. */
 let editing = null;
-function editSite(s, place) {
+function editSite(s, place, tile) {
   const f = dialog.querySelector("form");
-  editing = { s, place };
+  editing = { s, place, tile };
   dialog.querySelector("h2").textContent = s ? "Edit site" : "Add a site";
   f.elements.title.value = s?.title || "";
   f.elements.url.value = s?.url || "";
@@ -451,8 +516,9 @@ dialog.querySelector("form").addEventListener("submit", e => {
   f.querySelector(".wrong").hidden = !!url;
   if (!url || !editing) return;
   const title = f.elements.title.value.trim();
-  const { s, place } = editing;
-  if (s) ask("Edit", { was: s.url, url, title, index: place });
+  const { s, place, tile } = editing;
+  if (tile) change(G.renamed(layout, tile, { url, title }), "Changed");
+  else if (s) ask("Edit", { was: s.url, url, title, index: place });
   else ask("Pin", { url, title, index: place });
   dialog.close();
 });
@@ -538,14 +604,45 @@ function startDrag(tileEl, at, sizing) {
   tileEl.classList.add("held");
   try { tileEl.setPointerCapture(at.pointerId); } catch (e) {}
 }
+// While arranging, a site's ICON in the sites tile is a handle on that site:
+// dragged, the site comes out as a tile of its own, already in hand. (The
+// rest of the sites tile moves the sites tile.)
+let pull = null;
 grid.addEventListener("pointerdown", e => {
   if (!arranging || e.button !== 0) return;
+  const face = e.target.closest(".sites .site .face");
+  const it = face && itemAt(face);
+  if (it && it.place !== undefined && !it.site.search) {
+    pull = { site: it.site, pointer: e.pointerId, x: e.clientX, y: e.clientY };
+    try { grid.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault();
+    return;
+  }
   const tileEl = e.target.closest(".tile");
   if (!tileEl || e.target.closest(".away")) return;
   startDrag(tileEl, e, !!e.target.closest(".size"));
   e.preventDefault();
 });
 grid.addEventListener("pointermove", e => {
+  if (pull && e.pointerId === pull.pointer && Math.hypot(e.clientX - pull.x, e.clientY - pull.y) > HOLD_SLOP) {
+    const { site } = pull;
+    pull = null;
+    try { grid.releasePointerCapture(e.pointerId); } catch (err) {}
+    if (site.icon) icons.set(site.url, site.icon);
+    const origin = layout;
+    const c = cell(e);
+    const next = G.place(origin, site, c.x, c.y);
+    const made = next !== origin && G.placed(next).find(t => t.url === site.url);
+    if (!made) return;
+    layout = next;
+    render();
+    // From here it is a tile being moved; letting go keeps it, and Undo takes the whole step back.
+    drag = { id: made.id, sizing: false, before: next, origin, dx: 0, dy: 0, pointer: e.pointerId };
+    const tileEl = tiles.get(made.id);
+    tileEl.classList.add("held");
+    try { tileEl.setPointerCapture(e.pointerId); } catch (err) {}
+    return;
+  }
   if (!drag || e.pointerId !== drag.pointer) return;
   const c = cell(e);
   const t = G.tile(drag.before, drag.id);
@@ -559,14 +656,15 @@ grid.addEventListener("pointermove", e => {
 function drop(e, keep) {
   if (!drag || e.pointerId !== drag.pointer) return;
   tiles.get(drag.id)?.classList.remove("held");
-  const { before } = drag;
+  const before = drag.origin || drag.before;
   const next = keep ? layout : before;
   drag = null;
   layout = before;
   commit(next, before);
 }
-grid.addEventListener("pointerup", e => drop(e, true));
-grid.addEventListener("pointercancel", e => drop(e, false));
+const endPull = e => { if (pull && e.pointerId === pull.pointer) pull = null; };
+grid.addEventListener("pointerup", e => { endPull(e); drop(e, true); });
+grid.addEventListener("pointercancel", e => { endPull(e); drop(e, false); });
 
 grid.addEventListener("click", e => {
   if (!arranging) return;
@@ -582,7 +680,7 @@ grid.addEventListener("keydown", e => {
   const t = G.tile(layout, id);
   const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (step) {
-    const hs = G.TILES[id].stepH;
+    const hs = G.spec(id).stepH;
     commit(e.shiftKey ? G.resize(layout, id, t.w + step[0], t.h + step[1] * hs) : G.move(layout, id, t.x + step[0], t.y + step[1]));
   } else if (e.key === "Delete" || e.key === "Backspace") {
     commit(G.remove(layout, id));

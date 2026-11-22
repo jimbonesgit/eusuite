@@ -11,6 +11,8 @@
        …?show&menu   …?show&edit   …?show&folder   …?show&empty
                                             a site's menu, the edit sheet, a
                                             bookmarks folder, a new profile
+       …?show&placed   …?show&search        sites placed as tiles of their own;
+                                            a search shortcut among the sites
 -->
 <html lang="en">
 <head>
@@ -27,6 +29,8 @@ const sent = []; // every request the page made
 let stored = q.has("all") ? { v: 1, tiles: [
   { id: "search", x: 2, y: 0, w: 8, h: 1 }, { id: "sites", x: 1, y: 2, w: 10, h: 4 },
   { id: "bookmarks", x: 1, y: 6, w: 5, h: 5 }, { id: "visited", x: 6, y: 6, w: 5, h: 5 }, { id: "mark", x: 4, y: 11, w: 4, h: 2 }] } : null;
+if (q.has("placed")) stored = { v: 1, tiles: [{ id: "search", x: 2, y: 0, w: 8, h: 1 }, { id: "site1", url: "https://musik.example/", title: "Musik", x: 0, y: 2, w: 2, h: 4 }, { id: "sites", x: 2, y: 2, w: 8, h: 4 },
+  { id: "site2", url: "https://post.example/", title: "Post", x: 10, y: 2, w: 1, h: 2 }, { id: "bookmarks", x: 2, y: 6, w: 8, h: 3 }] };
 const names = ["Wikipedia", "Fahrplan", "Wetter", "Rezepte", "Karten", "Nachrichten", "Lexikon", "Musik", "Bahn", "Post", "Kino", "Markt"];
 const site = (n, i) => ({ url: `https://${n.toLowerCase()}.example/`, title: n, icon: "" });
 
@@ -34,6 +38,7 @@ const site = (n, i) => ({ url: `https://${n.toLowerCase()}.example/`, title: n, 
 // visited, dismissed ones, a small bookmarks tree — the same rules
 // (grid.mjs pinAt / unpinned / merged) the real one uses.
 let pins = q.has("empty") ? [] : [null, null, { url: "https://bahn.example/", title: "Bahn" }];
+if (q.has("search")) pins[1] = { url: "https://suche.example/", title: "@suche", search: "@suche" };
 const frequent = q.has("empty") ? [] : names.map(site);
 const dismissed = new Set();
 const opened = [];
@@ -48,9 +53,11 @@ const tree = {
 };
 const folder = g => (tree[g || ""] ? { folder: g || null, ...tree[g || ""] } : null);
 function sites() {
-  const taken = new Set(pins.filter(Boolean).map(p => p.url));
-  const rest = frequent.filter(f => !taken.has(f.url) && !dismissed.has(f.url));
-  return G.merged(pins, rest, 60).map(s => s && { url: s.url, title: s.title, icon: "", pinned: pins.includes(s) });
+  const placed = new Set((stored?.tiles || []).filter(t => t.url).map(t => t.url)); // a site placed as its own tile is not among the sites too
+  const here = pins.map(p => (p && !placed.has(p.url) ? p : null));
+  const taken = new Set(here.filter(Boolean).map(p => p.url));
+  const rest = frequent.filter(f => !taken.has(f.url) && !dismissed.has(f.url) && !placed.has(f.url));
+  return G.merged(here, rest, 60).map(s => s && { url: s.url, title: s.title, icon: "", pinned: here.includes(s), ...(s.search ? { search: s.search } : {}) });
 }
 const lists = { sites, bookmarks: () => folder(null), visited: () => names.slice(3).map(site) };
 const push = () => setTimeout(() => recv({ name: "Sites", data: sites() }), 0);
@@ -61,10 +68,10 @@ window.addEventListener("EubrowserNewtab:send", e => {
   const d = m.data || {};
   let answer = true;
   if (m.name === "Load") {
-    answer = { layout: stored, privateWindows: true };
+    answer = { layout: stored, privateWindows: true, icons: {} };
     for (const k of d.kinds) answer[k] = lists[k]();
   } else if (m.name === "Save") {
-    stored = d.layout;
+    stored = d.layout; push();
   } else if (m.name === "Search") {
     setTimeout(() => recv({ name: "SearchState", data: "focused" }), 0);
   } else if (m.name === "Pin") {
@@ -147,7 +154,7 @@ if (q.has("show")) {
     // ── a site's menu ──
     let ev = rightClick(siteNamed("Wikipedia").querySelector(".go"));
     check(ev.defaultPrevented && !$("#menu").hidden, "a right-click on a site opens its menu instead of the browser's");
-    check(menuWords() === "Pin,Edit…,Open in new window,Open in private window,Copy address,Dismiss,|,Arrange the page", "the menu: " + menuWords());
+    check(menuWords() === "Pin,Edit…,Place on the page,Open in new window,Open in private window,Copy address,Dismiss,|,Arrange the page", "the menu: " + menuWords());
     check(document.activeElement === item("Pin"), "the first item has the focus");
     $("#menu").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     check($("#menu").hidden, "Escape closes it");
@@ -238,7 +245,7 @@ if (q.has("show")) {
     await sleep(40);
     check(bm().join() === "Fahrplan,Karten/", "Back goes up one folder");
     rightClick($(".tile[data-id=bookmarks] a.link"));
-    check(menuWords() === "Pin to sites,Open in new window,Open in private window,Copy address,|,Arrange the page", "a bookmark's menu: " + menuWords());
+    check(menuWords() === "Pin to sites,Place on the page,Open in new window,Open in private window,Copy address,|,Arrange the page", "a bookmark's menu: " + menuWords());
     item("Open in new window").click();
     $(".tile[data-id=bookmarks] .back").click();
     await sleep(40);
@@ -246,6 +253,80 @@ if (q.has("show")) {
     rightClick($$(".tile[data-id=bookmarks] a.link")[1]); item("Pin to sites").click();
     await sleep(40);
     check(last("Pin").url === "https://rezepte.example/brot" && shown().includes("Brot backen*"), "a bookmark can be pinned to the sites (" + JSON.stringify(last("Pin")) + ")");
+
+    // ── a site as a tile of its own ──
+    const placedIds = () => $$(".tile.placed").map(t => t.dataset.id + "=" + t.querySelector(".name").textContent).join();
+    const lastLayout = () => saves().at(-1).data.layout;
+    await sleep(900);
+    rightClick(siteNamed("Lexikon").querySelector(".go")); item("Place on the page").click();
+    await sleep(60);
+    check(placedIds() === "site1=Lexikon" && !siteNamed("Lexikon"), "'Place on the page' makes the site a tile of its own (" + placedIds() + ")");
+    check(!shown().includes("Lexikon"), "and it is no longer among the sites");
+    const kept = lastLayout().tiles.find(t => t.id === "site1");
+    check(kept && kept.url === "https://lexikon.example/" && kept.title === "Lexikon" && kept.w === 1 && kept.h === 2, "it is kept in the arrangement, with its address and name (" + JSON.stringify(kept) + ")");
+    check(!sent.some(m => m.name === "Pin" && m.data.url === "https://lexikon.example/"), "not in the list of pinned sites");
+    check($("#chip span").textContent === "Placed on the page" && $("#chip button").textContent === "Undo", "the word after it offers Undo");
+    $("#chip button").click();
+    await sleep(60);
+    check(placedIds() === "" && shown().includes("Lexikon") && lastLayout() === null, "Undo: it is one of the sites again");
+    rightClick(siteNamed("Lexikon").querySelector(".go")); item("Place on the page").click();
+    await sleep(60);
+    rightClick($(".tile.placed .go"));
+    check(menuWords() === "Edit…,Open in new window,Open in private window,Copy address,Take off the page,|,Arrange the page", "the placed tile's menu: " + menuWords());
+    item("Edit…").click();
+    form.elements.title.value = "Wörterbuch"; form.requestSubmit();
+    await sleep(60);
+    check(placedIds() === "site1=Wörterbuch" && lastLayout().tiles.find(t => t.id === "site1").title === "Wörterbuch", "Edit renames the tile, in the arrangement");
+    $("#chip button")?.click(); await sleep(60);
+    check(placedIds() === "site1=Lexikon", "and that can be undone");
+    rightClick($$(".tile[data-id=bookmarks] a.link")[0]); item("Place on the page").click();
+    await sleep(60);
+    check(placedIds() === "site1=Lexikon,site2=Wikipedia" && !shown().includes("Wikipedia"), "a bookmark can be placed too; the same site is then not among the sites (" + placedIds() + ")");
+    rightClick($$(".tile[data-id=bookmarks] a.link")[0]);
+    check(!item("Place on the page"), "what is placed is not offered to be placed again");
+    $("#menu").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    rightClick($(".tile.placed[data-id=site2] .go")); item("Take off the page").click();
+    await sleep(60);
+    check(placedIds() === "site1=Lexikon" && shown().includes("Wikipedia") && !dismissed.size, "'Take off the page' removes the tile only: the site is back among the sites, nothing is dismissed");
+    $("#chip button").click(); await sleep(60);
+    $("#arrange").click();
+    await sleep(30);
+    check(placedIds() === "site1=Lexikon,site2=Wikipedia", "(and Undo puts the tile back)");
+    // While arranging: a placed tile is resized and removed like any tile; a site's icon is pulled out of the sites tile.
+    const p1 = $(".tile.placed[data-id=site1]");
+    p1.focus();
+    p1.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }));
+    p1.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true }));
+    await sleep(30);
+    check(lastLayout().tiles.find(t => t.id === "site1").w === 2 && lastLayout().tiles.find(t => t.id === "site1").h === 3, "a placed tile takes a size of its own");
+    const faceOf = n => siteNamed(n).querySelector(".face");
+    const fr = faceOf("Karten").getBoundingClientRect();
+    const stepsBefore = saves().length;
+    faceOf("Karten").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerId: 9, clientX: fr.left + 20, clientY: fr.top + 20 }));
+    const gr = $("#grid").getBoundingClientRect();
+    $("#grid").dispatchEvent(new PointerEvent("pointermove", { bubbles: true, cancelable: true, pointerId: 9, clientX: gr.left + 20, clientY: gr.top + 20 }));
+    check($$(".tile.placed.held").length === 1 && $(".tile.placed.held .name").textContent === "Karten", "dragging a site's icon out of the sites tile: it is a tile of its own, in hand");
+    $("#grid").dispatchEvent(new PointerEvent("pointermove", { bubbles: true, cancelable: true, pointerId: 9, clientX: gr.left + 20 + 92 * 11, clientY: gr.top + 20 }));
+    $("#grid").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 9, clientX: gr.left + 20 + 92 * 11, clientY: gr.top + 20 }));
+    await sleep(60);
+    const pulled = lastLayout().tiles.find(t => t.url === "https://karten.example/");
+    check(saves().length === stepsBefore + 1 && pulled && pulled.x === 11 && pulled.y === 0 && !shown().includes("Karten"), "let go, it stays where it was put, and has left the sites (" + JSON.stringify(pulled) + ")");
+    barButton("Undo").click();
+    await sleep(60);
+    check(!lastLayout().tiles.some(t => t.url === "https://karten.example/") && shown().includes("Karten"), "one Undo takes the whole step back");
+    $(".tile.placed[data-id=site2] .away").click();
+    await sleep(60);
+    check(placedIds() === "site1=Lexikon" && !barButton("Wikipedia") && shown().includes("Wikipedia"), "× takes a placed tile off; it is not listed to add back (it is among the sites)");
+    barButton("Suggested").click();
+    await sleep(60);
+    check(placedIds() === "" && shown().includes("Lexikon") && lastLayout() === null, "'Suggested arrangement' puts every placed site back among the sites");
+    barButton("Undo").click();
+    await sleep(60);
+    check(placedIds() === "site1=Lexikon", "and Undo brings the placed tile back");
+    barButton("Suggested").click();
+    await sleep(60);
+    barButton("Done").click();
+    $("#chip button")?.click();
 
     // ── arranging ──
     // A short press is not a hold.
@@ -329,7 +410,7 @@ if (q.has("show")) {
     barButton("Done").click();
     const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
     check(!overflow, "nothing sticks out sideways");
-    check(!sent.some(m => !["Load", "Save", "Search", "Pin", "Unpin", "Edit", "Dismiss", "Undismiss", "Open", "Folder"].includes(m.name)), "the page asked the browser for nothing else");
+    check(!sent.some(m => !["Load", "Save", "Search", "Pin", "Unpin", "Edit", "Dismiss", "Undismiss", "Open", "Fill", "Folder"].includes(m.name)), "the page asked the browser for nothing else");
     check(performance.getEntriesByType("resource").every(r => r.name.startsWith(location.origin)), "and the network for nothing");
   } catch (e) {
     out.push("FAIL threw: " + e + "\n" + e.stack);

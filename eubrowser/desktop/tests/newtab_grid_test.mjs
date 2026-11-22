@@ -22,7 +22,7 @@ function check(ok, what) {
 }
 const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 function sound(l) {
-  return l.tiles.every(t => t.x >= 0 && t.y >= 0 && t.x + t.w <= G.COLS && t.w >= G.TILES[t.id].minW && t.h >= G.TILES[t.id].minH && t.h <= G.TILES[t.id].maxH) &&
+  return l.tiles.every(t => t.x >= 0 && t.y >= 0 && t.x + t.w <= G.COLS && t.w >= G.spec(t.id).minW && t.h >= G.spec(t.id).minH && t.h <= G.spec(t.id).maxH) &&
     l.tiles.every((a, i) => l.tiles.every((b, j) => i === j || !overlap(a, b)));
 }
 const at = (l, id) => { const t = G.tile(l, id); return t && [t.x, t.y, t.w, t.h].join(","); };
@@ -75,6 +75,31 @@ check(JSON.stringify(G.cellAt(100, 50, box, 52, 12)) === '{"x":0,"y":0}', "the f
 check(JSON.stringify(G.cellAt(100 + 92 * 3 + 40, 50 + 64 * 2 + 10, box, 52, 12)) === '{"x":3,"y":2}', "a point inside a cell names that cell");
 check(G.cellAt(-500, -500, box, 52, 12).x === 0 && G.cellAt(9999, 0, box, 52, 12).x === 11, "points outside the grid name its edge cells");
 
+// A site placed on the page as a tile of its own.
+const W = { url: "https://w.example/", title: "W" }, V = { url: "https://v.example/", title: "" };
+let p = G.place(s, W);
+const one = G.placed(p)[0];
+check(sound(p) && G.placed(p).length === 1 && one.id === "site1" && one.url === W.url && one.title === "W" && one.w === 1 && one.h === 2 && one.x === 0 && one.y === 0, "a placed site is a tile of its own in the first free place, one column by two rows (" + JSON.stringify(one) + ")");
+check(at(p, "sites") === at(s, "sites") && !G.isSuggested(p) && G.placed(s).length === 0, "nothing else moved; the page is no longer the suggested one; the arrangement it came from is untouched");
+check(G.place(p, W) === p && G.place(p, { url: "javascript:alert(1)" }) === p && G.place(p, null) === p, "a site is placed once; what is not a web address is not placed");
+p = G.place(p, V, 5, 3);
+check(sound(p) && at(p, "site2") === "5,3,1,2" && G.tile(p, "sites").y === 5, "placed at a cell, it is there and what stood there makes room (" + at(p, "sites") + ")");
+check(!G.removed(p).some(G.isSite) && G.removed(G.remove(p, "site1")).join() === "visited,mark", "a placed site is never in the list to add back");
+p = G.resize(p, "site1", 3, 4);
+check(at(p, "site1") === "0,0,3,4" && sound(p) && at(G.resize(p, "site1", 0, 0), "site1") === "0,0,1,2", "it takes a size of its own, never less than one by two");
+check(G.tile(G.move(p, "site2", 9, 0), "site2").url === V.url, "moved, it is still that site");
+const again = G.normalise(JSON.parse(JSON.stringify(p)));
+check(G.same(again, p) && G.placed(again).map(t => t.url).join() === W.url + "," + V.url, "it survives being kept and read back");
+check(G.placed(G.normalise({ tiles: [{ id: "site1", url: "javascript:alert(1)", x: 0, y: 0, w: 1, h: 2 }, { id: "site2", x: 0, y: 0, w: 1, h: 2 }, { id: "site3", url: W.url, x: 0, y: 0, w: 1, h: 2 }, { id: "site4", url: W.url, x: 3, y: 0, w: 1, h: 2 }, { id: "site999", url: V.url, x: 0, y: 0, w: 1, h: 2 }] })).map(t => t.id).join() === "site3", "read back: no tile without a web address, no site twice, no made-up names");
+check(G.tile(G.renamed(p, "site1", { url: "https://w.example/x", title: "New" }), "site1").title === "New" && G.renamed(p, "site1", { url: V.url, title: "x" }) === p && G.renamed(p, "sites", W) === p, "renamed in place; not to the address of another placed site");
+check(G.isSuggested(G.suggested()) && G.placed(G.suggested()).length === 0, "the suggested arrangement has none");
+let many = s;
+for (let i = 0; i < 30; i++) many = G.place(many, { url: "https://n" + i + ".example/", title: "" });
+check(G.placed(many).length === G.PLACED_MAX && sound(many), "no more than " + G.PLACED_MAX + " of them");
+check(JSON.stringify(cleanLayout(p)) === JSON.stringify(p), "the browser keeps a placed site with its address and name");
+check(cleanLayout({ tiles: [{ id: "site1", url: "javascript:alert(1)", title: "x", x: 0, y: 0, w: 1, h: 2 }] }) === null && cleanLayout({ tiles: [{ id: "site1", x: 0, y: 0, w: 1, h: 2 }] }) === null, "and no arrangement with a placed tile that is not a web address");
+check(JSON.stringify(cleanLayout({ tiles: [{ id: "sites", url: "https://x.example/", title: "t", x: 0, y: 0, w: 1, h: 2 }] })) === '{"v":1,"tiles":[{"id":"sites","x":0,"y":0,"w":1,"h":2}]}', "an address on a tile that is not a placed site is dropped");
+
 // The sites: pinned ones keep their place, the most visited fill the rest.
 const A = { url: "https://a.example/" }, B = { url: "https://b.example/" }, C = { url: "https://c.example/" }, D = { url: "https://d.example/" };
 const urls = list => list.map(p => (p ? p.url[8] : "-")).join("");
@@ -113,7 +138,7 @@ check(cleanLayout(null) === null && cleanLayout({ tiles: "x" }) === null && clea
 check(cleanLayout({ tiles: [{ id: "mark", x: 0, y: 0, w: 1.5, h: 1 }] }) === null, "no fractions");
 check(cleanLayout({ tiles: [{ id: "mark", x: 0, y: 0, w: 1e9, h: 1 }] }) === null, "no huge numbers");
 check(cleanLayout({ tiles: [{ id: "<img src=x>", x: 0, y: 0, w: 1, h: 1 }] }) === null, "no names that are not plain words");
-check(cleanLayout({ tiles: Array(17).fill({ id: "mark", x: 0, y: 0, w: 1, h: 1 }) }) === null, "no long lists");
+check(cleanLayout({ tiles: Array(41).fill({ id: "mark", x: 0, y: 0, w: 1, h: 1 }) }) === null, "no long lists");
 const extra = cleanLayout({ v: 9, junk: "x".repeat(999), tiles: [{ id: "mark", x: 1, y: 2, w: 3, h: 1, more: {} }] });
 check(JSON.stringify(extra) === '{"v":1,"tiles":[{"id":"mark","x":1,"y":2,"w":3,"h":1}]}', "anything extra in it is dropped");
 
