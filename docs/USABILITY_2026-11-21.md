@@ -977,6 +977,37 @@ find. For Jim to rank; none should be built without that.
    U22 (offer the Signal link as it stands?), U32 (driving), U75 (desktop
    euview), U80 (names), and Part 6.
 
+## Jim's decisions (2026-11-22)
+
+"The top priority is the recurring things as listed at the top; make sure
+those are looked for thoroughly through the apps. It's a frequent issue."
+So F1–F6 are swept in every app, beyond the numbered items.
+
+- **U6, the emergency wait:** survives the screen going dark. (Built: only a
+  switch to something else drops it.)
+- **U13–U15, eulock:** "keep it simple. Fingerprint is easiest; a phone PIN /
+  password is fine for most cases; users can choose more secure when wanted.
+  It's supposed to be usable and secure, not locking down a bank history."
+  So: usable at once, the recovery words offered and deferrable; unlock by
+  fingerprint or a PIN / passphrase on the phone as on the desktop; stricter
+  settings are choices, not the default.
+- **U17 and U22, eumessages:** work both in parallel. The Signal link IS
+  wanted: build everything up to it (what can be built without a linked
+  account), so the link is honest about what it carries when it is proposed.
+- **U32, driving in eumaps:** lower priority than making the rest usable.
+  Until then, a "Drive (in Google Maps)" hand-off link for driving directions.
+- **U75, desktop euview:** yes, it should exist.
+- **U80, names:** open to a good rename of either. Where a subtitle is used,
+  eulock is the family's security home in general, not only passwords.
+
+## Status of the numbered items
+
+- **Built 2026-11-22 (b36bd7d), compiled, not run on a device:** U1, U2, U3,
+  U4, U6, U7, U10.
+- **Already fixed by another round before this one started:** U5 (the notice
+  host is `#act-chips`).
+- Everything else: open; later entries are added here as they are built.
+
 ## Device checks for Jim
 
 Nothing here was run. These are the ones where reading could not settle it:
