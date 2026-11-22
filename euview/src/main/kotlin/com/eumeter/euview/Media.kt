@@ -14,7 +14,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,13 +69,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -145,6 +155,8 @@ private class PlayState {
     var playing by mutableStateOf(false)
     var buffering by mutableStateOf(true)
     var ended by mutableStateOf(false)
+    /** The person's own choice (play was pressed), whatever the player is doing about it: false = paused by them, or by a call, or headphones out. */
+    var wanted by mutableStateOf(false)
     var ready by mutableStateOf(false)
     var duration by mutableLongStateOf(0L)
     var position by mutableLongStateOf(0L)
@@ -227,6 +239,7 @@ private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Bool
                 st.playing = isPlaying
                 if (!isPlaying) keepPlace()
             }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { st.wanted = playWhenReady }
             override fun onPlaybackStateChanged(state: Int) {
                 st.buffering = state == Player.STATE_BUFFERING
                 st.ended = state == Player.STATE_ENDED
@@ -456,13 +469,22 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
     var skipTotal by remember { mutableLongStateOf(0L) }
     var skipTick by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf<Float?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    // THE PICTURE'S ZOOM (two fingers): how far in, and where. Its size is said for a moment while it changes.
+    var zoom by remember(source) { mutableStateOf(PlayerLogic.Zoom()) }
+    var zoomTick by remember { mutableIntStateOf(0) }
+    var zoomSaid by remember { mutableStateOf(false) }
 
     // With TalkBack (touch exploration) the controls stay: a control that fades while it is being found can't be used.
     val ctx = LocalContext.current
     val explore = remember { (ctx.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true }
-    LaunchedEffect(controls, st.playing, touched, dragging) {
-        if (controls && st.playing && dragging == null && !explore) { delay(3500); controls = false }
+    LaunchedEffect(controls, st.playing, touched, dragging, menuOpen) {
+        if (controls && st.playing && dragging == null && !menuOpen && !explore) { delay(3500); controls = false }
     }
+    // Playing stopped (paused from the notification, a call, headphones out, the end): the controls come back.
+    // A tap can still put them away, to look at the still picture alone.
+    LaunchedEffect(st.wanted, st.ended) { if (!st.wanted || st.ended) controls = true }
+    LaunchedEffect(zoomTick) { if (zoomTick > 0) { zoomSaid = true; delay(900); zoomSaid = false } }
     LaunchedEffect(skipTick) { if (skipSide != 0) { delay(800); skipSide = 0; skipTotal = 0 } }
     LaunchedEffect(st.resumedFrom) { if (st.resumedFrom != null) { delay(6000); st.resumedFrom = null } }
 
@@ -477,11 +499,18 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
 
     Box(modifier.background(Color.Black)) {
         // THE PICTURE: the largest box of the video's shape that fits — letterboxed, never stretched.
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // Zoomed, it is the same surface made larger and moved (the view's own scale: a SurfaceView follows
+        // it), cut at this box's edge so it never runs under the name line.
+        BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
             val density = LocalDensity.current
-            val (w, h) = PlayerLogic.fit(st.aspect, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+            val bw = constraints.maxWidth.toFloat()
+            val bh = constraints.maxHeight.toFloat()
+            val (w, h) = PlayerLogic.fit(st.aspect, bw, bh)
+            // (brought back inside the box as it is now: the phone may have been turned since the pinch)
+            val z = if (pip) PlayerLogic.Zoom() else PlayerLogic.zoom(zoom, 1f, 0f, 0f, 0f, 0f, w, h, bw, bh)
             AndroidView(
                 factory = { c -> SurfaceView(c).also { v -> player.setVideoSurfaceView(v) } },
+                update = { v -> v.scaleX = z.scale; v.scaleY = z.scale; v.translationX = z.x; v.translationY = z.y },
                 onRelease = { v -> runCatching { player.clearVideoSurfaceView(v) } },
                 modifier = with(density) { Modifier.size(w.toDp(), h.toDp()) },
             )
@@ -498,22 +527,43 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
                 .padding(horizontal = 8.dp, vertical = 2.dp),
         )
         if (pip) return@Box
-        // THE GESTURES: a tap shows or hides the controls; a double tap on a side skips 10 s (again
-        // to skip more); in the middle it plays or pauses. A single tap while skipping adds another 10 s.
+        // THE GESTURES ([playerGestures]). One finger: a tap shows or hides the controls; a double tap on a side
+        // skips 10 s (again to skip more; a single tap while skipping adds another 10 s), in the middle it plays or
+        // pauses. Two fingers: the picture is pinched larger and moved, and NOTHING else happens: a pinch is never
+        // a tap, so it can never skip. Zoomed, one finger moves the picture and a double tap fits it again.
         Box(
             Modifier.fillMaxSize()
                 // the same as a tap, for TalkBack: the picture is a button that shows or hides the controls
                 .semantics { onClick(label = if (controls) "Hide the controls" else "Show the controls") { controls = !controls; touched++; true } }
                 .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { o ->
-                        val side = PlayerLogic.side(o.x, size.width.toFloat())
-                        if (skipSide != 0 && side == skipSide) doubleTapSkip(side)
-                        else { controls = !controls; touched++ }
-                    },
-                    onDoubleTap = { o -> doubleTapSkip(PlayerLogic.side(o.x, size.width.toFloat())) },
-                )
-            },
+                    playerGestures(
+                        zoomed = { zoom.zoomed },
+                        onTap = { o ->
+                            val side = PlayerLogic.side(o.x, size.width.toFloat())
+                            if (skipSide != 0 && side == skipSide) doubleTapSkip(side)
+                            else { controls = !controls; touched++ }
+                        },
+                        onDoubleTap = { o ->
+                            if (zoom.zoomed) { zoom = PlayerLogic.Zoom(); zoomTick++ }
+                            else doubleTapSkip(PlayerLogic.side(o.x, size.width.toFloat()))
+                        },
+                        onTransform = { centroid, pan, factor ->
+                            val bw = size.width.toFloat()
+                            val bh = size.height.toFloat()
+                            val (w, h) = PlayerLogic.fit(st.aspect, bw, bh)
+                            val was = zoom.scale
+                            zoom = PlayerLogic.zoom(zoom, factor, centroid.x - bw / 2f, centroid.y - bh / 2f, pan.x, pan.y, w, h, bw, bh)
+                            if (zoom.scale != was) zoomTick++
+                        },
+                    )
+                },
+        )
+        // The zoom, said while it changes.
+        if (zoomSaid) Text(
+            if (zoom.zoomed) PlayerLogic.zoomLabel(zoom.scale) else "Fit",
+            color = Color.White, style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 64.dp)
+                .background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
         )
         // The skip's mark, on its side.
         if (skipSide != 0) Box(
@@ -530,7 +580,7 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
         if (st.buffering && st.error == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
 
         AnimatedVisibility(
-            visible = st.error == null && (controls || !st.playing || dragging != null),
+            visible = st.error == null && (controls || dragging != null || menuOpen || (explore && !st.playing)),
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -556,7 +606,7 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
                     horizontalArrangement = Arrangement.spacedBy(36.dp),
                 ) {
                     SkipButton(forward = false, onDark = true) { act.skip(-PlayerLogic.SKIP_MS); touched++ }
-                    PlayButton(st.playing, big = true) { act.toggle(); touched++ }
+                    PlayButton(st.playing, big = true, ended = st.ended) { act.toggle(); touched++ }
                     SkipButton(forward = true, onDark = true) { act.skip(PlayerLogic.SKIP_MS); touched++ }
                 }
                 // While scrubbing: the time the thumb is at, large.
@@ -570,8 +620,10 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                     Scrubber(st, onDark = true, onDrag = { dragging = it; if (it != null) act.scrub(it.toLong()) }, onLand = { act.land(it); touched++ })
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SpeedChip(st.speed, onDark = true) { act.speed(it); touched++ }
+                        SpeedChip(st.speed, onDark = true, onOpen = { menuOpen = it }) { act.speed(it); touched++ }
                         Spacer(Modifier.weight(1f))
+                        // zoomed in: the way back to the whole picture (a double tap does the same)
+                        if (zoom.zoomed) TextButton(onClick = { zoom = PlayerLogic.Zoom(); touched++ }) { EuLabel("Fit", color = Color.White) }
                         if (host != null && host.pipAvailable) IconButton(onClick = { host.enterPip() }) {
                             Icon(PlayerGlyphs.Pip, contentDescription = "Picture in picture", tint = Color.White)
                         }
@@ -591,6 +643,67 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
         }
         st.resumedFrom?.let { at -> ResumedNote(at, onDark = true, act, Modifier.align(Alignment.TopCenter).padding(top = 56.dp)) }
         st.error?.let { ErrorPanel(it, source, onDark = true, Modifier.align(Alignment.Center)) }
+    }
+}
+
+/**
+ * THE PICTURE'S TOUCHES, told apart by how many fingers there are — the
+ * reason a pinch made the time jump (2026-11-22): the stock tap detector
+ * calls ANY touch that ends with a finger lifting a tap, however many
+ * fingers took part and however far they moved, so each attempt to pinch was
+ * a tap where the last finger left, two of them a double tap, and a double
+ * tap on a side skips 10 s.
+ *
+ * Here one touch runs from the first finger down to the last finger up, and
+ * is exactly one thing:
+ *  - a TAP: one finger, never joined by another, lifted near where it came
+ *    down before a long press's time; a second such tap soon after makes a
+ *    double tap (so a single tap waits that moment, as before);
+ *  - a TRANSFORM: as soon as a second finger is down, the pinch's zoom, its
+ *    centre and its movement are reported and the touch can no longer be a
+ *    tap; with the picture already [zoomed], one finger moving reports a pan.
+ */
+private suspend fun PointerInputScope.playerGestures(
+    zoomed: () -> Boolean,
+    onTap: (Offset) -> Unit,
+    onDoubleTap: (Offset) -> Unit,
+    onTransform: (centroid: Offset, pan: Offset, zoom: Float) -> Unit,
+) {
+    /** One touch, first finger down to last finger up: where it tapped, or null when it was anything else. */
+    suspend fun AwaitPointerEventScope.touch(down: PointerInputChange): Offset? {
+        var tap = true
+        var moved = Offset.Zero
+        while (true) {
+            val e = awaitPointerEvent()
+            val pressed = e.changes.filter { it.pressed }
+            when {
+                pressed.size >= 2 -> {
+                    tap = false
+                    val factor = e.calculateZoom()
+                    val pan = e.calculatePan()
+                    if (factor != 1f || pan != Offset.Zero) onTransform(e.calculateCentroid(useCurrent = true), pan, factor)
+                    e.changes.forEach { if (it.positionChange() != Offset.Zero) it.consume() }
+                }
+                pressed.size == 1 -> {
+                    val c = pressed[0]
+                    val d = c.positionChange()
+                    moved += d
+                    if (moved.getDistance() > viewConfiguration.touchSlop) tap = false
+                    if (!tap && zoomed() && d != Offset.Zero) { onTransform(c.position, d, 1f); c.consume() }
+                }
+                else -> {
+                    val up = e.changes.firstOrNull() ?: return null
+                    return if (tap && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) up.position else null
+                }
+            }
+        }
+    }
+    awaitEachGesture {
+        val at = touch(awaitFirstDown()) ?: return@awaitEachGesture
+        val again = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() }
+        if (again == null) { onTap(at); return@awaitEachGesture }
+        // (a tap followed at once by a pinch or a drag is that pinch or drag, nothing more)
+        touch(again)?.let(onDoubleTap)
     }
 }
 
@@ -628,7 +741,7 @@ private fun AudioScreen(source: FileSource, st: PlayState, act: Actions, modifie
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             SkipButton(forward = false, onDark = false) { act.skip(-PlayerLogic.SKIP_MS) }
             if (!st.ready && st.buffering) Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else PlayButton(st.playing, big = true) { act.toggle() }
+            else PlayButton(st.playing, big = true, ended = st.ended) { act.toggle() }
             SkipButton(forward = true, onDark = false) { act.skip(PlayerLogic.SKIP_MS) }
         }
         SpeedChip(st.speed, onDark = false) { act.speed(it) }
@@ -683,7 +796,7 @@ private fun Scrubber(st: PlayState, onDark: Boolean, onDrag: (Float?) -> Unit, o
 
 /** Play / pause in the accent's disc. */
 @Composable
-private fun PlayButton(playing: Boolean, big: Boolean, onClick: () -> Unit) {
+private fun PlayButton(playing: Boolean, big: Boolean, ended: Boolean = false, onClick: () -> Unit) {
     val size = if (big) 72.dp else 48.dp
     FilledIconButton(
         onClick = onClick,
@@ -691,7 +804,12 @@ private fun PlayButton(playing: Boolean, big: Boolean, onClick: () -> Unit) {
         colors = IconButtonDefaults.filledIconButtonColors(),
         modifier = Modifier.size(size),
     ) {
-        Icon(if (playing) PlayerGlyphs.Pause else PlayerGlyphs.Play, contentDescription = if (playing) "Pause" else "Play", modifier = Modifier.size(size * 0.5f))
+        // played out: the same button starts it again, and says so
+        Icon(
+            when { playing -> PlayerGlyphs.Pause; ended -> PlayerGlyphs.Replay; else -> PlayerGlyphs.Play },
+            contentDescription = when { playing -> "Pause"; ended -> "Play again"; else -> "Play" },
+            modifier = Modifier.size(size * 0.5f),
+        )
     }
 }
 
@@ -713,8 +831,10 @@ private fun SkipButton(forward: Boolean, onDark: Boolean, onClick: () -> Unit) {
 
 /** The speed, as a quiet pill; a tap lists the others. */
 @Composable
-private fun SpeedChip(speed: Float, onDark: Boolean, pick: (Float) -> Unit) {
+private fun SpeedChip(speed: Float, onDark: Boolean, onOpen: (Boolean) -> Unit = {}, pick: (Float) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    // (the video's controls stay while the list is open, and the list never outlives them)
+    DisposableEffect(open) { onOpen(open); onDispose { onOpen(false) } }
     Box {
         TextButton(onClick = { open = true }) {
             EuLabel(PlayerLogic.speedLabel(speed), color = if (onDark) Color.White else MaterialTheme.colorScheme.primary)

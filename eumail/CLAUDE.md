@@ -28,7 +28,10 @@ what keeps taking a new Thunderbird release one command.
 - Nothing we ship may be called "Thunderbird" or carry its logo (MZLA's
   trademarks): the name is **eumail**, lowercase; the mark is **M12** (Jim, 2026-11-20; from
   `art/mark-candidates-2.png`), laid as
-  `android/layer/res/drawable/eu_mark_placeholder.xml` (old file name kept). Texts that speak truly of Thunderbird (its
+  `android/layer/res/drawable/eu_mark_placeholder.xml` (old file name kept). From that one file apply.py
+  also writes every other place the app shows a logo (2026-11-22): the launcher PNGs older phones use, `ic_app_logo`
+  (About, home-screen shortcut), `ic_logo_thunderbird_white` (the checking / waiting-for-mail notifications' small icon),
+  and Compose's `bolt_thunderbird_logo.xml` (welcome screen, account setup's header). Texts that speak truly of Thunderbird (its
   authors, its desktop program, donating to it) keep the name
   (`KEEP_THUNDERBIRD` / `KEEP_PREFIXES` / `KEEP_MODULES` in apply.py).
 - **Never force a family app** (Jim, 2026-11-20): attachments, files and

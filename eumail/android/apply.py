@@ -21,7 +21,12 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - the family seam provider com.eumeter.eumail.family (accounts, inbox,
     search; read / unread through Thunderbird's own controller, v2) and the
     eu://eumail links (thread, reply, compose)
-  - the launcher mark (M12, Jim 2026-11-20)
+  - the mark (M12, Jim 2026-11-20) wherever the app shows a logo through
+    an Android resource: the launcher (adaptive + the PNGs older phones
+    use), About and the home-screen shortcut (ic_app_logo), the small icon
+    of the "checking mail / waiting for mail" notifications
+    (ic_logo_thunderbird_white). Same-named files in the app module, which
+    win over the theme library's.
   PATCHES TO UPSTREAM FILES (small, named, re-applied each release)
   - app id com.eumeter.eumail, name "eumail" (system and every text shown)
   - the client name sent to mail servers (IMAP ID): "eumail"
@@ -29,6 +34,9 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - the app module's manifest: the provider, the link activity, the seam permission
   - the app module's dependencies: the five modules the provider reads through
   - release signing: left to build.sh (the family's key), never Thunderbird's
+  - the Compose screens' logo (welcome, account setup's header): the one
+    art file bolt_thunderbird_logo.xml is replaced whole by the mark
+    (Compose resources are not Android resources: no overlay can win)
 """
 import os, re, shutil, subprocess, sys
 
@@ -167,10 +175,49 @@ def main(src):
     overlay(f"{APP}/src/main/res/values/eu_launcher.xml", '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
             f'    <color name="eu_launcher_ground">{GROUND}</color>\n</resources>\n')
     overlay(f"{APP}/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", source=os.path.join(layer, "res", "mipmap-anydpi-v26", "ic_launcher.xml"))
+    # …and everywhere else Thunderbird's own logo was still shown (Jim, 2026-11-22: "still use old logos heavily").
+    # Before Android 8 the launcher takes these PNGs (drawn from the same mark by eubrowser/art/build_icon.py's tile):
+    for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
+        overlay(f"{APP}/src/main/res/mipmap-{d}/ic_launcher.png", source=os.path.join(layer, "res", f"mipmap-{d}", "ic_launcher.png"))
+    # LAYER-ONLY: the theme library's logo drawables, overridden by name from the app module (as eu_colors.xml does
+    # its colours). ic_app_logo is the theme's `appLogo`: About, and the icon of a home-screen shortcut.
+    mark = open(os.path.join(layer, "res", "drawable", "eu_mark_placeholder.xml"), encoding="utf-8").read()
+    overlay(f"{APP}/src/main/res/drawable/ic_app_logo.xml", mark_close(mark, 72))
+    overlay(f"{APP}/src/main/res/drawable/ic_app_logo_monochrome.xml", mark_close(mark, 72, white=True))
+    overlay(f"{APP}/src/main/res/drawable/ic_logo_thunderbird_white.xml", mark_close(mark, 24, white=True))
+    # PATCH (an art file replaced whole): the Compose screens' logo — the welcome screen, account setup's header.
+    bolt_logo = "components/ui/bolt/src/commonMain/composeResources/drawable/bolt_thunderbird_logo.xml"
+    if not os.path.isfile(os.path.join(src, bolt_logo)):
+        sys.exit(f"edit 'Compose logo': {bolt_logo} is gone. Upstream moved its logo; mend this edit.")
+    overlay(bolt_logo, mark_close(mark, 72))
     print("eumail layer laid.")
 
 
 FAMILY = ["com.eumeter.app", "com.eumeter.eumessages", "com.eumeter.euview", "com.eumeter.eufiles", "com.eumeter.keys", "com.eumeter.eulock"]
+
+
+# The mark's own box inside the launcher's 108-unit space (its outline runs 30…78 across), with a little air.
+MARK_BOX = (27.0, 27.0, 54.0)
+
+
+def mark_close(mark, dp, white=False):
+    """The launcher's mark (drawn small in the middle of 108 units, as an adaptive icon wants) as a logo that
+    FILLS its box, for the places that draw a logo edge to edge. [white]: one flat colour, for a notification's
+    small icon and a themed icon (Android uses only its shape). One source: the layer's mark file."""
+    body = re.search(r"<vector[^>]*>(.*)</vector>", mark, re.S)
+    if not body or "<path" not in body.group(1): sys.exit("the mark file is not a vector with paths (eumail/android/layer/res/drawable)")
+    paths = body.group(1).strip()
+    if white:
+        paths = re.sub(r"<aapt:attr name=\"android:fillColor\">.*?</aapt:attr>", "", paths, flags=re.S)
+        paths = re.sub(r' android:fillColor="[^"]*"', "", paths)
+        paths, n = re.subn(r"<path ", '<path android:fillColor="#FFFFFF" ', paths)
+        if "gradient" in paths or n == 0: sys.exit("the mark could not be made one colour (its file changed shape)")
+    x, y, side = MARK_BOX
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            "<!-- eumail's mark (M12), filling its box. Written by eumail/android/apply.py from the layer's mark: do not edit. -->\n"
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" '
+            f'android:width="{dp}dp" android:height="{dp}dp" android:viewportWidth="{side:g}" android:viewportHeight="{side:g}">\n'
+            f'<group android:translateX="{-x:g}" android:translateY="{-y:g}">\n{paths}\n</group>\n</vector>\n')
 
 
 def colours_xml():

@@ -125,4 +125,29 @@ class PlayerLogicTest {
         assertEquals(2160, ZoomMath.renderWidth(1080, 2f))
         assertEquals(2400, ZoomMath.renderWidth(1080, 4f))
     }
+
+    @Test fun pinchZoomsThePictureAndKeepsItOnScreen() {
+        // a 1000×500 picture fitted in a 1000×2000 box (a wide video, the phone upright)
+        val fit = PlayerLogic.Zoom()
+        assertFalse(fit.zoomed)
+        // pinching in at fit does nothing; pinching out about the middle enlarges in place
+        assertEquals(fit, PlayerLogic.zoom(fit, 0.5f, 0f, 0f, 0f, 0f, 1000f, 500f, 1000f, 2000f))
+        val twice = PlayerLogic.zoom(fit, 2f, 0f, 0f, 0f, 0f, 1000f, 500f, 1000f, 2000f)
+        assertEquals(PlayerLogic.Zoom(2f, 0f, 0f), twice)
+        assertTrue(twice.zoomed)
+        // about a point right of the middle: what was under the fingers stays there
+        val right = PlayerLogic.zoom(fit, 2f, 200f, 0f, 0f, 0f, 1000f, 500f, 1000f, 2000f)
+        assertEquals(-200f, right.x, 0.001f)
+        // a drag can't pull an edge away from its side; the picture is still shorter than the box, so no up/down
+        val dragged = PlayerLogic.zoom(twice, 1f, 0f, 0f, 5000f, 300f, 1000f, 500f, 1000f, 2000f)
+        assertEquals(500f, dragged.x, 0.001f)
+        assertEquals(0f, dragged.y, 0.001f)
+        // never past the cap, and back at fit the place is forgotten
+        assertEquals(8f, PlayerLogic.zoom(twice, 100f, 0f, 0f, 0f, 0f, 1000f, 500f, 1000f, 2000f).scale, 0.001f)
+        assertEquals(fit, PlayerLogic.zoom(dragged, 0.1f, 0f, 0f, 0f, 0f, 1000f, 500f, 1000f, 2000f))
+        // the phone was turned: the same place, brought back inside the new box
+        val turned = PlayerLogic.zoom(dragged, 1f, 0f, 0f, 0f, 0f, 2000f, 1000f, 2000f, 1000f)
+        assertEquals(500f, turned.x, 0.001f)
+        assertEquals("2.4×", PlayerLogic.zoomLabel(2.44f))
+    }
 }

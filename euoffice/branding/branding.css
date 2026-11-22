@@ -54,3 +54,37 @@
 #product-logo {
 	background-image: url('images/euoffice-mark.svg');
 }
+
+/* The start screen's header (the desktop's and a tablet's "backstage") showed Collabora Office's
+ * logo before its title: euoffice's mark there too (Jim 2026-11-22). */
+.backstage-header-title::before {
+	background-image: url('images/euoffice-mark.svg');
+	background-size: contain;
+}
+
+/* ── A phone's top bar: the menu is the family's "More" ────────────────────
+ * Jim 2026-11-22: "hamburger menu being top right [is] very at odds with
+ * our themology". In the family the end of a bar is where the one overflow
+ * lives, drawn as three dots (docs/FAMILY_UI.md §4 "More", §5); a hamburger
+ * is drawn nowhere. Upstream draws its three bars from this one element and
+ * its two pseudo-elements: the same three, as dots. Its place (last in the
+ * bar) and what it opens are upstream's, untouched. */
+#toolbar-hamburger .main-menu-btn-icon,
+#toolbar-hamburger .main-menu-btn-icon:before,
+#toolbar-hamburger .main-menu-btn-icon:after {
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+}
+#toolbar-hamburger .main-menu-btn-icon {
+	top: calc(60% - 2px);
+	left: 9px;
+}
+#toolbar-hamburger .main-menu-btn-icon:before {
+	top: -7px;
+	left: 0;
+}
+#toolbar-hamburger .main-menu-btn-icon:after {
+	top: 7px;
+	left: 0;
+}

@@ -8,4 +8,6 @@
     <string name="eu_author_later">Not now</string>
     <!-- The convert offer for .txt / .csv / .xlsb: the Office format instead of ODF (%1$s = DOCX or XLSX) -->
     <string name="eu_use_format">Use %1$s Format</string>
+    <!-- The start screen's gear: its last item (the app module reads it from here; docs/FAMILY_UI.md §6) -->
+    <string name="eu_open_settings">Open settings</string>
 </resources>

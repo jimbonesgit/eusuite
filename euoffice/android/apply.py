@@ -24,6 +24,10 @@ What it lays (docs/EUOFFICE.md has the why):
     screen, its toolbar and buttons, Settings) takes the family amber, ground
     and surface; the ＋ button and the recent list readable in dark mode
     (the colour values live in the branding folder: eu_family.xml)
+  - the start screen's bar the family's way (docs/FAMILY_UI.md §5, §6): no
+    hamburger and no side drawer (it held only Settings and About under an
+    empty black header); the gear, last at the top right, holds them, its
+    last item "Open settings" (the gear's picture is layer-only)
   - Microsoft formats first: a new document is .docx / .xlsx / .pptx
   - the APK carries euoffice's fonts (Gelasio, Selawik) and the thesaurus
     files of the dictionaries upstream already bundles
@@ -55,6 +59,15 @@ LIB = "android/lib"
 LOACTIVITY = f"{LIB}/src/main/java/org/libreoffice/androidlib/LOActivity.java"
 LIB_JAVA = f"{LIB}/src/main/java/com/eumeter/euoffice"
 LIB_RES = f"{LIB}/src/main/res"
+# Material's Settings (Apache-2.0), the family's gear (docs/FAMILY_UI.md §4)
+GEAR = ("M19.43,12.98c0.04,-0.32 0.07,-0.64 0.07,-0.98s-0.03,-0.66 -0.07,-0.98l2.11,-1.65c0.19,-0.15 0.24,-0.42 0.12,-0.64l-2,-3.46"
+        "c-0.12,-0.22 -0.39,-0.3 -0.61,-0.22l-2.49,1c-0.52,-0.4 -1.08,-0.73 -1.69,-0.98l-0.38,-2.65C14.46,2.18 14.25,2 14,2h-4"
+        "c-0.25,0 -0.46,0.18 -0.49,0.42l-0.38,2.65c-0.61,0.25 -1.17,0.59 -1.69,0.98l-2.49,-1c-0.23,-0.09 -0.49,0 -0.61,0.22l-2,3.46"
+        "c-0.13,0.22 -0.07,0.49 0.12,0.64l2.11,1.65c-0.04,0.32 -0.07,0.65 -0.07,0.98s0.03,0.66 0.07,0.98l-2.11,1.65"
+        "c-0.19,0.15 -0.24,0.42 -0.12,0.64l2,3.46c0.12,0.22 0.39,0.3 0.61,0.22l2.49,-1c0.52,0.4 1.08,0.73 1.69,0.98l0.38,2.65"
+        "c0.03,0.24 0.24,0.42 0.49,0.42h4c0.25,0 0.46,-0.18 0.49,-0.42l0.38,-2.65c0.61,-0.25 1.17,-0.59 1.69,-0.98l2.49,1"
+        "c0.23,0.09 0.49,0 0.61,-0.22l2,-3.46c0.12,-0.22 0.07,-0.49 -0.12,-0.64l-2.11,-1.65z"
+        "M12,15.5c-1.93,0 -3.5,-1.57 -3.5,-3.5s1.57,-3.5 3.5,-3.5 3.5,1.57 3.5,3.5 -1.57,3.5 -3.5,3.5z")
 
 
 def main(src):
@@ -152,7 +165,62 @@ def main(src):
         ("new documents: the extension added when the name has none",
          'extension = (requestCode == CREATE_DOCUMENT_REQUEST_CODE) ? "odt" : ((requestCode == CREATE_SPREADSHEET_REQUEST_CODE) ? "ods" : "odp");',
          'extension = (requestCode == CREATE_DOCUMENT_REQUEST_CODE) ? "docx" : ((requestCode == CREATE_SPREADSHEET_REQUEST_CODE) ? "xlsx" : "pptx"); // euoffice'),
+        # 3b · THE START SCREEN'S BAR, THE FAMILY'S WAY (Jim 2026-11-22: "hamburger menu … very at odds with
+        #      our themology"; docs/FAMILY_UI.md §5–6). Upstream: a hamburger at the start opening a side drawer
+        #      that holds two items (Settings, About) under an empty black header. The family: the title at the
+        #      start, and the gear LAST at the top right, its menu ending in "Open settings". The drawer stays in
+        #      upstream's layout and code, shut (nothing of theirs is removed): four small edits here, the gear's
+        #      menu in view_menu.xml, its picture and its one new text layer-only.
+        ("start screen: no hamburger, the drawer stays shut",
+         "        drawerToggle.setDrawerIndicatorEnabled(true);\n",
+         "        drawerToggle.setDrawerIndicatorEnabled(false); // euoffice: the gear holds Settings and About\n"
+         "        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED); // euoffice\n"),
+        ("start screen: no arrow in the hamburger's place",
+         "            actionBar.setDisplayHomeAsUpEnabled(true);\n",
+         "            actionBar.setDisplayHomeAsUpEnabled(false); // euoffice\n"),
+        ("start screen: the gear's menu has its divider",
+         "        inflater.inflate(R.menu.view_menu, menu);\n",
+         "        inflater.inflate(R.menu.view_menu, menu);\n"
+         "        androidx.core.view.MenuCompat.setGroupDividerEnabled(menu, true); // euoffice\n"),
+        ("start screen: the gear's items do what the drawer's did",
+         "        if (item.getItemId() == R.id.action_open_file) {\n",
+         "        if (item.getItemId() == R.id.action_settings) { // euoffice: the gear's items (the drawer's, moved)\n"
+         "            startActivity(new Intent(getApplicationContext(), SettingsActivity.class));\n"
+         "            return true;\n"
+         "        }\n"
+         "        if (item.getItemId() == R.id.action_about) {\n"
+         "            new AboutDialogFragment().show(getSupportFragmentManager(), \"AboutDialogFragment\");\n"
+         "            return true;\n"
+         "        }\n"
+         "        if (item.getItemId() == R.id.action_open_file) {\n"),
     ])
+    t.patch(f"{APP}/src/main/res/menu/view_menu.xml", [
+        ("start screen: the gear, last at the top right",
+         '        android:icon="@drawable/ic_folder_black_24dp"/>\n',
+         '        android:icon="@drawable/ic_folder_black_24dp"/>\n\n'
+         '    <!-- euoffice: the family\'s gear (docs/FAMILY_UI.md §6): text items, "Open settings" last under a divider -->\n'
+         '    <item android:id="@+id/eu_gear"\n'
+         '        android:title="@string/action_settings"\n'
+         '        app:showAsAction="always"\n'
+         '        android:icon="@drawable/eu_gear">\n'
+         '        <menu>\n'
+         '            <group android:id="@+id/eu_gear_about">\n'
+         '                <item android:id="@+id/action_about" android:title="@string/action_about"/>\n'
+         '            </group>\n'
+         '            <group android:id="@+id/eu_gear_settings">\n'
+         '                <item android:id="@+id/action_settings" android:title="@string/eu_open_settings"/>\n'
+         '            </group>\n'
+         '        </menu>\n'
+         '    </item>\n'),
+    ])
+    # the gear's picture: Material's Settings, tinted as the bar's other icon is (upstream's own gear has no tint: black in the dark)
+    t.lay(f"{APP}/src/main/res/drawable/eu_gear.xml",
+          '<?xml version="1.0" encoding="utf-8"?>\n'
+          '<!-- euoffice: written by euoffice/android/apply.py; do not edit here -->\n'
+          '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"\n'
+          '    android:viewportWidth="24" android:viewportHeight="24" android:tint="?android:attr/colorControlNormal">\n'
+          '    <path android:fillColor="#FF000000" android:pathData="' + GEAR + '"/>\n'
+          '</vector>\n')
     # 4 · the engine's files the APK carries: euoffice's two fonts (laid into the engine's font
     #     folder by build.sh) and the thesaurus files of the bundled dictionaries (de, en, fr …)
     t.patch("android/lib/build.gradle", [

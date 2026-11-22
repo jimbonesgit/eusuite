@@ -1,5 +1,6 @@
 package com.eumeter.euview
 
+import com.eumeter.ui.files.ZoomMath
 import java.util.Locale
 
 /**
@@ -51,6 +52,39 @@ object PlayerLogic {
         else String.format(Locale.ROOT, "%d:%02d", m, s)
         return if (remaining) "−$t" else t
     }
+
+    /**
+     * How the picture is being looked at: [scale] 1 is the fitted picture,
+     * [x] / [y] how far its centre is moved from the screen's centre (px).
+     */
+    data class Zoom(val scale: Float = 1f, val x: Float = 0f, val y: Float = 0f) {
+        val zoomed: Boolean get() = scale > 1.01f
+    }
+
+    /**
+     * [z] after a pinch step: enlarged by [factor] about the point between the
+     * fingers ([cx], [cy], measured from the middle of the box) and moved by
+     * [panX], [panY] — the family's one zoom arithmetic ([ZoomMath], the same
+     * as a picture's or a PDF page's). The fitted picture is [picW] × [picH]
+     * in a box of [boxW] × [boxH]: never smaller than fitted, never past
+     * [ZoomMath.MAX], and an edge never comes away from its side. A call with
+     * factor 1 and no pan only brings a place back inside those bounds (the
+     * phone was turned).
+     */
+    fun zoom(z: Zoom, factor: Float, cx: Float, cy: Float, panX: Float, panY: Float, picW: Float, picH: Float, boxW: Float, boxH: Float): Zoom {
+        val f = if (factor.isFinite() && factor > 0f) factor else 1f
+        val scale = (z.scale * f).coerceIn(ZoomMath.MIN, ZoomMath.MAX)
+        if (scale <= ZoomMath.MIN) return Zoom()
+        val k = scale / z.scale
+        return Zoom(
+            scale,
+            ZoomMath.clamp(ZoomMath.zoomAbout(z.x, cx, k) + panX, picW, scale, boxW),
+            ZoomMath.clamp(ZoomMath.zoomAbout(z.y, cy, k) + panY, picH, scale, boxH),
+        )
+    }
+
+    /** "2.4×" — the enlargement as it is shown while pinching. */
+    fun zoomLabel(scale: Float): String = String.format(Locale.ROOT, "%.1f×", scale)
 
     /** Which part of the picture a tap fell in: -1 the left third, 1 the right third, 0 the middle. */
     fun side(x: Float, width: Float): Int = when {
