@@ -28,7 +28,7 @@ class RoutineFamilyTest {
 
     @Test fun olderBuildKeepsUnknownFieldsOfAFamilyTrigger() {
         val json = JSONObject(Routines.toJson(routine()))
-        json.getJSONObject("trigger").put("radius", 250)
+        json.getJSONArray("triggers").getJSONObject(0).put("radius", 250)
         val back = Routines.fromJson(json.toString())!!
         val again = JSONObject(Routines.toJson(back.copy(name = "edited")))
         assertEquals(250, again.getJSONObject("trigger").getInt("radius"))

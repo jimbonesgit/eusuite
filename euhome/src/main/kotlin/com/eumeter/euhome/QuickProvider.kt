@@ -37,6 +37,8 @@ import com.eumeter.eulock.LockService
  * call("brightness", null, {value: 0..255}) → sets the screen brightness
  *                  (needs Modify system settings). Adaptive brightness is
  *                  left as it was; the level becomes its user point.
+ * call("bar")     → {"wifi": 0..4} while Wi-Fi is the connected network, for
+ *                  eumeter's own status bar while the clock is hidden.
  * call("grants")  → which of those this app holds: "bluetooth", "dnd", "settings".
  * A switch/brightness result: {"done": Boolean, "need": "bluetooth" |
  * "dnd" | "settings" | "service" | null} — "need" names the grant missing.
@@ -53,6 +55,9 @@ class QuickProvider : ContentProvider() {
         return when (method) {
             METHOD_STATE -> state(ctx)
             METHOD_GRANTS -> grants(ctx)
+            // eumeter's own status bar while the clock is hidden (eu-seam PhoneBar): Wi-Fi's level, which
+            // takes the network-state permission euhome already holds; absent while Wi-Fi isn't the network
+            METHOD_BAR -> Bundle().apply { com.eumeter.seam.PhoneBar.wifi(ctx)?.let { putInt("wifi", it) } }
             METHOD_SWITCH -> when (arg) {
                 "bluetooth" -> bluetooth(ctx)
                 "dnd" -> dnd(ctx)
@@ -157,6 +162,7 @@ class QuickProvider : ContentProvider() {
     companion object {
         const val METHOD_STATE = "state"
         const val METHOD_GRANTS = "grants"
+        const val METHOD_BAR = "bar"
         const val METHOD_SWITCH = "switch"
         const val METHOD_BRIGHTNESS = "brightness"
     }

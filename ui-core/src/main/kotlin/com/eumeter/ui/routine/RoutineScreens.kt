@@ -3,6 +3,7 @@ package com.eumeter.ui.routine
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -80,6 +83,22 @@ data class RoutineChoice(
 
 data class RoutineSurveyChoice(val uid: String, val title: String)
 
+/**
+ * A room, for what a routine has to do with rooms (docs/ROUTINES.md §11):
+ * the routine its session's start and end CALL (kept in the room's own
+ * house rules, shown in the routine's editor as one of the things that
+ * start it), and "a session is running in …" in a condition. Rooms come in
+ * the order they live (where their doors stand), never A–Z.
+ */
+data class RoutineRoom(
+    val uid: String,
+    val name: String,
+    val usesSessions: Boolean = true,
+    /** HouseRules.startRoutine / endRoutine: a routine's uid, or null. */
+    val startRoutine: String? = null,
+    val endRoutine: String? = null,
+)
+
 /** What a routine recorded on this device (never synced), for its editor's Undo. */
 data class RoutineRecent(val routineUid: String, val entryUid: String, val metricName: String, val what: String, val at: Long)
 
@@ -118,6 +137,15 @@ interface RoutineHost {
      * computer): the step is kept, shown, and skipped there.
      */
     val blocking: RoutineBlocking? get() = null
+    /**
+     * A ROOM CALLS A ROUTINE (§11.3), set from the routine's side: the room
+     * [roomUid]'s session start ([start]) or end runs [routineUid], or
+     * nothing when null. Written where it lives, in the room's own house
+     * rules, so the room's settings and the routine's editor show one fact.
+     */
+    fun setRoomCall(roomUid: String, start: Boolean, routineUid: String?) {}
+    /** Does [r]'s "Only if" hold right now (null = it has none, or it can't be told)? For what is said about it; never stored. */
+    suspend fun conditionHolds(r: Routine): Boolean? = null
 }
 
 /**
@@ -149,24 +177,32 @@ fun RoutinesScreen(
     onNew: () -> Unit,
     modifier: Modifier = Modifier,
     onRunNow: ((Routine) -> Unit)? = null,
+    rooms: List<RoutineRoom> = emptyList(),
+    /** "Not run today: condition not met" for a routine, judged when shown (Routines.notRunNote); null = nothing to say. */
+    notRunNote: (suspend (Routine) -> String?)? = null,
 ) {
     val names = remember(choices) { choices.associate { it.uid to it.name } }
+    val words = remember(names, rooms, routines) { conditionNames(names, rooms, routines) }
     Column(modifier.fillMaxSize()) {
         EuTopBar("Routines", onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "A routine is a moment and what follows it: at a time, or when an alarm is turned off, " +
-                    "record a value, ask for one, or keep apps closed for a while.",
+                "A routine is a set of things to do: record a value, ask for one, keep apps closed for a while. " +
+                    "It can be started at a time, when an alarm is turned off, by a room's session, by another routine, or by hand.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             routines.forEach { r ->
+                // SAID LIVE, NEVER STORED (§11.2): a routine that did not run because its condition was not met records nothing.
+                val lastRun = RoutineRuns.lastRun(r.uid)
+                val note by produceState<String?>(null, r, lastRun, notRunNote) { value = if (r.onlyIf == null) null else notRunNote?.invoke(r) }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     EuNavRow(
                         label = r.name.ifBlank { "Untitled routine" } + if (r.enabled) "" else " (off)",
-                        about = Routines.describe(r.trigger) { names[it] } + stepsSummary(r, names),
+                        about = (note?.let { "$it. " } ?: "") + startedByLine(r, names, rooms, routines) +
+                            (r.onlyIf?.let { ", only if " + Conditions.sentence(it, words) } ?: "") + stepsSummary(r, names, routines),
                         onClick = { onOpen(r.uid) },
                         modifier = Modifier.weight(1f),
                     )
@@ -181,12 +217,40 @@ fun RoutinesScreen(
     }
 }
 
-private fun stepsSummary(r: Routine, names: Map<String, String>): String {
+private fun stepsSummary(r: Routine, names: Map<String, String>, routines: List<Routine>): String {
     if (r.steps.isEmpty()) return ""
-    return " → " + r.steps.joinToString(", ") { stepLine(it, names, emptyMap()) }
+    val routineNames = routines.associate { it.uid to it.name.ifBlank { "Untitled routine" } }
+    return " → " + r.steps.joinToString(", ") { stepLine(it, names, emptyMap(), routineNames) }
 }
 
-private fun stepLine(s: RoutineStep, names: Map<String, String>, surveys: Map<String, String>): String = when (s) {
+/** The names a condition's sentence needs, from what the screen already has. */
+internal fun conditionNames(names: Map<String, String>, rooms: List<RoutineRoom>, routines: List<Routine>): Conditions.Names {
+    val roomNames = rooms.associate { it.uid to it.name.ifBlank { "Room" } }
+    val routineNames = routines.associate { it.uid to it.name.ifBlank { "Untitled routine" } }
+    return Conditions.Names(metric = { names[it] }, room = { roomNames[it] }, routine = { routineNames[it] })
+}
+
+/** The rooms whose session's start (true) or end (false) call the routine [uid]: the room's own house rules, read from the routine's side. */
+internal fun roomCallsOf(rooms: List<RoutineRoom>, uid: String): List<Pair<RoutineRoom, Boolean>> =
+    rooms.flatMap { r -> listOfNotNull((r to true).takeIf { r.startRoutine == uid }, (r to false).takeIf { r.endRoutine == uid }) }
+
+internal fun roomCallLine(room: RoutineRoom, start: Boolean): String =
+    "When a session of ${room.name.ifBlank { "a room" }} " + if (start) "starts" else "ends"
+
+/**
+ * EVERYTHING THAT STARTS [r], on one line: its own triggers, the rooms that
+ * call it and the routines that run it; "By hand" when nothing does.
+ */
+internal fun startedByLine(r: Routine, names: Map<String, String>, rooms: List<RoutineRoom>, routines: List<Routine>): String {
+    val parts = r.triggers.map { Routines.describe(it) { uid -> names[uid] } } +
+        roomCallsOf(rooms, r.uid).map { (room, start) -> roomCallLine(room, start) } +
+        Routines.callersOf(routines, r.uid).map { "After “${it.name.ifBlank { "Untitled routine" }}”" }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ") ?: "By hand"
+}
+
+private fun stepLine(
+    s: RoutineStep, names: Map<String, String>, surveys: Map<String, String>, routineNames: Map<String, String> = emptyMap(),
+): String = when (s) {
     is RoutineStep.Record -> {
         val target = names[s.metricUid] ?: "a metric"
         when (s.mode) {
@@ -204,6 +268,7 @@ private fun stepLine(s: RoutineStep, names: Map<String, String>, surveys: Map<St
     is RoutineStep.Ask -> "ask " + (s.surveyUid?.let { surveys[it] ?: "a survey" } ?: names[s.metricUid] ?: "a metric")
     is RoutineStep.BlockApps -> Routines.blockLine(s)
     is RoutineStep.HideClock -> Routines.hideClockLine(s)
+    is RoutineStep.Run -> "run “" + (routineNames[s.routineUid] ?: "a routine that isn't on this device") + "”"
     is RoutineStep.Unknown -> "a step this version can't run"
 }
 
@@ -231,9 +296,15 @@ fun RoutineEditorScreen(
     host: RoutineHost,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Every routine of the record as saved, in the order made: "run another routine", who runs this one, "… has run today". */
+    routines: List<Routine> = emptyList(),
+    /** The rooms, in the order they live: whose session calls this routine, "a session is running in …". */
+    rooms: List<RoutineRoom> = emptyList(),
 ) {
     val names = remember(choices) { choices.associate { it.uid to it.name } }
     val surveyNames = remember(surveys) { surveys.associate { it.uid to it.title } }
+    val routineNames = remember(routines) { routines.associate { it.uid to it.name.ifBlank { "Untitled routine" } } }
+    val words = remember(names, rooms, routines) { conditionNames(names, rooms, routines) }
 
     // SAVEABLE (walkthrough 2026-11-21): edits are only written on leaving,
     // so a turn of the phone or a theme switch — which rebuild the screen —
@@ -259,9 +330,15 @@ fun RoutineEditorScreen(
     val d = draft ?: return
     var askDelete by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Pair<Int, RoutineStep>?>(null) }
-    var pickAlarm by remember { mutableStateOf(false) }
-    var pickFamily by remember { mutableStateOf(false) }
-    var pickParam by remember { mutableStateOf<com.eumeter.common.FamilyTriggers.Param?>(null) }
+    // MORE (§11): further triggers, who calls it, "Only if". Open by itself once the routine has any of them.
+    var moreOpen by rememberSaveable(uid) { mutableStateOf(false) }
+    var alsoMenu by remember { mutableStateOf(false) }
+    /** A further trigger being made (-1) or changed (its place in [Routine.more]). */
+    var editingTrigger by remember { mutableStateOf<Pair<Int, RoutineTrigger>?>(null) }
+    /** Choosing the room whose session's start (true) or end (false) calls this routine. */
+    var pickRoomCall by remember { mutableStateOf<Boolean?>(null) }
+    var pickCaller by remember { mutableStateOf(false) }
+    var editOnlyIf by remember { mutableStateOf(false) }
 
     fun leave() {
         val r = draft
@@ -271,6 +348,8 @@ fun RoutineEditorScreen(
         onBack()
     }
     OnDismissRequest { leave() }
+    /** A room or another routine is about to point at this one, so it has to exist: saved as leaving would. */
+    fun saveForOthers() { if (d != original) { host.save(d); original = d; initial = d } }
 
     Column(modifier.fillMaxSize()) {
         EuTopBar(if (original == null) "New routine" else "Routine", onBack = { leave() }) {
@@ -300,84 +379,81 @@ fun RoutineEditorScreen(
             Spacer(Modifier.height(16.dp))
             EuSection("When")
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = d.trigger is RoutineTrigger.Time,
-                    onClick = { if (d.trigger !is RoutineTrigger.Time) draft = d.copy(trigger = RoutineTrigger.Time(17, 0)) },
-                    label = { EuLabel("At a time") },
-                )
-                FilterChip(
-                    selected = d.trigger is RoutineTrigger.Alarm,
-                    onClick = { if (d.trigger !is RoutineTrigger.Alarm) draft = d.copy(trigger = RoutineTrigger.Alarm(null)) },
-                    label = { EuLabel("When an alarm is turned off") },
-                )
-                // Another family app's trigger (R2): only when an installed app offers one.
-                if (familyOffers.isNotEmpty() || d.trigger is RoutineTrigger.Family) FilterChip(
-                    selected = d.trigger is RoutineTrigger.Family,
-                    onClick = { pickFamily = true },
-                    label = { EuLabel("From an app") },
-                )
+            val roomCalls = remember(rooms, d.uid) { roomCallsOf(rooms, d.uid) }
+            val callers = remember(routines, d.uid) { Routines.callersOf(routines, d.uid) }
+            // THE PLAIN ROUTINE (one trigger, no condition) shows what it always has, and one quiet "More".
+            val showMore = moreOpen || d.more.isNotEmpty() || roomCalls.isNotEmpty() || callers.isNotEmpty() ||
+                d.onlyIf != null || d.trigger is RoutineTrigger.Hand
+            TriggerFields(
+                t = d.trigger, onChange = { draft = d.withTriggers(listOf(it) + d.more) },
+                names = names, choices = choices, familyOffers = familyOffers, host = host,
+                // with further triggers below, "only by hand" would mean nothing: this one is removed instead
+                allowHand = showMore && d.more.isEmpty(),
+            )
+            if (d.more.isNotEmpty() && d.trigger !is RoutineTrigger.Hand) {
+                TextButton(onClick = { draft = d.withTriggers(d.more) }) { EuLabel("Remove this trigger") }
             }
-            when (val t = d.trigger) {
-                is RoutineTrigger.Time -> {
-                    TimePickerField("Time", t.hhmm) { v ->
-                        Routines.parseHhmm(v)?.let { (h, m) -> draft = d.copy(trigger = t.copy(hour = h, minute = m)) }
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DayOfWeek.values().forEach { day ->
-                            val on = day in t.days
-                            FilterChip(
-                                selected = on,
-                                onClick = {
-                                    val next = if (on) t.days - day else t.days + day
-                                    // At least one day: a routine with none would never fire.
-                                    if (next.isNotEmpty()) draft = d.copy(trigger = t.copy(days = next))
-                                },
-                                label = { EuLabel(day.name.take(1) + day.name.substring(1, 3).lowercase()) },
-                            )
-                        }
-                    }
-                }
-                is RoutineTrigger.Alarm -> {
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = { pickAlarm = true }, modifier = Modifier.fillMaxWidth()) {
-                        EuLabel(t.alarmUid?.let { names[it] ?: "An alarm no longer here" } ?: "Any alarm")
-                    }
-                    Text(
-                        host.alarmNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+            // ── MORE (§11): the plain routine shows one quiet word here and nothing else ──
+            if (!showMore) {
+                TextButton(onClick = { moreOpen = true }) { EuLabel("More") }
+            } else {
+                d.more.forEachIndexed { i, t ->
+                    RemovableLine(
+                        "Also: " + Routines.describe(t) { names[it] },
+                        onClick = if (t is RoutineTrigger.Unknown) null else ({ editingTrigger = i to t }),
+                        removeLabel = "Remove trigger",
+                        onRemove = { draft = d.copy(more = d.more.filterIndexed { j, _ -> j != i }) },
                     )
                 }
-                is RoutineTrigger.Family -> {
-                    // the app as it is called now (a routine kept under "euclock" is eutime's); the stored row is not rewritten
-                    val appNow = com.eumeter.common.EuApps.current(t.app)
-                    val offer = remember(familyOffers, t.app, t.trigger) {
-                        familyOffers.firstOrNull { it.app == appNow }?.triggers?.firstOrNull { it.id == t.trigger }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = { pickFamily = true }, modifier = Modifier.fillMaxWidth()) {
-                        EuLabel(appNow + " · " + (offer?.label ?: t.label.ifBlank { t.trigger }))
-                    }
-                    offer?.params?.forEach { p ->
-                        val v = t.params[p.key]?.takeIf { it.isNotBlank() && it != com.eumeter.common.FamilyTriggers.ANY }
-                        OutlinedButton(onClick = { pickParam = p }, modifier = Modifier.fillMaxWidth()) {
-                            EuLabel(v?.let { x -> p.choices.firstOrNull { it.value == x }?.label ?: t.paramLabels[x] ?: x } ?: p.anyLabel)
-                        }
-                    }
-                    val note = offer?.note ?: familyOffers.firstOrNull { it.app == appNow }?.note
-                    Text(
-                        if (offer == null) "$appNow doesn't offer this on ${host.device} right now; the routine waits until it does."
-                        else note ?: "Fires on ${host.device} when $appNow says so.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // kept in the room's house rules (§11.3): the same fact its settings show
+                roomCalls.forEach { (room, start) ->
+                    RemovableLine(
+                        "Also: " + roomCallLine(room, start).replaceFirstChar { it.lowercase() },
+                        about = "Set in the room's settings too.",
+                        removeLabel = "Stop the room calling it",
+                        onRemove = { host.setRoomCall(room.uid, start, null) },
                     )
                 }
-                is RoutineTrigger.Unknown -> Text(
-                    "This routine's trigger comes from a newer version of eumeter; it is kept as it is.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // a step of the other routine: the same fact its own "Then" shows
+                callers.forEach { c ->
+                    RemovableLine(
+                        "Also: after “${c.name.ifBlank { "Untitled routine" }}”",
+                        about = "A step of that routine.",
+                        removeLabel = "Remove that step",
+                        onRemove = { host.save(c.copy(steps = c.steps.filterNot { it is RoutineStep.Run && it.routineUid == d.uid })) },
+                    )
+                }
+                Box {
+                    TextButton(onClick = { alsoMenu = true }) { EuLabel("Also when…") }
+                    DropdownMenu(expanded = alsoMenu, onDismissRequest = { alsoMenu = false }) {
+                        DropdownMenuItem(text = { EuLabel("At a time") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Time(17, 0) })
+                        DropdownMenuItem(text = { EuLabel("When an alarm is turned off") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Alarm(null) })
+                        if (familyOffers.isNotEmpty()) DropdownMenuItem(text = { EuLabel("From an app") }, onClick = {
+                            alsoMenu = false
+                            familyOffers.firstOrNull { it.triggers.isNotEmpty() }?.let { o ->
+                                editingTrigger = -1 to RoutineTrigger.Family(o.app, o.triggers.first().id, label = o.triggers.first().label)
+                            }
+                        })
+                        if (rooms.any { it.usesSessions }) {
+                            DropdownMenuItem(text = { EuLabel("When a room's session starts") }, onClick = { alsoMenu = false; pickRoomCall = true })
+                            DropdownMenuItem(text = { EuLabel("When a room's session ends") }, onClick = { alsoMenu = false; pickRoomCall = false })
+                        }
+                        if (routines.any { it.uid != d.uid }) DropdownMenuItem(text = { EuLabel("After another routine") }, onClick = { alsoMenu = false; pickCaller = true })
+                    }
+                }
+                // ONLY IF (§11.2): one row; the whole condition is its sentence.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    EuNavRow(
+                        label = "Only if…",
+                        about = d.onlyIf?.let { Conditions.sentence(it, words).replaceFirstChar { c -> c.uppercase() } },
+                        onClick = { editOnlyIf = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (d.onlyIf != null) IconButton(onClick = { draft = d.copy(onlyIf = null) }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Remove the condition")
+                    }
+                }
             }
 
             Spacer(Modifier.height(20.dp))
@@ -386,7 +462,7 @@ fun RoutineEditorScreen(
             d.steps.forEachIndexed { i, s ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "${i + 1}. " + stepLine(s, names, surveyNames).replaceFirstChar { it.uppercase() },
+                        "${i + 1}. " + stepLine(s, names, surveyNames, routineNames).replaceFirstChar { it.uppercase() },
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).clickable(enabled = s !is RoutineStep.Unknown) { editing = i to s }.padding(vertical = 10.dp),
@@ -406,6 +482,8 @@ fun RoutineEditorScreen(
                 // Only where a device can carry it out (the phone, through euhome).
                 if (host.blocking != null) FilledTonalButton(onClick = { editing = -1 to RoutineStep.BlockApps(Routines.newStepId()) }) { EuLabel("+ Block apps") }
                 FilledTonalButton(onClick = { editing = -1 to RoutineStep.HideClock(Routines.newStepId()) }) { EuLabel("+ Hide the clock") }
+                // RUN ANOTHER ROUTINE (§11.1): only where there is another one.
+                if (routines.any { it.uid != d.uid }) FilledTonalButton(onClick = { editing = -1 to RoutineStep.Run(Routines.newStepId(), "") }) { EuLabel("+ Run a routine") }
             }
 
             // RECENT: what this routine recorded on this phone, each with Undo.
@@ -423,7 +501,24 @@ fun RoutineEditorScreen(
     }
 
     editing?.let { (index, step) ->
-        if (step is RoutineStep.BlockApps) BlockStepDialog(
+        if (step is RoutineStep.Run) RoutinePickDialog(
+            title = "Run which routine?",
+            rows = routines.filter { it.uid != d.uid }.map { r ->
+                RoutinePick(
+                    r, about = startedByLine(r, names, rooms, routines),
+                    // THE CYCLE GUARD (§11.1): refused here, with the reason; the engines guard again when it runs.
+                    refusal = if (Routines.wouldCycle(routines, d, r.uid)) "It runs this routine (itself or through another), so the two would run each other without end." else null,
+                )
+            },
+            onPick = { r ->
+                val l = d.steps.toMutableList()
+                val made = step.copy(routineUid = r.uid)
+                if (index < 0) l += made else l[index] = made
+                draft = d.copy(steps = l)
+                editing = null
+            },
+            onDismiss = { editing = null },
+        ) else if (step is RoutineStep.BlockApps) BlockStepDialog(
             step = step, blocking = host.blocking, device = host.device,
             onDone = { s ->
                 val l = d.steps.toMutableList()
@@ -452,41 +547,69 @@ fun RoutineEditorScreen(
             onDismiss = { editing = null },
         )
     }
-    if (pickAlarm) {
-        val alarms = remember(choices) { choices.filter { it.type == PanelInputType.ALARM } }
-        MetricPickDialog(
-            title = "Which alarm?",
-            choices = alarms,
-            extraTop = "Any alarm",
-            onExtraTop = { draft = d.copy(trigger = RoutineTrigger.Alarm(null)); pickAlarm = false },
-            onPick = { c -> draft = d.copy(trigger = RoutineTrigger.Alarm(c.uid)); pickAlarm = false },
-            onDismiss = { pickAlarm = false },
-        )
-    }
-    if (pickFamily) {
-        FamilyTriggerPickDialog(
-            offers = familyOffers, device = host.device,
-            onPick = { app, offer ->
-                draft = d.copy(trigger = RoutineTrigger.Family(app, offer.id, label = offer.label))
-                pickFamily = false
+    editingTrigger?.let { (index, trigger) ->
+        var t by remember(index, trigger) { mutableStateOf(trigger) }
+        AlertDialog(
+            onDismissRequest = { editingTrigger = null },
+            title = { Text("Also when") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TriggerFields(t = t, onChange = { t = it }, names = names, choices = choices, familyOffers = familyOffers, host = host, allowHand = false)
+                }
             },
-            onDismiss = { pickFamily = false },
-        )
-    }
-    pickParam?.let { p ->
-        val t = d.trigger as? RoutineTrigger.Family
-        if (t == null) pickParam = null
-        else ParamPickDialog(
-            param = p,
-            onPick = { c ->
-                val params = if (c == null) t.params - p.key else t.params + (p.key to c.value)
-                val labels = if (c == null) t.paramLabels else t.paramLabels + (c.value to c.label)
-                draft = d.copy(trigger = t.copy(params = params, paramLabels = labels.filterKeys { it in params.values }))
-                pickParam = null
+            confirmButton = {
+                FilledTonalButton(onClick = {
+                    val l = d.more.toMutableList()
+                    if (index < 0) l += t else l[index] = t
+                    draft = d.withTriggers(listOf(d.trigger) + l)
+                    editingTrigger = null
+                }) { EuLabel("Done") }
             },
-            onDismiss = { pickParam = null },
+            dismissButton = { TextButton(onClick = { editingTrigger = null }) { EuLabel("Cancel") } },
         )
     }
+    pickRoomCall?.let { start ->
+        RoomPickDialog(
+            title = if (start) "When a session starts in" else "When a session ends in",
+            rooms = rooms.filter { it.usesSessions },
+            // one routine per room and end of a session: what a room runs now is said, so nothing is replaced unseen
+            detail = { room ->
+                (if (start) room.startRoutine else room.endRoutine)?.takeIf { it != d.uid }
+                    ?.let { "Runs “" + (routineNames[it] ?: "another routine") + "” now; choosing it runs this one instead" } ?: ""
+            },
+            onPick = { room ->
+                if (room != null) { saveForOthers(); host.setRoomCall(room.uid, start, d.uid) }
+                pickRoomCall = null
+            },
+            onDismiss = { pickRoomCall = null },
+        )
+    }
+    if (pickCaller) RoutinePickDialog(
+        title = "After which routine?",
+        rows = routines.filter { it.uid != d.uid }.map { r ->
+            RoutinePick(
+                r, about = startedByLine(r, names, rooms, routines),
+                refusal = when {
+                    d.uid in Routines.runTargets(r) -> "It already runs this routine."
+                    // the saved routines, with this one as it stands on screen
+                    Routines.wouldCycle(routines.filter { it.uid != d.uid } + d, r, d.uid) ->
+                        "This routine runs it (itself or through another), so the two would run each other without end."
+                    else -> null
+                },
+            )
+        },
+        onPick = { r ->
+            saveForOthers()
+            host.save(r.copy(steps = r.steps + RoutineStep.Run(Routines.newStepId(), d.uid)))
+            pickCaller = false
+        },
+        onDismiss = { pickCaller = false },
+    )
+    if (editOnlyIf) OnlyIfDialog(
+        condition = d.onlyIf, self = d, choices = choices, rooms = rooms, routines = routines, words = words,
+        onDone = { draft = d.copy(onlyIf = it); editOnlyIf = false },
+        onDismiss = { editOnlyIf = false },
+    )
     if (askDelete) {
         EuConfirm(
             title = "Delete “${d.name.ifBlank { "this routine" }}”?",
@@ -497,6 +620,260 @@ fun RoutineEditorScreen(
             onDismiss = { askDelete = false },
         )
     }
+}
+
+// ── One trigger ──────────────────────────────────────────────────────────────
+
+/**
+ * ONE TRIGGER, edited: which kind (the chips) and that kind's own fields.
+ * The routine's first trigger shows this in place, exactly as the editor
+ * always has; a further one ("Also when…") shows the same thing in a small
+ * dialog. [allowHand]: "Only by hand" is offered (a first trigger with no
+ * others beside it).
+ */
+@Composable
+internal fun TriggerFields(
+    t: RoutineTrigger,
+    onChange: (RoutineTrigger) -> Unit,
+    names: Map<String, String>,
+    choices: List<RoutineChoice>,
+    familyOffers: List<com.eumeter.common.FamilyTriggers.Offers>,
+    host: RoutineHost,
+    allowHand: Boolean,
+) {
+    var pickAlarm by remember { mutableStateOf(false) }
+    var pickFamily by remember { mutableStateOf(false) }
+    var pickParam by remember { mutableStateOf<com.eumeter.common.FamilyTriggers.Param?>(null) }
+    Column {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = t is RoutineTrigger.Time,
+            onClick = { if (t !is RoutineTrigger.Time) onChange(RoutineTrigger.Time(17, 0)) },
+            label = { EuLabel("At a time") },
+        )
+        FilterChip(
+            selected = t is RoutineTrigger.Alarm,
+            onClick = { if (t !is RoutineTrigger.Alarm) onChange(RoutineTrigger.Alarm(null)) },
+            label = { EuLabel("When an alarm is turned off") },
+        )
+        // Another family app's trigger (R2): only when an installed app offers one.
+        if (familyOffers.isNotEmpty() || t is RoutineTrigger.Family) FilterChip(
+            selected = t is RoutineTrigger.Family,
+            onClick = { pickFamily = true },
+            label = { EuLabel("From an app") },
+        )
+        // BY HAND (§11.1): nothing starts it by itself.
+        if (allowHand) FilterChip(
+            selected = t is RoutineTrigger.Hand,
+            onClick = { if (t !is RoutineTrigger.Hand) onChange(RoutineTrigger.Hand()) },
+            label = { EuLabel("Only by hand") },
+        )
+    }
+    when (t) {
+        is RoutineTrigger.Time -> {
+            TimePickerField("Time", t.hhmm) { v ->
+                Routines.parseHhmm(v)?.let { (h, m) -> onChange(t.copy(hour = h, minute = m)) }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DayOfWeek.values().forEach { day ->
+                    val on = day in t.days
+                    FilterChip(
+                        selected = on,
+                        onClick = {
+                            val next = if (on) t.days - day else t.days + day
+                            // At least one day: a routine with none would never fire.
+                            if (next.isNotEmpty()) onChange(t.copy(days = next))
+                        },
+                        label = { EuLabel(day.name.take(1) + day.name.substring(1, 3).lowercase()) },
+                    )
+                }
+            }
+        }
+        is RoutineTrigger.Alarm -> {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { pickAlarm = true }, modifier = Modifier.fillMaxWidth()) {
+                EuLabel(t.alarmUid?.let { names[it] ?: "An alarm no longer here" } ?: "Any alarm")
+            }
+            Text(
+                host.alarmNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is RoutineTrigger.Family -> {
+            // the app as it is called now (a routine kept under "euclock" is eutime's); the stored row is not rewritten
+            val appNow = com.eumeter.common.EuApps.current(t.app)
+            val offer = remember(familyOffers, t.app, t.trigger) {
+                familyOffers.firstOrNull { it.app == appNow }?.triggers?.firstOrNull { it.id == t.trigger }
+            }
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { pickFamily = true }, modifier = Modifier.fillMaxWidth()) {
+                EuLabel(appNow + " · " + (offer?.label ?: t.label.ifBlank { t.trigger }))
+            }
+            offer?.params?.forEach { p ->
+                val v = t.params[p.key]?.takeIf { it.isNotBlank() && it != com.eumeter.common.FamilyTriggers.ANY }
+                OutlinedButton(onClick = { pickParam = p }, modifier = Modifier.fillMaxWidth()) {
+                    EuLabel(v?.let { x -> p.choices.firstOrNull { it.value == x }?.label ?: t.paramLabels[x] ?: x } ?: p.anyLabel)
+                }
+            }
+            val note = offer?.note ?: familyOffers.firstOrNull { it.app == appNow }?.note
+            Text(
+                if (offer == null) "$appNow doesn't offer this on ${host.device} right now; the routine waits until it does."
+                else note ?: "Fires on ${host.device} when $appNow says so.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is RoutineTrigger.Hand -> Text(
+            "Nothing starts it by itself. It runs from Run now, from its tile on home, or when a room's session or another routine calls it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        is RoutineTrigger.Unknown -> Text(
+            "This routine's trigger comes from a newer version of eumeter; it is kept as it is.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    }
+    if (pickAlarm) {
+        val alarms = remember(choices) { choices.filter { it.type == PanelInputType.ALARM } }
+        MetricPickDialog(
+            title = "Which alarm?",
+            choices = alarms,
+            extraTop = "Any alarm",
+            onExtraTop = { onChange(RoutineTrigger.Alarm(null)); pickAlarm = false },
+            onPick = { c -> onChange(RoutineTrigger.Alarm(c.uid)); pickAlarm = false },
+            onDismiss = { pickAlarm = false },
+        )
+    }
+    if (pickFamily) {
+        FamilyTriggerPickDialog(
+            offers = familyOffers, device = host.device,
+            onPick = { app, offer ->
+                onChange(RoutineTrigger.Family(app, offer.id, label = offer.label))
+                pickFamily = false
+            },
+            onDismiss = { pickFamily = false },
+        )
+    }
+    pickParam?.let { p ->
+        val f = t as? RoutineTrigger.Family
+        if (f == null) pickParam = null
+        else ParamPickDialog(
+            param = p,
+            onPick = { c ->
+                val params = if (c == null) f.params - p.key else f.params + (p.key to c.value)
+                val labels = if (c == null) f.paramLabels else f.paramLabels + (c.value to c.label)
+                onChange(f.copy(params = params, paramLabels = labels.filterKeys { it in params.values }))
+                pickParam = null
+            },
+            onDismiss = { pickParam = null },
+        )
+    }
+}
+
+/** One line of the editor that can be taken away (a further trigger, a room's call, a caller): the words, and ✕. */
+@Composable
+internal fun RemovableLine(
+    text: String,
+    removeLabel: String,
+    onRemove: () -> Unit,
+    onClick: (() -> Unit)? = null,
+    about: String? = null,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f).let { m -> if (onClick != null) m.clickable(onClick = onClick) else m }.padding(vertical = 8.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+            if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onRemove) { Icon(Icons.Outlined.Close, contentDescription = removeLabel) }
+    }
+}
+
+/** A routine in a chooser; [refusal] = why it cannot be chosen (shown, and the row does nothing). */
+internal class RoutinePick(val routine: Routine, val about: String = "", val refusal: String? = null)
+
+/** Routines to choose from, in the order they were made (never A–Z); a refused one says why. */
+@Composable
+internal fun RoutinePickDialog(
+    title: String,
+    rows: List<RoutinePick>,
+    onPick: (Routine) -> Unit,
+    onDismiss: () -> Unit,
+    extraTop: String? = null,
+    onExtraTop: () -> Unit = {},
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val shown = remember(rows, q) { rows.filter { foldMatches(q, it.routine.name) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                if (extraTop != null) {
+                    FoldRow(extraTop, onClick = onExtraTop)
+                    HorizontalDivider()
+                }
+                if (rows.size > 8) {
+                    FoldSearchField(query, { query = it }, placeholder = "Find a routine")
+                    Spacer(Modifier.height(6.dp))
+                }
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    shown.forEach { p ->
+                        val name = p.routine.name.ifBlank { "Untitled routine" } + if (p.routine.enabled) "" else " (off)"
+                        if (p.refusal == null) FoldRow(name, detail = p.about, onClick = { onPick(p.routine) })
+                        else SelectionContainer {
+                            Column(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
+                                Text(name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                                Text(p.refusal, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+    )
+}
+
+/** Rooms to choose from, in the order they live (where their doors stand), never A–Z. */
+@Composable
+internal fun RoomPickDialog(
+    title: String,
+    rooms: List<RoutineRoom>,
+    onPick: (RoutineRoom?) -> Unit,
+    onDismiss: () -> Unit,
+    extraTop: String? = null,
+    detail: (RoutineRoom) -> String = { "" },
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val shown = remember(rooms, q) { rooms.filter { foldMatches(q, it.name) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                if (extraTop != null) {
+                    FoldRow(extraTop, onClick = { onPick(null) })
+                    HorizontalDivider()
+                }
+                if (rooms.size > 8) {
+                    FoldSearchField(query, { query = it }, placeholder = "Find a room")
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (rooms.isEmpty()) Text("No room with sessions here.", style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    shown.forEach { r -> FoldRow(r.name.ifBlank { "Room" }, detail = detail(r), onClick = { onPick(r) }) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+    )
 }
 
 @Composable
@@ -676,7 +1053,7 @@ private fun StepDialog(
  * never A–Z — and a search that opens whatever matches.
  */
 @Composable
-private fun MetricPickDialog(
+internal fun MetricPickDialog(
     title: String,
     choices: List<RoutineChoice>,
     onPick: (RoutineChoice) -> Unit,

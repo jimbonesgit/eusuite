@@ -53,6 +53,11 @@ private class DeskRoutineHost(private val store: DesktopStore) : RoutineHost {
         val engine = com.eumeter.desktop.FamilyDoor.routines ?: com.eumeter.desktop.store.DesktopRoutineEngine(store)
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { engine.runNow(r) } }
     }
+    override fun setRoomCall(roomUid: String, start: Boolean, routineUid: String?) = DesktopRoutines.setRoomCall(store, roomUid, start, routineUid)
+    private fun engine() = com.eumeter.desktop.FamilyDoor.routines ?: com.eumeter.desktop.store.DesktopRoutineEngine(store)
+    override suspend fun conditionHolds(r: Routine): Boolean? = withContext(Dispatchers.IO) { engine().conditionHolds(r) }
+    /** "Not run today: condition not met" for the list (judged when shown, never stored). */
+    suspend fun notRunNote(r: Routine): String? = withContext(Dispatchers.IO) { engine().notRunNote(r) }
 }
 
 /** The triggers the running desktop family apps offer, in the family's order (EuApps.ALL). */
@@ -82,6 +87,7 @@ fun RoutinesPane(store: DesktopStore, onClose: () -> Unit) {
     val routines = remember(rev) { DesktopRoutines.routines(store) }
     val choices = remember(rev) { DesktopRoutines.choices(store) }
     val surveys = remember(rev) { DesktopRoutines.surveys(store) }
+    val rooms = remember(rev) { DesktopRoutines.rooms(store) }
     var offers by remember { mutableStateOf<List<FamilyTriggers.Offers>>(emptyList()) }
     LaunchedEffect(Unit) { offers = desktopFamilyOffers() }
     val recent by DesktopRoutines.recent.collectAsState()
@@ -100,6 +106,8 @@ fun RoutinesPane(store: DesktopStore, onClose: () -> Unit) {
                     recentAll = recent,
                     host = host,
                     onBack = { editing = null; creating = false },
+                    routines = routines,
+                    rooms = rooms,
                 )
             }
         } else {
@@ -110,6 +118,8 @@ fun RoutinesPane(store: DesktopStore, onClose: () -> Unit) {
                 onOpen = { editing = it },
                 onNew = { creating = true },
                 onRunNow = host::runNow,
+                rooms = rooms,
+                notRunNote = host::notRunNote,
             )
         }
     }

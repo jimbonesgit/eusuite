@@ -70,11 +70,15 @@ fun HouseRulesEditor(
         EuSwitchRow(
             label = "Hide the clock",
             checked = rules.hideClock,
-            onChange = { onChange(rules.copy(hideClock = it)) },
+            onChange = { onChange(rules.copy(hideClock = it, hideClockOutside = it && rules.hideClockOutside)) },
             about = if (rules.hideClock)
-                "During $span eumeter shows no time of day: the clock tile, when things ran or came, its own notifications' times. Alarms and timers still ring. The system's status bar and lock screen, and other apps, still show the time: those are Android's. The gear on home has \u201cShow the clock\u201d."
+                "During $span eumeter shows no time of day: the clock tile, when things ran or came, its own notifications' times; on a phone its screens show a slim bar of their own (battery, signal) in place of the status bar. Alarms and timers still ring." +
+                    (if (rules.hideClockOutside) "" else " Other apps and the lock screen still show the time: those are Android's.") +
+                    " The gear on home has \u201cShow the clock\u201d."
             else "The time shows as usual.",
         )
+        // "…and in other apps (euhome)": each participant's own phone, only where euhome is (ClockHide.outsideHost)
+        if (rules.hideClock) com.eumeter.ui.time.ClockHideOutsideRow(rules.hideClockOutside, { onChange(rules.copy(hideClockOutside = it)) })
         // A ROOM CALLS A ROUTINE (docs/ROUTINES.md §11.3): only where there
         // is a routine to call, or one is already named.
         if (usesSessions && (routines.isNotEmpty() || rules.startRoutine != null || rules.endRoutine != null)) {

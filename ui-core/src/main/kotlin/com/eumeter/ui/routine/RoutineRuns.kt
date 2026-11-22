@@ -77,5 +77,11 @@ object RoutineTiles {
     /** Open the routine [uid]'s editor (the tile's settings: "Edit the routine"). */
     @Volatile var edit: ((uid: String) -> Unit)? = null
 
+    /**
+     * "Not run today: condition not met" for the routine [uid]'s tile, or
+     * null (Routines.notRunNote): judged when asked, never stored.
+     */
+    @Volatile var note: (suspend (uid: String) -> String?)? = null
+
     fun runs(uid: String): Boolean = uid.isNotBlank() && exists?.invoke(uid) == true
 }

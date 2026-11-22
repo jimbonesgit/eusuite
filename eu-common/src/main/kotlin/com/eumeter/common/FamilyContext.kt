@@ -37,6 +37,14 @@ data class HouseRules(
      */
     val startRoutine: String? = null,
     val endRoutine: String? = null,
+    /**
+     * WITH [hideClock], ALSO OUTSIDE THE FAMILY'S OWN SURFACES (Jim,
+     * 2026-11-22, his answer 15): euhome covers the status bar's clock in
+     * other apps, and the lock screen's where it can find it. Acted on only
+     * on a phone that has euhome with its "Hide the clock" access on; means
+     * nothing without [hideClock].
+     */
+    val hideClockOutside: Boolean = false,
 ) {
     /** Anything the family apps are asked to do (sessionWindow and the routines are eumeter's own). */
     val asksFamily: Boolean get() = onlyInBell || hideClock
@@ -47,6 +55,7 @@ data class HouseRules(
     fun toJson(withOwn: Boolean = true): JSONObject = JSONObject().apply {
         if (onlyInBell) put("onlyInBell", true)
         if (hideClock) put("hideClock", true)
+        if (hideClock && hideClockOutside) put("hideClockOutside", true)
         if (withOwn && sessionWindow) put("sessionWindow", true)
         if (withOwn) startRoutine?.let { put("startRoutine", it) }
         if (withOwn) endRoutine?.let { put("endRoutine", it) }
@@ -62,6 +71,7 @@ data class HouseRules(
             return HouseRules(
                 o.optBoolean("onlyInBell") || legacy, o.optBoolean("sessionWindow"), o.optBoolean("hideClock"),
                 o.optString("startRoutine").takeIf { it.isNotBlank() }, o.optString("endRoutine").takeIf { it.isNotBlank() },
+                o.optBoolean("hideClock") && o.optBoolean("hideClockOutside"),
             )
         }
 
@@ -71,7 +81,7 @@ data class HouseRules(
         }.getOrDefault(NONE)
 
         /** The rules this build knows by name: [into] rewrites these and keeps any other (a later build's rule). */
-        private val KNOWN = listOf("onlyInBell", "hideClock", "sessionWindow", "startRoutine", "endRoutine", "hold", "holdMessages", "quiet")
+        private val KNOWN = listOf("onlyInBell", "hideClock", "hideClockOutside", "sessionWindow", "startRoutine", "endRoutine", "hold", "holdMessages", "quiet")
 
         /**
          * [roomConfig] with [rules] set (other keys untouched; no key at all
@@ -123,12 +133,27 @@ data class FamilyContext(
      * Room or no room.
      */
     val hideClock: Boolean = false,
+    /**
+     * The clock is to be covered OUTSIDE the family's own surfaces too, right
+     * now, whatever asked (a room's rule or a routine's step marked "and in
+     * other apps"): euhome's cover (docs/ROUTINES.md §11.4). Only ever true
+     * while [hideClockNow] is.
+     */
+    val hideClockOutside: Boolean = false,
+    /**
+     * When that cover ends by itself, ms (a routine's step); 0 = no set end
+     * (a room's session). euhome lifts its cover at this instant even if
+     * eumeter is not running to say so.
+     */
+    val hideClockOutsideUntil: Long = 0L,
 ) {
     val inRoom: Boolean get() = roomUid != null
     /** Notifications only in the bell, right now. */
     val onlyInBellNow: Boolean get() = rulesOn && rules.onlyInBell
     /** No time of day on the family's own surfaces, right now: the room's rule in force, or a routine's step. */
     val hideClockNow: Boolean get() = hideClock || (rulesOn && rules.hideClock)
+    /** The clock covered in other apps too, right now. */
+    val hideClockOutsideNow: Boolean get() = hideClockNow && hideClockOutside
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("version", 2)
@@ -139,6 +164,10 @@ data class FamilyContext(
         if (since > 0) put("since", since)
         put("rules", rules.toJson(withOwn = false))
         if (hideClock) put("hideClock", true)
+        if (hideClockOutsideNow) {
+            put("hideClockOutside", true)
+            if (hideClockOutsideUntil > 0) put("hideClockOutsideUntil", hideClockOutsideUntil)
+        }
         // version 1's words, for a follower built before version 2
         put("holdMessages", onlyInBellNow)
         put("quiet", onlyInBellNow)
@@ -160,6 +189,7 @@ data class FamilyContext(
                 // the family is never told eumeter's own rules, and never keeps them from another's word
                 HouseRules.parse(o.optJSONObject("rules")).copy(sessionWindow = false, startRoutine = null, endRoutine = null),
                 o.optBoolean("hideClock"),
+                o.optBoolean("hideClockOutside"), o.optLong("hideClockOutsideUntil", 0L),
             ) else FamilyContext(
                 // version 1: in force while in the room
                 uid, o.optString("roomName").takeIf { it.isNotBlank() }, o.optBoolean("inSession"),

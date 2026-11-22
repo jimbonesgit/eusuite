@@ -484,6 +484,12 @@ open class MainActivity : ComponentActivity() {
             // the tutorial while DataStore loads.
             val tutorialSeen by settings.tutorialSeen.collectAsState(initial = true)
             EumeterTheme(darkTheme = isDark, accentHex = accentHex) {
+                // EUMETER'S OWN STATUS BAR while the clock is hidden (OwnStatusBar.kt): one box
+                // above the whole app, always in place, 0 high while Android's bar shows. No
+                // insets modifier is involved (the 2026-09-16 freeze: HomeScreen's comment).
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+                com.eumeter.app.ui.OwnStatusBar(window)
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()) {
                 com.eumeter.app.ui.ProvideTimerHost {
                 EumeterRoot(
                     pendingSurveyId  = pendingSurveyId,
@@ -501,6 +507,8 @@ open class MainActivity : ComponentActivity() {
                         overridePendingTransition(0, android.R.anim.fade_out)
                     },
                 )
+                }
+                }
                 }
                 // eumeter's own confirmation for a family app's delete ask.
                 val deleteAsk by pendingDeleteAsk.collectAsState()

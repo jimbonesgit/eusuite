@@ -72,6 +72,49 @@ object DesktopRoutines {
         return Routine(uid = SyncStamp.newUid(), name = "", trigger = RoutineTrigger.Time(17, 0), createdAt = now, updatedAt = now)
     }
 
+    // ── Rooms, as a routine sees them (§11.3) ────────────────────────────
+
+    /**
+     * The main record's rooms for a routine's editor: which room's session
+     * calls a routine (its house rules) and "a session is running in …".
+     * In the order rooms LIVE (ui-core roomsInDoorOrder over the doors on
+     * the main home; a room inside a room comes after it), never A–Z.
+     */
+    fun rooms(store: DesktopStore): List<com.eumeter.ui.routine.RoutineRoom> {
+        if (store.roomMode) return emptyList()
+        val rows = store.rows(T.ROOMS).filter { it.isLive && !it.optBoolean("isArchived") && it.strOrNull("uid") != null }
+        val doors = RoomDoors.spotsIn(RoomDoors.mainLayout(store), null, RoomDoors.roomUidById(store))
+        return com.eumeter.ui.room.roomsInDoorOrder(
+            rooms = rows,
+            keyOf = { it.optString("uid") },
+            parentOf = { it.strOrNull("parentRoomUid") },
+            nameOf = { it.optString("name").ifBlank { "Room" } },
+            doors = doors,
+        ).map { (row, title) ->
+            val config = row.strOrNull("config")
+            val rules = com.eumeter.common.HouseRules.of(config)
+            com.eumeter.ui.routine.RoutineRoom(
+                uid = row.optString("uid"), name = title,
+                usesSessions = runCatching { JSONObject(config ?: "{}").optBoolean("requireSession", true) }.getOrDefault(true),
+                startRoutine = rules.startRoutine, endRoutine = rules.endRoutine,
+            )
+        }
+    }
+
+    /**
+     * A room's session start or end calls [routineUid] (null = nothing):
+     * written into the room's own house rules as its settings write it
+     * (HouseRules.into keeps every other rule and key).
+     */
+    fun setRoomCall(store: DesktopStore, roomUid: String, start: Boolean, routineUid: String?) {
+        if (store.roomMode) return
+        val row = store.row(T.ROOMS, roomUid)?.takeIf { it.isLive } ?: return
+        val config = row.strOrNull("config")
+        val rules = com.eumeter.common.HouseRules.of(config)
+        val next = if (start) rules.copy(startRoutine = routineUid) else rules.copy(endRoutine = routineUid)
+        if (next != rules) store.editRow(T.ROOMS, roomUid) { put("config", com.eumeter.common.HouseRules.into(config, next)) }
+    }
+
     // ── What a routine can point at: the general record only ─────────────
 
     fun typeOf(row: JSONObject): PanelInputType =
@@ -223,6 +266,8 @@ class DesktopRoutineEngine(
     private val stateFile: File = File(Prefs.dir, "routine-engine.json"),
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    /** Uids of the rooms with a session running (looked at only when a condition asks); null = can't say. */
+    private val runningRooms: () -> Set<String>? = { runCatching { SessionsHere.runningByRoom(store).keys }.getOrNull() },
 ) {
     private val ledger = FamilyTriggers.Ledger()
     private var handled = 0L
@@ -291,9 +336,8 @@ class DesktopRoutineEngine(
         val from = maxOf(minOf(handled, t), t - FamilyTriggers.LATE_LIMIT_MS)
         val z = zone()
         for (r in live().filter { it.enabled && it.isGeneral }) {
-            val trig = r.trigger as? RoutineTrigger.Time ?: continue
             // An edit means "from now on": slots before it are not owed.
-            Routines.slotsBetween(trig, from, t, z).filter { it.at > r.updatedAt }
+            Routines.timeSlots(r, from, t, z).filter { it.at > r.updatedAt }
                 .forEach { slot -> runCatching { fire(r, slot.at, slot.date, slot.label) } }
         }
         handled = t
@@ -312,7 +356,7 @@ class DesktopRoutineEngine(
         if (store.roomMode || !routine.isGeneral) return
         val t = now()
         val date = Instant.ofEpochMilli(t).atZone(zone()).toLocalDate()
-        runCatching { fire(routine, t, date, Routines.handSlotLabel(t)) }
+        runCatching { fire(routine, t, date, Routines.handSlotLabel(t), byHand = true) }
     }
 
     /** What [app]'s triggers routines use here (answered to that app alone). */
@@ -331,9 +375,22 @@ class DesktopRoutineEngine(
         return matching.size
     }
 
-    private fun fire(routine: Routine, at: Long, date: LocalDate, slot: String) {
+    /**
+     * One firing, as the phone's RoutineEngine.fire: "Only if" judged once
+     * at the firing's instant (not TRUE = nothing runs, nothing is
+     * recorded), [byHand] runs regardless, and a routine another one runs
+     * ([chain] = its callers) is judged like any other firing.
+     */
+    private fun fire(routine: Routine, at: Long, date: LocalDate, slot: String, byHand: Boolean = false, chain: List<String> = emptyList()) {
+        if (!byHand && routine.onlyIf != null && !com.eumeter.ui.routine.Conditions.holds(routine.onlyIf, facts(routine, at))) return
         com.eumeter.ui.routine.RoutineRuns.mark(routine.uid, now())
+        val here = chain + routine.uid
         for (step in routine.steps) when (step) {
+            // RUN ANOTHER ROUTINE (§11.1): on, general, still here; never one already running in this firing, never too deep.
+            is RoutineStep.Run -> runCatching {
+                if (Routines.mayRun(here, step.routineUid)) DesktopRoutines.get(store, step.routineUid)?.takeIf { it.enabled && it.isGeneral }
+                    ?.let { fire(it, at, date, slot, byHand = false, chain = here) }
+            }
             is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot) }
             is RoutineStep.Ask -> runCatching { ask(routine, step, slot) }
             // Blocking apps is the phone's, through euhome (docs/ROUTINES.md §8): kept here, skipped.
@@ -341,6 +398,45 @@ class DesktopRoutineEngine(
             is RoutineStep.HideClock -> runCatching { hideClock(step, at) }
             is RoutineStep.Unknown -> Unit
         }
+    }
+
+    /** The facts [r]'s "Only if" is judged from: the main record and the clock at [at] (the phone's RoutineEngine.facts). */
+    private fun facts(r: Routine, at: Long): com.eumeter.ui.routine.ConditionFacts {
+        val z = zone()
+        val (start, end) = com.eumeter.ui.routine.Conditions.dayOf(at, z)
+        val metrics = HashMap<String, com.eumeter.ui.routine.MetricFact>()
+        for (uid in com.eumeter.ui.routine.Conditions.metricUids(r.onlyIf)) {
+            if (DesktopRoutines.generalMetric(store, uid) == null) continue
+            metrics[uid] = com.eumeter.ui.routine.MetricFact.of(
+                store.entriesOf(uid).map { e ->
+                    com.eumeter.ui.routine.MetricFact.Entry(
+                        e.optLong("timestamp"),
+                        if (e.has("valueNumeric") && !e.isNull("valueNumeric")) e.optDouble("valueNumeric") else null,
+                        e.lngOrNull("valueInt"),
+                        if (e.has("valueBool") && !e.isNull("valueBool")) e.optBoolean("valueBool") else null,
+                        e.optBoolean("isReset"), e.optBoolean("isSummary"),
+                    )
+                }, start, end,
+            )
+        }
+        return com.eumeter.ui.routine.ConditionFacts(
+            at = at, zone = z, selfUid = r.uid,
+            runningRooms = if (com.eumeter.ui.routine.Conditions.asksSessions(r.onlyIf)) runningRooms() else emptySet(),
+            metrics = metrics,
+            lastRun = { com.eumeter.ui.routine.RoutineRuns.lastRun(it) },
+            clockHidden = com.eumeter.ui.time.ClockHide.state.hidden(now()),
+        )
+    }
+
+    /** Does [r]'s "Only if" hold right now? Null when it has none. For what is SAID about it; never stored. */
+    @Synchronized
+    fun conditionHolds(r: Routine): Boolean? =
+        r.onlyIf?.let { runCatching { com.eumeter.ui.routine.Conditions.holds(it, facts(r, now())) }.getOrNull() }
+
+    /** "Not run today: condition not met", or null (Routines.notRunNote). */
+    fun notRunNote(r: Routine): String? {
+        if (r.onlyIf == null || store.roomMode) return null
+        return Routines.notRunNote(r, com.eumeter.ui.routine.RoutineRuns.lastRun(r.uid), conditionHolds(r), now(), zone())
     }
 
     private fun record(routine: Routine, step: RoutineStep.Record, at: Long, date: LocalDate, slot: String) {

@@ -116,6 +116,14 @@ object Euhome {
         b.keySet().associateWith { b.getBoolean(it) }
     }.getOrDefault(emptyMap())
 
+    /** Wi-Fi's signal 0..4 while it is the connected network, as euhome reads it for eumeter's
+     *  own status bar (OwnStatusBar; eumeter holds no network permission). Null: not connected,
+     *  euhome absent or older. Off the main thread. */
+    fun barWifi(context: Context): Int? = runCatching {
+        if (!installed(context)) return null
+        context.contentResolver.call(QUICK_URI, "bar", null, null)?.takeIf { it.containsKey("wifi") }?.getInt("wifi")
+    }.getOrNull()
+
     /** A switch flipped through euhome: [done], or the grant it still
      *  [need]s ("bluetooth" | "dnd" | "settings" | "service"). */
     class QuickResult(val done: Boolean, val need: String?)
@@ -297,6 +305,17 @@ object Euhome {
     fun blockingOn(context: Context): Boolean = runCatching {
         val list = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
         list.split(':').any { it.equals(BLOCK_SERVICE, ignoreCase = true) }
+    }.getOrDefault(false)
+
+    // ── HIDE THE CLOCK IN OTHER APPS (docs/ROUTINES.md §11.4; James,
+    // 2026-11-22) — euhome's third, separate accessibility service draws a
+    // cover over the system's clock. eumeter only reads whether it is on.
+    private const val CLOCK_SERVICE = "$PACKAGE/com.eumeter.euhome.ClockCoverService"
+
+    /** euhome's "Hide the clock" switch is on (world-readable setting). */
+    fun clockCoverOn(context: Context): Boolean = runCatching {
+        val list = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        list.split(':').any { it.equals(CLOCK_SERVICE, ignoreCase = true) }
     }.getOrDefault(false)
 
     /** What euhome made of a block: null = euhome absent, too old, or unreachable. Off the main thread. */

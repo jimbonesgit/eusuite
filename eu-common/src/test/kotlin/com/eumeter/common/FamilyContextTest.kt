@@ -99,4 +99,20 @@ class FamilyContextTest {
         // with nothing of ours on, a later build's rule alone keeps the key
         assertTrue(JSONObject(HouseRules.into(cfg, HouseRules.NONE)).has(FamilyContext.RULES_KEY))
     }
+
+    @Test fun hidingTheClockOutsideIsToldOnlyWhileTheClockIsHidden() {
+        // a room's rule: kept with the room, and nothing without "Hide the clock" itself
+        val rules = HouseRules(hideClock = true, hideClockOutside = true)
+        assertTrue(HouseRules.of(HouseRules.into(null, rules)).hideClockOutside)
+        assertFalse(HouseRules.of(HouseRules.into(null, rules.copy(hideClock = false))).hideClockOutside)
+        // what euhome hears: outside only while hidden, with the end a routine's step has
+        val on = FamilyContext(hideClock = true, hideClockOutside = true, hideClockOutsideUntil = 900L)
+        val back = FamilyContext.parse(on.toJson().toString())
+        assertTrue(back.hideClockOutsideNow)
+        assertEquals(900L, back.hideClockOutsideUntil)
+        val notHidden = FamilyContext(hideClockOutside = true, hideClockOutsideUntil = 900L)
+        assertFalse(notHidden.hideClockOutsideNow)
+        assertFalse(FamilyContext.parse(notHidden.toJson().toString()).hideClockOutside)
+        assertFalse(FamilyContext.parse(FamilyContext(hideClock = true).toJson().toString()).hideClockOutsideNow)
+    }
 }

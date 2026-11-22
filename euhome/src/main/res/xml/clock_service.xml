@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euhome's "Hide the clock" (ClockCoverService.kt; docs/ROUTINES.md §11.4).
+     NOTHING IS ASKED FOR HERE: no event types, no flags. While eumeter hides
+     the clock "and in other apps" the service asks, in code, for the one
+     event that says the set of windows changed (typeWindowsChanged, which
+     carries no content) and for the system's own windows, and gives both up
+     again when the hide ends. canRetrieveWindowContent is the capability
+     that lets it ask the system bar WHERE its clock is; Android will not
+     grant a narrower one. NO FEEDBACK TYPE, as the lock service
+     (lock_service.xml): with one, Compose switches every app onto its slow
+     accessibility path. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/clock_service_description"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="0" />

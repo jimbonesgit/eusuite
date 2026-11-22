@@ -179,6 +179,32 @@
                 android:resource="@xml/block_service" />
         </service>
 
+        <!-- HIDE THE CLOCK IN OTHER APPS (docs/ROUTINES.md §11.4; Jim,
+             2026-11-22: "euhome can get that permission for that yes, just
+             ask users when it would be of use and make clear what for").
+             A THIRD, SEPARATE service: off until the person switches it on,
+             which eumeter asks only when "…and in other apps (euhome)" is
+             turned on for a routine's step or a room. It draws a cover over
+             the system's clock; while no hide is active it asks Android for
+             nothing (ClockCoverService.kt). For this purpose only. -->
+        <service
+            android:name=".ClockCoverService"
+            android:exported="true"
+            android:label="@string/clock_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/clock_service" />
+        </service>
+
+        <!-- "Show the clock" on euhome's own notification while it covers the clock. -->
+        <receiver
+            android:name=".ClockShowReceiver"
+            android:exported="false" />
+
         <!-- The calm screen a blocked app is met with; its own task, never in Recents. -->
         <activity
             android:name=".BlockedActivity"

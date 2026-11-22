@@ -88,6 +88,8 @@ private class PhoneRoutineHost(private val vm: RoutinesViewModel, context: andro
     override suspend fun entryLive(uid: String) = vm.entryLive(uid)
     override fun undo(entryUid: String, done: () -> Unit) = vm.undo(entryUid, done)
     override fun runNow(r: Routine) = vm.runNow(r)
+    override fun setRoomCall(roomUid: String, start: Boolean, routineUid: String?) = vm.setRoomCall(roomUid, start, routineUid)
+    override suspend fun conditionHolds(r: Routine) = vm.conditionHolds(r)
 }
 
 /** Settings › Routines. */
@@ -101,7 +103,11 @@ fun RoutinesScreen(
     val routines by viewModel.routines.collectAsStateWithLifecycle()
     val choices by viewModel.choices.collectAsStateWithLifecycle()
     val shared = remember(choices) { choices.map { it.shared() } }
-    com.eumeter.ui.routine.RoutinesScreen(routines, shared, onBack, onOpen, onNew, Screen, onRunNow = viewModel::runNow)
+    val rooms by viewModel.rooms.collectAsStateWithLifecycle()
+    com.eumeter.ui.routine.RoutinesScreen(
+        routines, shared, onBack, onOpen, onNew, Screen, onRunNow = viewModel::runNow,
+        rooms = rooms, notRunNote = viewModel::notRunNote,
+    )
 }
 
 /** A routine's editor; from an alarm's settings, a new one on that alarm. */
@@ -116,6 +122,8 @@ fun RoutineEditorScreen(
     val surveys by viewModel.surveys.collectAsStateWithLifecycle()
     val familyOffers by viewModel.familyOffers.collectAsStateWithLifecycle()
     val recentAll by viewModel.recent.collectAsStateWithLifecycle()
+    val routines by viewModel.routines.collectAsStateWithLifecycle()
+    val rooms by viewModel.rooms.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val host = remember(viewModel) { PhoneRoutineHost(viewModel, context) }
     com.eumeter.ui.routine.RoutineEditorScreen(
@@ -128,6 +136,8 @@ fun RoutineEditorScreen(
         host = host,
         onBack = onBack,
         modifier = Screen,
+        routines = remember(routines) { routines.filter { it.isGeneral } },
+        rooms = rooms,
     )
 }
 

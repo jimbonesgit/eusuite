@@ -303,11 +303,16 @@ internal fun HideClockStepDialog(
         title = { Text("Hide the clock") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Note("eumeter shows no time of day on $device meanwhile: the clock tile, when things ran or came, its notifications' times. Alarms and timers still ring, and a running timer still counts.")
+                Note("eumeter shows no time of day on $device meanwhile: the clock tile, when things ran or came, its notifications' times. On a phone, eumeter's own screens also show a slim bar of their own (battery, signal) in place of the status bar. Alarms and timers still ring, and a running timer still counts.")
                 Spacer(Modifier.height(8.dp))
                 HowLongFields(step.id, s.length, s.minutes, s.until, "A day at most.") { l, m, u -> s = s.copy(length = l, minutes = m, until = u) }
                 Spacer(Modifier.height(8.dp))
-                Note("The system's own clock (the status bar, the lock screen) and other apps' notifications are Android's, not eumeter's: they still show the time. The gear on home has \u201cShow the clock\u201d to end it early.")
+                // "…and in other apps (euhome)": only where euhome is (ClockHide.outsideHost)
+                com.eumeter.ui.time.ClockHideOutsideRow(s.outside, { s = s.copy(outside = it) })
+                Note(
+                    (if (s.outside) "" else "Outside eumeter the system's own clock (other apps' status bar, the lock screen) and other apps' notifications still show the time: those are Android's. ") +
+                        "The gear on home has \u201cShow the clock\u201d to end it early.",
+                )
             }
         },
         confirmButton = { FilledTonalButton(onClick = { onDone(s) }, enabled = howLongReady(s.length, s.minutes, s.until)) { EuLabel("Done") } },
@@ -545,7 +550,7 @@ fun RoutinePickDialog(
                     shown.forEach { r ->
                         FoldRow(
                             r.name.ifBlank { "Untitled routine" } + if (r.enabled) "" else " (off)",
-                            detail = Routines.describe(r.trigger) { null },
+                            detail = Routines.describeTriggers(r) { null },
                             onClick = { onPick(r) },
                         )
                     }

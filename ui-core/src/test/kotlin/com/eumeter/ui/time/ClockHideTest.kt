@@ -31,6 +31,50 @@ class ClockHideTest {
         assertTrue(after.copy(roomAsks = true).hidden(100))
     }
 
+    @Test fun outsideOnlyWhileHiddenAndOnlyForTheReasonThatSaysSo() {
+        // a room that says "and in other apps": no set end
+        val room = s.copy(roomAsks = true, roomOutside = true)
+        assertTrue(room.outside(100))
+        assertEquals(0L, room.outsideUntil(100))
+        // the rule alone does nothing while the room isn't asking
+        assertFalse(s.copy(roomOutside = true).outside(100))
+        // a routine's step: until its end, which the helper is told
+        val step = s.copy(routineUntil = 500, routineOutsideUntil = 300)
+        assertTrue(step.outside(100))
+        assertEquals(300L, step.outsideUntil(100))
+        assertFalse(step.outside(300))
+        assertTrue(step.hidden(300))
+        assertEquals(0L, step.settled(300).routineOutsideUntil)
+        // an ordinary "Hide the clock" never reaches other apps
+        assertFalse(s.copy(roomAsks = true, routineUntil = 500).outside(100))
+        // by hand: back everywhere at once
+        assertFalse(room.copy(shownByHand = true).outside(100))
+    }
+
+    @Test fun aStepMarkedOutsideIsHeardAndEndsOnItsOwn() {
+        var heard = 0
+        val l: (Boolean) -> Unit = { heard++ }
+        ClockHide.listeners += l
+        try {
+            ClockHide.hideUntil(500, outside = false, now = 100)
+            assertTrue(ClockHide.hidden); assertFalse(ClockHide.outside)
+            ClockHide.hideUntil(300, outside = true, now = 110)
+            assertTrue(ClockHide.outside)
+            assertEquals(300L, ClockHide.nextChange(120))
+            ClockHide.settle(300)
+            assertTrue(ClockHide.hidden); assertFalse(ClockHide.outside)
+            assertEquals(500L, ClockHide.nextChange(300))
+            ClockHide.hideUntil(900, outside = true, now = 310)
+            ClockHide.showAgain(320)
+            assertFalse(ClockHide.hidden); assertFalse(ClockHide.outside)
+            assertEquals(0L, ClockHide.state.routineOutsideUntil)
+            assertEquals(5, heard)
+        } finally {
+            ClockHide.listeners -= l
+            ClockHide.update(0) { ClockHide.State() }
+        }
+    }
+
     @Test fun theOneStateFollowsItsFeeders() {
         var heard = 0
         val l: (Boolean) -> Unit = { heard++ }

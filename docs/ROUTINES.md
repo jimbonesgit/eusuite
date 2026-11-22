@@ -16,8 +16,8 @@ family app are built as well (§7). Neither has run on a phone yet.
 
 Where they are managed: the gear on eumeter's home › **Manage routines**
 (beside Manage surveys and Manage tags; Jim, 2026-11-22), and Settings ›
-Routines; the same list. Called by anything, conditions and "Hide the
-clock": §11.
+Routines; the same list. Called by anything, several triggers, conditions,
+"run another routine" and "Hide the clock": §11.
 
 ## 1. Shape
 
@@ -451,10 +451,14 @@ sessions, is hide clock. Ideally on lock screen, home, everywhere, notifs (if
 not blocked also). Make it possible to use in limited way without knowledge
 of time."
 
-Part design, part built. What is built is marked **built**; it is compiled
-and unit-tested and **has not run on a phone**.
+Built, on the phone and the computer from the same code (ui-core
+`routine/`); compiled and unit-tested, and **not run on a phone**. Jim,
+2026-11-22, on whether to build conditions now: "devices with old builds
+dont have routines, nows the time to have conditions made right before it
+goes out to more users." So nothing here is spent on older builds beyond
+not breaking on what they do not know.
 
-### 11.1 The shape
+### 11.1 The shape (built)
 
 A routine is a **named set of actions**. It does not belong to one trigger:
 anything allowed to may start it.
@@ -462,80 +466,194 @@ anything allowed to may start it.
 ```
 Routine
   name, on/off
-  actions     the ordered list of §4/§8 (Record, Ask, Block apps, Hide the clock…)
+  actions     the ordered list of §4/§8 (Record, Ask, Block apps, Hide the clock, Run a routine)
   started by  any number of triggers (below); none = by hand or by call only
   only if     one condition tree (§11.2); absent = always
 ```
 
-Stored as today: one `settings` row per routine, unknown fields kept. The
-new parts are additions an older build keeps and ignores:
+**Stored** in the routine's one `settings` row, inside its JSON value; no
+table, no schema change, no new merge rule (the row is still last writer
+wins as a whole):
 
 ```json
-"triggers": [ {"kind":"time","at":"17:00"}, {"kind":"family","app":"euweather","trigger":"rain-soon"} ],
+"trigger":  {"kind":"time","at":"17:00","days":[1,2,3,4,5,6,7]},
+"triggers": [ {"kind":"time","at":"17:00","days":[1,2,3,4,5,6,7]},
+              {"kind":"alarm","alarm":"*","on":"off"},
+              {"kind":"family","app":"eutime","trigger":"stop","params":{}} ],
 "onlyIf":   {"all":[ {"kind":"days","days":[1,2,3,4,5]},
-                     {"any":[ {"kind":"metric","metric":"<uid>","is":"true"},
-                              {"not":{"kind":"room","in":"any"}} ]} ]}
+                     {"any":[ {"kind":"metric","metric":"<uid>","of":"latest","is":"true"},
+                              {"not":{"kind":"session","room":"any"}} ]} ]},
+"steps":    [ … , {"id":"…","kind":"run","routine":"<uid>"} ]
 ```
 
-Today's single `"trigger"` stays the first of `triggers` (a build that only
-knows `trigger` still fires that one). No new table, no schema change.
+- `triggers` is the whole list and is what a routine is read from.
+  `trigger` repeats its first (a routine written before the list has only
+  `trigger`, and reads as that one). A routine nothing starts by itself has
+  `"triggers": []` and `"trigger": {"kind":"hand"}`.
+- **What a build does not know is kept**, at every level: the routine, each
+  trigger, each step, and every node of the condition remember the JSON
+  they were read from and write their own fields over a copy of it. A
+  trigger kind, step kind or condition leaf this build does not know stays
+  in its place, is shown as such, and is written back untouched.
 
 **Who can start a routine**
 
-| Started by | Today | Needs |
+| Started by | State | Where it is kept |
 |---|---|---|
-| By hand: Run now, its home tile (§9) | **built** | nothing |
-| A time | **built** (R1) | nothing |
-| An alarm turned off | **built** (R1) | nothing |
-| A room's session starting or ending | **built** (§11.3) | nothing |
-| Another family app, over the seam: eutime's stopwatch, eumaps' arrive/leave | **built** (§7) | the app installed; eumaps' own switch |
-| Another routine ("then run Evening") | design | eumeter alone: an action `{"kind":"run","routine":uid}`, depth-limited to 4, a routine never re-enters itself in one firing |
-| A timer ending, a reminder marked done, a metric recorded or crossing a level | design (R3) | eumeter alone |
-| Entering or leaving a room (no session) | design | eumeter alone |
-| Weather: "rain in the next hour", "below 0°" | design | **euweather** must offer the trigger (§7's mechanism) and evaluate it itself: eumeter has no internet and never will. Each trigger used is a consent given in euweather |
-| Location while the map is closed | design | **eumaps** and a decision of Jim's: background location or geofencing (§7, open point 1). eumeter takes no location permission |
-| First unlock of the day, screen time over N | design | **euhome** offers it from the phone-use it already reads |
+| By hand: Run now, its home tile (§9) | **built** | nowhere: always possible |
+| A time; several times | **built** | the routine's `triggers` |
+| An alarm turned off | **built** | the routine's `triggers` |
+| Another family app, over the seam: eutime's stopwatch, eumaps' arrive/leave (§7) | **built** | the routine's `triggers` |
+| A room's session starting or ending | **built** (§11.3) | the **room's** house rules |
+| Another routine ("then run Evening") | **built** | the **other routine's** step `{"kind":"run","routine":uid}` |
+| A timer ending, a reminder marked done, a metric recorded or crossing a level | not built (R3) | |
+| Entering or leaving a room (no session) | not built | |
+| Weather: "rain in the next hour", "below 0°" | not built | **euweather** must offer the trigger (§7's mechanism) and judge it itself: eumeter has no internet and never will |
+| Location while the map is closed | not built | **eumaps** and a decision of Jim's: background location or geofencing (§7, open point 1). eumeter takes no location permission |
+| First unlock of the day, screen time over N | not built | **euhome** would offer it from the phone-use it already reads |
 
-Location and weather never come from eumeter itself. They arrive as events
-from the app that has the access, vetted at the door (§7), and eumeter only
-matches them. Offline, a weather trigger simply does not arrive; nothing is
-queued, and a firing older than 30 minutes is refused as today.
+Each fact is kept in ONE place and shown in both. A room's call lives in
+the room; a "run" lives in the routine that does the running. The routine
+that is started only *shows* them, among the things that start it, and can
+add or remove them from its own side: that writes the room's house rule,
+or the other routine's step, never a second copy.
 
-### 11.2 Conditions with and / or / not
+**Several triggers.** Every time trigger has its own slots
+(`t@<date>@<HH:mm>`, as R1); two triggers naming the same minute of the
+same day are one slot, so one firing and one row. An alarm or a family
+firing starts the routine when any of its triggers names it
+(`Routines.timeSlots`, `startedByAlarm`, `matchesFire`). A cycling text
+(§4) counts the firing days of the routine's one time trigger as before;
+with several triggers, or none, it counts calendar days.
 
-**Data.** One tree. A node is `{"all":[…]}`, `{"any":[…]}`, `{"not":node}`
-or a leaf. Leaves, all answerable by eumeter alone from what it already has:
+**Location and weather** never come from eumeter itself. When they are
+built they arrive as triggers from the app that has the access, vetted at
+the door as today (§7): nothing was added to eumeter for them, no
+receiving hook, no permission. A "last thing an app said" **condition**
+(§11.2 as first designed) is not built either: what an app would say, under
+which name and for how long it holds, has no settled shape yet, so no kind
+was declared for it. A leaf of that kind arriving from a later build is
+kept and judged unknown.
 
-| Leaf | Says |
+**Run another routine** (a step, "+ Run a routine"). The routine named runs
+in that place of the order, if it is on, general, on this device, and its
+own "Only if" holds. It runs under the **same firing's slot**, so what it
+records has uids derived from itself, its step and that slot: two devices
+firing the slot write the same rows.
+
+- *The editor refuses a loop and says why.* A routine cannot run itself,
+  directly or through others (`Routines.wouldCycle`, judged over the saved
+  routines with the one on screen as it stands). In the chooser such a
+  routine is ghosted, with the reason under it: "It runs this routine
+  (itself or through another), so the two would run each other without
+  end."
+- *The engines guard again when it runs*, since a loop can still arrive by
+  sync (two devices editing at once): a routine already running in this
+  firing is never entered again, and a chain goes at most **4** deep below
+  the routine a trigger started (`Routines.mayRun`, `MAX_RUN_DEPTH`).
+  Beyond that the step is skipped, silently.
+
+### 11.2 Conditions with and / or / not (built)
+
+**Data.** One tree in `onlyIf`. A node is `{"all":[…]}`, `{"any":[…]}`,
+`{"not":node}` or a leaf. Every leaf is answered by eumeter alone, offline,
+from the record and the clock:
+
+| Leaf | Stored | Says |
+|---|---|---|
+| Days | `{"kind":"days","days":[1..7]}` | the firing's local day is one of these (1 = Monday) |
+| Time of day | `{"kind":"between","from":"09:00","to":"17:00"}` | from `from` up to, not including, `to`; `to` before `from` crosses midnight |
+| A room's session | `{"kind":"session","room":"<uid>"\|"any"}` | a session is running in that room, or in any room (paused counts). The record's running sessions, whichever device started them |
+| A metric | `{"kind":"metric","metric":"<uid>","of":"latest"\|"today","is":…}` | `"is":"true"` / `"false"`: its latest value is yes / no. `"is":{"kind":"over"\|"under"\|"equals","value":n}` (or `"between"`, `[lo,hi]`): its latest value, or today's total, compared with a number. `"is":"recorded"`: something was recorded today |
+| A routine ran | `{"kind":"ran"}` / `{"kind":"ran","routine":"<uid>"}` | this routine, or that one, has run today **on this device**. With "not": once a day at most |
+| The clock | `{"kind":"clockHidden"}` | eumeter's clock is hidden right now (§11.4) |
+
+"Today" is the firing's local calendar day on the device that judges
+(midnight to midnight; the record's own day-change setting is not used
+here).
+
+**The comparison is the goals' own**: a number is compared by ui-core
+`NumericValueFilter`, the filter goals and reports already use and store
+(over and under are strict, equals exact, between inclusive), and it is
+stored in that filter's own JSON. Values are read as goals read them: a
+summary row is never a value; the value is `valueNumeric`, else `valueInt`;
+today's total is the sum of the day's ordinary entries, as a goal's sum.
+
+**Three values, not two.** A leaf is true, false or **unknown**:
+
+| Case | Judged |
 |---|---|
-| `days`, `between` | these weekdays; between 09:00 and 17:00 (may cross midnight) |
-| `room` | in a given room / in any room / a session running |
-| `metric` | a metric's latest value: is true, is false, `<`, `>`, `=`, "recorded today", "not yet today" |
-| `ran` | this routine has / has not run today (once a day) |
-| `family` | the last thing an app said: "eumaps: at Home", "euweather: raining". Kept from that app's last event with its time; **unknown counts as false**, and a value older than the leaf's `fresh` (default 30 min) is unknown |
+| A metric that has **never had an entry**, asked for its latest value or a total | unknown |
+| A metric that is not in the general record here (deleted, archived, a room's) | unknown, whatever is asked |
+| A metric whose newest row is its **period's reset** | it holds no value now: "is yes", "is no" and every comparison of its latest value are **false** (known). So "Awake isn't yes" holds on a new morning |
+| "Recorded today", nothing recorded | false (known), also for a metric with no entry at all: "not yet today" works from the first day |
+| Today's total, nothing recorded today | 0 (known), compared as a number |
+| A Yes/No asked of a number, or the reverse | unknown |
+| A routine that has never run here, asked "has run today" | false (known) |
+| Which rooms have a session cannot be read | unknown |
+| A leaf kind this build does not know; a node it cannot read | unknown |
+
+Unknown is never turned into yes: **"not unknown" is still unknown**, "all"
+with an unknown and no false is unknown, "any" with an unknown and no true
+is unknown. A routine runs **only when the whole condition is true**. So a
+build that cannot judge a condition never runs the routine on a guess, and
+a metric nobody has filled in yet starts nothing.
 
 **Evaluation order.** A trigger arrives → the routine is on → `onlyIf` is
-evaluated once, at the firing's instant, left to right, stopping early
-(`all` at the first false, `any` at the first true) → the actions run in
-order. Conditions are checked once: a condition turning false later does
-not undo an action. An unknown leaf kind (a later build's) is false, so an
-old build never runs something it cannot judge.
+judged once, at the firing's instant, left to right, stopping early ("all"
+at the first false, "any" at the first true; an unknown does not stop
+either) → the actions run in order. A condition turning false later undoes
+nothing. A routine another routine runs is judged the same way when it is
+reached.
 
-**Offline** changes nothing for eumeter's own leaves. A `family` leaf is
-answered from the last event that arrived; stale = unknown = false.
+**By hand runs regardless.** Run now, and a tap on its tile, run the
+routine whatever "Only if" says: the press is the person's own word. The
+editor says so. (Judgement call: see §11.5.)
 
-**The editor, without a programming language.** Under "Only if", one
-sentence with a single switch: "Only if **all** / **any** of these", and a
-list of plain lines, each made by the same small chooser the triggers use.
-A line can be flipped with "not" from its own menu ("not in a room").
-Mixing and/or is one level of grouping only, behind "More": "Add a group"
-makes an indented block with its own all/any. Deeper trees that arrive from
-elsewhere are kept and shown read-only as a sentence. No brackets, no
-operators, no text to type.
+**One row per firing; a routine that did not run records nothing.** No row,
+no mark, no "skipped" entry. What is *said* is worked out when it is shown,
+never stored: a routine with a condition that has not run on this device
+today, and whose condition does not hold right now, reads **"Not run today:
+condition not met"** on its home tile and in the routines list
+(`Routines.notRunNote`).
 
-Not built: the model above, `triggers` as a list, `onlyIf`, "run another
-routine". They are contained (same row, same sync), but they change what a
-routine means to every device, so they wait for Jim's word on §11.5.
+**Across devices.** A time slot is judged on each device that fires it.
+Record, metric and session leaves read the synced record, so devices that
+are in sync agree. "Has run today" and "the clock is hidden" are each
+device's own. Where two devices disagree, the one whose condition holds
+writes the slot's row and the other writes nothing: the record has the row
+once.
+
+**The editor.** A routine with one trigger and no condition looks as it
+did; under its trigger there is one quiet **More**. More shows:
+
+- the further triggers, each a line with ✕ ("Also: 07:30 weekends"), and
+  **Also when…**: at a time, when an alarm is turned off, from an app, when
+  a room's session starts / ends (the room chooser, rooms in the order
+  their doors stand), after another routine;
+- "Only by hand" as a fourth choice for the first trigger;
+- one row, **Only if…**, whose second line is the whole condition as a
+  sentence ("All of: on weekdays; Mood is over 4; any of (Awake isn't yes,
+  no session is running in Work)"), with ✕ to remove it.
+
+More is open by itself once the routine has any of these.
+
+"Only if" opens one scrolling dialog: lines, each with ✕, and **Add** (days
+of the week, a time of day, a room's session, a metric, a routine has run
+today, the clock is hidden). With two lines the choice appears: **All of
+these / Any of these**. A line opens its own small chooser (the metric
+chooser is the editor's own: by surface, page and grid, never A–Z), with
+**Not** to turn it round, and shows the sentence it will make ("Only if
+Awake isn't yes"). **A group…** adds one indented block with its own all /
+any: that is the one level of mixing, two levels in all. A deeper tree that
+arrives from elsewhere is kept, read out as a sentence, and can only be
+removed. No brackets, no operators, nothing to type but a number.
+
+Code: ui-core `routine/RoutineCondition.kt` (the tree, its JSON, the
+judging, the words), `RoutineOnlyIf.kt` (the editor), `Routine.kt`
+(triggers, the run step, the guards), `RoutineScreens.kt`; the phone's
+`RoutineEngine.facts`, the desktop's `DesktopRoutineEngine.facts`. Tests:
+ui-core `RoutineConditionTest`, desktop `DesktopRoutineConditionsTest`.
 
 ### 11.3 A room calls a routine (built)
 
@@ -545,8 +663,18 @@ ends, run …"**, each a button naming a routine or "nothing".
 
 - **Where it is kept:** in the room's own house rules, beside its other
   session options (`houseRules.startRoutine` / `endRoutine`, a routine's
-  uid; eu-common `HouseRules`). The room points at the routine; the routine
-  knows nothing of the room. Never told to the family apps.
+  uid; eu-common `HouseRules`). The room points at the routine; nothing
+  about the room is stored in the routine. Never told to the family apps.
+- **Shown from both sides:** the room's settings name the routine, and the
+  routine's editor lists "Also: when a session of Lab starts" among what
+  starts it (More). Either side can set or remove it; both write the
+  room's house rule (`RoutineHost.setRoomCall`). A room calls **one**
+  routine at each end of a session, so choosing a room that already calls
+  another says so in the chooser before it is replaced ("Runs “Morning”
+  now; choosing it runs this one instead"). To run several, that routine
+  runs the others.
+- **Its condition counts:** the routine's "Only if" (§11.2) is judged when
+  the room calls it, as for any trigger.
 - **What runs:** the routine is an ordinary general one and runs exactly as
   from Run now: what it records goes to the **general record**, never into
   the room, and nothing of the room goes with it (§5.3 holds). It must be
@@ -570,17 +698,22 @@ Code: ui-core `RoomCalls` (pure, `RoutineTest`), phone `RoutineEngine.onSessions
 desktop `DesktopRoutineEngine.onSessions`, the editor in ui-core
 `HouseRulesEditor`.
 
-### 11.4 Hide the clock (built, as far as eumeter's own surfaces go)
+### 11.4 Hide the clock (built: eumeter's own surfaces, its own status bar, and euhome's cover in other apps; the cover is not yet tried on a phone)
 
 Two ways in, either is enough:
 
 - **A routine's step**, "+ Hide the clock": for a while or until a time,
   the Block step's own "for how long" control. Stored `{"kind":"hideClock",
-  "length","minutes","until"}`; each device that runs the routine hides its
-  own clock.
+  "length","minutes","until"}`, plus `"outside":true` when it also says "and
+  in other apps"; each device that runs the routine hides its own clock.
 - **A room's session option**, "Hide the clock", beside "Hold notifications
   in the bell": in force while the room's session runs
-  (`houseRules.hideClock`).
+  (`houseRules.hideClock`, and `houseRules.hideClockOutside`).
+
+**"Hide the clock" means our own surfaces.** Under it, only on a phone that
+has euhome, sits one more plain choice: **"…and in other apps (euhome)"**
+(ui-core `ClockHideOutsideRow`). There is no further switch of ours: the
+only other step is Android's own grant screen (below).
 
 **While it is on** (ui-core `ClockHide`, one state for every surface):
 
@@ -591,54 +724,140 @@ Two ways in, either is enough:
 | The bell | no "since 14:05", no "5 minutes ago" on what it holds |
 | eumeter's reminder and routine notifications | no timestamp, and a reminder's line leaves out its time |
 | euhome's block notification, block screen and page | "until its time is up" instead of "until 18:30" (it hears through the family context, `hideClock`) |
+| **Android's status bar over eumeter** (every eumeter screen) | hidden; eumeter draws its own slim bar in its place: mobile signal, Wi-Fi, battery. No time, no notification icons (Jim, answer 14) |
+
+**eumeter's own status bar** (app `OwnStatusBar`, eu-look `EuStatusStrip`,
+eu-seam `PhoneBar`). Android cannot take only the clock out of its bar, so
+eumeter hides the whole bar over its own window (no permission) and draws
+the family's. What it can show with no permission in eumeter: battery
+level and charging (Android's sticky broadcast), airplane mode (a public
+setting), the mobile signal's level 0–4 (`TelephonyManager.getSignalStrength`
+asks for none). Wi-Fi's level comes from euhome over the seam (`quick`
+provider, `bar`; euhome already holds the network-state permission); without
+euhome the bar shows no Wi-Fi mark. Not shown, because each takes a
+permission nobody holds for this: operator, 4G/5G, Bluetooth, an alarm mark.
+A swipe down from the top edge still brings Android's bar back for a few
+seconds, with its clock: that gesture is the system's, and is the way to the
+shade. The bar is one box above the whole app whose height is "the status
+bar's full height minus what of it shows now": no insets modifier is added,
+removed or made conditional (the 2026-09-16 freeze). **Not tried on a
+phone.**
+
+**In other apps: euhome's cover** (euhome `ClockCoverService`, `ClockCover`,
+`ClockHiding`; Jim, answer 15). What Android allows, from its own
+documentation:
+
+- "Display over other apps" (`TYPE_APPLICATION_OVERLAY`) is documented as
+  shown "below critical system windows like the status bar": it cannot cover
+  the clock, so that access is **not** asked for.
+- Only an accessibility service's window (`TYPE_ACCESSIBILITY_OVERLAY`) is
+  placed above the status bar, the shade and the lock screen. So the cover is
+  a third, separate accessibility service of euhome's, "euhome · Hide the
+  clock", beside the lock and App blocking ones, which keep seeing nothing.
+- The clock's place is **asked, not guessed**: the service asks Android's
+  own system bar (never an app's window) for the views it names `clock`
+  (status bar, and the pulled-down shade's header) and its lock-screen clock
+  names, and reads whether each shows and where. It reads no text. That makes
+  left, centre and right clocks, cut-outs and landscape the same case. A
+  phone whose system bar does not answer gets a cover **placed by hand** on
+  euhome's page (left / middle / right, narrower / wider), over the status
+  bar only, and only while a status bar shows (not over a full-screen app,
+  the shade or the lock screen).
+- A box too large to be a clock is never covered (some phones give the name
+  to a container): at most 35% of the screen's height and a fifth of its
+  area.
+
+How the service keeps to its purpose, in code: while no hide is active it
+asks Android for no events and no windows and draws nothing. While one is,
+it asks for `TYPE_WINDOWS_CHANGED` only (it says that windows changed, with
+no content) and looks again every 2 s while the screen is on, because the
+system bar moves its clock without any window changing. Nothing is logged or
+kept beyond "this phone has named its clock"; euhome has no internet
+permission. The cover takes no touch.
+
+**Consent** (Jim: "just ask users when it would be of use and make clear
+what for"). euhome asks only when the person turns "…and in other apps
+(euhome)" on and the access is still off: eumeter opens euhome's page at
+"Hide the clock in other apps", which says what it is for, that the access
+itself can see the screen and what euhome does with it, and leads to
+Android's switch. Refused, the option stays on and eumeter says under it
+that nothing is covered in other apps; everything else works. Switching it
+off again is on the same page. A shared room's "…and in other apps" covers
+on a participant's phone only if that person has switched their own euhome's
+access on.
+
+**Limits, as built and said in the app:**
+
+| Where | What happens |
+|---|---|
+| Status bar in other apps | the clock is covered by a plain patch; battery and signal stay. The patch is black in dark mode and on the lock screen, white otherwise: the bar's real colour cannot be known without reading the screen, which euhome does not do |
+| Notification icons in other apps' status bar | **not covered**: the system bar gives no tight place for them (their container runs the width of the bar). With "Hold notifications in the bell" they are taken down instead |
+| Full-screen apps | no status bar, no cover; it returns with the bar, up to half a second later |
+| The pulled-down shade | its header clock is covered where the phone names it. **Notification times in the shade are not covered** (a patch per row would half-cover them): "Hold notifications in the bell" takes those notifications down |
+| Lock screen | the clock is covered where the phone names it, looked for as the screen goes dark so the cover is there on waking; otherwise the real clock shows first. Whether this phone names its lock-screen clock is shown on euhome's page |
+| Always-on display | cannot be covered by any app; euhome's page says so once, with the way to Android's setting |
+| A clock an app draws itself (a clock widget, a game) | not covered |
+| Anything moving in the system bar | the cover follows within about half a second (a window change) or two seconds (anything else) |
 
 **Judgement calls, as built:** only the **time of day** is hidden. A running
 timer still counts down and rings, the time *left* on a block still shows,
 and a time the person set themselves (an alarm's 07:30, a reminder's due
 time in its own editor) still reads as set. **Alarms and timers ring
 exactly as before; no ring path was touched**, which also means the alarm
-and timer notifications keep Android's timestamp.
+and timer notifications keep Android's timestamp, and the alarm's own ring
+screen keeps Android's status bar.
 
 **Never a trap:** the gear on home has "Show the clock" while it is hidden.
 It ends a routine's step outright, and sets a room's rule aside until that
-session ends.
+session ends. While euhome covers the clock its own notification has "Show
+the clock" too: the cover lifts at once, in euhome, and eumeter is told
+(`show-clock`, euhome alone), so its own screens show the time again. A
+routine's step also tells euhome its end, so the cover goes on time even if
+eumeter is not running.
 
 **Not yet covered inside eumeter** (plain follow-up work, no access
 needed): times printed on metric tiles ("last 14:05"), the log, session
-views, euweather's and eutime's own screens.
+views, euweather's and eutime's own screens; euhome's own screens keep
+Android's status bar (covered there too once its cover is on).
 
-**What Android does not let an app do**, and what each would take:
+**Still out of reach for any app on a stock phone:** the always-on display,
+other apps' notification times (other than taking the notifications down),
+the shade's date and quick settings, a clock widget from another app on
+eumeter's home (a per-tile cover could be built), a computer's panel clock.
+Device-owner mode would reach more and means a factory reset: not for a
+personal phone.
 
-| Where the time shows | Whose it is | What would hide it |
-|---|---|---|
-| Status-bar clock while **eumeter's home** is in front | the system's | eumeter may hide the whole status bar over its own window (no permission; a swipe from the top brings it back for a moment). Not built: the last conditional status-bar change on home froze it (2026-09-16), so it needs a phone to test on |
-| Status-bar clock **inside other apps** | the system's | nothing an ordinary app can do. An accessibility overlay drawn over the clock (euhome would need "display over other apps" or an accessibility grant used for drawing) covers it crudely and fails on some screens; ruled out for eumeter, Jim's call for euhome |
-| **Lock-screen clock** | the system's | not replaceable since Android 5. Options: (a) euhome shows its own clockless screen **over** the lock screen after the screen turns on (full-screen activity, "show when locked": needs a foreground service or the accessibility grant to know the screen woke; the real clock flashes first and is one swipe away); (b) Android's own Always-on-display and lock-screen clock switched off by the person in Settings (free, manual); (c) device-owner mode, which means a factory reset to install, not for a personal phone |
-| **Other apps' notification times** | each app's, drawn by the system | cannot be edited. With "Hold notifications in the bell" on (euhome's existing notification access) they are taken down as they come and listed in the bell without times, so a room with both options shows none |
-| The shade's own clock and date, quick settings | the system's | nothing |
-| A clock **widget** from another app on eumeter's home | that app's | eumeter can draw a hosted widget covered while the clock is hidden (it knows which tiles are hosted widgets, not which show a time, so it would be a per-tile choice). Not built |
-| A computer's panel clock | the desktop's | not eumeter's; GNOME's own setting |
+**Google Play:** an accessibility service must be declared and justified
+there; what that would take is noted in
+`docs/play-store/euhome-accessibility.md`. euhome is sideloaded today.
 
-So "everywhere" is not reachable by any app on a stock phone. What is
-reachable without new access: all of eumeter and euhome (built), the status
-bar over eumeter's home (needs a phone), other apps' notifications through
-the bell (built, as an option to combine). What needs Jim's decision:
-anything drawn over other apps or over the lock screen, which is euhome's
-accessibility or overlay access used for more than it is today.
+Code: ui-core `ClockHide` (+ `ClockHideTest`), `ClockHideOutsideRow`;
+eu-common `HouseRules.hideClockOutside`, `FamilyContext.hideClockOutside`
+(+ `FamilyContextTest`); app `OwnStatusBar`, `FamilyAnnouncer`,
+`EumeterOffers.OP_SHOW_CLOCK`; euhome `ClockCover` (pure, `ClockCoverTest`),
+`ClockCoverService`, `ClockHiding`, `ClockShowReceiver`.
 
 ### 11.5 Open for Jim
 
-1. A room calling a general routine means that routine's Record steps write
-   to the general record at a moment a room's session defines. The room's
-   content stays put, but the timing is visible in the general record. Is
-   that acceptable, or should a room only be able to call routines whose
-   actions record nothing?
-2. Conditions and several triggers per routine (§11.1–11.2): go ahead as
-   designed? It needs no migration, but an older build fires only the first
-   trigger and ignores `onlyIf`, so a guarded routine would run unguarded
-   on a device not yet updated. Wait until every device has the build, or
-   have a guarded routine refuse to run on builds that predate it (a
-   `"needs": 2` field old builds cannot honour either)?
+1. ANSWERED (Jim, 2026-11-22: "acceptable."): a room calling a general
+   routine writes that routine's Record steps to the general record at a
+   moment the room's session set.
+2. ANSWERED (Jim, 2026-11-22: build conditions now, before routines reach
+   more users): built, §11.1–11.2. What is left open there:
+   - **Run now with a condition.** By hand runs regardless of "Only if"
+     (the press is taken as the person's word, and a tile that did nothing
+     would look broken). Should a by-hand run respect the condition
+     instead, or ask?
+   - **One routine per room and end of session.** The room's house rule
+     holds one routine for a session's start and one for its end. Several
+     would mean changing the house rules' stored shape (a list), which is
+     the room's record: not done without his word.
+   - **"Today".** Conditions use the device's calendar day, midnight to
+     midnight, not the record's day-change setting. Should they follow it?
+   - **"Has run today" is each device's own** (the list of when routines
+     last ran is not synced). A once-a-day routine that only *asks* (records
+     nothing) can therefore ask once on the phone and once on the computer.
+     Syncing the runs would be new record data.
 3. Hiding the status bar over eumeter's home while the clock is hidden:
    wanted? (No permission; needs a test on the phone.)
 4. Lock screen and other apps: is euhome allowed to draw over them for this

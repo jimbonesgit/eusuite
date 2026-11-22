@@ -18,6 +18,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import com.eumeter.app.ui.toPanelBox
+import com.eumeter.ui.model.doorRoomId
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -31,6 +34,8 @@ class RoutinesViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
     private val logMetricEntry: LogMetricEntryUseCase,
     private val engine: com.eumeter.app.data.routine.RoutineEngine,
+    private val roomDao: com.eumeter.app.data.local.dao.RoomDao,
+    private val panelRepository: com.eumeter.app.domain.repository.PanelRepository,
 ) : ViewModel() {
     val routines: StateFlow<List<Routine>> = store.routines
     val recent: StateFlow<List<RoutineStore.Recent>> = store.recent
@@ -49,6 +54,55 @@ class RoutinesViewModel @Inject constructor(
      * none are simply not here.
      */
     val familyOffers: StateFlow<List<com.eumeter.common.FamilyTriggers.Offers>> = _familyOffers
+
+    /**
+     * THE ROOMS, for a routine's editor (docs/ROUTINES.md §11.3): which
+     * room's session calls a routine (its house rules), and "a session is
+     * running in …". In the order rooms LIVE, where their doors stand
+     * (Manage › Rooms' order, roomsInDoorOrder), never the DAO's A–Z.
+     */
+    val rooms: StateFlow<List<com.eumeter.ui.routine.RoutineRoom>> = kotlinx.coroutines.flow.combine(
+        roomDao.observeRooms(), panelRepository.observePanelsWithMetrics(),
+    ) { rooms, panels ->
+        val live = rooms.filter { it.deletedAt == null && !it.isArchived }
+        val boxes = panels.map { pwm ->
+            com.eumeter.app.widget.ChooserPanel(
+                id = pwm.panel.id, page = pwm.panel.gridPage, row = pwm.panel.gridRow, col = pwm.panel.gridCol,
+                roomId = pwm.panel.roomId, drawerUid = pwm.panel.drawerUid, doorRoomId = pwm.panel.toPanelBox().doorRoomId,
+            )
+        }
+        val byId = live.associateBy { it.id }
+        com.eumeter.app.widget.roomsInDoorOrder(boxes, live.map { com.eumeter.app.widget.ChooserRoom(it.id, it.uid, it.name, it.parentRoomUid) })
+            .mapNotNull { (r, title) ->
+                val room = byId[r.id] ?: return@mapNotNull null
+                val rules = com.eumeter.common.HouseRules.of(room.config)
+                com.eumeter.ui.routine.RoutineRoom(
+                    uid = room.uid, name = title,
+                    usesSessions = runCatching { org.json.JSONObject(room.config).optBoolean("requireSession", true) }.getOrDefault(true),
+                    startRoutine = rules.startRoutine, endRoutine = rules.endRoutine,
+                )
+            }
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * A room's session start or end calls [routineUid] (null = nothing):
+     * written into the room's own house rules through the room's one update
+     * path, exactly as its settings write it (HouseRules.into keeps every
+     * other rule and key).
+     */
+    fun setRoomCall(roomUid: String, start: Boolean, routineUid: String?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val room = roomDao.getAllRoomsForBackup().firstOrNull { it.uid == roomUid && it.deletedAt == null } ?: return@launch
+            val rules = com.eumeter.common.HouseRules.of(room.config)
+            val next = if (start) rules.copy(startRoutine = routineUid) else rules.copy(endRoutine = routineUid)
+            if (next != rules) roomDao.updateRoom(room.copy(config = com.eumeter.common.HouseRules.into(room.config, next)))
+        }
+    }
+
+    suspend fun conditionHolds(r: Routine): Boolean? = withContext(Dispatchers.IO) { engine.conditionHolds(r) }
+
+    /** "Not run today: condition not met" for the list (judged when shown, never stored). */
+    suspend fun notRunNote(r: Routine): String? = withContext(Dispatchers.IO) { engine.notRunNote(r) }
 
     init { refresh() }
 

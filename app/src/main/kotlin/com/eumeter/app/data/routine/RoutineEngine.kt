@@ -23,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -92,6 +93,7 @@ class RoutineEngine @Inject constructor(
         com.eumeter.ui.routine.RoutineRuns.save = { json -> runCatching { com.eumeter.common.SafeFile.writeText(runs, json) } }
         com.eumeter.ui.routine.RoutineTiles.exists = { uid -> store.get(uid)?.isGeneral == true }
         com.eumeter.ui.routine.RoutineTiles.run = { uid -> store.get(uid)?.takeIf { it.isGeneral }?.let { runNow(it); true } ?: false }
+        com.eumeter.ui.routine.RoutineTiles.note = { uid -> store.get(uid)?.let { r -> notRunNote(r) } }
         scope.launch {
             store.routines
                 .map { list -> list.filter { it.enabled }.map { Routines.toJson(it) } }
@@ -100,9 +102,13 @@ class RoutineEngine @Inject constructor(
         }
         // HIDE THE CLOCK (§11.4): a step still running when eumeter was last closed holds on;
         // by-hand "Show the clock" (the gear) ends it, and that is kept too.
-        com.eumeter.ui.time.ClockHide.update { it.copy(routineUntil = prefs.getLong(KEY_CLOCK_UNTIL, 0L)) }
+        com.eumeter.ui.time.ClockHide.update {
+            it.copy(routineUntil = prefs.getLong(KEY_CLOCK_UNTIL, 0L), routineOutsideUntil = prefs.getLong(KEY_CLOCK_OUTSIDE_UNTIL, 0L))
+        }
         com.eumeter.ui.time.ClockHide.listeners += { _ ->
-            prefs.edit().putLong(KEY_CLOCK_UNTIL, com.eumeter.ui.time.ClockHide.state.routineUntil).apply()
+            saveClock()
+            // "and in other apps" may end before the step itself: look again at the nearer end
+            watchClockEnd()
         }
         watchClockEnd()
         // A ROOM CALLS A ROUTINE (§11.3): the sessions this phone follows, looked at on every change.
@@ -158,16 +164,22 @@ class RoutineEngine @Inject constructor(
     private fun hideClock(step: RoutineStep.HideClock, at: Long) {
         val end = Routines.hideClockEnd(step, at, zone()) ?: return
         if (end <= System.currentTimeMillis()) return
-        com.eumeter.ui.time.ClockHide.update { it.copy(routineUntil = maxOf(it.routineUntil, end), shownByHand = false) }
-        prefs.edit().putLong(KEY_CLOCK_UNTIL, com.eumeter.ui.time.ClockHide.state.routineUntil).apply()
+        // [step.outside]: euhome covers the system's clock in other apps too (ClockHide.outside)
+        com.eumeter.ui.time.ClockHide.hideUntil(end, step.outside)
+        saveClock()
         watchClockEnd()
+    }
+
+    private fun saveClock() {
+        val st = com.eumeter.ui.time.ClockHide.state
+        prefs.edit().putLong(KEY_CLOCK_UNTIL, st.routineUntil).putLong(KEY_CLOCK_OUTSIDE_UNTIL, st.routineOutsideUntil).apply()
     }
 
     private fun zone(): ZoneId = ZoneId.systemDefault()
 
-    private fun timeRoutines(): List<Pair<Routine, RoutineTrigger.Time>> =
-        store.routines.value.filter { it.enabled && it.isGeneral }
-            .mapNotNull { r -> (r.trigger as? RoutineTrigger.Time)?.let { r to it } }
+    /** The routines a time starts (any of their triggers, §11.1). */
+    private fun timeRoutines(): List<Routine> =
+        store.routines.value.filter { r -> r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Time } }
 
     /** Sets the one signal for the earliest routine due (or clears it). */
     suspend fun rescheduleAll() = mutex.withLock { rescheduleLocked() }
@@ -177,7 +189,7 @@ class RoutineEngine @Inject constructor(
         // The first look on this device: nothing before now is owed.
         if (prefs.getLong(KEY_HANDLED, 0L) <= 0L) prefs.edit().putLong(KEY_HANDLED, now).apply()
         val after = maxOf(now, prefs.getLong(KEY_HANDLED, now))
-        val next = timeRoutines().mapNotNull { (_, t) -> Routines.nextFireAt(t, after, zone()) }.minOrNull()
+        val next = timeRoutines().mapNotNull { r -> Routines.nextFireAt(r, after, zone()) }.minOrNull()
         if (next != null) scheduler.scheduleRoutine(next) else scheduler.cancelRoutine()
     }
 
@@ -190,9 +202,9 @@ class RoutineEngine @Inject constructor(
         // nobody. Its row is simply not there; the next slot fires as usual.
         val from = maxOf(minOf(handled, now), now - LATE_LIMIT_MS)
         val zone = zone()
-        for ((routine, t) in timeRoutines()) {
+        for (routine in timeRoutines()) {
             // An edit means "from now on": slots before it are not owed.
-            Routines.slotsBetween(t, from, now, zone)
+            Routines.timeSlots(routine, from, now, zone)
                 .filter { it.at > routine.updatedAt }
                 .forEach { slot -> runCatching { fire(routine, slot.at, slot.date, slot.label, direct = false) } }
         }
@@ -214,7 +226,7 @@ class RoutineEngine @Inject constructor(
             mutex.withLock {
                 val now = System.currentTimeMillis()
                 val date = Instant.ofEpochMilli(now).atZone(zone()).toLocalDate()
-                runCatching { fire(routine, now, date, Routines.handSlotLabel(now), direct = true) }
+                runCatching { fire(routine, now, date, Routines.handSlotLabel(now), direct = true, byHand = true) }
             }
         }
     }
@@ -260,17 +272,35 @@ class RoutineEngine @Inject constructor(
             val date = Instant.ofEpochMilli(a.ringAt).atZone(zone).toLocalDate()
             val label = Routines.alarmSlotLabel(alarmUid, a.ringAt, zone)
             store.routines.value
-                .filter { it.enabled && it.isGeneral }
-                .filter { r -> (r.trigger as? RoutineTrigger.Alarm)?.let { it.alarmUid == null || it.alarmUid == alarmUid } == true }
+                .filter { r -> Routines.startedByAlarm(r, alarmUid) }
                 .forEach { r -> runCatching { fire(r, a.offAt, date, label, direct = true) } }
         }
     }
 
-    /** Runs [routine]'s steps in order for one firing. [direct] = eumeter is in front (an alarm was just answered on its screen). */
-    private suspend fun fire(routine: Routine, at: Long, date: LocalDate, slot: String, direct: Boolean) {
+    /**
+     * Runs [routine]'s steps in order for one firing. [direct] = eumeter is
+     * in front (an alarm was just answered on its screen).
+     *
+     * ONLY IF (§11.2): judged once, here, at the firing's instant. Not TRUE
+     * (false, or unknown) = nothing runs and NOTHING IS RECORDED, not even
+     * that it was looked at. [byHand] (Run now, its tile) runs regardless:
+     * the press is the person's own word. A routine another one runs
+     * ([chain] = its callers) is judged like any other firing.
+     */
+    private suspend fun fire(
+        routine: Routine, at: Long, date: LocalDate, slot: String, direct: Boolean,
+        byHand: Boolean = false, chain: List<String> = emptyList(),
+    ) {
+        if (!byHand && routine.onlyIf != null && !com.eumeter.ui.routine.Conditions.holds(routine.onlyIf, facts(routine, at))) return
         com.eumeter.ui.routine.RoutineRuns.mark(routine.uid, System.currentTimeMillis())
+        val here = chain + routine.uid
         for (step in routine.steps) {
             when (step) {
+                // RUN ANOTHER ROUTINE (§11.1): on, general, still here; never one already running in this firing, never too deep.
+                is RoutineStep.Run -> runCatching {
+                    if (Routines.mayRun(here, step.routineUid)) store.get(step.routineUid)?.takeIf { it.enabled && it.isGeneral }
+                        ?.let { fire(it, at, date, slot, direct, byHand = false, chain = here) }
+                }
                 is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot) }
                 is RoutineStep.Ask -> runCatching { ask(routine, step, slot, direct) }
                 is RoutineStep.BlockApps -> runCatching { block(routine, step, at, slot) }
@@ -278,6 +308,47 @@ class RoutineEngine @Inject constructor(
                 is RoutineStep.Unknown -> Unit
             }
         }
+    }
+
+    /**
+     * THE FACTS [r]'s "Only if" is judged from (ui-core ConditionFacts), read
+     * from the general record and the clock at [at]: nothing leaves the
+     * phone, nothing is asked of any other app.
+     */
+    private suspend fun facts(r: Routine, at: Long): com.eumeter.ui.routine.ConditionFacts {
+        val zone = zone()
+        val (start, end) = com.eumeter.ui.routine.Conditions.dayOf(at, zone)
+        val metrics = HashMap<String, com.eumeter.ui.routine.MetricFact>()
+        for (uid in com.eumeter.ui.routine.Conditions.metricUids(r.onlyIf)) {
+            val (m, _) = catalog.generalMetric(uid) ?: continue
+            val today = metricRepository.getRawEntriesInRange(m.id, start, end - 1)
+            val latest = metricRepository.getLatestEntry(m.id)?.takeIf { l -> today.none { it.id == l.id } }
+            metrics[uid] = com.eumeter.ui.routine.MetricFact.of(
+                (today + listOfNotNull(latest)).map {
+                    com.eumeter.ui.routine.MetricFact.Entry(it.timestamp, it.valueNumeric, it.valueInt, it.valueBool, it.isReset, it.isSummary)
+                }, start, end,
+            )
+        }
+        // the record's running sessions (paused counts), whichever device started them
+        val running = if (!com.eumeter.ui.routine.Conditions.asksSessions(r.onlyIf)) emptySet() else runCatching {
+            val rooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }.associate { it.id to it.uid }
+            roomDao.observeActiveSessions().first().mapNotNull { rooms[it.roomId] }.toSet()
+        }.getOrNull()
+        return com.eumeter.ui.routine.ConditionFacts(
+            at = at, zone = zone, selfUid = r.uid, runningRooms = running, metrics = metrics,
+            lastRun = { com.eumeter.ui.routine.RoutineRuns.lastRun(it) },
+            clockHidden = com.eumeter.ui.time.ClockHide.state.hidden(System.currentTimeMillis()),
+        )
+    }
+
+    /** Does [r]'s "Only if" hold right now? Null when it has none. For what is SAID about it; never stored. */
+    suspend fun conditionHolds(r: Routine): Boolean? =
+        r.onlyIf?.let { runCatching { com.eumeter.ui.routine.Conditions.holds(it, facts(r, System.currentTimeMillis())) }.getOrNull() }
+
+    /** "Not run today: condition not met", or null (Routines.notRunNote). */
+    suspend fun notRunNote(r: Routine): String? {
+        if (r.onlyIf == null) return null
+        return Routines.notRunNote(r, com.eumeter.ui.routine.RoutineRuns.lastRun(r.uid), conditionHolds(r), System.currentTimeMillis(), zone())
     }
 
     /**
@@ -349,6 +420,7 @@ class RoutineEngine @Inject constructor(
         const val KEY_HANDLED = "handled_through"
         const val KEY_LEDGER = "family_fired"
         const val KEY_CLOCK_UNTIL = "clock_hidden_until"
+        const val KEY_CLOCK_OUTSIDE_UNTIL = "clock_outside_until"
         const val KEY_SESSIONS = "sessions_followed"
         const val LATE_LIMIT_MS = 30 * 60_000L
     }

@@ -40,13 +40,31 @@ data class Routine(
     val enabled: Boolean = true,
     /** "general" in R1; a room's uid later (docs/ROUTINES.md §5.3). */
     val scope: String = Routines.SCOPE_GENERAL,
+    /**
+     * The FIRST thing that starts it (stored as "trigger"), or
+     * [RoutineTrigger.Hand] when nothing does: it then runs by hand, or
+     * when a room or another routine calls it (docs/ROUTINES.md §11.1).
+     */
     val trigger: RoutineTrigger,
     val steps: List<RoutineStep> = emptyList(),
     val createdAt: Long,
     val updatedAt: Long = createdAt,
     val raw: String? = null,
+    /** Every further trigger, in the order added (§11.1: "started by any number of triggers"). */
+    val more: List<RoutineTrigger> = emptyList(),
+    /** ONLY IF (§11.2): one condition tree; null = always. */
+    val onlyIf: RoutineCondition? = null,
 ) {
     val isGeneral: Boolean get() = scope.isBlank() || scope == Routines.SCOPE_GENERAL
+
+    /** Everything that starts it by itself, in order; empty = by hand or by call only. */
+    val triggers: List<RoutineTrigger> get() = (listOf(trigger) + more).filter { it !is RoutineTrigger.Hand }
+
+    /** This routine started by exactly [list] (none = by hand or by call only). */
+    fun withTriggers(list: List<RoutineTrigger>): Routine {
+        val own = list.filter { it !is RoutineTrigger.Hand }
+        return copy(trigger = own.firstOrNull() ?: RoutineTrigger.Hand(), more = own.drop(1))
+    }
 }
 
 sealed class RoutineTrigger {
@@ -80,6 +98,14 @@ sealed class RoutineTrigger {
         val paramLabels: Map<String, String> = emptyMap(),
         override val raw: String? = null,
     ) : RoutineTrigger()
+
+    /**
+     * BY HAND (§11.1): nothing starts it by itself. It runs from "Run now",
+     * from its home tile, or when a room's session or another routine calls
+     * it. Stored `{"kind":"hand"}` as the routine's "trigger", with an empty
+     * "triggers".
+     */
+    data class Hand(override val raw: String? = null) : RoutineTrigger()
 
     /** A trigger kind this build does not know (a later stage's): kept, never fired. */
     data class Unknown(override val raw: String) : RoutineTrigger()
@@ -170,6 +196,22 @@ sealed class RoutineStep {
         val length: com.eumeter.common.AppBlocks.Length = com.eumeter.common.AppBlocks.Length.FOR,
         val minutes: Int = 60,
         val until: String = "18:30",
+        /** Also outside eumeter: the platform's helper covers the system's clock in other apps (the phone: euhome; ClockHide.outside). */
+        val outside: Boolean = false,
+        override val raw: String? = null,
+    ) : RoutineStep()
+
+    /**
+     * RUN ANOTHER ROUTINE (docs/ROUTINES.md §11.1; Jim, 2026-11-22: "any
+     * routine can have defined actions and defined triggers"): the routine
+     * [routineUid] runs here, in this place of the order, under the same
+     * firing's slot, if it is on and its own "Only if" holds. Never itself,
+     * directly or through others ([Routines.wouldCycle], and the engines'
+     * own guard: [Routines.MAX_RUN_DEPTH]).
+     */
+    data class Run(
+        override val id: String,
+        val routineUid: String,
         override val raw: String? = null,
     ) : RoutineStep()
 
@@ -203,12 +245,19 @@ object Routines {
         val o = JSONObject(text ?: return null)
         val uid = str(o, "uid") ?: return null
         val created = o.optLong("createdAt", 0L)
+        val many = o.optJSONArray("triggers")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map(::triggerFrom).filter { it !is RoutineTrigger.Hand }
+        }
         Routine(
             uid = uid,
             name = o.optString("name", ""),
             enabled = o.optBoolean("enabled", true),
             scope = str(o, "scope") ?: SCOPE_GENERAL,
-            trigger = triggerFrom(o.optJSONObject("trigger")),
+            // "triggers" is the whole list when it is there; "trigger" alone is a routine from before 2026-11-22
+            trigger = if (many != null) many.firstOrNull() ?: RoutineTrigger.Hand(o.optJSONObject("trigger")?.takeIf { it.optString("kind") == "hand" }?.toString())
+                else triggerFrom(o.optJSONObject("trigger")),
+            more = many?.drop(1).orEmpty(),
+            onlyIf = Conditions.fromJson(o.opt("onlyIf")),
             steps = o.optJSONArray("steps")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::stepFrom) } }.orEmpty(),
             createdAt = created,
             updatedAt = o.optLong("updatedAt", created),
@@ -227,6 +276,7 @@ object Routines {
                 RoutineTrigger.Time(h, m, days, o.toString())
             }
             "alarm" -> RoutineTrigger.Alarm(str(o, "alarm")?.takeIf { it != "*" }, o.toString())
+            "hand" -> RoutineTrigger.Hand(o.toString())
             "family" -> {
                 val app = str(o, "app"); val trig = str(o, "trigger")
                 if (app == null || trig == null) RoutineTrigger.Unknown(o.toString())
@@ -279,8 +329,10 @@ object Routines {
                 length = com.eumeter.common.AppBlocks.Length.of(o.optString("length")),
                 minutes = o.optInt("minutes", 60),
                 until = o.optString("until", "18:30"),
+                outside = o.optBoolean("outside", false),
                 raw = o.toString(),
             )
+            "run" -> str(o, "routine")?.let { RoutineStep.Run(id, it, o.toString()) } ?: RoutineStep.Unknown(id, o.toString())
             else -> RoutineStep.Unknown(id, o.toString())
         }
     }
@@ -292,7 +344,10 @@ object Routines {
         put("name", r.name)
         put("enabled", r.enabled)
         put("scope", r.scope.ifBlank { SCOPE_GENERAL })
-        put("trigger", triggerJson(r.trigger))
+        put("trigger", triggerJson(r.triggers.firstOrNull() ?: (r.trigger as? RoutineTrigger.Hand ?: RoutineTrigger.Hand())))
+        put("triggers", JSONArray().also { a -> r.triggers.forEach { a.put(triggerJson(it)) } })
+        // absent = always; a condition this build cannot read is written back as it came
+        r.onlyIf?.let { put("onlyIf", Conditions.toJson(it)) } ?: remove("onlyIf")
         put("steps", JSONArray().also { a -> r.steps.forEach { a.put(stepJson(it)) } })
         put("createdAt", r.createdAt)
         put("updatedAt", r.updatedAt)
@@ -317,6 +372,7 @@ object Routines {
             put("label", t.label)
             put("paramLabels", mapJson(t.paramLabels))
         }
+        is RoutineTrigger.Hand -> obj(t.raw).apply { put("kind", "hand") }
         is RoutineTrigger.Unknown -> obj(t.raw)
     }
 
@@ -358,6 +414,12 @@ object Routines {
             put("length", s.length.key)
             put("minutes", s.minutes)
             put("until", s.until)
+            if (s.outside) put("outside", true) else remove("outside")
+        }
+        is RoutineStep.Run -> obj(s.raw).apply {
+            put("id", s.id)
+            put("kind", "run")
+            put("routine", s.routineUid)
         }
         is RoutineStep.Unknown -> obj(s.raw).apply { put("id", s.id) }
     }
@@ -450,6 +512,10 @@ object Routines {
      * once a day advances once a day). Two devices firing the same slot
      * compute the same index, and so write the same text into the same row.
      */
+    fun cycleIndex(r: Routine, date: LocalDate, zone: ZoneId): Long =
+        cycleIndex(r.triggers.singleOrNull() ?: RoutineTrigger.Hand(), r.createdAt, date, zone)
+
+    /** As above for one [trigger]: a routine with several triggers, or none, counts calendar days. */
     fun cycleIndex(trigger: RoutineTrigger, createdAt: Long, date: LocalDate, zone: ZoneId): Long {
         val start = Instant.ofEpochMilli(createdAt).atZone(zone).toLocalDate()
         if (!date.isAfter(start)) return 0L
@@ -495,7 +561,7 @@ object Routines {
             TextMode.CYCLE -> {
                 val items = step.list.map { it.trim() }.filter { it.isNotEmpty() }
                 if (items.isEmpty()) return null
-                items[Math.floorMod(cycleIndex(routine.trigger, routine.createdAt, date, zone), items.size.toLong()).toInt()]
+                items[Math.floorMod(cycleIndex(routine, date, zone), items.size.toLong()).toInt()]
             }
             TextMode.BY_TIME -> {
                 val table = parseByTime(step.list)
@@ -529,8 +595,13 @@ object Routines {
         is RoutineTrigger.Alarm -> if (t.alarmUid == null) "When any alarm is turned off"
             else "When ${alarmName(t.alarmUid) ?: "an alarm"} is turned off"
         is RoutineTrigger.Family -> familyLine(t)
+        is RoutineTrigger.Hand -> "By hand"
         is RoutineTrigger.Unknown -> "A trigger this version can't run"
     }
+
+    /** Every trigger of [r] on one line: "17:00 weekdays · When Wake up is turned off"; "By hand" when it has none. */
+    fun describeTriggers(r: Routine, alarmName: (String) -> String?): String =
+        r.triggers.takeIf { it.isNotEmpty() }?.joinToString(" · ") { describe(it, alarmName) } ?: "By hand"
 
     /** "eumaps · Arrive at a place · Home" — the app, the trigger, the values chosen (any = left out). */
     fun familyLine(t: RoutineTrigger.Family): String {
@@ -545,10 +616,8 @@ object Routines {
      * Does [r] run on [fire]? On, general (rooms come with R3's scopes), and
      * triggered by exactly that app's trigger with its parameters holding.
      */
-    fun matchesFire(r: Routine, fire: FamilyTriggers.Fire): Boolean {
-        val t = r.trigger as? RoutineTrigger.Family ?: return false
-        return r.enabled && r.isGeneral && FamilyTriggers.matches(t.app, t.trigger, t.params, fire)
-    }
+    fun matchesFire(r: Routine, fire: FamilyTriggers.Fire): Boolean =
+        r.enabled && r.isGeneral && r.triggers.any { t -> t is RoutineTrigger.Family && FamilyTriggers.matches(t.app, t.trigger, t.params, fire) }
 
     /** The routines [fire] runs, in the store's order. */
     fun routinesFor(all: List<Routine>, fire: FamilyTriggers.Fire): List<Routine> = all.filter { matchesFire(it, fire) }
@@ -556,10 +625,93 @@ object Routines {
     /** What [app]'s routines want of it ([FamilyTriggers.OP_WANTED]): each live general routine's trigger and parameters, once. */
     fun wantsOf(all: List<Routine>, app: String): List<FamilyTriggers.Want> =
         all.asSequence().filter { it.enabled && it.isGeneral }
-            .mapNotNull { it.trigger as? RoutineTrigger.Family }
+            .flatMap { r -> r.triggers.asSequence().filterIsInstance<RoutineTrigger.Family>() }
             .filter { com.eumeter.common.EuApps.current(it.app) == com.eumeter.common.EuApps.current(app) }   // a routine kept under the app's former name is still its
             .map { FamilyTriggers.Want(it.trigger, it.params.filterValues { v -> v.isNotBlank() && v != FamilyTriggers.ANY }) }
             .distinct().toList()
+
+    // ── Which triggers start a routine (§11.1) ────────────────────────────
+
+    /**
+     * Every time slot of [r] in (fromExclusive, toInclusive], oldest first,
+     * over ALL its time triggers. Two triggers that name the same minute of
+     * the same day are one slot (one label, so one firing and one row).
+     */
+    fun timeSlots(r: Routine, fromExclusive: Long, toInclusive: Long, zone: ZoneId): List<RoutineSlot> =
+        r.triggers.filterIsInstance<RoutineTrigger.Time>()
+            .flatMap { slotsBetween(it, fromExclusive, toInclusive, zone) }
+            .distinctBy { it.label }.sortedBy { it.at }
+
+    /** The first time slot of [r] strictly after [after], or null when no time starts it. */
+    fun nextFireAt(r: Routine, after: Long, zone: ZoneId): Long? =
+        r.triggers.filterIsInstance<RoutineTrigger.Time>().mapNotNull { nextFireAt(it, after, zone) }.minOrNull()
+
+    /** Does the alarm [alarmUid] being turned off start [r]? (On, general, and one of its triggers names it or any alarm.) */
+    fun startedByAlarm(r: Routine, alarmUid: String): Boolean =
+        r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Alarm && (it.alarmUid == null || it.alarmUid == alarmUid) }
+
+    // ── Run another routine (§11.1) ───────────────────────────────────────
+
+    /**
+     * How deep "run another routine" may go below the routine a trigger
+     * started: A runs B runs C runs D runs E, and E's own Run steps are
+     * skipped. With [wouldCycle] refusing loops in the editor this is only
+     * ever met by a chain that long, or by a loop that arrived by sync from
+     * two devices editing at once.
+     */
+    const val MAX_RUN_DEPTH = 4
+
+    /** The routines [r] runs, in step order. */
+    fun runTargets(r: Routine): List<String> = r.steps.filterIsInstance<RoutineStep.Run>().map { it.routineUid }
+
+    /**
+     * Would [from] running [target] make a routine run itself? True when
+     * [target] is [from], or reaches it through Run steps of the routines
+     * in [all] (as they are saved; [from] itself as it stands in the editor).
+     */
+    fun wouldCycle(all: List<Routine>, from: Routine, target: String): Boolean {
+        if (target == from.uid) return true
+        val byUid = all.associateBy { it.uid } + (from.uid to from)
+        val seen = HashSet<String>()
+        val todo = ArrayDeque(listOf(target))
+        while (todo.isNotEmpty()) {
+            val uid = todo.removeFirst()
+            if (!seen.add(uid)) continue
+            for (next in byUid[uid]?.let(::runTargets).orEmpty()) {
+                if (next == from.uid) return true
+                todo.addLast(next)
+            }
+        }
+        return false
+    }
+
+    /**
+     * THE ENGINES' OWN GUARD, whatever the editor allowed: may the firing
+     * whose callers are [chain] (the routine a trigger started first) go on
+     * into [target]? Not into a routine already running in this firing,
+     * and not deeper than [MAX_RUN_DEPTH].
+     */
+    fun mayRun(chain: List<String>, target: String): Boolean = target !in chain && chain.size <= MAX_RUN_DEPTH
+
+    /** The routines whose Run steps call [uid], in the store's order. */
+    fun callersOf(all: List<Routine>, uid: String): List<Routine> = all.filter { it.uid != uid && uid in runTargets(it) }
+
+    // ── Not run: said live, never stored (§11.2) ──────────────────────────
+
+    /**
+     * "Not run today: condition not met" for a routine's tile and its row
+     * in the list: it has an "Only if", it has not run on this device today,
+     * and the condition does not hold right now ([holds]; null = not known
+     * yet). Computed when shown. A routine that did not run records nothing.
+     */
+    fun notRunNote(r: Routine, lastRun: Long?, holds: Boolean?, now: Long, zone: ZoneId): String? {
+        if (r.onlyIf == null || holds != false) return null
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        if (lastRun != null && lastRun > 0 && Instant.ofEpochMilli(lastRun).atZone(zone).toLocalDate() == today) return null
+        return NOT_RUN_NOTE
+    }
+
+    const val NOT_RUN_NOTE = "Not run today: condition not met"
 
     // ── Block apps (§8) ───────────────────────────────────────────────────
 
@@ -619,7 +771,7 @@ object Routines {
     fun hideClockLine(s: RoutineStep.HideClock): String = "hide the clock " + when (s.length) {
         com.eumeter.common.AppBlocks.Length.FOR -> "for " + minutesLabel(s.minutes)
         com.eumeter.common.AppBlocks.Length.UNTIL -> "until " + s.until
-    }
+    } + if (s.outside) ", in other apps too" else ""
 
     // ── Called by a room (§11.3) ──────────────────────────────────────────
 

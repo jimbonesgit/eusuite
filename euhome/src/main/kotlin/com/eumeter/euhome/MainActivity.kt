@@ -80,6 +80,13 @@ class MainActivity : ComponentActivity() {
     // ── Where each thing stands, read on every return and every second while the page shows ──
     private var lock by mutableStateOf(Service.OFF)
     private var block by mutableStateOf(Service.OFF)
+    /** Hide the clock in other apps (ClockCoverService, ClockHiding): the access, whether a cover is up now, and what this phone has named. */
+    private var clock by mutableStateOf(Service.OFF)
+    private var clockActive by mutableStateOf(false)
+    private var clockLooked by mutableStateOf(false)
+    private var clockFoundBar by mutableStateOf(false)
+    private var clockFoundLock by mutableStateOf(false)
+    private var clockHand by mutableStateOf(ClockCover.ByHand())
     private var notifsOn by mutableStateOf(false)
     private var notifBound by mutableStateOf(false)
     private var notifCount by mutableStateOf(0)
@@ -183,6 +190,7 @@ class MainActivity : ComponentActivity() {
         live()
         // blocking in use: its notification's channel exists, so Android can ask here (once) whether euhome may post it
         if (block != Service.OFF || blocks.isNotEmpty()) Blocks.prepareChannel(this)
+        if (clock != Service.OFF) ClockHiding.prepareChannel(this)
         // a running block's notification, in the words that are true now (App blocking switched on or off meanwhile)
         if (blocks.isNotEmpty()) Blocks.serviceChanged(this)
         runCatching { Quiet.settle(this) }
@@ -203,6 +211,15 @@ class MainActivity : ComponentActivity() {
         now = System.currentTimeMillis()
         lock = LockService.state(this)
         block = BlockService.state(this)
+        val clockWas = clock
+        clock = ClockCoverService.state(this)
+        // switched on or off meanwhile: its notification says what is true now
+        if (clock != clockWas) runCatching { ClockHiding.notify(this) }
+        clockActive = ClockHiding.active(this, now)
+        clockLooked = ClockHiding.looked(this)
+        clockFoundBar = ClockHiding.foundBar(this)
+        clockFoundLock = ClockHiding.foundLock(this)
+        clockHand = ClockHiding.hand(this)
         notifBound = NotifService.connected
         notifCount = NotifService.packages(this).size
         blocks = runCatching { Blocks.pending(this) }.getOrDefault(blocks)
@@ -234,8 +251,11 @@ class MainActivity : ComponentActivity() {
             "through" -> "through"
             // a running block's notification (U107): the blocks at the top
             "blocks" -> "blocks"
+            // "…and in other apps (euhome)" turned on under eumeter's Hide the clock, or euhome's own notification
+            "clock" -> "clock"
             else -> return
         }
+        if (ask == "clock") ClockHiding.prepareChannel(this)
         if (ask == "block" || ask == "through") Blocks.prepareChannel(this)
         focusOn(key)
         if (ask == "bluetooth" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !bluetoothRefusedForGood() &&
@@ -281,7 +301,7 @@ class MainActivity : ComponentActivity() {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
     )
 
-    /** One of euhome's two accessibility services: its own switch (Android 10+, where the phone's Settings has that page), else the list lit on its row. */
+    /** One of euhome's accessibility services: its own switch (Android 10+, where the phone's Settings has that page), else the list lit on its row. */
     private fun accessibility(service: Class<*>, entry: String) {
         val name = ComponentName(this, service).flattenToString()
         open(
@@ -312,6 +332,13 @@ class MainActivity : ComponentActivity() {
         "Settings › Apps › Special app access › Do not disturb access › euhome",
         Intent("android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS", Uri.parse("package:$packageName")),
         Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+    )
+
+    /** Android's own lock-screen settings, where the always-on display is switched (it cannot be covered). */
+    private fun lockScreenSettings() = open(
+        "Settings › Display › Lock screen › “Always show time and info” (on some phones: Always On Display)",
+        Intent("android.settings.LOCK_SCREEN_SETTINGS"),
+        Intent(Settings.ACTION_DISPLAY_SETTINGS),
     )
 
     private fun ownNotifications() = open(
@@ -374,7 +401,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Extra naming the one thing to show: "bluetooth" | "dnd" | "settings" | "service" | "notifs" | "block" | "through" | "blocks". */
+        /** Extra naming the one thing to show: "bluetooth" | "dnd" | "settings" | "service" | "notifs" | "block" | "through" | "blocks" | "clock". */
         const val EXTRA_ASK = "com.eumeter.euhome.ASK"
         /** With "blocks": the id of the block whose End was pressed on its notification. */
         const val EXTRA_END = "com.eumeter.euhome.END"
@@ -442,6 +469,12 @@ class MainActivity : ComponentActivity() {
                                 else -> "${4 - through.size} of 4 allowed"
                             },
                         )
+                        StatusRow(
+                            "Hiding the clock in other apps",
+                            BlockWords.mark(clock),
+                            key = "clock",
+                            word = if (clockActive && BlockWords.working(clock)) "Covering now" else null,
+                        )
                         val quick = listOfNotNull(settingsOn, dndOn, bluetoothOn.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S })
                         StatusRow(
                             "Quick-settings switches",
@@ -463,6 +496,7 @@ class MainActivity : ComponentActivity() {
                             "eumeter keeps working and nothing in your record is lost. What stops: locking the screen, the power menu and the shade from eumeter's home; " +
                                 "notification dots and the bell (what the bell kept on this phone goes with euhome); phone-use entries; " +
                                 "app blocks — a running block ends at once, and finished blocks eumeter has not collected yet are lost; " +
+                                "the cover over the clock in other apps; " +
                                 "letting people through a block; the quick-settings switches; other apps' widgets on eumeter's home. " +
                                 "Android takes back every access euhome was given.",
                             title = "If you uninstall euhome",
@@ -622,6 +656,83 @@ class MainActivity : ComponentActivity() {
                                 "and everyone else's wait quietly until the block ends — then one notification says what came, and eumeter's bell has them. " +
                                 "Alarms always ring. A second call from the same number within 15 minutes rings too. " +
                                 "Nothing here is used unless a block asks for it.",
+                        )
+                    }
+                    // HIDE THE CLOCK IN OTHER APPS (docs/ROUTINES.md §11.4; Jim, 2026-11-22):
+                    // a third, separate switch, asked for only when eumeter's "…and in other
+                    // apps (euhome)" is turned on. Said plainly: what the access is, and what
+                    // euhome does with it.
+                    Sect("clock") {
+                        EuSection("Hide the clock in other apps")
+                        Gap(8)
+                        Stand(BlockWords.mark(clock), BlockWords.stateLine(clock, "euhome · Hide the clock"))
+                        if (clock == Service.OFF) {
+                            Gap(4)
+                            Text(
+                                "For one thing only: while a routine or room in eumeter hides the clock “and in other apps”, euhome covers the clock in Android's status bar and on the lock screen. " +
+                                    "Battery and signal stay. Android's warning will say this access can see what is on screen; that is true of the access. " +
+                                    "euhome uses it only to ask Android's own system bar where its clock is, reads no text and no app's content, and does nothing while no clock is hidden. " +
+                                    "Everything else in euhome and eumeter works without it; without it the clock is hidden on eumeter's own screens only.",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Gap(8)
+                        Open(clock != Service.OFF, "Accessibility settings", "Turn on…") { accessibility(ClockCoverService::class.java, "euhome · Hide the clock") }
+                        if (clock == Service.OFF) {
+                            Hint(
+                                "Android opens the switch for “euhome · Hide the clock”, or its Accessibility list. In the list pick “euhome · Hide the clock” " +
+                                    "(not plain “euhome”, the lock, nor “euhome · App blocking”), switch it on, and confirm Android's warning.",
+                            )
+                            Restricted()
+                        } else Hint("To switch it off again: Accessibility settings, “euhome · Hide the clock”, off. The clock then stays hidden on eumeter's own screens only.")
+                        if (clockActive && BlockWords.working(clock)) {
+                            Gap(8)
+                            Text("The clock is covered now.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                            TextButton(onClick = { ClockHiding.showAgain(this@MainActivity); live() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Show the clock") }
+                        }
+                        if (clock != Service.OFF) ClockCover.foundLine(clockLooked, clockFoundBar, clockFoundLock)?.let { Hint(it) }
+                        // BY HAND, only on a phone whose system bar has not named its status-bar clock
+                        if (clock != Service.OFF && clockLooked && !clockFoundBar) {
+                            Gap(4)
+                            Text("Where the status bar's clock is on this phone", style = MaterialTheme.typography.bodyMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                for (side in ClockCover.Side.entries) {
+                                    if (side == clockHand.side) FilledTonalButton(onClick = { }) { EuLabel(side.word) }
+                                    else TextButton(onClick = { ClockHiding.setHand(this@MainActivity, clockHand.copy(side = side)); live() }) { EuLabel(side.word) }
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { ClockHiding.setHand(this@MainActivity, clockHand.narrower()); live() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Narrower") }
+                                Spacer(Modifier.width(24.dp))
+                                TextButton(onClick = { ClockHiding.setHand(this@MainActivity, clockHand.wider()); live() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Wider") }
+                            }
+                            Hint("The cover moves at once while a clock is hidden: set it with another app open, until it sits over the clock and clear of battery and signal.")
+                        }
+                        Gap(8)
+                        Text(
+                            "The always-on display (the time on a dark, sleeping screen) can't be covered by any app. To keep the time off it, switch it off in Android's settings.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { lockScreenSettings() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Lock screen settings") }
+                        if (clock != Service.OFF && !canTell) {
+                            Gap(8)
+                            Grant(
+                                "“Show the clock” in the shade while a cover is up", "its notifications", false,
+                                "Android opens euhome's own notification settings: switch “All euhome notifications” on.",
+                            ) { ownNotifications() }
+                        }
+                        InEumeter("Switched on per routine or room in eumeter: “Hide the clock”, then “…and in other apps (euhome)”. To bring the clock back early: “Show the clock” here, on euhome's notification, or in the gear on eumeter's home.")
+                        About(
+                            "While eumeter hides the clock “and in other apps”, euhome draws a small plain patch over the clock in Android's status bar, " +
+                                "in the header of the pulled-down shade and on the lock screen, wherever this phone says where that clock is. Touches go through it.\n\n" +
+                                "The access: Android only lets an accessibility service draw over its status bar, and such a service is able to look at what is on screen; Android's warning says so. " +
+                                "What euhome does with it: while a clock is hidden it is told that the windows on screen changed, never what is in them, " +
+                                "and asks Android's own system bar, never an app, where its clock is; it reads the place, not the text. " +
+                                "While no clock is hidden it asks Android for nothing. It keeps nothing, and euhome has no internet access.\n\n" +
+                                "What it can't cover: the always-on display; the times on other apps' notifications in the shade (eumeter's “Hold notifications in the bell” takes those down instead); " +
+                                "a clock an app draws itself, such as a clock widget; and the blink between the screen changing and the patch following. " +
+                                "The patch is black or white with the phone's dark mode: it can't take the bar's exact colour without reading the screen, which euhome does not do.",
                         )
                     }
                     // QUICK-SETTINGS SWITCHES (Jim, 2026-11-07): the few Android

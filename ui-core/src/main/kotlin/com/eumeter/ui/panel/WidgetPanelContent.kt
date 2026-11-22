@@ -293,8 +293,13 @@ fun WidgetPanelContent(
                 if (spec?.kind == WidgetKind.ROUTINE && spec.routineUid.isNotBlank()) {
                     val last = com.eumeter.ui.routine.RoutineRuns.lastRun(spec.routineUid)
                     val clockHidden = com.eumeter.ui.time.ClockHide.hidden
-                    val line = remember(last, liveTimeText(), clockHidden) {
-                        com.eumeter.ui.routine.RoutineRuns.label(last, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), clock = !clockHidden)
+                    // "Not run today: condition not met" (docs/ROUTINES.md §11.2): judged while the tile shows, never stored
+                    val minute = liveTimeText()
+                    val notRun by androidx.compose.runtime.produceState<String?>(null, spec.routineUid, last, minute) {
+                        value = runCatching { com.eumeter.ui.routine.RoutineTiles.note?.invoke(spec.routineUid) }.getOrNull()
+                    }
+                    val line = remember(last, minute, clockHidden, notRun) {
+                        notRun ?: com.eumeter.ui.routine.RoutineRuns.label(last, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), clock = !clockHidden)
                     }
                     Text(
                         line,

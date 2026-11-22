@@ -778,7 +778,14 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             r != null
         }
         com.eumeter.ui.routine.RoutineTiles.edit = { uid -> DesktopRoutineOpen.uid = uid; goTo(Tab.SETTINGS) }
+        // "Not run today: condition not met" on the tile (docs/ROUTINES.md §11.2): judged when asked, never stored
+        com.eumeter.ui.routine.RoutineTiles.note = { uid ->
+            withContext(Dispatchers.IO) {
+                com.eumeter.desktop.store.DesktopRoutines.get(store, uid)?.takeIf { it.onlyIf != null }?.let { routineEngine.notRunNote(it) }
+            }
+        }
         onDispose {
+            com.eumeter.ui.routine.RoutineTiles.note = null
             com.eumeter.ui.routine.RoutineTiles.run = null
             com.eumeter.ui.routine.RoutineTiles.exists = null
             com.eumeter.ui.routine.RoutineTiles.edit = null

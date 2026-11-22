@@ -163,6 +163,8 @@ object Bell {
     fun follow(ctx: Context, now: FamilyContext) {
         // eumeter's "Hide the clock" travels with the same word (docs/ROUTINES.md §11.4)
         runCatching { Blocks.followClock(ctx, now.hideClockNow) }
+        // "…and in other apps": euhome's cover over the system's clock (ClockHiding), behind its own access
+        runCatching { ClockHiding.follow(ctx, now) }
         val p = prefs(ctx)
         val want = now.onlyInBellNow
         val had = p.getBoolean(K_ROOM, false)

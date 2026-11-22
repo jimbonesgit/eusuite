@@ -43,6 +43,13 @@ class FamilyAnnouncer @Inject constructor(
         // HIDE THE CLOCK (docs/ROUTINES.md §11.4): a routine's step starting or ending, or the
         // person bringing the clock back by hand, is told to the family like a change of room.
         com.eumeter.ui.time.ClockHide.listeners += { _ -> clockTick.value++ }
+        // "…and in other apps": on a phone that is euhome's cover, behind its own access
+        // (asked on euhome's page the moment the person turns the option on; eumeter holds none)
+        com.eumeter.ui.time.ClockHide.outsideHost = object : com.eumeter.ui.time.ClockHide.Outside {
+            override fun available() = com.eumeter.app.data.launcher.Euhome.installed(context)
+            override fun ready() = com.eumeter.app.data.launcher.Euhome.clockCoverOn(context)
+            override fun setUp() { com.eumeter.app.data.launcher.Euhome.askQuickGrant(context, "clock") }
+        }
         combine(activeRoomStore.activeRoomId, roomDao.observeRooms(), roomDao.observeActiveSessions(), OwnSessions.followed, clockTick) { viewing, rooms, sessions, followed, _ ->
             val live = rooms.filter { it.deletedAt == null }.associateBy { it.id }
             // A RUNNING SESSION'S ROOM comes first (Jim, 2026-11-18: "hold
@@ -74,9 +81,15 @@ class FamilyAnnouncer @Inject constructor(
             // the room's rule feeds the one clock state (ui-core ClockHide); what the family
             // hears is what holds NOW: a clock brought back by hand is not hidden for them either
             val roomAsks = base.rulesOn && base.rules.hideClock
-            com.eumeter.ui.time.ClockHide.update { it.copy(roomAsks = roomAsks) }
-            val hidden = com.eumeter.ui.time.ClockHide.state.hidden(System.currentTimeMillis())
-            base.copy(rules = base.rules.copy(hideClock = base.rules.hideClock && hidden), hideClock = hidden && !roomAsks)
+            com.eumeter.ui.time.ClockHide.update { it.copy(roomAsks = roomAsks, roomOutside = roomAsks && base.rules.hideClockOutside) }
+            val at = System.currentTimeMillis()
+            val st = com.eumeter.ui.time.ClockHide.state
+            val hidden = st.hidden(at)
+            base.copy(
+                rules = base.rules.copy(hideClock = base.rules.hideClock && hidden), hideClock = hidden && !roomAsks,
+                // euhome's cover in other apps: whether, and when it ends by itself (a routine's step)
+                hideClockOutside = st.outside(at), hideClockOutsideUntil = st.outsideUntil(at),
+            )
         }.distinctUntilChanged().onEach { now ->
             latest = now
             announce(now)

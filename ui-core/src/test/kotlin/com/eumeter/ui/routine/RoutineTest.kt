@@ -42,7 +42,8 @@ class RoutineTest {
     fun `unknown fields at every level survive a read and a save`() {
         val json = JSONObject(Routines.toJson(evening()))
         json.put("guards", JSONObject().put("notYetToday", true))
-        json.getJSONObject("trigger").put("window", "17:00-19:00")
+        // "triggers" is the list a routine is read from since 2026-11-22; "trigger" repeats its first
+        json.getJSONArray("triggers").getJSONObject(0).put("window", "17:00-19:00")
         json.getJSONArray("steps").getJSONObject(0).put("futureFlag", 3)
         json.getJSONArray("steps").put(JSONObject().put("id", "s9").put("kind", "present").put("page", "p1"))
         val read = Routines.fromJson(json.toString())!!
@@ -58,7 +59,7 @@ class RoutineTest {
 
     @Test
     fun `an unknown trigger kind is kept, not turned into a time`() {
-        val json = JSONObject(Routines.toJson(evening())).put("trigger", JSONObject().put("kind", "unlock").put("first", true))
+        val json = JSONObject(Routines.toJson(evening())).put("triggers", org.json.JSONArray().put(JSONObject().put("kind", "unlock").put("first", true)))
         val read = Routines.fromJson(json.toString())!!
         assertTrue(read.trigger is RoutineTrigger.Unknown)
         assertEquals("unlock", JSONObject(Routines.toJson(read)).getJSONObject("trigger").getString("kind"))
@@ -210,6 +211,18 @@ class RoutineTest {
         assertEquals("hideClock", back.getString("kind"))
         assertEquals(30, back.getInt("minutes"))
         assertEquals("kept", back.getString("later"))
+    }
+
+    @Test fun hideClockInOtherAppsIsKeptWithTheStepAndSaid() {
+        val raw = """{"uid":"r1","name":"Deep work","createdAt":5,"trigger":{"kind":"time","at":"09:00"},
+            "steps":[{"id":"s1","kind":"hideClock","length":"for","minutes":60,"outside":true}]}"""
+        val r = Routines.fromJson(raw)!!
+        val step = r.steps.single() as RoutineStep.HideClock
+        assertTrue(step.outside)
+        assertEquals("hide the clock for 1 h, in other apps too", Routines.hideClockLine(step))
+        // switched off again: the word goes from the row
+        val off = org.json.JSONObject(Routines.toJson(r.copy(steps = listOf(step.copy(outside = false))))).getJSONArray("steps").getJSONObject(0)
+        assertFalse(off.has("outside"))
     }
 
     @Test fun hideClockEndsAfterItsMinutesOrAtTheNextTime() {
