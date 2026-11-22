@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a long press on eulock's icon offers (2026-11-22: the launcher could
+     reach nothing in it): Search and Codes. Each opens eulock at that place
+     once it is unlocked; arriving opens nothing by itself (MainActivity.takeDoor). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="com.eumeter.keys.SEARCH"
+            android:targetPackage="com.eumeter.keys"
+            android:targetClass="com.eumeter.keys.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="codes"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_codes"
+        android:shortcutShortLabel="@string/shortcut_codes"
+        android:shortcutLongLabel="@string/shortcut_codes_long">
+        <intent
+            android:action="com.eumeter.keys.CODES"
+            android:targetPackage="com.eumeter.keys"
+            android:targetClass="com.eumeter.keys.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- eulock's ONLY permission: to show the system's own fingerprint /
-         screen-lock prompt for quick unlock. Granted at install, never asked
+    <!-- eulock's ONLY permission: to show the system's own fingerprint
+         prompt for quick unlock. Granted at install, never asked
          for, reads nothing. NO INTERNET, ever (docs/EULOCK.md §3). The
          autofill service below needs no permission of eulock's own; the
          person switches it on in Android's settings when they want it. -->
@@ -41,6 +41,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A long press on the icon: Search, Codes (res/xml/shortcuts.xml). -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- A one-time-code key as a link (what a 2FA QR code holds): the
                  phone's scanner, a camera or a browser can hand it to eulock.
                  Arriving saves nothing — see MainActivity.takeCode. -->

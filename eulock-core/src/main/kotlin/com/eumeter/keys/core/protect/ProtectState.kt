@@ -70,6 +70,9 @@ data class ProtectState(
     companion object {
         const val RETRY_MS = 60 * 60_000L
 
+        /** True when there IS a state and it can't be read: [parse] then gives the empty one, which must be said, not passed off as "nothing was ever switched on". */
+        fun damaged(text: String?): Boolean = !text.isNullOrBlank() && runCatching { JSONObject(text) }.isFailure
+
         fun parse(text: String?): ProtectState = runCatching {
             val o = JSONObject(text ?: return ProtectState())
             val apps = HashMap<String, AppState>()

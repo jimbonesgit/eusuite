@@ -39,6 +39,7 @@ import com.eumeter.keys.ui.Label
 import com.eumeter.keys.ui.LockPlatform
 import com.eumeter.keys.ui.WeighedButton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -56,21 +57,31 @@ import kotlin.coroutines.resume
  * eulock on the phone. Its files live in its own app storage (no backup, no
  * device-to-device transfer: see data_extraction_rules.xml):
  *
- *   files/device.json      this phone's record
+ *   files/device.json      this phone's record (and device.json.bak, its copy: see [loadDevice])
  *   files/vault-local/     this phone's private copy of the vault
+ *
+ * A PIN or passphrase for eulock (2026-11-22, Jim: "fingerprint is easiest,
+ * phone pin/password fine for most cases"): the phrase's 32 bytes in the
+ * desktop's own passphrase wrap (PassphraseWrap: PBKDF2-HMAC-SHA256, 600 000
+ * rounds, AES-256-GCM), and that wrap sealed once more by an AES key this
+ * phone's keystore holds and never gives out (no fingerprint asked: the PIN is
+ * the question). So the file alone is not enough to try PINs against — the
+ * phone itself has to do every try — and eulock makes wrong tries wait
+ * (core Tries). It is eulock's own PIN, never the screen lock's: see below.
  *
  * Fingerprint unlock: the phrase's 32 bytes sealed by an Android keystore AES
  * key that needs a strong biometric (class 3: the fingerprint) for EVERY use
  * (timeout 0), through the system's own prompt. The key never leaves the
  * keystore, and the phone destroys it when a fingerprint is ADDED or the
  * screen lock is removed — so a finger enrolled by someone who learned the
- * PIN opens nothing; the 24 words are asked again and it can be turned on
- * afresh. Losing the key loses nothing: the words still open the vault.
+ * PIN opens nothing; eulock's own PIN or passphrase (or, without one, the 24
+ * words) opens it and the fingerprint can be turned on afresh.
  *
  * The screen lock (PIN/pattern) is deliberately NOT accepted in the
  * fingerprint's place. A key that takes the screen lock is not destroyed by a
  * new fingerprint, so accepting it would make the phone's PIN a second key to
- * the vault; the fallback for a finger that won't read is the 24 words.
+ * the vault; the fallback for a finger that won't read is eulock's own PIN or
+ * passphrase, and the 24 words.
  * (Until 2026-11-17 the key took either; such a key, if one exists, still
  * opens with the fingerprint and is replaced the next time it is turned on.)
  */
@@ -89,9 +100,10 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     override val deviceWord = "phone"
     override val quickName = "fingerprint"
     override val quickSwitchLabel = "Unlock with fingerprint"
-    override val quickRevealsPhrase = false
-    override val quickNote = "If a fingerprint is added to this phone later, the phone switches this off and eulock asks for the 24 words once more."
+    override val quickNote = "If a fingerprint is added to this phone later, the phone switches this off; your PIN, passphrase or 24 words then open eulock, and it can be turned on again."
     override val quickNeedsSecret = false
+    override val offersPin = true
+    override val typedMin = 6
 
     /** eulock › Protect: sealed backups of the family's apps (AndroidProtect). */
     override val protect: com.eumeter.keys.ui.ProtectPlatform by lazy { AndroidProtect(ctx) }
@@ -99,23 +111,48 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     /** Set by the screen's owner: eulock is sending the person out for something it waits on. */
     var errand: () -> Unit = {}
 
+    /**
+     * Something did not happen (a chooser that won't open, a picture with no
+     * code in it). eulock's own screen sets this to its notice that stays
+     * until put away; elsewhere it is a toast.
+     */
+    var problem: (String) -> Unit = { toast(it) }
+
     override fun quickAvailable(): Boolean =
         ctx.getSystemService(BiometricManager::class.java).canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
     private val recordFile get() = AtomicFile(File(ctx.filesDir, "device.json"))
+    /**
+     * A second copy of the record, written after every good save. The record
+     * now holds the only way into a vault whose words aren't written down yet
+     * (its PIN's wrap), so one damaged file must not be the end of it. Nothing
+     * in it is readable: the wraps are sealed as in the first copy.
+     */
+    private val recordCopy get() = AtomicFile(File(ctx.filesDir, "device.json.bak"))
     private val localDir get() = File(ctx.filesDir, "vault-local")
 
-    override fun loadDevice(): DeviceRecord? =
-        runCatching { DeviceRecord.parse(recordFile.readFully().toString(Charsets.UTF_8)) }.getOrNull()
+    private fun read(f: AtomicFile): DeviceRecord? = runCatching { DeviceRecord.parse(f.readFully().toString(Charsets.UTF_8)) }.getOrNull()
+
+    override fun loadDevice(): DeviceRecord? = read(recordFile) ?: read(recordCopy)
+
+    /** A record file is there, and neither it nor its copy can be read: said as damage, never shown as a first run. */
+    override fun deviceDamaged(): Boolean =
+        (recordFile.baseFile.exists() || recordCopy.baseFile.exists()) && loadDevice() == null
 
     override fun saveDevice(record: DeviceRecord) {
-        val f = recordFile
+        val bytes = record.toJson().toByteArray(Charsets.UTF_8)
+        write(recordFile, bytes)
+        runCatching { write(recordCopy, bytes) }
+    }
+
+    private fun write(f: AtomicFile, bytes: ByteArray) {
         val out = f.startWrite()
-        try { out.write(record.toJson().toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: IOException) { f.failWrite(out); throw e }
+        try { out.write(bytes); f.finishWrite(out) } catch (e: IOException) { f.failWrite(out); throw e }
     }
 
     override fun forgetDevice() {
         recordFile.delete()
+        recordCopy.delete()
         localDir.deleteRecursively()
     }
 
@@ -207,6 +244,56 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
 
     private fun dropAlias(alias: String) { runCatching { keystore().deleteEntry(alias) } }
 
+    // ---- the PIN or passphrase ---------------------------------------------------
+
+    private fun pinAlias(deviceId: String) = "eulock.pin.$deviceId"
+
+    /**
+     * The desktop's passphrase wrap of the phrase's bytes, sealed once more by
+     * a key only this phone's keystore holds (see the class note). The key
+     * asks for no fingerprint: the PIN is what is being asked.
+     */
+    override suspend fun wrapPin(entropy: ByteArray, deviceId: String, secret: CharArray): JSONObject? = withContext(Dispatchers.Default) {
+        runCatching {
+            val inner = com.eumeter.keys.core.PassphraseWrap.wrap(entropy, secret, deviceId)
+            val alias = pinAlias(deviceId)
+            val key = (keystore().getKey(alias, null) as? SecretKey)
+                ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+                    init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build())
+                    generateKey()
+                }
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+            val blob = c.doFinal(inner.toString().toByteArray(Charsets.UTF_8))
+            val b64 = Base64.getEncoder()
+            JSONObject().put("type", PIN_TYPE).put("alias", alias).put("iv", b64.encodeToString(c.iv)).put("blob", b64.encodeToString(blob))
+        }.getOrNull()
+    }
+
+    override suspend fun unwrapPin(pin: JSONObject, deviceId: String, secret: CharArray): ByteArray? = withContext(Dispatchers.Default) {
+        if (pin.optString("type") != PIN_TYPE) return@withContext null
+        runCatching {
+            val key = keystore().getKey(pin.getString("alias"), null) as? SecretKey ?: return@runCatching null
+            val b64 = Base64.getDecoder()
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, b64.decode(pin.getString("iv")))) }
+            val inner = JSONObject(String(c.doFinal(b64.decode(pin.getString("blob"))), Charsets.UTF_8))
+            com.eumeter.keys.core.PassphraseWrap.unwrap(inner, secret, deviceId)
+        }.getOrNull()
+    }
+
+    override fun dropPin(pin: JSONObject?) {
+        pin?.optString("alias")?.takeIf { it.startsWith("eulock.pin.") }?.let { dropAlias(it) }
+    }
+
+    /** False only when the keystore answers and has no such key; any other trouble leaves the PIN as it is. */
+    override fun pinUsable(pin: JSONObject): Boolean {
+        if (pin.optString("type") != PIN_TYPE) return true
+        return try { keystore().getKey(pin.getString("alias"), null) != null } catch (_: Exception) { true }
+    }
+
     /**
      * The system's own fingerprint prompt, bound to [cipher]: the key answers
      * only to a fingerprint the phone itself has just checked. Null if
@@ -285,16 +372,64 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     override fun FolderButton(text: String, startAt: String, weighty: Boolean, onPicked: (ref: String, label: String) -> Unit) {
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
-                ctx.contentResolver.takePersistableUriPermission(uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                prefs.edit().putString(LAST_FOLDER, uri.toString()).apply()
-                onPicked(uri.toString(), DocumentFile.fromTreeUri(ctx, uri)?.name ?: "your folder")
+                // A folder Android won't let eulock keep using (some providers refuse) is said, not half-chosen.
+                val kept = runCatching {
+                    ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }.isSuccess
+                if (!kept) problem("That folder can't be used: Android didn't let eulock keep access to it. Choose another.")
+                else {
+                    prefs.edit().putString(LAST_FOLDER, uri.toString()).apply()
+                    onPicked(uri.toString(), DocumentFile.fromTreeUri(ctx, uri)?.name ?: "your folder")
+                }
             }
         }
-        WeighedButton(weighty, onClick = { errand(); launcher.launch(chooserStart(startAt)) }, modifier = Modifier.fillMaxWidth()) {
+        WeighedButton(weighty, onClick = {
+            errand()
+            runCatching { launcher.launch(chooserStart(startAt)) }.onFailure { problem("This phone has no folder chooser to open.") }
+        }, modifier = Modifier.fillMaxWidth()) {
             IconLabel(Icons.Outlined.Folder, text)
         }
     }
+
+    /**
+     * Saving an export: Android's own "save as" page, then the bytes written
+     * into the file it made. The bytes are made only after the place is
+     * chosen, off the main thread, and wiped once written; a file that
+     * couldn't be filled is removed again rather than left empty.
+     */
+    @Composable
+    override fun SaveButton(text: String, name: String, weighty: Boolean, enabled: Boolean, make: () -> ByteArray?, onDone: (where: String?, error: String?) -> Unit) {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val makeNow = androidx.compose.runtime.rememberUpdatedState(make)
+        val doneNow = androidx.compose.runtime.rememberUpdatedState(onDone)
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+            if (uri != null) scope.launch {
+                var where: String? = null
+                val error = withContext(Dispatchers.IO) {
+                    val remove = { runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, uri) } }
+                    val bytes = runCatching { makeNow.value() }.getOrElse { remove(); return@withContext it.message ?: it.javaClass.simpleName }
+                    if (bytes == null) { remove(); return@withContext "" }   // make() has said why
+                    try {
+                        (ctx.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file couldn't be opened")).use { it.write(bytes) }
+                        where = DocumentFile.fromSingleUri(ctx, uri)?.name ?: name
+                        null
+                    } catch (e: Exception) { remove(); e.message ?: e.javaClass.simpleName } finally { bytes.fill(0) }
+                }
+                when (error) { null -> doneNow.value(where, null); "" -> {}; else -> doneNow.value(null, error) }
+            }
+        }
+        WeighedButton(weighty, onClick = {
+            errand()
+            runCatching { launcher.launch(name) }.onFailure { onDone(null, "this phone has no file chooser to open") }
+        }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Label(text) }
+    }
+
+    // ---- filling in other apps -----------------------------------------------------
+
+    override val fillName = "Autofill"
+    override val fillAbout = "eulock fills your usernames and passwords in for you in apps and browsers."
+    override fun fillOn(): Boolean =
+        runCatching { activity?.getSystemService(android.view.autofill.AutofillManager::class.java)?.hasEnabledAutofillServices() == true }.getOrDefault(false)
 
     @Composable
     override fun FileButton(text: String, onPicked: (name: String, open: () -> java.io.InputStream) -> Unit) {
@@ -304,11 +439,14 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
                 onPicked(name) { ctx.contentResolver.openInputStream(uri) ?: throw IOException("can't open $name") }
             }
         }
-        FilledTonalButton(onClick = { errand(); launcher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Label(text) }
+        FilledTonalButton(onClick = {
+            errand()
+            runCatching { launcher.launch(arrayOf("*/*")) }.onFailure { problem("This phone has no file chooser to open.") }
+        }, modifier = Modifier.fillMaxWidth()) { Label(text) }
     }
 
     @Composable
-    override fun codeScanner(onScanned: (String) -> Unit): (() -> Unit)? = rememberCodeScanner(ctx, errand, { toast(it) }, onScanned)
+    override fun codeScanner(onScanned: (String) -> Unit): (() -> Unit)? = rememberCodeScanner(ctx, errand, { problem(it) }, onScanned)
 
     @Composable
     override fun ExtraSettings(model: com.eumeter.keys.ui.LockModel) { activity?.let { AutofillSettings(it) } }
@@ -317,6 +455,8 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
 
     companion object {
         const val TYPE = "android-keystore"
+        /** A PIN's wrap: PassphraseWrap inside, a keystore key's seal outside. */
+        const val PIN_TYPE = "android-pin"
         const val CLIP_LABEL = "eulock"
         const val LAST_FOLDER = "lastFolder"
     }

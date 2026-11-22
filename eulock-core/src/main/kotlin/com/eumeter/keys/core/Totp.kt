@@ -69,7 +69,33 @@ object Totp {
         return out.toByteArray()
     }
 
-    private fun decode(s: String) = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
+    /** RFC 4648 base32 without padding: how a key's bytes are written in a link. */
+    fun base32Of(bytes: ByteArray): String {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+        val out = StringBuilder()
+        var buffer = 0; var bits = 0
+        for (b in bytes) {
+            buffer = (buffer shl 8) or (b.toInt() and 0xff); bits += 8
+            while (bits >= 5) { bits -= 5; out.append(alphabet[(buffer shr bits) and 31]) }
+            buffer = buffer and ((1 shl bits) - 1)
+        }
+        if (bits > 0) out.append(alphabet[(buffer shl (5 - bits)) and 31])
+        return out.toString()
+    }
+
+    /** [spec] as the otpauth://totp/… link [parse] reads back: how a key that arrived another way is stored in an entry. */
+    fun link(spec: Spec): String {
+        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+        val issuer = spec.issuer?.takeIf { it.isNotBlank() }
+        val label = listOfNotNull(issuer, spec.account?.takeIf { it.isNotBlank() }).joinToString(":") { enc(it) }
+        return "otpauth://totp/$label?secret=${base32Of(spec.secret)}" +
+            (issuer?.let { "&issuer=${enc(it)}" } ?: "") +
+            (if (spec.algorithm != "SHA1") "&algorithm=${spec.algorithm}" else "") +
+            (if (spec.digits != 6) "&digits=${spec.digits}" else "") +
+            (if (spec.period != 30) "&period=${spec.period}" else "")
+    }
+
+    internal fun decode(s: String) = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
 }
 
 /**
@@ -86,6 +112,13 @@ object OtpScan {
             val account: String get() = spec.account.orEmpty()
         }
         class No(val why: String) : Result
+        /**
+         * An authenticator app's export (Google Authenticator's "Transfer
+         * accounts" code): several keys in one. [skipped] names what it held
+         * that eulock can't use, each with why; [part] is "2 of 3" when the app
+         * split the export over several codes, else empty.
+         */
+        class Many(val keys: List<Key>, val skipped: List<String>, val part: String) : Result
     }
 
     fun read(scanned: String): Result {
@@ -93,9 +126,7 @@ object OtpScan {
         val lower = t.lowercase()
         return when {
             t.isEmpty() -> Result.No("The code was empty.")
-            lower.startsWith("otpauth-migration:") -> Result.No(
-                "That code is an authenticator app's export (several keys in one). eulock can't read those; " +
-                    "scan the code the site itself shows.")
+            lower.startsWith("otpauth-migration:") -> migration(t)
             lower.startsWith("otpauth://hotp") -> Result.No(
                 "That is a counter-based key. eulock makes time-based codes only.")
             lower.startsWith("otpauth://totp") ->
@@ -104,6 +135,107 @@ object OtpScan {
             else -> Result.No("That code isn't a one-time-code key.")
         }
     }
+}
+
+/**
+ * A protocol-buffers message, read by hand (no library): only what
+ * [OtpScan.migration] needs — varints and length-delimited fields; the other
+ * wire types are stepped over. Anything malformed throws, and the caller says
+ * the code is damaged.
+ */
+private class Pb(private val b: ByteArray) {
+    private var i = 0
+    val more: Boolean get() = i < b.size
+    fun varint(): Long {
+        var v = 0L; var shift = 0
+        while (true) {
+            require(i < b.size && shift < 64)
+            val x = b[i++].toInt()
+            v = v or ((x and 0x7f).toLong() shl shift)
+            if (x and 0x80 == 0) return v
+            shift += 7
+        }
+    }
+    fun bytes(): ByteArray {
+        val n = varint()
+        require(n >= 0 && n <= b.size - i)
+        return b.copyOfRange(i, i + n.toInt()).also { i += n.toInt() }
+    }
+    fun skip(wire: Int) {
+        when (wire) {
+            0 -> varint()
+            1 -> { require(b.size - i >= 8); i += 8 }
+            2 -> bytes()
+            5 -> { require(b.size - i >= 4); i += 4 }
+            else -> throw IllegalArgumentException("wire type $wire")
+        }
+    }
+}
+
+/**
+ * Google Authenticator's export code, read offline:
+ *
+ *   otpauth-migration://offline?data=<base64 of a protocol-buffers message>
+ *   message { repeated Otp otp = 1; … int32 batch_size = 3; int32 batch_index = 4; }
+ *   Otp { bytes secret = 1; string name = 2; string issuer = 3;
+ *         algorithm = 4 (1 SHA1, 2 SHA256, 3 SHA512, 4 MD5);
+ *         digits = 5 (1 six, 2 eight); type = 6 (1 counter-based, 2 time-based) }
+ *
+ * Time-based keys become ordinary keys; the rest are named with the reason.
+ */
+private fun OtpScan.migration(t: String): OtpScan.Result {
+    val damaged = OtpScan.Result.No("That authenticator export code is damaged or incomplete. Show it again in the authenticator app and scan it once more.")
+    val data = t.substringAfter('?', "").split('&').firstOrNull { it.startsWith("data=", ignoreCase = true) }?.substring(5) ?: return damaged
+    val raw = try {
+        java.util.Base64.getDecoder().decode(Totp.decode(data).trim().replace(' ', '+').replace('-', '+').replace('_', '/').trimEnd('=').let { it + "=".repeat((4 - it.length % 4) % 4) })
+    } catch (_: IllegalArgumentException) { return damaged }
+    val keys = ArrayList<OtpScan.Result.Key>()
+    val skipped = ArrayList<String>()
+    var size = 1; var index = 0
+    try {
+        val top = Pb(raw)
+        while (top.more) {
+            val tag = top.varint().toInt()
+            when (tag ushr 3 to (tag and 7)) {
+                1 to 2 -> {
+                    val m = Pb(top.bytes())
+                    var secret = ByteArray(0); var name = ""; var issuer = ""; var algorithm = 1; var digits = 1; var type = 0
+                    while (m.more) {
+                        val f = m.varint().toInt()
+                        when (f ushr 3 to (f and 7)) {
+                            1 to 2 -> secret = m.bytes()
+                            2 to 2 -> name = String(m.bytes(), Charsets.UTF_8)
+                            3 to 2 -> issuer = String(m.bytes(), Charsets.UTF_8)
+                            4 to 0 -> algorithm = m.varint().toInt()
+                            5 to 0 -> digits = m.varint().toInt()
+                            6 to 0 -> type = m.varint().toInt()
+                            else -> m.skip(f and 7)
+                        }
+                    }
+                    // "Issuer:account" in the name, as authenticator apps write it.
+                    val account = if (':' in name) name.substringAfter(':').trim() else name.trim()
+                    val who = issuer.ifBlank { name.substringBefore(':', "").trim() }
+                    val shown = listOf(who, account).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "(no name)" }
+                    val alg = when (algorithm) { 0, 1 -> "SHA1"; 2 -> "SHA256"; 3 -> "SHA512"; else -> null }
+                    when {
+                        secret.isEmpty() -> skipped += "$shown: no key in it"
+                        type == 1 -> skipped += "$shown: a counter-based key (eulock makes time-based codes only)"
+                        type != 2 -> skipped += "$shown: a kind of key eulock doesn't know"
+                        alg == null || digits !in 0..2 -> skipped += "$shown: made in a way eulock doesn't know"
+                        else -> {
+                            val spec = Totp.Spec(secret, if (digits == 2) 8 else 6, 30, alg, who.ifBlank { null }, account.ifBlank { null })
+                            keys += OtpScan.Result.Key(Totp.link(spec), spec)
+                        }
+                    }
+                }
+                3 to 0 -> size = top.varint().toInt()
+                4 to 0 -> index = top.varint().toInt()
+                else -> top.skip(tag and 7)
+            }
+        }
+    } catch (_: RuntimeException) { return damaged }
+    if (keys.isEmpty() && skipped.isEmpty()) return OtpScan.Result.No("That authenticator export code holds no keys.")
+    return OtpScan.Result.Many(keys, skipped, if (size > 1) "${index + 1} of $size" else "")
 }
 
 /** Passwords and passphrases from the system's secure random source. */

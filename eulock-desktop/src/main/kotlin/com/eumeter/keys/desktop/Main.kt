@@ -71,26 +71,43 @@ class DesktopPlatform(
     override val deviceWord = "computer"
     override val quickName = "a passphrase for this computer"
     override val quickSwitchLabel = "Unlock with a passphrase"
-    override val quickRevealsPhrase = true
     override val quickNeedsSecret = true
     override val fillWhere = "eubrowser"
     override fun quickAvailable() = true
+    override val hasKeyboard = true
+
+    override val fillName = "Filling in eubrowser"
+    override val fillAbout = "eubrowser fills your usernames and passwords from eulock, and offers to save new ones."
+    override fun fillOn(): Boolean = bridge?.settings?.enabled == true
 
     /** eulock › Protect: sealed backups of the family's running apps (DesktopProtect). */
     override val protect: com.eumeter.keys.ui.ProtectPlatform by lazy { DesktopProtect(dataDir) }
 
     private val recordFile get() = File(configDir, "device.json")
+    /**
+     * A second copy of the record, written after every good save: it holds the
+     * only way into a vault whose words aren't written down yet (the
+     * passphrase's wrap), so one damaged file must not be the end of it.
+     */
+    private val recordCopy get() = File(configDir, "device.json.bak")
     private val localDir get() = File(dataDir, "local")
 
-    override fun loadDevice(): DeviceRecord? = DeviceRecord.parse(recordFile.takeIf { it.isFile }?.readText())
+    private fun read(f: File): DeviceRecord? = runCatching { DeviceRecord.parse(f.takeIf { it.isFile }?.readText()) }.getOrNull()
+
+    override fun loadDevice(): DeviceRecord? = read(recordFile) ?: read(recordCopy)
+
+    /** A record file is there, and neither it nor its copy can be read: said as damage, never shown as a first run. */
+    override fun deviceDamaged(): Boolean = (recordFile.isFile || recordCopy.isFile) && loadDevice() == null
 
     override fun saveDevice(record: DeviceRecord) {
         privateDir(configDir)
         com.eumeter.common.SafeFile.writeText(recordFile, record.toJson(), ownerOnly = true)
+        runCatching { com.eumeter.common.SafeFile.writeText(recordCopy, record.toJson(), ownerOnly = true) }
     }
 
     override fun forgetDevice() {
         recordFile.delete()
+        recordCopy.delete()
         localDir.deleteRecursively()
     }
 
@@ -129,7 +146,8 @@ class DesktopPlatform(
     override fun copy(text: String, sensitive: Boolean, clearSeconds: Int) {
         val clip = Toolkit.getDefaultToolkit().systemClipboard
         clip.setContents(StringSelection(text), null)
-        clearTimer.schedule(object : TimerTask() {
+        // Only a secret is cleared again: a copied username used to vanish from the clipboard too.
+        if (sensitive) clearTimer.schedule(object : TimerTask() {
             override fun run() {
                 runCatching {
                     val now = clip.getData(DataFlavor.stringFlavor) as? String
@@ -160,6 +178,32 @@ class DesktopPlatform(
                 onPicked(f.name) { f.inputStream() }
             }
         }, modifier = Modifier.fillMaxWidth()) { Label(text) }
+    }
+
+    /**
+     * Saving an export: the desktop's own "save as" dialog, then the bytes.
+     * They are made only after the place is chosen and wiped once written; a
+     * file that couldn't be written whole is removed rather than left half-made.
+     */
+    @Composable
+    override fun SaveButton(text: String, name: String, weighty: Boolean, enabled: Boolean, make: () -> ByteArray?, onDone: (where: String?, error: String?) -> Unit) {
+        val scope = rememberCoroutineScope()
+        WeighedButton(weighty, onClick = {
+            scope.launch {
+                val path = withContext(Dispatchers.IO) { saveFileNative(name) } ?: return@launch
+                val error = withContext(Dispatchers.IO) {
+                    val bytes = runCatching { make() }.getOrElse { return@withContext it.message ?: it.javaClass.simpleName } ?: return@withContext ""   // make() has said why
+                    val f = File(path)
+                    try {
+                        f.writeBytes(bytes)
+                        // A file of passwords: this account only, whatever the folder's default is.
+                        ownerOnly(f, "rw-------")
+                        null
+                    } catch (e: Exception) { runCatching { f.delete() }; e.message ?: e.javaClass.simpleName } finally { bytes.fill(0) }
+                }
+                when (error) { null -> onDone(path.replace(System.getProperty("user.home"), "~"), null); "" -> {}; else -> onDone(null, error) }
+            }
+        }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Label(text) }
     }
 
     companion object {
@@ -210,12 +254,35 @@ fun pickFolderNative(startAt: String = ""): String? {
     return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.absolutePath else null
 }
 
+/** Where to save a file named [name], through the desktop's own dialog (zenity, kdialog), Swing last; null if cancelled. */
+fun saveFileNative(name: String): String? {
+    val title = "Save the export"
+    val start = File(System.getProperty("user.home") ?: "/", name).path
+    val candidates = listOf(
+        listOf("zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=$title", "--filename=$start"),
+        listOf("kdialog", "--getsavefilename", start),
+    )
+    for (cmd in candidates) {
+        try {
+            val p = ProcessBuilder(cmd).start()
+            val out = p.inputStream.bufferedReader().readText().trim()
+            val code = p.waitFor()
+            if (code == 0 && out.isNotBlank()) return out
+            if (code == 1) return null
+        } catch (_: Exception) {
+            // not installed — try the next
+        }
+    }
+    val chooser = JFileChooser().apply { dialogTitle = title; selectedFile = File(start); preferredSize = java.awt.Dimension(820, 540) }
+    return if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.absolutePath else null
+}
+
 /** One export file, through the desktop's own dialog (zenity, kdialog), Swing last. */
 fun pickFileNative(): String? {
     val title = "Choose the export file"
     val candidates = listOf(
-        listOf("zenity", "--file-selection", "--title=$title", "--file-filter=Exports | *.1pux *.csv *.zip", "--file-filter=All files | *"),
-        listOf("kdialog", "--getopenfilename", System.getProperty("user.home") ?: "/", "*.1pux *.csv *.zip"),
+        listOf("zenity", "--file-selection", "--title=$title", "--file-filter=Exports | *.1pux *.csv *.zip *.json", "--file-filter=All files | *"),
+        listOf("kdialog", "--getopenfilename", System.getProperty("user.home") ?: "/", "*.1pux *.csv *.zip *.json"),
     )
     for (cmd in candidates) {
         try {
@@ -252,7 +319,10 @@ fun main() {
         val bridge = remember {
             Bridge(model, DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eulock"), Bridge.defaultSocket(),
                 raise = { visible = true; raised++ }).also { b ->
-                runCatching { b.start() }
+                // The bridge that couldn't start is said (eubrowser then finds no eulock, with nothing here to explain it).
+                runCatching { b.start() }.onFailure { e ->
+                    if (b.settings.enabled) model.fail("eubrowser can't reach eulock just now: its connection couldn't be opened (${e.message ?: e.javaClass.simpleName}). Quit eulock and start it again.")
+                }
                 platform.bridge = b
                 platform.quit = { model.closeNow(); b.stop(); exitApplication() }
             }
@@ -266,6 +336,8 @@ fun main() {
             },
             visible = visible,
             title = "eulock",
+            // The keyboard's doors (Esc, Ctrl+F, the row's Ctrl+B / Ctrl+C): the page on screen sets them, the window hands every key there first.
+            onPreviewKeyEvent = { com.eumeter.keys.ui.handleKey(model.keys, it) },
             icon = painterResource("eulock-icon.png"),
             state = rememberWindowState(size = DpSize(560.dp, 760.dp)),
         ) {
@@ -279,7 +351,6 @@ fun main() {
 fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
     var s by remember { mutableStateOf(bridge.settings) }
     fun change(f: (BridgeSettings) -> BridgeSettings) { bridge.update(f); s = bridge.settings }
-    Section("Filling in eubrowser")
     SwitchRow("Let eubrowser fill and save logins", s.enabled) { on -> change { it.copy(enabled = on) } }
     if (s.enabled) {
         Hint("In eubrowser, switch on \"Fill logins from eulock\" (app menu › eubrowser options). Then: the eulock button " +

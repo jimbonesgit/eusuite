@@ -58,6 +58,7 @@ import com.eumeter.keys.ui.Hint
 import com.eumeter.keys.ui.Label
 import com.eumeter.keys.ui.LockModel
 import com.eumeter.keys.ui.LockedScreen
+import com.eumeter.keys.ui.matches
 import com.eumeter.keys.ui.Page
 import com.eumeter.keys.ui.Section
 import com.eumeter.keys.ui.Warning
@@ -65,8 +66,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 
 /**
- * The only place autofill touches the vault: unlock (fingerprint / screen
- * lock / words), then pick a login to fill, or confirm a login to save.
+ * The only place autofill touches the vault: unlock (fingerprint / eulock's
+ * PIN or passphrase / words), then pick a login to fill, or confirm a login to save.
  * Opened by the system for [FillService]; never on its own.
  */
 class FillActivity : ComponentActivity() {
@@ -78,7 +79,10 @@ class FillActivity : ComponentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
-        model = LockModel(AndroidPlatform(this), scope, offersQuick = false).also { it.start() }
+        val platform = AndroidPlatform(this)
+        model = LockModel(platform, scope, offersQuick = false).also { it.start() }
+        // What didn't happen (a chooser that won't open) is said on this sheet, and stays until put away.
+        platform.problem = { model.fail(it) }
         val save = if (intent.getStringExtra(EXTRA_MODE) == MODE_SAVE) {
             SaveStash.take(intent.getIntExtra(EXTRA_SAVE_TOKEN, -1)) ?: run { finish(); return }
         } else null
@@ -90,18 +94,21 @@ class FillActivity : ComponentActivity() {
         val pkg = save?.packageName ?: intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
 
         setContent {
+            // What was typed into "Save this login?" is held here, above the screens: the sheet locking (30 s away)
+            // swaps the screen for the lock and back, and the typing used to be gone. Memory only, never saved state.
+            val saveEdits = remember { mutableStateOf<List<String>?>(null) }
             EuLockTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.safeDrawingPadding().fillMaxSize()) {
                         when (model.screen) {
                             LockModel.Screen.Locked -> LockedScreen(model)
                             LockModel.Screen.Open ->
-                                if (save != null) SaveScreen(model, save, onDone = ::finish)
+                                if (save != null) SaveScreen(model, save, saveEdits, onDone = ::finish)
                                 else PickScreen(model, domain, pkg, onFill = { e, rememberHere -> fill(e, users, passwords, domain, pkg, rememberHere) },
                                     onCancel = ::finish)
                             LockModel.Screen.Loading -> {}
-                            else -> Page("eulock") {
-                                Hint("eulock isn't set up on this phone yet.")
+                            else -> Page("eulock", onBack = ::finish) {
+                                Hint("eulock isn't ready to fill on this phone yet: open it once and finish setting it up.")
                                 FilledTonalButton(onClick = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }) { Label("Open eulock") }
                             }
                         }
@@ -155,8 +162,13 @@ private fun PickScreen(model: LockModel, domain: String?, pkg: String, onFill: (
         matching.forEach { h -> LoginRow(h) { onFill(h.current, false) } }
         OutlinedTextField(query, { query = it }, label = { Label("Another login") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         val q = query.trim().lowercase()
-        if (q.isNotEmpty()) others.filter { it.current.title.lowercase().contains(q) || it.current.user.lowercase().contains(q) }
-            .forEach { h -> LoginRow(h) { elsewhere = h.current } }
+        // The most recently used first, never by name; looked for wherever home's search looks.
+        if (q.isNotEmpty()) {
+            val hits = model.byUse(others.filter { it.matches(q) })
+            if (hits.isEmpty()) Hint("No login matches \"$query\".")
+            hits.forEach { h -> LoginRow(h) { elsewhere = h.current } }
+        } else if (matching.isEmpty()) Hint("Type a name above to pick one of your other logins, or go back and sign in by hand: Android then offers to save it in eulock.")
+        TextButton(onClick = onCancel) { Label("Cancel") }
     }
     elsewhere?.let { e ->
         var rememberHere by remember(e.uid) { mutableStateOf(true) }
@@ -191,16 +203,17 @@ private fun LoginRow(h: EntryHistory, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SaveScreen(model: LockModel, p: SaveStash.Pending, onDone: () -> Unit) {
+private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.compose.runtime.MutableState<List<String>?>, onDone: () -> Unit) {
     val where = Matching.label(p.webDomain, p.packageName)
     val here = p.webDomain?.let { "https://${com.eumeter.keys.core.Import.hostOf(it) ?: it}" } ?: Matching.appRef(p.packageName)
     val existing = remember(model.vault) {
         Matching.split(model.vault, p.webDomain, p.packageName).first.firstOrNull { it.current.user == p.user }
     }
-    var title by remember { mutableStateOf(existing?.current?.title ?: where) }
-    var user by remember { mutableStateOf(p.user) }
-    var password by remember { mutableStateOf(p.password) }
+    var title by remember { mutableStateOf(edits.value?.get(0) ?: existing?.current?.title ?: where) }
+    var user by remember { mutableStateOf(edits.value?.get(1) ?: p.user) }
+    var password by remember { mutableStateOf(edits.value?.get(2) ?: p.password) }
     var show by remember { mutableStateOf(false) }
+    edits.value = listOf(title, user, password)
     Page(if (existing != null) "Update the password?" else "Save this login?", onBack = onDone) {
         Hint(if (existing != null) "\"${existing.current.title}\" gets the new password; the old one stays in its history."
             else "For $where.")
@@ -227,19 +240,28 @@ fun AutofillSettings(activity: ComponentActivity) {
     val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         on = afm?.hasEnabledAutofillServices() == true
     }
-    val ask = { chooser.launch(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:${activity.packageName}"))) }
-    Section("Filling in apps and browsers")
+    var failed by remember { mutableStateOf(false) }
+    // Android's page for this may be missing on some phones: said here, with the way round, never a crash or a dead button.
+    val ask = {
+        failed = runCatching { chooser.launch(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:${activity.packageName}"))) }.isFailure
+    }
     when {
-        afm == null || !afm.isAutofillSupported -> Hint("This phone doesn't let apps fill passwords in other apps.")
+        afm == null || !afm.isAutofillSupported -> Warning("This phone doesn't let apps fill passwords in other apps. Copy them from eulock instead: each login has copy buttons.")
         on -> {
-            Hint("On. In apps and browsers, eubrowser among them, eulock offers \"Fill with eulock\". Your logins appear only after you unlock. " +
+            Text("Autofill is on", style = MaterialTheme.typography.titleMedium)
+            Hint("In apps and browsers, eubrowser among them, a login box offers \"Fill with eulock\". Your logins appear only after you unlock. " +
                 "When you sign in somewhere new, Android offers to save it here.")
+            Hint("Some browsers also need it switched on in their own settings (\"autofill using another service\").")
             TextButton(onClick = ask) { Label("Change in Android settings") }
         }
         else -> {
-            Hint("Off. Turn it on to have your logins filled in for you in apps and browsers, eubrowser among them. Android asks you to choose eulock. " +
-                "Some browsers also need it switched on in their own settings (\"autofill using another service\").")
-            FilledTonalButton(onClick = ask, modifier = Modifier.fillMaxWidth()) { Label("Turn on") }
+            Text("Have your logins filled in for you", style = MaterialTheme.typography.titleMedium)
+            Hint("In apps and browsers, eubrowser among them, a login box then offers \"Fill with eulock\". Nothing is filled until you unlock eulock and pick the login.")
+            Hint("What the button shows: Android's own list, \"Autofill service\". Choose eulock there. Android then warns that the app you pick " +
+                "can see what is on screen to fill it in — that is what filling is; eulock has no internet and sends nothing anywhere. Press OK, then Back to return here.")
+            FilledTonalButton(onClick = ask, modifier = Modifier.fillMaxWidth()) { Label("Open Android's autofill list") }
+            Hint("Some browsers also need it switched on in their own settings (\"autofill using another service\").")
         }
     }
+    if (failed) Warning("Android's autofill list didn't open. Open the phone's Settings, search for \"Autofill service\", and choose eulock there.")
 }

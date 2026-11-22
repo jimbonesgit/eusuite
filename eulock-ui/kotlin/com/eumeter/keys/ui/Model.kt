@@ -33,12 +33,6 @@ interface LockPlatform {
     val quickName: String
     /** The Settings switch: "Unlock with fingerprint" / "Unlock with a passphrase". */
     val quickSwitchLabel: String
-    /**
-     * Whether quick unlock may SHOW the recovery phrase again. Not on the
-     * phone: a fingerprint opens the vault, but the words are shown once, at
-     * set-up, and after that only typed.
-     */
-    val quickRevealsPhrase: Boolean
     /** One sentence about quick unlock on this device that the person should know before choosing; may be empty. */
     val quickNote: String get() = ""
     /** True when quick unlock needs a typed secret (the desktop's passphrase). */
@@ -46,7 +40,38 @@ interface LockPlatform {
     /** False when it can't be offered (a phone with no screen lock). */
     fun quickAvailable(): Boolean
 
+    /**
+     * A PIN or passphrase for eulock, typed, BESIDE quick unlock (2026-11-22,
+     * Jim: "fingerprint is easiest, phone pin/password fine for most cases").
+     * The phone: its fingerprint can't be typed, and a phone may have no
+     * reader at all. Not the desktop, whose quick unlock is a typed passphrase
+     * already.
+     */
+    val offersPin: Boolean get() = false
+    /** The fewest characters a PIN or passphrase typed on this device may have. */
+    val typedMin: Int get() = 8
+
+    /**
+     * Wrap the phrase's bytes with a typed PIN or passphrase: the desktop's own
+     * wrap ([PassphraseWrap]) — same stretching, same cipher — which a platform
+     * may seal once more with a key the device holds. Null if it can't be done.
+     */
+    suspend fun wrapPin(entropy: ByteArray, deviceId: String, secret: CharArray): JSONObject? =
+        withContext(Dispatchers.Default) { com.eumeter.keys.core.PassphraseWrap.wrap(entropy, secret, deviceId) }
+    /** The phrase's bytes, or null for a wrong PIN or passphrase. */
+    suspend fun unwrapPin(pin: JSONObject, deviceId: String, secret: CharArray): ByteArray? =
+        withContext(Dispatchers.Default) { com.eumeter.keys.core.PassphraseWrap.unwrap(pin, secret, deviceId) }
+    fun dropPin(pin: JSONObject?) {}
+    /** False once the device has lost the key it sealed the PIN's wrap with: no PIN can open it any more. */
+    fun pinUsable(pin: JSONObject): Boolean = true
+
     fun loadDevice(): DeviceRecord?
+    /**
+     * True when this device's record is there but can't be read. It is then
+     * not a first run: what was kept is still in the private copy, and the
+     * words open it ([LockModel.repairDevice]).
+     */
+    fun deviceDamaged(): Boolean = false
     fun saveDevice(record: DeviceRecord)
     /**
      * Forget this device: its record, its quick unlock and its private copy.
@@ -87,8 +112,10 @@ interface LockPlatform {
      * ref this platform gave before) where it can; [onPicked] gets a ref and
      * a readable label. [weighty]: choosing is all that is left before a
      * whole vault moves, so the button is filled (docs/FAMILY_UI.md §10).
+     * No default for it: an override compiled in another module (the tests'
+     * stand-in phone) then gets a different shape and can't be called.
      */
-    @Composable fun FolderButton(text: String, startAt: String, weighty: Boolean = false, onPicked: (ref: String, label: String) -> Unit)
+    @Composable fun FolderButton(text: String, startAt: String, weighty: Boolean, onPicked: (ref: String, label: String) -> Unit)
 
     /**
      * A way to read a QR code (a one-time-code key), or null where this
@@ -102,15 +129,32 @@ interface LockPlatform {
     @Composable fun FileButton(text: String, onPicked: (name: String, open: () -> java.io.InputStream) -> Unit)
 
     /**
-     * What on this device uses eulock (the phone's filling in other apps, the
-     * desktop's eubrowser bridge), for the Family page; nothing by default.
+     * A button that asks where to save a file named [name], then writes what
+     * [make] gives (null: nothing to write, and [make] has said why).
+     * [onDone] gets where it went, or (null, why not). Nothing by default.
+     */
+    @Composable fun SaveButton(text: String, name: String, weighty: Boolean, enabled: Boolean, make: () -> ByteArray?, onDone: (where: String?, error: String?) -> Unit) {}
+
+    /** True where there is a real keyboard: search takes the focus as home opens, and the shortcuts are said. */
+    val hasKeyboard: Boolean get() = false
+
+    /** What filling logins in elsewhere is called on this device ("Autofill"), or null where there is none to switch on. */
+    val fillName: String? get() = null
+    /** One line under that name: what it does. */
+    val fillAbout: String get() = ""
+    /** Whether it is switched on now. */
+    fun fillOn(): Boolean = false
+
+    /**
+     * The page behind [fillName]: the phone's filling in other apps, the
+     * desktop's eubrowser bridge; nothing by default.
      */
     @Composable fun ExtraSettings(model: LockModel) {}
 
     /** Where passwords get filled in on this device, for the welcome page's sentence. */
     val fillWhere: String get() = "apps and the browser"
 
-    /** eulock › Protect on this device (sealed backups of the family's apps); null where it isn't built. */
+    /** eulock › Protect on this device (backups of the family's apps that only the words open); null where it isn't built. */
     val protect: ProtectPlatform? get() = null
 
     companion object { const val CLEAR_SECONDS = DeviceRecord.DEFAULT_CLIP_SECONDS }
@@ -136,16 +180,23 @@ class LockModel(
     sealed interface Screen {
         data object Loading : Screen
         data object Welcome : Screen
-        /** Why there are words, before any are shown. */
-        data object Intro : Screen
-        class NewPhrase(val phrase: Phrase) : Screen
-        class Confirm(val phrase: Phrase) : Screen
+        /**
+         * The one step of a first run (2026-11-22): how eulock opens on this
+         * device. The vault's words are made already ([phrase]); writing them
+         * down is offered once the vault is open, and may wait.
+         */
+        class Start(val phrase: Phrase) : Screen
         data object Recover : Screen
-        class Folder(val phrase: Phrase) : Screen
-        /** [settingUp]: the last step of set-up, not the later offer after an unlock with the words. */
+        /**
+         * The offer of an easier way in, to someone who has just typed the
+         * words. [settingUp]: right after bringing a vault here, not the later
+         * offer after an unlock with the words.
+         */
         class Quick(val phrase: Phrase, val settingUp: Boolean = false) : Screen
         data object Locked : Screen
         data object Open : Screen
+        /** This device's own record can't be read: not a first run ([LockPlatform.deviceDamaged]). */
+        data object Damaged : Screen
     }
 
     var screen by mutableStateOf<Screen>(Screen.Loading); private set
@@ -155,8 +206,25 @@ class LockModel(
     var pending by mutableStateOf(false); private set
     var readOnly by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
-    /** One line for the person; the screen clears it when shown. */
-    var notice by mutableStateOf<String?>(null)
+    private var noticeText by mutableStateOf<String?>(null)
+    /**
+     * True while [notice] is something that did NOT happen: it then stays
+     * until the person puts it away (2026-11-22: a failed save vanished after
+     * 8 s, seen or not).
+     */
+    var noticeStays by mutableStateOf(false); private set
+    /** One line for the person. Set here it is a passing word; [fail] makes one that stays. */
+    var notice: String?
+        get() = noticeText
+        set(v) { noticeStays = false; noticeText = v }
+    /** Something did not happen: said until the person has seen it. */
+    fun fail(text: String) { noticeText = text; noticeStays = true }
+
+    /** The keys a real keyboard gives the page on screen (Esc, Ctrl+F …): see [KeyDoors]. */
+    val keys = KeyDoors()
+
+    /** Where a launcher shortcut asked to go ("search", "codes"); taken by home once the vault is open. */
+    var wanted by mutableStateOf<String?>(null)
 
     @Volatile private var session: VaultSession? = null
     private val mutex = Mutex()
@@ -173,7 +241,12 @@ class LockModel(
         scope.launch {
             val r = withContext(Dispatchers.IO) { platform.loadDevice()?.let(::withoutDeadQuick) }
             record = r
-            screen = if (r == null) Screen.Welcome else Screen.Locked
+            lastFailAt = clock()
+            // No record, but something was kept here (or the record is there and unreadable): that is damage, not a first run.
+            val damaged = r == null && withContext(Dispatchers.IO) {
+                platform.deviceDamaged() || runCatching { platform.localFolder().vaultFiles().isNotEmpty() }.getOrDefault(false)
+            }
+            screen = if (damaged) Screen.Damaged else if (r == null) Screen.Welcome else Screen.Locked
             // backups that are due run now, vault locked or not; a failure since last time is said once
             if (r != null) protect?.started(r.deviceId)
         }
@@ -189,25 +262,182 @@ class LockModel(
     private var startDoor: String? = null
     fun takeStartDoor(): String? = startDoor.also { startDoor = null }
 
-    /** A door on the welcome page: first why there are words, then the words. */
-    fun begin(door: String?) { startDoor = door; screen = Screen.Intro }
-    /** How many steps set-up has on this device (the last, quick unlock, only where it can be offered). */
-    val setupSteps: Int get() = if (platform.quickAvailable()) 5 else 4
+    /** A door on the welcome page: the vault's words are made now, and the one step left is how eulock opens here. */
+    fun begin(door: String?) { startDoor = door; screen = Screen.Start(Phrase.generate()) }
 
-    fun beginNew() { screen = Screen.NewPhrase(Phrase.generate()) }
-    fun writtenDown(p: Phrase) { screen = Screen.Confirm(p) }
-    fun confirmed(p: Phrase) { screen = Screen.Folder(p) }
-    fun beginNewFrom(p: Phrase) { screen = Screen.NewPhrase(p) }
     fun beginRecover() { screen = Screen.Recover }
     fun backToWelcome() {
-        when (val s = screen) {
-            is Screen.NewPhrase -> s.phrase.wipe()
-            is Screen.Confirm -> s.phrase.wipe()
-            is Screen.Folder -> s.phrase.wipe()
-            else -> {}
-        }
+        (screen as? Screen.Start)?.phrase?.wipe()
         startDoor = null
-        screen = Screen.Welcome
+        // A damaged record is still damaged: Back from recovering returns there, never to a "first run".
+        screen = if (record == null && wasDamaged) Screen.Damaged else Screen.Welcome
+    }
+    private val wasDamaged: Boolean get() = platform.deviceDamaged() || runCatching { platform.localFolder().vaultFiles().isNotEmpty() }.getOrDefault(false)
+
+    // ---- the typed PIN or passphrase ---------------------------------------------
+
+    /** The wrap a typed secret opens on this device: the desktop's passphrase (its quick unlock), the phone's PIN. */
+    private fun typedOf(r: DeviceRecord): JSONObject? = if (platform.quickNeedsSecret) r.quick else r.pin
+    private fun DeviceRecord.withTyped(w: JSONObject?) = if (platform.quickNeedsSecret) copy(quick = w) else copy(pin = w)
+
+    /** True when a PIN or passphrase opens eulock here. */
+    val hasTyped: Boolean get() = record?.let(::typedOf) != null
+    /** True when a fingerprint does. */
+    val hasFinger: Boolean get() = !platform.quickNeedsSecret && record?.quick != null
+    /** True when the PIN in use is digits only: its field then brings up the number pad. */
+    val typedIsDigits: Boolean get() = record?.let(::typedOf)?.optBoolean("digits", false) == true
+    /** "passphrase" on the desktop, "PIN or passphrase" on the phone. */
+    val typedWord: String get() = if (platform.quickNeedsSecret) "passphrase" else "PIN or passphrase"
+    /** The field it is typed into. */
+    val typedLabel: String get() = if (platform.quickNeedsSecret) "This computer's passphrase" else "Your eulock PIN or passphrase"
+
+    private suspend fun wrapTyped(e: ByteArray, deviceId: String, secret: CharArray): JSONObject? {
+        val digits = secret.all { it.isDigit() }
+        val w = if (platform.quickNeedsSecret) platform.enrolQuick(e, deviceId, secret) else platform.wrapPin(e, deviceId, secret)
+        return w?.put("digits", digits)
+    }
+
+    private suspend fun openTyped(r: DeviceRecord, secret: CharArray): ByteArray? {
+        val w = typedOf(r) ?: return null
+        return if (platform.quickNeedsSecret) platform.unlockQuick(w, r.deviceId, secret) else platform.unwrapPin(w, r.deviceId, secret)
+    }
+
+    /** When the last wrong PIN or passphrase was typed (this run; the count itself is in the record). */
+    private var lastFailAt = clock()
+
+    /** How long the next typed try must still wait (ms); 0 = now. See [com.eumeter.keys.core.Tries]. */
+    fun waitLeft(): Long {
+        val r = record ?: return 0
+        return (com.eumeter.keys.core.Tries.waitMs(r.fails) - (clock() - lastFailAt)).coerceAtLeast(0)
+    }
+
+    /**
+     * One typed try: the phrase's bytes when it is right (and this vault's),
+     * else null with the reason said — and counted, so a PIN can't be tried
+     * through. Runs the slow stretching; never on the main thread's time.
+     */
+    private suspend fun tryTyped(secret: CharArray): ByteArray? {
+        val r = record ?: run { secret.fill(' '); return null }
+        if (typedOf(r) == null) { secret.fill(' '); return null }
+        val wait = waitLeft()
+        if (wait > 0) {
+            secret.fill(' ')
+            fail("Too many wrong tries. Wait ${waitWords(wait)} and try again" + (if (r.wordsKept) ", or use the 24 words." else "."))
+            return null
+        }
+        val e = try { openTyped(r, secret) } finally { secret.fill(' ') }
+        if (e != null && VaultKeys.keyIdOf(e) == r.keyId) {
+            if (r.fails != 0) (record ?: r).copy(fails = 0).let { platform.saveDevice(it); record = it }
+            return e
+        }
+        e?.fill(0)
+        val updated = (record ?: r).copy(fails = r.fails + 1)
+        runCatching { platform.saveDevice(updated) }
+        record = updated
+        lastFailAt = clock()
+        val next = com.eumeter.keys.core.Tries.waitMs(updated.fails)
+        fail("That $typedWord didn't open it." + if (next > 0) " Too many wrong tries: wait ${waitWords(next)} before the next." else "")
+        return null
+    }
+
+    /**
+     * A new vault, usable at once (2026-11-22, Jim: "keep it simple … usable
+     * and secure, not locking down a bank history"). The words exist — every
+     * key is derived from them, as always — but are not shown yet: they wait,
+     * wrapped by the PIN or passphrase chosen here (and by the fingerprint's
+     * key when [finger]), until the person writes them down from home.
+     * Until then that wrap is the only way in, which home says plainly.
+     */
+    fun startVault(p: Phrase, secret: CharArray, finger: Boolean) = work {
+        val deviceId = DeviceRecord.newDeviceId()
+        val e = p.entropy()
+        try {
+            val typed = try { wrapTyped(e, deviceId, secret) } finally { secret.fill(' ') }
+            if (typed == null) { fail("That couldn't be set on this ${platform.deviceWord}. Nothing was made; try again."); return@work }
+            if (platform.localFolder().vaultFiles().isNotEmpty()) platform.setAsideLocal()
+            parked = null
+            val keys = VaultKeys.of(e)
+            protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(p))
+            val s = VaultSession(keys, deviceId, platform.localFolder(), null)
+            s.refresh()
+            val canFinger = !platform.quickNeedsSecret && platform.quickAvailable()
+            var r = DeviceRecord(deviceId, keys.keyId, quickOffered = canFinger, wordsKept = false).withTyped(typed)
+            platform.saveDevice(r)
+            record = r
+            protect?.started(deviceId)
+            adopt(s)
+            confirmedAt = clock(); freshAt = clock()
+            if (finger && canFinger) {
+                val q = platform.enrolQuick(e, deviceId, null)
+                if (q != null) { r = r.copy(quick = q); platform.saveDevice(r); record = r }
+                else notice = "Fingerprint wasn't turned on. Your $typedWord opens eulock; the fingerprint can be turned on in Settings › This ${platform.deviceWord}."
+            }
+            p.wipe()
+            screen = Screen.Open
+        } finally { e.fill(0) }
+    }
+
+    /** The words are on paper and four of them were typed back: the standing task on home is done. */
+    fun wordsWritten() = work {
+        val r = record ?: return@work
+        if (!r.wordsKept) r.copy(wordsKept = true).let { platform.saveDevice(it); record = it }
+    }
+
+    /** Set (or change) the PIN or passphrase, given a fresh proof ([fresh]); [e] is wiped here. */
+    fun setTyped(e: ByteArray, secret: CharArray) = work {
+        try {
+            val r = record ?: return@work
+            if (VaultKeys.keyIdOf(e) != r.keyId) return@work
+            val w = try { wrapTyped(e, r.deviceId, secret) } finally { secret.fill(' ') }
+            if (w == null) { fail("That couldn't be set on this ${platform.deviceWord}. Nothing was changed."); return@work }
+            val old = typedOf(r)
+            val updated = (record ?: r).withTyped(w).copy(fails = 0)
+            platform.saveDevice(updated); record = updated
+            if (!platform.quickNeedsSecret && old != null && old.optString("alias") != w.optString("alias")) platform.dropPin(old)
+            notice = "Your $typedWord is set."
+        } finally { e.fill(0) }
+    }
+
+    /**
+     * Stop opening with a PIN or passphrase. Refused until the words are
+     * written down: it would leave nothing that can be typed to open the vault.
+     */
+    fun removeTyped() = work {
+        val r = record ?: return@work
+        if (!r.wordsKept) { fail("Not yet: write down your recovery words first. Without them, your $typedWord is the only way into this vault."); return@work }
+        val old = typedOf(r) ?: return@work
+        val updated = r.withTyped(null).copy(fails = 0)
+        platform.saveDevice(updated); record = updated
+        if (platform.quickNeedsSecret) platform.dropQuick(old) else platform.dropPin(old)
+        notice = "Off. " + (if (hasFinger) "The fingerprint and the 24 words open eulock" else "The 24 words open eulock") + " on this ${platform.deviceWord}."
+    }
+
+    /** Turn the fingerprint on, given a fresh proof ([fresh]); [e] is wiped here. */
+    fun fingerOn(e: ByteArray) = work {
+        try {
+            val r = record ?: return@work
+            if (VaultKeys.keyIdOf(e) != r.keyId) return@work
+            val q = platform.enrolQuick(e, r.deviceId, null)
+            if (q == null) { fail("${platform.quickSwitchLabel} wasn't turned on."); return@work }
+            val updated = (record ?: r).copy(quick = q, quickOffered = true)
+            platform.saveDevice(updated); record = updated
+            confirmedAt = clock()
+            notice = "${platform.quickSwitchLabel} is on."
+        } finally { e.fill(0) }
+    }
+
+    /**
+     * Turn the fingerprint off. It takes nothing: it only removes a way in —
+     * and is refused when it is the last one that isn't the paper not yet written.
+     */
+    fun fingerOff() = work {
+        val r = record ?: return@work
+        if (platform.quickNeedsSecret || r.quick == null) return@work
+        if (r.pin == null && !r.wordsKept) { fail("Not yet: write down your recovery words first, or set a PIN. The fingerprint is the only way into this vault."); return@work }
+        platform.dropQuick(r.quick)
+        val updated = r.copy(quick = null, quickOffered = true); platform.saveDevice(updated); record = updated
+        confirmedAt = null
+        notice = "${platform.quickSwitchLabel} is off. " + (if (r.pin != null) "Your PIN or passphrase opens eulock." else "The 24 words open eulock.")
     }
 
     /** For screens that need to wait on something (no vault work: that goes through [work]). */
@@ -222,35 +452,39 @@ class LockModel(
         protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(p))
         val folder = if (folderRef.isEmpty()) null else platform.openFolder(folderRef)
         if (folderRef.isNotEmpty() && folder == null) {
-            keys.wipe(); notice = "That folder can't be reached. Choose it again."; return@work
+            keys.wipe(); fail("That folder can't be reached. Choose it again."); return@work
         }
         val s = VaultSession(keys, deviceId, platform.localFolder(), folder)
         s.refresh()
         if (s.folderStatus is VaultSession.FolderStatus.OtherVault) {
             s.lock()
-            notice = "That folder already holds a vault made with a different recovery phrase. " +
-                "Nothing was changed there. Choose another folder, or recover that vault with its own phrase."
+            fail("That folder already holds a vault made with a different recovery phrase. " +
+                "Nothing was changed there. Choose another folder, or recover that vault with its own phrase.")
             return@work
         }
-        val offer = platform.quickAvailable()
-        val r = DeviceRecord(deviceId, keys.keyId, folderRef, folderLabel, quickOffered = offer)
+        // The words were just typed (or are in hand): an easier way in is offered, where there is one.
+        val offer = platform.quickAvailable() || platform.offersPin
+        val r = DeviceRecord(deviceId, keys.keyId, folderRef, folderLabel, quickOffered = platform.quickAvailable())
         platform.saveDevice(r)
         record = r
         protect?.started(deviceId)
         adopt(s)
-        confirmedAt = clock()
+        confirmedAt = clock(); freshAt = clock()
         screen = if (offer) Screen.Quick(p, settingUp = true) else { p.wipe(); Screen.Open }
     }
 
     fun skipQuick(p: Phrase) { p.wipe(); screen = Screen.Open }
 
+    /** From the offer: the platform's quick unlock (the phone's fingerprint; the desktop's passphrase, [secret]). */
     fun enrolQuick(p: Phrase, secret: CharArray?) = work {
         val r = record ?: return@work
         val e = p.entropy()
-        val quick = try { platform.enrolQuick(e, r.deviceId, secret) } finally { e.fill(0); secret?.fill(' ') }
+        val quick = try {
+            if (platform.quickNeedsSecret && secret != null) wrapTyped(e, r.deviceId, secret) else platform.enrolQuick(e, r.deviceId, secret)
+        } finally { e.fill(0); secret?.fill(' ') }
         if (quick == null) {
             if (screen !is Screen.Quick) p.wipe()
-            notice = "${platform.quickSwitchLabel} wasn't turned on. You can turn it on later in Settings › This ${platform.deviceWord}."; return@work
+            fail("${platform.quickSwitchLabel} wasn't turned on. You can turn it on later in Settings › This ${platform.deviceWord}."); return@work
         }
         val updated = (record ?: r).copy(quick = quick, quickOffered = true)
         platform.saveDevice(updated); record = updated
@@ -259,19 +493,55 @@ class LockModel(
         else { p.wipe(); notice = "${platform.quickSwitchLabel} is on." }
     }
 
+    /** From the offer, on the phone: a PIN or passphrase, and the fingerprint with it when [finger]. */
+    fun enrolPin(p: Phrase, secret: CharArray, finger: Boolean) = work {
+        val r = record ?: run { secret.fill(' '); return@work }
+        val e = p.entropy()
+        try {
+            val w = try { wrapTyped(e, r.deviceId, secret) } finally { secret.fill(' ') }
+            if (w == null) { fail("That couldn't be set on this ${platform.deviceWord}. Nothing was changed."); return@work }
+            var updated = (record ?: r).withTyped(w).copy(fails = 0)
+            platform.saveDevice(updated); record = updated
+            if (finger && !platform.quickNeedsSecret && platform.quickAvailable()) {
+                val q = platform.enrolQuick(e, r.deviceId, null)
+                if (q != null) { updated = updated.copy(quick = q, quickOffered = true); platform.saveDevice(updated); record = updated }
+                else notice = "Fingerprint wasn't turned on. Your $typedWord opens eulock; the fingerprint can be turned on in Settings › This ${platform.deviceWord}."
+            }
+            confirmedAt = clock()
+            p.wipe()
+            if (screen is Screen.Quick) screen = Screen.Open
+        } finally { e.fill(0) }
+    }
+
     /**
-     * A record whose quick unlock the device has thrown away, with it switched
-     * off — and offered again after the next unlock with the words.
+     * A record whose fingerprint key the device has thrown away, with it
+     * switched off — and offered again after the next unlock. The PIN or
+     * passphrase is what opens eulock then (2026-11-22: it used to be "type
+     * the 24 words", which stranded whoever had lost the paper); only without
+     * one do the words take over. The same for a PIN whose device key is gone.
      */
     private fun withoutDeadQuick(r: DeviceRecord): DeviceRecord {
-        val q = r.quick ?: return r
-        if (platform.quickUsable(q)) return r
-        platform.dropQuick(q)
-        val updated = r.copy(quick = null, quickOffered = false)
-        platform.saveDevice(updated)
-        notice = "This ${platform.deviceWord} reset ${platform.quickName} unlock (a fingerprint was added, or the screen lock changed). " +
-            "Open with the 24 words; eulock will offer it again."
-        return updated
+        var now = r
+        val q = now.quick
+        if (q != null && !platform.quickUsable(q)) {
+            platform.dropQuick(q)
+            now = now.copy(quick = null, quickOffered = false)
+            platform.saveDevice(now)
+            fail("This ${platform.deviceWord} reset ${platform.quickName} unlock (a fingerprint was added, or the screen lock changed). " +
+                (if (now.pin != null) "Open with your PIN or passphrase" else "Open with the 24 words") + "; eulock will offer it again.")
+        }
+        val pin = now.pin
+        if (pin != null && !platform.pinUsable(pin)) {
+            // Only where another way in is certain; otherwise the wrap is left for a keystore that may yet answer.
+            if (now.quick != null || now.wordsKept) {
+                platform.dropPin(pin)
+                now = now.copy(pin = null, fails = 0)
+                platform.saveDevice(now)
+            }
+            fail("This ${platform.deviceWord} lost the key that guards your PIN or passphrase. Open with " +
+                (if (now.quick != null) "the fingerprint" else "the 24 words") + ", then set a new one in Settings › This ${platform.deviceWord}.")
+        }
+        return now
     }
 
     // ---- recovering -----------------------------------------------------------
@@ -293,31 +563,75 @@ class LockModel(
         }
     }
 
-    /** The key ids a folder's vault uses (its header and its lines). */
-    suspend fun keyIdsIn(ref: String): Set<String> = withContext(Dispatchers.IO) {
-        val f = platform.openFolder(ref) ?: return@withContext emptySet()
-        runCatching {
-            val ids = sortedSetOf<String>()
-            com.eumeter.keys.core.Layout.parseHeader(f.readText(com.eumeter.keys.core.Layout.HEADER))?.keyId?.let { ids += it }
-            for (n in f.vaultFiles()) f.readVault(n)?.lineSequence()?.forEach { l -> com.eumeter.keys.core.Seal.keyIdOf(l)?.let { ids += it } }
-            ids
-        }.getOrDefault(emptySet())
+    /** The key ids a folder's vault uses (its header and its lines); null when the folder couldn't be read at all. */
+    suspend fun keyIdsIn(ref: String): Set<String>? = withContext(Dispatchers.IO) {
+        val f = platform.openFolder(ref) ?: return@withContext null
+        runCatching { keyIdsOf(f) }.getOrNull()
+    }
+
+    private fun keyIdsOf(f: VaultFolder): Set<String> {
+        val ids = sortedSetOf<String>()
+        com.eumeter.keys.core.Layout.parseHeader(f.readText(com.eumeter.keys.core.Layout.HEADER))?.keyId?.let { ids += it }
+        for (n in f.vaultFiles()) f.readVault(n)?.lineSequence()?.forEach { l -> com.eumeter.keys.core.Seal.keyIdOf(l)?.let { ids += it } }
+        return ids
+    }
+
+    /**
+     * This device's record is damaged, but what was kept is still in its
+     * private copy: the 24 words open it again, on a new record. Nothing is
+     * set aside or deleted; the folder is chosen again afterwards (home asks).
+     */
+    fun repairDevice(words: String) = work {
+        val local = platform.localFolder()
+        val ids = runCatching { keyIdsOf(local) }.getOrDefault(emptySet())
+        if (ids.isEmpty()) { fail("Nothing readable is left on this ${platform.deviceWord}. If your vault has a backup folder, bring it back from there."); return@work }
+        val found = phraseFor(words, ids)
+        if (found == null) { fail("Those words don't open what is kept on this ${platform.deviceWord}. Check them against your paper, one by one."); return@work }
+        val (p, change) = found
+        val deviceId = DeviceRecord.newDeviceId()
+        val keys = VaultKeys.of(p)
+        protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(p))
+        val s = VaultSession(keys, deviceId, local, null)
+        s.refresh()
+        val r = DeviceRecord(deviceId, keys.keyId, quickOffered = platform.quickAvailable())
+        platform.saveDevice(r)
+        record = r
+        protect?.started(deviceId)
+        adopt(s)
+        confirmedAt = clock(); freshAt = clock()
+        notice = "Opened" + (if (change != null) " — one slip fixed: $change" else "") + ". What you kept is here; choose your backup folder again."
+        screen = if (platform.quickAvailable() || platform.offersPin) Screen.Quick(p, settingUp = true) else { p.wipe(); Screen.Open }
     }
 
     // ---- unlocking --------------------------------------------------------
 
-    fun unlockQuick(secret: CharArray?) = work {
-        val r = record?.let(::withoutDeadQuick)?.also { record = it } ?: return@work
-        val q = r.quick ?: run { secret?.fill(' '); return@work }
-        val e = try { platform.unlockQuick(q, r.deviceId, secret) } finally { secret?.fill(' ') }
-        if (e == null) { notice = if (platform.quickNeedsSecret) "That passphrase didn't open it." else null; return@work }
-        openWith(e)
+    /** The platform's quick unlock: the phone's fingerprint, or (with [secret]) the desktop's passphrase. */
+    fun unlockQuick(secret: CharArray?) {
+        if (secret != null) { unlockTyped(secret); return }
+        work {
+            val r = record?.let(::withoutDeadQuick)?.also { record = it } ?: return@work
+            val q = r.quick ?: return@work
+            if (platform.quickNeedsSecret) return@work
+            // A cancelled prompt says nothing (the person did that); a finger the phone refused, the phone itself has said.
+            val e = platform.unlockQuick(q, r.deviceId, null) ?: return@work
+            openWith(e)
+        }
+    }
+
+    /** A typed PIN or passphrase. */
+    fun unlockTyped(secret: CharArray) = work {
+        record?.let(::withoutDeadQuick)?.also { record = it }
+        val e = tryTyped(secret) ?: return@work
+        // The phone threw the fingerprint's key away (or a reader has appeared since): offered once more, now.
+        val r = record
+        val offer = r != null && offersQuick && r.quick == null && !r.quickOffered && !platform.quickNeedsSecret && platform.quickAvailable()
+        openWith(e, if (offer) Phrase(e) else null)
     }
 
     fun unlockPhrase(text: String) = work {
         val r = record ?: return@work
         val found = phraseFor(text, setOf(r.keyId))
-        if (found == null) { notice = "Those words don't open this vault."; return@work }
+        if (found == null) { fail("Those words don't open this vault."); return@work }
         val (p, change) = found
         if (change != null) notice = "Opened — one slip fixed: $change."
         openWith(p.entropy(), p)
@@ -330,18 +644,18 @@ class LockModel(
         val pk = if (protect != null && VaultKeys.keyIdOf(entropy) == r.keyId) com.eumeter.keys.core.protect.ProtectKeys.of(entropy) else null
         val keys = try { VaultKeys.of(entropy) } finally { entropy.fill(0) }
         pk?.let { protect?.opened(it) }
-        if (keys.keyId != r.keyId) { keys.wipe(); typed?.wipe(); notice = "That opens a different vault."; return }
+        if (keys.keyId != r.keyId) { keys.wipe(); typed?.wipe(); fail("That opens a different vault."); return }
         val folder = r.folderRef.takeIf { it.isNotEmpty() }?.let { platform.openFolder(it) }
         val s = VaultSession(keys, r.deviceId, platform.localFolder(), folder)
         s.refresh()
         if (folder == null && r.folderRef.isNotEmpty()) {
-            notice = "Your vault folder can't be reached right now; changes wait on this ${platform.deviceWord}."
+            fail("Your backup folder can't be reached right now; changes wait on this ${platform.deviceWord}.")
         }
         adopt(s)
-        confirmedAt = clock()
-        // The one unasked offer of quick unlock: right after the words were
-        // typed here for the first time, while they are in hand. Accepted or
-        // not, it is never offered by itself again (Settings has the switch).
+        confirmedAt = clock(); freshAt = clock()
+        // The one unasked offer of quick unlock: right after the words (or the
+        // PIN) were typed here for the first time, while they are in hand.
+        // Accepted or not, it is never offered by itself again (Settings has the switch).
         if (typed != null && offersQuick && r.quick == null && !r.quickOffered && !platform.quickNeedsSecret && platform.quickAvailable()) {
             val updated = r.copy(quickOffered = true)
             platform.saveDevice(updated); record = updated
@@ -375,12 +689,55 @@ class LockModel(
     var importPreview by mutableStateOf<com.eumeter.keys.core.Import.Batch?>(null); private set
 
     fun readImport(name: String, open: () -> java.io.InputStream) = work {
-        importPreview = try { com.eumeter.keys.core.Import.read(name, open) } catch (e: Exception) {
-            notice = "Couldn't read that file: ${e.message ?: e.javaClass.simpleName}."; null
+        importSealed = null
+        importPreview = try {
+            val lower = name.lowercase()
+            if (lower.endsWith(".1pux") || lower.endsWith(".zip")) com.eumeter.keys.core.Import.read(name, open)
+            else {
+                val text = open().use { it.readBytes().toString(Charsets.UTF_8) }
+                // eulock's own encrypted export: its passphrase is asked for first (openImport).
+                if (com.eumeter.keys.core.Export.isSealed(text)) { importSealed = text; null } else com.eumeter.keys.core.Import.csv(text)
+            }
+        } catch (e: Exception) {
+            fail("Couldn't read that file: ${e.message ?: e.javaClass.simpleName}."); null
         }
     }
 
-    fun cancelImport() { importPreview = null }
+    /** An encrypted eulock export that was chosen, waiting for its passphrase; memory only. */
+    var importSealed by mutableStateOf<String?>(null); private set
+
+    fun openImport(passphrase: CharArray) = work {
+        val text = importSealed ?: run { passphrase.fill(' '); return@work }
+        val b = try { com.eumeter.keys.core.Export.openSealed(text, passphrase) } catch (e: Exception) {
+            fail("Couldn't read that export: ${e.message ?: e.javaClass.simpleName}."); return@work
+        } finally { passphrase.fill(' ') }
+        if (b == null) { fail("That passphrase doesn't open this export."); return@work }
+        importSealed = null
+        importPreview = b
+    }
+
+    fun cancelImport() { importPreview = null; importSealed = null }
+
+    // ---- taking a vault out ---------------------------------------------------
+
+    /** When a FRESH proof was last given ([fresh], or the unlock itself); null while locked. */
+    private var freshAt: Long? = null
+    private fun isFresh(): Boolean = isOpen && freshAt?.let { clock() - it in 0..FRESH_MS } == true
+
+    /**
+     * Every live entry as CSV — plain text, which the screen has said. Only
+     * within [FRESH_MS] of a fresh unlock; null (and why) otherwise.
+     */
+    fun exportCsv(): ByteArray? {
+        if (!isFresh()) { fail("Unlock again to export."); return null }
+        return com.eumeter.keys.core.Export.csv(vault.live.map { it.current }).toByteArray(Charsets.UTF_8)
+    }
+
+    /** Everything, sealed with [passphrase] (wiped here). The same rule as [exportCsv]. */
+    fun exportSealed(passphrase: CharArray): ByteArray? = try {
+        if (!isFresh()) { fail("Unlock again to export."); null }
+        else com.eumeter.keys.core.Export.sealed(vault.entries, passphrase, System.currentTimeMillis()).toByteArray(Charsets.UTF_8)
+    } finally { passphrase.fill(' ') }
 
     fun runImport() = work {
         val s = session ?: return@work
@@ -403,19 +760,29 @@ class LockModel(
         val r = record ?: return@work
         val old = session ?: return@work
         val folder = platform.openFolder(ref)
-        if (folder == null) { notice = "That folder can't be reached."; return@work }
+        if (folder == null) { fail("That folder can't be reached. Nothing was changed."); return@work }
         // The same keys on the new folder: refresh copies every vault file this
         // device holds into it (its own, and others' that the folder lacks).
         val s = old.withFolder(folder)
         s.refresh()
         if (s.folderStatus is VaultSession.FolderStatus.OtherVault) {
-            notice = "That folder holds a different vault. Nothing was changed there."; return@work
+            fail("That folder holds a different vault. Nothing was changed there."); return@work
         }
-        val updated = r.copy(folderRef = ref, folderLabel = label)
+        if (s.folderStatus !is VaultSession.FolderStatus.Ok) {
+            fail("That folder couldn't be written" + ((s.folderStatus as? VaultSession.FolderStatus.Unavailable)?.let { " (${it.reason})" } ?: "") + ". Nothing was changed.")
+            return@work
+        }
+        val updated = (record ?: r).copy(folderRef = ref, folderLabel = label)
         platform.saveDevice(updated); record = updated
         session = s
         adopt(s)
-        notice = "Your vault is now kept in $label."
+        notice = "A copy of your vault is now kept in $label."
+    }
+
+    /** Filling in other apps was offered on home and answered (taken or not): not offered there again. */
+    fun fillAnswered() = work {
+        val r = record ?: return@work
+        if (!r.fillAsked) r.copy(fillAsked = true).let { platform.saveDevice(it); record = it }
     }
 
     fun setLockMinutes(m: Int) = work {
@@ -453,25 +820,33 @@ class LockModel(
         return entries.sortedWith(compareBy<com.eumeter.keys.core.EntryHistory> { rank[it.uid] ?: Int.MAX_VALUE }.thenByDescending { it.current.at })
     }
 
-    /** Switching quick unlock off takes the 24 words, as switching it on does. */
-    fun turnOffQuick(words: String) = work {
-        val r = record ?: return@work
-        val p = phraseFor(words, setOf(r.keyId))?.first
-        if (p == null) { notice = "Those words don't open this vault. Nothing was changed."; return@work }
-        p.wipe()
-        platform.dropQuick(r.quick)
-        val updated = r.copy(quick = null, quickOffered = true); platform.saveDevice(updated); record = updated
-        confirmedAt = null
-        notice = "${platform.quickSwitchLabel} is off. The recovery phrase opens eulock on this ${platform.deviceWord}."
+    /**
+     * A FRESH proof that the person at the device is its owner, for what
+     * matters more than reading one password: seeing the 24 words, changing
+     * how eulock opens, exporting. One of a typed [secret] (the PIN or
+     * passphrase), the [words], or — both null — the fingerprint. Gives the
+     * phrase's bytes (the caller wipes them), or null having said why.
+     */
+    suspend fun fresh(secret: CharArray? = null, words: String? = null): ByteArray? {
+        val r = record ?: run { secret?.fill(' '); return null }
+        if (!isOpen) { secret?.fill(' '); return null }
+        val e: ByteArray? = when {
+            words != null -> {
+                val p = withContext(Dispatchers.Default) { phraseFor(words, setOf(r.keyId))?.first }
+                if (p == null) fail("Those words don't open this vault. Nothing was changed.")
+                p?.let { it.entropy().also { _ -> it.wipe() } }
+            }
+            secret != null -> tryTyped(secret)
+            else -> r.quick?.takeIf { !platform.quickNeedsSecret }?.let { platform.unlockQuick(it, r.deviceId, null) }
+        }
+        if (e == null) return null
+        if (VaultKeys.keyIdOf(e) != r.keyId || !isOpen) { e.fill(0); return null }
+        confirmedAt = clock(); freshAt = clock()
+        return e
     }
 
-    /** Switching quick unlock on from Settings: the 24 words, then the platform's ceremony. */
-    fun turnOnQuick(words: String, secret: CharArray?) {
-        val r = record
-        val p = r?.let { phraseFor(words, setOf(it.keyId))?.first }
-        if (p == null) { secret?.fill(' '); notice = "Those words don't open this vault. Nothing was changed."; return }
-        enrolQuick(p, secret)
-    }
+    /** The 24 words of a fresh proof, to show; [e] is wiped here. */
+    fun wordsOf(e: ByteArray): Phrase = try { Phrase(e) } finally { e.fill(0) }
 
     // ---- secrets on show --------------------------------------------------------
 
@@ -513,23 +888,41 @@ class LockModel(
     /** A scanned key waiting for the person to say where it goes; memory only. */
     var scannedCode by mutableStateOf<com.eumeter.keys.core.OtpScan.Result.Key?>(null)
 
+    /** An authenticator app's export that was scanned (several keys), waiting to be added or dropped; memory only. */
+    var scannedBatch by mutableStateOf<com.eumeter.keys.core.OtpScan.Result.Many?>(null)
+
     /** What a scan (ours, or a link another app handed over) read. */
     fun offerCode(text: String) {
         when (val r = com.eumeter.keys.core.OtpScan.read(text)) {
             is com.eumeter.keys.core.OtpScan.Result.Key -> scannedCode = r
-            is com.eumeter.keys.core.OtpScan.Result.No -> notice = r.why
+            is com.eumeter.keys.core.OtpScan.Result.Many -> scannedBatch = r
+            is com.eumeter.keys.core.OtpScan.Result.No -> fail(r.why)
         }
     }
 
-    /** Re-check quick unlock, then hand back the words to show; null if not confirmed. */
-    suspend fun revealWords(secret: CharArray?): List<String>? {
-        val r = record ?: return null
-        val q = r.quick ?: return null
-        val e = try { platform.unlockQuick(q, r.deviceId, secret) } finally { secret?.fill(' ') } ?: return null
-        return try {
-            if (VaultKeys.keyIdOf(e) != r.keyId) null else Phrase(e).let { p -> p.words().also { p.wipe() } }
-        } finally { e.fill(0) }
+    /** The keys of [scannedBatch] that no login here holds yet (by the key itself, whatever it is named). */
+    fun newInBatch(b: com.eumeter.keys.core.OtpScan.Result.Many): List<com.eumeter.keys.core.OtpScan.Result.Key> {
+        val have = vault.live.mapNotNull { com.eumeter.keys.core.Totp.parse(it.current.totp)?.secret }
+        return b.keys.filter { k -> have.none { it.contentEquals(k.spec.secret) } }.distinctBy { it.spec.secret.toList() }
     }
+
+    /** Each new key of the scanned export becomes a login of its own (name and account from the code), in one write. */
+    fun addScannedBatch() = work {
+        val s = session ?: return@work
+        val b = scannedBatch ?: return@work
+        val fresh = newInBatch(b)
+        val items = fresh.map { k ->
+            com.eumeter.keys.core.Import.Item(
+                sourceKey = "otp:" + java.security.MessageDigest.getInstance("SHA-256").digest(k.spec.secret).joinToString("") { "%02x".format(it) },
+                draft = EntryDraft(title = k.title, user = k.account, totp = k.text), category = "Login")
+        }
+        s.importItems(items)
+        adopt(s)
+        scannedBatch = null
+        notice = "${fresh.size} authenticator code${if (fresh.size == 1) "" else "s"} added" +
+            (if (b.keys.size > fresh.size) ", ${b.keys.size - fresh.size} already here" else "") + ". Each is a login of its own: add its password when you like."
+    }
+
 
     /** The practice check: do these words open this vault? */
     fun checkWords(text: String): String {
@@ -545,12 +938,18 @@ class LockModel(
     /** Leave this device. Refused while changes haven't reached the folder. */
     fun forget() = work {
         if (pending || record?.folderRef.isNullOrEmpty() && vault.versionCount > 0) {
-            notice = "Not yet: this ${platform.deviceWord} holds changes that aren't in your vault folder. " +
-                "Choose a folder first (Settings › Recovery), or they would be lost."
+            fail("Not yet: this ${platform.deviceWord} holds changes that aren't in a backup folder. " +
+                "Set one up first (Settings › Recovery), or they would be lost.")
+            return@work
+        }
+        if (record?.wordsKept == false && vault.versionCount > 0) {
+            fail("Not yet: you haven't written down your recovery words. Without them nothing could open this vault again, " +
+                "here or anywhere. Write them down first (Settings › Recovery).")
             return@work
         }
         session?.lock(); session = null
         platform.dropQuick(record?.quick)
+        platform.dropPin(record?.pin)
         protect?.forget()
         editor = null; parked = null
         platform.forgetDevice()
@@ -564,12 +963,12 @@ class LockModel(
         // At once, so nothing of the vault is drawn again; the keys are wiped
         // as soon as running vault work lets go.
         if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked }
-        importPreview = null
-        confirmedAt = null
+        importPreview = null; importSealed = null
+        confirmedAt = null; freshAt = null
         protect?.locked()
         scope.launch {
             mutex.withLock { session?.lock(); session = null }
-            vault = VaultState.EMPTY; pending = false; importPreview = null
+            vault = VaultState.EMPTY; pending = false; importPreview = null; importSealed = null
             if (record != null) screen = Screen.Locked
         }
     }
@@ -660,18 +1059,23 @@ class LockModel(
      */
     fun windowGone() {
         when (val s = screen) {
-            is Screen.NewPhrase -> s.phrase.wipe()
-            is Screen.Confirm -> s.phrase.wipe()
-            is Screen.Folder -> s.phrase.wipe()
+            is Screen.Start -> s.phrase.wipe()
             is Screen.Quick -> { s.phrase.wipe(); lock() }   // the vault exists by now: locked, not open unseen
             else -> {}
         }
         if (screen != Screen.Open) startDoor = null
-        if (screen != Screen.Open && screen != Screen.Loading) screen = if (record == null) Screen.Welcome else Screen.Locked
+        if (screen != Screen.Open && screen != Screen.Loading) screen = when {
+            record != null -> Screen.Locked
+            screen == Screen.Damaged || wasDamaged -> Screen.Damaged
+            else -> Screen.Welcome
+        }
     }
 
     /** The app is closing: wipe the keys now, without waiting for running work. */
-    fun closeNow() { park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; importPreview = null; confirmedAt = null; scannedCode = null }
+    fun closeNow() {
+        park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY
+        importPreview = null; importSealed = null; confirmedAt = null; freshAt = null; scannedCode = null; scannedBatch = null
+    }
 
     // ---- an unsaved editor, kept through a lock ---------------------------------
 
@@ -707,9 +1111,13 @@ class LockModel(
         val s = session ?: return
         val now = runCatching { read() }.getOrNull()
         if (now == null) { dropParked(); return }
-        val line = runCatching { s.sealDraft(com.eumeter.keys.core.ParkedEditor(now.uid, now.draft, clock())) }.getOrNull() ?: return
+        val line = runCatching { s.sealDraft(com.eumeter.keys.core.ParkedEditor(now.uid, now.draft, clock())) }.getOrNull()
+        // Not sealed (the keys went first): an earlier sealed copy, if any, is the best there is and stays.
+        if (line == null) { if (parked == null) fail("What you were typing couldn't be put away before eulock locked. If it is gone, it has to be typed again."); return }
         parked = line
+        // In memory it survives the lock; on disk it survives the process too. A disk that refuses is said, not hidden.
         runCatching { platform.localFolder().writeText(com.eumeter.keys.core.Layout.DRAFT, line) }
+            .onFailure { fail("What you were typing is kept only while eulock stays running (it couldn't be written to this ${platform.deviceWord}: ${it.message ?: it.javaClass.simpleName}).") }
     }
 
     private fun dropParked() {
@@ -750,7 +1158,7 @@ class LockModel(
                 } catch (e: Exception) {
                     // Said plainly: a failed save means the change was NOT saved
                     // (the editor stays open with it); stored entries are untouched.
-                    notice = "That didn't work: ${e.message ?: e.javaClass.simpleName}. Anything not yet saved is still on screen."
+                    fail("That didn't work: ${e.message ?: e.javaClass.simpleName}. Anything not yet saved is still on screen.")
                 } finally {
                     busy = false
                 }
@@ -764,6 +1172,11 @@ class LockModel(
         const val CONFIRM_MS = 30_000L
         /** How long an errand eulock itself started (camera, chooser) may take. */
         const val ERRAND_MS = 120_000L
+        /** How long a fresh proof stands for an export. */
+        const val FRESH_MS = 300_000L
+
+        /** "40 s", "5 min": a wait as it is said. */
+        fun waitWords(ms: Long): String = if (ms >= 120_000) "${(ms + 59_999) / 60_000} min" else "${(ms + 999) / 1000} s"
 
         /** "45 s", "2 min": a clearing time as it is said. */
         fun clipWords(seconds: Int): String = if (seconds % 60 == 0) "${seconds / 60} min" else "$seconds s"

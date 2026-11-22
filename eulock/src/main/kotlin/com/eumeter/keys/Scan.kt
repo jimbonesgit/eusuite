@@ -97,7 +97,7 @@ fun rememberCodeScanner(ctx: Context, errand: () -> Unit, say: (String) -> Unit,
 
     if (asking) AlertDialog(
         onDismissRequest = { asking = false },
-        title = { Text("Scan a one-time-code key") },
+        title = { Text("Scan an authenticator code") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 if (hasScannerApp) TextButton(onClick = {
@@ -120,6 +120,7 @@ fun rememberCodeScanner(ctx: Context, errand: () -> Unit, say: (String) -> Unit,
                     runCatching { ctx.startActivity(Intent().setComponent(own).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         .onFailure { say("The phone's scanner didn't open.") }
                 }) { IconLabel(Icons.Outlined.QrCodeScanner, "The phone's scanner") }
+                Hint("The QR code a site shows when you switch on two-step sign-in, or an authenticator app's export code (Google Authenticator: Transfer accounts).")
                 Hint("A picture is read on this phone and deleted at once; eulock has no camera access of its own and no internet." +
                     (if (own != null) " The phone's scanner shows the code's link: open it with eulock." else ""))
             }

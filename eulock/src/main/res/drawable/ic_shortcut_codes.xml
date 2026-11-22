@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher shortcut "Codes": a timer's ring and hand (a code runs out) in the family's amber on the mark's dark ground. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#0D0A08" android:pathData="M24,24m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
+    <path android:fillColor="#00000000" android:strokeColor="#FBB82E" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M24,25m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0M24,25L24,19M21,11L27,11" />
+</vector>

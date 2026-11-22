@@ -57,8 +57,8 @@ class ModelFlowTest {
         val p = DesktopPlatform(tmp.newFolder("$name-config"), tmp.newFolder("$name-data"))
         val m = LockModel(p, CoroutineScope(SupervisorJob() + Dispatchers.Default), clock, grace).also { it.start() }
         waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
-        m.beginNew()
-        m.establish((m.screen as LockModel.Screen.NewPhrase).phrase, tmp.newFolder("$name-sync").path, "~/Sync")
+        m.begin(null)
+        m.establish((m.screen as LockModel.Screen.Start).phrase, tmp.newFolder("$name-sync").path, "~/Sync")
         waitFor("quick") { m.screen is LockModel.Screen.Quick }
         m.skipQuick((m.screen as LockModel.Screen.Quick).phrase)
         waitFor("saved") { runBlocking { m.saveNow(null, EntryDraft(title = "Bank", password = "s3cret")) } != null && m.vault.live.size == 1 }
@@ -70,6 +70,13 @@ class ModelFlowTest {
         waitFor("locked") { m.screen == LockModel.Screen.Locked && runBlocking { m.saveNow(null, EntryDraft(title = "x")) } == null }
         assertEquals(0, m.vault.live.size)
         assertEquals(null, m.openState())
+    }
+
+    /** Locked, and the wipe done — without [assertLocked]'s probing save, which can win the race and add an entry. */
+    private fun lockQuietly(m: LockModel) {
+        m.lock()
+        waitFor("locked") { m.screen == LockModel.Screen.Locked && m.openState() == null }
+        Thread.sleep(150)
     }
 
     /**
@@ -115,8 +122,8 @@ class ModelFlowTest {
         val p = DesktopPlatform(tmp.newFolder("half-config"), tmp.newFolder("half-data"))
         val m = LockModel(p, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
         waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
-        m.beginNew()
-        val phrase = (m.screen as LockModel.Screen.NewPhrase).phrase
+        m.begin(null)
+        val phrase = (m.screen as LockModel.Screen.Start).phrase
         m.establish(phrase, tmp.newFolder("half-sync").path, "~/Sync")
         waitFor("quick") { m.screen is LockModel.Screen.Quick }
         // The vault exists, the last set-up step is on screen, and the screen goes: locked, never open unseen.
@@ -125,7 +132,7 @@ class ModelFlowTest {
 
         val fresh = LockModel(DesktopPlatform(tmp.newFolder("new-config"), tmp.newFolder("new-data")), CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
         waitFor("welcome") { fresh.screen == LockModel.Screen.Welcome }
-        fresh.beginNew()
+        fresh.begin(null)
         fresh.windowGone()
         assertEquals(LockModel.Screen.Welcome, fresh.screen)
     }
@@ -136,17 +143,13 @@ class ModelFlowTest {
         waitFor("welcome") { a.screen == LockModel.Screen.Welcome }
         shot(a, "1-welcome")
 
-        // The door "Keep passwords": first why there are words, then the words.
+        // The door "Keep passwords" leads to the one step: how eulock opens. (Here the vault is then joined the way
+        // a recovered one is — folder and passphrase at once; the one-step first run has its own test below.)
         a.begin("login")
-        assertEquals(LockModel.Screen.Intro, a.screen)
-        shot(a, "1b-why-words")
-        a.beginNew()
-        val phrase = (a.screen as LockModel.Screen.NewPhrase).phrase
+        assertTrue(a.screen is LockModel.Screen.Start)
+        shot(a, "1b-start")
+        val phrase = (a.screen as LockModel.Screen.Start).phrase
         val words = phrase.words()
-        shot(a, "2-new-phrase")
-        a.writtenDown(phrase)
-        shot(a, "3-confirm")
-        a.confirmed(phrase)
         a.establish(phrase, sync.path, "~/Sync")
         waitFor("quick") { a.screen is LockModel.Screen.Quick }
         shot(a, "3b-passphrase")
@@ -182,7 +185,8 @@ class ModelFlowTest {
         val b = model("b")
         waitFor("welcome b") { b.screen == LockModel.Screen.Welcome }
         b.beginRecover()
-        val ids = b.keyIdsIn(sync.path)
+        val ids = b.keyIdsIn(sync.path)!!
+        assertEquals("a folder that can't be read is not an empty one", null, b.keyIdsIn(File(sync, "nowhere").path))
         assertEquals(setOf(a.record!!.keyId), ids)
         val paper = words.toMutableList().also { it[6] = "?" }.mapIndexed { i, w -> "${i + 1} $w" }.joinToString("\n")
         val found = b.phraseFor(paper, ids)
@@ -215,11 +219,164 @@ class ModelFlowTest {
         assertEquals(before, after)
     }
 
+    /**
+     * 2026-11-22: the first run is one step — a passphrase — and the vault is open. The words wait, wrapped by that
+     * passphrase; they are shown again after a fresh passphrase, and writing them down ends the standing task.
+     */
+    @Test fun aFirstRunIsOneStepAndTheWordsWait() = runBlocking {
+        val config = tmp.newFolder("one-config")
+        val p = DesktopPlatform(config, tmp.newFolder("one-data"))
+        val m = LockModel(p, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.begin("login")
+        val phrase = (m.screen as LockModel.Screen.Start).phrase
+        val words = phrase.words()
+        val bytes = java.util.Base64.getEncoder().encodeToString(phrase.entropy())
+        m.startVault(phrase, "my passphrase".toCharArray(), finger = false)
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        assertEquals("login", m.takeStartDoor())
+        assertNotNull(m.saveNow(null, EntryDraft(title = "Bank", password = "s3cret")))
+        val r = m.record!!
+        assertEquals(false, r.wordsKept)
+        assertNotNull("the passphrase's wrap is the desktop's quick unlock", r.quick)
+        assertEquals(null, r.pin)
+        // At rest: the wrap only. Neither the passphrase nor any of the words is in the record, or in its copy.
+        for (f in listOf("device.json", "device.json.bak")) {
+            val text = File(config, f).readText()
+            assertTrue(!text.contains("my passphrase"))
+            assertTrue("the words' bytes in $f", !text.contains(bytes))
+            for (pair in words.windowed(2)) assertTrue("words in $f", !text.contains(pair.joinToString(" ")))
+        }
+
+        // Locked and opened with the passphrase alone; the words were never typed.
+        lockQuietly(m)
+        m.unlockTyped("my passphrase".toCharArray())
+        waitFor("reopened") { m.screen == LockModel.Screen.Open && m.vault.live.size == 1 }
+
+        // Until the words are written down the passphrase is the only way in: it can't be turned off, nor the device left.
+        m.removeTyped()
+        waitFor("refused") { m.notice != null }
+        assertTrue(m.noticeStays)
+        assertNotNull(m.record!!.quick)
+        m.notice = null
+
+        // Shown again after a fresh passphrase (a wrong one shows nothing), they are the vault's own words.
+        assertEquals(null, m.fresh("not my passphrase".toCharArray()))
+        m.notice = null
+        assertEquals(words, m.wordsOf(m.fresh("my passphrase".toCharArray())!!).words())
+        m.wordsWritten()
+        waitFor("kept") { m.record!!.wordsKept }
+        assertTrue(DesktopPlatform(config, File(config, "x")).loadDevice()!!.wordsKept)
+
+        // And then they open it, like any vault's.
+        lockQuietly(m)
+        m.unlockPhrase(words.joinToString(" "))
+        waitFor("opened by the words") { m.screen == LockModel.Screen.Open && m.vault.live.size == 1 }
+        m.removeTyped()
+        waitFor("off") { m.record!!.quick == null }
+    }
+
+    /** A damaged device record is not a first run: what was kept is still here, and the words open it. */
+    @Test fun aDamagedDeviceRecordIsSaidAndTheWordsRepairIt() = runBlocking {
+        val config = tmp.newFolder("dmg-config"); val data = tmp.newFolder("dmg-data")
+        val m = LockModel(DesktopPlatform(config, data), CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.begin(null)
+        val phrase = (m.screen as LockModel.Screen.Start).phrase
+        val words = phrase.words().joinToString(" ")
+        m.startVault(phrase, "my passphrase".toCharArray(), finger = false)
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        assertNotNull(m.saveNow(null, EntryDraft(title = "Bank", password = "s3cret")))
+        m.closeNow()
+
+        // One damaged file: its copy still opens eulock, as if nothing had happened.
+        File(config, "device.json").writeText("{ torn")
+        val again = LockModel(DesktopPlatform(config, data), CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
+        waitFor("locked") { again.screen == LockModel.Screen.Locked }
+        again.closeNow()
+
+        // Both gone bad: said as damage — never the welcome page — and Back from recovering returns to it.
+        File(config, "device.json.bak").writeText("")
+        val n = LockModel(DesktopPlatform(config, data), CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
+        waitFor("damaged") { n.screen == LockModel.Screen.Damaged }
+        n.beginRecover(); n.backToWelcome()
+        assertEquals(LockModel.Screen.Damaged, n.screen)
+        n.repairDevice("abandon ability able about above absent absorb abstract absurd abuse access accident")
+        waitFor("refused") { n.notice != null }
+        assertEquals(LockModel.Screen.Damaged, n.screen)
+        n.notice = null
+        n.repairDevice(words)
+        waitFor("offer") { n.screen is LockModel.Screen.Quick }
+        n.skipQuick((n.screen as LockModel.Screen.Quick).phrase)
+        assertEquals(listOf("Bank"), n.vault.live.map { it.current.title })
+        assertEquals("s3cret", n.vault.live.single().current.password)
+        assertTrue(n.record!!.wordsKept)
+    }
+
+    /** Export is behind a fresh unlock; the encrypted copy comes back in through Bring in, with its passphrase. */
+    @Test fun exportNeedsAFreshUnlockAndTheEncryptedCopyComesBackIn() = runBlocking {
+        val now = java.util.concurrent.atomic.AtomicLong(1_000_000)
+        val p = DesktopPlatform(tmp.newFolder("exp-config"), tmp.newFolder("exp-data"))
+        val m = LockModel(p, CoroutineScope(SupervisorJob() + Dispatchers.Default), now::get).also { it.start() }
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.begin(null)
+        m.startVault((m.screen as LockModel.Screen.Start).phrase, "my passphrase".toCharArray(), finger = false)
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        assertNotNull(m.saveNow(null, EntryDraft(title = "Bank", user = "me", password = "s3cret")))
+        waitFor("saved") { m.vault.live.size == 1 }
+
+        // Long after the unlock: refused, and said so until put away.
+        now.addAndGet(LockModel.FRESH_MS + 1)
+        assertEquals(null, m.exportCsv())
+        assertEquals(null, m.exportSealed("for the file".toCharArray()))
+        assertTrue(m.noticeStays && m.notice!!.contains("Unlock again"))
+        m.notice = null
+
+        m.fresh("my passphrase".toCharArray())!!.fill(0)
+        val csv = String(m.exportCsv()!!)
+        assertTrue(csv.contains("Bank") && csv.contains("s3cret"))
+        val sealed = m.exportSealed("for the file".toCharArray())!!
+        assertTrue(!String(sealed).contains("Bank") && !String(sealed).contains("s3cret"))
+
+        // Into another vault: the file is recognised whatever it is called, and asks for ITS passphrase.
+        val other = opened("exp-other")
+        other.readImport("anything.json") { sealed.inputStream() }
+        waitFor("recognised") { other.importSealed != null }
+        assertEquals(null, other.importPreview)
+        other.openImport("not it".toCharArray())
+        waitFor("refused") { other.notice != null }
+        assertEquals(null, other.importPreview)
+        other.notice = null
+        other.openImport("for the file".toCharArray())
+        waitFor("preview") { other.importPreview != null }
+        other.runImport()
+        waitFor("in") { other.vault.live.size == 2 }
+        assertEquals("s3cret", other.vault.live.first { it.current.title == "Bank" && it.current.user == "me" }.current.password)
+        // The CSV comes in the usual way.
+        other.readImport("eulock-passwords.csv") { csv.byteInputStream() }
+        waitFor("csv preview") { other.importPreview != null }
+        assertEquals(1, other.importPreview!!.items.size)
+    }
+
+    /** A failure stays until it is put away; a passing word doesn't. */
+    @Test fun whatDidNotHappenStaysSaid() {
+        val m = opened("stays")
+        m.notice = "Copied."
+        assertTrue(!m.noticeStays)
+        m.fail("Not saved.")
+        assertTrue(m.noticeStays)
+        m.notice = null
+        assertTrue(!m.noticeStays)
+        m.readImport("x.csv") { throw java.io.IOException("gone") }
+        waitFor("said") { m.notice != null }
+        assertTrue(m.noticeStays)
+    }
+
     @Test fun refusesToLeaveWhileChangesExistOnlyHere() = runBlocking {
         val a = model("solo")
         waitFor("welcome") { a.screen == LockModel.Screen.Welcome }
-        a.beginNew()
-        val p = (a.screen as LockModel.Screen.NewPhrase).phrase
+        a.begin(null)
+        val p = (a.screen as LockModel.Screen.Start).phrase
         a.establish(p, "", "")
         waitFor("quick") { a.screen is LockModel.Screen.Quick }
         a.skipQuick(p)
@@ -236,20 +393,19 @@ class ModelFlowTest {
         val sync = tmp.newFolder("Shared")
         val a = model("x")
         waitFor("welcome") { a.screen == LockModel.Screen.Welcome }
-        a.beginNew()
-        val p1 = (a.screen as LockModel.Screen.NewPhrase).phrase
+        a.begin(null)
+        val p1 = (a.screen as LockModel.Screen.Start).phrase
         a.establish(p1, sync.path, "Shared")
         waitFor("quick") { a.screen is LockModel.Screen.Quick }
 
         val b = model("y")
         waitFor("welcome y") { b.screen == LockModel.Screen.Welcome }
-        b.beginNew()
-        val p2 = (b.screen as LockModel.Screen.NewPhrase).phrase
-        b.confirmed(p2)
+        b.begin(null)
+        val p2 = (b.screen as LockModel.Screen.Start).phrase
         b.establish(p2, sync.path, "Shared")
         waitFor("refusal") { b.notice != null }
         assertTrue(b.notice!!.contains("different recovery phrase"))
-        assertTrue(b.screen is LockModel.Screen.Folder)
+        assertTrue(b.screen is LockModel.Screen.Start)
         assertEquals(null, b.record)
     }
 }

@@ -45,8 +45,8 @@ class BridgeTest {
         val platform = DesktopPlatform(tmp.newFolder("config"), tmp.newFolder("data"))
         model = LockModel(platform, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
         waitFor("welcome") { model.screen == LockModel.Screen.Welcome }
-        model.beginNew()
-        val p = (model.screen as LockModel.Screen.NewPhrase).phrase
+        model.begin(null)
+        val p = (model.screen as LockModel.Screen.Start).phrase
         model.establish(p, tmp.newFolder("Sync").path, "Sync")
         waitFor("quick") { model.screen is LockModel.Screen.Quick }
         model.enrolQuick(p, "computer pass".toCharArray())

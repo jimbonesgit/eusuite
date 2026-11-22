@@ -27,9 +27,10 @@ import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * The phone's rules, on a stand-in phone: a fingerprint opens the vault and
- * is asked again to show or copy a password; the 24 words are what set it up,
- * switch it on or off, and take over when the phone throws its key away.
+ * The phone's rules, on a stand-in phone: usable at once with a PIN (the
+ * words wait, wrapped); a fingerprint opens the vault and is asked again to
+ * show or copy a password; a fresh PIN is what changes how it opens, and what
+ * takes over when the phone throws the fingerprint's key away.
  * Storage is the desktop's real one (temporary folders); the "finger" is a
  * switch, the "keystore" a flag.
  */
@@ -52,9 +53,12 @@ class PhoneFlowTest {
         override val deviceWord = "phone"
         override val quickName = "fingerprint"
         override val quickSwitchLabel = "Unlock with fingerprint"
-        override val quickRevealsPhrase = false
         override val quickNeedsSecret = false
+        override val offersPin = true
+        override val typedMin = 6
         override fun quickAvailable() = hasFinger
+        /** The folder its files are in, for tests that damage them. */
+        val configDir = config
 
         override fun loadDevice() = files.loadDevice()
         override fun saveDevice(record: DeviceRecord) = files.saveDevice(record)
@@ -104,23 +108,36 @@ class PhoneFlowTest {
     private fun modelOn(p: FakePhone, offersQuick: Boolean = true) =
         LockModel(p, CoroutineScope(SupervisorJob() + Dispatchers.Default), now::get, offersQuick = offersQuick).also { it.start() }
 
-    /** A vault set up on [p] with one login, quick unlock declined or accepted at set-up; returns the model and the words. */
+    private val pin = "271828"
+
+    /**
+     * A vault set up on [p] with one login, as a person does it now: a door on the welcome page, then the one step —
+     * a PIN, and the fingerprint with it when [accept] (and the phone has one). Returns the model and the words
+     * (which no screen has shown yet: they wait).
+     */
     private fun setUp(p: FakePhone, accept: Boolean): Pair<LockModel, String> {
         val m = modelOn(p)
         waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
-        // As a person does it: a door on the welcome page, why there are words, then the words.
         m.begin(null)
-        assertEquals(LockModel.Screen.Intro, m.screen)
-        m.beginNew()
-        val phrase = (m.screen as LockModel.Screen.NewPhrase).phrase
+        val phrase = (m.screen as LockModel.Screen.Start).phrase
         val words = phrase.words().joinToString(" ")
-        m.establish(phrase, "", "")
-        if (p.hasFinger) {
-            waitFor("offer") { m.screen is LockModel.Screen.Quick }
-            if (accept) m.enrolQuick(phrase, null) else m.skipQuick(phrase)
-        }
+        m.startVault(phrase, pin.toCharArray(), finger = accept)
         waitFor("open") { m.screen == LockModel.Screen.Open }
         waitFor("saved") { runBlocking { m.saveNow(null, EntryDraft(title = "Bank", password = "s3cret")) } != null && m.vault.live.size == 1 }
+        return m to words
+    }
+
+    /** A vault from before the PIN existed: brought here with its words, the fingerprint its only quick way in. */
+    private fun setUpWithoutPin(p: FakePhone): Pair<LockModel, String> {
+        val m = modelOn(p)
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.begin(null)
+        val phrase = (m.screen as LockModel.Screen.Start).phrase
+        val words = phrase.words().joinToString(" ")
+        m.establish(phrase, "", "")
+        waitFor("offer") { m.screen is LockModel.Screen.Quick }
+        m.enrolQuick(phrase, null)
+        waitFor("open") { m.screen == LockModel.Screen.Open && m.record!!.quick != null }
         return m to words
     }
 
@@ -242,34 +259,41 @@ class PhoneFlowTest {
         assertEquals(0, q.prompts)
     }
 
-    @Test fun switchingItOnOrOffTakesTheWords() {
+    /** U38: turning the fingerprint on later takes a fresh PIN — not the 24 words. Off takes nothing. */
+    @Test fun turningTheFingerprintOnLaterTakesAFreshPinNotTheWords() = runBlocking {
         val p = phone("switch")
         val (m, words) = setUp(p, accept = true)
         assertNotNull(m.record!!.quick)
 
-        m.turnOffQuick("abandon ability able about above absent absorb abstract absurd abuse access accident")
-        waitFor("refused") { m.notice != null }
-        assertNotNull("wrong words change nothing", m.record!!.quick)
-        m.notice = null
-
-        m.turnOffQuick(words)
+        m.fingerOff()
         waitFor("off") { m.record!!.quick == null }
         assertEquals(LockModel.Screen.Open, m.screen)
+        assertNotNull("the PIN stays", m.record!!.pin)
 
+        // A wrong PIN turns nothing on, and no fingerprint prompt appears before the PIN is right.
         m.notice = null
         val prompts = p.prompts
-        m.turnOnQuick("not the words", null)
-        waitFor("refused on") { m.notice != null }
+        assertNull(m.fresh("000000".toCharArray()))
+        assertTrue(m.notice!!.contains("didn't open"))
+        assertEquals(prompts, p.prompts)
         assertNull(m.record!!.quick)
-        assertEquals("no prompt before the words are right", prompts, p.prompts)
+        assertEquals(1, m.record!!.fails)
 
-        m.turnOnQuick(words, null)
+        m.fingerOn(m.fresh(pin.toCharArray())!!)
         waitFor("on") { m.record!!.quick != null }
+        assertEquals(prompts + 1, p.prompts)
+        assertEquals("a right PIN forgets the slips", 0, m.record!!.fails)
+
+        // The words are a fresh proof too (a phone with neither PIN nor fingerprint has only them), and a fingerprint is one.
+        m.fresh(words = words)!!.fill(0)
+        m.fresh()!!.fill(0)
+        assertNull(m.fresh(words = "abandon ability able about above absent absorb abstract absurd abuse access accident"))
     }
 
-    @Test fun aNewFingerprintSendsItBackToTheWords() {
+    /** U14: the phone throws the fingerprint's key away — the PIN opens eulock, not "type 24 words". */
+    @Test fun aNewFingerprintFallsBackToThePin() {
         val p = phone("enrolled")
-        val (m, words) = setUp(p, accept = true)
+        val (m, _) = setUp(p, accept = true)
         lock(m)
 
         // Someone adds a fingerprint: the phone destroys the key.
@@ -280,14 +304,18 @@ class PhoneFlowTest {
         waitFor("switched off") { m.record!!.quick == null }
         assertEquals(LockModel.Screen.Locked, m.screen)
         assertEquals(prompts, p.prompts)
-        assertTrue(m.notice!!.contains("24 words"))
+        assertTrue(m.notice!!.contains("PIN"))
+        assertFalse("nobody is sent to words they may not have written down", m.notice!!.contains("24 words"))
+        assertTrue("it stays until seen", m.noticeStays)
         assertNull(m.openState())
+        assertNotNull(m.record!!.pin)
 
-        // The words open it, and — the switch having been on — it is offered again.
-        m.unlockPhrase(words)
+        // The PIN opens it, and — the switch having been on — the fingerprint is offered again, once.
+        m.unlockTyped(pin.toCharArray())
         waitFor("offered again") { m.screen is LockModel.Screen.Quick }
         m.enrolQuick((m.screen as LockModel.Screen.Quick).phrase, null)
         waitFor("open") { m.screen == LockModel.Screen.Open && m.record!!.quick != null }
+        assertEquals(1, m.vault.live.size)
 
         // The same, found when the app starts.
         p.keyGone = true
@@ -295,6 +323,147 @@ class PhoneFlowTest {
         waitFor("locked") { fresh.screen == LockModel.Screen.Locked }
         assertNull(fresh.record!!.quick)
         assertFalse(fresh.record!!.quickOffered)
+        assertNotNull(fresh.record!!.pin)
+
+        // A vault that never had a PIN (the words were written at set-up, as they then had to be): the words take over.
+        val q = phone("enrolled-old")
+        val (o, words) = setUpWithoutPin(q)
+        assertTrue(o.record!!.wordsKept)
+        lock(o)
+        q.keyGone = true
+        o.notice = null
+        o.unlockQuick(null)
+        waitFor("switched off") { o.record!!.quick == null }
+        assertTrue(o.notice!!.contains("24 words"))
+        o.unlockPhrase(words)
+        waitFor("offered again") { o.screen is LockModel.Screen.Quick }
+    }
+
+    /** U13/U15: usable at once with a PIN; the words wait, wrapped; the PIN is what is typed from then on. */
+    @Test fun usableAtOnceWithAPinAndTheWordsWait() = runBlocking {
+        val p = phone("pin").apply { hasFinger = false }          // no reader: the PIN is the normal way in
+        val (m, words) = setUp(p, accept = true)
+        val r = m.record!!
+        assertNotNull(r.pin); assertNull(r.quick)
+        assertFalse(r.wordsKept)
+        assertEquals("digits bring up the number pad", true, m.typedIsDigits)
+        assertEquals(0, p.prompts)
+        // At rest: the wrap only — no PIN, no words, in the record or its copy.
+        for (f in listOf("device.json", "device.json.bak")) {
+            val text = File(p.configDir, f).readText()
+            assertFalse(text.contains(pin))
+            for (pair in words.split(" ").windowed(2)) assertFalse(text.contains(pair.joinToString(" ")))
+        }
+
+        // Locked: the PIN opens it (a wrong one doesn't, and says so until put away). No offer where there is no reader.
+        lock(m)
+        m.unlockTyped("123456".toCharArray())
+        waitFor("refused") { m.notice != null }
+        assertTrue(m.noticeStays)
+        assertEquals(LockModel.Screen.Locked, m.screen)
+        m.notice = null
+        m.unlockTyped(pin.toCharArray())
+        waitFor("open") { m.screen == LockModel.Screen.Open && m.vault.live.size == 1 }
+        // Opened by typing: being open is the answer for showing a password (as on the desktop).
+        assertTrue(m.confirmSecret())
+
+        // While the words wait, the PIN can't be turned off and the phone can't be left.
+        m.removeTyped()
+        waitFor("refused") { m.notice != null }
+        assertNotNull(m.record!!.pin)
+        m.notice = null
+        m.forget()
+        waitFor("refused") { m.notice != null }
+        assertEquals(LockModel.Screen.Open, m.screen)
+        m.notice = null
+
+        // "Show my recovery words": behind a fresh PIN, the vault's own words — the same every time.
+        assertEquals(words, m.wordsOf(m.fresh(pin.toCharArray())!!).words().joinToString(" "))
+        assertEquals(words, m.wordsOf(m.fresh(pin.toCharArray())!!).words().joinToString(" "))
+        m.wordsWritten()
+        waitFor("kept") { m.record!!.wordsKept }
+
+        // Changing the PIN: the new one opens, the old one no longer does.
+        m.setTyped(m.fresh(pin.toCharArray())!!, "a longer passphrase".toCharArray())
+        waitFor("changed") { m.notice != null && m.record!!.pin!!.optBoolean("digits") == false }
+        m.notice = null
+        lock(m)
+        m.unlockTyped(pin.toCharArray())
+        waitFor("refused") { m.notice != null }
+        assertEquals(LockModel.Screen.Locked, m.screen)
+        m.unlockTyped("a longer passphrase".toCharArray())
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        // "Users can choose more secure when wanted": with the words on paper, the PIN may go; the words then open it.
+        m.removeTyped()
+        waitFor("off") { m.record!!.pin == null }
+        lock(m)
+        m.unlockPhrase(words)
+        waitFor("open by words") { m.screen == LockModel.Screen.Open && m.vault.live.size == 1 }
+    }
+
+    /** A PIN is short: wrong tries in a row earn a wait, kept across a restart, and a right PIN meanwhile is not even tried. */
+    @Test fun wrongPinsEarnAWait() {
+        val p = phone("wait").apply { hasFinger = false }
+        val (m, _) = setUp(p, accept = false)
+        lock(m)
+        repeat(com.eumeter.keys.core.Tries.FREE) { i ->
+            m.notice = null
+            m.unlockTyped("00000$i".toCharArray())
+            waitFor("refused $i") { m.record!!.fails == i + 1 && m.notice != null }
+        }
+        assertTrue(m.notice!!.contains("wait"))
+        assertTrue(m.waitLeft() > 0)
+        m.notice = null
+        m.unlockTyped(pin.toCharArray())
+        waitFor("made to wait") { m.notice != null }
+        assertTrue(m.notice!!.contains("Too many"))
+        assertEquals(LockModel.Screen.Locked, m.screen)
+        assertEquals("a refused try is not a wrong one", com.eumeter.keys.core.Tries.FREE, m.record!!.fails)
+
+        // Restarting eulock doesn't skip the wait.
+        val again = modelOn(p)
+        waitFor("locked") { again.screen == LockModel.Screen.Locked }
+        assertTrue(again.waitLeft() > 0)
+
+        now.addAndGet(com.eumeter.keys.core.Tries.waitMs(com.eumeter.keys.core.Tries.FREE) + 1)
+        m.notice = null
+        m.unlockTyped(pin.toCharArray())
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        assertEquals(0, m.record!!.fails)
+    }
+
+    /** An authenticator app's export: its codes are added as logins once, and a second scan adds nothing. */
+    @Test fun anAuthenticatorExportIsAddedOnce() {
+        val p = phone("batch")
+        val (m, _) = setUp(p, accept = false)
+        fun varint(o: java.io.ByteArrayOutputStream, v: Int) { var x = v; while (x >= 0x80) { o.write((x and 0x7f) or 0x80); x = x ushr 7 }; o.write(x) }
+        fun bytes(o: java.io.ByteArrayOutputStream, n: Int, b: ByteArray) { varint(o, (n shl 3) or 2); varint(o, b.size); o.write(b) }
+        fun num(o: java.io.ByteArrayOutputStream, n: Int, v: Int) { varint(o, n shl 3); varint(o, v) }
+        fun otp(secret: String, name: String, issuer: String) = java.io.ByteArrayOutputStream().also { o ->
+            bytes(o, 1, secret.toByteArray()); bytes(o, 2, name.toByteArray()); bytes(o, 3, issuer.toByteArray()); num(o, 4, 1); num(o, 5, 1); num(o, 6, 2)
+        }.toByteArray()
+        val top = java.io.ByteArrayOutputStream().also { o -> bytes(o, 1, otp("12345678901234567890", "Example:me@example.org", "Example")); bytes(o, 1, otp("abcdefghij", "Shop:me", "Shop")) }
+        val code = "otpauth-migration://offline?data=" + java.net.URLEncoder.encode(Base64.getEncoder().encodeToString(top.toByteArray()), "UTF-8")
+
+        m.offerCode(code)
+        val batch = m.scannedBatch!!
+        assertEquals(2, batch.keys.size)
+        assertEquals(2, m.newInBatch(batch).size)
+        assertEquals("arriving saved nothing", 1, m.vault.live.size)
+        m.addScannedBatch()
+        waitFor("added") { m.vault.live.size == 3 && m.scannedBatch == null }
+        val ex = m.vault.live.first { it.current.title == "Example" }.current
+        assertEquals("me@example.org", ex.user)
+        assertEquals("287082", com.eumeter.keys.core.Totp.code(com.eumeter.keys.core.Totp.parse(ex.totp)!!, 59))
+
+        // The person adds the password to that login; scanning the export again must not undo it.
+        runBlocking { m.saveNow(ex.uid, EntryDraft.of(ex).copy(password = "added later")) }
+        m.offerCode(code)
+        assertEquals(0, m.newInBatch(m.scannedBatch!!).size)
+        m.addScannedBatch()
+        waitFor("nothing new") { m.scannedBatch == null }
+        assertEquals(3, m.vault.live.size)
+        assertEquals("added later", m.vault.live.first { it.current.title == "Example" }.current.password)
     }
 
     @Test fun theSheetThatFillsOtherAppsNeverOffersIt() {
@@ -346,11 +515,10 @@ class PhoneFlowTest {
         assertTrue(m.vault.live.single().current.totp.isEmpty())
     }
 
-    @Test fun theFirstRunEndsAtTheDoorItStartedFrom() {
+    @Test fun theFirstRunIsOneStepAndEndsAtTheDoorItStartedFrom() {
         val p = phone("door")
         val m = modelOn(p)
         waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
-        assertEquals("five steps where a fingerprint can be offered", 5, m.setupSteps)
 
         // Changing one's mind at the first step forgets the door.
         m.begin("note")
@@ -358,26 +526,29 @@ class PhoneFlowTest {
         assertEquals(LockModel.Screen.Welcome, m.screen)
         assertNull(m.takeStartDoor())
 
-        // "Keep something safe": why → words → check → folder → fingerprint → the new secret's page.
+        // "Keep something safe": one step (a PIN, the fingerprint with it) → the new secret's page. No words, no folder asked.
         m.begin("note")
-        assertEquals(LockModel.Screen.Intro, m.screen)
-        m.beginNew()
-        val phrase = (m.screen as LockModel.Screen.NewPhrase).phrase
-        m.writtenDown(phrase)
-        assertTrue(m.screen is LockModel.Screen.Confirm)
-        m.confirmed(phrase)
-        assertTrue(m.screen is LockModel.Screen.Folder)
-        m.establish(phrase, "", "")
-        waitFor("offer") { m.screen is LockModel.Screen.Quick }
-        assertTrue("the offer is set-up's last step", (m.screen as LockModel.Screen.Quick).settingUp)
-        m.enrolQuick(phrase, null)
+        val phrase = (m.screen as LockModel.Screen.Start).phrase
+        m.startVault(phrase, pin.toCharArray(), finger = true)
         waitFor("open") { m.screen == LockModel.Screen.Open }
         assertEquals("note", m.takeStartDoor())
         assertNull("taken once", m.takeStartDoor())
+        assertNotNull(m.record!!.pin); assertNotNull(m.record!!.quick)
+        assertFalse(m.record!!.wordsKept)
+        assertEquals("", m.record!!.folderRef)
+
+        // A cancelled fingerprint at that step loses nothing: the vault is open with its PIN, and it is said.
+        val c = phone("door-cancel").apply { fingerOk = false }
+        val cm = modelOn(c)
+        waitFor("welcome") { cm.screen == LockModel.Screen.Welcome }
+        cm.begin(null)
+        cm.startVault((cm.screen as LockModel.Screen.Start).phrase, pin.toCharArray(), finger = true)
+        waitFor("open") { cm.screen == LockModel.Screen.Open }
+        assertNull(cm.record!!.quick); assertNotNull(cm.record!!.pin)
+        assertTrue(cm.notice!!.contains("Fingerprint wasn't turned on"))
 
         // The later offer (after an unlock with the words) is not a set-up step.
         val q = phone("door-later").apply { hasFinger = false }
-        assertEquals(4, modelOn(q).setupSteps)
         val (n, words) = setUp(q, accept = false)
         assertNull(n.takeStartDoor())
         q.hasFinger = true
@@ -385,6 +556,20 @@ class PhoneFlowTest {
         n.unlockPhrase(words)
         waitFor("offer") { n.screen is LockModel.Screen.Quick }
         assertFalse((n.screen as LockModel.Screen.Quick).settingUp)
+
+        // A vault brought here with its words is offered a PIN (and the fingerprint with it) in one go.
+        val b = phone("door-brought")
+        val bm = modelOn(b)
+        waitFor("welcome") { bm.screen == LockModel.Screen.Welcome }
+        bm.begin(null)
+        val bp = (bm.screen as LockModel.Screen.Start).phrase
+        bm.establish(bp, "", "")
+        waitFor("offer") { bm.screen is LockModel.Screen.Quick }
+        assertTrue((bm.screen as LockModel.Screen.Quick).settingUp)
+        bm.enrolPin(bp, pin.toCharArray(), finger = true)
+        waitFor("open") { bm.screen == LockModel.Screen.Open }
+        assertNotNull(bm.record!!.pin); assertNotNull(bm.record!!.quick)
+        assertTrue("its words were in hand", bm.record!!.wordsKept)
     }
 
     @Test fun homeLeadsWithWhatWasUsedNotWithTheAlphabet() = runBlocking {
@@ -464,27 +649,26 @@ class PhoneFlowTest {
         }
         val gear = androidx.compose.ui.geometry.Offset(332f, 26f)
 
-        // The first run, door to door.
+        // The first run: welcome, the one step, home, the editor.
         val f = phone("first")
         val fm = modelOn(f)
         waitFor("welcome") { fm.screen == LockModel.Screen.Welcome }
         shot("01-welcome") { com.eumeter.keys.ui.WelcomeScreen(fm) }
         fm.begin("login")
-        shot("02-why-words") { com.eumeter.keys.ui.IntroScreen(fm) }
-        fm.beginNew()
-        val fp = (fm.screen as LockModel.Screen.NewPhrase).phrase
-        shot("03-words") { com.eumeter.keys.ui.NewPhraseScreen(fm, fp) }
-        shot("04-check") { com.eumeter.keys.ui.ConfirmScreen(fm, fp) }
-        shot("05-folder") { com.eumeter.keys.ui.FolderScreen(fm, fp) }
-        fm.establish(fp, "", "")
-        waitFor("offer") { fm.screen is LockModel.Screen.Quick }
-        shot("06-fingerprint") { com.eumeter.keys.ui.QuickScreen(fm, fp, settingUp = true) }
-        fm.skipQuick(fp)
+        val fp = (fm.screen as LockModel.Screen.Start).phrase
+        val fwords = com.eumeter.keys.core.Phrase(fp.entropy())
+        shot("02-start") { com.eumeter.keys.ui.StartScreen(fm, fp) }
+        fm.startVault(fp, pin.toCharArray(), finger = true)
         waitFor("open") { fm.screen == LockModel.Screen.Open }
         fm.takeStartDoor()
-        shot("07-home-empty") { com.eumeter.keys.ui.HomeScreen(fm, {}, {}, {}) }
-        shot("08-new-login") { com.eumeter.keys.ui.EditScreen(fm, null, "login") {} }
-        shot("09-new-secret") { com.eumeter.keys.ui.EditScreen(fm, null, "note") {} }
+        shot("03-home-empty") { com.eumeter.keys.ui.HomeScreen(fm, {}, {}, {}) }
+        shot("04-new-login") { com.eumeter.keys.ui.EditScreen(fm, null, "login") {} }
+        shot("05-new-secret") { com.eumeter.keys.ui.EditScreen(fm, null, "note") {} }
+        // The words, when the person comes to them.
+        shot("06-why-words") { com.eumeter.keys.ui.WhyWordsScreen(fm, {}, {}) }
+        shot("07-words") { com.eumeter.keys.ui.NewPhraseScreen(fwords, {}, {}) }
+        shot("08-check") { com.eumeter.keys.ui.ConfirmScreen(fwords, {}, {}) }
+        shot("09-backup-folder") { com.eumeter.keys.ui.BackupFolderScreen(fm, afterWords = true) {} }
 
         val p = phone("shots")
         val (m, words) = setUp(p, accept = true)
@@ -499,17 +683,19 @@ class PhoneFlowTest {
         val locker = m.vault.live.first { it.current.title == "Locker" }.uid
         m.used(mail)
         waitFor("used") { m.record!!.recent.firstOrNull() == mail }
-        shot("10-home") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
+        shot("10-home-words-waiting") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
+        m.wordsWritten()
+        waitFor("kept") { m.record!!.wordsKept }
+        shot("10b-home") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
         shot("11-gear", listOf(gear)) { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
-        shot("12-gear-lock-after", listOf(gear, Offset(250f, 190f))) { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
+        shot("12-codes") { com.eumeter.keys.ui.CodesScreen(m, {}, {}) }
         shot("13-entry") { com.eumeter.keys.ui.EntryScreen(m, mail, {}, {}) }
         shot("14-secret") { com.eumeter.keys.ui.EntryScreen(m, locker, {}, {}) }
         shot("15-edit") { com.eumeter.keys.ui.EditScreen(m, mail, "login") {} }
         shot("16-settings") { com.eumeter.keys.ui.SettingsScreen(m, {}) }
-        shot("17-this-phone") { com.eumeter.keys.ui.DevicePage(m) {} }
-        shot("18-this-phone-words") { com.eumeter.keys.ui.DevicePage(m, askQuick = true) {} }
-        shot("19-recovery") { com.eumeter.keys.ui.RecoveryPage(m) {} }
-        shot("20-family") { com.eumeter.keys.ui.FamilyPage(m) {} }
+        shot("17-this-phone") { com.eumeter.keys.ui.DevicePage(m, back = {}) }
+        shot("19-recovery") { com.eumeter.keys.ui.RecoveryPage(m, {}) }
+        shot("20-export") { com.eumeter.keys.ui.ExportPage(m) {} }
         shot("21-bring-in") { com.eumeter.keys.ui.ImportPage(m) {} }
         m.offerCode("otpauth://totp/Example:me%40example.org?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example")
         shot("22-place-code") { com.eumeter.keys.ui.PlaceCodeScreen(m, m.scannedCode!!, {}, {}) }
@@ -520,9 +706,9 @@ class PhoneFlowTest {
         waitFor("prompt over") { !m.busy }
         p.keyGone = true
         m.unlockQuick(null)
-        waitFor("words") { m.record!!.quick == null }
+        waitFor("pin") { m.record!!.quick == null }
         m.notice = null
-        shot("24-locked-words") { com.eumeter.keys.ui.LockedScreen(m) }
+        shot("24-locked-pin") { com.eumeter.keys.ui.LockedScreen(m) }
         p.fingerOk = true
         m.unlockPhrase(words)
         waitFor("offer") { m.screen is LockModel.Screen.Quick }

@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         model = Held.attach(this)
         ProtectWorker.schedule(applicationContext)
         takeCode(intent)
+        takeDoor(intent)
         setContent {
             // Back on a page with a "‹ Back" goes back a page; on the list it leaves eulock.
             CompositionLocalProvider(LocalBackKey provides { onBack -> BackHandler(onBack = onBack) }) {
@@ -60,7 +61,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeCode(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeCode(intent); takeDoor(intent) }
+
+    /**
+     * A launcher shortcut (a long press on eulock's icon: "Search", "Codes").
+     * It only says where to go once the vault is open — the unlock comes
+     * first, as always. Taken once, like a code link.
+     */
+    private fun takeDoor(intent: Intent?) {
+        val door = when (intent?.action) { ACTION_SEARCH -> "search"; ACTION_CODES -> "codes"; else -> return }
+        model.wanted = door
+        setIntent(Intent(this, MainActivity::class.java))
+    }
 
     /**
      * A one-time-code link (otpauth://…) opened with eulock — from the
@@ -82,6 +94,11 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { if (Held.isShowing(this)) model.hidden(); super.onStop() }
 
     override fun onDestroy() { Held.detach(this); super.onDestroy() }
+
+    companion object {
+        const val ACTION_SEARCH = "com.eumeter.keys.SEARCH"
+        const val ACTION_CODES = "com.eumeter.keys.CODES"
+    }
 }
 
 /**
@@ -105,6 +122,7 @@ object Held {
         p.activity = activity
         val m = model ?: LockModel(p, MainScope(), clock = SystemClock::elapsedRealtime).also { model = it; it.start() }
         p.errand = { m.expectBack() }
+        p.problem = { m.fail(it) }
         return m
     }
 

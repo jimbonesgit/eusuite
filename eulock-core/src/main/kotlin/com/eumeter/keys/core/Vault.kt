@@ -330,7 +330,10 @@ class VaultSession(
             return EntryVersion(json, own).also { current[it.uid] = it }
         }
         for (item in items) {
-            val uid = "imp-" + sha256(item.sourceKey.toByteArray(Charsets.UTF_8)).toHex().take(32)
+            // eulock's own export names the entry itself: brought back into the vault it came from it changes
+            // nothing, and in another vault it is the same entry. Everything else gets an id from its source.
+            val uid = item.sourceKey.removePrefix(Export.KEY_PREFIX).takeIf { it != item.sourceKey && Regex("[0-9A-Za-z-]{8,64}").matches(it) }
+                ?: ("imp-" + sha256(item.sourceKey.toByteArray(Charsets.UTF_8)).toHex().take(32))
             var prev = current[uid] ?: state.entry(uid)?.current
             val draft = item.draft.normalized()
             if (prev != null && EntryDraft.of(prev).normalized() == draft && prev.deleted == item.archived) { unchanged++; continue }

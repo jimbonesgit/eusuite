@@ -68,6 +68,12 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
     internal fun started(deviceId: String) {
         runner.deviceId = deviceId
         scope.launch(Dispatchers.IO) {
+            // A damaged list reads as "nothing switched on": backups would stop without a word.
+            if (ProtectState.damaged(runCatching { runner.platform.loadState() }.getOrNull())) {
+                lock.fail("eulock's list of which apps to back up on this ${lock.platform.deviceWord} was damaged and is empty again. " +
+                    "Nothing is being backed up until you switch the apps on again: Settings › Protect.")
+                runCatching { runner.update { it } }   // written afresh, so it is said once
+            }
             runner.reload()
             runner.runDue()
             sayFailures()
@@ -90,8 +96,8 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
         val s = runner.state
         val unshown = s.apps.filter { (_, a) -> a.on && a.lastError.isNotEmpty() && !a.errorShown }
         if (unshown.isEmpty()) return
-        lock.notice = unshown.entries.joinToString("\n") { (n, a) -> "eulock couldn't protect $n ${whenWords(a.lastErrorAt)}: ${a.lastError}." } +
-            "\nSettings › Protect has the details."
+        lock.fail(unshown.entries.joinToString("\n") { (n, a) -> "eulock couldn't protect $n ${whenWords(a.lastErrorAt)}: ${a.lastError}." } +
+            "\nSettings › Protect has the details.")
         runner.update { st -> unshown.keys.fold(st) { acc, n -> acc.with(n) { it.copy(errorShown = true) } } }
     }
 
@@ -121,7 +127,7 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
 
     fun setOn(app: EuApps.App, on: Boolean) = scope.launch(Dispatchers.IO) {
         if (on && runner.keys() == null) {
-            val k = openKeys ?: run { lock.notice = "Unlock eulock to start protecting."; return@launch }
+            val k = openKeys ?: run { lock.fail("Unlock eulock to start protecting. Nothing was switched on."); return@launch }
             runner.platform.saveKeys(k.export())
         }
         runner.update { it.with(app.name) { a -> a.copy(on = on) }.copy(seen = it.seen + app.name) }
@@ -130,7 +136,7 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
     }
 
     fun setFolder(ref: String, label: String) = scope.launch(Dispatchers.IO) {
-        if (runner.platform.folderStore(ref) == null) { lock.notice = "That folder can't be written."; return@launch }
+        if (runner.platform.folderStore(ref) == null) { lock.fail("That folder can't be written. Backups still go where they went before; choose another."); return@launch }
         runner.update { it.copy(folderRef = ref, folderLabel = label) }; state = runner.state
     }
 
@@ -149,7 +155,7 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
         val ok = try { runner.protect(app) } finally { running = null }
         runner.update { it.with(app.name) { a -> a.copy(errorShown = true) } }
         state = runner.state
-        lock.notice = if (ok) "${app.name} is protected." else "${app.name} couldn't be protected: ${state.app(app.name).lastError}."
+        if (ok) lock.notice = "${app.name} is protected." else lock.fail("${app.name} couldn't be protected: ${state.app(app.name).lastError}.")
     }
 
     // ---- restoring ----------------------------------------------------------
@@ -161,8 +167,9 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
 
     /** Lists what each source holds (needs the open vault: the words' keys). */
     fun findBackups() = scope.launch(Dispatchers.IO) {
-        val k = openKeys ?: run { lock.notice = "Unlock eulock to restore."; return@launch }
+        val k = openKeys ?: run { lock.fail("Unlock eulock to restore."); return@launch }
         val out = LinkedHashMap<String, Found>()
+        looked = false
         for (store in runner.sources()) {
             for (app in runCatching { runner.apps(k, store) }.getOrDefault(emptyList())) {
                 val l = runCatching { runner.versions(k, store, app) }.getOrNull() ?: continue
@@ -171,15 +178,19 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
             }
         }
         found = out
+        looked = true
     }
 
+    /** False while [findBackups] is still looking: "none found" is only said once it has looked. */
+    var looked by mutableStateOf(false); private set
+
     fun restore(v: BackupVersion, store: BackupStore, folderRef: String?) = scope.launch(Dispatchers.IO) {
-        val k = openKeys ?: run { lock.notice = "Unlock eulock to restore."; return@launch }
+        val k = openKeys ?: run { lock.fail("Unlock eulock to restore."); return@launch }
         restoring = true
-        lock.notice = try {
+        try {
             val sink = folderRef?.let { runner.platform.emptyFolder(it) ?: throw java.io.IOException("that folder isn't empty, or can't be written. Choose a new, empty one") }
-            runner.restore(k, store, v, sink)
-        } catch (e: Exception) { "Not restored: ${e.message ?: e.javaClass.simpleName}." }
+            lock.notice = runner.restore(k, store, v, sink)
+        } catch (e: Exception) { lock.fail("Not restored: ${e.message ?: e.javaClass.simpleName}.") }
         finally { restoring = false }
     }
 
@@ -217,16 +228,17 @@ fun ProtectPage(model: LockModel, back: () -> Unit, restore: () -> Unit) {
     LaunchedEffect(Unit) { pm.look() }
     val s = pm.state
     Page("Protect", onBack = { pm.seen(); back() }) {
-        Hint("Sealed backups of the family's apps on this ${p.deviceWord}, locked with your 24 words. A lost ${p.deviceWord}, a bad sync " +
+        Hint("Backups of your other eu apps on this ${p.deviceWord} (eumeter, eumessages, euweather), locked so that only your 24 words open them. A lost ${p.deviceWord}, a bad sync " +
             "or a mistaken delete can then be undone anywhere, with the words. Nothing about how the apps work changes.")
+        if (model.record?.wordsKept == false) Warning("Your recovery words aren't written down yet. Without them these backups can't be opened anywhere but here: write them down first (home, or Settings › Recovery).")
 
         Section("Where backups go")
         val ref = s.folderRef
         if (ref.isNotEmpty()) Hint("${s.folderLabel}, in its backups folder.")
-        p.FolderButton(if (ref.isEmpty()) "Choose a folder (a USB stick, a second cloud)" else "Choose another folder", ref) { r, l -> pm.setFolder(r, l) }
+        p.FolderButton(if (ref.isEmpty()) "Choose a folder (a USB stick, a second cloud)" else "Choose another folder", ref, weighty = false) { r, l -> pm.setFolder(r, l) }
         if (ref.isNotEmpty()) TextButton(onClick = { pm.clearFolder() }) { Label("Stop using ${s.folderLabel}") }
-        SwitchRow("Carry with eusync", s.carry, detail = "Into ${pm.runner.platform.carryWhere}, which eusync takes to your other devices. eusync carries them sealed and can't open them.") { pm.setCarry(it) }
-        if (!s.hasDestination()) Warning("Choose where backups go first. Until then nothing is protected.")
+        SwitchRow("Carry with eusync", s.carry, detail = "Into ${pm.runner.platform.carryWhere}, which eusync takes to your other devices. eusync carries them locked and can't open them.") { pm.setCarry(it) }
+        if (!s.hasDestination()) Warning("Choose where backups go first (a folder above, or eusync). Until then nothing is protected.")
 
         Section("Apps")
         val rows = ProtectRunner.rowsFor(pm.installed, s)
@@ -295,20 +307,20 @@ fun RestorePage(model: LockModel, back: () -> Unit) {
         when {
             open == null -> {
                 Hint("Backups eulock can reach on this ${p.deviceWord}: in the folder chosen under Protect, and those eusync has brought.")
-                if (f.isEmpty()) Hint("None found yet. On a new ${p.deviceWord}, choose the same backups folder under Protect, or let eusync bring them.")
+                if (!pm.looked) Hint("Looking…")
+                else if (f.isEmpty()) {
+                    Hint("None found. On a new ${p.deviceWord}, choose the same backups folder under Protect, or let eusync bring them; then come back here.")
+                    FilledTonalButton(onClick = back) { Label("Back to Protect") }
+                }
                 for ((name, fo) in f) NavRow(name, "${counted(fo.versions.size, "version", "versions")}, newest ${ProtectModel.whenWords(fo.versions.firstOrNull()?.created ?: 0)}") { app = name }
             }
             chosen == null -> {
                 Text(app!!, style = MaterialTheme.typography.titleMedium)
                 open.problems.forEach { Warning(it) }
-                for (v in open.versions) {
-                    Row(Modifier.fillMaxWidth().clickable { chosen = v }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(v.created)), style = MaterialTheme.typography.bodyMedium)
-                            Text("${v.deviceName.ifEmpty { v.device }} · ${ProtectModel.sizeWords(v.size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
+                if (open.versions.isEmpty()) Hint("No version of it can be read here.")
+                // Each version is a row that leads on, with the arrow that says so (it was bare text that happened to be tappable).
+                for (v in open.versions) NavRow(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(v.created)),
+                    "${v.deviceName.ifEmpty { v.device }} · ${ProtectModel.sizeWords(v.size)}") { chosen = v }
             }
             else -> {
                 val v = chosen!!

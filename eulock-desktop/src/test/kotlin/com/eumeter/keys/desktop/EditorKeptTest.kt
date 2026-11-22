@@ -59,8 +59,8 @@ class EditorKeptTest {
         val d = Dirs(tmp.newFolder("$name-config"), tmp.newFolder("$name-data"), tmp.newFolder("$name-sync"))
         val m = model(d)
         waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
-        m.beginNew()
-        val p = (m.screen as LockModel.Screen.NewPhrase).phrase
+        m.begin(null)
+        val p = (m.screen as LockModel.Screen.Start).phrase
         m.establish(p, d.sync.path, "~/Sync")
         waitFor("quick") { m.screen is LockModel.Screen.Quick }
         m.enrolQuick(p, pass.toCharArray())
