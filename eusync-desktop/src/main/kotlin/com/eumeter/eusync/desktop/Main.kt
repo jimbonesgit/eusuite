@@ -53,7 +53,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -1724,6 +1723,8 @@ private fun runApp(args: Array<String>) = application {
         askSync(quick = false)
         Unit
     }
+    var noTrayAtAll by remember { mutableStateOf(false) }
+    val windowState = rememberWindowState(width = 560.dp2p(), height = 720.dp2p())
     val dorkTray = remember {
         // Any failure — no SNI host, missing native, packaging gap — lands on
         // the AWT fallback below instead of crashing at startup.
@@ -1790,13 +1791,24 @@ private fun runApp(args: Array<String>) = application {
             // cleared on the class BEFORE the indicator exists — see
             // TrayFallback — and the tray's fate is written to eusync.log.
             Forensics.note(TrayFallback.disable())
-            val t = runCatching { dorkbox.systemTray.SystemTray.get() }.getOrNull()
+            // WHY IT FAILED IS WRITTEN DOWN. These failures used to be
+            // swallowed whole, which is how a packaging mistake (two JNA
+            // copies, 2026-11-21) turned the tray into a white square with
+            // not one line anywhere saying so.
+            val t = runCatching { dorkbox.systemTray.SystemTray.get() }
+                .onFailure { Forensics.note("tray: the desktop's tray did not start — ${it.javaClass.simpleName}: ${it.message}") }
+                .getOrNull()
                 ?: run {
                     dorkbox.systemTray.SystemTray.FORCE_TRAY_TYPE =
                         dorkbox.systemTray.SystemTray.TrayType.AutoDetect
-                    runCatching { dorkbox.systemTray.SystemTray.get() }.getOrNull()
+                    runCatching { dorkbox.systemTray.SystemTray.get() }
+                        .onFailure { Forensics.note("tray: nor on auto-detect — ${it.javaClass.simpleName}: ${it.message}") }
+                        .getOrNull()
                 }
-                ?: return@runCatching null
+                ?: run {
+                    Forensics.note("tray: the desktop's tray is unavailable; falling back to the plain Java icon")
+                    return@runCatching null
+                }
             TrayFallback.observe(t) { Forensics.note(it) }
             t.setImage(javaClass.getResource("/tray-idle.png"))
             // WHAT'S UP, first — an unclickable line saying syncing / done /
@@ -1974,25 +1986,27 @@ private fun runApp(args: Array<String>) = application {
             }
         }
     } else {
-        Tray(
-            icon = painterResource(trayIconName()),
+        // The plain tray (PlainTray.kt): guarded end to end, so an icon that
+        // cannot be drawn, or a desktop tray that goes away, never ends eusync.
+        PlainTray(
+            iconResource = trayIconName(),
             tooltip = "eusync — ${trayStatusText(kind, status)}",
-            menu = {
-                Item(trayStatusText(kind, status), enabled = false) {}
-                Item("Quick sync") { doQuickSync() }
-                Item("Full check") { doFullCheck() }
-                Item(if (windowVisible) "Hide window" else "Show window") {
-                    windowVisible = !windowVisible
-                }
-                Item("Quit") { exitApplication() }
-            },
+            statusLine = trayStatusText(kind, status),
+            windowVisible = windowVisible,
+            onQuickSync = { doQuickSync() },
+            onFullCheck = { doFullCheck() },
+            onToggleWindow = { windowVisible = !windowVisible },
+            onQuit = { exitApplication() },
+            onNoTray = { noTrayAtAll = true; windowVisible = true },
         )
     }
 
     Window(
-        onCloseRequest = { windowVisible = false },  // close = to tray, not quit
+        // close = to tray, not quit. With no tray icon at all there is nowhere
+        // to go to: the window is minimised instead, so eusync stays reachable.
+        onCloseRequest = { if (noTrayAtAll) windowState.isMinimized = true else windowVisible = false },
         visible = windowVisible,
-        state = rememberWindowState(width = 560.dp2p(), height = 720.dp2p()),
+        state = windowState,
         title = "eusync",
         icon = painterResource("eusync-icon.png"),
     ) {

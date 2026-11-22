@@ -28,6 +28,23 @@ kotlin {
 }
 
 
+// ONE JNA, THE TRAY LIBRARY'S (see libs.jna in gradle/libs.versions.toml). Plain
+// "jna" beside dorkbox's "jna-jpms" is two copies of the same classes; the older
+// one winning is what turned the tray into a white square on 2026-11-21. Whatever
+// a shared module asks for later, the plain one never reaches this program, and
+// the check below fails the build if any second copy does.
+configurations.all { exclude(group = "net.java.dev.jna", module = "jna") }
+val checkOneJna by tasks.registering {
+    val files = configurations.named("runtimeClasspath")
+    inputs.files(files)
+    doLast {
+        val jna = files.get().files.map { it.name }.filter { Regex("^jna(-jpms)?-\\d.*\\.jar$").matches(it) }
+        check(jna.size == 1) { "eusync-desktop must carry exactly one JNA (the tray breaks otherwise); found: $jna" }
+    }
+}
+tasks.matching { it.name == "createDistributable" || it.name == "packageDeb" || it.name == "run" || it.name == "test" }
+    .configureEach { dependsOn(checkOneJna) }
+
 dependencies {
     implementation(project(":eusync-core"))
     implementation(project(":eu-desk"))

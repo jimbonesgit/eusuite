@@ -120,7 +120,13 @@ coroutines-swing            = { group = "org.jetbrains.kotlinx", name = "kotlinx
 # the phone records AAC and the JDK reads only WAVE/AU/AIFF, so without this
 # a recording made on the phone cannot be played on the desktop at all.
 jaad                        = { group = "de.sfuhrm", name = "jaad", version.ref = "jaad" }
-jna                         = { group = "net.java.dev.jna", name = "jna", version = "5.6.0" }
+# ONE JNA IN A PROGRAM (2026-11-22). This is the same artifact and version the
+# tray library (dorkbox SystemTray, eusync-desktop) brings in. It used to be
+# plain "jna" 5.6.0: once eu-desk carried that into eusync, both copies were on
+# its classpath, the older one won, the tray library hit a method 5.6.0 does
+# not have (NativeLibrary.close) and eusync fell to Java's own tray icon: a
+# white square with a Java menu, and a tray that can take the app down with it.
+jna                         = { group = "net.java.dev.jna", name = "jna-jpms", version = "5.13.0" }
 dbus-java-core              = { group = "com.github.hypfvieh", name = "dbus-java-core", version.ref = "dbus-java" }
 dbus-java-unixsocket        = { group = "com.github.hypfvieh", name = "dbus-java-transport-native-unixsocket", version.ref = "dbus-java" }
 
