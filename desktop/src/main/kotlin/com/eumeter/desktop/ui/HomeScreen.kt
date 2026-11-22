@@ -772,6 +772,8 @@ fun LayoutGridScreen(
             val row = contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == link.id }
             val noteLike = row?.optString("inputType") in setOf("NOTE", "TODO")
             when {
+                // a new metric, made the normal way (eutime's "New metric in eumeter…"): the add chooser, nothing made by the link
+                link.kind == "metric" && link.params["do"] == "new" -> { addChooser = true; true }
                 row == null -> false
                 // as the phone (MainActivity): do=edit is eumeter's own editor for it (eutime's "Edit in
                 // eumeter"), do=reminders a reminder's manager ("Manage in eumeter"); otherwise as before
@@ -1476,6 +1478,9 @@ fun LayoutGridScreen(
                             Prefs.setSyncMode(syncMode)
                         }
                     }
+                    // THE CLOCK, BACK BY HAND (docs/ROUTINES.md §11.4): only while a
+                    // routine or a room's rule hides it — the phone's entry.
+                    if (com.eumeter.ui.time.ClockHide.hidden) Action("Show the clock") { com.eumeter.ui.time.ClockHide.showAgain() }
                     if (!inRoom) Divider()
                     others.forEach { other ->
                         DropdownMenuItem(
@@ -1534,6 +1539,15 @@ fun LayoutGridScreen(
                         }
                     }
                     androidx.compose.material3.HorizontalDivider()
+                    // ROUTINES (Jim, 2026-11-22: "manage routines should be with
+                    // manage surveys manages tags etc in eumeter gear drop-down.
+                    // Very key"). Metrics, surveys and tags are tabs on a
+                    // computer; routines have none, so this is their door from
+                    // home: the list Settings › Routines opens. The main record's.
+                    if (!inRoom) DropdownMenuItem(
+                        text = { EuLabel("Manage routines") },
+                        onClick = { layoutMenu = false; DesktopRoutineOpen.list = true; onOpenSettings() },
+                    )
                     // RECENT NOTES, buried on purpose (Jim: not in your
                     // face, but somewhere to look for the note you just had
                     // open). Same entry as the phone's gear menu.

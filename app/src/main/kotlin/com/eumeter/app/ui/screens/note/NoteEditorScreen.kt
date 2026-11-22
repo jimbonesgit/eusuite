@@ -508,13 +508,10 @@ fun NoteEditorScreen(
                         // usually the same person's own two devices, so the
                         // only facts that identify a version are where it
                         // was written and at what time.
-                        val whenText = remember(fork.timestamp) {
-                            runCatching {
-                                java.text.SimpleDateFormat(
-                                    "d MMM, HH:mm", java.util.Locale.getDefault(),
-                                ).format(java.util.Date(fork.timestamp))
-                            }.getOrDefault("")
-                        }
+                        // Said by VersionSides (ui-core): when each was
+                        // written, which is newer, what each changed — the
+                        // device once when it is the same for both, so the
+                        // two never read alike (Jim, 2026-11-22).
                         // COPYABLE — the other version is the person's own
                         // text too; a tap still expands it.
                         SelectionContainer {
@@ -526,11 +523,14 @@ fun NoteEditorScreen(
                                 // full text stays a tap away below.
                                 Text(
                                     text = buildString {
-                                        append("Two versions of this note. The one shown was ")
-                                        append("written on ${fork.mineWho}; another was written on ")
-                                        append("${fork.theirsWho} at $whenText")
+                                        append("Two versions of this note. ")
+                                        fork.labels.sameDevice?.let { append(it); append(' ') }
+                                        append("Shown: ${fork.labels.mine.noun}. ")
+                                        append("The other: ${fork.labels.theirs.noun}")
                                         if (fork.summary.isNotBlank()) append(" — it ${fork.summary}")
-                                        append(". The parts that don't clash merge on their own; ")
+                                        append(". ")
+                                        fork.labels.deltaLine.takeIf { it.isNotEmpty() }?.let { append(it); append(' ') }
+                                        append("The parts that don't clash merge on their own; ")
                                         append("the rest is yours to pick. Both stay in history.")
                                     },
                                     style = MaterialTheme.typography.labelMedium,
@@ -563,13 +563,13 @@ fun NoteEditorScreen(
                             }
                             TextButton(onClick = { viewModel.resolveForkTakeTheirs(fork) }) {
                                 Text(
-                                    "Keep ${fork.theirsWho}'s",
+                                    fork.labels.theirs.keep,
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             TextButton(onClick = { viewModel.resolveForkKeepMine(fork) }) {
-                                Text("Keep ${fork.mineWho}'s", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                Text(fork.labels.mine.keep, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -604,8 +604,7 @@ fun NoteEditorScreen(
                 com.eumeter.ui.note.MergeReviewView(
                     pieces = review.pieces,
                     threeWay = review.fork.baseText != null,
-                    mineWho = review.fork.mineWho,
-                    theirsWho = review.fork.theirsWho,
+                    labels = review.fork.labels,
                     mineIsSelf = review.fork.mineIsSelf,
                     theirsIsSelf = review.fork.theirsIsSelf,
                     textStyle = MaterialTheme.typography.bodyLarge,

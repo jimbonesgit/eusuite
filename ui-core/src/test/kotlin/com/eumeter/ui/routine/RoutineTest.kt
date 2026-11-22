@@ -196,4 +196,73 @@ class RoutineTest {
         val day = LocalDate.of(2027, 1, 15)
         assertFalse(Routines.handSlotLabel(t) == Routines.timeSlotLabel(day, RoutineTrigger.Time(17, 0)))
     }
+
+    // ── Hide the clock, and a room calling a routine (docs/ROUTINES.md §11) ──
+
+    @Test fun hideClockStepRoundTripsAndKeepsWhatItDoesNotKnow() {
+        val raw = """{"uid":"r1","name":"Deep work","createdAt":5,"trigger":{"kind":"time","at":"09:00"},
+            "steps":[{"id":"s1","kind":"hideClock","length":"for","minutes":90,"later":"kept"}]}"""
+        val r = Routines.fromJson(raw)!!
+        val step = r.steps.single() as RoutineStep.HideClock
+        assertEquals(90, step.minutes)
+        assertEquals("hide the clock for 1 h 30 min", Routines.hideClockLine(step))
+        val back = org.json.JSONObject(Routines.toJson(r.copy(steps = listOf(step.copy(minutes = 30))))).getJSONArray("steps").getJSONObject(0)
+        assertEquals("hideClock", back.getString("kind"))
+        assertEquals(30, back.getInt("minutes"))
+        assertEquals("kept", back.getString("later"))
+    }
+
+    @Test fun hideClockEndsAfterItsMinutesOrAtTheNextTime() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        val at = java.time.LocalDateTime.parse("2026-11-22T17:00:00").atZone(zone).toInstant().toEpochMilli()
+        assertEquals(at + 90 * 60_000L, Routines.hideClockEnd(RoutineStep.HideClock("s", minutes = 90), at, zone))
+        val until = RoutineStep.HideClock("s", length = com.eumeter.common.AppBlocks.Length.UNTIL, until = "18:30")
+        assertEquals(at + 90 * 60_000L, Routines.hideClockEnd(until, at, zone))
+        assertEquals("hide the clock until 18:30", Routines.hideClockLine(until))
+        assertEquals(null, Routines.hideClockEnd(RoutineStep.HideClock("s", minutes = 0), at, zone))
+    }
+
+    @Test fun aRoomCallsItsStartRoutineOnceAndItsEndRoutineWhenTheSessionGoes() {
+        val rules = mapOf(
+            "roomA" to com.eumeter.common.HouseRules(startRoutine = "rStart", endRoutine = "rEnd"),
+            "roomB" to com.eumeter.common.HouseRules.NONE,
+        )
+        val rulesOf = { uid: String -> rules[uid] ?: com.eumeter.common.HouseRules.NONE }
+        val late = 30 * 60_000L
+        val t0 = 10_000_000L
+        val a = RoomCalls.Live("sess1", "roomA", t0)
+        val b = RoomCalls.Live("sess2", "roomB", t0)
+
+        // it starts: one call, under the session's own slot
+        val started = RoomCalls.calls(emptyMap(), firstLook = false, now = listOf(a, b), rulesOf = rulesOf, at = t0 + 1_000, lateMs = late)
+        assertEquals(1, started.size)
+        assertEquals("rStart", started[0].routineUid)
+        assertTrue(started[0].start)
+        assertEquals("r@roomA@sess1@start", started[0].slot)
+
+        // looked at again (a pause, another row changing): nothing more
+        val look = RoomCalls.remember(listOf(a, b))
+        assertTrue(RoomCalls.calls(look, false, listOf(a, b), rulesOf, t0 + 60_000, late).isEmpty())
+
+        // the app restarted within the half hour: the start is not called twice
+        assertTrue(RoomCalls.calls(RoomCalls.decode(RoomCalls.encode(look)), true, listOf(a, b), rulesOf, t0 + 120_000, late).isEmpty())
+
+        // it ends: the end routine, at the moment it was noticed
+        val ended = RoomCalls.calls(look, false, listOf(b), rulesOf, t0 + 3_600_000, late)
+        assertEquals(1, ended.size)
+        assertEquals("rEnd", ended[0].routineUid)
+        assertFalse(ended[0].start)
+        assertEquals("r@roomA@sess1@end", ended[0].slot)
+        assertEquals(t0 + 3_600_000, ended[0].at)
+    }
+
+    @Test fun aSessionJoinedLongAfterItsStartOrEndedUnseenCallsNothing() {
+        val rulesOf = { _: String -> com.eumeter.common.HouseRules(startRoutine = "rStart", endRoutine = "rEnd") }
+        val late = 30 * 60_000L
+        val old = RoomCalls.Live("sess1", "roomA", 1_000L)
+        // joined two hours in
+        assertTrue(RoomCalls.calls(emptyMap(), false, listOf(old), rulesOf, 1_000L + 2 * 3_600_000L, late).isEmpty())
+        // ended while the app was not looking: nobody knows when, so nothing is run after the fact
+        assertTrue(RoomCalls.calls(RoomCalls.remember(listOf(old)), true, emptyList(), rulesOf, 9_000_000L, late).isEmpty())
+    }
 }

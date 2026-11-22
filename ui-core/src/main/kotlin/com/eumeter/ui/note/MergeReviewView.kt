@@ -60,6 +60,11 @@ import com.eumeter.app.domain.sync.TextPieces
  * in place first — fix the line, then tick it — instead of choosing
  * between two wrong versions.
  *
+ * WHICH VERSION, not just which device (Jim, 2026-11-22): the two sides
+ * are named by [VersionSides] — when each was written, which is newer, the
+ * device as one part and said once when it is the same for both — so no
+ * two buttons or hunk labels ever read alike.
+ *
  * WHOSE. Every hunk names who made it, and a change made on THIS device
  * takes the full colour while another device's (or another person's, in a
  * shared room) takes the same hue a shade cooler (DiffColors), so the eye
@@ -75,8 +80,8 @@ import com.eumeter.app.domain.sync.TextPieces
 fun MergeReviewView(
     pieces: List<TextPieces.Piece>,
     threeWay: Boolean,
-    mineWho: String,
-    theirsWho: String,
+    /** The two sides' words: never alike, even when one device wrote both. */
+    labels: VersionSides.Labels,
     /** Whether each side's text was written on THIS device (by this person). */
     mineIsSelf: Boolean,
     theirsIsSelf: Boolean,
@@ -102,19 +107,21 @@ fun MergeReviewView(
         // them — beside, the words wrapped to three lines on a phone.
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
             Text(
-                "Reviewing $theirsWho's changes",
+                "Reviewing two versions",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 buildString {
+                    labels.sameDevice?.let { append(it); append(' ') }
                     if (threeWay) {
-                        append("Against the note as written on $mineWho, $theirsWho's version ")
+                        append("Against ${labels.mine.noun}, ${labels.theirs.noun} ")
                         append(TextPieces.describeTheirs(summary))
                         append(". ")
+                        labels.deltaLine.takeIf { it.isNotEmpty() }?.let { append(it); append(' ') }
                     } else {
-                        append("Two versions with no shared history — $mineWho's lines and ")
-                        append("$theirsWho's side by side. ")
+                        append("Two versions with no shared history: ${labels.mine.noun} and ")
+                        append("${labels.theirs.noun}, side by side. ")
                     }
                     append(
                         when (waiting) {
@@ -145,10 +152,10 @@ fun MergeReviewView(
                 Text("Keep everything", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             TextButton(onClick = onOnlyMine) {
-                Text("Only $mineWho's", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                Text(labels.mine.only, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             TextButton(onClick = onOnlyTheirs) {
-                Text("Only $theirsWho's", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                Text(labels.theirs.only, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(
@@ -174,8 +181,8 @@ fun MergeReviewView(
                     ChangeHunk(
                         piece = piece,
                         threeWay = threeWay,
-                        who = if (actor) mineWho else theirsWho,
-                        other = if (actor) theirsWho else mineWho,
+                        who = if (actor) labels.mine else labels.theirs,
+                        other = if (actor) labels.theirs else labels.mine,
                         own = if (actor) mineIsSelf else theirsIsSelf,
                         mine = mine,
                         textStyle = textStyle,
@@ -217,8 +224,8 @@ private fun SharedLines(lines: List<String>, textStyle: TextStyle) {
 private fun ChangeHunk(
     piece: TextPieces.Piece,
     threeWay: Boolean,
-    who: String,
-    other: String,
+    who: VersionSides.Words,
+    other: VersionSides.Words,
     own: Boolean,
     mine: Boolean,
     textStyle: TextStyle,
@@ -231,9 +238,9 @@ private fun ChangeHunk(
     val glyph = DiffColors.glyph(piece.kind, threeWay, mine)
     val removed = piece.kind == TextPieces.Kind.REMOVED
     val label = when (piece.kind) {
-        TextPieces.Kind.ADDED -> if (threeWay) "added on $who" else "$who's version"
-        TextPieces.Kind.REMOVED -> "removed on $who"
-        TextPieces.Kind.CONFLICT -> "$who's rewrite · also changed on $other"
+        TextPieces.Kind.ADDED -> if (threeWay) "added ${who.by}" else who.noun
+        TextPieces.Kind.REMOVED -> "removed ${who.by}"
+        TextPieces.Kind.CONFLICT -> "rewritten ${who.by} · also changed ${other.by}"
         TextPieces.Kind.SAME -> ""
     }
     // Struck through = not in the note as it stands: a removal still

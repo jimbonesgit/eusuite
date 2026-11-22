@@ -251,9 +251,19 @@ one registry.
   switches — that's exactly the nonsensical redundancy we are trying to
   trim"): **euhome is the bell's listener, eumeter holds every switch,
   eumessages is messages only.**
-  - The switches: eumeter › Settings › **Notifications** ("The bell keeps",
-    "Emails count as messages", "Notifications only in the bell"), plus the
-    bell's own Messages / Everything choice while it is off. Device
+  - **Reworded 2026-11-22** (Jim: "this was supposed to be where they all
+    go if you don't want them popping the screen just collected in common
+    place … why are calls named as if they're so special"): the bell is the
+    one quiet place every held-back notification collects, from any app, of
+    any kind. Holding leads; no kind is named in the headline. The switches
+    below are the same two, under their new words: **"Hold notifications in
+    the bell"** (was "Notifications only in the bell") and, under it,
+    **"Also keep a copy of what arrives as usual"**: None · Every
+    notification · Only conversations (was "The bell keeps": Off · Messages
+    · Everything), with "Emails count as conversations". Ringing calls and
+    alarms are never held (as before); that is said once, under the hold
+    switch, and is not an option. Stored values are unchanged.
+  - The switches: eumeter › Settings › **Notifications**. Device
     behaviour, not the record: eumeter's `family-bell` prefs, never synced.
     eumeter pushes them to euhome's HOME_SEAM provider (`NotifProvider`
     `bellSettings`) on every change and again with every read of the bell
@@ -285,8 +295,13 @@ one registry.
      and anything came, euhome posts ONE notification on its own channel
      ("7 notifications came while you were in Work"); a tap opens eumeter
      with the bell's drop-down open.
-- **eumeter's bell** (`app/family/TrayBell.kt`): always on the home header
-  and in the room banner.
+- **eumeter's bell** (`app/family/TrayBell.kt`): on the home header and in
+  the room banner **only while in use** (Jim, 2026-11-22: "only show it
+  when anything that might use it is on"; it was always there from
+  2026-11-19). It takes no space at all unless it holds or keeps something
+  by its settings, a room's session asks for it, or it still holds what
+  came (ui-core `BellState.shows`). Switched on from Settings ›
+  Notifications or a room's settings.
   - It shows a count of what came since the bell was last opened (only that
     moment is kept in eumeter).
   - A drop-down lists the items, with Clear.
@@ -453,7 +468,7 @@ build). Tests, all passing at the end:
 10. eumessages › a conversation › Answer later › "Also in eumeter's
     reminders" → eumeter asks once (where, and "without asking") → the
     reminder rings at the time and opens the conversation when tapped.
-11. eumeter › Settings › Notifications › The bell keeps › Everything:
+11. eumeter › Settings › Notifications › Also keep a copy of what arrives as usual › Every notification:
     notifications arrive as usual and are also in the bell on eumeter's
     home (count = new since last opened). Messages + "Emails count as
     messages" off: an email isn't kept. Turn off euhome's notification

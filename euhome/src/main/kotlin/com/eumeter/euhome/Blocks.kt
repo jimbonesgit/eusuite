@@ -249,6 +249,30 @@ object Blocks {
 
     fun hhmm(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).let { "%02d:%02d".format(it.hour, it.minute) }
 
+    // ── eumeter's "Hide the clock" (docs/ROUTINES.md §11.4) ───────────────
+    // While eumeter says the clock is hidden (a room's rule in force, or a
+    // routine's step: FamilyContext.hideClockNow), euhome's own words name
+    // no time of day: "until its time is up", never "until 18:30". How long
+    // is left still shows — that is a duration, not the clock.
+
+    private const val CLOCK_PREFS = "family-clock"
+    const val TIME_UP = "its time is up"
+
+    fun clockHidden(ctx: Context): Boolean = ctx.getSharedPreferences(CLOCK_PREFS, Context.MODE_PRIVATE).getBoolean("hidden", false)
+
+    /** eumeter's word (Bell.follow): kept, and every running block's notification worded again when it changed. */
+    fun followClock(ctx: Context, hidden: Boolean) {
+        if (hidden == clockHidden(ctx)) return
+        ctx.getSharedPreferences(CLOCK_PREFS, Context.MODE_PRIVATE).edit().putBoolean("hidden", hidden).apply()
+        runCatching { pending(ctx).forEach { notify(ctx, it) } }
+    }
+
+    /** When a block ends, for a sentence after "until": "18:30", or [TIME_UP] while the clock is hidden. */
+    fun endWord(ctx: Context, at: Long): String = if (clockHidden(ctx)) TIME_UP else hhmm(at)
+
+    /** "at 18:30" / "when its time is up". */
+    fun atEnd(word: String): String = if (word == TIME_UP) "when $word" else "at $word"
+
     /**
      * The block's notification: what and until when, a countdown, gone by
      * itself at the end (setTimeoutAfter — nothing has to wake for it). A
@@ -269,7 +293,7 @@ object Blocks {
         val state = BlockService.state(ctx)
         // just started: Android connects the service in a moment; look again before saying it isn't running
         if (state == BlockWords.Service.STARTING) lookAgainSoon(ctx)
-        val bad = BlockWords.unenforced(state, b.routineName, hhmm(b.endAt))
+        val bad = BlockWords.unenforced(state, b.routineName, endWord(ctx, b.endAt))
         fun page(code: Int, end: Boolean) = PendingIntent.getActivity(
             ctx, code,
             Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -283,7 +307,7 @@ object Blocks {
         val text = bad?.second ?: (b.routineName + if (b.firm) " · firm" else " · gentle")
         val n = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_bell).setColor(0xFFD4860A.toInt())
-            .setContentTitle(bad?.first ?: AppBlocks.line(b, hhmm(b.endAt)))
+            .setContentTitle(bad?.first ?: AppBlocks.line(b, endWord(ctx, b.endAt)))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setOngoing(true)

@@ -221,6 +221,7 @@ fun HomeScreen(
     onTakeSurvey: (surveyId: Long) -> Unit = {},
     onNavigateToSurveys: () -> Unit = {},
     onNavigateToTags: () -> Unit = {},
+    onNavigateToRoutines: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState     by viewModel.uiState.collectAsStateWithLifecycle()
@@ -962,6 +963,7 @@ fun HomeScreen(
                     "manage"   -> onNavigateToManage()
                     "surveys"  -> onNavigateToSurveys()
                     "tags"     -> onNavigateToTags()
+                    "routines" -> onNavigateToRoutines()
                     "log"      -> onNavigateToLog()
                     "settings" -> onNavigateToSettings()
                 }
@@ -2617,7 +2619,8 @@ private fun HomeHeader(
                 tint               = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // THE BELL: always here; what euhome keeps, every switch in eumeter's Settings (family/TrayBell.kt)
+        // THE BELL: here only while in use, no space otherwise (ui-core BellState.shows; Jim, 2026-11-22);
+        // what euhome keeps, every switch in eumeter's Settings (family/TrayBell.kt)
         com.eumeter.app.family.TrayBell(size = 34.dp)
         // SYNC, between the + and the gear — the same place, and the same
         // circular arrows, the desktop puts it. It is the one control eumeter
@@ -2746,6 +2749,9 @@ private fun HomeHeader(
                 // Jim 2026-11-20 "same icons everywhere"): the list and grid
                 // glyphs, the chosen one lit — once the words "View home as a list".
                 View(listView = homeListView, label = "Home") { if (it != homeListView) onToggleHomeList() }
+                // THE CLOCK, BACK BY HAND (docs/ROUTINES.md §11.4): only while a
+                // routine or a room's rule hides it — never a trap.
+                if (com.eumeter.ui.time.ClockHide.hidden) Action("Show the clock") { com.eumeter.ui.time.ClockHide.showAgain() }
                 if (!homeListView) Action("Arrange tiles") { onArrange() }
                 Divider()
                 DropdownMenuItem(
@@ -2759,6 +2765,14 @@ private fun HomeHeader(
                 DropdownMenuItem(
                     text    = { EuLabel("Manage tags") },
                     onClick = { menuExpanded = false; onNavigate("tags") },
+                )
+                // ROUTINES, beside the other things one manages (Jim,
+                // 2026-11-22: "manage routines should be with manage surveys
+                // manages tags etc in eumeter gear drop-down. Very key").
+                // The same list Settings › Routines opens.
+                DropdownMenuItem(
+                    text    = { EuLabel("Manage routines") },
+                    onClick = { menuExpanded = false; onNavigate("routines") },
                 )
                 DropdownMenuItem(
                     text    = { EuLabel("View log") },
@@ -6328,10 +6342,14 @@ private fun RoomSettingsDialog(
                 Spacer(Modifier.height(8.dp))
                 // HOUSE RULES (Jim, 2026-11-18): all off in a new room — a
                 // room is first a separate place; each rule is chosen.
+                // what a session's start or end can call: the general record's routines, in the order made
+                val rulesVm: HomeViewModel = hiltViewModel()
+                val allRoutines by rulesVm.routines.collectAsStateWithLifecycle()
                 com.eumeter.ui.room.HouseRulesEditor(
                     rules       = houseRules,
                     usesSessions = requireSession,
                     onChange    = { houseRules = it },
+                    routines    = remember(allRoutines) { allRoutines.filter { it.isGeneral }.map { it.uid to it.name } },
                 )
                 Spacer(Modifier.height(8.dp))
                 if (requireSession) Row(

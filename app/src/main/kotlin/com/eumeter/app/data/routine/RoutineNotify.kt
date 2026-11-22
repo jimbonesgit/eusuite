@@ -27,6 +27,8 @@ fun postRoutineAsk(context: Context, id: Int, routineName: String, what: String,
         .setContentTitle("$routineName: $what")
         .setContentText("Tap to answer")
         .setContentIntent(open)
+        // the clock hidden (ui-core ClockHide): no time on eumeter's own notifications
+        .setShowWhen(!com.eumeter.ui.time.ClockHide.hidden)
         .setAutoCancel(true)
         .setCategory(NotificationCompat.CATEGORY_REMINDER)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -61,6 +63,8 @@ fun postRoutineNote(context: Context, id: Int, title: String, text: String) {
         .setContentText(text)
         .setStyle(NotificationCompat.BigTextStyle().bigText(text))
         .setContentIntent(open)
+        // the clock hidden (ui-core ClockHide): no time on eumeter's own notifications
+        .setShowWhen(!com.eumeter.ui.time.ClockHide.hidden)
         .setAutoCancel(true)
         .setOnlyAlertOnce(true)
         .build()

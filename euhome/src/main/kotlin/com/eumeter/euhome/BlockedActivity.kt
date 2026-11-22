@@ -195,7 +195,8 @@ class BlockedActivity : ComponentActivity() {
                 Said()
                 return@Column
             }
-            val until = Blocks.hhmm(block.endAt)
+            // "18:30", or "its time is up" while eumeter hides the clock (Blocks.endWord)
+            val until = Blocks.endWord(this@BlockedActivity, block.endAt)
             Text(if (forApp) name else "“${block.routineName}”", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text(
@@ -208,10 +209,10 @@ class BlockedActivity : ComponentActivity() {
             Spacer(Modifier.height(8.dp))
             Text(
                 when {
-                    block.firm && forApp -> "It opens again at $until. Calls, texts and alarms work as always."
-                    block.firm -> "A firm block: it ends at $until. Calls, texts and alarms work as always."
+                    block.firm && forApp -> "It opens again ${Blocks.atEnd(until)}. Calls, texts and alarms work as always."
+                    block.firm -> "A firm block: it ends ${Blocks.atEnd(until)}. Calls, texts and alarms work as always."
                     forApp -> "Take a breath. If you still need it, it can open in a moment."
-                    else -> "A gentle block: it ends at $until, or when you end it here."
+                    else -> "A gentle block: it ends ${Blocks.atEnd(until)}, or when you end it here."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

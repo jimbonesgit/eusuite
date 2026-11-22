@@ -163,35 +163,7 @@ internal fun BlockStepDialog(
                 Note("Always open: calls and emergency calls, texts, the clock and alarms, eumeter, eutime, euhome, Android's Settings, the home screen and the keyboard.")
 
                 Spacer(Modifier.height(12.dp))
-                EuSection("For how long")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(s.length == AppBlocks.Length.FOR, { s = s.copy(length = AppBlocks.Length.FOR) }, label = { EuLabel("For a while") })
-                    FilterChip(s.length == AppBlocks.Length.UNTIL, { s = s.copy(length = AppBlocks.Length.UNTIL) }, label = { EuLabel("Until a time") })
-                }
-                when (s.length) {
-                    AppBlocks.Length.FOR -> {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PRESET_MINUTES.forEach { m ->
-                                FilterChip(s.minutes == m, { s = s.copy(minutes = m) }, label = { EuLabel(Routines.minutesLabel(m)) })
-                            }
-                        }
-                        var text by remember(step.id) { mutableStateOf(s.minutes.toString()) }
-                        LaunchedEffect(s.minutes) { if (text.toIntOrNull() != s.minutes) text = s.minutes.toString() }
-                        OutlinedTextField(
-                            value = text,
-                            onValueChange = { v -> text = v; v.trim().toIntOrNull()?.let { s = s.copy(minutes = it) } },
-                            label = { Text("Minutes") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Note("From when the routine runs. A day at most.")
-                    }
-                    AppBlocks.Length.UNTIL -> {
-                        TimePickerField("Until", s.until) { v -> if (Routines.parseHhmm(v) != null) s = s.copy(until = v) }
-                        Note("The next ${s.until} after the routine runs.")
-                    }
-                }
+                HowLongFields(step.id, s.length, s.minutes, s.until, "A day at most.") { l, m, u -> s = s.copy(length = l, minutes = m, until = u) }
 
                 Spacer(Modifier.height(12.dp))
                 EuSection("How firm")
@@ -260,6 +232,86 @@ internal fun BlockStepDialog(
         labels = s.labels,
         onDone = { pkgs, labels -> s = s.copy(packages = pkgs, labels = labels); picking = false },
         onDismiss = { picking = false },
+    )
+}
+
+/**
+ * FOR HOW LONG, the one control every step with a duration uses (Block apps,
+ * Hide the clock; docs/ROUTINES.md §10): for a while (presets and any number
+ * of minutes) from when the routine runs, or until a time of day.
+ */
+@Composable
+internal fun HowLongFields(
+    key: Any,
+    length: AppBlocks.Length,
+    minutes: Int,
+    until: String,
+    limitNote: String,
+    onChange: (AppBlocks.Length, Int, String) -> Unit,
+) {
+    EuSection("For how long")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(length == AppBlocks.Length.FOR, { onChange(AppBlocks.Length.FOR, minutes, until) }, label = { EuLabel("For a while") })
+        FilterChip(length == AppBlocks.Length.UNTIL, { onChange(AppBlocks.Length.UNTIL, minutes, until) }, label = { EuLabel("Until a time") })
+    }
+    when (length) {
+        AppBlocks.Length.FOR -> {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PRESET_MINUTES.forEach { m ->
+                    FilterChip(minutes == m, { onChange(length, m, until) }, label = { EuLabel(Routines.minutesLabel(m)) })
+                }
+            }
+            var text by remember(key) { mutableStateOf(minutes.toString()) }
+            LaunchedEffect(minutes) { if (text.toIntOrNull() != minutes) text = minutes.toString() }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { v -> text = v; v.trim().toIntOrNull()?.let { onChange(length, it, until) } },
+                label = { Text("Minutes") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Note("From when the routine runs. $limitNote")
+        }
+        AppBlocks.Length.UNTIL -> {
+            TimePickerField("Until", until) { v -> if (Routines.parseHhmm(v) != null) onChange(length, minutes, v) }
+            Note("The next $until after the routine runs.")
+        }
+    }
+}
+
+/** A step's "for how long" is usable: 1 minute to a day, or a readable time. */
+internal fun howLongReady(length: AppBlocks.Length, minutes: Int, until: String): Boolean = when (length) {
+    AppBlocks.Length.FOR -> minutes in 1..(AppBlocks.MAX_MS / 60_000L).toInt()
+    AppBlocks.Length.UNTIL -> Routines.parseHhmm(until) != null
+}
+
+/**
+ * HIDE THE CLOCK, a step (docs/ROUTINES.md §11.4): how long, and plainly
+ * what it does and does not reach.
+ */
+@Composable
+internal fun HideClockStepDialog(
+    step: RoutineStep.HideClock,
+    device: String,
+    onDone: (RoutineStep.HideClock) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var s by remember(step) { mutableStateOf(step) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Hide the clock") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Note("eumeter shows no time of day on $device meanwhile: the clock tile, when things ran or came, its notifications' times. Alarms and timers still ring, and a running timer still counts.")
+                Spacer(Modifier.height(8.dp))
+                HowLongFields(step.id, s.length, s.minutes, s.until, "A day at most.") { l, m, u -> s = s.copy(length = l, minutes = m, until = u) }
+                Spacer(Modifier.height(8.dp))
+                Note("The system's own clock (the status bar, the lock screen) and other apps' notifications are Android's, not eumeter's: they still show the time. The gear on home has \u201cShow the clock\u201d to end it early.")
+            }
+        },
+        confirmButton = { FilledTonalButton(onClick = { onDone(s) }, enabled = howLongReady(s.length, s.minutes, s.until)) { EuLabel("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 

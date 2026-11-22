@@ -463,6 +463,11 @@ internal fun RoomSettingsDialog(
                     rules        = houseRules,
                     usesSessions = requireSession,
                     onChange     = { houseRules = it },
+                    // what a session's start or end can call: the main record's routines, in the order made
+                    routines     = remember(rev) {
+                        if (store.roomMode) emptyList()
+                        else com.eumeter.desktop.store.DesktopRoutines.routines(store).map { it.uid to it.name }
+                    },
                 )
                 Spacer(Modifier.height(8.dp))
                 // ── Start survey — BELOW the sessions switch, because it is a

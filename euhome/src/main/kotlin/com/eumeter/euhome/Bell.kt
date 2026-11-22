@@ -161,6 +161,8 @@ object Bell {
      * is the consent: there is no second switch here.
      */
     fun follow(ctx: Context, now: FamilyContext) {
+        // eumeter's "Hide the clock" travels with the same word (docs/ROUTINES.md §11.4)
+        runCatching { Blocks.followClock(ctx, now.hideClockNow) }
         val p = prefs(ctx)
         val want = now.onlyInBellNow
         val had = p.getBoolean(K_ROOM, false)
@@ -409,7 +411,7 @@ object Bell {
         prepareChannel(ctx)
         if (!nm.areNotificationsEnabled()) return
         val title = (if (came.size == 1) "1 notification came" else "${came.size} notifications came") +
-            (if (where.isNotBlank()) " while you were in $where" else " while they showed only in the bell")
+            (if (where.isNotBlank()) " while you were in $where" else " while they were held in the bell")
         val byApp = came.groupBy { label(ctx, it.pkg) }.entries.sortedByDescending { it.value.size }
         val summary = byApp.take(4).joinToString(" · ") { (app, list) -> if (list.size > 1) "$app ${list.size}" else app }
         val style = Notification.InboxStyle().setBigContentTitle(title)

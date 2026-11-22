@@ -791,6 +791,22 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     LaunchedEffect(routineEngine) {
         while (true) {
             runCatching { withContext(Dispatchers.IO) { routineEngine.tick() } }
+            // A ROOM CALLS A ROUTINE (docs/ROUTINES.md §11.3): the room folders are looked at
+            // only while some room names a routine for its session's start or end.
+            if (!store.roomMode) runCatching {
+                withContext(Dispatchers.IO) {
+                    val rulesOf = { uid: String -> com.eumeter.common.HouseRules.of(store.row(com.eumeter.desktop.model.T.ROOMS, uid)?.optString("config")) }
+                    val anyCalls = store.rows(com.eumeter.desktop.model.T.ROOMS).any { r ->
+                        r.isLive && com.eumeter.common.HouseRules.of(r.optString("config")).let { it.startRoutine != null || it.endRoutine != null }
+                    }
+                    if (anyCalls) routineEngine.onSessions(
+                        com.eumeter.desktop.store.SessionsHere.runningByRoom(store)
+                            .filter { com.eumeter.desktop.store.SessionsHere.follows(it.value, store.writerId) }
+                            .map { com.eumeter.ui.routine.RoomCalls.Live(it.value.optString("uid"), it.key, it.value.optLong("startedAt")) },
+                        rulesOf,
+                    )
+                }
+            }
             kotlinx.coroutines.delay(30_000L)
         }
     }
@@ -1495,7 +1511,8 @@ IconButton(
 }
                     }
                     if (!arranging) {
-                    // THE BELL: always here, as on the phone's header; what eumessages
+                    // THE BELL: here only while in use, no space otherwise (ui-core BellState.shows;
+                    // Jim, 2026-11-22), as on the phone's header; what eumessages
                     // desktop keeps, every switch in Settings › Notifications (DesktopBell).
                     DesktopTrayBell(size = 32.dp)
                     // SYNC — the one control eumeter keeps for the carrying.

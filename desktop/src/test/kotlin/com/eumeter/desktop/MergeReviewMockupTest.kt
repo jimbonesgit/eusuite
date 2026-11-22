@@ -75,8 +75,11 @@ class MergeReviewMockupTest {
                     com.eumeter.ui.note.MergeReviewView(
                         pieces = pieces,
                         threeWay = true,
-                        mineWho = "this device",
-                        theirsWho = "Pixel",
+                        labels = com.eumeter.ui.note.VersionSides.of(
+                            com.eumeter.ui.note.VersionSides.Side("this device", 1_795_000_000_000L),
+                            com.eumeter.ui.note.VersionSides.Side("Pixel", 1_794_990_000_000L),
+                            1_795_000_100_000L, java.time.ZoneId.of("UTC"),
+                        ),
                         textStyle = MaterialTheme.typography.bodyLarge,
                         mineIsSelf = true,
                         theirsIsSelf = false,

@@ -519,7 +519,7 @@ class MainActivity : ComponentActivity() {
                         if (bellInUse && !canTell) {
                             Gap(8)
                             Grant(
-                                "Saying what came while notifications were only in the bell", "its notifications", false,
+                                "Saying what came while notifications were held in the bell", "its notifications", false,
                                 "Android opens euhome's own notification settings: switch “All euhome notifications” on.",
                             ) { ownNotifications() }
                         }
@@ -528,7 +528,7 @@ class MainActivity : ComponentActivity() {
                         About(
                             "Lets eumeter show a quiet dot on an app's tile while that app has a notification. " +
                                 "Only which apps have one is kept — unless you turn eumeter's bell on (eumeter › Settings › Notifications): " +
-                                "then euhome also keeps what it says, two weeks at most, on this phone only, and takes notifications down while they show only in the bell.",
+                                "then euhome also keeps what it says, two weeks at most, on this phone only, and takes notifications down while they are held in the bell.",
                         )
                     }
                     // PHONE USE: Android's own log of screen time and app use,
@@ -767,13 +767,13 @@ class MainActivity : ComponentActivity() {
      */
     @Composable
     private fun BlockCard(b: AppBlocks.Block, throughMissing: List<String>) {
-        val until = Blocks.hhmm(b.endAt)
+        val until = Blocks.endWord(this@MainActivity, b.endAt)
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
                 Text(AppBlocks.line(b, until), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 Text(
                     b.routineName + (if (b.firm) " · firm · " else " · gentle · ") +
-                        if (now < b.startAt) "starts at ${Blocks.hhmm(b.startAt)}" else BlockWords.left(b.endAt - now),
+                        if (now < b.startAt) (if (Blocks.clockHidden(this@MainActivity)) "not started yet" else "starts at ${Blocks.hhmm(b.startAt)}") else BlockWords.left(b.endAt - now),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 BlockWords.doneSoFar(b)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -793,7 +793,7 @@ class MainActivity : ComponentActivity() {
                 Gap(4)
                 if (b.firm) {
                     Text(
-                        "Firm: it ends at $until. Only an emergency end stops it sooner, after a wait of " +
+                        "Firm: it ends ${Blocks.atEnd(until)}. Only an emergency end stops it sooner, after a wait of " +
                             (if (b.emergencyWaitS >= 60) "${b.emergencyWaitS / 60} min" else "${b.emergencyWaitS} s") + ".",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

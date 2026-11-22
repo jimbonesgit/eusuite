@@ -226,20 +226,57 @@ class DesktopRoutineEngine(
 ) {
     private val ledger = FamilyTriggers.Ledger()
     private var handled = 0L
+    /** The sessions this computer followed at the last look (ui-core RoomCalls), and whether it has looked since it started. */
+    private var sessions: Map<String, com.eumeter.ui.routine.RoomCalls.Live> = emptyMap()
+    private var sessionsLooked = false
 
     init {
         runCatching {
             val o = JSONObject(stateFile.readText())
             handled = o.optLong("handled", 0L)
             ledger.load(o.optJSONObject("ledger")?.toString())
+            sessions = com.eumeter.ui.routine.RoomCalls.decode(o.optJSONObject("sessions")?.toString())
+            // HIDE THE CLOCK (§11.4): a step still running when eumeter was closed holds on
+            val until = o.optLong("clockUntil", 0L)
+            if (until > now()) com.eumeter.ui.time.ClockHide.update(now()) { it.copy(routineUntil = maxOf(it.routineUntil, until)) }
         }
     }
 
     private fun persist() {
         runCatching {
             com.eumeter.common.SafeFile.writeText(stateFile,
-                JSONObject().put("handled", handled).put("ledger", JSONObject(ledger.toJson())).toString(), ownerOnly = true)
+                JSONObject().put("handled", handled).put("ledger", JSONObject(ledger.toJson()))
+                    .put("sessions", JSONObject(com.eumeter.ui.routine.RoomCalls.encode(sessions)))
+                    .put("clockUntil", com.eumeter.ui.time.ClockHide.state.routineUntil).toString(), ownerOnly = true)
         }
+    }
+
+    /**
+     * A ROOM CALLS A ROUTINE (§11.3): [live] = the running sessions this
+     * computer follows. What their rooms call runs through [fire], like the
+     * phone's; the routine is a general one, on and still here.
+     */
+    @Synchronized
+    fun onSessions(live: List<com.eumeter.ui.routine.RoomCalls.Live>, rulesOf: (String) -> com.eumeter.common.HouseRules) {
+        if (store.roomMode) return
+        val t = now()
+        val calls = com.eumeter.ui.routine.RoomCalls.calls(sessions, firstLook = !sessionsLooked, now = live, rulesOf = rulesOf, at = t, lateMs = FamilyTriggers.LATE_LIMIT_MS)
+        sessionsLooked = true
+        val next = com.eumeter.ui.routine.RoomCalls.remember(live)
+        if (next != sessions) { sessions = next; persist() }
+        for (c in calls) {
+            val r = DesktopRoutines.get(store, c.routineUid)?.takeIf { it.enabled && it.isGeneral } ?: continue
+            val date = Instant.ofEpochMilli(c.at).atZone(zone()).toLocalDate()
+            runCatching { fire(r, c.at, date, c.slot) }
+        }
+    }
+
+    /** HIDE THE CLOCK: until the step's end; a later end wins, and a new run hides again after a by-hand "show". */
+    private fun hideClock(step: RoutineStep.HideClock, at: Long) {
+        val end = Routines.hideClockEnd(step, at, zone()) ?: return
+        if (end <= now()) return
+        com.eumeter.ui.time.ClockHide.update(now()) { it.copy(routineUntil = maxOf(it.routineUntil, end), shownByHand = false) }
+        persist()
     }
 
     private fun live(): List<Routine> = if (store.roomMode) emptyList() else DesktopRoutines.routines(store)
@@ -248,6 +285,8 @@ class DesktopRoutineEngine(
     @Synchronized
     fun tick() {
         val t = now()
+        // a "Hide the clock" that has run out ends here (looked at every 30 s)
+        com.eumeter.ui.time.ClockHide.settle(t)
         if (handled <= 0L) { handled = t; persist(); return }   // the first look here: nothing before now is owed
         val from = maxOf(minOf(handled, t), t - FamilyTriggers.LATE_LIMIT_MS)
         val z = zone()
@@ -299,6 +338,7 @@ class DesktopRoutineEngine(
             is RoutineStep.Ask -> runCatching { ask(routine, step, slot) }
             // Blocking apps is the phone's, through euhome (docs/ROUTINES.md §8): kept here, skipped.
             is RoutineStep.BlockApps -> Unit
+            is RoutineStep.HideClock -> runCatching { hideClock(step, at) }
             is RoutineStep.Unknown -> Unit
         }
     }

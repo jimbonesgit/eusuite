@@ -190,4 +190,38 @@ class DesktopRoutinesTest {
         assertNotNull(s.row(T.ENTRIES, SyncStamp.routineFireUid("r4", "s1", Routines.handSlotLabel(at(16, 0)))))
         assertEquals(at(16, 0), com.eumeter.ui.routine.RoutineRuns.lastRun("r4"))
     }
+
+    @Test
+    fun `a room's session calls its routine once, and hide the clock holds until its end`() {
+        val s = store()
+        val awake = Ops.createMetric(s, "Focus", "BOOLEAN")
+        val r = Routine(
+            uid = "r9", name = "Deep work", trigger = RoutineTrigger.Time(3, 0),
+            steps = listOf(RoutineStep.Record("s1", awake.getString("uid"), RecordMode.TRUE), RoutineStep.HideClock("s2", minutes = 60)),
+            createdAt = at(9, 0), updatedAt = at(9, 0),
+        )
+        DesktopRoutines.save(s, r)
+        var clock = at(10, 0)
+        val stateFile = File(state, "room.json")
+        val e = DesktopRoutineEngine(s, notify = { _, _ -> }, stateFile = stateFile, now = { clock }, zone = { zone })
+        val rulesOf = { _: String -> com.eumeter.common.HouseRules(startRoutine = "r9") }
+        val live = listOf(com.eumeter.ui.routine.RoomCalls.Live("sess1", "roomA", at(10, 0)))
+        try {
+            e.onSessions(live, rulesOf)
+            val uid = SyncStamp.routineFireUid("r9", "s1", Routines.roomSlotLabel("roomA", "sess1", start = true))
+            assertNotNull(s.row(T.ENTRIES, uid))
+            assertTrue(com.eumeter.ui.time.ClockHide.state.hidden(clock))
+            // looked at again, and by an engine started afresh on the same state: not called twice
+            val before = s.rows(T.ENTRIES).size
+            e.onSessions(live, rulesOf)
+            DesktopRoutineEngine(s, notify = { _, _ -> }, stateFile = stateFile, now = { clock }, zone = { zone }).onSessions(live, rulesOf)
+            assertEquals(before, s.rows(T.ENTRIES).size)
+            // an hour on, the tick lets the clock back
+            clock = at(11, 0)
+            e.tick()
+            assertTrue(!com.eumeter.ui.time.ClockHide.state.hidden(clock))
+        } finally {
+            com.eumeter.ui.time.ClockHide.update(0) { com.eumeter.ui.time.ClockHide.State() }
+        }
+    }
 }

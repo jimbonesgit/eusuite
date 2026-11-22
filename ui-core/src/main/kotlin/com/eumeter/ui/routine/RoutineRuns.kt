@@ -44,16 +44,17 @@ object RoutineRuns {
      * The tile's line: "Ran 17:02" today, "Ran yesterday 17:02", "Ran Mon
      * 17:02" this week, "Ran 3 Nov" before; "Not run here yet".
      */
-    fun label(at: Long?, now: Long, zone: ZoneId): String {
+    fun label(at: Long?, now: Long, zone: ZoneId, clock: Boolean = true): String {
         if (at == null || at <= 0) return "Not run here yet"
         val z = Instant.ofEpochMilli(at).atZone(zone)
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val hhmm = "%02d:%02d".format(z.hour, z.minute)
+        // the clock hidden (ui-core ClockHide): the day, never the time of day
+        val hhmm = if (clock) "%02d:%02d".format(z.hour, z.minute) else ""
         val days = ChronoUnit.DAYS.between(z.toLocalDate(), today)
         return when {
-            days <= 0L -> "Ran $hhmm"
-            days == 1L -> "Ran yesterday $hhmm"
-            days < 7L -> "Ran " + z.dayOfWeek.name.take(1) + z.dayOfWeek.name.substring(1, 3).lowercase() + " " + hhmm
+            days <= 0L -> if (clock) "Ran $hhmm" else "Ran today"
+            days == 1L -> "Ran yesterday $hhmm".trimEnd()
+            days < 7L -> ("Ran " + z.dayOfWeek.name.take(1) + z.dayOfWeek.name.substring(1, 3).lowercase() + " " + hhmm).trimEnd()
             else -> "Ran " + z.dayOfMonth + " " + z.month.name.take(1) + z.month.name.substring(1, 3).lowercase() +
                 if (z.year != today.year) " " + z.year else ""
         }

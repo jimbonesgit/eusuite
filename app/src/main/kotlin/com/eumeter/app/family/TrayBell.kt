@@ -82,8 +82,11 @@ import org.json.JSONArray
  *  - eumeter reads the bell as a WINDOW (euhome's `bell`): shown, kept
  *    nowhere in eumeter — eumeter still reads no notification itself.
  *
- * ALWAYS THERE (Jim, 2026-11-19: "I expected it at the top bar"); with the
- * bell off it says so and offers Messages / Everything right there. Red,
+ * AT THE TOP BAR, BUT ONLY WHILE IN USE (Jim, 2026-11-22: "only show it
+ * when anything that might use it is on, otherwise it's just dead ass space
+ * wasted"; 2026-11-19 it was always there): it takes no space at all unless
+ * it keeps or holds something, a room asks for it, or it still holds what
+ * came (ui-core BellState.shows). Red,
  * with the way to fix it, when euhome is missing, too old, has no
  * notification access or isn't hearing — while the bell is in use. Asking
  * every few seconds is also the watchdog: euhome asks Android to bind its
@@ -267,11 +270,12 @@ fun NotificationsSettings() {
     com.eumeter.ui.bell.BellSettingsSection(
         now = now,
         onSet = { TrayBellModel.setSettings(ctx, it) },
-        intro = "The bell at the top of home keeps a history of your notifications, two weeks at most, on this phone only; clear it from the bell. " +
-            "euhome does the listening; eumeter reads no notification itself.",
-        onlyAbout = "Nothing pops up or makes a sound: each notification is taken down as it comes and kept in the bell, and the phone is kept on do-not-disturb. " +
-            "Calls and alarms ring as your do-not-disturb allows; media, navigation and timers stay. When it ends, one notification says what came. " +
-            "A room can ask for this during its sessions, in its own settings.",
+        intro = "The bell is the one quiet place for notifications you don't want popping up: from any app, of any kind. " +
+            "It sits at the top of home only while something here is on, with a count when something came. " +
+            "What it holds stays on this phone, two weeks at most; clear it from the bell. euhome does the listening; eumeter reads no notification itself.",
+        onlyAbout = "Nothing pops up or makes a sound: every notification is taken down as it comes and held in the bell, and the phone is kept on do-not-disturb. " +
+            "Ringing calls and alarms are never held: they ring as your do-not-disturb allows. Media, navigation and timers stay where they are. " +
+            "When it ends, one notification says what came. A room can ask for this during its sessions, in its own settings.",
         problem = p?.let { TrayBellModel.problemText(it) },
         fixLabel = p?.let { fixLabel(it) },
         onFix = { p?.let { TrayBellModel.fix(ctx, it) } },

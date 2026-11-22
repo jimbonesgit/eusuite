@@ -60,4 +60,43 @@ class FamilyContextTest {
         assertTrue(o.getBoolean("holdMessages"))
         assertTrue(o.getBoolean("quiet"))
     }
+
+    // ── Hide the clock, and the routines a room calls (2026-11-22) ──
+
+    @Test fun hideClockIsARoomRuleToldToTheFamilyOnlyWhileInForce() {
+        val rules = HouseRules(hideClock = true)
+        assertTrue(rules.asksFamily)
+        val off = FamilyContext("u", "Work", false, rulesOn = false, rules = rules)
+        assertFalse(off.hideClockNow)
+        val on = off.copy(inSession = true, rulesOn = true, since = 1)
+        assertTrue(on.hideClockNow)
+        assertTrue(FamilyContext.parse(on.toJson().toString()).hideClockNow)
+    }
+
+    @Test fun aRoutinesHideClockHoldsWithNoRoom() {
+        val c = FamilyContext(hideClock = true)
+        assertTrue(c.hideClockNow)
+        assertTrue(FamilyContext.parse(c.toJson().toString()).hideClockNow)
+        assertFalse(FamilyContext.NONE.hideClockNow)
+    }
+
+    @Test fun calledRoutinesStayInTheRoomsConfigAndNeverReachTheFamily() {
+        val rules = HouseRules(startRoutine = "r1", endRoutine = "r2")
+        assertFalse(rules.asksFamily)
+        val cfg = HouseRules.into("{\"tags\":\"x\"}", rules)
+        assertEquals(rules, HouseRules.of(cfg))
+        val told = FamilyContext("u", "Work", true, rulesOn = true, since = 1, rules = rules).toJson().toString()
+        assertFalse(told.contains("r1"))
+        assertFalse(told.contains("r2"))
+    }
+
+    @Test fun aLaterBuildsRuleIsKeptWhenThisOneSaves() {
+        val cfg = HouseRules.into("{\"houseRules\":{\"onlyInBell\":true,\"someLaterRule\":7}}", HouseRules(hideClock = true))
+        val o = JSONObject(cfg).getJSONObject(FamilyContext.RULES_KEY)
+        assertEquals(7, o.getInt("someLaterRule"))
+        assertFalse(o.has("onlyInBell"))
+        assertTrue(o.getBoolean("hideClock"))
+        // with nothing of ours on, a later build's rule alone keeps the key
+        assertTrue(JSONObject(HouseRules.into(cfg, HouseRules.NONE)).has(FamilyContext.RULES_KEY))
+    }
 }

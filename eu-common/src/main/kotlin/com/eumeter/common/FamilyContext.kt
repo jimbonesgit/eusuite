@@ -23,13 +23,33 @@ data class HouseRules(
     val onlyInBell: Boolean = false,
     /** eumeter's own: a session of this room shows what the phone did during it (phone use, messages arrived). Never told to the family. */
     val sessionWindow: Boolean = false,
+    /**
+     * HIDE THE CLOCK (Jim, 2026-11-22: "make it possible to use in limited
+     * way without knowledge of time"): while the rules are in force the
+     * family's own surfaces show no time of day (docs/ROUTINES.md §11.4).
+     * Told to the family, so euhome's own notifications follow.
+     */
+    val hideClock: Boolean = false,
+    /**
+     * eumeter's own: the routine this room CALLS when its session starts /
+     * ends (docs/ROUTINES.md §11.3) — a routine's uid from the general
+     * record, run on a device that has it. Never told to the family.
+     */
+    val startRoutine: String? = null,
+    val endRoutine: String? = null,
 ) {
-    /** Anything the family apps are asked to do (sessionWindow is eumeter's own). */
-    val asksFamily: Boolean get() = onlyInBell
+    /** Anything the family apps are asked to do (sessionWindow and the routines are eumeter's own). */
+    val asksFamily: Boolean get() = onlyInBell || hideClock
+
+    /** Nothing is set at all. */
+    val none: Boolean get() = !asksFamily && !sessionWindow && startRoutine == null && endRoutine == null
 
     fun toJson(withOwn: Boolean = true): JSONObject = JSONObject().apply {
         if (onlyInBell) put("onlyInBell", true)
+        if (hideClock) put("hideClock", true)
         if (withOwn && sessionWindow) put("sessionWindow", true)
+        if (withOwn) startRoutine?.let { put("startRoutine", it) }
+        if (withOwn) endRoutine?.let { put("endRoutine", it) }
     }
 
     companion object {
@@ -39,7 +59,10 @@ data class HouseRules(
             o ?: return NONE
             // rooms set earlier on 2026-11-18 held messages/everything and/or went quiet: all of that is "only in the bell" now
             val legacy = o.optString("hold").let { it == "messages" || it == "all" } || o.optBoolean("holdMessages") || o.optBoolean("quiet")
-            return HouseRules(o.optBoolean("onlyInBell") || legacy, o.optBoolean("sessionWindow"))
+            return HouseRules(
+                o.optBoolean("onlyInBell") || legacy, o.optBoolean("sessionWindow"), o.optBoolean("hideClock"),
+                o.optString("startRoutine").takeIf { it.isNotBlank() }, o.optString("endRoutine").takeIf { it.isNotBlank() },
+            )
         }
 
         /** The rules in a room's config JSON (none when absent or unreadable). */
@@ -47,11 +70,21 @@ data class HouseRules(
             parse(JSONObject(roomConfig ?: "{}").optJSONObject(FamilyContext.RULES_KEY))
         }.getOrDefault(NONE)
 
-        /** [roomConfig] with [rules] set (other keys untouched; no key at all when nothing is on). */
+        /** The rules this build knows by name: [into] rewrites these and keeps any other (a later build's rule). */
+        private val KNOWN = listOf("onlyInBell", "hideClock", "sessionWindow", "startRoutine", "endRoutine", "hold", "holdMessages", "quiet")
+
+        /**
+         * [roomConfig] with [rules] set (other keys untouched; no key at all
+         * when nothing is on). A rule this build does not know, written by a
+         * later one, is kept as it stands.
+         */
         fun into(roomConfig: String?, rules: HouseRules): String {
             val o = runCatching { JSONObject(roomConfig ?: "{}") }.getOrDefault(JSONObject())
-            if (!rules.asksFamily && !rules.sessionWindow) o.remove(FamilyContext.RULES_KEY)
-            else o.put(FamilyContext.RULES_KEY, rules.toJson())
+            val next = rules.toJson()
+            o.optJSONObject(FamilyContext.RULES_KEY)?.let { old ->
+                for (k in old.keys()) if (k !in KNOWN && !next.has(k)) next.put(k, old.get(k))
+            }
+            if (next.length() == 0) o.remove(FamilyContext.RULES_KEY) else o.put(FamilyContext.RULES_KEY, next)
             return o.toString()
         }
     }
@@ -84,10 +117,18 @@ data class FamilyContext(
     /** When they came into force (the session's start), ms; 0 = not in force. */
     val since: Long = 0L,
     val rules: HouseRules = HouseRules.NONE,
+    /**
+     * The clock is hidden for a reason that is not the room's rule: a
+     * routine's "Hide the clock" step is running (docs/ROUTINES.md §11.4).
+     * Room or no room.
+     */
+    val hideClock: Boolean = false,
 ) {
     val inRoom: Boolean get() = roomUid != null
     /** Notifications only in the bell, right now. */
     val onlyInBellNow: Boolean get() = rulesOn && rules.onlyInBell
+    /** No time of day on the family's own surfaces, right now: the room's rule in force, or a routine's step. */
+    val hideClockNow: Boolean get() = hideClock || (rulesOn && rules.hideClock)
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("version", 2)
@@ -97,6 +138,7 @@ data class FamilyContext(
         put("rulesOn", rulesOn)
         if (since > 0) put("since", since)
         put("rules", rules.toJson(withOwn = false))
+        if (hideClock) put("hideClock", true)
         // version 1's words, for a follower built before version 2
         put("holdMessages", onlyInBellNow)
         put("quiet", onlyInBellNow)
@@ -114,7 +156,10 @@ data class FamilyContext(
             val uid = o.optString("roomUid").takeIf { it.isNotBlank() }
             if (o.has("rules")) FamilyContext(
                 uid, o.optString("roomName").takeIf { it.isNotBlank() }, o.optBoolean("inSession"),
-                o.optBoolean("rulesOn"), o.optLong("since", 0L), HouseRules.parse(o.optJSONObject("rules")),
+                o.optBoolean("rulesOn"), o.optLong("since", 0L),
+                // the family is never told eumeter's own rules, and never keeps them from another's word
+                HouseRules.parse(o.optJSONObject("rules")).copy(sessionWindow = false, startRoutine = null, endRoutine = null),
+                o.optBoolean("hideClock"),
             ) else FamilyContext(
                 // version 1: in force while in the room
                 uid, o.optString("roomName").takeIf { it.isNotBlank() }, o.optBoolean("inSession"),

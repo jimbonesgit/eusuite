@@ -203,6 +203,7 @@ private fun stepLine(s: RoutineStep, names: Map<String, String>, surveys: Map<St
     }
     is RoutineStep.Ask -> "ask " + (s.surveyUid?.let { surveys[it] ?: "a survey" } ?: names[s.metricUid] ?: "a metric")
     is RoutineStep.BlockApps -> Routines.blockLine(s)
+    is RoutineStep.HideClock -> Routines.hideClockLine(s)
     is RoutineStep.Unknown -> "a step this version can't run"
 }
 
@@ -404,6 +405,7 @@ fun RoutineEditorScreen(
                 FilledTonalButton(onClick = { editing = -1 to RoutineStep.Ask(Routines.newStepId()) }) { EuLabel("+ Ask") }
                 // Only where a device can carry it out (the phone, through euhome).
                 if (host.blocking != null) FilledTonalButton(onClick = { editing = -1 to RoutineStep.BlockApps(Routines.newStepId()) }) { EuLabel("+ Block apps") }
+                FilledTonalButton(onClick = { editing = -1 to RoutineStep.HideClock(Routines.newStepId()) }) { EuLabel("+ Hide the clock") }
             }
 
             // RECENT: what this routine recorded on this phone, each with Undo.
@@ -423,6 +425,15 @@ fun RoutineEditorScreen(
     editing?.let { (index, step) ->
         if (step is RoutineStep.BlockApps) BlockStepDialog(
             step = step, blocking = host.blocking, device = host.device,
+            onDone = { s ->
+                val l = d.steps.toMutableList()
+                if (index < 0) l += s else l[index] = s
+                draft = d.copy(steps = l)
+                editing = null
+            },
+            onDismiss = { editing = null },
+        ) else if (step is RoutineStep.HideClock) HideClockStepDialog(
+            step = step, device = host.device,
             onDone = { s ->
                 val l = d.steps.toMutableList()
                 if (index < 0) l += s else l[index] = s

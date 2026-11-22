@@ -671,7 +671,10 @@ fun postReminderNotification(
     val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
         .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
         .setContentTitle(itemText)
-        .setContentText("$metricName · $timeLabel")
+        // THE CLOCK HIDDEN (ui-core ClockHide, docs/ROUTINES.md §11.4): a reminder
+        // still comes, without its time of day or the notification's own stamp.
+        .setContentText(if (com.eumeter.ui.time.ClockHide.hidden) metricName else "$metricName · $timeLabel")
+        .setShowWhen(!com.eumeter.ui.time.ClockHide.hidden)
         .setContentIntent(open)
         .addAction(0, "Done", done)
         .setAutoCancel(true)

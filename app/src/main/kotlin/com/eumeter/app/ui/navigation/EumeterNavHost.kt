@@ -92,6 +92,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onTakeSurvey          = { surveyId -> go(Screen.SurveyTake.route(surveyId)) },
                 onNavigateToSurveys   = { go(Screen.Manage.route("surveys")) },
                 onNavigateToTags      = { go(Screen.Manage.route("tags")) },
+                onNavigateToRoutines  = { go(Screen.Routines.route) },
             )
         }
 

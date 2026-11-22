@@ -70,7 +70,7 @@ class BellBook(private val keepMs: Long = KEEP_MS, private val max: Int = MAX) {
         /** "7 notifications came while you were in Work" — the one line said when only-in-the-bell ends. */
         fun afterwardTitle(count: Int, where: String): String =
             (if (count == 1) "1 notification came" else "$count notifications came") +
-                (if (where.isNotBlank()) " while you were in $where" else " while they showed only in the bell")
+                (if (where.isNotBlank()) " while you were in $where" else " while they were held in the bell")
     }
 }
 

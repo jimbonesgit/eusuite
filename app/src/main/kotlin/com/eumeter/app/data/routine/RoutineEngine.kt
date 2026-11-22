@@ -71,6 +71,7 @@ class RoutineEngine @Inject constructor(
     private val metricRepository: MetricRepository,
     private val logMetricEntry: LogMetricEntryUseCase,
     private val scheduler: TimeSignalScheduler,
+    private val roomDao: com.eumeter.app.data.local.dao.RoomDao,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -97,6 +98,69 @@ class RoutineEngine @Inject constructor(
                 .distinctUntilChanged()
                 .collectLatest { delay(300L); runCatching { rescheduleAll() } }
         }
+        // HIDE THE CLOCK (§11.4): a step still running when eumeter was last closed holds on;
+        // by-hand "Show the clock" (the gear) ends it, and that is kept too.
+        com.eumeter.ui.time.ClockHide.update { it.copy(routineUntil = prefs.getLong(KEY_CLOCK_UNTIL, 0L)) }
+        com.eumeter.ui.time.ClockHide.listeners += { _ ->
+            prefs.edit().putLong(KEY_CLOCK_UNTIL, com.eumeter.ui.time.ClockHide.state.routineUntil).apply()
+        }
+        watchClockEnd()
+        // A ROOM CALLS A ROUTINE (§11.3): the sessions this phone follows, looked at on every change.
+        scope.launch {
+            kotlinx.coroutines.flow.combine(
+                roomDao.observeActiveSessions(), roomDao.observeRooms(), com.eumeter.app.family.OwnSessions.followed,
+            ) { sessions, rooms, followed ->
+                val byId = rooms.filter { it.deletedAt == null && !it.isArchived }.associateBy { it.id }
+                val live = sessions.filter { it.endedAt == null && it.deletedAt == null && it.roomId in byId }
+                    .filter { com.eumeter.app.family.OwnSessions.follows(it, followed = followed) }
+                    .map { com.eumeter.ui.routine.RoomCalls.Live(it.uid, byId.getValue(it.roomId).uid, it.startedAt) }
+                live to byId.values.associate { it.uid to it.config }
+            }.distinctUntilChanged().collect { (live, configs) -> runCatching { onSessions(live, configs) } }
+        }
+    }
+
+    private var clockJob: kotlinx.coroutines.Job? = null
+
+    /** Looks again when the running "Hide the clock" ends. */
+    private fun watchClockEnd() {
+        clockJob?.cancel()
+        val end = com.eumeter.ui.time.ClockHide.nextChange() ?: return
+        clockJob = scope.launch {
+            delay((end - System.currentTimeMillis()).coerceAtLeast(0L) + 200L)
+            com.eumeter.ui.time.ClockHide.settle()
+        }
+    }
+
+    private var sessionsLooked = false
+
+    /**
+     * The sessions this phone follows changed: run what their rooms call
+     * (ui-core RoomCalls). The routine is a general one, on and still here;
+     * it runs through [fire] like any other, under the session's own slot.
+     */
+    private suspend fun onSessions(live: List<com.eumeter.ui.routine.RoomCalls.Live>, configs: Map<String, String?>) = mutex.withLock {
+        val now = System.currentTimeMillis()
+        val before = com.eumeter.ui.routine.RoomCalls.decode(prefs.getString(KEY_SESSIONS, null))
+        val calls = com.eumeter.ui.routine.RoomCalls.calls(
+            before, firstLook = !sessionsLooked, now = live,
+            rulesOf = { uid -> com.eumeter.common.HouseRules.of(configs[uid]) }, at = now, lateMs = LATE_LIMIT_MS,
+        )
+        sessionsLooked = true
+        prefs.edit().putString(KEY_SESSIONS, com.eumeter.ui.routine.RoomCalls.encode(com.eumeter.ui.routine.RoomCalls.remember(live))).apply()
+        for (c in calls) {
+            val r = store.get(c.routineUid)?.takeIf { it.enabled && it.isGeneral } ?: continue
+            val date = Instant.ofEpochMilli(c.at).atZone(zone()).toLocalDate()
+            runCatching { fire(r, c.at, date, c.slot, direct = MainActivity.inFront) }
+        }
+    }
+
+    /** HIDE THE CLOCK: until the step's end; a later end wins, and a new run hides again after a by-hand "show". */
+    private fun hideClock(step: RoutineStep.HideClock, at: Long) {
+        val end = Routines.hideClockEnd(step, at, zone()) ?: return
+        if (end <= System.currentTimeMillis()) return
+        com.eumeter.ui.time.ClockHide.update { it.copy(routineUntil = maxOf(it.routineUntil, end), shownByHand = false) }
+        prefs.edit().putLong(KEY_CLOCK_UNTIL, com.eumeter.ui.time.ClockHide.state.routineUntil).apply()
+        watchClockEnd()
     }
 
     private fun zone(): ZoneId = ZoneId.systemDefault()
@@ -210,6 +274,7 @@ class RoutineEngine @Inject constructor(
                 is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot) }
                 is RoutineStep.Ask -> runCatching { ask(routine, step, slot, direct) }
                 is RoutineStep.BlockApps -> runCatching { block(routine, step, at, slot) }
+                is RoutineStep.HideClock -> runCatching { hideClock(step, at) }
                 is RoutineStep.Unknown -> Unit
             }
         }
@@ -283,6 +348,8 @@ class RoutineEngine @Inject constructor(
     private companion object {
         const val KEY_HANDLED = "handled_through"
         const val KEY_LEDGER = "family_fired"
+        const val KEY_CLOCK_UNTIL = "clock_hidden_until"
+        const val KEY_SESSIONS = "sessions_followed"
         const val LATE_LIMIT_MS = 30 * 60_000L
     }
 }

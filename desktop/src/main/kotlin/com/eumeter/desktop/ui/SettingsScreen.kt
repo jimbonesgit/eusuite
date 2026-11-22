@@ -51,6 +51,8 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
     var routinesOpen by remember { mutableStateOf(false) }
     // a routine tile's "Edit the routine" (DesktopRoutineOpen): straight to Routines
     if (DesktopRoutineOpen.uid != null) routinesOpen = true
+    // the gear's "Manage routines" on home: the list
+    if (DesktopRoutineOpen.list) { routinesOpen = true; DesktopRoutineOpen.list = false }
     if (routinesOpen) { RoutinesPane(store, onClose = { routinesOpen = false }); return }
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()

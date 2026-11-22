@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -837,6 +838,8 @@ private fun StandingEditor(
             mergeOffer = MergeOffer(
                 uid = latestUid,
                 who = store.displayNameFor(head?.strOrNull("writerId")),
+                at = head?.timestampMs?.takeIf { it > 0L },
+                writerId = head?.strOrNull("writerId"),
                 theirs = current,
                 merged = res.merged,
                 fitsAlongside = res.clean,
@@ -1291,8 +1294,16 @@ private fun StandingEditor(
                         FilledTonalButton(onClick = {
                             mergedInUids += offer.uid
                             picking = Picking(
-                                theirs = offer.theirs, theirWho = offer.who,
-                                base = baseText, mineWho = "this device",
+                                theirs = offer.theirs,
+                                base = baseText,
+                                // mine = what is being typed here, now; theirs = what arrived
+                                labels = System.currentTimeMillis().let { t ->
+                                    com.eumeter.ui.note.VersionSides.of(
+                                        com.eumeter.ui.note.VersionSides.Side("this device", t, store.writerId),
+                                        com.eumeter.ui.note.VersionSides.Side(offer.who, offer.at, offer.writerId),
+                                        t, java.time.ZoneId.systemDefault(),
+                                    )
+                                },
                                 mineIsSelf = true, theirsIsSelf = offer.who == "this device",
                             )
                             mergeOffer = null
@@ -1369,6 +1380,24 @@ private fun StandingEditor(
             val forkUid = fork.optString("uid")
             val forkBase = remember(forkUid, versions.size) { baseTextFor(forkUid) }
             val mineWho = store.displayNameFor(head?.strOrNull("writerId"))
+            val forkWho = store.displayNameFor(fork.strOrNull("writerId"))
+            // THE TWO SIDES, NAMED SO THEY CAN BE TOLD APART (Jim,
+            // 2026-11-22: "keep model1 or keep model1 … useless buttons"):
+            // when each was written, which is newer, what each changed; the
+            // device once when one wrote both (ui-core VersionSides).
+            val forkLabels = remember(forkUid, head?.optString("uid"), current, forkBase) {
+                val t = System.currentTimeMillis()
+                com.eumeter.ui.note.VersionSides.of(
+                    com.eumeter.ui.note.VersionSides.Side(mineWho, head?.timestampMs?.takeIf { it > 0L }, head?.strOrNull("writerId")),
+                    com.eumeter.ui.note.VersionSides.Side(forkWho, fork.timestampMs.takeIf { it > 0L }, fork.strOrNull("writerId")),
+                    t, java.time.ZoneId.systemDefault(),
+                    forkBase?.let {
+                        com.eumeter.app.domain.sync.TextPieces.summarize(
+                            com.eumeter.app.domain.sync.TextPieces.threeWay(it, current, forkText),
+                        )
+                    },
+                )
+            }
             // WHAT THE OTHER VERSION DOES, in words. The old banner showed
             // 240 characters of it — a reader could not tell whether it
             // added a paragraph or deleted the note (2026-09-21).
@@ -1397,17 +1426,16 @@ private fun StandingEditor(
                     }
                     Text(
                         buildString {
-                            append("Two versions of this note. The one shown was written on ")
-                            append(mineWho)
-                            append("; another was written on ")
-                            append(store.displayNameFor(fork.strOrNull("writerId")))
-                            append(" at ")
-                            append(formatAt(fork.timestampMs, fork.intOrNull("tzOffsetMin")))
+                            append("Two versions of this note. ")
+                            forkLabels.sameDevice?.let { append(it); append(' ') }
+                            append("Shown: ${forkLabels.mine.noun}. The other: ${forkLabels.theirs.noun}")
                             if (forkSummary.isNotBlank()) append(" — it $forkSummary")
                             if (buried.size > 1) {
                                 append(" — and ${buried.size - 1} more; one choice settles them all")
                             }
-                            append(". The parts that don't clash merge on their own; ")
+                            append(". ")
+                            forkLabels.deltaLine.takeIf { it.isNotEmpty() }?.let { append(it); append(' ') }
+                            append("The parts that don't clash merge on their own; ")
                             append("the rest is yours to pick. Both versions stay in history.")
                         },
                         style = MaterialTheme.typography.labelMedium,
@@ -1422,11 +1450,11 @@ private fun StandingEditor(
                         modifier = Modifier.padding(top = 6.dp),
                     )
                     Row(
-                        Modifier.padding(top = 6.dp),
+                        // the labels carry times now: the row scrolls rather than push a button off
+                        Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()),
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement
                             .spacedBy(6.dp),
                     ) {
-                        val forkWho = store.displayNameFor(fork.strOrNull("writerId"))
                         // EVERY CHOICE COMMITS. These used to only edit the
                         // text field; the banner is derived from the record,
                         // so it stood there unchanged after any of them —
@@ -1444,20 +1472,20 @@ private fun StandingEditor(
                         // tick and writes only what was kept.
                         FilledTonalButton(onClick = {
                             picking = Picking(
-                                theirs = forkText, theirWho = forkWho,
-                                base = forkBase, mineWho = mineWho,
+                                theirs = forkText,
+                                base = forkBase, labels = forkLabels,
                                 mineIsSelf = head?.strOrNull("writerId") == store.writerId,
                                 theirsIsSelf = fork.strOrNull("writerId") == store.writerId,
                             )
                         }) { EuLabel("Pick what to keep") }
                         TextButton(onClick = {
                             resolveWith(docNow())
-                        }) { EuLabel("Keep $mineWho's") }
+                        }) { EuLabel(forkLabels.mine.keep) }
                         TextButton(onClick = {
                             history.recordEdit(field)
                             setDoc(forkText)
                             resolveWith(forkText)
-                        }) { EuLabel("Keep $forkWho's") }
+                        }) { EuLabel(forkLabels.theirs.keep) }
                     }
                 }
             }
@@ -1919,8 +1947,7 @@ private fun StandingEditor(
             com.eumeter.ui.note.MergeReviewView(
                 pieces = reviewPieces,
                 threeWay = review.base != null,
-                mineWho = review.mineWho,
-                theirsWho = review.theirWho,
+                labels = review.labels,
                 mineIsSelf = review.mineIsSelf,
                 theirsIsSelf = review.theirsIsSelf,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -2736,12 +2763,14 @@ private fun StandingEditor(
                                 .commonAncestor(fullGraph, mineRow.optString("uid"), theirsRow.optString("uid"))
                             val mineName = store.displayNameFor(mineRow.strOrNull("writerId"))
                             val theirsName = store.displayNameFor(theirsRow.strOrNull("writerId"))
-                            val clash = mineName == theirsName
                             picking = Picking(
                                 theirs = theirsRow.strOrNull("valueText") ?: "",
-                                theirWho = if (clash) "$theirsName, ${formatAt(theirsRow.timestampMs, theirsRow.intOrNull("tzOffsetMin"), "HH:mm")}" else theirsName,
                                 base = baseUid?.let { byUid[it]?.strOrNull("valueText") ?: "" },
-                                mineWho = if (clash) "$mineName, ${formatAt(mineRow.timestampMs, mineRow.intOrNull("tzOffsetMin"), "HH:mm")}" else mineName,
+                                labels = com.eumeter.ui.note.VersionSides.of(
+                                    com.eumeter.ui.note.VersionSides.Side(mineName, mineRow.timestampMs.takeIf { it > 0L }, mineRow.strOrNull("writerId")),
+                                    com.eumeter.ui.note.VersionSides.Side(theirsName, theirsRow.timestampMs.takeIf { it > 0L }, theirsRow.strOrNull("writerId")),
+                                    System.currentTimeMillis(), java.time.ZoneId.systemDefault(),
+                                ),
                                 mine = mineRow.strOrNull("valueText") ?: "",
                                 mineIsSelf = mineRow.strOrNull("writerId") == self,
                                 theirsIsSelf = theirsRow.strOrNull("writerId") == self,
@@ -2849,9 +2878,10 @@ private class LeaveGuard {
 /** The other version being reviewed — see MergeReviewView. */
 private data class Picking(
     val theirs: String,
-    val theirWho: String,
     val base: String?,
-    val mineWho: String,
+    /** The two sides' words (ui-core VersionSides): when, which is newer, the
+     *  device as one part — never two labels alike (Jim, 2026-11-22). */
+    val labels: com.eumeter.ui.note.VersionSides.Labels,
     /** The "mine" text; null = the editor's own text right now. Set when
      *  a merge is re-reviewed from history, where mine is a past version. */
     val mine: String? = null,
@@ -2863,6 +2893,9 @@ private data class Picking(
 private data class MergeOffer(
     val uid: String,
     val who: String,
+    /** When and by which writer the arrived version was written (for VersionSides). */
+    val at: Long?,
+    val writerId: String?,
     val theirs: String,
     /** The three-way result — the whole document when [fitsAlongside]. */
     val merged: String,

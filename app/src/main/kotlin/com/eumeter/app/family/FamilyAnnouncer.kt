@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -39,7 +40,10 @@ class FamilyAnnouncer @Inject constructor(
         // The sessions this phone FOLLOWS (started here or joined here) are
         // kept on the phone; settle them against every change of the rows.
         roomDao.observeActiveSessions().onEach { OwnSessions.settle(context, it) }.launchIn(scope)
-        combine(activeRoomStore.activeRoomId, roomDao.observeRooms(), roomDao.observeActiveSessions(), OwnSessions.followed) { viewing, rooms, sessions, followed ->
+        // HIDE THE CLOCK (docs/ROUTINES.md §11.4): a routine's step starting or ending, or the
+        // person bringing the clock back by hand, is told to the family like a change of room.
+        com.eumeter.ui.time.ClockHide.listeners += { _ -> clockTick.value++ }
+        combine(activeRoomStore.activeRoomId, roomDao.observeRooms(), roomDao.observeActiveSessions(), OwnSessions.followed, clockTick) { viewing, rooms, sessions, followed, _ ->
             val live = rooms.filter { it.deletedAt == null }.associateBy { it.id }
             // A RUNNING SESSION'S ROOM comes first (Jim, 2026-11-18: "hold
             // until session ends"): its rules stay in force while the person
@@ -66,11 +70,20 @@ class FamilyAnnouncer @Inject constructor(
                 if (!rulesOn || inSession) enteredRoom = null
                 FamilyContext(room.uid, room.name, inSession, rulesOn, since, HouseRules.of(room.config))
             }
+        }.map { base ->
+            // the room's rule feeds the one clock state (ui-core ClockHide); what the family
+            // hears is what holds NOW: a clock brought back by hand is not hidden for them either
+            val roomAsks = base.rulesOn && base.rules.hideClock
+            com.eumeter.ui.time.ClockHide.update { it.copy(roomAsks = roomAsks) }
+            val hidden = com.eumeter.ui.time.ClockHide.state.hidden(System.currentTimeMillis())
+            base.copy(rules = base.rules.copy(hideClock = base.rules.hideClock && hidden), hideClock = hidden && !roomAsks)
         }.distinctUntilChanged().onEach { now ->
             latest = now
             announce(now)
         }.launchIn(scope)
     }
+
+    private val clockTick = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     /** When the person walked into a room without sessions (its rules' start). */
     private var enteredRoom: Long? = null

@@ -292,8 +292,9 @@ fun WidgetPanelContent(
                 // A ROUTINE'S TILE says when it last ran here (RoutineRuns).
                 if (spec?.kind == WidgetKind.ROUTINE && spec.routineUid.isNotBlank()) {
                     val last = com.eumeter.ui.routine.RoutineRuns.lastRun(spec.routineUid)
-                    val line = remember(last, liveTimeText()) {
-                        com.eumeter.ui.routine.RoutineRuns.label(last, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+                    val clockHidden = com.eumeter.ui.time.ClockHide.hidden
+                    val line = remember(last, liveTimeText(), clockHidden) {
+                        com.eumeter.ui.routine.RoutineRuns.label(last, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), clock = !clockHidden)
                     }
                     Text(
                         line,
@@ -400,8 +401,11 @@ fun liveTimeText(zone: String = ""): String {
  *  clock adds "tomorrow"/"yesterday" when its date is not ours. */
 @Composable
 private fun ClockFace(color: Color, zone: String = "", modifier: Modifier = Modifier) {
-    val text = liveTimeText(zone)
-    val hint = remember(text, zone) { WorldZones.dayHint(zone) }
+    // THE CLOCK HIDDEN (ui-core ClockHide; a room's rule or a routine's step):
+    // the face stays where it is, so the grid does not move, and says nothing.
+    val hidden = com.eumeter.ui.time.ClockHide.hidden
+    val text = if (hidden) "\u2013:\u2013" else liveTimeText(zone)
+    val hint = remember(text, zone, hidden) { if (hidden) "" else WorldZones.dayHint(zone) }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         // Digits run about 0.6em wide; the time takes most of the width it
         // has, and never more height than the panel.

@@ -87,9 +87,10 @@ fun DesktopNotificationsSettings() {
     com.eumeter.ui.bell.BellSettingsSection(
         now = now,
         onSet = { DesktopBell.setSettings(it) },
-        intro = "The bell at the top keeps a history of this computer's notifications, two weeks at most, on this computer only; clear it from the bell. " +
-            "eumessages does the listening; eumeter reads no notification itself.",
-        onlyAbout = "Nothing stays on screen: each notification is closed the moment it comes and kept in the bell, and the desktop's " +
+        intro = "The bell is the one quiet place for notifications you don't want popping up: from any program, of any kind. " +
+            "It sits at the top only while something here is on, with a count when something came. " +
+            "What it holds stays on this computer, two weeks at most; clear it from the bell. eumessages does the listening; eumeter reads no notification itself.",
+        onlyAbout = "Nothing stays on screen: every notification is closed the moment it comes and held in the bell, and the desktop's " +
             "do-not-disturb is on meanwhile (GNOME), so nothing flashes first; it is put back as it was afterwards. " +
             "Calls, alarms, transfers, urgent ones, the family's own (eumeter's alarms and reminders) and conversations set " +
             "\u201calways through\u201d in eumessages stay. When it ends, one notification says what came. " +

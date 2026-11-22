@@ -317,11 +317,15 @@ class NoteEditorViewModel @Inject constructor(
         /** The version both sides grew from — what tells an addition from
          *  a deletion. Null for history that predates parent tracking. */
         val baseText: String? = null,
-        /** Where and when the text ON SCREEN was written — the other half
-         *  of the comparison, named as precisely as the fork itself. Two
-         *  versions from one device are told apart by their times. */
-        val mineWho: String = "here",
-        val theirsWho: String = deviceName,
+        /** The two sides' words (ui-core VersionSides): when each was
+         *  written, which is newer, what each changed, the device as one
+         *  part — never two labels alike, even when one device wrote both
+         *  (Jim, 2026-11-22: "keep model1 / keep model1 … useless"). */
+        val labels: com.eumeter.ui.note.VersionSides.Labels = com.eumeter.ui.note.VersionSides.of(
+            com.eumeter.ui.note.VersionSides.Side("this device", null),
+            com.eumeter.ui.note.VersionSides.Side(deviceName, timestamp),
+            System.currentTimeMillis(), java.time.ZoneId.systemDefault(),
+        ),
         /** What the fork does to the text on screen, in words:
          *  "adds 3 lines and removes 12". */
         val summary: String = "",
@@ -423,8 +427,6 @@ class NoteEditorViewModel @Inject constructor(
         return analysis.buriedTipUids.mapNotNull { uid ->
             val v = byUid[uid] ?: return@mapNotNull null
             val theirsName = nameOf(v.writerId)
-            // Same device on both sides — tell them apart by time.
-            val clash = theirsName == mineName
             val baseText = mineUid?.let {
                 com.eumeter.app.domain.sync.VersionGraph.commonAncestor(graph, it, uid)
             }?.let { textOf(it) }
@@ -436,8 +438,7 @@ class NoteEditorViewModel @Inject constructor(
                 deviceName = theirsName,
                 timestamp = v.timestamp,
                 baseText = baseText,
-                mineWho = if (clash && mineRow != null) "$mineName, ${shortWhen(mineRow.timestamp)}" else mineName,
-                theirsWho = if (clash) "$theirsName, ${shortWhen(v.timestamp)}" else theirsName,
+                labels = sideLabels(mineName, mineRow?.timestamp, mineRow?.writerId, theirsName, v.timestamp, v.writerId, baseText, pieces),
                 summary = if (baseText != null) {
                     com.eumeter.app.domain.sync.TextPieces.describeTheirs(
                         com.eumeter.app.domain.sync.TextPieces.summarize(pieces),
@@ -486,7 +487,6 @@ class NoteEditorViewModel @Inject constructor(
                 ?.let { textOf(it) }
             val mineName = writerName(mine.writerId, selfId, known)
             val theirsName = writerName(theirs.writerId, selfId, known)
-            val clash = mineName == theirsName
             val mineText = mine.valueText ?: ""
             val theirsText = theirs.valueText ?: ""
             val pieces = com.eumeter.app.domain.sync.TextPieces.best(baseText, mineText, theirsText)
@@ -497,8 +497,7 @@ class NoteEditorViewModel @Inject constructor(
                     deviceName = theirsName,
                     timestamp = theirs.timestamp,
                     baseText = baseText,
-                    mineWho = if (clash) "$mineName, ${shortWhen(mine.timestamp)}" else mineName,
-                    theirsWho = if (clash) "$theirsName, ${shortWhen(theirs.timestamp)}" else theirsName,
+                    labels = sideLabels(mineName, mine.timestamp, mine.writerId, theirsName, theirs.timestamp, theirs.writerId, baseText, pieces),
                     summary = if (baseText != null) {
                         com.eumeter.app.domain.sync.TextPieces.describeTheirs(
                             com.eumeter.app.domain.sync.TextPieces.summarize(pieces),
@@ -637,10 +636,17 @@ class NoteEditorViewModel @Inject constructor(
 
     /** "26 Aug, 14:03" — a date and time, which is what actually tells the
      *  user which version is which. */
-    private fun shortWhen(ts: Long): String = runCatching {
-        java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
-            .format(java.util.Date(ts))
-    }.getOrDefault("")
+    /** The two sides' words for a fork or a re-reviewed merge (ui-core VersionSides); each side's delta when they share a base. */
+    private fun sideLabels(
+        mineName: String, mineAt: Long?, mineWriter: String?,
+        theirsName: String, theirsAt: Long?, theirsWriter: String?,
+        baseText: String?, pieces: List<com.eumeter.app.domain.sync.TextPieces.Piece>,
+    ) = com.eumeter.ui.note.VersionSides.of(
+        com.eumeter.ui.note.VersionSides.Side(mineName, mineAt, mineWriter?.takeIf { it.isNotBlank() }),
+        com.eumeter.ui.note.VersionSides.Side(theirsName, theirsAt, theirsWriter?.takeIf { it.isNotBlank() }),
+        System.currentTimeMillis(), java.time.ZoneId.systemDefault(),
+        if (baseText != null) com.eumeter.app.domain.sync.TextPieces.summarize(pieces) else null,
+    )
 
     private fun applyResolution(fork: ForkVersion, text: String) {
         val parents = com.eumeter.app.domain.sync.VersionGraph.parentsCsv(

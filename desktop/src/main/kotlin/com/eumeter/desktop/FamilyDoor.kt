@@ -74,8 +74,23 @@ object FamilyDoor {
     @Volatile var context: com.eumeter.common.FamilyContext = com.eumeter.common.FamilyContext.NONE
         private set
 
+    /** What the UI last said, before the clock's state is laid over it. */
+    @Volatile private var asked: com.eumeter.common.FamilyContext = com.eumeter.common.FamilyContext.NONE
+
+    init {
+        // a routine's "Hide the clock" starting or ending, or the clock brought back by hand
+        com.eumeter.ui.time.ClockHide.listeners += { _ -> setContext(asked) }
+    }
+
     /** The room changed (or its session, or its rules): keep it, and write $XDG_RUNTIME_DIR/eu/context.json for followers that read files. */
-    fun setContext(now: com.eumeter.common.FamilyContext) {
+    fun setContext(base: com.eumeter.common.FamilyContext) {
+        asked = base
+        // HIDE THE CLOCK (docs/ROUTINES.md §11.4): the room's rule feeds the one clock state
+        // (ui-core ClockHide); what followers hear is what holds now, a routine's step included.
+        val roomAsks = base.rulesOn && base.rules.hideClock
+        com.eumeter.ui.time.ClockHide.update { it.copy(roomAsks = roomAsks) }
+        val hidden = com.eumeter.ui.time.ClockHide.state.hidden(System.currentTimeMillis())
+        val now = base.copy(rules = base.rules.copy(hideClock = base.rules.hideClock && hidden), hideClock = hidden && !roomAsks)
         if (now == context) return
         context = now
         runCatching {

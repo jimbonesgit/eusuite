@@ -41,7 +41,23 @@ import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSwitchRow
 
 /*
- * EUMETER'S BELL, drawn once (moved from the phone's TrayBell, 2026-11-20):
+ * EUMETER'S BELL, drawn once (moved from the phone's TrayBell, 2026-11-20).
+ *
+ * WHAT IT IS (Jim, 2026-11-22: "this was supposed to be where they all go
+ * if you don't want them popping the screen just collected in common
+ * place"): the ONE QUIET PLACE every held-back notification collects, from
+ * any app, of any kind. The headline is holding them back; keeping a copy
+ * of what arrives as usual is a second, smaller choice. No kind of
+ * notification is named as special in its words: what is never held
+ * (ringing calls, alarms) is said once, as a plain fact, where holding is
+ * switched on.
+ *
+ * NO SPACE UNLESS IT IS IN USE (same day: "only show it when anything that
+ * might use it is on, otherwise it's just dead ass space"): the button
+ * draws nothing at all while nothing feeds it and it holds nothing
+ * ([BellState.shows]).
+ *
+ * Here:
  * the bell button with its count and drop-down, and Settings ›
  * Notifications. Shared as source by the phone (the bell is a window on
  * euhome's listener) and the desktop (a window on eumessages desktop's,
@@ -64,13 +80,23 @@ data class BellState(
 ) {
     /** The bell keeps nothing now. */
     val off: Boolean get() = settings.keep == NotifBell.KEEP_OFF && !onlyInBell
+
+    /**
+     * Does the bell take any space at all? Only while something feeds it
+     * ([inUse]: it keeps or holds, or a room asks), while it still holds
+     * something that came (so nothing collected is ever out of reach), or
+     * while its drop-down is open. Otherwise nothing is drawn.
+     */
+    fun shows(inUse: Boolean, open: Boolean): Boolean = inUse || open || items.isNotEmpty()
 }
 
 /**
- * The bell: a count of what came since [seenAt], red when it can't hear while
- * in use ([inUse]: the bell keeps something, or a room asks for it), and the
+ * The bell: nothing at all while it is not in use and holds nothing
+ * ([BellState.shows]); otherwise a quiet bell, a count of what came since
+ * [seenAt] only when there is something, red when it can't hear while in
+ * use ([inUse]: the bell keeps something, or a room asks for it), and the
  * drop-down: the problem with its fix, the line saying what holds, the
- * keeping choice when the bell is off, the items, Clear.
+ * items, Clear.
  */
 @Composable
 fun BellButton(
@@ -92,6 +118,9 @@ fun BellButton(
     size: Dp = 48.dp,
 ) {
     val s = state
+    if (!s.shows(inUse, open)) return
+    // the clock hidden (ui-core ClockHide): what came is listed, never when
+    val clockHidden = com.eumeter.ui.time.ClockHide.hidden
     val fresh = s.items.count { it.at > seenAt }
     val problem = s.problem
     val deaf = problem != null && inUse
@@ -127,24 +156,20 @@ fun BellButton(
             )
             Text(
                 when {
-                    s.onlyInBell && s.since > 0L && s.room.isNotBlank() -> "Only here since ${clock(s.since)} · ${s.room}"
-                    s.onlyInBell -> "Notifications show only here"
+                    s.onlyInBell && s.since > 0L && s.room.isNotBlank() ->
+                        if (clockHidden) "Held here · ${s.room}" else "Held here since ${clock(s.since)} · ${s.room}"
+                    s.onlyInBell -> "Notifications are held here instead of popping up"
                     else -> "Notifications"
                 },
                 style = MaterialTheme.typography.labelMedium, color = muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
-            // the bell keeps nothing: said, with the choice right here (the same switch as Settings › Notifications)
-            if (s.off) {
-                Text(
-                    "The bell keeps nothing yet. Keep a history of:",
-                    style = MaterialTheme.typography.bodyMedium, color = muted,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-                for ((k, label) in listOf(NotifBell.KEEP_MESSAGES to "Messages", NotifBell.KEEP_ALL to "Everything, calls included")) {
-                    DropdownMenuItem(text = { EuLabel(label) }, onClick = { onKeep(k) })
-                }
-            } else if (s.items.isEmpty()) Text(
+            // Nothing feeds it now (it shows only because it still holds what came, or was
+            // asked open): one way to switch it on, here; the rest is Settings › Notifications.
+            if (s.off) DropdownMenuItem(
+                text = { EuLabel("Keep a copy of every notification here") },
+                onClick = { onKeep(NotifBell.KEEP_ALL) },
+            ) else if (s.items.isEmpty()) Text(
                 "Nothing yet.", style = MaterialTheme.typography.bodyMedium, color = muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -154,7 +179,7 @@ fun BellButton(
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(it.app, style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(ago(it.at), style = MaterialTheme.typography.labelSmall, color = muted)
+                            if (!clockHidden) Text(ago(it.at), style = MaterialTheme.typography.labelSmall, color = muted)
                         }
                         if (it.title.isNotBlank()) Text(it.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (it.text.isNotBlank()) Text(it.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -171,9 +196,10 @@ fun BellButton(
 
 /**
  * SETTINGS › NOTIFICATIONS (Jim, 2026-11-20): every switch of the bell,
- * here and nowhere else. Two axes, apart: what the bell KEEPS (a history;
- * notifications still arrive) and whether notifications show ONLY in the
- * bell (always here; a room can ask for it in its own settings). This
+ * here and nowhere else. HOLDING leads (2026-11-22): notifications are held
+ * in the bell instead of popping up — always here; a room can ask for it
+ * in its own settings. Under it, the smaller choice: a COPY of what arrives
+ * as usual (nothing, every notification, or only conversations). This
  * device's behaviour, not the record. [intro] and [onlyAbout] say what the
  * device's listener does; [problem] is shown while the bell is in use.
  */
@@ -191,26 +217,26 @@ fun BellSettingsSection(
     Text("Notifications", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     Text(intro, style = MaterialTheme.typography.bodySmall, color = muted)
     Spacer(Modifier.height(8.dp))
-    Text("The bell keeps", style = MaterialTheme.typography.bodyMedium)
+    // HOLDING, the headline: every notification, from any app, of any kind.
+    EuSwitchRow("Hold notifications in the bell", now.always, { onSet(now.copy(always = it)) }, about = onlyAbout)
+    Spacer(Modifier.height(8.dp))
+    // The smaller choice: a copy of what arrives as usual. Wide first, narrow second.
+    Text("Also keep a copy of what arrives as usual", style = MaterialTheme.typography.bodyMedium)
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((k, label) in listOf(NotifBell.KEEP_OFF to "Off", NotifBell.KEEP_MESSAGES to "Messages", NotifBell.KEEP_ALL to "Everything")) {
+        for ((k, label) in listOf(NotifBell.KEEP_OFF to "None", NotifBell.KEEP_ALL to "Every notification", NotifBell.KEEP_MESSAGES to "Only conversations")) {
             FilterChip(selected = now.keep == k, onClick = { onSet(now.copy(keep = k)) }, label = { EuLabel(label) })
         }
     }
-    Text(
-        when (now.keep) {
-            NotifBell.KEEP_MESSAGES -> "Messages from every app. They still arrive as usual."
-            NotifBell.KEEP_ALL -> "Every notification that says something — messages, calls, alarms, any app's — but not media, navigation or other things that only run. They still arrive as usual."
-            else -> "Nothing, except while notifications show only in the bell."
-        },
-        style = MaterialTheme.typography.bodySmall, color = muted,
-    )
+    // said only for a choice that is on (never a label for an absence)
+    when (now.keep) {
+        NotifBell.KEEP_ALL -> "From any app, of any kind: everything that says something. Not what only runs (media, navigation, progress)."
+        NotifBell.KEEP_MESSAGES -> "Chats and texts from every app, and nothing else."
+        else -> null
+    }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
     if (now.keep == NotifBell.KEEP_MESSAGES) EuSwitchRow(
-        "Emails count as messages", now.emails, { onSet(now.copy(emails = it)) },
+        "Emails count as conversations", now.emails, { onSet(now.copy(emails = it)) },
         modifier = Modifier.padding(top = 4.dp),
     )
-    Spacer(Modifier.height(8.dp))
-    EuSwitchRow("Notifications only in the bell", now.always, { onSet(now.copy(always = it)) }, about = onlyAbout)
     // what stands in the way, with the way to fix it (only while the bell is in use)
     val inUse = now.keep != NotifBell.KEEP_OFF || now.always
     if (inUse && problem != null) {

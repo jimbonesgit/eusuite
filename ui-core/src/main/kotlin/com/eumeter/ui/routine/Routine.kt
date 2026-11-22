@@ -158,6 +158,21 @@ sealed class RoutineStep {
         override val raw: String? = null,
     ) : RoutineStep()
 
+    /**
+     * HIDE THE CLOCK (docs/ROUTINES.md §11.4; Jim, 2026-11-22): for
+     * [minutes] from when the routine runs, or until [until] (HH:mm),
+     * eumeter's own surfaces show no time of day (ui-core ClockHide).
+     * Alarms and timers ring as ever. A device's own behaviour: each
+     * device that runs the routine hides its own clock.
+     */
+    data class HideClock(
+        override val id: String,
+        val length: com.eumeter.common.AppBlocks.Length = com.eumeter.common.AppBlocks.Length.FOR,
+        val minutes: Int = 60,
+        val until: String = "18:30",
+        override val raw: String? = null,
+    ) : RoutineStep()
+
     /** A step kind this build does not know: kept in place, skipped when firing. */
     data class Unknown(override val id: String, override val raw: String) : RoutineStep()
 }
@@ -259,6 +274,13 @@ object Routines {
                 letNames = strMap(o.optJSONObject("letNames")),
                 raw = o.toString(),
             )
+            "hideClock" -> RoutineStep.HideClock(
+                id = id,
+                length = com.eumeter.common.AppBlocks.Length.of(o.optString("length")),
+                minutes = o.optInt("minutes", 60),
+                until = o.optString("until", "18:30"),
+                raw = o.toString(),
+            )
             else -> RoutineStep.Unknown(id, o.toString())
         }
     }
@@ -329,6 +351,13 @@ object Routines {
             put("through", s.through)
             put("let", JSONArray().also { a -> s.let.forEach { a.put(it) } })
             put("letNames", mapJson(s.letNames.filterKeys { it in s.let }))
+        }
+        is RoutineStep.HideClock -> obj(s.raw).apply {
+            put("id", s.id)
+            put("kind", "hideClock")
+            put("length", s.length.key)
+            put("minutes", s.minutes)
+            put("until", s.until)
         }
         is RoutineStep.Unknown -> obj(s.raw).apply { put("id", s.id) }
     }
@@ -579,6 +608,28 @@ object Routines {
             (if (s.firm && s.emergencyMinutes != 1) ", emergency end after " + minutesLabel(s.emergencyMinutes) else "") +
             if (s.through) ", lets " + com.eumeter.common.LetThrough.describe(s.let, s.letNames) + " through" else ""
     }
+
+    // ── Hide the clock (§11.4) ────────────────────────────────────────────
+
+    /** When [step] fired at [at] stops hiding the clock; null when it hides nothing (no minutes, no readable time). */
+    fun hideClockEnd(step: RoutineStep.HideClock, at: Long, zone: ZoneId): Long? =
+        com.eumeter.common.AppBlocks.endAt(at, step.length, step.minutes, step.until, zone)
+
+    /** "hide the clock for 1 h" — a step's line in a list. */
+    fun hideClockLine(s: RoutineStep.HideClock): String = "hide the clock " + when (s.length) {
+        com.eumeter.common.AppBlocks.Length.FOR -> "for " + minutesLabel(s.minutes)
+        com.eumeter.common.AppBlocks.Length.UNTIL -> "until " + s.until
+    }
+
+    // ── Called by a room (§11.3) ──────────────────────────────────────────
+
+    /**
+     * Label of a run a ROOM asked for: the room, its session and which end
+     * of it. One session's start is one slot on every device that follows
+     * it, so what the routine records converges like a time slot's.
+     */
+    fun roomSlotLabel(roomUid: String, sessionUid: String, start: Boolean): String =
+        "r@$roomUid@$sessionUid@" + if (start) "start" else "end"
 
     private fun appCount(n: Int) = if (n == 1) "1 app" else "$n apps"
 

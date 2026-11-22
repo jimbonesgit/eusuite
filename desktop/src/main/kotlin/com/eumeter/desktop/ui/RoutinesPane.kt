@@ -67,6 +67,8 @@ suspend fun desktopFamilyOffers(): List<FamilyTriggers.Offers> = withContext(Dis
 /** A routine tile's "Edit the routine": the routine to open when Settings › Routines next shows (MainScaffold sets it). */
 object DesktopRoutineOpen {
     var uid by mutableStateOf<String?>(null)
+    /** The gear's "Manage routines" on home: Settings opens at the routines' list. */
+    var list by mutableStateOf(false)
 }
 
 /** Settings › Routines and a routine's editor, in place of the settings page until [onClose]. */
