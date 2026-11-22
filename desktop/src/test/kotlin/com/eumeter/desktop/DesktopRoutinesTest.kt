@@ -206,11 +206,18 @@ class DesktopRoutinesTest {
         val e = DesktopRoutineEngine(s, notify = { _, _ -> }, stateFile = stateFile, now = { clock }, zone = { zone })
         val rulesOf = { _: String -> com.eumeter.common.HouseRules(startRoutine = "r9") }
         val live = listOf(com.eumeter.ui.routine.RoomCalls.Live("sess1", "roomA", at(10, 0)))
+        // ClockHide is one state for the whole process, and this test runs on its own clock
+        // (2026-11-20). Whoever listens meanwhile must be set aside: FamilyDoor, once another
+        // test in the same JVM has loaded it, answers every change by settling the state against
+        // the REAL clock (which is past this test's "until", so the hide was cleared at once)
+        // and by writing context.json into the person's runtime folder.
+        val listeners = com.eumeter.ui.time.ClockHide.listeners.toList()
+        com.eumeter.ui.time.ClockHide.listeners.clear()
         try {
             e.onSessions(live, rulesOf)
             val uid = SyncStamp.routineFireUid("r9", "s1", Routines.roomSlotLabel("roomA", "sess1", start = true))
             assertNotNull(s.row(T.ENTRIES, uid))
-            assertTrue(com.eumeter.ui.time.ClockHide.state.hidden(clock))
+            assertTrue("state=${com.eumeter.ui.time.ClockHide.state}", com.eumeter.ui.time.ClockHide.state.hidden(clock))
             // looked at again, and by an engine started afresh on the same state: not called twice
             val before = s.rows(T.ENTRIES).size
             e.onSessions(live, rulesOf)
@@ -222,6 +229,7 @@ class DesktopRoutinesTest {
             assertTrue(!com.eumeter.ui.time.ClockHide.state.hidden(clock))
         } finally {
             com.eumeter.ui.time.ClockHide.update(0) { com.eumeter.ui.time.ClockHide.State() }
+            com.eumeter.ui.time.ClockHide.listeners.addAll(listeners)
         }
     }
 }
