@@ -34,6 +34,7 @@ internal fun SmsSettings(store: Store) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val chips = LocalChips.current
     var isDefault by remember { mutableStateOf(Sms.isDefault(context)) }
     // read again on coming back: "Choose another SMS app" is answered in Android's settings, not here
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -53,12 +54,19 @@ internal fun SmsSettings(store: Store) {
     fun bring() {
         bringing = true; brought = null
         scope.launch {
-            val (n, convs) = withContext(Dispatchers.IO) { runCatching { Sms.importAll(context, store) }.getOrDefault(0 to 0) }
+            val r = withContext(Dispatchers.IO) { runCatching { Sms.importAll(context, store) }.getOrNull() }
             bringing = false
-            brought = if (convs == 0) "No texts found on this phone." else "Brought in $n texts across $convs conversations."
+            // "couldn't read" and "there are none" are different answers
+            brought = when {
+                r == null -> "The phone's texts couldn't be read. Nothing was brought in."
+                r.second == 0 -> "No texts found on this phone."
+                else -> "Brought in ${r.first} texts across ${r.second} conversations."
+            }
         }
     }
-    val askRead = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) bring() }
+    val askRead = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) bring() else brought = "Android didn't allow eumessages to read the phone's texts, so none were brought in."
+    }
 
     EuSection("Text messages", null)
     Text(
@@ -71,9 +79,16 @@ internal fun SmsSettings(store: Store) {
             "Not yet: picture and group messages (MMS). While eumessages is the SMS app they are announced, not fetched, so keep your SMS app if you rely on them. Your SMS app's chat features (RCS) stop while it isn't the SMS app.",
             Modifier, style = MaterialTheme.typography.bodySmall, color = muted,
         )
-        TextButton(onClick = { Sms.roleRequest(context)?.let { runCatching { askRole.launch(it) } } }, contentPadding = PaddingValues(0.dp)) { EuLabel("Make eumessages the SMS app") }
+        TextButton(onClick = {
+            // a phone that offers no SMS role (a tablet), or whose dialog doesn't open, says so instead of doing nothing
+            val ask = Sms.roleRequest(context)
+            if (ask == null) chips.say("This device doesn't let an app be its SMS app.")
+            else runCatching { askRole.launch(ask) }.onFailure { chips.say("Android's SMS app dialog didn't open. It is in the phone's Settings › Apps › Default apps › SMS app.") }
+        }, contentPadding = PaddingValues(0.dp)) { EuLabel("Make eumessages the SMS app") }
     } else {
-        TextButton(onClick = { runCatching { context.startActivity(Sms.defaultAppsSettings()) } }, contentPadding = PaddingValues(0.dp)) { EuLabel("Choose another SMS app") }
+        TextButton(onClick = {
+            runCatching { context.startActivity(Sms.defaultAppsSettings()) }.onFailure { chips.say("Android's default apps page didn't open. It is in the phone's Settings › Apps › Default apps.") }
+        }, contentPadding = PaddingValues(0.dp)) { EuLabel("Choose another SMS app") }
     }
     TextButton(
         enabled = !bringing,

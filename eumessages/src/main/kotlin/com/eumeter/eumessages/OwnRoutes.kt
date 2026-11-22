@@ -13,8 +13,11 @@ import android.content.Context
  * sends through its own route and everything else through the notification.
  *
  * The dedupe rule (docs/EUMESSAGES_CLIENTS.md §3): once eumessages carries
- * an app's conversations itself, that app's notifications are no longer
- * taken in — the same message would otherwise land twice ([supersedes]).
+ * an app's conversations itself, that app's notifications for what it
+ * carries are no longer taken in — the same message would otherwise land
+ * twice ([supersedes]). For a linked Signal that is one-to-one text only:
+ * groups and pictures, which the link does not carry, still come from
+ * Signal's notifications (signal/SignalRule, InboxService.take).
  */
 object OwnRoutes {
 
@@ -32,10 +35,13 @@ object OwnRoutes {
         }
     }
 
-    /** Sends [text]; true = handed to the route (a later failure is told by a line from eumessages). */
-    fun send(context: Context, pkg: String, key: String, text: String): Boolean = when {
-        pkg == Sms.PKG -> Sms.send(context, key, text)
-        else -> com.eumeter.eumessages.signal.SignalLink.send(context, key, text)
+    /**
+     * Sends [text]; true = handed to the route, which then reports how it went on the message's row [row]
+     * (Store.sendResult: the bubble says "Not sent · Retry" if it didn't go — Sending).
+     */
+    fun send(context: Context, pkg: String, key: String, text: String, row: Long = -1): Boolean = when {
+        pkg == Sms.PKG -> Sms.send(context, key, text, row)
+        else -> com.eumeter.eumessages.signal.SignalLink.send(context, key, text, row)
     }
 
     /** Read here = read: eumessages IS the app for these, so the reading is written where the app keeps it. */

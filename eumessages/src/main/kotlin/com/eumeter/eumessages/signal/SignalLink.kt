@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.eumeter.eumessages.Conv
+import com.eumeter.eumessages.InboxService
 import com.eumeter.eumessages.Incoming
 import com.eumeter.eumessages.Later
 import com.eumeter.eumessages.Notifier
@@ -29,6 +30,8 @@ import org.signal.libsignal.protocol.IdentityKey
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.ecc.ECPrivateKey
+import org.signal.libsignal.protocol.groups.GroupSessionBuilder
+import org.signal.libsignal.protocol.message.SenderKeyDistributionMessage
 import org.signal.libsignal.provisioning.RecvProvisionCiphertextState
 import org.signal.libsignal.zkgroup.groups.GroupMasterKey
 import org.signal.libsignal.zkgroup.groups.GroupSecretParams
@@ -55,9 +58,14 @@ import java.util.concurrent.TimeUnit
  * S1 carries: one-to-one text both ways, messages sent from the person's
  * other devices, read state both ways (read here sends a read receipt when
  * the account allows them, and a read sync), reactions and quoted replies
- * as they arrive (shown as lines), group messages as they arrive. NOT YET:
- * sending to groups, sending a reaction or a quote, attachments' contents,
- * group names, edits.
+ * as they arrive (shown as lines). NOT YET: sending to groups, sending a
+ * reaction or a quote, attachments' contents, group names, edits.
+ *
+ * What the link cannot carry whole keeps coming from Signal's own
+ * notifications (groups, pictures): [SignalRule] says which route each kind
+ * of message takes, so nothing shows twice. The settings page lists all of
+ * this for the person BEFORE they link (SignalSettings, U22) — when this
+ * list changes, that one changes with it.
  */
 object SignalLink {
 
@@ -65,9 +73,22 @@ object SignalLink {
     private val _state = MutableStateFlow("")
     /** What the link is doing, in words, for Settings. */
     val state: StateFlow<String> = _state
+    private val _detail = MutableStateFlow("")
+    /** The raw failure behind [state] when it tells of one ("" otherwise): shown only when the person asks for details. */
+    val detail: StateFlow<String> = _detail
     private val _linkUrl = MutableStateFlow<String?>(null)
     /** While linking: the address to show as a QR code. */
     val linkUrl: StateFlow<String?> = _linkUrl
+    private val _busy = MutableStateFlow(false)
+    /** Linking is under way without a code on screen (asking for one, or finishing): nothing to press meanwhile. */
+    val busy: StateFlow<Boolean> = _busy
+
+    private fun say(text: String) { _detail.value = ""; _state.value = text }
+    /** A failure, told: [lead] says what was being done, [SignalWords.why] why it didn't — never a class name. */
+    private fun fail(lead: String, e: Throwable, linking: Boolean = false, after: String = "") {
+        _detail.value = SignalWords.detail(e)
+        _state.value = listOf(lead, SignalWords.why(e, linking), after).filter { it.isNotBlank() }.joinToString(" ")
+    }
 
     private const val USER_AGENT = "eumessages"
     @Volatile private var network: Network? = null
@@ -85,39 +106,72 @@ object SignalLink {
 
     const val ACI = "aci:"
     const val GROUP = "grp:"
+    /** The title of a group the link had to land itself: its real name is not in what the link receives. */
+    const val GROUP_UNNAMED = "Signal group (name not known here)"
 
     // ── linking ─────────────────────────────────────────────────────────────
 
-    /** Opens the provisioning socket; [linkUrl] then carries the code to scan. */
+    /**
+     * Opens the provisioning socket; [linkUrl] then carries the code to scan.
+     * Everything about a link under way lives in this object, not in the
+     * settings page: it survives rotation and leaving the page (F2). What it
+     * cannot survive is the process ending — [interrupted] says so afterwards.
+     */
     fun startLink(context: Context) {
         val app = context.applicationContext
-        _state.value = "Asking Signal for a code…"
+        if (_busy.value || _linkUrl.value != null) return
+        _busy.value = true
+        say("Asking Signal for a code…")
         io.execute {
             runCatching {
+                runCatching { SignalStore.get(app).setCounter(LINKING, 1) }
                 val keys = RecvProvisionCiphertextState.generate()
                 provisioning = network().connectProvisioning(object : ProvisioningConnectionListener {
                     override fun onReceivedAddress(conn: ProvisioningConnection, address: String, ack: ChatConnectionListener.ServerMessageAck) {
                         _linkUrl.value = SignalCore.linkUrl(address, keys.publicKey.serialize())
-                        _state.value = "Scan this with Signal on your phone: Settings › Linked devices › Link new device."
+                        _busy.value = false
+                        say("")
                         runCatching { ack.send() }
                     }
                     override fun onReceivedEnvelope(conn: ProvisioningConnection, envelope: ByteArray, ack: ChatConnectionListener.ServerMessageAck) {
                         runCatching { ack.send() }
                         _linkUrl.value = null
-                        _state.value = "Linking…"
+                        _busy.value = true
+                        say("Linking…")
                         io.execute {
                             runCatching { finishLink(app, SignalProtos.provisionMessage(keys.decryptEnvelope(envelope))) }
-                                .onFailure { _state.value = "Linking didn't finish: ${it.javaClass.simpleName}. Nothing was kept." ; SignalStore.get(app).wipe() }
+                                .onFailure { fail("Linking didn't finish.", it, linking = true, after = "Nothing was kept."); SignalStore.get(app).wipe() }
+                            _busy.value = false
+                            linkingOver(app)
+                            runCatching { Store.get(app).bump() }      // the settings page reads "linked" again
                             runCatching { conn.disconnect() }
                         }
                     }
                     override fun onConnectionInterrupted(conn: ProvisioningConnection, e: ChatServiceException) {
-                        if (_linkUrl.value != null) { _linkUrl.value = null; _state.value = "The code expired. Ask for a new one." }
+                        if (provisioning !== conn && provisioning != null) return       // an earlier, cancelled try
+                        if (_linkUrl.value != null) { _linkUrl.value = null; say("The code ran out, or the connection dropped, before Signal scanned it. Ask for a new one."); linkingOver(app) }
+                        // the line dropped before any code came: said, or the page would wait on "Asking…" for ever
+                        else if (_busy.value && _state.value.startsWith("Asking")) { _busy.value = false; say("The connection to Signal dropped before a code came. Try again."); linkingOver(app) }
                     }
                 }).get(30, TimeUnit.SECONDS).also { it.start() }
-            }.onFailure { _state.value = "Couldn't reach Signal: ${it.javaClass.simpleName}." }
+            }.onFailure { _busy.value = false; fail("Couldn't get a code from Signal.", it, linking = true); linkingOver(app) }
         }
     }
+
+    private const val LINKING = "linking"
+    /** A try at linking has ended, one way or another, with the person told: nothing is left to report as interrupted. */
+    private fun linkingOver(app: Context) { runCatching { SignalStore.get(app).let { st -> if (st.account() == null) st.setCounter(LINKING, 0) } } }
+
+    /**
+     * True once when a link was begun and eumessages was closed before it
+     * finished (the code and the waiting connection lived only in memory):
+     * the settings page says so instead of showing a blank start (F2).
+     */
+    fun interrupted(context: Context): Boolean = runCatching {
+        if (_busy.value || _linkUrl.value != null) return false
+        val st = SignalStore.get(context.applicationContext)
+        (st.account() == null && st.counter(LINKING, 0) == 1).also { if (it) st.setCounter(LINKING, 0) }
+    }.getOrDefault(false)
 
     /** eumessages came to the front: connect while it is open (and keep the 15-minute fetch in place). */
     fun wake(context: Context) {
@@ -125,19 +179,24 @@ object SignalLink {
         io.execute { if (linked(app)) { schedule(app); connect(app) } }
     }
 
-    fun cancelLink() { runCatching { provisioning?.disconnect() }; provisioning = null; _linkUrl.value = null; _state.value = "" }
+    fun cancelLink(context: Context) {
+        val gone = provisioning; provisioning = null
+        _linkUrl.value = null; _busy.value = false; say("")
+        val app = context.applicationContext
+        io.execute { runCatching { gone?.disconnect() }; linkingOver(app) }
+    }
 
     private fun finishLink(context: Context, p: SignalProtos.ProvisionMessage) {
         val store = SignalStore.get(context)
-        val aciPub = p.aciIdentityPublic ?: error("no identity"); val aciPriv = p.aciIdentityPrivate ?: error("no identity")
+        val aciPub = p.aciIdentityPublic ?: throw SignalWords.Unreadable("no identity"); val aciPriv = p.aciIdentityPrivate ?: throw SignalWords.Unreadable("no identity")
         val aciIdentity = IdentityKeyPair(IdentityKey(aciPub), ECPrivateKey(aciPriv))
         val pniIdentity = if (p.pniIdentityPublic != null && p.pniIdentityPrivate != null) IdentityKeyPair(IdentityKey(p.pniIdentityPublic), ECPrivateKey(p.pniIdentityPrivate)) else null
-        val number = p.number ?: error("no number")
+        val number = p.number ?: throw SignalWords.Unreadable("no number")
         val password = SignalCore.newPassword()
         val regId = SignalCore.registrationId(); val pniRegId = SignalCore.registrationId()
         val aciKeys = SignalCore.signedKeys(aciIdentity, 1, 0xFFFFFF)
         val pniKeys = SignalCore.signedKeys(pniIdentity ?: aciIdentity, 2, 0xFFFFFE)
-        val body = SignalCore.linkRequestJson(p.provisioningCode ?: error("no code"), regId, pniRegId,
+        val body = SignalCore.linkRequestJson(p.provisioningCode ?: throw SignalWords.Unreadable("no code"), regId, pniRegId,
             SignalCore.deviceName("eumessages", aciIdentity.publicKey.publicKey), aciKeys, pniKeys)
         val auth = "Basic " + SignalCore.enc("$number:$password".toByteArray())
         val unauth = network().connectUnauthChat(object : ChatConnectionListener {
@@ -145,12 +204,12 @@ object SignalLink {
         }).get(30, TimeUnit.SECONDS).also { it.start() }
         val r = unauth.send(ChatConnection.Request("PUT", "/v1/devices/link", mapOf("Authorization" to auth, "Content-Type" to "application/json"), body.toString().toByteArray(), 30_000)).get(40, TimeUnit.SECONDS)
         runCatching { unauth.disconnect() }
-        if (r.status() !in 200..299) error("the server said ${r.status()}")
+        if (r.status() !in 200..299) throw SignalWords.Refused(r.status())
         val linked = SignalCore.linkedFrom(String(r.body() ?: ByteArray(0)))
         store.saveAccount(SignalStore.Account(linked.aci, linked.pni ?: p.pni, number, linked.deviceId, password, aciIdentity, pniIdentity, regId, pniRegId, p.profileKey, p.readReceipts))
         store.storeSignedPreKey(aciKeys.signed.id, aciKeys.signed); store.storeLastResortKyber(aciKeys.lastResort)
-        _state.value = "Linked. Messages arrive here from now on."
-        connect(context)
+        say("Linked. One-to-one messages arrive here from now on.")
+        connect(context, quietly = true)
         refillKeys(context)
         schedule(context)
     }
@@ -161,14 +220,17 @@ object SignalLink {
             runCatching { chat?.disconnect() }; chat = null
             SignalStore.get(context).wipe()
             WorkManager.getInstance(context).cancelUniqueWork(WORK)
-            _state.value = "Unlinked here. Remove “eumessages” in Signal › Settings › Linked devices on your phone as well."
+            say("Unlinked here. Remove “eumessages” in Signal › Settings › Linked devices as well.")
         }
     }
 
     // ── the connection ──────────────────────────────────────────────────────
 
-    /** Connects (if linked and not connected); [drained] is told when the server has nothing more queued. */
-    fun connect(context: Context, drained: (() -> Unit)? = null) {
+    /**
+     * Connects (if linked and not connected); [drained] is told when the server has nothing more queued.
+     * [quietly] = leave the state line as it stands when it works (just after linking: "Linked." stays).
+     */
+    fun connect(context: Context, quietly: Boolean = false, drained: (() -> Unit)? = null) {
         val app = context.applicationContext
         val acct = SignalStore.get(app).account() ?: return
         if (chat != null) { drained?.invoke(); return }
@@ -177,15 +239,50 @@ object SignalLink {
                 override fun onIncomingMessage(c: ChatConnection, envelope: ByteArray, serverDeliveryTimestamp: Long, ack: ChatConnectionListener.ServerMessageAck) {
                     io.execute {
                         // acknowledged only once handled: a message that could not be written down is delivered again
+                        // (one that can never be opened is handled too — counted and let go, see receive)
                         val ok = runCatching { receive(app, SignalProtos.envelope(envelope)) }.isSuccess
                         if (ok) runCatching { ack.send() }
                     }
                 }
                 override fun onQueueEmpty(c: ChatConnection) { io.execute { drained?.invoke() } }
-                override fun onConnectionInterrupted(c: ChatConnection, e: ChatServiceException?) { chat = null; _state.value = "Not connected just now; it reconnects by itself." }
+                override fun onConnectionInterrupted(c: ChatConnection, e: ChatServiceException?) {
+                    chat = null
+                    // an ordinary drop (the phone slept, the network changed) is not a failure; being turned away is
+                    if (e != null && SignalWords.turnedAway(e)) fail("Signal ended the connection.", e)
+                    else say("Not connected just now. It connects again when eumessages is opened, when Signal shows a notification, or within about 15 minutes.")
+                }
             }).get(30, TimeUnit.SECONDS).also { it.start() }
-            _state.value = "Connected."
-        }.onFailure { chat = null; _state.value = "Couldn't connect: ${it.javaClass.simpleName}."; drained?.invoke() }
+            if (!quietly) say("Connected.")
+            // one-time keys that didn't reach the server last time go now
+            if (SignalStore.get(app).counter(KEYS_OWED, 0) == 1) io.execute { refillKeys(app) }
+        }.onFailure { chat = null; fail("Couldn't connect.", it); drained?.invoke() }
+    }
+
+    private const val KEYS_OWED = "keysOwed"
+    private const val UNOPENED = "unopened"
+    private const val SAW_NOTIFICATION = "sawNotification"
+
+    /** How many messages came through the link and could not be opened here since linking (they are in Signal itself). */
+    fun unopened(context: Context): Int = runCatching { SignalStore.get(context.applicationContext).counter(UNOPENED, 0) }.getOrDefault(0)
+
+    @Volatile private var lastNudge = 0L
+
+    /**
+     * Signal on this phone just showed a notification (InboxService tells,
+     * while linked): whatever it is about is waiting on the link too, so it
+     * is fetched now rather than at the next 15-minute round. Also the
+     * evidence [SignalRule.linkLandsGroups] goes by: Signal's notifications
+     * do reach eumessages on this device.
+     */
+    fun nudge(context: Context) {
+        val app = context.applicationContext
+        val now = System.currentTimeMillis()
+        if (now - lastNudge < 20_000) return
+        lastNudge = now
+        io.execute {
+            runCatching { SignalStore.get(app).let { if (it.counter(SAW_NOTIFICATION, 0) != 1) it.setCounter(SAW_NOTIFICATION, 1) } }
+            connect(app, quietly = true)
+        }
     }
 
     private fun request(context: Context, method: String, path: String, body: JSONObject? = null): ChatConnection.Response {
@@ -202,7 +299,10 @@ object SignalLink {
         val pre = SignalCore.oneTimePreKeys(next, 50).onEach { store.storePreKey(it.id, it) }
         val ky = SignalCore.oneTimeKyberKeys(acct.aciIdentity, next, 50).onEach { store.storeKyberPreKey(it.id, it) }
         store.setCounter("nextPreKey", next + 50)
-        runCatching { request(context, "PUT", "/v2/keys?identity=aci", SignalCore.uploadKeysJson(pre, ky)) }
+        // not something the person can act on, so not told: owed, and sent at the next connection (people can still
+        // write to this device meanwhile, with the signed and last-resort keys the link itself put there)
+        val went = runCatching { request(context, "PUT", "/v2/keys?identity=aci", SignalCore.uploadKeysJson(pre, ky)).status() in 200..299 }.getOrDefault(false)
+        runCatching { store.setCounter(KEYS_OWED, if (went) 0 else 1) }
     }
 
     // ── receiving ───────────────────────────────────────────────────────────
@@ -210,9 +310,21 @@ object SignalLink {
     private fun receive(context: Context, env: SignalProtos.Envelope) {
         val sstore = SignalStore.get(context)
         val acct = sstore.account() ?: return
-        val opened = SignalCore.open(sstore, acct.aci, acct.number, acct.deviceId, SignalCore.trust(), env) ?: return
+        val opened = try { SignalCore.open(sstore, acct.aci, acct.number, acct.deviceId, SignalCore.trust(), env) ?: return } catch (e: Exception) {
+            // libsignal says this message can never be opened (no session for it, damaged, sent twice): asking the
+            // server for it again changes nothing, and unacknowledged it would come back at every connection for
+            // ever. Counted (the settings page says how many, and that Signal has them) and let go. Anything else
+            // (the store could not write) is thrown on: not acknowledged, delivered again.
+            if (e.javaClass.name.startsWith("org.signal.libsignal").not()) throw e
+            if (!e.javaClass.simpleName.contains("Duplicate")) { sstore.setCounter(UNOPENED, sstore.counter(UNOPENED, 0) + 1); runCatching { Store.get(context).bump() } }
+            return
+        }
         val c = opened.content
         val store = Store.get(context)
+        // a group's sender announces the key its group messages are sealed with: kept, so those can be opened
+        c.senderKeyDistribution?.let { k ->
+            runCatching { GroupSessionBuilder(sstore).process(SignalProtocolAddress(opened.senderAci, opened.senderDevice), SenderKeyDistributionMessage(k)) }
+        }
         c.data?.let { d ->
             d.profileKey?.let { k -> sstore.setProfileKey(opened.senderAci, k); learnName(context, opened.senderAci) }
             land(context, store, sstore, opened.senderAci, d, out = false)
@@ -228,9 +340,14 @@ object SignalLink {
     /** One message, written down as it came (raw), in its conversation. */
     private fun land(context: Context, store: Store, sstore: SignalStore, other: String, d: SignalProtos.DataMessage, out: Boolean) {
         val group = d.groupMasterKey != null
+        // one message, one route (SignalRule): a group's messages come from Signal's notification, which knows the
+        // group's name — unless that route isn't there on this device, when they land here under a plain placeholder
+        if (group && !SignalRule.linkLandsGroups(InboxService.enabled(context), SIGNAL !in store.excluded(), sstore.counter(SAW_NOTIFICATION, 0) == 1)) return
         val key = if (group) groupKey(d.groupMasterKey!!) else ACI + other
         val name = sstore.person(other).second.ifBlank { store.convByKey(SIGNAL, ACI + other)?.title ?: "" }
-        val title = if (group) store.convByKey(SIGNAL, key)?.title ?: "Signal group" else name.ifBlank { "Signal contact" }
+        // a group's name is not in its messages (only the group's key; the name sits sealed on Signal's server, a
+        // fetch S1 does not make): the placeholder says so rather than pass for a name
+        val title = if (group) store.convByKey(SIGNAL, key)?.title ?: GROUP_UNNAMED else name.ifBlank { "Signal contact" }
         val text = when {
             d.reaction != null -> {
                 // a reaction, as a line the inbox already knows how to place (a chip under the message it is about)
@@ -247,7 +364,10 @@ object SignalLink {
         if (text.isBlank()) return
         val sender = if (out) "" else if (group) sstore.person(other).second.ifBlank { "Signal contact" } else title
         val landed = store.ingest(SIGNAL, Parsed(key, title, group = group, styled = true, messages = listOf(Incoming(sender, text, d.timestamp, out))))
-        if (landed.fresh > 0 && store.deliver && Notifier.allowed(context)) {
+        // Linking IS the consent to be told (no stacked opt-ins, U22): a message the link brings raises eumessages'
+        // notification whether or not "eumessages delivers the notifications" is on for the other apps. (Without
+        // Android's own permission nothing can show: the settings page says so, with the button that asks.)
+        if (landed.fresh > 0 && Notifier.allowed(context)) {
             if (Later.holding(store) && store.conv(landed.conv)?.notify != 2) { Later.hold(store, SIGNAL + landed.conv); Later.arm(context) }
             else Notifier.post(context, store, landed.conv, quiet = false)
         }
@@ -272,13 +392,17 @@ object SignalLink {
      * Sends [text] to the one-to-one conversation [key]: true = taken in hand (it goes on eumessages' own thread;
      * if it then can't go, the conversation's notification line says so, and the words stay in the thread).
      */
-    fun send(context: Context, key: String, text: String): Boolean {
+    fun send(context: Context, key: String, text: String, row: Long = -1): Boolean {
         if (!canSend(context, key) || text.isBlank()) return false
         val app = context.applicationContext
         io.execute {
-            if (!sendNow(app, key, text)) runCatching {
+            val ok = sendNow(app, key, text)
+            runCatching {
                 val store = Store.get(app)
-                store.convByKey(SIGNAL, key)?.let { Notifier.note(app, store, it.id, "A message didn't go through Signal. Your words are in the conversation.") }
+                // on the message's own row first (its bubble: sent, or "Not sent · Retry" — Sending); the
+                // notification is for when the thread isn't on screen, never the only word
+                store.sendResult(row, ok)
+                if (!ok) store.convByKey(SIGNAL, key)?.let { Notifier.note(app, store, it.id, "A message didn't go through Signal. It is in the conversation, marked Not sent.") }
             }
         }
         return true
@@ -368,7 +492,7 @@ object SignalLink {
     class SignalWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
         override fun doWork(): Result {
             val done = CountDownLatch(1)
-            connect(applicationContext) { done.countDown() }
+            connect(applicationContext, quietly = true) { done.countDown() }
             done.await(60, TimeUnit.SECONDS)
             return Result.success()
         }

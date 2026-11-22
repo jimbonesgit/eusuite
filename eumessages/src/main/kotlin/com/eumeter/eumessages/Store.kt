@@ -59,6 +59,8 @@ data class Hit(val conv: Conv, val snippet: String?)
 data class Msg(
     val id: Long, val sender: String, val text: String, val time: Long, val out: Boolean, val media: String?, val star: Boolean = false,
     val gone: Boolean = false, val was: String? = null, val react: String? = null, val reactTo: Long? = null,
+    /** How a message written here went ([Sending]): sent, still going, not sent, or handed to its app (which eumessages cannot see sending it). */
+    val state: Int = Sending.SENT,
 )
 
 /** A notification from an app eumessages takes messages from that it did not take as one: why, and how the notification described itself (no message text). */
@@ -89,7 +91,7 @@ data class Landed(val conv: Long, val fresh: Int)
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 10) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 11) {
 
     /** Pictures that arrived with messages. */
     val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
@@ -224,7 +226,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         )
         db.execSQL(
             "CREATE TABLE msg(id INTEGER PRIMARY KEY, conv INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, " +
-                "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT, star INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, was TEXT, react TEXT, react_to INTEGER)"
+                "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT, star INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, was TEXT, react TEXT, react_to INTEGER, " +
+                "state INTEGER NOT NULL DEFAULT 0)"
         )
         db.execSQL("CREATE INDEX msg_conv_time ON msg(conv, time)")
         v6(db)
@@ -310,6 +313,9 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             carryOldGrid(db)
         }
         if (oldVersion < 10) v10(db)
+        // v11: how a message written here went, kept WITH its row (Sending): a failed send stays "Not sent" in the
+        // thread through rotation and a restart. Every earlier row reads as sent, which is what it was drawn as.
+        if (oldVersion < 11) db.execSQL("ALTER TABLE msg ADD COLUMN state INTEGER NOT NULL DEFAULT 0")
     }
 
     /** Every conversation's reaction lines, read and placed (the v8 upgrade). */
@@ -402,7 +408,12 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                     ).also { changed = true }
                     continue
                 }
-                if (m.out && sentFromHere(db, id, m)) continue
+                if (m.out && sentFromHere(db, id, m)) {
+                    // the app lists the person's own words: what was handed to it (or was still going) did go
+                    db.execSQL("UPDATE msg SET state=${Sending.SENT} WHERE conv=? AND out=1 AND text=? AND state IN (${Sending.SENDING}, ${Sending.HANDED})", arrayOf(id, m.text))
+                    changed = true
+                    continue
+                }
                 if (!m.out && echoOfMine(db, id, m)) continue
                 if (!p.styled && sameAsLatest(db, id, m)) continue
                 val row = db.insert("msg", null, ContentValues().apply {
@@ -434,10 +445,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             }
             if (fresh > 0) {
                 // news brings a conversation back out of the archive
-                // a quiet conversation takes its messages in without raising anything: no count, no notification, and it stays archived if it was
+                // a MUTED conversation takes its messages in without raising anything: no notification, and it stays
+                // archived if it was. It still counts them (a grey count on its row, out of the inbox's total), so
+                // "muted" never means "I can't tell anything came" (it used to drop the count entirely).
                 val quiet = db.rawQuery("SELECT notify FROM conv WHERE id=?", arrayOf(id.toString())).use { it.moveToFirst() && it.getInt(0) == 1 }
-                if (quiet) fresh = 0
-                if (quiet) Unit
+                if (quiet) { if (id != openConv) db.execSQL("UPDATE conv SET unread=unread+? WHERE id=?", arrayOf(fresh, id)); fresh = 0 }
                 else if (id == openConv) db.execSQL("UPDATE conv SET archived=0 WHERE id=?", arrayOf(id))
                 else db.execSQL("UPDATE conv SET unread=unread+?, archived=0 WHERE id=?", arrayOf(fresh, id))
             }
@@ -546,18 +558,73 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             it.moveToFirst() && it.getString(0) == m.sender && it.getString(1) == m.text
         }
 
-    /** A reply sent from eumessages, written down at once. */
+    /**
+     * A message written in eumessages, written down at once WITH how it went ([state], Sending): sent only when
+     * its route said so; still going; or handed to its app. Returns its row, which the route reports back on.
+     */
     @Synchronized
-    fun addOutgoing(conv: Long, text: String, time: Long) {
+    fun addOutgoing(conv: Long, text: String, time: Long, state: Int = Sending.SENT): Long {
         val db = writableDatabase
-        db.insert("msg", null, ContentValues().apply { put("conv", conv); put("sender", ""); put("text", text); put("time", time); put("out", 1) })
+        val row = db.insert("msg", null, ContentValues().apply { put("conv", conv); put("sender", ""); put("text", text); put("time", time); put("out", 1); put("state", state) })
         db.update("conv", ContentValues().apply {
             put("last_time", time); put("last_text", text); put("last_sender", ""); put("last_out", 1); put("unread", 0); put("draft", "")
-            put("remind_at", 0); put("remind_note", "")       // answered from here: the "answer later" is done
+            // answered from here: the "answer later" is done (a hand-off is not known to have been sent: it stays)
+            if (state != Sending.HANDED) { put("remind_at", 0); put("remind_note", "") }
         }, "id=?", arrayOf(conv.toString()))
         onRead?.invoke(conv)
         bump()
+        return row
     }
+
+    // ── how a message written here went (Sending) ───────────────────────────
+
+    fun setSendState(msg: Long, state: Int) {
+        writableDatabase.update("msg", ContentValues().apply { put("state", state) }, "id=?", arrayOf(msg.toString())); bump()
+    }
+
+    /**
+     * The route's word on row [msg]: not sent = marked so, whatever it was; sent = only a row still going (a text
+     * in several parts reports once per part, and one part failing is the message not sent).
+     */
+    fun sendResult(msg: Long, ok: Boolean) {
+        if (msg < 0) return
+        if (ok) writableDatabase.execSQL("UPDATE msg SET state=${Sending.SENT} WHERE id=? AND state=${Sending.SENDING}", arrayOf(msg))
+        else writableDatabase.execSQL("UPDATE msg SET state=${Sending.FAILED} WHERE id=?", arrayOf(msg))
+        bump()
+    }
+
+    /**
+     * Rows still "sending" from before [before]: whatever was sending them is gone (the app was closed mid-send),
+     * so they are not known to have gone. Shown as not sent, with Retry, rather than as sending for ever.
+     */
+    fun failStaleSending(before: Long) {
+        writableDatabase.execSQL("UPDATE msg SET state=${Sending.FAILED} WHERE state=${Sending.SENDING} AND time<?", arrayOf(before))
+    }
+
+    /** Conversations holding a message that did not go: the inbox says so on their rows. */
+    fun unsentConvs(): Set<Long> = readableDatabase.rawQuery("SELECT DISTINCT conv FROM msg WHERE state=${Sending.FAILED}", null).use { c ->
+        buildSet { while (c.moveToNext()) add(c.getLong(0)) }
+    }
+
+    /** One message's row removed (a message that did not go, or a hand-off's line): the conversation's last line follows. */
+    @Synchronized
+    fun deleteMsg(msg: Long) {
+        val db = writableDatabase
+        val conv = db.rawQuery("SELECT conv FROM msg WHERE id=?", arrayOf(msg.toString())).use { if (it.moveToFirst()) it.getLong(0) else return }
+        db.delete("msg", "id=?", arrayOf(msg.toString()))
+        db.rawQuery("SELECT time, text, sender, out FROM msg WHERE conv=? ORDER BY time DESC, id DESC LIMIT 1", arrayOf(conv.toString())).use { c ->
+            db.update("conv", ContentValues().apply {
+                if (c.moveToFirst()) { put("last_time", c.getLong(0)); put("last_text", c.getString(1)); put("last_sender", c.getString(2)); put("last_out", c.getInt(3)) }
+                else { put("last_text", ""); put("last_sender", ""); put("last_out", 0) }
+            }, "id=?", arrayOf(conv.toString()))
+        }
+        bump()
+    }
+
+    /** The setup card on the empty inbox was put away ("Not now"); "Set up" there brings it back. */
+    var setupPutAway: Boolean
+        get() = prefs.getBoolean("setupPutAway", false)
+        set(v) { prefs.edit().putBoolean("setupPutAway", v).apply(); bump() }
 
     /** The thread for a chat known from the home app's list of an app's chats: the one already here, or a new, empty one. */
     @Synchronized
@@ -894,7 +961,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
 
     /** Unread conversations, not archived; [kind] = only [Rules.MESSAGES] or [Rules.EMAILS] (a side), null = both. */
     fun unreadCount(kind: Int? = null): Int = readableDatabase.rawQuery(
-        "SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0" + kindClause() + (if (kind != null) " AND kind=$kind" else ""), null,
+        "SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0 AND notify!=1" + kindClause() + (if (kind != null) " AND kind=$kind" else ""), null,
     ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     fun conv(id: Long): Conv? =
@@ -930,11 +997,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
 
     /** Oldest first. */
     fun messages(conv: Long): List<Msg> =
-        readableDatabase.rawQuery("SELECT id, sender, text, time, out, media, star, gone, was, react, react_to FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
+        readableDatabase.rawQuery("SELECT id, sender, text, time, out, media, star, gone, was, react, react_to, state FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
             buildList {
                 while (c.moveToNext()) add(Msg(
                     c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0, c.getInt(7) != 0, c.getString(8),
-                    c.getString(9), if (c.isNull(10)) null else c.getLong(10),
+                    c.getString(9), if (c.isNull(10)) null else c.getLong(10), c.getInt(11),
                 ))
             }
         }
@@ -960,7 +1027,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     companion object {
         @Volatile private var instance: Store? = null
         fun get(context: Context): Store = instance ?: synchronized(this) {
-            instance ?: Store(context.applicationContext).also { instance = it; OwnRoutes.attach(context); MessagesWidget.follow(context.applicationContext, it) }
+            instance ?: Store(context.applicationContext).also {
+                instance = it; OwnRoutes.attach(context); MessagesWidget.follow(context.applicationContext, it)
+                // a send the last run of the app never finished (ten minutes: a text's own report may still come in)
+                runCatching { it.failStaleSending(System.currentTimeMillis() - 10 * 60_000) }
+            }
         }
     }
 }

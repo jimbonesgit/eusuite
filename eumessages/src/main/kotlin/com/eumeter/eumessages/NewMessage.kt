@@ -127,7 +127,7 @@ private fun PersonRow(name: String, under: String, onClick: () -> Unit, face: @C
         face(); Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (under.isNotBlank()) Text(under, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (under.isNotBlank()) Text(under, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -185,7 +185,11 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
     }
     val shownChats = chats.filter { s -> convs.none { it.key == s.id } && (query.isBlank() || s.label.contains(query.trim(), ignoreCase = true)) }.take(if (query.isBlank()) 8 else 30)
     val people by produceState(emptyList<Contact>(), query, contactsOn, route) { value = if (route == null) emptyList() else withContext(Dispatchers.IO) { Contacts.search(context, query) } }
-    val typedNumber = query.trim().takeIf { q -> route != null && q.count { it.isDigit() } >= 5 && q.all { it.isDigit() || it in "+ ()-." } }
+    // A TYPED NUMBER IS ALWAYS TAKEN (docs/USABILITY_2026-11-21.md U25): three digits are a number (a short code),
+    // and an app with no door to a new chat still gets its conversation here — the row says what will happen.
+    val typedNumber = query.trim().takeIf { q -> q.count { it.isDigit() } >= 3 && q.all { it.isDigit() || it in "+ ()-." } }
+    val chips = LocalChips.current
+    val appName = app?.takeIf { !mail }?.let { appLabel(context, it) }.orEmpty()
 
     fun go(pkg: String, name: String, number: String) {
         scope.launch {
@@ -198,11 +202,12 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val uri = r.data?.data ?: return@rememberLauncherForActivityResult
         val pkg = app ?: return@rememberLauncherForActivityResult
-        runCatching {
+        val went = runCatching {
             context.contentResolver.query(uri, arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) go(pkg, c.getString(1).orEmpty(), c.getString(0).orEmpty())
-            }
-        }
+                if (c.moveToFirst()) { go(pkg, c.getString(1).orEmpty(), c.getString(0).orEmpty()); true } else false
+            } ?: false
+        }.getOrDefault(false)
+        if (!went) chips.say("That contact's number couldn't be read. Type the number instead.")
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -222,13 +227,41 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
             item {
                 OutlinedTextField(
                     query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(50),
-                    placeholder = { Text(if (route != null) "A name or a number" else "A name") },
+                    placeholder = { Text("A name or a number") },
                 )
+                // WHAT HAPPENS, said before anyone is picked — it was a paragraph at the bottom of the list
+                Text(
+                    if (app == Sms.PKG) "Texts go from here: eumessages is this phone's SMS app."
+                    else "This opens in $appName to send: eumessages hands it your first message, and replies go from here once they answer.",
+                    Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted,
+                )
+                // names find nobody until contacts are allowed: asked HERE, at the top, not under an empty list
+                if (!contactsOn) Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("To find people by name, eumessages needs your contacts. A number works without.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = muted)
+                    TextButton(onClick = { askContacts.launch(android.Manifest.permission.READ_CONTACTS) }) { EuLabel("Allow contacts") }
+                }
                 Spacer(Modifier.height(6.dp))
             }
             if (typedNumber != null) item("typed") {
                 val needs = route?.needsCountryCode == true && !international(typedNumber)
-                PersonRow(typedNumber, if (needs) "Needs the country code, as in +44…" else "A new chat with this number", { if (!needs) go(app, "", typedNumber) }) { Initial("#") }
+                PersonRow(
+                    typedNumber,
+                    when {
+                        app == Sms.PKG -> "A new text to this number"
+                        route == null -> "Kept here; $appName has no door to a new chat from outside, so it opens $appName for you to find them"
+                        needs -> "A new chat. $appName finds a number by its country code: add it (+44…) if it doesn't open"
+                        else -> "A new chat with this number, sent in $appName"
+                    },
+                    { go(app, "", typedNumber) },
+                ) { Initial("#") }
+            }
+            // a name typed, nobody found, contacts not allowed: the next step, not an empty list
+            if (typedNumber == null && query.isNotBlank() && convs.isEmpty() && shownChats.isEmpty() && people.isEmpty()) item("nobody") {
+                Text(
+                    if (contactsOn) "Nobody here by that name. Type their number to start a chat with them."
+                    else "Nobody here by that name yet. Allow contacts above to search them, or type their number.",
+                    Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.bodyMedium, color = muted,
+                )
             }
             items(convs, key = { "v" + it.id }) { c ->
                 PersonRow(c.title, if (c.lastTime > 0) shortWhen(context, c.lastTime) + "  " + c.lastText.replace('\n', ' ') else c.addr, { openThread(c.id) }) { Face(store, c, 40, badge = false) }
@@ -254,15 +287,14 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
                 Spacer(Modifier.height(6.dp))
                 TextButton(contentPadding = PaddingValues(0.dp), onClick = {
                     runCatching { pick.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
+                        .onFailure { chips.say("The phone's contact picker didn't open. Type the number instead.") }
                 }) { EuLabel("Choose from contacts") }
-                if (!contactsOn) TextButton(contentPadding = PaddingValues(0.dp), onClick = { askContacts.launch(android.Manifest.permission.READ_CONTACTS) }) { EuLabel("Search your contacts here too") }
             }
             item("about") {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (app == Sms.PKG) "Texts go from here: eumessages is this phone's SMS app. To send later, write it in the chat and use the clock beside Send."
-                    else if (route != null) "A chat that is new opens here, and its first message is handed to ${appLabel(context, app)} to send. To send later, write it in the chat and use the clock beside Send."
-                    else "${appLabel(context, app)} gives no way to start a chat with someone new from outside it: the people here are the ones it has already shown. To send later, write in the chat and use the clock beside Send.",
+                    if (app == Sms.PKG || route != null) "To send later, write it in the chat and use the clock beside Send."
+                    else "$appName gives no way to start a chat with someone new from outside it: the people here are the ones it has already shown. To send later, write in the chat and use the clock beside Send.",
                     style = MaterialTheme.typography.bodySmall, color = muted,
                 )
             }
@@ -282,6 +314,7 @@ private fun EmailCompose(store: Store, done: () -> Unit) {
     var to by rememberSaveable { mutableStateOf("") }
     var subject by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
+    val chips = LocalChips.current
     // the mail apps heard from (most recent first), then known ones that are installed
     val mailApps by produceState(emptyList<String>()) {
         value = withContext(Dispatchers.IO) {
@@ -296,7 +329,7 @@ private fun EmailCompose(store: Store, done: () -> Unit) {
             context.contentResolver.query(uri, arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS), null, null, null)?.use { c ->
                 if (c.moveToFirst()) to = listOf(to.trim().trimEnd(','), c.getString(0).orEmpty()).filter { it.isNotBlank() }.joinToString(", ")
             }
-        }
+        }.onFailure { chips.say("That contact's address couldn't be read. Type it instead.") }
     }
     val field = RoundedCornerShape(12.dp)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
@@ -309,6 +342,7 @@ private fun EmailCompose(store: Store, done: () -> Unit) {
         )
         TextButton(contentPadding = PaddingValues(0.dp), onClick = {
             runCatching { pick.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Email.CONTENT_URI)) }
+                .onFailure { chips.say("The phone's contact picker didn't open. Type the address instead.") }
         }) { EuLabel("Choose from contacts") }
         OutlinedTextField(
             subject, { subject = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = field, label = { Text("Subject") },
@@ -328,7 +362,8 @@ private fun EmailCompose(store: Store, done: () -> Unit) {
                     .putExtra(Intent.EXTRA_EMAIL, addresses.toTypedArray()).putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, body).setPackage(pkg)
                 // the chosen mail app; failing it, whichever app the phone opens mail with
                 val went = (with != null && runCatching { context.startActivity(mail(with)) }.isSuccess) || runCatching { context.startActivity(mail(null)) }.isSuccess
-                if (went) done()
+                // nothing opened: said, and the mail stays written here
+                if (went) done() else chips.say("No mail app on this phone opened, so nothing was sent. Your mail is still here.")
             },
         ) {
             Icon(Icons.AutoMirrored.Outlined.Send, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
@@ -343,14 +378,13 @@ private fun EmailCompose(store: Store, done: () -> Unit) {
 }
 
 /** The phone's own "new contact / add to a contact" screen, filled in. No contacts permission is involved. */
-fun addToContacts(context: Context, name: String, addr: String) {
+fun addToContacts(context: Context, name: String, addr: String): Boolean {
     val i = Intent(Intent.ACTION_INSERT_OR_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE)
         .putExtra(ContactsContract.Intents.Insert.NAME, name)
         .putExtra(if ('@' in addr) ContactsContract.Intents.Insert.EMAIL else ContactsContract.Intents.Insert.PHONE, addr)
-    runCatching { context.startActivity(i) }
+    return runCatching { context.startActivity(i) }.isSuccess
 }
 
-/** The dialler with the number in it; the person presses call. */
-fun dial(context: Context, number: String) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))) }
-}
+/** The dialler with the number in it; the person presses call. False = no app took it (the caller says so). */
+fun dial(context: Context, number: String): Boolean =
+    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))) }.isSuccess

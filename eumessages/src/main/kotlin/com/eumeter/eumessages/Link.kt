@@ -190,8 +190,8 @@ object Link {
                     "send" -> work.execute {
                         val pkg = o.optString("pkg"); val key = o.optString("key"); val text = o.optString("text")
                         val conv = store.convByKey(pkg, key)
-                        val ok = conv != null && text.isNotBlank() && InboxService.reply(c, pkg, key, text)
-                        if (ok) store.addOutgoing(conv!!.id, text, System.currentTimeMillis())
+                        // by the one door every message leaves by (Sending): its row here says how it went
+                        val ok = conv != null && Sending.send(c, store, conv, text)
                         send(JSONObject().put("t", "sent").put("n", o.optLong("n")).put("ok", ok))
                     }
                     // the person set a conversation's notifications on the computer: the same here

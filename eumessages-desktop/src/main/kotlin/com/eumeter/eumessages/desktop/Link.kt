@@ -46,13 +46,16 @@ class HelperWire(private val home: File, private val address: String) : Wire {
             if (!f.exists() || !f.readBytes().contentEquals(body)) f.writeBytes(body)
         }
 
+        /** The phones this computer is paired with: (address, name); null = the helper could not be run at all (no python3). */
+        fun pairedOrNull(home: File): List<Pair<String, String>>? = runCatching { paired(home, strict = true) }.getOrNull()
+
         /** The phones this computer is paired with: (address, name). */
-        fun paired(home: File): List<Pair<String, String>> = runCatching {
+        fun paired(home: File, strict: Boolean = false): List<Pair<String, String>> = runCatching {
             val p = ProcessBuilder("python3", script(home).path, "--list").redirectError(ProcessBuilder.Redirect.DISCARD).start()
             val lines = p.inputStream.bufferedReader().readLines()
             p.waitFor(5, TimeUnit.SECONDS)
             lines.mapNotNull { l -> runCatching { JSONObject(l).let { it.getString("addr") to it.getString("name") } }.getOrNull() }
-        }.getOrDefault(emptyList())
+        }.getOrElse { if (strict) throw it else emptyList() }
     }
 }
 
@@ -152,17 +155,18 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
     fun send(c: Conv, text: String) {
         failed = null; web?.failed = null
         val id = ++n
-        val row = store.addOutgoing(c.id, text, System.currentTimeMillis())
+        // "sending" until the phone answers `sent` ([SendState])
+        val row = store.addOutgoing(c.id, text, System.currentTimeMillis(), SendState.SENDING)
         pending[id] = Sent(c.id, row, text)
         write(JSONObject().put("t", "send").put("n", id).put("pkg", c.pkg).put("key", c.key).put("text", text))
         clock.schedule({ fail(id, "The phone did not answer. It may have gone out of reach.") }, 20, TimeUnit.SECONDS)
     }
 
+    /** It did not go: the message stays in the thread as "Not sent · Retry", with [why] on it (kept with the row). */
     private fun fail(id: Long, why: String) {
         val s = pending.remove(id) ?: return
-        store.unsend(s.conv, s.row, s.text)
+        store.setSendState(s.row, SendState.FAILED, why)
         failed = s.conv to why
-        store.bump()
     }
 
     // ── a conversation's notifications, kept as one with the phone ───────────
@@ -274,8 +278,9 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
             }
             "sent" -> {
                 val id = o.optLong("n")
-                if (o.optBoolean("ok")) pending.remove(id)
-                else fail(id, "Not sent: the phone no longer holds a way to answer this conversation. It gets one back with their next message.")
+                // the phone's word is what makes it "sent"
+                if (o.optBoolean("ok")) pending.remove(id)?.let { store.setSendState(it.row, SendState.SENT) }
+                else fail(id, "The phone no longer holds a way to answer this conversation. It gets one back with their next message.")
             }
             "face" -> runCatching {
                 val c = store.convByKey(o.optString("pkg"), o.optString("key")) ?: return

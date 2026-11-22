@@ -43,7 +43,30 @@ data class Hit(val conv: Conv, val snippet: String?)
 data class Msg(
     val id: Long, val sender: String, val text: String, val time: Long, val out: Boolean, val media: String?, val star: Boolean = false,
     val react: String? = null, val reactTo: Long? = null,
+    /** How a message written here stands ([SendState]); [note] = why it did not go, or where it was handed. */
+    val state: Int = SendState.SENT, val note: String = "",
 )
+
+/**
+ * HOW A MESSAGE WRITTEN HERE STANDS, kept with its row so it is still said
+ * after a restart (docs/USABILITY_2026-11-21.md U8: a hand-off was drawn as
+ * sent). "Sent" is written only when a route says so — the phone's `sent`,
+ * the messenger's own page reporting it went — or when the program itself
+ * shows the message back.
+ */
+object SendState {
+    /** Went (and everything that arrived, and every row from before this was kept). */
+    const val SENT = 0
+    /** Given to a route that will answer; drawn as "Sending…". */
+    const val SENDING = 1
+    /** The route said no, or never answered: "Not sent · Retry" on the bubble, with why. */
+    const val FAILED = 2
+    /** Handed to the other program for the person to send there: never drawn as sent. */
+    const val HANDED = 3
+}
+
+/** A message taken out by Delete, whole, so Undo can put it back ([Store.restoreMsg]). */
+class GoneMsg(val conv: Long, val m: Msg)
 
 /** A source messages have come from; [included] off = eumessages ignores it from now on. */
 data class Source(val pkg: String, val included: Boolean, val lastTime: Long, val hiddenAt: Long)
@@ -92,7 +115,8 @@ class Store(val home: File) {
             "pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, draft TEXT NOT NULL DEFAULT '', addr TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '', space TEXT NOT NULL DEFAULT '', raw TEXT NOT NULL DEFAULT '', " +
             "color TEXT NOT NULL DEFAULT '', notify INTEGER NOT NULL DEFAULT 0, remind_at INTEGER NOT NULL DEFAULT 0, remind_note TEXT NOT NULL DEFAULT '', UNIQUE(pkg, key))")
         x("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY, conv INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, " +
-            "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT, star INTEGER NOT NULL DEFAULT 0, react TEXT, react_to INTEGER)")
+            "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT, star INTEGER NOT NULL DEFAULT 0, react TEXT, react_to INTEGER, " +
+            "send_state INTEGER NOT NULL DEFAULT 0, send_note TEXT NOT NULL DEFAULT '')")
         x("CREATE INDEX IF NOT EXISTS msg_conv_time ON msg(conv, time)")
         x("CREATE TABLE IF NOT EXISTS grid(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 1, UNIQUE(kind, ref))")
         x("CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, conv INTEGER NOT NULL, text TEXT NOT NULL, due INTEGER NOT NULL, waiting INTEGER NOT NULL DEFAULT 0)")
@@ -104,7 +128,34 @@ class Store(val home: File) {
             x("ALTER TABLE msg ADD COLUMN react TEXT"); x("ALTER TABLE msg ADD COLUMN react_to INTEGER")
             placeAllReactions()
         }
-        x("PRAGMA user_version=7")
+        // 8: how a message written here stands (SendState), with its row. A store from before reads as "sent": true of
+        // what arrived, and all that can be said of what was written here back then.
+        if ("send_state" !in cols) {
+            x("ALTER TABLE msg ADD COLUMN send_state INTEGER NOT NULL DEFAULT 0"); x("ALTER TABLE msg ADD COLUMN send_note TEXT NOT NULL DEFAULT ''")
+        }
+        // conversations deleted and still inside their Undo time (deleteConv); their messages wait under -id
+        x("CREATE TABLE IF NOT EXISTS gone_conv AS SELECT * FROM conv WHERE 0")
+        x("PRAGMA user_version=8")
+    }
+
+    /**
+     * ONCE, BY THE COPY OF eumessages THAT HOLDS THE FOLDER (never by a second start, which only asks the first
+     * to show itself): what the last run left half-done is put straight.
+     *  - a message still "sending" when eumessages ended is not known to have gone: it says so, with Retry;
+     *  - a conversation deleted whose Undo was never pressed is gone for good.
+     */
+    fun resume() {
+        val cut = q("SELECT DISTINCT conv FROM msg WHERE send_state=${SendState.SENDING}") { buildList { while (it.next()) add(it.getLong(1)) } }
+        if (cut.isNotEmpty()) tx {
+            x("UPDATE msg SET send_state=${SendState.FAILED}, send_note=? WHERE send_state=${SendState.SENDING}", CUT_SHORT)
+            for (c in cut) relast(c)
+        }
+        for (g in q("SELECT id FROM gone_conv") { buildList { while (it.next()) add(it.getLong(1)) } }) purgeConv(g)
+        q("SELECT media FROM msg WHERE conv<0 AND media IS NOT NULL") { while (it.next()) File(mediaDir, it.getString(1)).delete() }
+        x("DELETE FROM msg WHERE conv<0")
+        // made afresh, so it always has the conversation table's columns of this version
+        x("DROP TABLE IF EXISTS gone_conv"); x("CREATE TABLE gone_conv AS SELECT * FROM conv WHERE 0")
+        bump()
     }
 
     /** Every conversation's reaction lines, read and placed (the upgrade to 7). */
@@ -155,12 +206,17 @@ class Store(val home: File) {
     // ── choices ─────────────────────────────────────────────────────────────
 
     @Synchronized fun pref(key: String, default: String = ""): String = prefs.getProperty(key, default)
-    @Synchronized fun setPref(key: String, value: String) {
+    fun setPref(key: String, value: String) { keep(key, value); bump() }
+    /**
+     * Kept without telling any screen: what is being typed (the search box, the New form) is written down at
+     * every key so it survives a restart, and a redraw of every list per key would make typing stutter.
+     */
+    fun setPrefQuiet(key: String, value: String) { if (pref(key) != value) keep(key, value) }
+    @Synchronized private fun keep(key: String, value: String) {
         prefs.setProperty(key, value)
         val tmp = File(home, "prefs.properties.tmp")
         tmp.outputStream().use { prefs.store(it, null) }
         tmp.renameTo(prefsFile)
-        bump()
     }
 
     /** eumessages raises its own notification for each new message (one place, one look, one click into the thread). */
@@ -201,7 +257,7 @@ class Store(val home: File) {
             var newest: Incoming? = null
             for (m in p.messages.sortedBy { it.time }) {
                 if (long("SELECT 1 FROM msg WHERE conv=? AND time=? AND sender=? AND text=? LIMIT 1", id, m.time, m.sender, m.text) >= 0) continue
-                if (m.out && sentFromHere(id, m)) continue
+                if (m.out && sentFromHere(id, m)) { changed = true; continue }
                 if (!p.styled && sameAsLatest(id, m)) continue
                 if (twin && long("SELECT 1 FROM msg WHERE conv=? AND out=? AND text=? AND ABS(time-?)<180000 LIMIT 1", id, if (m.out) 1 else 0, m.text, m.time) >= 0) continue
                 val row = x("INSERT INTO msg(conv, sender, text, time, out, media) VALUES(?, ?, ?, ?, ?, ?)", id, m.sender, m.text, m.time, m.out, m.media)
@@ -232,18 +288,32 @@ class Store(val home: File) {
         return Landed(id, if (id == openConv) 0 else fresh)
     }
 
-    /** A message written here comes back in the program's own notification moments later: the same message. */
-    private fun sentFromHere(conv: Long, m: Incoming): Boolean =
-        q("SELECT time FROM msg WHERE conv=? AND out=1 AND text=? ORDER BY time DESC LIMIT 1", conv, m.text) { it.next() && abs(it.getLong(1) - m.time) < 5 * 60_000 }
+    /**
+     * A message written here comes back in the program's own notification moments later: the same message.
+     * That is also the program saying it went — so a row still "sending", handed over or marked not sent
+     * becomes sent ([SendState]).
+     */
+    private fun sentFromHere(conv: Long, m: Incoming): Boolean {
+        val (row, state) = q("SELECT id, time, send_state FROM msg WHERE conv=? AND out=1 AND text=? ORDER BY time DESC LIMIT 1", conv, m.text) {
+            if (it.next() && abs(it.getLong(2) - m.time) < 5 * 60_000) it.getLong(1) to it.getInt(3) else null
+        } ?: return false
+        if (state != SendState.SENT) { x("UPDATE msg SET send_state=${SendState.SENT}, send_note='' WHERE id=?", row); relast(conv) }
+        return true
+    }
 
     private fun sameAsLatest(conv: Long, m: Incoming): Boolean =
         q("SELECT sender, text FROM msg WHERE conv=? ORDER BY time DESC, id DESC LIMIT 1", conv) { it.next() && it.getString(1) == m.sender && it.getString(2) == m.text }
 
-    /** A message written in eumessages and handed to its program, written down at once. */
-    fun addOutgoing(conv: Long, text: String, time: Long): Long {
+    /**
+     * A message written in eumessages, written down at once with how it stands ([SendState]): "sending" while
+     * a route is asked, "handed" when the other program was only opened for the person to send it there. Only
+     * a message that is going (or went) is the conversation's last line; a hand-off is not "You: …".
+     */
+    fun addOutgoing(conv: Long, text: String, time: Long, state: Int = SendState.SENT, note: String = ""): Long {
         val row = tx {
-            val row = x("INSERT INTO msg(conv, sender, text, time, out) VALUES(?, '', ?, ?, 1)", conv, text, time)
-            x("UPDATE conv SET last_time=?, last_text=?, last_sender='', last_out=1, unread=0, draft='', remind_at=0, remind_note='' WHERE id=?", time, text, conv)
+            val row = x("INSERT INTO msg(conv, sender, text, time, out, send_state, send_note) VALUES(?, '', ?, ?, 1, ?, ?)", conv, text, time, state, note)
+            if (state == SendState.HANDED) x("UPDATE conv SET unread=0, draft='', remind_at=0, remind_note='' WHERE id=?", conv)
+            else x("UPDATE conv SET last_time=?, last_text=?, last_sender='', last_out=1, unread=0, draft='', remind_at=0, remind_note='' WHERE id=?", time, text, conv)
             row
         }
         onRead?.invoke(conv)
@@ -251,16 +321,83 @@ class Store(val home: File) {
         return row
     }
 
-    /** A message that turned out not to have gone: taken back out, its words returned to the box. */
-    fun unsend(conv: Long, row: Long, text: String) {
+    /** What a route said of a message written here: it went, or it did not and [note] says why (shown on its bubble). */
+    fun setSendState(row: Long, state: Int, note: String = "") {
         tx {
-            x("DELETE FROM msg WHERE id=?", row)
-            x("UPDATE conv SET draft=? WHERE id=? AND draft=''", text, conv)
-            q("SELECT text, time, sender, out FROM msg WHERE conv=? ORDER BY time DESC, id DESC LIMIT 1", conv) {
-                if (it.next()) it.getString(1) to Triple(it.getLong(2), it.getString(3), it.getInt(4)) else null
-            }?.let { (t, r) -> x("UPDATE conv SET last_text=?, last_time=?, last_sender=?, last_out=? WHERE id=?", t, r.first, r.second, r.third, conv) }
+            x("UPDATE msg SET send_state=?, send_note=? WHERE id=?", state, note, row)
+            val conv = long("SELECT conv FROM msg WHERE id=?", row)
+            if (conv > 0) relast(conv)
         }
         bump()
+    }
+
+    /** The conversation's last line, from what it holds: a message that did not go, or was only handed over, is not its last word. */
+    private fun relast(conv: Long) {
+        val last = q("SELECT text, time, sender, out FROM msg WHERE conv=? AND send_state IN (${SendState.SENT}, ${SendState.SENDING}) ORDER BY time DESC, id DESC LIMIT 1", conv) {
+            if (it.next()) it.getString(1) to Triple(it.getLong(2), it.getString(3), it.getInt(4)) else null
+        }
+        if (last != null) x("UPDATE conv SET last_text=?, last_time=?, last_sender=?, last_out=? WHERE id=?", last.first, last.second.first, last.second.second, last.second.third, conv)
+        else x("UPDATE conv SET last_text='', last_sender='', last_out=0 WHERE id=?", conv)
+    }
+
+    /** The conversations holding a message that did not go, with its words: the inbox says so on their rows. */
+    fun notSent(): Map<Long, String> = q("SELECT conv, text FROM msg WHERE send_state=${SendState.FAILED} AND conv>0 ORDER BY time, id") {
+        buildMap { while (it.next()) put(it.getLong(1), it.getString(2)) }
+    }
+
+    /** One message, taken out (Delete on its bubble; Retry of one that did not go). What comes back puts it back: [restoreMsg]. */
+    fun deleteMsg(id: Long): GoneMsg? {
+        val gone = tx {
+            val g = q("SELECT conv, id, sender, text, time, out, media, star, react, react_to, send_state, send_note FROM msg WHERE id=? AND conv>0", id) {
+                if (it.next()) GoneMsg(it.getLong(1), Msg(it.getLong(2), it.getString(3), it.getString(4), it.getLong(5), it.getInt(6) != 0, it.getString(7), it.getInt(8) != 0,
+                    it.getString(9), it.getLong(10).takeIf { _ -> !it.wasNull() }, it.getInt(11), it.getString(12))) else null
+            } ?: return@tx null
+            x("DELETE FROM msg WHERE id=?", id); relast(g.conv)
+            g
+        }
+        if (gone != null) bump()
+        return gone
+    }
+
+    /** Undo of [deleteMsg]: the message as it was (under its own number while that is free). False = its conversation is gone. */
+    fun restoreMsg(g: GoneMsg): Boolean {
+        val back = tx {
+            if (long("SELECT 1 FROM conv WHERE id=?", g.conv) < 0) return@tx false
+            val m = g.m
+            val id: Long? = m.id.takeIf { long("SELECT 1 FROM msg WHERE id=?", it) < 0 }
+            x("INSERT INTO msg(id, conv, sender, text, time, out, media, star, react, react_to, send_state, send_note) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                id, g.conv, m.sender, m.text, m.time, m.out, m.media, m.star, m.react, m.reactTo, m.state, m.note)
+            relast(g.conv)
+            true
+        }
+        if (back) bump()
+        return back
+    }
+
+    /**
+     * A conversation the person starts here (New): found if this app already has one with that number or
+     * name, made otherwise — empty, at the top of the inbox, under the name-only key a later message from
+     * that program joins ([ingest]). Nothing is sent by this.
+     */
+    fun startConv(pkg: String, title: String, addr: String): Long {
+        val number = addr.trim(); val digits = number.filter { it.isDigit() }
+        val name = title.trim().ifBlank { number }
+        val id = tx {
+            x("INSERT OR IGNORE INTO source(pkg, included) VALUES(?, 1)", pkg)
+            var id = -1L
+            if (digits.length >= 7) id = q("SELECT id, addr FROM conv WHERE pkg=? AND grp=0 AND addr!=''", pkg) {
+                var found = -1L
+                while (found < 0 && it.next()) if (it.getString(2).filter { ch -> ch.isDigit() } == digits) found = it.getLong(1)
+                found
+            }
+            if (id < 0) id = long("SELECT id FROM conv WHERE pkg=? AND grp=0 AND title=? COLLATE NOCASE ORDER BY last_time DESC LIMIT 1", pkg, name)
+            if (id < 0) id = long("SELECT id FROM conv WHERE pkg=? AND key=?", pkg, "t:$name")
+            if (id < 0) id = x("INSERT INTO conv(pkg, key, title, addr, last_time) VALUES(?, ?, ?, ?, ?)", pkg, "t:$name", name, number, System.currentTimeMillis())
+            else { x("UPDATE conv SET archived=0 WHERE id=?", id); if (number.isNotBlank()) x("UPDATE conv SET addr=? WHERE id=? AND addr=''", number, id) }
+            id
+        }
+        bump()
+        return id
     }
 
     fun convByKey(pkg: String, key: String): Conv? = q("SELECT $convCols FROM conv WHERE pkg=? AND key=?", pkg, key) { if (it.next()) conv(it) else null }
@@ -344,18 +481,67 @@ class Store(val home: File) {
     /** What the conversation's latest notification carried, field by field — for seeing how a program describes itself. */
     fun raw(conv: Long): String = q("SELECT raw FROM conv WHERE id=?", conv) { if (it.next()) it.getString(1) else "" }
 
+    // ── delete, with a way back ─────────────────────────────────────────────
+    // A deleted conversation is out of every list at once, and KEPT ASIDE until its Undo time has passed
+    // ([purgeConv]; Deleting.kt holds the clock): its row waits in gone_conv and its messages under -id, where no
+    // query looks and their own numbers stay taken. Whatever is still aside at the next start goes then ([resume]).
+
+    private fun goneAvatar(conv: Long) = File(avatarDir, "gone-$conv.png")
+
     fun deleteConv(conv: Long) {
-        q("SELECT media FROM msg WHERE conv=? AND media IS NOT NULL", conv) { while (it.next()) File(mediaDir, it.getString(1)).delete() }
-        avatarFile(conv).delete()
+        // the same number deleted twice inside one Undo time (it was given to a new conversation): the first is final now
+        if (long("SELECT 1 FROM gone_conv WHERE id=?", conv) >= 0) purgeConv(conv)
         tx {
+            x("INSERT INTO gone_conv SELECT * FROM conv WHERE id=?", conv)
             x("DELETE FROM grid WHERE kind='conv' AND ref=?", conv.toString()); x("DELETE FROM outbox WHERE conv=?", conv)
-            x("DELETE FROM msg WHERE conv=?", conv); x("DELETE FROM conv WHERE id=?", conv)
+            x("UPDATE msg SET conv=-conv WHERE conv=?", conv); x("DELETE FROM conv WHERE id=?", conv)
         }
+        avatarFile(conv).takeIf { it.exists() }?.renameTo(goneAvatar(conv))
         bump()
     }
 
+    /**
+     * Undo of [deleteConv]: the conversation as it was — its messages, name, colour, pin, draft. News that came
+     * for it meanwhile (which started a fresh conversation) joins it. Returns its id (its own, unless another
+     * conversation was given that number meanwhile); null = it was already final.
+     */
+    fun restoreConv(gone: Long): Long? {
+        var freshId = -1L
+        val id = tx {
+            val key = q("SELECT pkg, key FROM gone_conv WHERE id=?", gone) { if (it.next()) it.getString(1) to it.getString(2) else null } ?: return@tx null
+            val fresh = long("SELECT id FROM conv WHERE pkg=? AND key=?", key.first, key.second)
+            val freshUnread = if (fresh >= 0) long("SELECT unread FROM conv WHERE id=?", fresh, none = 0) else 0
+            if (fresh >= 0) x("DELETE FROM conv WHERE id=?", fresh)
+            val to = if (long("SELECT 1 FROM conv WHERE id=?", gone) < 0) gone
+                else maxOf(long("SELECT MAX(id) FROM conv", none = 0), long("SELECT MAX(id) FROM gone_conv", none = 0)) + 1
+            if (to != gone) x("UPDATE gone_conv SET id=? WHERE id=?", to, gone)
+            x("INSERT INTO conv SELECT * FROM gone_conv WHERE id=?", to); x("DELETE FROM gone_conv WHERE id=?", to)
+            x("UPDATE msg SET conv=? WHERE conv=?", to, -gone)
+            if (fresh >= 0) {
+                if (fresh != to) x("UPDATE msg SET conv=? WHERE conv=?", to, fresh)
+                x("UPDATE conv SET unread=?, archived=0 WHERE id=?", freshUnread, to)
+                relast(to)
+            }
+            freshId = fresh
+            to
+        } ?: return null
+        if (freshId >= 0 && freshId != id) avatarFile(freshId).delete()
+        goneAvatar(gone).takeIf { it.exists() }?.renameTo(avatarFile(id))
+        if (openConv == freshId && freshId >= 0) openConv = id
+        bump()
+        return id
+    }
+
+    /** The Undo time of a deleted conversation has passed: its messages, pictures and face go for good. */
+    fun purgeConv(gone: Long) {
+        if (long("SELECT 1 FROM gone_conv WHERE id=?", gone) < 0) return
+        q("SELECT media FROM msg WHERE conv=? AND media IS NOT NULL", -gone) { while (it.next()) File(mediaDir, it.getString(1)).delete() }
+        goneAvatar(gone).delete()
+        tx { x("DELETE FROM msg WHERE conv=?", -gone); x("DELETE FROM gone_conv WHERE id=?", gone) }
+    }
+
     fun deleteAll() {
-        tx { x("DELETE FROM msg"); x("DELETE FROM conv"); x("DELETE FROM grid"); x("DELETE FROM outbox") }
+        tx { x("DELETE FROM msg"); x("DELETE FROM conv"); x("DELETE FROM gone_conv"); x("DELETE FROM grid"); x("DELETE FROM outbox") }
         mediaDir.listFiles()?.forEach { it.delete() }; avatarDir.listFiles()?.forEach { it.delete() }
         bump()
     }
@@ -421,11 +607,11 @@ class Store(val home: File) {
     }
 
     /** Oldest first. */
-    fun messages(conv: Long): List<Msg> = q("SELECT id, sender, text, time, out, media, star, react, react_to FROM msg WHERE conv=? ORDER BY time, id", conv) {
+    fun messages(conv: Long): List<Msg> = q("SELECT id, sender, text, time, out, media, star, react, react_to, send_state, send_note FROM msg WHERE conv=? ORDER BY time, id", conv) {
         buildList {
             while (it.next()) add(Msg(
                 it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getInt(5) != 0, it.getString(6), it.getInt(7) != 0,
-                it.getString(8), it.getLong(9).takeIf { _ -> !it.wasNull() },
+                it.getString(8), it.getLong(9).takeIf { _ -> !it.wasNull() }, it.getInt(10), it.getString(11),
             ))
         }
     }
@@ -455,6 +641,9 @@ class Store(val home: File) {
     }
 
     companion object {
+        /** On the bubble of a message that was still "sending" when eumessages ended. */
+        const val CUT_SHORT = "eumessages was closed before it heard whether this went. Look in the other program before sending it again."
+
         /** Where eumessages keeps its things: the person's data folder, or wherever a test points it. */
         fun defaultHome(): File = System.getProperty("eumessages.home")?.let(::File)
             ?: File((System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: (System.getProperty("user.home") + "/.local/share")), "eumessages")

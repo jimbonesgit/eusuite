@@ -124,9 +124,15 @@ class InboxService : NotificationListenerService() {
         val store = Store.get(this)
         if (sbn.packageName in store.excluded()) return
         // the dedupe rule: an app whose conversations eumessages now carries itself (OwnRoutes.supersedes)
-        if (OwnRoutes.supersedes(this, sbn.packageName)) return
+        // …except a linked Signal's: its notifications are still read, for what the link cannot carry whole (groups,
+        // pictures), while one-to-one text is left to the link — one message, one route (signal/SignalRule, U22).
+        // And a notification from Signal means something is waiting on the link too: fetched now, not in 15 minutes.
+        val linkedSignal = sbn.packageName == SIGNAL && com.eumeter.eumessages.signal.SignalLink.linked(this)
+        if (!linkedSignal && OwnRoutes.supersedes(this, sbn.packageName)) return
+        if (linkedSignal) com.eumeter.eumessages.signal.SignalLink.nudge(this)
         val label = appLabel(sbn.packageName)
-        val parsed = runCatching { parse(sbn, label) }.getOrNull()
+        val whole = runCatching { parse(sbn, label) }.getOrNull()
+        val parsed = if (linkedSignal && whole != null) com.eumeter.eumessages.signal.SignalRule.fromNotification(whole) ?: return else whole
         if (parsed == null) {
             if (runCatching { hidesContent(sbn, label) }.getOrDefault(false)) io.execute { store.noteHidden(sbn.packageName, sbn.postTime) }
             // looked like a message and was not taken as one: how it described itself is kept for the person to see

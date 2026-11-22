@@ -260,16 +260,21 @@ class BusTest {
         val job = asking.get(5, java.util.concurrent.TimeUnit.SECONDS)
         assertEquals("Ada", job.getString("title")); assertEquals("on my way", job.getString("text")); assertEquals("com.whatsapp", job.getString("pkg"))
         assertEquals("on my way", store.conv(id)!!.lastText)
-        // the page says it went: it stays
+        // not "sent" until the page says so
+        assertEquals(SendState.SENDING, store.messages(id).last().state)
+        // the page says it went: it stays, and only now is it sent
         askWeb(sock, """{"op":"done","n":${job.getLong("send")},"ok":true}""")
         assertEquals("on my way", store.conv(id)!!.lastText); assertNull(web.failed)
-        // the page refuses the next: it comes back into the box, with why
+        assertEquals(SendState.SENT, store.messages(id).last().state)
+        // the page refuses the next: it stays in the thread as not sent, with why (kept with the row), and is not the conversation's last word
         val again = java.util.concurrent.CompletableFuture.supplyAsync { askWeb(sock, """{"op":"next","ready":["com.whatsapp"]}""") }
         Thread.sleep(200)
         web.send(conv, "second")
         val job2 = again.get(5, java.util.concurrent.TimeUnit.SECONDS)
         askWeb(sock, """{"op":"done","n":${job2.getLong("send")},"ok":false,"why":"two-chats"}""")
-        assertEquals("second", store.conv(id)!!.draft)
+        val second = store.messages(id).last()
+        assertEquals("second", second.text); assertEquals(SendState.FAILED, second.state); assertTrue(second.note.contains("more than one"))
+        assertEquals("on my way", store.conv(id)!!.lastText); assertEquals(mapOf(id to "second"), store.notSent())
         assertEquals(id, web.failed!!.first); assertTrue(web.failed!!.second.contains("more than one"))
         web.stop()
     }
@@ -306,18 +311,21 @@ class BusTest {
         // the phone tells the sent message back: still one
         wire.hear("""{"t":"msg","id":9,"pkg":"${Sources.SIGNAL}","key":"sig-ada","title":"Ada","group":false,"addr":"","sender":"","text":"on my way","time":${System.currentTimeMillis()},"out":true}""")
         assertEquals(3, store.messages(c.id).size)
-        // a message the phone could not send comes back to the box
+        assertEquals(listOf(SendState.SENT, SendState.SENT, SendState.SENT), store.messages(c.id).map { it.state })
+        // a message the phone could not send stays in the thread as not sent, with why — never drawn as sent
         link.send(c, "are you there?")
         val second = org.json.JSONObject(wire.written.last())
+        assertEquals(SendState.SENDING, store.messages(c.id).last().state)
         wire.hear("""{"t":"sent","n":${second.getLong("n")},"ok":false}""")
-        assertEquals(3, store.messages(c.id).size)
-        assertEquals("are you there?", store.conv(c.id)!!.draft); assertEquals("on my way", store.conv(c.id)!!.lastText)
+        assertEquals(4, store.messages(c.id).size)
+        store.messages(c.id).last().let { assertEquals("are you there?", it.text); assertEquals(SendState.FAILED, it.state); assertTrue(it.note.isNotBlank()) }
+        assertEquals("on my way", store.conv(c.id)!!.lastText)
         assertEquals(c.id, link.failed!!.first)
         // out of reach: nothing can be sent through it, and the desktop listens for itself again
         wire.hear("#down")
         assertFalse(link.canSend(c))
         bus.take(note("Signal", "Ada", "back on the desktop", signal, 10))
-        assertEquals(4, store.messages(c.id).size)
+        assertEquals(5, store.messages(c.id).size)
     }
 
     @Test fun commandsJoinTheRunningProgram() {
@@ -369,8 +377,11 @@ class BusTest {
         bus.take(note("Software Updater", "Updates", "12 updates", "/usr/bin/update-notifier", 7))
         val family = store.conversations(null, "", false, false).first { it.conv.title == "Family" }.conv.id
         store.addOutgoing(family, "I'll bring bread", System.currentTimeMillis() + 1000)
-        fun shot(name: String, open: Long?, settings: Boolean = false) {
-            val scene = ImageComposeScene(1080, 740, Density(1f)) { App(store, null, startOpen = open, startSettings = settings, send = { _, _ -> "" }) }
+        // how a message written here can stand: handed to the program, and not sent (each says so on its bubble)
+        store.addOutgoing(family, "and wine", System.currentTimeMillis() + 2000, SendState.HANDED, "Copied — paste in Signal")
+        store.addOutgoing(family, "running 10 minutes late", System.currentTimeMillis() + 3000, SendState.FAILED, "The phone did not answer. It may have gone out of reach.")
+        fun shot(name: String, open: Long?, settings: Boolean = false, of: Store = store, find: String? = null, new: Boolean = false) {
+            val scene = ImageComposeScene(1080, 740, Density(1f)) { App(of, null, startOpen = open, startSettings = settings, startFind = find, startNew = new, send = { _, _ -> Outcome() }) }
             try {
                 scene.render(0); scene.render(100_000_000)
                 File(dir, "$name.png").writeBytes(scene.render(200_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
@@ -379,6 +390,13 @@ class BusTest {
         shot("1-inbox", null)
         shot("2-thread", family)
         shot("3-settings", null, settings = true)
+        // nothing has arrived yet: the ways messages get here, not a bare "No messages yet."
+        shot("5-first-run", null, of = Store(tmp.newFolder()))
+        // found inside a conversation: the message stood on, the words marked, "1 of 2"
+        shot("6-find", family, find = "cooking pasta")
+        store.setPrefQuiet(NewChat.NAME, "Ada")
+        shot("7-new", null, new = true)
+        NewChat.clear(store)
         Look.set(store) { it.copy(mode = 2, accent = "#4D9DE0") }
         shot("4-light-blue", family)
         Look.set(store) { Look() }

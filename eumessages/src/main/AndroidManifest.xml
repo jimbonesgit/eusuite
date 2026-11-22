@@ -80,6 +80,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+            <!-- the icon's long-press shortcuts (res/xml/shortcuts.xml): New message, Unread, Search -->
+            <intent-filter>
+                <action android:name="com.eumeter.eumessages.NEW" />
+                <action android:name="com.eumeter.eumessages.UNREAD" />
+                <action android:name="com.eumeter.eumessages.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- family links to a conversation (eu://eumessages/thread/…): from a
                  tile on eumeter's home, a note, another family app. Not BROWSABLE. -->
             <intent-filter>
@@ -96,6 +103,16 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
+            </intent-filter>
+            <!-- A picture, a video or a file shared from anywhere: the person picks the conversation and it is
+                 handed to that conversation's own app, attached (eumessages' own routes carry text only). -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/pdf" />
             </intent-filter>
             <!-- "text this number": answered by the SMS app (and asked of it before Android offers the role) -->
             <intent-filter>
@@ -116,6 +133,16 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- A kept picture shared out, or a file handed to a conversation's own app (Pictures.kt): lent to
+             that one app for that one act, by address. Nothing is exported; no permission is involved. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.eumeter.eumessages.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- The buttons on eumessages' own notifications (reply, mark read). -->
         <receiver android:name=".NotifyActions" android:exported="false" />

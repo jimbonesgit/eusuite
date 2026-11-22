@@ -154,7 +154,7 @@ object Notifier {
                 val conv = store.conv(convId) ?: return@execute
                 when (intent.action) {
                     ACTION_REPLY -> if (!typed.isNullOrEmpty()) {
-                        if (InboxService.reply(context, conv.pkg, conv.key, typed)) store.addOutgoing(convId, typed, System.currentTimeMillis())
+                        if (Sending.send(context, store, conv, typed)) Unit
                         else {
                             // never drop typed words: they wait in the thread as its draft
                             store.setDraft(convId, typed); store.bump()

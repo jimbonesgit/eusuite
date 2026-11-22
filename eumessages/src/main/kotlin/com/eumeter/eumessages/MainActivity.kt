@@ -68,6 +68,9 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Notifications
@@ -155,10 +158,15 @@ private const val ROUND = -2L
 class MainActivity : ComponentActivity() {
     /** Notification access, re-read every time the app comes forward (the grant is given in system settings). */
     private val access = mutableStateOf(false)
-    /** What another app shared in, until it is dealt with. */
-    private val shared = mutableStateOf<Shared?>(null)
+    /**
+     * What another app shared in, until it is dealt with. Held for the process, not the activity: turning the
+     * phone while picking where a shared picture goes used to drop it without a word.
+     */
+    private val shared get() = sharedIn
     /** The conversation a tapped notification asks for, until the screen has gone there. */
     private val goTo = mutableStateOf(-1L)
+    /** What a long press on the icon asked for ("new", "search"), until the screen has gone there. */
+    private val want = mutableStateOf("")
     /** The words after an act — the family's chip (eu-look EuChip), with its Undo where there is one. */
     private val chips = com.eumeter.look.EuChips()
 
@@ -199,7 +207,7 @@ class MainActivity : ComponentActivity() {
             EuTheme(look) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalChips provides chips) {
-                        App(store, access.value, ::askAccess, shared.value, { shared.value = it }, goTo.value) { goTo.value = -1 }
+                        App(store, access.value, ::askAccess, shared.value, { shared.value = it }, goTo.value, want.value, { want.value = "" }) { goTo.value = -1 }
                     }
                 }
             }
@@ -230,6 +238,12 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (intent?.getBooleanExtra(Notifier.EXTRA_ROUND, false) == true) { goTo.value = ROUND; return }
+        // a long press on the icon (res/xml/shortcuts.xml): New message, Unread, Search
+        when (intent?.action) {
+            ACTION_NEW -> { want.value = "new"; return }
+            ACTION_SEARCH -> { want.value = "search"; return }
+            ACTION_UNREAD -> { goTo.value = ROUND; return }
+        }
         // "Text this number" from anywhere (sms:/smsto: — the SMS app answers these): its conversation, the words as its draft
         val scheme = intent?.data?.scheme?.lowercase()
         if ((intent?.action == Intent.ACTION_SENDTO || intent?.action == Intent.ACTION_VIEW) && scheme in setOf("sms", "smsto", "mms", "mmsto")) {
@@ -268,8 +282,13 @@ class MainActivity : ComponentActivity() {
         shared.value = Shared.Reading
         val store = Store.get(this)
         lifecycleScope.launch {
-            shared.value = withContext(Dispatchers.IO) { runCatching { readExport(applicationContext, store, uris) }.getOrNull() }
-                ?: text?.let { Shared.Text(it) } ?: Shared.NotAnExport
+            // A chat an app exported is brought in. Anything else that was shared (a picture, a video, a file) is
+            // something to SEND: the person picks the conversation and it is handed to that conversation's app.
+            // (A shared photo used to end in "Not a chat export".)
+            shared.value = withContext(Dispatchers.IO) {
+                runCatching { readExport(applicationContext, store, uris) }.getOrNull()
+                    ?: Pictures.hold(applicationContext, uris).takeIf { it.isNotEmpty() }?.let { Shared.Files(it, text) }
+            } ?: text?.let { Shared.Text(it) } ?: Shared.NotAnExport
         }
     }
 
@@ -282,6 +301,14 @@ class MainActivity : ComponentActivity() {
 
     private fun askAccess() {
         runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            .onFailure { chips.say("Android's notification access page didn't open. It is in the phone's Settings: search there for “notification access”.") }
+    }
+
+    companion object {
+        private val sharedIn = mutableStateOf<Shared?>(null)
+        const val ACTION_NEW = "com.eumeter.eumessages.NEW"
+        const val ACTION_UNREAD = "com.eumeter.eumessages.UNREAD"
+        const val ACTION_SEARCH = "com.eumeter.eumessages.SEARCH"
     }
 }
 
@@ -291,7 +318,8 @@ class MainActivity : ComponentActivity() {
 private sealed interface Scr {
     data object Reading : Scr
     data class Import(val shared: Shared.Export) : Scr
-    data class Pick(val shared: Shared.Text) : Scr
+    /** [shared]: words ([Shared.Text]) or files ([Shared.Files]) on their way to a conversation the person picks. */
+    data class Pick(val shared: Shared) : Scr
     data class Thread(val id: Long) : Scr
     data object Settings : Scr
     data object Compose : Scr
@@ -300,11 +328,17 @@ private sealed interface Scr {
 }
 
 @Composable
-private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Shared?, setShared: (Shared?) -> Unit, goTo: Long, wentThere: () -> Unit) {
-    var thread by rememberSaveable { mutableStateOf(-1L) }
+private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Shared?, setShared: (Shared?) -> Unit, goTo: Long, want: String, wanted: () -> Unit, wentThere: () -> Unit) {
+    var threadId by rememberSaveable { mutableStateOf(-1L) }
+    /** What the thread opens AT: the words of the search that led to it ("" = its newest message), and which opening this is. */
+    var threadFind by rememberSaveable { mutableStateOf("") }
+    var threadOpening by rememberSaveable { mutableStateOf(0) }
+    val thread = threadId
+    /** Every way into a thread comes through here, so an earlier search never follows a later opening. */
+    fun openThread(id: Long, find: String = "") { threadFind = find; threadOpening++; threadId = id }
     var settings by rememberSaveable { mutableStateOf(false) }
-    /** Settings opened from the welcome page's "Or make eumessages the SMS app": it opens at Text messages. */
-    var settingsAtSms by rememberSaveable { mutableStateOf(false) }
+    /** Where Settings opens when the setup card sent the person there: 0 = its top, 1 = Text messages, 2 = Signal (the list's items). */
+    var settingsAt by rememberSaveable { mutableStateOf(0) }
     var composing by rememberSaveable { mutableStateOf(false) }
     var mirror by rememberSaveable { mutableStateOf(false) }
     /** On the Email side (when mail shows as two sides); New there writes a mail. */
@@ -312,9 +346,17 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
     var newMail by rememberSaveable { mutableStateOf(false) }
     var showUnread by remember { mutableStateOf(0) }
     LaunchedEffect(goTo) {
-        if (goTo >= 0) { settings = false; composing = false; thread = goTo; wentThere() }
-        else if (goTo == ROUND) { settings = false; composing = false; thread = -1; showUnread++; wentThere() }      // a round's notification: what is unread
+        if (goTo >= 0) { settings = false; composing = false; openThread(goTo); wentThere() }
+        else if (goTo == ROUND) { settings = false; composing = false; threadId = -1; showUnread++; wentThere() }      // a round's notification: what is unread
     }
+    // a long press on the icon: New message, Search
+    var startSearch by remember { mutableStateOf(0) }
+    LaunchedEffect(want) {
+        if (want == "new") { settings = false; threadId = -1; newMail = false; composing = true }
+        else if (want == "search") { settings = false; composing = false; threadId = -1; startSearch++ }
+        if (want.isNotEmpty()) wanted()
+    }
+    val chips = LocalChips.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val look = LocalLook.current
@@ -331,7 +373,7 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
         val scr: Scr = when {
             shared is Shared.Reading -> Scr.Reading
             shared is Shared.Export -> Scr.Import(shared)
-            shared is Shared.Text -> Scr.Pick(shared)
+            shared is Shared.Text || shared is Shared.Files -> Scr.Pick(shared)
             thread >= 0 -> Scr.Thread(thread)
             mirror -> Scr.Mirror
             settings -> Scr.Settings
@@ -343,21 +385,37 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
             holder.SaveableStateProvider(when (s) { is Scr.Thread -> "thread${s.id}"; is Scr.Import -> "import"; is Scr.Pick -> "pick"; else -> s.toString() }) {
                 when (s) {
                     Scr.Reading -> Quiet("Reading what was shared…", waiting = true)
-                    is Scr.Import -> ImportScreen(store, s.shared) { id -> setShared(null); if (id != null) { settings = false; thread = id } }
+                    is Scr.Import -> ImportScreen(store, s.shared) { id -> setShared(null); if (id != null) { settings = false; openThread(id) } }
                     is Scr.Pick -> Inbox(store, access, askAccess, { id ->
-                        // the shared words join whatever was already being written there
+                        val what = s.shared
                         scope.launch {
-                            withContext(Dispatchers.IO) { store.setDraft(id, listOf(store.conv(id)?.draft.orEmpty(), s.shared.text).filter { it.isNotBlank() }.joinToString("\n")) }
-                            setShared(null); thread = id
+                            if (what is Shared.Text) {
+                                // the shared words join whatever was already being written there
+                                withContext(Dispatchers.IO) { store.setDraft(id, listOf(store.conv(id)?.draft.orEmpty(), what.text).filter { it.isNotBlank() }.joinToString("\n")) }
+                                setShared(null); openThread(id)
+                            } else if (what is Shared.Files) {
+                                // FILES: handed to the conversation's own app, attached; said either way, and what was
+                                // shared is kept (the picker stays) when that app did not open
+                                val conv = withContext(Dispatchers.IO) { store.conv(id) } ?: return@launch
+                                val app = Pictures.targetOf(context, conv)?.let { appLabel(context, it) }
+                                if (app == null) chips.say("eumessages is this phone's SMS app and can't send pictures by text yet. Pick a conversation in another app.")
+                                else if (Pictures.handOff(context, conv, what.files, what.text.orEmpty())) {
+                                    withContext(Dispatchers.IO) { Sending.handed(store, id, Pictures.handedLine(what.files, what.text.orEmpty())) }
+                                    chips.say("Opened $app with it attached. Send it there.")
+                                    setShared(null); openThread(id)
+                                } else chips.say("$app didn't open, so nothing was sent. Pick again, or another conversation.")
+                            }
                         }
-                    }, {}, picking = { setShared(null) })
-                    is Scr.Thread -> Thread(store, s.id, { thread = it }) { thread = -1 }
-                    Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }, atSms = settingsAtSms) { settings = false; settingsAtSms = false }
+                    }, {}, picking = { setShared(null) },
+                        pickNote = if (s.shared is Shared.Files) "Pick a conversation: its own app opens with ${(s.shared as Shared.Files).files.let { f -> if (f.size == 1) "“${f[0].name}”" else "the ${f.size} files" }} attached, and you send it there." else null)
+                    is Scr.Thread -> Thread(store, s.id, threadFind, threadOpening, { openThread(it) }) { threadId = -1 }
+                    Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }, at = settingsAt) { settings = false; settingsAt = 0 }
                     Scr.Mirror -> Mirror(store) { mirror = false }
-                    Scr.Compose -> NewMessage(store, { composing = false; thread = it }, startWithMail = newMail) { composing = false }
+                    Scr.Compose -> NewMessage(store, { composing = false; openThread(it) }, startWithMail = newMail) { composing = false }
                     Scr.Home -> Inbox(
-                        store, access, askAccess, { thread = it }, { settings = true },
-                        openSmsSettings = { settingsAtSms = true; settings = true },
+                        store, access, askAccess, { openThread(it) }, { settings = true },
+                        openFound = { id, q -> openThread(id, q) }, startSearch = startSearch,
+                        openSettingsAt = { settingsAt = it; settings = true },
                         compose = {
                             // on the Email side New writes a mail: in eumail when it is here, else in eumessages' own mail window
                             val mailSide = emailSide && Eumail.effective(context, store) == MailView.Shows.TWO_SIDES
@@ -387,8 +445,8 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
     }
     if (shared is Shared.NotAnExport) AlertDialog(
         onDismissRequest = { setShared(null) },
-        title = { Text("Not a chat export") },
-        text = { Text("eumessages can take shared text, or the chat file an app's own “Export chat” writes.") },
+        title = { Text("That couldn't be read") },
+        text = { Text("What was shared gave eumessages nothing it could open. It takes shared words, pictures and files (to send on to a conversation), and the chat file an app's own “Export chat” writes.") },
         confirmButton = { TextButton({ setShared(null) }) { EuLabel("OK") } },
     )
 }
@@ -408,7 +466,14 @@ private fun Inbox(
     store: Store, access: Boolean, askAccess: () -> Unit, open: (Long) -> Unit, openSettings: () -> Unit,
     picking: (() -> Unit)? = null, compose: () -> Unit = {}, showUnread: Int = 0,
     emailSide: Boolean = false, setSide: (Boolean) -> Unit = {},
-    openSmsSettings: (() -> Unit)? = null,
+    /** Settings at one of its parts (1 = Text messages, 2 = Signal): where the setup card's rows lead. */
+    openSettingsAt: ((Int) -> Unit)? = null,
+    /** A conversation a search found by a message: opened AT that message ([ThreadFind]). */
+    openFound: (Long, String) -> Unit = { id, _ -> open(id) },
+    /** Counts up when a long press on the icon asked for Search. */
+    startSearch: Int = 0,
+    /** While picking where something shared goes: what picking will do, said under the bar. */
+    pickNote: String? = null,
 ) {
     val context = LocalContext.current
     val look = LocalLook.current
@@ -430,6 +495,7 @@ private fun Inbox(
     // pressed piled up behind each other on a long history). Clearing is at once.
     var asked by remember { mutableStateOf(query) }
     LaunchedEffect(query) { if (query.isBlank()) asked = query else { delay(250); asked = query } }
+    LaunchedEffect(startSearch) { if (startSearch > 0) searching = true }
     LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; source = null; content = null } }
     val spaces = loaded(store, initial = emptyList()) { store.spaces() }
     val allSources = loaded(store, initial = emptyList()) { store.sources() }
@@ -442,9 +508,16 @@ private fun Inbox(
     val held = loaded(store, initial = 0) { if (Later.holding(store)) store.held else 0 }
     val nextRound = loaded(store, initial = null as Long?) { if (Later.holding(store)) Later.nextRound(store.rounds, System.currentTimeMillis()) else null }
     // a search reaches everything eumessages holds, whichever side it was typed on (search is shared)
-    val hits = loaded(store, source, asked, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?) {
+    val allHits = loaded(store, source, asked, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?) {
         store.conversations(source, asked, archived, unreadOnly, space, later, if (asked.isNotBlank()) null else kind)
     }
+    // deleted and still within its chip's Undo: out of the list at once (Deleting)
+    val deleting by Deleting.hidden.collectAsState()
+    val hits = remember(allHits, deleting) { if (deleting.isEmpty()) allHits else allHits?.filter { it.conv.id !in deleting } }
+    // conversations holding a message that did not go: said on the row, not only inside the thread
+    val unsent = loaded(store, initial = emptySet<Long>()) { store.unsentConvs() }
+    val setupPutAway = loaded(store, initial = true) { store.setupPutAway }
+    val chips = LocalChips.current
     // eumail's threads, asked over the seam when this list shows mail (nothing of them is kept here)
     val wantsMail = picking == null && (shows == MailView.Shows.ONE_PLACE || onEmailSide || query.isNotBlank()) &&
         source == null && !archived && !later && space == null
@@ -540,6 +613,7 @@ private fun Inbox(
             Tab(selected = !onEmailSide, onClick = { if (onEmailSide) { clear(); setSide(false) } }, text = { EuLabel("Messages") })
             Tab(selected = onEmailSide, onClick = { if (!onEmailSide) { clear(); setSide(true) } }, text = { EuLabel("Email") })
         }
+        if (pickNote != null) Text(pickNote, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // a round in waiting: how many are held, and when they come
         if (held > 0 && nextRound != null && picking == null) Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically,
@@ -575,19 +649,42 @@ private fun Inbox(
                 if (hasEumail) "Mail from the inboxes you chose in eumail shows here." else "Mail that mail apps announce shows here. eumail, the family's mail app, would show your accounts' mail.",
                 waiting = false,
             )
-            hits.isEmpty() && mail.isEmpty() && !access && picking == null -> Welcome(
-                askAccess,
-                // only where a phone can have an SMS app, and eumessages isn't it already
-                onSmsApp = openSmsSettings?.takeIf { remember { Sms.roleAvailable(context) && !Sms.isDefault(context) } },
-            )
-            hits.isEmpty() && mail.isEmpty() && (hiding.isEmpty() || picking != null || query.isNotBlank()) -> Quiet(if (query.isNotBlank() || filtered) "Nothing here." else "Messages appear here as they arrive.", waiting = query.isBlank() && !filtered)
+            // NOTHING YET: the ways messages get here, each with how it stands and its one tap — offered, never a
+            // wall (docs/USABILITY_2026-11-21.md U23). "Not now" puts it away; the plain empty page brings it back.
+            hits.isEmpty() && mail.isEmpty() && picking == null && query.isBlank() && !filtered && hiding.isEmpty() && !setupPutAway && openSettingsAt != null ->
+                Setup(store, access, askAccess, deliver, openSettingsAt, compose) { store.setupPutAway = true }
+            hits.isEmpty() && mail.isEmpty() && (hiding.isEmpty() || picking != null || query.isNotBlank()) -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                // an empty page says what would fill it, and has the next step on it
+                Box(Modifier.weight(1f)) {
+                    Quiet(
+                        when {
+                            query.isNotBlank() -> "No name or message holds “${query.trim()}”."
+                            filtered -> "Nothing here."
+                            picking != null -> "No conversations yet to send this to."
+                            !access && !Sms.isDefault(context) -> "Nothing is arriving yet: eumessages has no way in to your messages."
+                            else -> "Messages appear here as they arrive."
+                        },
+                        waiting = query.isBlank() && !filtered,
+                    )
+                }
+                when {
+                    query.isNotBlank() -> TextButton(onClick = { query = "" }) { EuLabel("Clear search") }
+                    filtered -> TextButton(onClick = { clear() }) { EuLabel("Show everything") }
+                    picking != null -> TextButton(onClick = picking) { EuLabel("Cancel") }
+                    openSettingsAt != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { store.setupPutAway = false }) { EuLabel("Set up") }
+                        TextButton(onClick = compose) { EuLabel("New message") }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (!access) item("access") { AccessLost(askAccess, smsApp = Sms.isDefault(context)) }
                 if (picking == null) items(hiding, key = { "hid" + it.pkg }) { s ->
                     val app = appLabel(context, s.pkg)
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { InboxService.open(context, s.pkg, "") }.padding(12.dp),
+                            .clickable { if (!InboxService.open(context, s.pkg, "")) chips.say("$app didn't open.") }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AppIcon(s.pkg, 26); Spacer(Modifier.width(10.dp))
@@ -598,7 +695,7 @@ private fun Inbox(
                     // ONE PLACE: chats and eumail's threads in one list, newest first
                     items(MailView.mix(hits, mail), key = { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
                         when (r) {
-                            is MailView.Row.Conv -> ConvRow(store, r.item, showSource = source == null, selection, picking == null, pick) { open(r.item.conv.id) }
+                            is MailView.Row.Conv -> ConvRow(store, r.item, showSource = source == null, selection, picking == null, pick, unsent = r.item.conv.id in unsent) { open(r.item.conv.id) }
                             is MailView.Row.Mail -> MailThreadRow(r.thread, showSource = true, selection, picking == null, pick)
                         }
                     }
@@ -610,7 +707,10 @@ private fun Inbox(
                     if (mail.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") {
                         Text("From mail apps' notifications", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    items(hits, key = { it.conv.id }) { h -> ConvRow(store, h, showSource = source == null, selection, picking == null, pick) { open(h.conv.id) } }
+                    items(hits, key = { it.conv.id }) { h ->
+                        // found by a message: the thread opens at it; found by its name (or not searching): at its newest
+                        ConvRow(store, h, showSource = source == null, selection, picking == null, pick, unsent = h.conv.id in unsent) { if (h.snippet != null && asked.isNotBlank()) openFound(h.conv.id, asked) else open(h.conv.id) }
+                    }
                 }
             }
         }
@@ -633,6 +733,8 @@ internal fun Chip(label: String, pkg: String?, on: Boolean, small: Boolean = fal
 private fun ConvRow(
     store: Store, h: Hit, showSource: Boolean,
     selection: com.eumeter.look.EuSelection<String>? = null, canPick: Boolean = false, pick: (String) -> Unit = {},
+    /** It holds a message that did not go (Sending): said in place of the last line's "You:". */
+    unsent: Boolean = false,
     onOpen: () -> Unit,
 ) {
     val c = h.conv
@@ -652,7 +754,7 @@ private fun ConvRow(
                 .combinedClickable(
                     onClick = { if (selecting) pick(Picks.conv(c.id)) else onOpen() },
                     onLongClick = { if (canPick && selection != null) pick(Picks.conv(c.id)) else menu = true },
-                ).padding(horizontal = 16.dp, vertical = if (look.compact) 5.dp else 10.dp),
+                ).padding(start = 16.dp, end = if (!selecting && canPick) 4.dp else 16.dp).padding(vertical = if (look.compact) 5.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // a conversation with a colour of its own wears it as a ring round its face
@@ -665,7 +767,7 @@ private fun ConvRow(
                         style = MaterialTheme.typography.titleMedium, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                     )
                     if (c.pinned) { Spacer(Modifier.width(6.dp)); Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = colors.onSurfaceVariant) }
-                    if (c.quiet) { Spacer(Modifier.width(6.dp)); Icon(Icons.Outlined.NotificationsOff, "Quiet", Modifier.size(14.dp), tint = colors.onSurfaceVariant) }
+                    if (c.quiet) { Spacer(Modifier.width(6.dp)); Icon(Icons.Outlined.NotificationsOff, "Muted", Modifier.size(14.dp), tint = colors.onSurfaceVariant) }
                 }
                 when {
                     h.snippet != null -> Text(h.snippet.replace('\n', ' '), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
@@ -677,24 +779,35 @@ private fun ConvRow(
                         Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = colors.primary)
                         Text(c.draft.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = colors.onSurfaceVariant)
                     }
+                    unsent && c.lastOut -> Row {
+                        Text("Not sent: ", style = MaterialTheme.typography.bodyMedium, color = colors.error)
+                        Text(c.lastText.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
                     else -> {
                         val who = when { c.lastOut -> "You: "; c.group && c.lastSender.isNotEmpty() -> c.lastSender + ": "; else -> "" }
                         Text(
-                            who + c.lastText.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium, color = if (unread) colors.onSurface else colors.onSurfaceVariant,
+                            // a message that did not go further up the thread is still said here
+                            (if (unsent) "A message wasn't sent · " else "") + who + c.lastText.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium, color = if (unread && !c.quiet) colors.onSurface else colors.onSurfaceVariant,
                         )
                     }
                 }
             }
             Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(shortWhen(context, c.lastTime), style = MaterialTheme.typography.labelMedium, color = if (unread) colors.primary else colors.onSurfaceVariant)
+                Text(shortWhen(context, c.lastTime), style = MaterialTheme.typography.labelMedium, color = if (unread && !c.quiet) colors.primary else colors.onSurfaceVariant)
                 if (unread) {
                     Spacer(Modifier.height(4.dp))
-                    Box(Modifier.clip(CircleShape).background(accentBrush()).padding(horizontal = 7.dp, vertical = 1.dp)) {
-                        Text(c.unread.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = onAccent())
+                    // a MUTED conversation keeps its count, in grey: it raised nothing, and it is not lost either
+                    Box(Modifier.clip(CircleShape).then(if (c.quiet) Modifier.background(colors.surfaceVariant) else Modifier.background(accentBrush())).padding(horizontal = 7.dp, vertical = 1.dp)) {
+                        Text(c.unread.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (c.quiet) colors.onSurfaceVariant else onAccent())
                     }
                 }
+            }
+            // THE ROW'S MENU, in sight (docs/FAMILY_UI.md §11: a ⋮ on every row): a long press picks the row; what
+            // can be done with this one conversation was reachable only through that pick and its bar's More.
+            if (!selecting && canPick) IconButton(onClick = { menu = true }, modifier = Modifier.padding(start = 2.dp).size(36.dp)) {
+                Icon(Icons.Outlined.MoreVert, "More for ${c.title}", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
             }
         }
         ConvMenu(store, c, menu, { menu = false })
@@ -706,18 +819,26 @@ private fun ConvRow(
 private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Unit, onGone: () -> Unit = {}, person: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var askDelete by remember { mutableStateOf(false) }
-    var grouping by remember { mutableStateOf(false) }
+    // an open ask or small editor (and what was typed in it) stays through a rotation
+    var askDelete by rememberSaveable(c.id) { mutableStateOf(false) }
+    var grouping by rememberSaveable(c.id) { mutableStateOf(false) }
     var details by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(false) }
-    var laterOpen by remember { mutableStateOf(false) }
-    var colouring by remember { mutableStateOf(false) }
-    var notifying by remember { mutableStateOf(false) }
+    var laterOpen by rememberSaveable(c.id) { mutableStateOf(false) }
+    var colouring by rememberSaveable(c.id) { mutableStateOf(false) }
+    var notifying by rememberSaveable(c.id) { mutableStateOf(false) }
     val tile by produceState<Tile?>(null, expanded, c.id) { if (expanded) value = withContext(Dispatchers.IO) { store.tiles().firstOrNull { it.kind == "conv" && it.ref == c.id.toString() } } }
     LaunchedEffect(expanded) { if (!expanded) more = false }
     fun io(block: () -> Unit) { dismiss(); scope.launch(Dispatchers.IO) { block() } }
     val contactActions by produceState(emptyList<ContactAction>(), expanded, c.addr) {
         if (expanded && person && !c.group) value = withContext(Dispatchers.IO) { Contacts.actions(context, c.addr) }
+    }
+    val chips = LocalChips.current
+    val app = appLabel(context, c.pkg)
+    // MUTE says what it does and does not silence: eumessages raises nothing for it; whether the phone still
+    // sounds is the source app's doing, unless eumessages carries these messages itself.
+    val muteLine by produceState("", expanded, c.id, c.notify) {
+        if (expanded) value = withContext(Dispatchers.IO) { muteWords(c.quiet, app, own = OwnRoutes.owns(c.pkg, c.key) && OwnRoutes.canSend(c.pkg, c.key), takenDown = store.deliver && store.takeOver) }
     }
     DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
         DropdownMenuItem({ Text(if (c.pinned) "Unpin" else "Pin to top") }, { io { store.setPinned(c.id, !c.pinned) } })
@@ -738,16 +859,27 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             { io { if (c.unread > 0) Reading.markRead(context, store, c) else Reading.markUnread(context, store, c) }; if (c.unread == 0) onGone() },
         )
         DropdownMenuItem({ Text(if (c.remindAt > 0) "To answer ${momentLabel(context, c.remindAt)}" else "Answer later…") }, { dismiss(); laterOpen = true })
+        // MUTE, on the first level (it was ⋮ › More… › Notifications… › Quiet): messages still arrive and are counted in grey
+        DropdownMenuItem(
+            {
+                Column {
+                    Text(if (c.quiet) "Unmute" else "Mute")
+                    if (muteLine.isNotEmpty()) Text(muteLine, Modifier.widthIn(max = 240.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            { io { store.setNotify(c.id, if (c.quiet) 0 else 1) } },
+        )
         if (!more) {
             DropdownMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { io { store.setArchived(c.id, !c.archived) }; if (!c.archived) onGone() })
             // the plain things above; everything else behind one More
             DropdownMenuItem({ Text("More…") }, { more = true })
         }
-        if (more && InboxService.canMarkReadThere(c.pkg, c.key)) DropdownMenuItem({ Text("Mark read in ${appLabel(context, c.pkg)}") }, {
-            InboxService.markReadThere(context, c.pkg, c.key); io { store.markRead(c.id) }
+        if (more && InboxService.canMarkReadThere(c.pkg, c.key)) DropdownMenuItem({ Text("Mark read in $app") }, {
+            if (!InboxService.markReadThere(context, c.pkg, c.key)) chips.say("$app's own “mark as read” has gone with its notification: read here only.")
+            io { store.markRead(c.id) }
         })
         if (more) {
-            DropdownMenuItem({ Text(when (c.notify) { 1 -> "Notifications: quiet"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { dismiss(); notifying = true })
+            DropdownMenuItem({ Text(when (c.notify) { 1 -> "Notifications: muted"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { dismiss(); notifying = true })
             DropdownMenuItem({ Text("Colour…") }, { dismiss(); colouring = true })
             DropdownMenuItem({ Text(if (tile != null) "Take off the grid" else "Put on the grid") }, { val t = tile; io { if (t != null) store.removeTile(t.id) else store.addTile("conv", c.id.toString()) } })
             // the phone's home (eumeter, or any launcher): Android's own pin request, asked there
@@ -757,12 +889,12 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             })
         }
         if (more && person && c.addr.isNotEmpty() && !c.group) {
-            if ('@' !in c.addr) DropdownMenuItem({ Text("Call ${c.addr}") }, { dismiss(); dial(context, c.addr) })
-            DropdownMenuItem({ Text("Add to contacts") }, { dismiss(); addToContacts(context, c.title, c.addr) })
+            if ('@' !in c.addr) DropdownMenuItem({ Text("Call ${c.addr}") }, { dismiss(); if (!dial(context, c.addr)) chips.say("No app on this phone took the call to ${c.addr}.") })
+            DropdownMenuItem({ Text("Add to contacts") }, { dismiss(); if (!addToContacts(context, c.title, c.addr)) chips.say("The phone's contacts didn't open.") })
         }
         if (more) DropdownMenuItem({ Text(if (c.space.isEmpty()) "Group under…" else "Grouped under ${c.space}") }, { dismiss(); grouping = true })
         // what WhatsApp and Signal hang on this person's contact: their chat in the other app, a voice call, a video call
-        if (more) for (a in contactActions) if (!(a.chat && a.pkg == c.pkg)) DropdownMenuItem({ Text(a.label) }, { dismiss(); runCatching { context.startActivity(a.intent) } })
+        if (more) for (a in contactActions) if (!(a.chat && a.pkg == c.pkg)) DropdownMenuItem({ Text(a.label) }, { dismiss(); runCatching { context.startActivity(a.intent) }.onFailure { chips.say("“${a.label}” didn't open.") } })
         if (more && person) DropdownMenuItem({ Text("Details") }, {
             dismiss()
             scope.launch {
@@ -786,7 +918,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
                 for ((state, label, what) in listOf(
                     Triple(0, "As usual", "Notified like everything else: at once, or at the next round if you keep rounds."),
                     Triple(2, "Always through", "Notified at once, even between rounds — and while notifications show only in eumeter's bell (a room, a session, or always)."),
-                    Triple(1, "Quiet", "Its messages arrive and wait in the inbox. Nothing is raised: no notification, no unread count."),
+                    Triple(1, "Muted", "Its messages arrive and wait in the inbox, counted in grey. eumessages raises nothing for them."),
                 )) Column(Modifier.fillMaxWidth().clickable { notifying = false; scope.launch(Dispatchers.IO) { store.setNotify(c.id, state) } }.padding(vertical = 9.dp)) {
                     Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = if (c.notify == state) FontWeight.Bold else FontWeight.Normal, color = if (c.notify == state) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -815,7 +947,8 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
         onDismissRequest = { askDelete = false },
         title = { Text("Delete this conversation?") },
         text = { Text(deleteWords(listOf(c.title), c.pkg == Sms.PKG, from = appLabel(context, c.pkg))) },
-        confirmButton = { TextButton({ askDelete = false; onGone(); scope.launch(Dispatchers.IO) { store.deleteConv(c.id) } }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
+        // gone from the list at once, and the chip that says so has Undo for its few seconds (Deleting)
+        confirmButton = { TextButton({ askDelete = false; onGone(); Deleting.delete(store, chips, listOf(c)) }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ askDelete = false }) { EuLabel("Cancel") } },
     )
 }
@@ -830,7 +963,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
 private fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val spaces = loaded(store, initial = emptyList()) { store.spaces() }
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable(c.id) { mutableStateOf("") }
     fun put(space: String) { close(); scope.launch(Dispatchers.IO) { store.setSpace(c.id, space) } }
     AlertDialog(
         onDismissRequest = close,
@@ -848,23 +981,113 @@ private fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
     )
 }
 
+/**
+ * What muting does and does not silence, for the line under Mute. [own] = eumessages carries this conversation
+ * itself (texts as the SMS app, a linked Signal one-to-one): nothing else announces it. [takenDown] = eumessages
+ * delivers the notifications and takes the apps' own down.
+ */
+internal fun muteWords(muted: Boolean, app: String, own: Boolean, takenDown: Boolean): String = when {
+    muted -> "Muted: counted in grey, nothing raised"
+    own -> "No sound, no notification; a grey count"
+    takenDown -> "eumessages stays silent. $app's own sound comes first: mute it there too"
+    else -> "eumessages stays silent. $app itself may still sound: mute it there too"
+}
+
+/**
+ * THE EMPTY INBOX'S SETUP CARD (docs/USABILITY_2026-11-21.md U23, F4). The ways messages reach eumessages, each a
+ * row with how it stands NOW and the one tap that changes it. Nothing is forced and nothing is a wall: any row
+ * can be left, "Not now" puts the card away, and the plain empty page offers it again. The tone is the family's:
+ * what each does, no urging.
+ */
 @Composable
-private fun Welcome(askAccess: () -> Unit, onSmsApp: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        EuMark(96.dp)
-        Spacer(Modifier.height(20.dp))
+private fun Setup(store: Store, access: Boolean, askAccess: () -> Unit, deliver: Boolean, openSettingsAt: (Int) -> Unit, compose: () -> Unit, putAway: () -> Unit) {
+    val context = LocalContext.current
+    val chips = LocalChips.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    // read again whenever the person comes back from Android's own pages (the role, a permission)
+    val v by store.version.collectAsState()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var back by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycle) {
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) back++ }
+        lifecycle.addObserver(watch); onDispose { lifecycle.removeObserver(watch) }
+    }
+    val smsPossible = remember { Sms.roleAvailable(context) }
+    val smsApp = remember(back) { Sms.isDefault(context) }
+    val signalHere = remember { context.packageManager.getLaunchIntentForPackage(SIGNAL) != null }
+    val signalLinked by produceState(false, v, back) { value = withContext(Dispatchers.IO) { com.eumeter.eumessages.signal.SignalLink.linked(context) } }
+    val mayNotify = remember(back, v) { Notifier.allowed(context) }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) store.deliver = true
+        else chips.say("Android didn't allow eumessages to notify. It can be allowed in the phone's Settings › Apps › eumessages.")
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        EuMark(72.dp)
+        Spacer(Modifier.height(14.dp))
         Text("All your messages, one place", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            "eumessages reads the messages your other apps show as notifications, and replies through them. " +
-                "It needs notification access for that. What it keeps stays on this phone; it goes online only for an account you link to it yourself (Signal).",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            "Nothing is here yet. These are the ways messages get in; use any, in any order, or none for now. What eumessages keeps stays on this phone.",
+            style = MaterialTheme.typography.bodyMedium, color = muted, textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(20.dp))
-        FilledTonalButton(onClick = askAccess) { EuLabel("Allow notification access") }
-        // For someone who wants texts only: the quiet second way in (to Settings › Text messages),
-        // a link, not a second button — notification access stays the one main act.
-        if (onSmsApp != null) TextButton(onClick = onSmsApp) { EuLabel("Or make eumessages the SMS app") }
+        Spacer(Modifier.height(14.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(vertical = 4.dp)) {
+            SetupRow(
+                "Read other apps' messages", if (access) "On" else "Off",
+                "WhatsApp, Signal and the rest, read from the notifications they show; replies go back through them. Needs Android's notification access.",
+                if (access) null else "Allow", askAccess,
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+            SetupRow(
+                "Notify through eumessages", when { deliver && mayNotify -> "On"; deliver -> "On, but Android blocks it"; else -> "Off" },
+                "One notification per message, from eumessages; a tap opens it here. Off: the other apps notify as they always did.",
+                when { deliver && mayNotify -> null; deliver -> "Allow"; else -> "Turn on" },
+            ) {
+                // the switch IS the consent: turning it on asks Android's own permission where that is still missing
+                if (mayNotify) store.deliver = true
+                else if (Build.VERSION.SDK_INT >= 33) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+                    .onFailure { chips.say("Android's notification settings didn't open. They are under Settings › Apps › eumessages.") }
+            }
+            if (smsPossible) {
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                SetupRow(
+                    "Be the SMS app", if (smsApp) "On" else "Off",
+                    "Texts arrive and go from here directly. Not yet: picture and group texts, so keep your SMS app if you rely on those.",
+                    if (smsApp) null else "See how",
+                ) { openSettingsAt(1) }
+            }
+            if (signalHere || signalLinked) {
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                SetupRow(
+                    "Link Signal", if (signalLinked) "Linked" else "Not linked",
+                    "eumessages as one of your Signal devices: one-to-one messages arrive and go from here at any time. What the link carries is listed before you link.",
+                    if (signalLinked) null else "See how",
+                ) { openSettingsAt(2) }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = compose) { EuLabel("New message") }
+            TextButton(onClick = putAway) { EuLabel("Not now") }
+        }
+    }
+}
+
+/** One way in on the setup card: its name, how it stands (in the accent when on), what it does, and its one act. */
+@Composable
+private fun SetupRow(title: String, state: String, about: String, act: String?, onAct: () -> Unit = {}) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(8.dp))
+                EuLabel(state, style = MaterialTheme.typography.labelMedium, color = if (act == null) c.primary else c.onSurfaceVariant)
+            }
+            Text(about, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        }
+        if (act != null) { Spacer(Modifier.width(8.dp)); TextButton(onClick = onAct) { EuLabel(act) } }
     }
 }
 
@@ -912,9 +1135,10 @@ private class ReactDoors(val app: String, val canReply: Boolean, val own: List<S
 
 private val linkPattern = Regex("""(https?://\S+|www\.\S+)""")
 
-/** The message's words with any web addresses in them made tappable. */
-private fun linked(text: String, color: Color): AnnotatedString = buildAnnotatedString {
+/** The message's words with any web addresses in them made tappable, and the words being looked for ([find]) marked. */
+private fun linked(text: String, color: Color, find: String = "", mark: Color = Color.Unspecified): AnnotatedString = buildAnnotatedString {
     append(text)
+    if (find.isNotBlank()) for ((from, to) in ThreadFind.spans(text, find)) addStyle(SpanStyle(background = mark), from, to)
     for (m in linkPattern.findAll(text)) {
         val url = m.value.trimEnd('.', ',', ')', '!', '?', ';', ':')
         addLink(
@@ -926,16 +1150,25 @@ private fun linked(text: String, color: Color): AnnotatedString = buildAnnotated
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Thread(store: Store, id: Long, openOther: (Long) -> Unit, back: () -> Unit) {
+private fun Thread(store: Store, id: Long, find: String, opening: Int, openOther: (Long) -> Unit, back: () -> Unit) {
     BackHandler(onBack = back)
-    val conv = loaded(store, id, initial = null as Conv?) { store.conv(id) } ?: return
+    // read, then looked at: "not read yet" and "not there" are different things
+    val got = loaded(store, id, initial = null as Pair<Boolean, Conv?>?) { true to store.conv(id) } ?: return
+    val conv = got.second
+    if (conv == null) {
+        // A notification, a link or a tile for a conversation since deleted here used to open a blank screen:
+        // it says so and lands on the inbox.
+        val chips = LocalChips.current
+        LaunchedEffect(id) { chips.say("That conversation is no longer in eumessages: it was deleted here."); back() }
+        return
+    }
     // the conversation in its own colour, if it has one — as a room is in eumeter
-    Tinted(conv.color.ifEmpty { null }) { ThreadBody(store, conv, openOther, back) }
+    Tinted(conv.color.ifEmpty { null }) { ThreadBody(store, conv, find, opening, openOther, back) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back: () -> Unit) {
+private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, openOther: (Long) -> Unit, back: () -> Unit) {
     val id = conv.id
     val context = LocalContext.current
     val look = LocalLook.current
@@ -995,7 +1228,17 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
     val suggestions = remember(version, conv.key) { InboxService.suggestions(conv.pkg, conv.key) }
     val ownReacts = remember(version, conv.key) { InboxService.reactButtons(conv.pkg, conv.key) }
     var draft by rememberSaveable(id) { mutableStateOf(conv.draft) }
-    var failed by remember { mutableStateOf(false) }
+    // "that didn't go" stays said through a rotation (it was lost with the screen)
+    var failed by rememberSaveable(id) { mutableStateOf(false) }
+    /** A send on its way to its route: Send waits for it, so one message never goes twice from two quick taps. */
+    var going by remember { mutableStateOf(false) }
+    // FINDING IN THIS CONVERSATION (ThreadFind): opened from a search it starts with those words, at the newest
+    // message that holds them; the magnifier in the bar opens the same bar empty. Kept per opening, not per thread.
+    var finding by rememberSaveable(id, opening) { mutableStateOf(found.isNotBlank()) }
+    var find by rememberSaveable(id, opening) { mutableStateOf(found) }
+    var findAt by rememberSaveable(id, opening) { mutableStateOf(0) }
+    // a file picked to send, waiting for the person's yes (it leaves through the conversation's own app)
+    var attaching by remember { mutableStateOf<List<Pictures.Held>?>(null) }
     var menu by remember { mutableStateOf(false) }
     var sendMenu by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<File?>(null) }
@@ -1025,18 +1268,48 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
         while (pending.any { !it.waiting && it.due - System.currentTimeMillis() < 90_000 }) { now = System.currentTimeMillis(); delay(500) }
     }
 
-    fun goNow(text: String) {
-        if (InboxService.reply(context, conv.pkg, conv.key, text)) {
-            draft = ""; failed = false
-            scope.launch(Dispatchers.IO) { store.addOutgoing(id, text, System.currentTimeMillis()) }
-        } else { failed = true; store.bump() }
+    val chips = LocalChips.current
+    /**
+     * Out by the one door (Sending): the row is written with how it stands, and the composer is emptied only once
+     * the words were taken. [after] = what to do when they were (a waiting message is taken off the list then,
+     * never before: it used to be removed first and was lost when the send failed).
+     */
+    fun goNow(text: String, fromBox: Boolean = true, after: () -> Unit = {}) {
+        if (going) return
+        going = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { Sending.send(context, store, conv, text) }.getOrDefault(false) }
+            going = false
+            if (ok) { if (fromBox && draft.trim() == text) draft = ""; failed = false; after() }
+            else if (fromBox) { failed = true; store.bump() }
+            else chips.say("That didn't go from here: the reply path for this conversation has closed. It is still waiting below.")
+        }
+    }
+    /** Handed to the conversation's own app with the words ready: a line that says so (never "sent"), and only once the app opened. */
+    fun handOver(text: String, after: () -> Unit = {}) {
+        if (InboxService.handOff(context, conv.pkg, conv.key, text)) {
+            if (text.isNotBlank()) scope.launch(Dispatchers.IO) { Sending.handed(store, id, text) }
+            if (draft.trim() == text) draft = ""
+            after()
+        } else chips.say("$app didn't open, so nothing was sent. Your words are still here.")
+    }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val held = withContext(Dispatchers.IO) { Pictures.hold(context, uris) }
+            if (held.isEmpty()) chips.say("That file couldn't be read, so there is nothing to send.") else attaching = held
+        }
     }
     fun goAt(text: String, due: Long) {
         draft = ""; failed = false
         scope.launch(Dispatchers.IO) { store.addPending(id, text, due); Later.arm(context) }
     }
     fun send(text: String) { if (look.holdSeconds > 0) goAt(text, System.currentTimeMillis() + look.holdSeconds * 1000L) else goNow(text) }
-    val chips = LocalChips.current
+    // where the words asked for stand in the list (newest first), and the one being looked at
+    val matches = remember(lines, find, finding) { if (finding) ThreadFind.matches(lines.map { (it as? Line.Bubble)?.m?.text }, find) else emptyList() }
+    val current = matches.getOrNull(findAt.coerceIn(0, (matches.size - 1).coerceAtLeast(0)))
+    LaunchedEffect(current, finding) { if (finding && current != null) listState.scrollToItem(current) }
+    BackHandler(finding) { finding = false; find = "" }
     val doors = ReactDoors(
         app, canReply, ownReacts,
         pressOwn = { label ->
@@ -1054,11 +1327,25 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                 Text(conv.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(app, conv.context).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (!OwnRoutes.owns(conv.pkg, conv.key)) IconButton(onClick = { InboxService.open(context, conv.pkg, conv.key) }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in $app") }
+            IconButton(onClick = { finding = !finding; if (!finding) find = "" }) { Icon(Icons.Outlined.Search, "Search in this conversation") }
+            if (!OwnRoutes.owns(conv.pkg, conv.key)) IconButton(onClick = { if (!InboxService.open(context, conv.pkg, conv.key)) chips.say("$app didn't open.") }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in $app") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                 ConvMenu(store, conv, menu, { menu = false }, onGone = back, person = true)
             }
+        }
+        // the find bar: the words, which match of how many, older / newer, close
+        if (finding) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = find, onValueChange = { find = it; findAt = 0 }, singleLine = true, shape = RoundedCornerShape(26.dp),
+                placeholder = { Text("Search in this conversation") }, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            EuLabel(if (find.isBlank()) "" else ThreadFind.label(if (matches.isEmpty()) -1 else findAt.coerceIn(0, matches.size - 1), matches.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // the list runs newest first: one further on is one older
+            IconButton(enabled = matches.size > 1, onClick = { findAt = ThreadFind.step(findAt, matches.size, 1) }) { Icon(Icons.Outlined.KeyboardArrowUp, "Older match") }
+            IconButton(enabled = matches.size > 1, onClick = { findAt = ThreadFind.step(findAt, matches.size, -1) }) { Icon(Icons.Outlined.KeyboardArrowDown, "Newer match") }
+            IconButton(onClick = { finding = false; find = "" }) { Icon(Icons.Outlined.Close, "Close search") }
         }
         // the same person, reached through other apps: one tap across
         if (elsewhere.isNotEmpty()) Row(
@@ -1071,7 +1358,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
         // read here, not there: said plainly, with the one button that changes it
         if (unreadThere) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Still unread in $app: reading here tells nobody.", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { InboxService.markReadThere(context, conv.pkg, conv.key); store.bump() }) { EuLabel("Mark read there") }
+            TextButton(onClick = { if (!InboxService.markReadThere(context, conv.pkg, conv.key)) chips.say("$app's own “mark as read” has gone with its notification."); store.bump() }) { EuLabel("Mark read there") }
         }
         HorizontalDivider()
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, reverseLayout = true, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
@@ -1081,7 +1368,20 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                         // the day, said quietly between its messages
                         Text(l.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    is Line.Bubble -> BubbleRow(store, l, picked == l.m.id, { picked = if (picked == l.m.id) -1 else l.m.id }, doors) { shown = it }
+                    is Line.Bubble -> BubbleRow(
+                        store, l, picked == l.m.id, { picked = if (picked == l.m.id) -1 else l.m.id }, doors,
+                        find = if (finding) find else "", found = finding && current == i,
+                        retry = {
+                            // by the same route, in the same row; a route that has closed is said, and the words stay
+                            scope.launch { if (!withContext(Dispatchers.IO) { Sending.retry(context, store, conv, l.m) }) chips.say(if (conv.pkg == Sms.PKG) "eumessages is no longer this phone's SMS app, so it can't send this. Copy it, or put it back in the box." else "The link this went by is closed, so it can't go from here now. Copy it, or put it back in the box.") }
+                        },
+                        putBack = {
+                            // the words return to the composer (joined to what is there) and the line goes: nothing is lost
+                            draft = listOf(draft, l.m.text).filter { it.isNotBlank() }.joinToString("\n")
+                            scope.launch(Dispatchers.IO) { store.deleteMsg(l.m.id) }
+                        },
+                        remove = { scope.launch(Dispatchers.IO) { store.deleteMsg(l.m.id) } },
+                    ) { shown = it }
                 }
             }
         }
@@ -1097,8 +1397,12 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                     when { p.waiting -> "Its time came, and it could not go from here"; left < 90 -> "Goes in $left s"; else -> "Goes ${momentLabel(context, p.due)}" },
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (p.waiting) TextButton(onClick = { if (InboxService.handOff(context, conv.pkg, conv.key, p.text)) scope.launch(Dispatchers.IO) { store.removePending(p.id) } else chips.say("$app didn't open, so nothing was sent. It is kept here.") }) { EuLabel("Send in $app") }
-                else if (left >= 90) TextButton(onClick = { scope.launch(Dispatchers.IO) { store.removePending(p.id); Later.arm(context) }; goNow(p.text) }) { EuLabel("Send now") }
+                if (p.waiting) TextButton(onClick = { handOver(p.text) { scope.launch(Dispatchers.IO) { store.removePending(p.id) } } }) { EuLabel("Send in $app") }
+                // taken off the waiting list only once it has gone: a "Send now" that fails leaves it waiting, and says so
+                else if (left >= 90) TextButton(enabled = !going, onClick = {
+                    if (canReply) goNow(p.text, fromBox = false) { scope.launch(Dispatchers.IO) { store.removePending(p.id); Later.arm(context) } }
+                    else handOver(p.text) { scope.launch(Dispatchers.IO) { store.removePending(p.id); Later.arm(context) } }
+                }) { EuLabel(if (canReply) "Send now" else "Send in $app") }
                 TextButton(onClick = {
                     // taken back: the words return to the composer if it is empty, and are never lost otherwise
                     if (draft.isBlank()) draft = p.text
@@ -1124,7 +1428,12 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
         ) { for (s in suggestions) Chip(s, null, false) { draft = s } }
         // Writing is always possible. With the notification's reply path live the words go straight out;
         // without it they are handed to the app's own composer for this chat, ready to send there.
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.Bottom) {
+            // ATTACH: a picture or a file. eumessages' own routes carry words only, so it is handed to the
+            // conversation's own app, attached — after saying so (the dialog below).
+            IconButton(onClick = { runCatching { pickFiles.launch("*/*") }.onFailure { chips.say("No file picker opened on this phone.") } }, modifier = Modifier.padding(bottom = 4.dp)) {
+                Icon(Icons.Outlined.AttachFile, "Attach a picture or file", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             OutlinedTextField(
                 value = draft, onValueChange = { draft = it; failed = false }, modifier = Modifier.weight(1f), maxLines = 5,
                 shape = RoundedCornerShape(20.dp), placeholder = { Text(if (canReply) "Reply through $app" else "Write here, send in $app") },
@@ -1151,12 +1460,8 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                 Modifier.padding(bottom = 4.dp).size(48.dp).clip(CircleShape)
                     .background(if (ready) c.primary.copy(alpha = 0.20f) else c.surfaceVariant)
                     .combinedClickable(
-                        enabled = ready || !canReply,
-                        onClick = {
-                            if (canReply) send(draft.trim())
-                            else if (InboxService.handOff(context, conv.pkg, conv.key, draft.trim())) draft = ""
-                            else chips.say("$app didn't open, so nothing was sent. Your words are still here.")
-                        },
+                        enabled = (ready || !canReply) && !going,
+                        onClick = { if (canReply) send(draft.trim()) else handOver(draft.trim()) },
                         onLongClick = { if (ready) sendMenu = true },      // held: the same choice of when it goes
                     ),
                 contentAlignment = Alignment.Center,
@@ -1175,10 +1480,40 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
     }
     shown?.let { f -> PictureView(f) { shown = null } }
     if (laterOpen) LaterDialog(store, conv) { laterOpen = false }
+    attaching?.let { files ->
+        val target = Pictures.targetOf(context, conv)?.let { appLabel(context, it) }
+        val what = if (files.size == 1) "“${files[0].name}”" else "${files.size} files"
+        AlertDialog(
+            onDismissRequest = { attaching = null },
+            title = { Text(if (target != null) "Send $what in $target?" else "Can't send $what from here") },
+            text = {
+                Text(
+                    if (target != null) "eumessages sends words only. This opens $target on this chat with $what attached" + (if (draft.isNotBlank()) " and your words" else "") + "; you press send there."
+                    else "eumessages is this phone's SMS app and can't send pictures or files by text yet. Nothing was sent.",
+                )
+            },
+            confirmButton = {
+                if (target != null) TextButton({
+                    val text = draft.trim()
+                    if (Pictures.handOff(context, conv, files, text)) {
+                        scope.launch(Dispatchers.IO) { Sending.handed(store, id, Pictures.handedLine(files, text)) }
+                        draft = ""; attaching = null
+                    } else { attaching = null; chips.say("$target didn't open, so nothing was sent. Your words are still here.") }
+                }) { EuLabel("Open $target") } else TextButton({ attaching = null }) { EuLabel("OK") }
+            },
+            dismissButton = { if (target != null) TextButton({ attaching = null }) { EuLabel("Cancel") } },
+        )
+    }
 }
 
 @Composable
-private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () -> Unit, doors: ReactDoors, show: (File) -> Unit) {
+private fun BubbleRow(
+    store: Store, l: Line.Bubble, picked: Boolean, pick: () -> Unit, doors: ReactDoors,
+    /** The words being looked for in this conversation ("" = none), and whether this is the match being looked at. */
+    find: String = "", found: Boolean = false,
+    retry: () -> Unit = {}, putBack: () -> Unit = {}, remove: () -> Unit = {},
+    show: (File) -> Unit,
+) {
     val m = l.m
     val c = MaterialTheme.colorScheme
     val look = LocalLook.current
@@ -1193,11 +1528,16 @@ private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () ->
     // Surface steps, not fills: theirs one step up from the page, the person's own the same step with a breath of the accent.
     val fill = if (m.out) lerp(c.surfaceVariant, c.primary, 0.14f) else c.surfaceVariant
     var showWas by remember(m.id) { mutableStateOf(false) }
+    // HOW IT WENT (Sending): a message that has not gone is not drawn as one that has — outlined, not filled
+    val unsent = m.out && m.state != Sending.SENT
+    val stateLine = if (m.out) Sending.line(m.state, doors.app) else null
     Column(Modifier.fillMaxWidth().padding(top = if (l.first) (if (look.compact) 4.dp else 6.dp) else 2.dp), horizontalAlignment = if (m.out) Alignment.End else Alignment.Start) {
         if (l.showSender) Text(m.sender, Modifier.padding(start = if (plain) 2.dp else 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         Column(
             Modifier.widthIn(max = 320.dp).clip(shape)
-                .then(if (plain) Modifier else Modifier.background(fill))
+                .then(if (plain) Modifier else if (unsent) Modifier.border(1.dp, if (m.state == Sending.FAILED) c.error else c.outline, shape) else Modifier.background(fill))
+                // the match being looked at wears the accent's ring
+                .then(if (found) Modifier.border(2.dp, c.primary, shape) else Modifier)
                 .clickable(onClick = pick)
                 .padding(horizontal = if (plain) 2.dp else 12.dp, vertical = if (look.compact) 4.dp else 7.dp),
         ) {
@@ -1210,7 +1550,7 @@ private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () ->
             }
             // all shown text is selectable; web addresses in it open. A message its sender deleted keeps its words, greyed.
             if (file == null || m.text != "[picture]") SelectionContainer {
-                Text(linked(m.text, c.primary), style = MaterialTheme.typography.bodyLarge, color = if (m.gone) c.onSurfaceVariant else c.onSurface)
+                Text(linked(m.text, c.primary, find, c.primary.copy(alpha = 0.28f)), style = MaterialTheme.typography.bodyLarge, color = if (m.gone) c.onSurfaceVariant else c.onSurface)
             }
             if (showWas && m.was != null) SelectionContainer {
                 Text("Before: " + m.was, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
@@ -1218,30 +1558,53 @@ private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () ->
             // under EVERY message: when it came, and what became of it — small and muted
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
-                val marks = listOfNotNull("Deleted by sender".takeIf { m.gone }, "Edited".takeIf { m.was != null }, clock(context, m.time))
+                val marks = listOfNotNull(stateLine, "Deleted by sender".takeIf { m.gone }, "Edited".takeIf { m.was != null }, clock(context, m.time))
                 Text(
-                    marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant.copy(alpha = 0.8f), maxLines = 1,
+                    marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = if (m.out && m.state == Sending.FAILED) c.error else c.onSurfaceVariant.copy(alpha = 0.8f), maxLines = 1,
                     modifier = if (m.was != null) Modifier.clickable { showWas = !showWas } else Modifier,
                 )
             }
         }
         if (l.reactions.isNotEmpty()) ReactionChips(l.reactions, m.out)
-        // a tapped message offers what can be done with it
-        if (picked) Row(verticalAlignment = Alignment.CenterVertically) {
+        // NOT SENT: Retry in sight under the bubble, without a tap to find it. HANDED: eumessages can't see the
+        // other app send it, so the line says only what it knows, and the words can be put back.
+        if (m.out && m.state == Sending.FAILED) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = retry) { EuLabel("Retry") }
+            TextButton(onClick = putBack) { EuLabel("Put back in the box") }
+            TextButton(onClick = remove) { EuLabel("Remove", color = c.error) }
+        }
+        if (m.out && m.state == Sending.HANDED && picked) Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { pick(); putBack() }) { EuLabel("Put back in the box") }
+            TextButton(onClick = { pick(); remove() }) { EuLabel("Remove this line") }
+        }
+        // a tapped message offers what can be done with it — each with its word (they were four bare icons)
+        if (picked) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             val tint = c.onSurfaceVariant
             ReactButton(doors, tint, pick)
-            IconButton(onClick = { pick(); scope.launch(Dispatchers.IO) { store.setStar(m.id, !m.star) } }) {
-                Icon(if (m.star) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, if (m.star) "Unkeep" else "Keep", tint = if (m.star) c.primary else tint)
+            BubbleAct(if (m.star) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, if (m.star) "Unkeep" else "Keep", if (m.star) c.primary else tint) {
+                pick(); scope.launch(Dispatchers.IO) { store.setStar(m.id, !m.star) }
             }
-            IconButton(onClick = {
+            val chips = LocalChips.current
+            BubbleAct(Icons.Outlined.ContentCopy, "Copy", tint) {
                 pick()
-                context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("message", m.text))
-            }) { Icon(Icons.Outlined.ContentCopy, "Copy", tint = tint) }
-            IconButton(onClick = {
+                val clip = context.getSystemService(android.content.ClipboardManager::class.java)
+                if (clip == null || runCatching { clip.setPrimaryClip(android.content.ClipData.newPlainText("message", m.text)) }.isFailure) chips.say("The phone didn't take the copy.")
+            }
+            BubbleAct(Icons.Outlined.Share, "Share", tint) {
                 pick()
                 runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.text), null)) }
-            }) { Icon(Icons.Outlined.Share, "Share", tint = tint) }
+                    .onFailure { chips.say("No app on this phone took the share.") }
+            }
         }
+    }
+}
+
+/** One thing to do with a tapped message: its icon AND its word (docs/FAMILY_UI.md §4: an icon alone only for the handful everyone knows). */
+@Composable
+private fun BubbleAct(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Icon(icon, null, Modifier.size(18.dp), tint = tint); Spacer(Modifier.width(4.dp))
+        EuLabel(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -1284,7 +1647,10 @@ private fun ReactButton(doors: ReactDoors, tint: Color, pick: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val note = MaterialTheme.typography.bodySmall
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.AddReaction, "React", tint = tint) }
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Icon(Icons.Outlined.AddReaction, null, Modifier.size(18.dp), tint = tint); Spacer(Modifier.width(4.dp))
+            EuLabel("React", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (doors.own.isNotEmpty()) {
                 Text("${doors.app}'s own buttons", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
@@ -1304,20 +1670,10 @@ private fun ReactButton(doors: ReactDoors, tint: Color, pick: () -> Unit) {
     }
 }
 
-@Composable
-internal fun PictureView(file: File, close: () -> Unit) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val bmp by produceState<ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { decode(file, 2560) } }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)).clickable(onClick = close), contentAlignment = Alignment.Center) {
-            bmp?.let { Image(it, "Picture", Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit) }
-        }
-    }
-}
-
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit, openMirror: () -> Unit, atSms: Boolean = false, back: () -> Unit) {
+private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit, openMirror: () -> Unit, at: Int = 0, back: () -> Unit) {
     BackHandler(onBack = back)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1333,7 +1689,12 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
     var contactsOn by remember { mutableStateOf(Contacts.allowed(context)) }
     val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsOn = it }
     val homeApp by produceState(false) { value = withContext(Dispatchers.IO) { Launcher.available(context) } }
-    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) store.deliver = true }
+    val chips = LocalChips.current
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) store.deliver = true
+        // a refusal used to leave the switch off without a word
+        else chips.say("Android didn't allow eumessages to notify, so the switch stays off. It can be allowed in the phone's Settings › Apps › eumessages.")
+    }
     var askWipe by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var importing by remember { mutableStateOf(false) }
@@ -1354,7 +1715,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
         EuTopBar("Settings", back)
         // from the welcome page's SMS line: open at Text messages (the item after Notification access)
         val settingsList = androidx.compose.foundation.lazy.rememberLazyListState()
-        LaunchedEffect(atSms) { if (atSms) settingsList.scrollToItem(1) }
+        LaunchedEffect(at) { if (at > 0) settingsList.scrollToItem(at) }
         LazyColumn(Modifier.fillMaxSize(), state = settingsList, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
             item {
                 Text("Notification access", style = MaterialTheme.typography.titleMedium)
@@ -1453,6 +1814,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                     Text(appLabel(context, s.pkg), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (deliver) IconButton(onClick = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, s.pkg)) }
+                            .onFailure { chips.say("${appLabel(context, s.pkg)}'s notification setting didn't open. It is in the phone's Settings › Apps.") }
                     }) { Icon(Icons.Outlined.Notifications, "${appLabel(context, s.pkg)}'s own notification setting", tint = muted) }
                     EuSwitch(checked = s.included, onCheckedChange = { on -> scope.launch(Dispatchers.IO) { store.setIncluded(s.pkg, on) } })
                 }
@@ -1625,9 +1987,12 @@ private fun ComputerSettings(store: Store) {
     val peer = remember(v) { store.linkPeer }
     val state by Link.state.collectAsState()
     var allowed by remember { mutableStateOf(Link.allowed(context)) }
+    val chips = LocalChips.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         allowed = ok
         if (ok) { store.link = true; Link.start(context) }
+        // a refusal used to leave the switch off without a word
+        else chips.say("Android didn't allow eumessages to use Bluetooth devices, so the link stays off. It can be allowed in the phone's Settings › Apps › eumessages.")
     }
     Text("Computer", style = MaterialTheme.typography.titleMedium)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

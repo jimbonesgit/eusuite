@@ -155,21 +155,46 @@ object Sms {
         }
     }
 
+    /** The conversation picture messages land their line in when the announcement named no sender. */
+    const val MMS_NOBODY = "Picture messages"
+
+    /**
+     * A picture or group message was announced and eumessages can't fetch it yet (stage SMS2). It says so WHERE
+     * THE PERSON LOOKS FOR THAT SENDER'S MESSAGES: a line in their conversation (docs/USABILITY_2026-11-21.md
+     * U17 — it used to be only a notification without a name, and nothing in the inbox; with notifications
+     * refused, nothing at all). The line counts as unread and notifies like any text.
+     */
+    internal fun mmsArrived(context: Context, from: String?) {
+        val store = Store.get(context)
+        val former = formerApp(context)?.let { appLabel(context, it) }
+        val line = SmsRules.mmsLine(former)
+        val now = System.currentTimeMillis()
+        val landed = runCatching {
+            if (from != null) {
+                val conv = convFor(context, store, from)
+                val title = store.conv(conv)?.title ?: from
+                store.ingest(PKG, Parsed(SmsRules.key(from), title, group = false, styled = true, messages = listOf(Incoming(title, line, now, out = false)), addr = from))
+            } else store.ingest(PKG, Parsed("t:$MMS_NOBODY", MMS_NOBODY, group = false, styled = true, messages = listOf(Incoming(MMS_NOBODY, line, now, out = false))))
+        }.getOrNull() ?: return
+        if (landed.fresh > 0 && Notifier.allowed(context)) Notifier.post(context, store, landed.conv, quiet = false)
+    }
+
     // ── sending ─────────────────────────────────────────────────────────────
 
     const val ACTION_SENT = "com.eumeter.eumessages.SMS_SENT"
 
     /** Hands [text] to the phone for the conversation [key]; false when eumessages isn't the SMS app or has no number for it. */
-    fun send(context: Context, key: String, text: String): Boolean {
+    fun send(context: Context, key: String, text: String, row: Long = -1): Boolean {
         if (!isDefault(context) || text.isBlank()) return false
         val store = Store.get(context)
         val conv = store.convByKey(PKG, key) ?: return false
         val to = conv.addr.ifBlank { return false }
-        return sendTo(context, to, text, conv.id)
+        return sendTo(context, to, text, conv.id, row)
     }
 
     @Suppress("DEPRECATION")
-    internal fun sendTo(context: Context, to: String, text: String, conv: Long = -1): Boolean = runCatching {
+    /** [msg] = the message's row in eumessages' store: the phone's report on each part is written there (SmsSentReceiver). */
+    internal fun sendTo(context: Context, to: String, text: String, conv: Long = -1, msg: Long = -1): Boolean = runCatching {
         val sms = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else SmsManager.getDefault()
         // written down as sent first: the SMS app keeps the sent box (Android writes it only for other apps)
         val row = context.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, ContentValues().apply {
@@ -180,7 +205,7 @@ object Sms {
         val sent = ArrayList<PendingIntent>()
         for (i in parts.indices) sent += PendingIntent.getBroadcast(
             context, (System.nanoTime() and 0x7fffffff).toInt() + i,
-            Intent(context, SmsSentReceiver::class.java).setAction(ACTION_SENT).putExtra("conv", conv).putExtra("row", row?.toString()),
+            Intent(context, SmsSentReceiver::class.java).setAction(ACTION_SENT).putExtra("conv", conv).putExtra("row", row?.toString()).putExtra("msg", msg),
             PendingIntent.FLAG_IMMUTABLE,
         )
         sms.sendMultipartTextMessage(to, null, parts, sent, null)
@@ -239,29 +264,23 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 
 /**
  * A picture or group message's arrival (WAP_PUSH_DELIVER, sent only to the
- * SMS app). Not fetched yet (stage SMS2): eumessages says so in a line of
- * its own, so nothing arrives unseen.
+ * SMS app). Not fetched yet (stage SMS2): eumessages says so in a line in
+ * the sender's own conversation ([Sms.mmsArrived]), so nothing arrives unseen.
  */
 class MmsDeliverReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
-        runCatching {
-            val nm = context.getSystemService(android.app.NotificationManager::class.java)
-            val ch = "mms_notice"
-            nm.createNotificationChannel(android.app.NotificationChannel(ch, "Picture messages", android.app.NotificationManager.IMPORTANCE_DEFAULT))
-            nm.notify(
-                Int.MAX_VALUE - 21,
-                androidx.core.app.NotificationCompat.Builder(context, ch).setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
-                    .setContentTitle("A picture message arrived")
-                    .setContentText("eumessages can't fetch picture messages yet. Make your former SMS app the SMS app again to receive them.")
-                    .setStyle(androidx.core.app.NotificationCompat.BigTextStyle())
-                    .build(),
-            )
-        }
+        val from = SmsRules.mmsFrom(intent.getByteArrayExtra("data"))
+        val done = goAsync()
+        Thread { try { Sms.mmsArrived(context.applicationContext, from) } finally { done.finish() } }.start()
     }
 }
 
-/** How a text that was handed to the phone went: a failure is told in the conversation's own notification line. */
+/**
+ * How a text that was handed to the phone went, written on the message's own row: its bubble then says sent, or
+ * "Not sent · Retry" (Sending). A failure is ALSO told in a notification, for when the thread isn't on screen —
+ * never only there: a notification is not shown at all when notifications are refused.
+ */
 class SmsSentReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Sms.ACTION_SENT) return
@@ -271,12 +290,15 @@ class SmsSentReceiver : BroadcastReceiver() {
             context.contentResolver.update(row, ContentValues().apply { put(Telephony.Sms.TYPE, if (ok) SmsRules.TYPE_SENT else 5 /* failed */) }, null, null)
         }
         val conv = intent.getLongExtra("conv", -1)
-        if (!ok && conv >= 0) {
-            val done = goAsync()
-            Thread {
-                try { Notifier.note(context, Store.get(context), conv, "A text didn't go: the phone couldn't send it. Your words are in the conversation.") } finally { done.finish() }
-            }.start()
-        }
+        val msg = intent.getLongExtra("msg", -1)
+        val done = goAsync()
+        Thread {
+            try {
+                val store = Store.get(context)
+                store.sendResult(msg, ok)
+                if (!ok && conv >= 0) Notifier.note(context, store, conv, "A text didn't go: the phone couldn't send it. It is in the conversation, marked Not sent.")
+            } finally { done.finish() }
+        }.start()
     }
 }
 
@@ -293,7 +315,9 @@ class SmsRespondService : Service() {
             val store = Store.get(this)
             val key = SmsRules.key(to)
             val conv = store.convByKey(Sms.PKG, key)?.id ?: store.convForShortcut(Sms.PKG, key, to).also { store.setAddr(it, to) }
-            if (Sms.sendTo(this, to, text, conv)) store.addOutgoing(conv, text, System.currentTimeMillis())
+            // written down as sending, then as the phone reports it: a reply from the call screen that didn't go says so in its thread
+            val row = store.addOutgoing(conv, text, System.currentTimeMillis(), Sending.SENDING)
+            if (!Sms.sendTo(this, to, text, conv, row)) store.sendResult(row, false)
             stopSelf(startId)
         }.start() else stopSelf(startId)
         return START_NOT_STICKY

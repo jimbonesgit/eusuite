@@ -141,7 +141,8 @@ internal fun InboxSelectionBar(
             onDismissRequest = { askDelete = false },
             title = { Text(if (n == 1) "Delete this conversation?" else "Delete $n conversations?") },
             text = { Text(deleteWords(picked.map { it.title }, texts, from = "the apps they came from") + (if (pickedMail.isNotEmpty()) " eumail's mail is not touched." else "")) },
-            confirmButton = { TextButton({ askDelete = false; each { store.deleteConv(it.id) } }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
+            // gone from the list at once; the chip that says so has Undo for its few seconds (Deleting)
+            confirmButton = { TextButton({ askDelete = false; val going = picked; selection.clear(); Deleting.delete(store, chips, going) }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ askDelete = false }) { EuLabel("Cancel") } },
         )
     }

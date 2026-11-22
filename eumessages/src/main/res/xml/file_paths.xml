@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What eumessages' FileProvider may lend out, one file at a time: a picture it kept (Share), and the copy of a
+     file on its way to a conversation's own app (attach / a share passed on). -->
+<paths>
+    <files-path name="media" path="media/" />
+    <cache-path name="handoff" path="handoff/" />
+</paths>

@@ -21,6 +21,9 @@ object DeskHeldRead {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Where a held read that did not reach its place is said (the window's chips, while there is a window). */
+    @Volatile var trouble: ((String) -> Unit)? = null
+
     fun of(store: Store) = HeldReads({ store.pref("heldReads").ifBlank { null } }, { store.setPref("heldReads", it) })
 
     /** What a read of several did: the batch to undo by, and where it goes / what stays unread there (by name). */
@@ -78,7 +81,10 @@ object DeskHeldRead {
             runCatching { link?.read(c) }
             runCatching { bus?.seen(c.id) }
         }
-        if (batch.mail.isNotEmpty()) runCatching { mail?.markRead(batch.mail) }
+        // the chip said "also in eumail"; if eumail has closed since, its mail is still unread there — said, and the
+        // list shows it unread again at its next look
+        if (batch.mail.isNotEmpty() && mail != null && runCatching { mail.markRead(batch.mail) }.getOrDefault(false) != true)
+            trouble?.invoke("eumail did not answer, so its mail stays unread there.")
         store.bump()
     }
 }

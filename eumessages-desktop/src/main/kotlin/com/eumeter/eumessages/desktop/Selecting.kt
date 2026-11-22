@@ -61,6 +61,8 @@ internal fun InboxSelectionBar(
     store: Store, bus: Bus?, link: Link?, selection: EuSelection<String>, shown: List<Conv>,
     /** eumail's threads the list shows, picked like any conversation (Picks), and its door. */
     shownMail: List<MailView.Thread> = emptyList(), mail: DeskEumail? = null,
+    /** Delete, by the window's one path (Deleting.kt): out of sight at once, Undo on the chip. */
+    delete: (List<Conv>) -> Unit,
 ) {
     val chips = LocalChips.current
     val picked = com.eumeter.eumessages.Picks.convs(selection.keys, shown) { it.id }
@@ -74,7 +76,9 @@ internal fun InboxSelectionBar(
     /** Unread again: conversations here, eumail's threads in eumail — or said that it can't. */
     fun markUnread() {
         val list = picked.filter { it.unread == 0 }; val threads = pickedMail.filter { it.unread == 0 }.map { it.id }
-        for (c in list) runCatching { store.markUnread(c.id) }
+        // one that would not change is said, not skipped in silence
+        val missed = list.count { c -> runCatching { store.markUnread(c.id) }.isFailure }
+        if (missed > 0) chips.say(couldNot(missed))
         if (threads.isNotEmpty()) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             if (mail?.canMarkRead() == true) { mail.markUnread(threads); store.bump() }
             else chips.say(com.eumeter.eumessages.ReadReach.mailLine(false))
@@ -85,7 +89,8 @@ internal fun InboxSelectionBar(
     fun each(end: Boolean = true, block: (Conv) -> Unit) {
         val list = picked
         if (end) selection.clear()
-        for (c in list) runCatching { block(c) }
+        val missed = list.count { c -> runCatching { block(c) }.isFailure }
+        if (missed > 0) chips.say(couldNot(missed))
     }
     val tip = EuMouseTooltip
     EuSelectionBar(selection.size, onClose = { selection.clear() }, tooltip = tip) {
@@ -124,15 +129,18 @@ internal fun InboxSelectionBar(
     }
     if (askDelete) {
         val n = picked.size
-        AlertDialog(
-            onDismissRequest = { askDelete = false },
-            title = { Text(if (n == 1) "Delete ${picked[0].title}?" else "Delete $n conversations?") },
-            text = { Text("Their messages are removed from eumessages on this computer. Nothing changes in the apps they came from." + (if (pickedMail.isNotEmpty()) " eumail's mail is not touched." else "")) },
-            confirmButton = { TextButton({ askDelete = false; each { store.deleteConv(it.id) } }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ askDelete = false }) { Text("Cancel") } },
+        // the family's ask (eu-look EuConfirm); after it the chip offers Undo for a few seconds (Deleting.kt)
+        com.eumeter.look.EuConfirm(
+            title = if (n == 1) "Delete ${picked[0].title}?" else "Delete $n conversations?", confirm = "Delete", destructive = true,
+            text = "Their messages are removed from eumessages on this computer. Nothing changes in the apps they came from." +
+                (if (pickedMail.isNotEmpty()) " eumail's mail is not touched." else "") + " Undo is offered for a few seconds; after that it is final.",
+            onConfirm = { askDelete = false; val list = picked; selection.clear(); delete(list) }, onDismiss = { askDelete = false },
         )
     }
 }
+
+/** Said when a change to some picked conversations did not take (the store refused it). */
+private fun couldNot(n: Int) = if (n == 1) "One conversation could not be changed." else "$n conversations could not be changed."
 
 /** The chip after a read of several: where it went and what stays unread there, with Undo ([DeskHeldRead]). */
 internal fun offerUndo(chips: com.eumeter.look.EuChips, store: Store, done: DeskHeldRead.Marked) {

@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">eumessages</string>
+    <string name="shortcut_new">New message</string>
+    <string name="shortcut_unread">Unread</string>
+    <string name="shortcut_search">Search</string>
 </resources>

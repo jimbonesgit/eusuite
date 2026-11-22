@@ -32,4 +32,31 @@ object SmsRules {
     const val TYPE_SENT = 2
     fun isOut(type: Int) = type != TYPE_INBOX
     fun kept(type: Int) = type == TYPE_INBOX || type == TYPE_SENT
+
+    // ── a picture message's announcement ────────────────────────────────────
+
+    private val plmn = "/TYPE=PLMN".toByteArray(Charsets.US_ASCII)
+
+    /**
+     * Who a picture message is from, read out of its announcement (the WAP push's bytes, an MMS
+     * "notification.ind"). The sender stands in it as text, "+447700900123/TYPE=PLMN"; an announcement
+     * names no recipient, so the first such address is the sender. Null = it named nobody (a sender who
+     * hides their number), or the bytes are not what was expected — the line then goes to a conversation
+     * of its own rather than to a wrong person.
+     */
+    fun mmsFrom(pdu: ByteArray?): String? {
+        if (pdu == null) return null
+        var at = -1
+        search@ for (i in 0..pdu.size - plmn.size) { for (j in plmn.indices) if (pdu[i + j] != plmn[j]) continue@search; at = i; break }
+        if (at <= 0) return null
+        var start = at
+        while (start > 0 && pdu[start - 1].toInt().toChar().let { it.isDigit() || it == '+' }) start--
+        val number = String(pdu, start, at - start, Charsets.US_ASCII)
+        return number.takeIf { n -> n.count { it.isDigit() } >= 3 }
+    }
+
+    /** The line put in the sender's conversation; [former] = the SMS app before eumessages, by name, if known. */
+    fun mmsLine(former: String?): String =
+        "A picture message arrived that eumessages can't show yet. To receive it, ask for it another way, or make " +
+            (former ?: "your earlier SMS app") + " the SMS app again (Settings › Text messages) and ask them to send it again."
 }

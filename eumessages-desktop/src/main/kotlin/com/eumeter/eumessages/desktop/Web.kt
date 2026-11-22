@@ -76,13 +76,16 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
 
     /** Whether Enter here sends this conversation's message through its page in eubrowser, now. */
     fun canSend(c: Conv): Boolean = c.title.isNotBlank() && (browserReady(c.pkg) || doers[c.pkg]?.ready?.invoke() == true)
+    /** Whether a message to a conversation in [pkg] would be sent from here, now (the New form says which way it will go). */
+    fun canSendTo(pkg: String): Boolean = browserReady(pkg) || doers[pkg]?.ready?.invoke() == true
     /** A browser is asking for work and has this service's page signed in. */
     fun browserReady(pkg: String): Boolean = pkg in ready && live()
 
     fun send(c: Conv, text: String) {
         failed = null
         val id = synchronized(this) { ++n }
-        val row = store.addOutgoing(c.id, text, System.currentTimeMillis())
+        // "sending" until the page says it went ([SendState]); never drawn as sent before that
+        val row = store.addOutgoing(c.id, text, System.currentTimeMillis(), SendState.SENDING)
         pending[id] = Sent(c.id, row, text)
         val job = JSONObject().put("send", id).put("pkg", c.pkg).put("title", c.title).put("phone", c.addr).put("group", c.group).put("text", text)
         val doer = doers[c.pkg]?.takeIf { it.ready() }
@@ -90,7 +93,7 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
             // one at a time: two messages never share the box
             direct.execute {
                 val (went, why) = runCatching { doer.send(job) }.getOrElse { false to "gone" }
-                if (went) { pending.remove(id); store.bump() } else fail(id, why(why))
+                if (went) went(id) else fail(id, why(why))
             }
             return
         }
@@ -98,11 +101,14 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
         clock.schedule({ fail(id, "The page did not answer.") }, 45, TimeUnit.SECONDS)
     }
 
+    /** The page said it went: only now is it "sent". */
+    private fun went(id: Long) { pending.remove(id)?.let { store.setSendState(it.row, SendState.SENT) } }
+
+    /** It did not go: the message stays in the thread as "Not sent · Retry", with [why] on it (kept with the row). */
     private fun fail(id: Long, why: String) {
         val s = pending.remove(id) ?: return
-        store.unsend(s.conv, s.row, s.text)
+        store.setSendState(s.row, SendState.FAILED, why)
         failed = s.conv to why
-        store.bump()
     }
 
     private fun serve(c: SocketChannel) = c.use {
@@ -124,8 +130,7 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
             }
             "done" -> {
                 val id = o.optLong("n")
-                if (o.optBoolean("ok")) { pending.remove(id); store.bump() }
-                else fail(id, why(o.optString("why")))
+                if (o.optBoolean("ok")) went(id) else fail(id, why(o.optString("why")))
                 JSONObject()
             }
             else -> JSONObject().put("error", "unknown")
@@ -156,7 +161,7 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
             return Path.of(runtime, "eumessages", "web.sock")
         }
 
-        /** The page's step that failed, said plainly. The text is back in the box either way. */
+        /** The page's step that failed, said plainly: shown on the message's bubble beside "Not sent". */
         internal fun why(code: String): String = when (code.substringBefore(':')) {
             "signed-out" -> "The service's own page is not signed in."
             "no-chat" -> "Could not find this conversation on the page in eubrowser."
@@ -166,7 +171,7 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
             "not-written" -> "The service's own page did not take the text; not sent."
             "not-confirmed" -> "The service's own page took the text but did not show it going. Look there before sending again."
             "gone" -> "The service's own page was closed before this was sent."
-            else -> "It could not be sent" + (if (code.isBlank()) "." else " ($code).")
+            else -> "The service's own page could not send it."
         }
     }
 }

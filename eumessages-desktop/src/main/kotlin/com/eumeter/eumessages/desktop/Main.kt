@@ -9,6 +9,8 @@ import androidx.compose.ui.semantics.semantics
 import com.eumeter.common.Reactions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +38,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -46,6 +52,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,8 +78,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -102,7 +114,11 @@ import com.eumeter.eumessages.MailThreadLine
 import com.eumeter.eumessages.MailView
 import com.eumeter.eumessages.WhichInboxesButton
 import com.eumeter.eumessages.WhichInboxesDialog
+import com.eumeter.look.EuConfirm
+import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuMouseTooltip
+import com.eumeter.look.EuTooltipBox
 import com.eumeter.eumessages.MailSortBar
 import com.eumeter.eumessages.sortThreads
 import com.eumeter.eumessages.rememberMailSort
@@ -163,6 +179,8 @@ fun main(args: Array<String>) {
     // a family link handed in at launch (eumeter's tile, when eumessages wasn't running)
     val linkArg = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
     if (!Instance.claim(store.home)) { Instance.ask(store.home, linkArg); return }
+    // this copy holds the folder: what the last run left half-done is put straight (a send cut short says so; a delete never undone is final)
+    store.resume()
     Look.load(store)
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eumessages") { com.eumeter.look.EuTide.enabled = it }
@@ -187,9 +205,11 @@ fun main(args: Array<String>) {
     fun openLink(text: String): Boolean {
         val l = com.eumeter.common.EuLink.parse(text)?.takeIf { it.app == com.eumeter.common.EuApps.EUMESSAGES.name && it.kind == "thread" } ?: return false
         val (pkg, key) = l.id.split('|', limit = 2).let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
-        val c = runCatching { store.convByKey(pkg, key) }.getOrNull() ?: return false
-        wanted.value = c.id; shown.value = true; raise.value++
-        return true
+        val c = runCatching { store.convByKey(pkg, key) }.getOrNull()
+        // a link to a conversation that is no longer here (deleted since): the window comes forward and says so
+        // (App: "That conversation is no longer here."), and the asker is still told it was not found
+        wanted.value = c?.id ?: GONE; shown.value = true; raise.value++
+        return c != null
     }
     Instance.watch(store.home, show = { shown.value = true; raise.value++ }, open = ::openLink, backup = store::writeBackup,
         bell = { op, req ->
@@ -203,22 +223,50 @@ fun main(args: Array<String>) {
         })
     linkArg?.let { openLink(it) }
     bus.onOpen = { wanted.value = it; shown.value = true; raise.value++ }
+    val keys = WindowKeys()
     application {
         Window(
-            onCloseRequest = { if (store.stayListening) shown.value = false else exitApplication() },
+            onCloseRequest = {
+                if (store.stayListening) {
+                    shown.value = false
+                    // THE WINDOW IS GONE BUT eumessages IS NOT (there is no tray icon): said once, the first time, by the
+                    // only thing still on screen — a notification of its own. Off the window's thread (it runs gdbus).
+                    if (store.pref("told.stays") != "1") {
+                        store.setPref("told.stays", "1")
+                        Thread({ bus.tell("eumessages is still listening", "Its window is closed; messages keep arriving. Open it again from the apps menu. To stop it: the gear, then Quit eumessages.") }, "eumessages-told").apply { isDaemon = true }.start()
+                    }
+                } else exitApplication()
+            },
             visible = shown.value, title = "eumessages", icon = painterResource("eumessages-icon.png"),
             state = rememberWindowState(size = DpSize(1080.dp, 740.dp)),
+            // Ctrl+F, Ctrl+N, Esc: heard by the window wherever the caret is, once nothing inside wanted the key
+            onKeyEvent = { keys.on(it) },
         ) {
             LaunchedEffect(raise.value) { if (raise.value > 0) { window.toFront(); window.requestFocus() } }
-            App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = ::exitApplication, mail = mail)
+            App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = ::exitApplication, mail = mail, keys = keys)
         }
     }
 }
 
+/** Asked to open a conversation that is not here: no row has this id, so the window says "no longer here". */
+private const val GONE = -1L
+
+/** The window's keys, handed to whoever is on screen ([App] answers them). */
+class WindowKeys { @Volatile var on: (KeyEvent) -> Boolean = { false } }
+
+/**
+ * What Enter did with a message. [told] = words for the line over the box (how it was handed over, or why
+ * nothing happened); [kept] = nothing took the message, so it stays in the box.
+ */
+class Outcome(val told: String = "", val kept: Boolean = false)
+
 private sealed interface Pane {
     data object None : Pane
-    data class Thread(val id: Long) : Pane
+    /** [find] = the words looked for inside it (Finding.kt); null = its find bar is closed. */
+    data class Thread(val id: Long, val find: String? = null) : Pane
     data object Settings : Pane
+    /** Starting a conversation (NewChat.kt). */
+    data object New : Pane
 }
 
 /** The whole window: the inbox down the left, what is open beside it. */
@@ -226,37 +274,89 @@ private sealed interface Pane {
 fun App(
     store: Store, bus: Bus?, link: Link? = null, wanted: Long? = null, taken: () -> Unit = {}, quit: () -> Unit = {},
     startOpen: Long? = null, startSettings: Boolean = false,
+    /** For pictures of the screens (tests): [startOpen] with its find bar on these words; the New form. */
+    startFind: String? = null, startNew: Boolean = false,
     /** eumail's mail (null = none: tests, or a build without it). */
     mail: DeskEumail? = null,
-    send: (Conv, String) -> String = { c, t ->
+    /** The window's keys (null = no window: tests; the keys then work while something inside holds the caret). */
+    keys: WindowKeys? = null,
+    send: (Conv, String) -> Outcome = { c, t ->
         when {
-            // through the service's own page in eubrowser: no phone needed
-            link?.web?.canSend(c) == true -> { link.web!!.send(c, t); "" }
-            // through the phone: sent, and nothing more to say
-            link != null && link.canSend(c) -> { link.send(c, t); "" }
-            link != null && link.chosen && Sources.label(c.pkg).isNotBlank() && (c.pkg == Sources.SIGNAL || c.pkg == Sources.WHATSAPP || !c.key.startsWith("t:")) ->
-                (if (link.up) "Your phone holds no way to answer ${c.title} right now (it gets one with their next message). " else "Your phone is not in reach. ") + Hand.send(store, c, t)
-            else -> Hand.send(store, c, t)
+            // through the service's own page in eubrowser: no phone needed. "Sending…" until the page says it went.
+            link?.web?.canSend(c) == true -> { link.web!!.send(c, t); Outcome() }
+            // through the phone: "Sending…" until the phone says it went
+            link != null && link.canSend(c) -> { link.send(c, t); Outcome() }
+            // no route of eumessages' own: handed to the program (Hand) — never written down as sent
+            else -> {
+                val why = if (link != null && link.chosen && Sources.label(c.pkg).isNotBlank() && (c.pkg == Sources.SIGNAL || c.pkg == Sources.WHATSAPP || !c.key.startsWith("t:")))
+                    (if (link.up) "Your phone holds no way to answer ${c.title} right now (it gets one with their next message). " else "Your phone is not in reach. ") else ""
+                Hand.send(store, c, t).let { Outcome(why + it.words, kept = !it.opened) }
+            }
         }
     },
 ) {
     val look by Look.state.collectAsState()
-    var pane by remember { mutableStateOf<Pane>(if (startSettings) Pane.Settings else startOpen?.let { Pane.Thread(it) } ?: Pane.None) }
-    LaunchedEffect(wanted) { if (wanted != null) { pane = Pane.Thread(wanted); taken() } }
+    var pane by remember { mutableStateOf<Pane>(if (startSettings) Pane.Settings else if (startNew) Pane.New else startOpen?.let { Pane.Thread(it, startFind) } ?: Pane.None) }
     val chips = remember { com.eumeter.look.EuChips() }
+    // SEVERAL AT ONCE (Selecting.kt): held here so Escape leaves it first, wherever the caret is
+    val selection = com.eumeter.look.rememberEuSelection<String>()
+    // the line over a conversation's box (how its last message was handed over): kept while the window lives, so
+    // leaving the thread and coming back still shows it
+    val told = remember { androidx.compose.runtime.mutableStateMapOf<Long, String>() }
+    var searchFocus by remember { mutableStateOf(0) }
+    var findFocus by remember { mutableStateOf(0) }
+    LaunchedEffect(wanted) {
+        if (wanted != null) {
+            // U97: a notification or a family link for a conversation deleted since — said, never a blank pane
+            val there = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.conv(wanted) != null }
+            if (there) pane = Pane.Thread(wanted) else chips.say("That conversation is no longer here.")
+            taken()
+        }
+    }
+    // a held Mark all read that eumail did not take when its time came: said here (DeskHeldRead has no screen)
+    androidx.compose.runtime.DisposableEffect(Unit) { DeskHeldRead.trouble = { chips.say(it) }; onDispose { DeskHeldRead.trouble = null } }
+    // DELETE, from every door (a row's menu, the thread's, the selection bar): out of sight at once, Undo on the chip
+    val delete: (List<Conv>) -> Unit = { convs ->
+        (pane as? Pane.Thread)?.let { p -> if (convs.any { it.id == p.id }) pane = Pane.None }
+        Deleting.delete(store, chips, convs)
+    }
+    /** Ctrl+F finds (inside the open conversation, else in the inbox), Ctrl+N starts one, Esc goes back a step. */
+    fun onKey(e: KeyEvent): Boolean {
+        if (e.type != KeyEventType.KeyDown) return false
+        val p = pane
+        return when {
+            e.isCtrlPressed && e.key == Key.F -> { if (p is Pane.Thread) { if (p.find == null) pane = p.copy(find = "") else findFocus++ } else searchFocus++; true }
+            e.isCtrlPressed && e.key == Key.N -> { pane = Pane.New; true }
+            e.key == Key.Escape -> when {
+                // a selection first (as it always was), then the find bar, then what is open
+                selection.active -> { selection.clear(); true }
+                p is Pane.Thread && p.find != null -> { pane = p.copy(find = null); true }
+                p != Pane.None -> { pane = Pane.None; true }
+                else -> false
+            }
+            else -> false
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(keys) { keys?.on = ::onKey; onDispose { keys?.on = { false } } }
     EuTheme(look) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
           androidx.compose.runtime.CompositionLocalProvider(LocalChips provides chips) {
-          Box(Modifier.fillMaxSize()) {
+          Box(Modifier.fillMaxSize().onKeyEvent(::onKey)) {
             Row {
-                Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, Modifier.width(380.dp).fillMaxHeight(), open = { pane = Pane.Thread(it) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings })
+                Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, selection, searchFocus, Modifier.width(380.dp).fillMaxHeight(),
+                    open = { id, find -> pane = Pane.Thread(id, find) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings },
+                    new = { pane = Pane.New }, quit = quit, delete = delete)
                 Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when (val p = pane) {
                         Pane.None -> Resting(store, bus)
                         Pane.Settings -> SettingsPane(store, bus, link, mail, quit)
+                        Pane.New -> NewPane(store, link, open = { pane = Pane.Thread(it) }, close = { pane = Pane.None })
                         // keyed: another conversation is a fresh pane, never the last one's rows while its own load
-                        is Pane.Thread -> androidx.compose.runtime.key(p.id) { ThreadPane(store, bus, link, p.id, send, gone = { pane = Pane.None }) }
+                        is Pane.Thread -> androidx.compose.runtime.key(p.id) {
+                            ThreadPane(store, bus, link, p.id, p.find, { f -> (pane as? Pane.Thread)?.takeIf { it.id == p.id }?.let { pane = it.copy(find = f) } },
+                                findFocus, told, send, delete, gone = { pane = Pane.None })
+                        }
                     }
                 }
             }
@@ -277,7 +377,7 @@ fun App(
  * reads are @Synchronized on its one connection.
  */
 @Composable
-private fun <T> loaded(store: Store, vararg keys: Any?, initial: T, read: () -> T): T {
+internal fun <T> loaded(store: Store, vararg keys: Any?, initial: T, read: () -> T): T {
     val v by store.version.collectAsState()
     val state by androidx.compose.runtime.produceState(initial, v, *keys) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { read() }
@@ -291,9 +391,20 @@ private val NOT_YET = Any()
 // ── the inbox ───────────────────────────────────────────────────────────────
 
 @Composable
-private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selected: Long?, modifier: Modifier, open: (Long) -> Unit, settings: () -> Unit) {
+private fun Inbox(
+    store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selected: Long?, selection: com.eumeter.look.EuSelection<String>,
+    /** Ticks when the search box should take the caret (Ctrl+F with no conversation open). */
+    searchFocus: Int, modifier: Modifier,
+    /** Opens a conversation; with words, at the message that holds them (a search hit). */
+    open: (Long, String?) -> Unit, settings: () -> Unit, new: () -> Unit, quit: () -> Unit, delete: (List<Conv>) -> Unit,
+) {
     val c = MaterialTheme.colorScheme
-    var query by remember { mutableStateOf("") }
+    val chips = LocalChips.current
+    // what was being searched for is still in the box after the window was closed or eumessages restarted (kept at every key)
+    var query by remember { mutableStateOf(store.pref("ui.search")) }
+    fun search(q: String) { query = q; store.setPrefQuiet("ui.search", q) }
+    val searchBox = remember { FocusRequester() }
+    LaunchedEffect(searchFocus) { if (searchFocus > 0) runCatching { searchBox.requestFocus() } }
     var unreadOnly by remember { mutableStateOf(false) }
     var archived by remember { mutableStateOf(false) }
     var pkg by remember { mutableStateOf<String?>(null) }
@@ -308,7 +419,11 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
     // thread: one per key pressed made typing stutter on a long history). Clearing is at once.
     var asked by remember { mutableStateOf("") }
     LaunchedEffect(query) { if (query.isBlank()) asked = query else { kotlinx.coroutines.delay(250); asked = query } }
-    val allHits = loaded(store, asked, unreadOnly, archived, pkg, initial = emptyList()) { store.conversations(pkg, asked, archived, unreadOnly) }
+    // null = not read yet: the empty inbox's card is for an inbox known to be empty, not one still loading
+    val read = loaded<List<Hit>?>(store, asked, unreadOnly, archived, pkg, initial = null) { store.conversations(pkg, asked, archived, unreadOnly) }
+    val allHits = read.orEmpty()
+    // the conversations holding a message that did not go: their rows say so (the failure is seen without opening them)
+    val notSent = loaded(store, initial = emptyMap()) { store.notSent() }
     // a side lists its own kind of what eumessages holds (mail programs' notifications on the Email side); a search reaches everything
     val hits = remember(allHits, shows, onEmailSide, asked) {
         when {
@@ -328,23 +443,30 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
     if (archived && archivedCount == 0) archived = false
     // SEVERAL AT ONCE (Selecting.kt): a long press or Ctrl+click picks; Escape or Close leaves
     // conversations and eumail's threads alike (Picks): every row of the list can be picked
-    val selection = com.eumeter.look.rememberEuSelection<String>()
     LaunchedEffect(hits, threads) { selection.keepOnly(com.eumeter.eumessages.Picks.all(hits, { it.conv.id }, if (wantsMail) threads else emptyList())) }
     Column(modifier.onPreviewKeyEvent { e ->
         if (selection.active && e.type == KeyEventType.KeyDown && e.key == Key.Escape) { selection.clear(); true } else false
     }) {
-        if (selection.active) Box(Modifier.padding(top = 6.dp, bottom = 0.dp)) { InboxSelectionBar(store, bus, link, selection, hits.map { it.conv }, if (wantsMail) threads else emptyList(), mail) }
+        if (selection.active) Box(Modifier.padding(top = 6.dp, bottom = 0.dp)) { InboxSelectionBar(store, bus, link, selection, hits.map { it.conv }, if (wantsMail) threads else emptyList(), mail, delete) }
         else Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             EuMark(30.dp)
             Spacer(Modifier.width(10.dp))
-            Text("eumessages", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text("eumessages", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            // NEW: start a conversation (NewChat.kt) — a word on it, not an icon to guess at
+            EuTooltipBox("New conversation (Ctrl+N)", mouse = true) {
+                FilledTonalButton(onClick = new, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 10.dp, end = 14.dp), modifier = Modifier.height(36.dp)) {
+                    Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); EuLabel("New")
+                }
+            }
             // writing mail is eumail's: its own composer, by a link
             if (mail != null && (onEmailSide || shows == MailView.Shows.ONE_PLACE))
-                IconButton(onClick = { mail.compose() }) { Icon(Icons.Outlined.Edit, "Write mail in eumail", tint = c.onSurfaceVariant) }
+                EuIconAction(Icons.Outlined.Edit, "Write mail in eumail", { if (!mail.compose()) chips.say(EUMAIL_WONT_OPEN) }, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
             // the gear, as on the phone: Mark all read (every conversation and thread the list shows; the chip
-            // after it has Undo), then the way to every setting
+            // after it has Undo), Quit (the window's close only hides it while it keeps listening, and there is
+            // no tray icon: this is the door out), then the way to every setting
             com.eumeter.look.EuGearMenu(onOpenSettings = settings, tint = c.onSurfaceVariant) {
                 MarkAllRead(store, bus, link, mail, hits.map { it.conv }, if (wantsMail) threads else emptyList())
+                Action("Quit eumessages") { quit() }
             }
         }
         Row(
@@ -355,8 +477,11 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) Text("Search", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
-                BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary), modifier = Modifier.fillMaxWidth())
+                BasicTextField(query, ::search, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary),
+                    modifier = Modifier.fillMaxWidth().focusRequester(searchBox))
             }
+            // the way out of a search is on the box itself
+            if (query.isNotEmpty()) Icon(Icons.Outlined.Close, "Clear search", Modifier.clip(CircleShape).clickable { search("") }.size(18.dp), tint = c.onSurfaceVariant)
         }
         // TWO SIDES: Messages | Email — the phone's tabs (TabRow + Tab + EuLabel); a search reaches both, so they step aside
         if (shows == MailView.Shows.TWO_SIDES && query.isBlank()) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0, modifier = Modifier.padding(top = 6.dp)) {
@@ -377,24 +502,33 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
         if (bus != null && !bus.listening && bus.trouble.isNotBlank()) Notice("Not listening: ${bus.trouble}")
         for (s in loaded(store, initial = emptyList()) { store.sources().filter { it.included && it.hiddenAt > it.lastTime } })
             Notice("${Sources.label(s.pkg)} is telling the desktop that messages arrived, but not what they say. That is a setting inside ${Sources.label(s.pkg)}.")
-        if (wantsMail && got.closed && mail != null) MailClosed { mail.openEumail() }
+        if (wantsMail && got.closed && mail != null) MailClosed {
+            // off the window's thread (the door may take a moment); a refusal is said, not swallowed
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { if (!mail.openEumail()) chips.say(EUMAIL_WONT_OPEN) }
+        }
         Spacer(Modifier.height(6.dp))
-        if (hits.isEmpty() && threads.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(
-                when {
-                    onEmailSide && query.isBlank() && !unreadOnly -> if (got.closed) "" else MailView.EMPTY_WITH_EUMAIL
-                    query.isNotBlank() || unreadOnly || pkg != null || archived -> "Nothing here."
-                    else -> "No messages yet."
-                },
-                color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
-            )
+        val filtered = query.isNotBlank() || unreadOnly || pkg != null || archived
+        if (read == null) Box(Modifier.fillMaxSize())
+        else if (hits.isEmpty() && threads.isEmpty()) when {
+            onEmailSide && !filtered -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(if (got.closed) "" else MailView.EMPTY_WITH_EUMAIL, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+            }
+            // a search or a filter that finds nothing: what was asked, and the one step back to everything
+            filtered -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                SelectionContainer {
+                    Text(if (query.isNotBlank()) "Nothing holds “${query.trim()}”." else "Nothing here.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                }
+                TextButton({ search(""); unreadOnly = false; pkg = null; archived = false }) { EuLabel(if (query.isNotBlank() && !unreadOnly && pkg == null && !archived) "Clear search" else "Show everything") }
+            }
+            // nothing at all yet: the ways messages get here, each with its state and its step (FirstRun.kt)
+            else -> FirstRun(store, bus, link, new, settings)
         } else LazyColumn(Modifier.fillMaxSize()) {
             if (shows == MailView.Shows.ONE_PLACE && query.isBlank()) {
                 // ONE PLACE: chats and eumail's threads in one list, newest first (the phone's MailView.mix)
                 val rows = MailView.mix(hits, threads, time = { it.conv.lastTime }, pinned = { it.conv.pinned })
                 items(rows, key = { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
                     when (r) {
-                        is MailView.Row.Conv -> ConvRow(store, bus, link, r.item, sources.size > 1, r.item.conv.id == selected, selection) { open(r.item.conv.id) }
+                        is MailView.Row.Conv -> ConvRow(store, bus, link, r.item, sources.size > 1, r.item.conv.id == selected, selection, notSent[r.item.conv.id], delete) { open(r.item.conv.id, null) }
                         is MailView.Row.Mail -> MailRow(store, mail, r.thread, showSource = true, selection)
                     }
                 }
@@ -403,7 +537,12 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
                 if (threads.isNotEmpty() && query.isNotBlank()) item("mailHead") { ListHead(MailView.SEARCH_HEAD) }
                 items(threads, key = { "mail" + it.id }) { t -> MailRow(store, mail, t, showSource = query.isNotBlank(), selection) }
                 if (threads.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") { ListHead(MailView.CAPTURED_HEAD) }
-                items(hits, key = { it.conv.id }) { h -> ConvRow(store, bus, link, h, sources.size > 1, h.conv.id == selected, selection) { open(h.conv.id) } }
+                items(hits, key = { it.conv.id }) { h ->
+                    ConvRow(store, bus, link, h, sources.size > 1, h.conv.id == selected, selection, notSent[h.conv.id], delete) {
+                        // a hit found by a message opens AT that message, marked, with next and previous (Finding.kt)
+                        open(h.conv.id, if (h.snippet != null) com.eumeter.eumessages.Search.notInName(h.conv.title, com.eumeter.eumessages.Search.words(asked)).joinToString(" ").ifBlank { null } else null)
+                    }
+                }
             }
         }
     }
@@ -437,6 +576,9 @@ private fun rememberMail(store: Store, mail: DeskEumail?, wants: Boolean, query:
     return got
 }
 
+/** Said when eumail's launcher is missing or would not start (writing, opening and replying to mail are all its own). */
+private const val EUMAIL_WONT_OPEN = "eumail could not be opened from here."
+
 /** A screen's order kept in the store's prefs (eu-look's EuListMemory). */
 private fun storeMemory(store: Store) = EuListMemory.of({ store.pref(it).ifBlank { null } }, { k, v -> store.setPref(k, v) })
 
@@ -465,17 +607,24 @@ private fun MailRow(store: Store, mail: DeskEumail?, t: MailView.Thread, showSou
     var ctrl by remember { mutableStateOf(false) }
     val key = com.eumeter.eumessages.Picks.mail(t.id)
     val picked = key in selection
+    val chips = LocalChips.current
+    /** Into eumail by its launcher; when that is missing or will not start, said (it was silence). */
+    fun hand(ok: Boolean?) { if (ok != true) chips.say(EUMAIL_WONT_OPEN) }
     Box {
-        MailThreadLine(
-            t, showSource, LocalLook.current.compact, shortWhen(t.time), accentBrush(), onAccent(),
-            Modifier.background(if (picked) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                .onPointerEvent(PointerEventType.Press) { ctrl = it.keyboardModifiers.isCtrlPressed; if (it.buttons.isSecondaryPressed) menu = true }
-                // picked like any conversation: a long press or Ctrl+click starts it, then a click picks
-                .combinedClickable(
-                    onClick = { if (selection.active || ctrl) selection.toggle(key) else mail?.open(t) },
-                    onLongClick = { selection.toggle(key) },
-                ),
-        )
+        Row(Modifier.background(if (picked) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent), verticalAlignment = Alignment.CenterVertically) {
+            MailThreadLine(
+                t, showSource, LocalLook.current.compact, shortWhen(t.time), accentBrush(), onAccent(),
+                Modifier.weight(1f)
+                    .onPointerEvent(PointerEventType.Press) { ctrl = it.keyboardModifiers.isCtrlPressed; if (it.buttons.isSecondaryPressed) menu = true }
+                    // picked like any conversation: a long press or Ctrl+click starts it, then a click picks
+                    .combinedClickable(
+                        onClick = { if (selection.active || ctrl) selection.toggle(key) else hand(mail?.open(t)) },
+                        onLongClick = { selection.toggle(key) },
+                    ),
+            )
+            // the row's menu has a door that can be seen (a right click is the shortcut, not the only way)
+            EuIconAction(Icons.Outlined.MoreVert, "More", { menu = true }, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant, tooltip = EuMouseTooltip)
+        }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             // READ IS ONE RULE (docs/EUMESSAGES_CLIENTS.md §Read): eumail is told, as on the phone
             val canMark by androidx.compose.runtime.produceState<Boolean?>(null, menu) {
@@ -489,13 +638,15 @@ private fun MailRow(store: Store, mail: DeskEumail?, t: MailView.Thread, showSou
             }, {
                 menu = false
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                    if (t.unread > 0) mail?.markRead(listOf(t.id)) else mail?.markUnread(listOf(t.id))
+                    val done = if (t.unread > 0) mail?.markRead(listOf(t.id)) else mail?.markUnread(listOf(t.id))
+                    // eumail closed between the menu opening and the click: the mail is as it was there, and that is said
+                    if (done != true) chips.say("eumail did not answer, so this mail is as it was there.")
                     store.bump()
                 }
             }, enabled = canMark == true)
-            DropdownMenuItem({ Text("Open in eumail") }, { menu = false; mail?.open(t) })
-            DropdownMenuItem({ Text("Reply") }, { menu = false; mail?.reply(t) })
-            if (t.address.isNotBlank()) DropdownMenuItem({ Text("Write to ${t.address}") }, { menu = false; mail?.compose(t.address) })
+            DropdownMenuItem({ Text("Open in eumail") }, { menu = false; hand(mail?.open(t)) })
+            DropdownMenuItem({ Text("Reply") }, { menu = false; hand(mail?.reply(t)) })
+            if (t.address.isNotBlank()) DropdownMenuItem({ Text("Write to ${t.address}") }, { menu = false; hand(mail?.compose(t.address)) })
         }
     }
 }
@@ -540,7 +691,11 @@ internal fun Chip(label: String, on: Boolean, small: Boolean = false, onClick: (
 
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ConvRow(store: Store, bus: Bus?, link: Link?, h: Hit, showSource: Boolean, selected: Boolean, selection: com.eumeter.look.EuSelection<String>, onOpen: () -> Unit) {
+private fun ConvRow(
+    store: Store, bus: Bus?, link: Link?, h: Hit, showSource: Boolean, selected: Boolean, selection: com.eumeter.look.EuSelection<String>,
+    /** The words of a message here that did not go (null = none): the row says so. */
+    notSent: String?, delete: (List<Conv>) -> Unit, onOpen: () -> Unit,
+) {
     val c = h.conv
     val look = LocalLook.current
     var menu by remember { mutableStateOf(false) }
@@ -558,7 +713,7 @@ private fun ConvRow(store: Store, bus: Bus?, link: Link?, h: Hit, showSource: Bo
                 .combinedClickable(
                     onClick = { if (selection.active || ctrl) selection.toggle(key) else onOpen() },
                     onLongClick = { selection.toggle(key) },
-                ).padding(horizontal = 16.dp, vertical = if (look.compact) 5.dp else 10.dp),
+                ).padding(start = 16.dp, end = 2.dp).padding(vertical = if (look.compact) 5.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // a conversation with a colour of its own wears it as a ring round its face
@@ -568,10 +723,16 @@ private fun ConvRow(store: Store, bus: Bus?, link: Link?, h: Hit, showSource: Bo
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleMedium, fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal)
-                    if (c.pinned) { Spacer(Modifier.width(6.dp)); Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = colors.onSurfaceVariant) }
-                    if (c.quiet) { Spacer(Modifier.width(6.dp)); Icon(Icons.Outlined.NotificationsOff, "Quiet", Modifier.size(14.dp), tint = colors.onSurfaceVariant) }
+                    // the small marks have their names on demand (a rest of the pointer)
+                    if (c.pinned) { Spacer(Modifier.width(6.dp)); EuTooltipBox("Pinned", mouse = true) { Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = colors.onSurfaceVariant) } }
+                    if (c.quiet) { Spacer(Modifier.width(6.dp)); EuTooltipBox("Quiet: nothing is raised for it", mouse = true) { Icon(Icons.Outlined.NotificationsOff, "Quiet", Modifier.size(14.dp), tint = colors.onSurfaceVariant) } }
                 }
                 when {
+                    // A MESSAGE HERE DID NOT GO: said on the row, so it is seen without opening the conversation
+                    notSent != null && h.snippet == null -> Row {
+                        Text("Not sent: ", style = MaterialTheme.typography.bodyMedium, color = colors.error, maxLines = 1, softWrap = false)
+                        Text(notSent.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
                     h.snippet != null -> Text(h.snippet.replace('\n', ' '), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     c.draft.isNotBlank() -> Row {
                         Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = colors.primary)
@@ -595,14 +756,16 @@ private fun ConvRow(store: Store, bus: Bus?, link: Link?, h: Hit, showSource: Bo
                     }
                 }
             }
+            // the row's menu has a door that can be seen (a right click is the shortcut, not the only way)
+            EuIconAction(Icons.Outlined.MoreVert, "More", { menu = true }, Modifier.size(36.dp), tint = colors.onSurfaceVariant, tooltip = EuMouseTooltip)
         }
-        ConvMenu(store, bus, c, menu, { menu = false }, {}, link)
+        ConvMenu(store, bus, c, menu, { menu = false }, delete, link)
     }
 }
 
 /** What can be done with a conversation — the same list from the inbox row (right click) and from inside the thread. */
 @Composable
-private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: () -> Unit, gone: () -> Unit, link: Link? = null) {
+private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: () -> Unit, delete: (List<Conv>) -> Unit, link: Link? = null) {
     var more by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     DropdownMenu(shown && !more, onDismissRequest = close) {
@@ -670,11 +833,11 @@ private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: ()
             text = { SelectionContainer { Text(store.raw(c.id).ifBlank { "Nothing kept yet." }, Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium) } },
             confirmButton = { TextButton({ dialog = "" }) { Text("Close") } },
         )
-        "delete" -> AlertDialog(
-            onDismissRequest = { dialog = "" }, title = { Text("Delete ${c.title}?") },
-            text = { Text("Its messages are removed from eumessages on this computer. Nothing changes in ${Sources.label(c.pkg)}.") },
-            confirmButton = { TextButton({ dialog = ""; gone(); store.deleteConv(c.id) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ dialog = "" }) { Text("Cancel") } },
+        // the family's ask (eu-look EuConfirm); after it, the chip offers Undo for a few seconds (Deleting.kt)
+        "delete" -> EuConfirm(
+            title = "Delete ${c.title}?", confirm = "Delete", destructive = true,
+            text = "Its messages are removed from eumessages on this computer. Nothing changes in ${Sources.label(c.pkg)}. Undo is offered for a few seconds; after that it is final.",
+            onConfirm = { dialog = ""; delete(listOf(c)) }, onDismiss = { dialog = "" },
         )
     }
 }
@@ -713,6 +876,13 @@ private fun Resting(store: Store, bus: Bus?) {
             else "Not listening.",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 420.dp),
         )
+        // why it is not listening, where the person is looking (it was only in Settings)
+        if (!listening) bus?.trouble?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.height(6.dp))
+            SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 420.dp)) }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Ctrl+N starts a conversation · Ctrl+F searches · Esc goes back", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -727,9 +897,13 @@ private sealed interface Line {
 
 private val linkPattern = Regex("""(https?://\S+|www\.\S+)""")
 
-/** The message's words with any web addresses in them made clickable. */
-private fun linked(text: String, color: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
+/** The message's words with any web addresses in them made clickable; [marks] = where words being looked for stand (Finding), marked in [mark]. */
+private fun linked(
+    text: String, color: androidx.compose.ui.graphics.Color,
+    marks: List<IntRange> = emptyList(), mark: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+): AnnotatedString = buildAnnotatedString {
     append(text)
+    for (r in marks) addStyle(SpanStyle(background = mark), r.first, r.last + 1)
     for (m in linkPattern.findAll(text)) {
         val url = m.value.trimEnd('.', ',', ')', '!', '?', ';', ':')
         addLink(LinkAnnotation.Url(if (url.startsWith("www.")) "https://$url" else url, TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))), m.range.first, m.range.first + url.length)
@@ -753,11 +927,21 @@ private fun lines(all: List<Msg>, group: Boolean): List<Line> = buildList {
 }
 
 @Composable
-private fun ThreadPane(store: Store, bus: Bus?, link: Link?, id: Long, send: (Conv, String) -> String, gone: () -> Unit) {
+private fun ThreadPane(
+    store: Store, bus: Bus?, link: Link?, id: Long,
+    /** The words looked for in here (null = the find bar is closed), and how they are changed. */
+    find: String?, setFind: (String?) -> Unit,
+    /** Ticks when the find box should take the caret again (Ctrl+F with the bar already open). */
+    findFocus: Int,
+    /** The line over each conversation's box (how its last message was handed over), kept by the window. */
+    told: MutableMap<Long, String>,
+    send: (Conv, String) -> Outcome, delete: (List<Conv>) -> Unit, gone: () -> Unit,
+) {
     val got = loaded<Any?>(store, id, initial = NOT_YET) { store.conv(id) }
     if (got === NOT_YET) return
     val conv = got as Conv?
     if (conv == null) { LaunchedEffect(id) { gone() }; return }
+    val chips = LocalChips.current
     Tinted(conv.color.ifBlank { null }) {
         val c = MaterialTheme.colorScheme
         val msgs = loaded(store, id, initial = emptyList()) { store.messages(id) }
@@ -766,12 +950,21 @@ private fun ThreadPane(store: Store, bus: Bus?, link: Link?, id: Long, send: (Co
         var menu by remember { mutableStateOf(false) }
         var picked by remember(id) { mutableStateOf(-1L) }
         var draft by remember(id) { mutableStateOf(conv.draft) }
-        var told by remember(id) { mutableStateOf("") }
         val v by store.version.collectAsState()
-        // a message the phone could not send comes back into the box, with why
-        val failure = remember(v, id) { (link?.web?.failed?.takeIf { it.first == id } ?: link?.failed?.takeIf { it.first == id })?.second }
-        LaunchedEffect(failure) { if (failure != null && draft.isBlank()) draft = store.conv(id)?.draft.orEmpty() }
         val viaPhone = remember(v, id) { link?.web?.canSend(conv) != true && link?.canSend(conv) == true }
+        // NO ROUTE OF eumessages' OWN for this conversation right now: Enter hands the message to its program. Said by
+        // the box BEFORE anything is written ("This opens in WhatsApp to send."), not found out afterwards.
+        val handLine = remember(v, id, conv.addr) { if (link?.web?.canSend(conv) != true && link?.canSend(conv) != true) Hand.says(store, conv) else "" }
+        // FIND IN HERE (Finding.kt): the messages holding the words, the one stood on, next and previous
+        val bubbles = remember(rows) { rows.mapNotNull { (it as? Line.Bubble)?.m } }
+        val found = remember(bubbles, find) { if (find == null) emptyList() else Finding.matches(bubbles, find) }
+        var current by remember(id) { mutableStateOf<Long?>(null) }
+        LaunchedEffect(find, found) { current = if (find == null) null else Finding.start(found, current) }
+        LaunchedEffect(current) {
+            val at = if (current == null) -1 else rows.indexOfFirst { it is Line.Bubble && it.m.id == current }
+            // a little below the top edge, so the message before it is in view too
+            if (at >= 0) list.animateScrollToItem(at, -120)
+        }
         // open here = seen here: the count goes, and so does whatever the desktop still shows for it
         // …but only while the window is in front: hidden (closed to keep listening) or behind another window, the
         // conversation is not open, so what arrives counts and notifies like any other.
@@ -785,14 +978,19 @@ private fun ThreadPane(store: Store, bus: Bus?, link: Link?, id: Long, send: (Co
         }
         LaunchedEffect(id, msgs.size) {
             link?.wantFace(conv)
-            if (rows.isNotEmpty()) list.scrollToItem(rows.size - 1)
+            // the newest message — unless something is being looked for: then the list stays on what was found
+            if (find == null && rows.isNotEmpty()) list.scrollToItem(rows.size - 1)
         }
         androidx.compose.runtime.DisposableEffect(id) { onDispose { if (store.openConv == id) store.openConv = -1 } }
-        fun go() {
-            val text = draft.trim()
+        /** Enter (the box), or Retry on a message that did not go ([fromBox] false: the box is left as it is). */
+        fun go(text: String = draft.trim(), fromBox: Boolean = true) {
             if (text.isEmpty()) return
-            draft = ""; store.setDraft(id, "")
-            told = send(conv, text)
+            val out = send(conv, text)
+            // the box empties only when something took the message; a hand-off that opened nothing leaves it there
+            if (fromBox && !out.kept) draft = ""
+            // what the box holds is written down again (writing a message down clears the kept draft; a Retry must not lose one being typed)
+            store.setDraft(id, draft)
+            if (out.told.isBlank()) told.remove(id) else told[id] = out.told
         }
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -802,26 +1000,46 @@ private fun ThreadPane(store: Store, bus: Bus?, link: Link?, id: Long, send: (Co
                     SelectionContainer { Text(conv.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Text(Sources.label(conv.pkg), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                 }
-                IconButton(onClick = { Hand.open(store, conv) }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in ${Sources.label(conv.pkg)}", tint = c.onSurfaceVariant) }
+                // every icon here has its name on demand (a rest of the pointer)
+                EuIconAction(Icons.Outlined.Search, "Find in this conversation (Ctrl+F)", { setFind(if (find == null) "" else null) }, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
+                EuIconAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open in ${Sources.label(conv.pkg)}", {
+                    // nothing came up: said (it was silence)
+                    if (!Hand.open(store, conv)) chips.say("Could not open ${Sources.label(conv.pkg)} from here. eumessages knows a program once a message has come from it on this computer.")
+                }, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = c.onSurfaceVariant) }
-                    ConvMenu(store, bus, conv, menu, { menu = false }, gone, link)
+                    EuIconAction(Icons.Outlined.MoreVert, "More", { menu = true }, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
+                    ConvMenu(store, bus, conv, menu, { menu = false }, delete, link)
                 }
             }
             HorizontalDivider(color = c.outlineVariant)
+            if (find != null) FindBar(find, findFocus, Finding.count(found, current, find), found.size > 1, set = { setFind(it) },
+                step = { by -> current = Finding.step(found, current, by) }, close = { setFind(null) })
             LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), state = list) {
                 items(rows) { l ->
                     when (l) {
                         is Line.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                             Text(l.label, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                         }
-                        is Line.Bubble -> BubbleRow(store, l, picked == l.m.id) { picked = if (picked == l.m.id) -1 else l.m.id }
+                        is Line.Bubble -> BubbleRow(
+                            store, l, Sources.label(conv.pkg), picked == l.m.id, current = current == l.m.id, find = find,
+                            pick = { picked = if (picked == l.m.id) -1 else l.m.id },
+                            // RETRY: the same words by whatever route there is now; the bubble that did not go gives way to the new try
+                            retry = { store.deleteMsg(l.m.id); go(l.m.text, fromBox = false) },
+                            // one message deleted, with its way back on the chip (it is put back as it was)
+                            delete = {
+                                picked = -1
+                                store.deleteMsg(l.m.id)?.let { g -> chips.offer("Message deleted") { if (!store.restoreMsg(g)) chips.say("Its conversation is gone, so it could not be put back.") } }
+                            },
+                        )
                     }
                 }
             }
-            val line = failure ?: told
+            val line = told[id].orEmpty()
             if (line.isNotBlank()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer(Modifier.weight(1f)) { Text(line, style = MaterialTheme.typography.bodyMedium, color = if (failure != null) c.error else c.onSurfaceVariant) }
+                SelectionContainer(Modifier.weight(1f)) { Text(line, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+            }
+            else if (handLine.isNotBlank()) SelectionContainer(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
+                Text(handLine, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
             Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 11.dp)) {
@@ -835,44 +1053,147 @@ private fun ThreadPane(store: Store, bus: Bus?, link: Link?, id: Long, send: (Co
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(44.dp).clip(CircleShape).background(accentBrush()).clickable(onClick = ::go), contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Outlined.Send, "Send", Modifier.size(20.dp), tint = onAccent())
+                // with nothing written it is ghosted, not hidden
+                EuTooltipBox("Send (Enter)", mouse = true) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(accentBrush(), alpha = if (draft.isBlank()) 0.4f else 1f).clickable(enabled = draft.isNotBlank()) { go() }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Outlined.Send, "Send", Modifier.size(20.dp), tint = onAccent())
+                    }
                 }
             }
         }
     }
 }
 
+/** The find bar under a conversation's header: the words, where it stands ("3 of 12"), previous, next, close. Enter steps on, Shift+Enter back. */
 @Composable
-private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () -> Unit) {
+private fun FindBar(find: String, focusTick: Int, count: String, many: Boolean, set: (String) -> Unit, step: (Int) -> Unit, close: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focusTick) { runCatching { focus.requestFocus() } }
+    Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (find.isEmpty()) Text("Find in this conversation", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+            BasicTextField(find, set, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
+                    if (e.key == Key.Enter) { if (e.type == KeyEventType.KeyDown) step(if (e.isShiftPressed) -1 else 1); true } else false
+                })
+        }
+        Text(count, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1, softWrap = false)
+        EuIconAction(Icons.Outlined.KeyboardArrowUp, "Previous (Shift+Enter)", { step(-1) }, enabled = many, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
+        EuIconAction(Icons.Outlined.KeyboardArrowDown, "Next (Enter)", { step(1) }, enabled = many, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
+        EuIconAction(Icons.Outlined.Close, "Close (Esc)", close, tint = c.onSurfaceVariant, tooltip = EuMouseTooltip)
+    }
+    HorizontalDivider(color = c.outlineVariant)
+}
+
+@Composable
+private fun BubbleRow(
+    store: Store, l: Line.Bubble, app: String, picked: Boolean,
+    /** The find bar stands on this message; [find] = the words looked for (marked wherever they are). */
+    current: Boolean, find: String?,
+    pick: () -> Unit, retry: () -> Unit, delete: () -> Unit,
+) {
     val m = l.m
     val c = MaterialTheme.colorScheme
     val look = LocalLook.current
+    val chips = LocalChips.current
     val plain = look.bubbles == 2
     val big = if (look.bubbles == 1) 9.dp else 18.dp; val small = if (look.bubbles == 1) 3.dp else 5.dp
     // a run from one sender reads as one block: the corners between its bubbles are tight
     val shape = if (m.out) RoundedCornerShape(big, if (l.first) big else small, if (l.last) big else small, big)
     else RoundedCornerShape(if (l.first) big else small, big, big, if (l.last) big else small)
-    Column(Modifier.fillMaxWidth().padding(top = if (l.first) (if (look.compact) 4.dp else 6.dp) else 2.dp), horizontalAlignment = if (m.out) Alignment.End else Alignment.Start) {
+    // HOW A MESSAGE WRITTEN HERE STANDS (SendState), drawn on it: only one that went looks sent
+    val sending = m.out && m.state == SendState.SENDING
+    val failed = m.out && m.state == SendState.FAILED
+    val handed = m.out && m.state == SendState.HANDED
+    val marks = remember(m.text, find) { if (find.isNullOrBlank()) emptyList() else Finding.ranges(m.text, find) }
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Column(Modifier.fillMaxWidth().hoverable(hover).padding(top = if (l.first) (if (look.compact) 4.dp else 6.dp) else 2.dp), horizontalAlignment = if (m.out) Alignment.End else Alignment.Start) {
         if (l.showSender) Text(m.sender, Modifier.padding(start = if (plain) 2.dp else 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.secondary)
-        Column(
-            Modifier.widthIn(max = 460.dp).clip(shape)
-                .then(if (plain) Modifier else Modifier.background(if (m.out) c.primary.copy(alpha = 0.24f) else c.surfaceVariant))
-                .clickable(onClick = pick)
-                .padding(horizontal = if (plain) 2.dp else 12.dp, vertical = if (look.compact) 4.dp else 7.dp),
-        ) {
-            // all shown text is selectable; web addresses in it open
-            SelectionContainer { Text(linked(m.text, c.primary), style = MaterialTheme.typography.bodyLarge, color = if (plain && m.out) c.primary else c.onSurface) }
-            if (l.last || m.star) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
-                if (l.last) Text(clock(m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // what can be done with a message has a door that can be seen: ⋮ beside it while the pointer is on its line
+            // (a click on the bubble is the shortcut)
+            if (m.out) BubbleMore(hovered || picked, pick)
+            Column(
+                Modifier.weight(1f, fill = false).widthIn(max = 460.dp).clip(shape)
+                    .then(when {
+                        failed -> Modifier.background(c.error.copy(alpha = 0.10f)).border(1.dp, c.error.copy(alpha = 0.6f), shape)
+                        // handed to another program: an outline, never the filled bubble of a message that went
+                        handed -> Modifier.border(1.dp, c.outline, shape)
+                        plain -> Modifier
+                        else -> Modifier.background(if (m.out) c.primary.copy(alpha = if (sending) 0.12f else 0.24f) else c.surfaceVariant)
+                    })
+                    .then(if (current) Modifier.border(2.dp, c.primary, shape) else Modifier)
+                    .clickable(onClick = pick)
+                    .padding(horizontal = if (plain && !failed && !handed) 2.dp else 12.dp, vertical = if (look.compact) 4.dp else 7.dp),
+            ) {
+                if (m.media != null) Picture(store, m.media, app)
+                // all shown text is selectable; web addresses in it open
+                if (m.text.isNotEmpty() || m.media == null) SelectionContainer {
+                    Text(linked(m.text, c.primary, marks, c.tertiary.copy(alpha = 0.40f)), style = MaterialTheme.typography.bodyLarge, color = if (plain && m.out) c.primary else c.onSurface)
+                }
+                if (l.last || m.star) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                    if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
+                    if (l.last) Text(clock(m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                }
             }
+            if (!m.out) BubbleMore(hovered || picked, pick)
         }
         if (l.reactions.isNotEmpty()) ReactionChips(l.reactions, m.out)
-        if (picked) Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            TextButton(onClick = { pick(); store.setStar(m.id, !m.star) }) { Text(if (m.star) "Unkeep" else "Keep") }
-            TextButton(onClick = { pick(); Hand.copy(m.text) }) { Text("Copy") }
+        when {
+            sending -> Text("Sending…", Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+            // NOT SENT, on the message itself, with why and the way on — kept with the row, so still here after a restart
+            failed -> Column(Modifier.widthIn(max = 460.dp), horizontalAlignment = Alignment.End) {
+                SelectionContainer { Text("Not sent" + if (m.note.isNotBlank()) " · ${m.note}" else "", Modifier.padding(horizontal = 6.dp).padding(top = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.error) }
+                Row {
+                    TextButton(onClick = retry) { EuLabel("Retry") }
+                    TextButton(onClick = delete) { EuLabel("Delete", color = c.error) }
+                }
+            }
+            handed -> SelectionContainer {
+                Text(m.note.ifBlank { "Handed to $app" } + " · eumessages can't see whether it was sent there", Modifier.widthIn(max = 460.dp).padding(horizontal = 6.dp).padding(top = 2.dp),
+                    style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+            }
         }
+        if (picked) Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            TextButton(onClick = { pick(); store.setStar(m.id, !m.star) }) { EuLabel(if (m.star) "Unkeep" else "Keep") }
+            TextButton(onClick = { pick(); if (!Hand.copy(m.text)) chips.say("The clipboard did not take it. Select the words and copy them instead.") }) { EuLabel("Copy") }
+            if (!failed) TextButton(onClick = delete) { EuLabel("Delete", color = c.error) }
+        }
+    }
+}
+
+/** The ⋮ beside a message: there while the pointer is on its line (or its actions are open); its place is kept so nothing jumps. */
+@Composable
+private fun BubbleMore(shown: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(32.dp)) {
+        if (shown) EuIconAction(Icons.Outlined.MoreVert, "Keep, copy, delete", onClick, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant, tooltip = EuMouseTooltip)
+    }
+}
+
+/**
+ * A PICTURE THAT CAME WITH A MESSAGE (docs/USABILITY_2026-11-21.md U27: bubbles never drew one). Drawn when
+ * its file is in eumessages' folder on this computer. What this computer hears — the desktop's notifications,
+ * the phone's link — carries words only, so a picture is usually NOT here: that is said, with where it is.
+ */
+@Composable
+private fun Picture(store: Store, name: String, app: String) {
+    val c = MaterialTheme.colorScheme
+    val file = remember(name) { File(store.mediaDir, File(name).name) }
+    val stamp = file.lastModified()
+    val bmp: ImageBitmap? = remember(name, stamp) {
+        if (stamp > 0) runCatching { org.jetbrains.skia.Image.makeFromEncoded(file.readBytes()).toComposeImageBitmap() }.getOrNull() else null
+    }
+    if (bmp != null) Image(bmp, "Picture", Modifier.padding(bottom = 4.dp).widthIn(max = 320.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Fit)
+    else SelectionContainer {
+        Text(
+            if (stamp > 0) "A picture eumessages cannot draw. Its file is ${file.path}."
+            else "A picture came with this. It is not on this computer — open $app to see it.",
+            Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = c.onSurfaceVariant,
+        )
     }
 }
 
@@ -911,6 +1232,7 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
     val c = MaterialTheme.colorScheme
     var ask by remember { mutableStateOf(false) }
     var atLogin by remember { mutableStateOf(Hand.startsAtLogin) }
+    val chips = LocalChips.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 620.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
 
@@ -924,7 +1246,12 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
             )
         }
         Toggle("Keep listening when the window is closed", "", store.stayListening) { store.stayListening = it }
-        Toggle("Start with the computer", "Starts without a window.", atLogin, enabled = Hand.canAutostart) { Hand.startsAtLogin = it; atLogin = Hand.startsAtLogin }
+        Toggle("Start with the computer", if (Hand.canAutostart) "Starts without a window." else "For the installed eumessages only.", atLogin, enabled = Hand.canAutostart) { on ->
+            runCatching { Hand.startsAtLogin = on }
+            atLogin = Hand.startsAtLogin
+            // the switch fell back: say why (it was a switch that would not stay, and nothing else)
+            if (atLogin != on) chips.say("Could not change that: the desktop's autostart folder could not be written.")
+        }
 
         link?.own?.let { own ->
             Head("Without the phone")
@@ -933,16 +1260,8 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                     style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             }
             for (k in listOf(own.whatsapp, own.signal)) {
-                val state = remember(v, k.linking, k.ready, k.running) {
-                    when {
-                        !k.possible -> if (k.pkg == Sources.WHATSAPP) "needs eubrowser installed" else "needs Signal installed"
-                        k.linking -> "its window is open — sign in there, then close it"
-                        k.ready -> "linked"
-                        k.on && k.running -> "starting, or not signed in yet"
-                        k.on -> "not running"
-                        else -> ""
-                    }
-                }
+                // one wording here and on the empty inbox's card (FirstRun.kt); says why when it would not start
+                val state = ownState(k, v)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(Sources.label(k.pkg), style = MaterialTheme.typography.bodyLarge, color = if (k.possible) c.onSurface else c.onSurfaceVariant, modifier = Modifier.width(96.dp))
@@ -961,10 +1280,14 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
                 Text("Linked with eumessages on your phone over Bluetooth, this computer shows every message the phone hears, and what you write here is sent by the phone — Enter, and it has gone. Switch on Computer in the phone app's settings, and choose the phone here.",
                     style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             }
-            val phones = remember { HelperWire.paired(store.home) }
+            // asked off the window's thread (it runs the Bluetooth helper); NOT_YET until it answers, null = the helper could not run
+            val asked by androidx.compose.runtime.produceState<Any?>(NOT_YET) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HelperWire.pairedOrNull(store.home) } }
+            @Suppress("UNCHECKED_CAST") val phones = (asked as? List<Pair<String, String>>).orEmpty()
             val chosen = remember(v) { link.address }
             Spacer(Modifier.height(8.dp))
-            if (phones.isEmpty()) Text("Pair the phone with this computer in the desktop's Bluetooth settings first.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            if (asked === NOT_YET) Text("Looking for paired phones…", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            else if (asked == null) SelectionContainer { Text("This computer could not list its paired phones: the Bluetooth helper needs python3, and it did not run.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+            else if (phones.isEmpty()) Text("Pair the phone with this computer in the desktop's Bluetooth settings first.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((addr, name) in phones) Chip(name, addr == chosen) { if (addr == chosen) link.choose("", "") else link.choose(addr, name) }
             }
@@ -1030,11 +1353,10 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
             TextButton(quit) { Text("Quit eumessages") }
         }
     }
-    if (ask) AlertDialog(
-        onDismissRequest = { ask = false }, title = { Text("Delete all messages?") },
-        text = { Text("Every conversation eumessages keeps on this computer is removed. Nothing changes in the programs they came from.") },
-        confirmButton = { TextButton({ ask = false; store.deleteAll() }) { Text("Delete", color = c.error) } },
-        dismissButton = { TextButton({ ask = false }) { Text("Cancel") } },
+    if (ask) EuConfirm(
+        title = "Delete all messages?", confirm = "Delete", destructive = true,
+        text = "Every conversation eumessages keeps on this computer is removed. Nothing changes in the programs they came from. This cannot be undone.",
+        onConfirm = { ask = false; store.deleteAll() }, onDismiss = { ask = false },
     )
 }
 

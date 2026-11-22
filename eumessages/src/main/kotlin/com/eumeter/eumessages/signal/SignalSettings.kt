@@ -1,23 +1,34 @@
 package com.eumeter.eumessages.signal
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,48 +36,195 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.eumeter.eumessages.InboxService
+import com.eumeter.eumessages.LocalChips
+import com.eumeter.eumessages.Notifier
 import com.eumeter.eumessages.Store
 import com.eumeter.eumessages.loaded
+import com.eumeter.look.EuConfirm
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Settings › Signal: link eumessages as one of the person's Signal devices
- * (a code scanned with Signal on their phone), see how the link stands,
- * unlink. Offered, never pressed.
+ * (a code scanned with Signal), see how the link stands, unlink. Offered,
+ * never pressed.
+ *
+ * BEFORE the link is made the page says, plainly, what it carries and what
+ * it does not (U22: "linking Signal makes Signal worse" was the link taking
+ * over silently and carrying less). That list is [SignalCarries]; it is
+ * written from what SignalLink really does, and changes when that does.
+ * The link under way (code, state, failure) lives in SignalLink, so
+ * rotating or leaving this page loses nothing.
  */
 @Composable
 fun SignalSettings(store: Store) {
     val context = LocalContext.current
+    val chips = LocalChips.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val linked = loaded(store, initial = false) { SignalLink.linked(context) }
+    val unopened = loaded(store, initial = 0) { SignalLink.unopened(context) }
     val state by SignalLink.state.collectAsState()
+    val detail by SignalLink.detail.collectAsState()
     val url by SignalLink.linkUrl.collectAsState()
+    val busy by SignalLink.busy.collectAsState()
     var askUnlink by remember { mutableStateOf(false) }
+    var showCarries by rememberSaveable { mutableStateOf(false) }
+    var showDetail by rememberSaveable { mutableStateOf(false) }
+    // a link begun and cut short by eumessages closing: said once, instead of a blank start
+    var interrupted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (withContext(Dispatchers.IO) { SignalLink.interrupted(context) }) interrupted = true }
+
+    // May eumessages show notifications at all? Linking turns its notifying for Signal on (no second switch), so
+    // when Android's own permission is missing the page says so and offers the ask. Read again on coming back:
+    // the answer may have been given in Android's settings.
+    var mayNotify by remember { mutableStateOf(Notifier.allowed(context)) }
+    var refused by rememberSaveable { mutableStateOf(false) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) mayNotify = Notifier.allowed(context) }
+        lifecycle.addObserver(watch)
+        onDispose { lifecycle.removeObserver(watch) }
+    }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> mayNotify = Notifier.allowed(context); refused = !ok }
+    fun allowNotifying() {
+        // Android asks only so often; after a "no" the way is its settings page for eumessages
+        if (Build.VERSION.SDK_INT >= 33 && !refused) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+            .onFailure { chips.say("Android's notification settings didn't open. They are under Settings › Apps › eumessages.") }
+    }
+
     EuSection("Signal", null)
-    Text(
-        if (linked) "Linked: eumessages is one of your Signal devices. Messages arrive here directly and what you write goes from here, at any time."
-        else "Signal's messages reach eumessages through its notifications. Linked as one of your Signal devices (as Signal Desktop is), they arrive and go from here directly. eumessages then goes online for Signal.",
-        style = MaterialTheme.typography.bodySmall, color = muted,
-    )
-    if (!linked && url == null) TextButton(onClick = { SignalLink.startLink(context) }, contentPadding = PaddingValues(0.dp)) { EuLabel("Link with Signal") }
+    SelectionContainer {
+        Text(
+            if (linked) "Linked: eumessages is one of your Signal devices. One-to-one messages arrive here and go from here directly. Groups and pictures still come from Signal's notifications."
+            else "Signal's messages reach eumessages through its notifications. Linked as one of your Signal devices (as Signal Desktop is), one-to-one messages arrive and go from here directly, at any time. Not everything comes through the link:",
+            style = MaterialTheme.typography.bodySmall, color = muted,
+        )
+    }
+    // the list is in view before linking (it is what the person is agreeing to); once linked it is one tap away
+    if (linked) TextButton(onClick = { showCarries = !showCarries }, contentPadding = PaddingValues(0.dp)) { EuLabel(if (showCarries) "Hide what the link carries" else "What the link carries") }
+    if (!linked || showCarries) SignalCarries(notificationAccess = InboxService.enabled(context))
+
+    if ((linked || busy || url != null) && !mayNotify) {
+        SelectionContainer {
+            Text(
+                "eumessages isn't allowed to show notifications on this phone. Until it is, a message the link brings makes no sound and shows nowhere but in the inbox.",
+                Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
+        }
+        FilledTonalButton(onClick = { allowNotifying() }, modifier = Modifier.padding(top = 4.dp)) { EuLabel(if (Build.VERSION.SDK_INT >= 33 && !refused) "Allow notifications" else "Open notification settings") }
+    }
+
+    if (!linked && url == null && !busy) {
+        if (interrupted) SelectionContainer { Text("Linking was cut short: eumessages was closed before Signal scanned the code. Nothing was kept. Ask for a new code.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = muted) }
+        FilledTonalButton(
+            onClick = {
+                interrupted = false; showDetail = false
+                SignalLink.startLink(context)
+                // the link notifies (above): Android's question comes with the press that turns it on
+                if (Build.VERSION.SDK_INT >= 33 && !mayNotify && !refused) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            },
+            modifier = Modifier.padding(top = 8.dp),
+        ) { EuLabel("Link with Signal") }
+    }
     url?.let { u ->
         val qr = remember(u) { qr(u, 640) }
         Image(qr, "Code to scan with Signal", Modifier.padding(vertical = 8.dp).size(240.dp).background(Color.White).padding(8.dp))
-        TextButton(onClick = { SignalLink.cancelLink() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Cancel") }
+        SelectionContainer {
+            Column {
+                Text("Scan this with Signal: Settings › Linked devices › Link a new device.", style = MaterialTheme.typography.bodySmall, color = muted)
+                // THE SAME-PHONE CASE, said as it is: Signal's scanner is a camera, and a camera can't see its own screen.
+                // Nothing here opens Signal's linking screen for the person: Signal links only from a code it scans itself.
+                Text(
+                    "If Signal is on this phone, it can't scan its own screen, and it links a device only from a code its camera scans — not from a link opened or pasted. " +
+                        "What works: get the code onto another screen. Take a screenshot of it and send that to a computer, a tablet or someone else's phone; or copy the link below and make a QR code of it there. Then scan that screen with Signal on this phone. " +
+                        "Switching to Signal to scan is fine; don't close eumessages meanwhile. The code lasts only a short while: if it has run out, ask for a new one.",
+                    Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted,
+                )
+                Text(u, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+        Row {
+            TextButton(
+                onClick = {
+                    val ok = runCatching { context.getSystemService(ClipboardManager::class.java)!!.setPrimaryClip(ClipData.newPlainText("Signal link", u)) }.isSuccess
+                    chips.say(if (ok) "Link copied." else "The link couldn't be copied. Press and hold it to select it.")
+                },
+                contentPadding = PaddingValues(0.dp),
+            ) { EuLabel("Copy link") }
+            Spacer(Modifier.size(24.dp))
+            TextButton(onClick = { SignalLink.cancelLink(context) }, contentPadding = PaddingValues(0.dp)) { EuLabel("Cancel") }
+        }
+    }
+    if (linked && unopened > 0) SelectionContainer {
+        Text(
+            (if (unopened == 1) "1 message that came through the link couldn't be opened here." else "$unopened messages that came through the link couldn't be opened here.") + " Look in Signal: it has them.",
+            Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = muted,
+        )
+    }
+    if (state.isNotBlank()) SelectionContainer { Text(state, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = muted) }
+    // the raw failure, for a report: out of sight until asked for, never in the sentence above
+    if (state.isNotBlank() && detail.isNotBlank()) {
+        TextButton(onClick = { showDetail = !showDetail }, contentPadding = PaddingValues(0.dp)) { EuLabel(if (showDetail) "Hide details" else "Details") }
+        if (showDetail) SelectionContainer { Text(detail, style = MaterialTheme.typography.bodySmall, color = muted) }
     }
     if (linked) TextButton(onClick = { askUnlink = true }, contentPadding = PaddingValues(0.dp)) { EuLabel("Unlink", color = MaterialTheme.colorScheme.error) }
-    if (state.isNotBlank()) SelectionContainer { Text(state, style = MaterialTheme.typography.bodySmall, color = muted) }
     Spacer(Modifier.height(20.dp))
-    if (askUnlink) AlertDialog(
-        onDismissRequest = { askUnlink = false },
-        title = { Text("Unlink Signal?") },
-        text = { Text("eumessages stops being one of your Signal devices here. What it already kept stays. Remove it from your phone's list too: Signal › Settings › Linked devices.") },
-        confirmButton = { TextButton({ askUnlink = false; SignalLink.unlink(context); store.bump() }) { EuLabel("Unlink", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton({ askUnlink = false }) { EuLabel("Cancel") } },
+    if (askUnlink) EuConfirm(
+        title = "Unlink Signal?",
+        text = "eumessages stops being one of your Signal devices here. What it already kept stays. Signal's messages come from its notifications again. Remove “eumessages” in Signal as well: Settings › Linked devices.",
+        confirm = "Unlink", destructive = true,
+        onConfirm = { askUnlink = false; SignalLink.unlink(context); store.bump() },
+        onDismiss = { askUnlink = false },
     )
+}
+
+/**
+ * WHAT THE LINK CARRIES AND WHAT IT DOES NOT — the truth of SignalLink.land /
+ * send / markRead / schedule and of SignalRule, in the person's words. Every
+ * line here is a claim about that code: change one with the other.
+ */
+@Composable
+private fun SignalCarries(notificationAccess: Boolean) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    @Composable fun head(t: String) = Text(t, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+    @Composable fun line(t: String) = Text("·  $t", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = muted)
+    SelectionContainer {
+        Column {
+            head("Through the link")
+            line("One-to-one messages in words, both ways. They arrive here and you can answer here at any time, not only while a notification is up.")
+            line("What you write in Signal on your other devices shows here too.")
+            line("Read: reading a one-to-one conversation here marks it read on your other Signal devices and, if your Signal sends read receipts, tells the sender. Reading there marks it read here.")
+            line("Reactions and quoted replies from the other side, shown as lines.")
+            line("People's Signal profile names.")
+            head("Not through the link")
+            line(
+                if (notificationAccess) "Groups. They keep coming from Signal's notifications, under their own names, and can be answered here only while that notification is up."
+                else "Groups. With notification access they come from Signal's notifications, under their own names. Without it, the link lands them as “${SignalLink.GROUP_UNNAMED}”, and they can't be answered here.",
+            )
+            line("Pictures, voice messages and files. The linked conversation says that one arrived, and its name. The picture itself shows only if Signal's notification carries it, and then in a second conversation with that person, beside the linked one. None can be sent from here.")
+            line("Sending a reaction or a quoted reply.")
+            line("Edits and deletions: a message its sender edits or takes back stays here as it first arrived.")
+            line("Disappearing messages do not disappear here. eumessages keeps them.")
+            line("Calls, stories, and everything from before the link. A person you already have here from notifications gets a second, linked conversation; the old one stays as it is.")
+            line("A warning when someone's safety number changes. Signal shows it; eumessages doesn't.")
+            head("When messages arrive")
+            line("While eumessages is open: at once.")
+            line(
+                (if (notificationAccess) "While it is closed: when Signal shows a notification, eumessages fetches then; otherwise about every 15 minutes."
+                else "While it is closed: about every 15 minutes. (With notification access, also as soon as Signal shows a notification.)") +
+                    " Android may stretch that to save battery, and it needs a network.",
+            )
+            line("eumessages goes online for this, and for nothing else.")
+            head("Notifications")
+            line("Linking turns them on: eumessages notifies you of each message the link brings, with no other switch. Signal on this phone keeps showing its own notification for the same message. If you don't want both, silence one in its notification settings.")
+        }
+    }
 }
 
 private fun qr(text: String, size: Int): ImageBitmap {

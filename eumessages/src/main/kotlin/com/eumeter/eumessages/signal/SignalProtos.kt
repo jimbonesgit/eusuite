@@ -66,7 +66,11 @@ object SignalProtos {
     data class ReadMark(val senderAci: String?, val timestamp: Long)
     data class Sync(val sent: SentTranscript?, val read: List<ReadMark>)
 
-    data class Content(val data: DataMessage?, val sync: Sync?, val receipt: Receipt?, val edit: Pair<Long, DataMessage>?)
+    data class Content(
+        val data: DataMessage?, val sync: Sync?, val receipt: Receipt?, val edit: Pair<Long, DataMessage>?,
+        /** The key a sender's group messages are sealed with, as they hand it to each member (libsignal reads it). */
+        val senderKeyDistribution: ByteArray? = null,
+    )
 
     fun content(b: ByteArray): Content {
         val f = ProtoReader.read(b)
@@ -82,6 +86,7 @@ object SignalProtos {
             receipt = f.bytes(5)?.let { r -> val g = ProtoReader.read(r); Receipt((g.long(1) ?: 0).toInt(), g.longs(2)) },
             // an edit: the message it replaces (by its sent time) and the new message
             edit = f.bytes(11)?.let { e -> val g = ProtoReader.read(e); val d = g.bytes(2)?.let(::dataMessage); if (d == null) null else (g.long(1) ?: 0) to d },
+            senderKeyDistribution = f.bytes(7),
         )
     }
 

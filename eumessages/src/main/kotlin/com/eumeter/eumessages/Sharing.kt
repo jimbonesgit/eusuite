@@ -56,6 +56,11 @@ sealed interface Shared {
     /** A chat file an app's "Export chat" wrote. [pictures]: attached file name → the kept file's name. */
     data class Export(val export: ChatExport, val pictures: Map<String, String>) : Shared
     data object NotAnExport : Shared
+    /**
+     * Pictures or files to send: the person picks the conversation and they are handed to that conversation's own
+     * app, attached (eumessages' own routes carry words only — Pictures.handOff). [text] = words shared with them.
+     */
+    data class Files(val files: List<Pictures.Held>, val text: String?) : Shared
 }
 
 private const val MAX_PICTURE = 12L * 1024 * 1024
@@ -138,14 +143,15 @@ fun ImportScreen(store: Store, shared: Shared.Export, done: (Long?) -> Unit) {
     val scope = rememberCoroutineScope()
     val export = shared.export
     val two = export.participants.size == 2
-    var me by remember {
+    // the answer chosen and the name typed stay through a rotation
+    var me by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(when {
             export.signal && "You" in export.participants -> "You"       // Signal's export says who the person is
             two && export.title in export.participants -> export.participants.first { it != export.title }
             else -> null
         })
     }
-    var title by remember { mutableStateOf(export.title ?: "") }
+    var title by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(export.title ?: "") }
     var working by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     fun cancel() { shared.pictures.values.forEach { File(store.mediaDir, it).delete() }; done(null) }

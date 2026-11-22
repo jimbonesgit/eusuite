@@ -65,7 +65,7 @@ object Later {
                 val now = System.currentTimeMillis()
                 for (p in store.pending().filter { !it.waiting && it.due <= now }) {
                     val conv = store.conv(p.conv)
-                    if (conv != null && InboxService.reply(app, conv.pkg, conv.key, p.text)) { store.addOutgoing(p.conv, p.text, now); store.removePending(p.id) }
+                    if (conv != null && Sending.send(app, store, conv, p.text, now)) store.removePending(p.id)
                     else {
                         store.setWaiting(p.id)
                         if (conv != null) Notifier.note(app, store, conv.id, "Ready to send, but it could not go from here: tap to send it in ${appLabel(app, conv.pkg)}.")

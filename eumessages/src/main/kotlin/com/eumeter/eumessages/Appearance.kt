@@ -93,6 +93,7 @@ fun AppearanceSettings() {
     val look = LocalLook.current
     val scope = rememberCoroutineScope()
     fun set(change: (Look) -> Look) = Look.set(context, change)
+    val chips = LocalChips.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) {
@@ -108,6 +109,8 @@ fun AppearanceSettings() {
                 }.getOrDefault(false)
             }
             if (ok) set { it.copy(wallpaperAt = System.currentTimeMillis()) }
+            // a file that is no picture, or could not be read: said, and the background stays as it was
+            else chips.say("That picture couldn't be read, so the background is unchanged.")
         }
     }
     Column {
@@ -238,7 +241,8 @@ fun momentLabel(context: Context, t: Long): String {
 fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var note by remember { mutableStateOf(c.remindNote) }
+    // the line being typed stays through a rotation
+    var note by androidx.compose.runtime.saveable.rememberSaveable(c.id) { mutableStateOf(c.remindNote) }
     // ALSO AS AN EUMETER REMINDER (stage 7): with the conversation's link, so tapping it opens this thread.
     // eumeter asks the person the first time (CaptureActivity); remembered here as the last choice.
     val eumeterHere = remember { com.eumeter.seam.EuSeam.installed(context, com.eumeter.common.EuApps.EUMETER) }

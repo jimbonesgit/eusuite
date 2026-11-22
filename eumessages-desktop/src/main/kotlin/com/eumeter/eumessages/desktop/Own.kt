@@ -54,6 +54,8 @@ class Own(private val store: Store, private val web: Web) {
         @Volatile protected var process: Process? = null
         @Volatile private var showing = false
         @Volatile private var wanted = false
+        /** Why it is not running although the person asked for it, in words for Settings and the first-run card; "" = no trouble. */
+        @Volatile var trouble = ""; private set
 
         /** The program this needs is on this computer. */
         abstract val possible: Boolean
@@ -109,7 +111,10 @@ class Own(private val store: Store, private val web: Web) {
             wanted = true; showing = visible
             val p = runCatching {
                 ProcessBuilder(command(visible)).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
-            }.getOrNull() ?: return
+            }.getOrNull()
+            // the person pressed Link and nothing came up: say so where they are looking (the row's own line)
+            if (p == null) { trouble = "${Sources.label(pkg)}'s program could not be started on this computer."; store.bump(); return }
+            trouble = ""
             process = p
             started(p, visible)
             store.bump()
