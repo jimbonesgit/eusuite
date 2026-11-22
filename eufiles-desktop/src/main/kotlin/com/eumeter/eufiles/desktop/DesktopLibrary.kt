@@ -22,7 +22,9 @@ import com.eumeter.ui.filesmanager.KeptCopy
 import com.eumeter.ui.filesmanager.MassChange
 import com.eumeter.ui.filesmanager.UsualPlace
 import com.eumeter.ui.filesmanager.BrowseRoot
+import com.eumeter.ui.filesmanager.Collide
 import com.eumeter.ui.filesmanager.Item
+import com.eumeter.ui.filesmanager.PasteDone
 import com.eumeter.ui.filesmanager.Loc
 import com.eumeter.ui.filesmanager.RootKind
 import com.eumeter.ui.files.core.FileWalk
@@ -97,7 +99,13 @@ class DeskConfig(private val file: File = File(System.getProperty("user.home"), 
  * backup; versions older than 30 days are pruned.
  */
 class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskConfig = DeskConfig()) : FilesHost {
-    private val lock = Mutex()
+    /**
+     * TWO LOCKS (docs/USABILITY_2026-11-21.md U68): the walk of the tracked folders, the backup and the lists'
+     * publishing hold [walkLock]; a rename, a paste, a delete hold [opLock] — they shared one, so every small act
+     * waited behind the walk and then re-walked every tracked folder itself.
+     */
+    private val walkLock = Mutex()
+    private val opLock = Mutex()
     override val deviceId: String = cfg.deviceId
     override var deviceName by mutableStateOf(cfg.deviceName); private set
     override val deviceNoun = "computer"
@@ -108,8 +116,13 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     private var locals by mutableStateOf<Map<String, Inventory>>(emptyMap())
     private var remotes by mutableStateOf<List<Inventory>>(emptyList())
     override var catalog by mutableStateOf(Catalog(emptyList())); private set
-    override var busy by mutableStateOf<String?>(null); private set
+    private var opBusy by mutableStateOf<String?>(null)
+    private var walkBusy by mutableStateOf<String?>(null)
+    override val busy: String? get() = opBusy ?: walkBusy
     override var problem by mutableStateOf<String?>(null)
+    /** What the last walk said went wrong: the next walk takes back only its own words, never an operation's. */
+    private var walkProblem: String? = null
+    private fun walkSays(text: String) { walkProblem = text; problem = text }
     override var lastNote by mutableStateOf<String?>(null)
     override var massChange by mutableStateOf<MassChange?>(null); private set
     private var massAllowed: String? = null
@@ -133,36 +146,47 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     private fun rebuild() { catalog = Catalog(locals.values + remotes) }
 
-    override fun refresh() { scope.launch { lock.withLock { withContext(Dispatchers.IO) { refreshNow() } } } }
+    override fun refresh() = refresh(null)
 
-    private fun refreshNow() {
-        problem = null
+    /** [only]: just these tracked folders (the ones an operation touched); the other devices' lists are then left as they are. */
+    private fun refresh(only: Set<String>?) { scope.launch { walkLock.withLock { withContext(Dispatchers.IO) {
+        // one failed walk must not leave "Reading…" on the screen for good, nor go unsaid
+        runCatching { refreshNow(only) }.onFailure { walkSays("Couldn't finish reading your folders: ${it.message ?: "something stopped it"}.") }
+        walkBusy = null
+    } } } }
+
+    private fun refreshNow(only: Set<String>?) {
+        if (problem != null && problem == walkProblem) problem = null
+        walkProblem = null
         val fresh = HashMap<String, Inventory>()
         for (f in deskFolders) {
-            busy = "Reading ${f.name}…"
+            if (only != null && f.uid !in only) { locals[f.uid]?.let { fresh[f.uid] = it }; continue }
+            walkBusy = "Reading ${f.name}…"
             val root = File(f.path)
-            if (!root.isDirectory) { problem = "Can't find “${f.name}” at ${f.path}."; continue }
+            if (!root.isDirectory) { walkSays("Can't find “${f.name}” at ${f.path}."); continue }
             fresh[f.uid] = Inventory(source(f), withHashes(f, walk(root, f.showHidden)))
         }
         locals = fresh; rebuild()
         eumeter?.let { e ->
             val rec = File(e)
-            for (f in deskFolders.filter { it.backup }) {
+            for (f in deskFolders.filter { it.backup && (only == null || it.uid in only) }) {
                 val inv = locals[f.uid] ?: continue
-                runCatching { backup(rec, f, inv) }.onFailure { problem = "Backing up “${f.name}” stopped: ${it.message}" }
+                runCatching { backup(rec, f, inv) }.onFailure { walkSays("Backing up “${f.name}” stopped: ${it.message}") }
             }
             if (deskFolders.any { it.backup }) {
                 deskFolders = cfg.folders
                 locals = locals.mapValues { (uid, inv) -> deskFolders.firstOrNull { it.uid == uid }?.let { Inventory(source(it).copy(indexedAt = inv.source.indexedAt), inv.entries) } ?: inv }
                 rebuild()
             }
-            busy = "Sharing with your other devices…"
-            runCatching { publish(rec) }.onFailure { problem = "Couldn't write to the eumeter folder (${it.message})." }
-            busy = "Reading your other devices…"
-            runCatching { remotes = readRemotes(rec) }.onFailure { problem = "Couldn't read the eumeter folder (${it.message})." }
+            walkBusy = "Sharing with your other devices…"
+            runCatching { publish(rec) }.onFailure { walkSays("Couldn't write to the eumeter folder (${it.message}).") }
+            if (only == null) {
+                walkBusy = "Reading your other devices…"
+                runCatching { remotes = readRemotes(rec) }.onFailure { walkSays("Couldn't read the eumeter folder (${it.message}).") }
+            }
             rebuild()
         }
-        busy = null
+        walkBusy = null
     }
 
     private fun source(f: DeskFolder) = InvSource(f.uid, f.name, deviceId, deviceName, f.provider, f.cloud,
@@ -239,7 +263,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         }
         if (massAllowed == f.uid) massAllowed = null
         todo.forEachIndexed { i, e ->
-            busy = "Backing up ${f.name}… %,d of %,d".format(i + 1, todo.size)
+            walkBusy = "Backing up ${f.name}… %,d of %,d".format(i + 1, todo.size)
             val src = File(f.path, e.path)
             val dst = File(dir, e.path)
             dst.parentFile.mkdirs()
@@ -276,7 +300,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         return readManifest(backupDir(File(rec), deviceId, uid)).values.filter { it.removedAt > 0 }.sortedByDescending { it.removedAt }
     }
 
-    override fun clearRemoved(deviceId: String, uid: String) = operate("Clearing…") {
+    override fun clearRemoved(deviceId: String, uid: String) = operate("Clearing…", touched = setOf(uid)) {
         val dir = backupDir(File(eumeter ?: error("No eumeter folder.")), deviceId, uid)
         val m = readManifest(dir)
         val gone = m.values.filter { it.removedAt > 0 }
@@ -332,8 +356,10 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         runCatching { ProcessBuilder("xdg-open", f.absolutePath).start() }.onFailure { problem = "Couldn't open ${f.name}." }
     }
 
-    override fun open(uid: String, entry: InvEntry) { fileOf(uid, entry)?.let(::xdgOpen) }
-    override fun openWith(uid: String, entry: InvEntry) { fileOf(uid, entry)?.let { askOpenWith(it, entry.mime) } }
+    // a file whose folder is no longer listed used to do nothing on a click; now it says so
+    private fun gone(entry: InvEntry): File? { problem = "“${entry.name}” isn't there any more — its folder may have been moved or unlinked."; return null }
+    override fun open(uid: String, entry: InvEntry) { (fileOf(uid, entry) ?: gone(entry))?.let(::xdgOpen) }
+    override fun openWith(uid: String, entry: InvEntry) { (fileOf(uid, entry) ?: gone(entry))?.let { askOpenWith(it, entry.mime) } }
 
     // ── "Open with…" (2026-11-21): a real chooser, the apps this computer has
     // for the file's kind read from its desktop files and mimeapps.list
@@ -376,7 +402,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     override fun transfer(fromDevice: String?, fromUid: String, entry: InvEntry, toUid: String, toDir: String, move: Boolean) {
         val verb = if (fromDevice != null) "Restoring" else if (move) "Moving" else "Copying"
-        operate("$verb ${entry.name}…") {
+        operate("$verb ${entry.name}…", touched = setOfNotNull(toUid, fromUid.takeIf { fromDevice == null && move })) {
             val dstFolder = deskFolders.firstOrNull { it.uid == toUid } ?: error("Destination not found.")
             val dstDir = File(dstFolder.path, toDir)
             val src = if (fromDevice != null) File(backupDir(File(eumeter ?: error("No eumeter folder.")), fromDevice, fromUid), entry.path)
@@ -419,8 +445,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
 
     override fun rename(uid: String, entry: InvEntry, newName: String) {
-        val f = fileOf(uid, entry) ?: return
-        operate("Renaming…") {
+        val f = fileOf(uid, entry) ?: run { problem = "“${entry.name}” isn't there any more."; return }
+        operate("Renaming…", touched = setOf(uid)) {
             val to = File(f.parentFile, newName)
             if (to.exists()) error("Something called “$newName” is already there.")
             if (!f.renameTo(to)) error("Couldn't rename ${f.name}.")
@@ -429,8 +455,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
 
     override fun delete(uid: String, entry: InvEntry) {
-        val f = fileOf(uid, entry) ?: return
-        operate("Deleting…") {
+        val f = fileOf(uid, entry) ?: run { problem = "“${entry.name}” isn't there any more."; return }
+        operate("Deleting…", touched = setOf(uid)) {
             if (deletesToTrash) {
                 val p = ProcessBuilder("gio", "trash", f.absolutePath).redirectErrorStream(true).start()
                 if (p.waitFor() != 0) error("Couldn't move ${f.name} to the Trash: " + p.inputStream.bufferedReader().readText().trim())
@@ -442,22 +468,39 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         }
     }
 
-    private fun operate(what: String, block: () -> String?) {
+    /**
+     * Runs a change to files. Open listings reload at once ([browseVersion]); then ONLY the tracked folders it
+     * [touched] are walked again, once the operation's lock is let go (U68) — null = all, empty = none.
+     * [stoppable]: the progress bar offers Cancel ([cancelBusy]); the block asks [stop] between files and blocks.
+     */
+    private fun operate(what: String, touched: Set<String>? = emptySet(), stoppable: Boolean = false, block: () -> String?) {
         scope.launch {
-            lock.withLock {
+            opLock.withLock {
                 withContext(Dispatchers.IO) {
-                    busy = what
+                    stop = false
+                    canCancelBusy = stoppable
+                    opBusy = what
                     var failed: String? = null
                     val note = runCatching { block() }.getOrElse { failed = it.message ?: "That didn't work."; null }
-                    busy = null
+                    canCancelBusy = false
+                    opBusy = null
                     browseVersion++
-                    refreshNow()
-                    if (failed != null) problem = failed      // after the refresh, which clears `problem` first
+                    // the operation's own failure stays until dismissed (U3); a success clears the bar, as before
+                    if (failed != null) problem = failed else if (note != null) problem = null
                     lastNote = note
                 }
             }
+            if (touched == null) refresh() else if (touched.isNotEmpty()) refresh(touched)
         }
     }
+
+    // ── stopping a long copy or move (U65) ──
+    @Volatile private var stop = false
+    override var canCancelBusy by mutableStateOf(false); private set
+    override fun cancelBusy() { if (canCancelBusy) { stop = true; opBusy = "Stopping…" } }
+    private fun progress(text: String) { if (!stop) opBusy = text }
+    /** The tracked folders these paths fall in — the only ones read again after the operation. */
+    private fun touched(vararg paths: String?): Set<String> = paths.filterNotNull().mapNotNull { trackedSpot(Loc("fs", it))?.first }.toSet()
 
     @Composable override fun BackHandler(enabled: Boolean, onBack: () -> Unit) {}
 
@@ -555,9 +598,9 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun mount(root: BrowseRoot, then: (Loc) -> Unit) {
         val dev = root.device ?: return
         scope.launch {
-            busy = "Mounting ${root.label}…"
+            opBusy = "Mounting ${root.label}…"
             val r = withContext(Dispatchers.IO) { runCatching { run("udisksctl", "mount", "-b", dev) } }
-            busy = null
+            opBusy = null
             r.onFailure { problem = "Couldn't mount ${root.label}: ${it.message}" }
             r.onSuccess { text ->
                 val at = Regex(" at (.+?)\\.?$").find(text.lines().last())?.groupValues?.get(1)
@@ -569,7 +612,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     override fun unmount(root: BrowseRoot) {
         scope.launch {
-            busy = "Ejecting ${root.label}…"
+            opBusy = "Ejecting ${root.label}…"
             val r = withContext(Dispatchers.IO) { runCatching {
                 if (root.device == "gvfs") run("gio", "mount", "-u", root.loc.path)
                 else {
@@ -580,7 +623,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                     if (removable) runCatching { run("udisksctl", "power-off", "-b", dev) }
                 }
             } }
-            busy = null
+            opBusy = null
             r.onFailure { problem = "Couldn't eject ${root.label}: ${it.message} — is a file on it still open?" }
             r.onSuccess { lastNote = "${root.label} can be removed" }
             driveRoots = withContext(Dispatchers.IO) { readDrives() + readNetwork() }
@@ -675,10 +718,14 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
 
     override val canNewFile = true
-    override fun newFile(dir: Loc, name: String) = operate("Making “$name”…") {
+    override fun newFile(dir: Loc, name: String) = newFile(dir, name) {}
+    override fun newFile(dir: Loc, name: String, then: (Boolean) -> Unit) = operate("Making “$name”…", touched(dir.path)) {
         val f = File(dir.path, name)
-        if (f.exists()) error("Something called “$name” is already there.")
-        if (!f.createNewFile()) error("Couldn't make “$name”.")
+        val made = runCatching {
+            if (f.exists()) error("Something called “$name” is already there.")
+            if (!f.createNewFile()) error("Couldn't make “$name”.")
+        }
+        then(made.isSuccess); made.getOrThrow()
         "Made ${f.name}"
     }
     override fun pathOf(loc: Loc): String? = loc.path.takeIf { loc.root == "fs" }
@@ -711,54 +758,112 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         if (!ok) problem = "No terminal found on this computer."
     }
 
-    override fun newFolder(dir: Loc, name: String) = operate("Making “$name”…") {
+    override fun newFolder(dir: Loc, name: String) = newFolder(dir, name) {}
+    override fun newFolder(dir: Loc, name: String, then: (Boolean) -> Unit) = operate("Making “$name”…", touched(dir.path)) {
         val f = File(dir.path, name)
-        if (f.exists()) error("Something called “$name” is already there.")
-        if (!f.mkdirs()) error("Couldn't make “$name” here.")
+        val made = runCatching {
+            if (f.exists()) error("Something called “$name” is already there.")
+            if (!f.mkdirs()) error("Couldn't make “$name” here.")
+        }
+        then(made.isSuccess); made.getOrThrow()
         "Made $name"
     }
 
-    override fun paste(items: List<Item>, into: Loc, move: Boolean) = operate(if (move) "Moving…" else "Copying…") {
+    /** To the system Trash where there is one (`gio trash`), else gone for good. Throws with words when it can't. */
+    private fun bin(f: File) {
+        if (deletesToTrash) {
+            val p = ProcessBuilder("gio", "trash", f.absolutePath).redirectErrorStream(true).start()
+            val said = p.inputStream.bufferedReader().readText().trim()
+            if (p.waitFor() != 0) error("the Trash wouldn't take it" + if (said.isNotEmpty()) " ($said)" else "")
+        } else if (!f.deleteRecursively()) error("it couldn't be deleted")
+    }
+
+    override fun paste(items: List<Item>, into: Loc, move: Boolean) = paste(items, into, move, emptyMap()) {}
+
+    /**
+     * COPY / MOVE (U65, U117, F1): the bar shows "12 of 340" and Cancel; each name already taken is treated as the
+     * person chose (Replace sends the one that's there to the Trash first); and it ends in a sentence that says how
+     * many of how many were done and, when it stopped early, at what and why. [then] hears what really landed.
+     */
+    override fun paste(items: List<Item>, into: Loc, move: Boolean, collide: Map<String, Collide>, then: (PasteDone) -> Unit) =
+        operate(if (move) "Moving…" else "Copying…", touched(into.path, *(if (move) items.map { File(it.loc.path).parent } else emptyList()).toTypedArray()), stoppable = true) {
         val dir = File(into.path)
         var n = 0
         // PROGRESS: count first, then "Copying 12 of 340 · name" as it goes
         val (total, bytes) = FileWalk.count(items.map { File(it.loc.path) })
         var done = 0
         val verb = if (move) "Moving" else "Copying"
-        val tick: (String) -> Unit = { name -> done++; busy = "$verb %,d of %,d (%s) · %s".format(done, total, com.eumeter.ui.files.humanSize(bytes), name) }
+        val verbed = if (move) "Moved" else "Copied"
+        val tick: (String) -> Unit = { name -> done++; progress("$verb %,d of %,d (%s) · %s".format(done, total, com.eumeter.ui.files.humanSize(bytes), name)) }
+        val landed = ArrayList<Pair<Item, Item>>()
+        var skipped = 0; var replaced = 0
         for (i in items) {
-            val src = File(i.loc.path)
-            if (src.isDirectory && FileWalk.isInside(dir, src)) error("Can't put “${src.name}” inside itself.")
-            val dst = File(dir, FileWalk.freeName(dir, src.name))
-            if (move) FileWalk.move(src, dst, tick) else n += FileWalk.copyTree(src, dst, tick)
+            try {
+                if (stop) throw com.eumeter.ui.files.core.OpStopped()
+                val src = File(i.loc.path)
+                if (src.isDirectory && FileWalk.isInside(dir, src)) error("Can't put “${src.name}” inside itself.")
+                var dst = File(dir, src.name)
+                if (dst.exists()) {
+                    // the very thing being pasted, or a folder that holds it, is never "replaced": both are kept
+                    val self = dst.canonicalFile == src.canonicalFile || FileWalk.isInside(src, dst)
+                    when (collide[src.name] ?: Collide.KEEP_BOTH) {
+                        Collide.SKIP -> { skipped++; continue }
+                        Collide.REPLACE -> if (self) dst = File(dir, FileWalk.freeName(dir, src.name)) else { bin(dst); replaced++ }
+                        Collide.KEEP_BOTH -> dst = File(dir, FileWalk.freeName(dir, src.name))
+                    }
+                }
+                if (move) FileWalk.move(src, dst, tick) { stop } else n += FileWalk.copyFresh(src, dst, tick) { stop }
+                landed += i to i.copy(loc = Loc("fs", dst.absolutePath), name = dst.name)
+            } catch (e: Throwable) {
+                // one that fails stops the rest: how far it got and where, in words — and the screen is told what DID land
+                val why = com.eumeter.ui.files.core.OpWords.partial(verbed, landed.size, items.size - skipped, i.name, e) +
+                    if (replaced > 0) (if (deletesToTrash) " What was replaced is in the Trash." else " What was replaced is gone.") else ""
+                then(PasteDone(landed, skipped, replaced, failed = why))
+                error(why)
+            }
         }
-        if (move) "Moved " + com.eumeter.ui.files.counted(items.size, "item") else "Copied " + com.eumeter.ui.files.counted(n, "file")
+        then(PasteDone(landed, skipped, replaced))
+        (if (landed.isEmpty()) "Nothing " + verbed.lowercase() else if (move) "Moved " + com.eumeter.ui.files.counted(landed.size, "item") else "Copied " + com.eumeter.ui.files.counted(n, "file")) +
+            (if (replaced > 0) " · replaced $replaced" else "") + (if (skipped > 0) " · skipped $skipped" else "")
     }
 
-    override fun renameItem(item: Item, newName: String) = operate("Renaming…") {
+    override fun renameItem(item: Item, newName: String) = renameItem(item, newName) {}
+    override fun renameItem(item: Item, newName: String, then: (Boolean) -> Unit) = operate("Renaming…", touched(item.loc.path)) {
         val f = File(item.loc.path); val to = File(f.parentFile, newName)
-        if (to.exists()) error("Something called “$newName” is already there.")
-        if (!f.renameTo(to)) error("Couldn't rename ${f.name}.")
+        val r = runCatching {
+            if (to.exists()) error("Something called “$newName” is already there.")
+            if (!f.renameTo(to)) error("Couldn't rename ${f.name}.")
+        }
+        then(r.isSuccess); r.getOrThrow()
         "Renamed to $newName"
     }
 
-    override fun trashItems(items: List<Item>) = operate("Deleting…") {
+    override fun trashItems(items: List<Item>) = trashItems(items) {}
+    override fun trashItems(items: List<Item>, then: (List<Item>) -> Unit) = operate("Deleting…", touched(*items.map { File(it.loc.path).parent }.toTypedArray())) {
+        val gone = ArrayList<Item>()
         for (i in items) {
-            val f = File(i.loc.path)
-            if (deletesToTrash) {
-                val p = ProcessBuilder("gio", "trash", f.absolutePath).redirectErrorStream(true).start()
-                if (p.waitFor() != 0) error("Couldn't move ${f.name} to the Trash: " + p.inputStream.bufferedReader().readText().trim())
-            } else if (!f.deleteRecursively()) error("Couldn't delete ${f.name}.")
+            try { bin(File(i.loc.path)); gone += i }
+            catch (e: Throwable) {
+                then(gone)
+                // how many went before it stopped, and at what
+                error(com.eumeter.ui.files.core.OpWords.partial(if (deletesToTrash) "Moved to the Trash" else "Deleted", gone.size, items.size, i.name, e))
+            }
         }
-        if (deletesToTrash) "Moved ${com.eumeter.ui.files.counted(items.size, "item")} to the Trash" else "Deleted " + com.eumeter.ui.files.counted(items.size, "item")
+        then(gone)
+        if (deletesToTrash) "Moved ${com.eumeter.ui.files.counted(items.size, "item")} to the Trash" else "Deleted " + com.eumeter.ui.files.counted(items.size, "item") + " forever"
     }
+    override fun trashKeeps(loc: Loc) = deletesToTrash
+    /** "Find a file" walks the home folder (the whole computer would take minutes and find the system's files). */
+    override val searchRoots: List<Loc> get() = listOf(Loc("fs", home.absolutePath))
+    /** A search stays out of the Trash and the caches. */
+    override fun searchSkips(item: Item): Boolean = item.loc.path == File(home, ".local/share/Trash").absolutePath || item.loc.path == File(home, ".cache").absolutePath
 
     override fun deleteWords(items: List<Item>): String {
         val inTracked = items.any { trackedSpot(it.loc)?.let { (uid, _) -> deskFolders.firstOrNull { f -> f.uid == uid }?.backup } == true }
         // one thing is "it", several are "them"
         val one = items.size == 1
         return (if (deletesToTrash) (if (one) "It goes to the Trash — you can put it back from eufiles' Trash (or the system's)." else "They go to the Trash — you can put them back from eufiles' Trash (or the system's).")
-            else (if (one) "It's" else "They're") + " deleted for good — this computer has no Trash eufiles can use.") +
+            else (if (one) "It's" else "They're") + " deleted forever — this computer has no Trash eufiles can use. There is no Undo.") +
             if (inTracked) (if (one) " A copy also stays in your eumeter backup." else " Copies also stay in your eumeter backup.") else ""
     }
 
@@ -793,15 +898,15 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                 .onFailure { problem = it.message?.takeIf { m -> m.startsWith("“") } ?: "Couldn't open ${entry.name} — the archive may be damaged." }
         }
     }
-    override fun extract(item: Item, into: Loc, only: Set<String>?) = operate("Extracting ${item.name}…") {
-        val out = com.eumeter.ui.files.core.Archives.extract(File(item.loc.path), File(into.path), only) { n, name -> busy = "Extracting %,d · %s".format(n, name) }
+    override fun extract(item: Item, into: Loc, only: Set<String>?) = operate("Extracting ${item.name}…", touched(into.path)) {
+        val out = com.eumeter.ui.files.core.Archives.extract(File(item.loc.path), File(into.path), only) { n, name -> progress("Extracting %,d · %s".format(n, name)) }
         "Extracted into ${out.name}"
     }
     override fun canCompress(items: List<Item>) = items.isNotEmpty()
-    override fun compress(items: List<Item>, into: Loc, zipName: String) = operate("Compressing…") {
+    override fun compress(items: List<Item>, into: Loc, zipName: String) = operate("Compressing…", touched(into.path)) {
         val dir = File(into.path)
         val zip = File(dir, FileWalk.freeName(dir, zipName))
-        val n = runCatching { com.eumeter.ui.files.core.Archives.compress(items.map { File(it.loc.path) }, zip) { k, name -> busy = "Compressing %,d · %s".format(k, name) } }
+        val n = runCatching { com.eumeter.ui.files.core.Archives.compress(items.map { File(it.loc.path) }, zip) { k, name -> progress("Compressing %,d · %s".format(k, name)) } }
             .getOrElse { zip.delete(); throw it }
         "Packed ${com.eumeter.ui.files.counted(n, "file")} into ${zip.name}"
     }
@@ -902,7 +1007,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
 
     override val trash = FreedesktopTrash()
-    override fun restoreFromTrash(id: String) = operate("Putting back…") { "Put back at ${trash.restore(id).absolutePath}" }
+    override fun restoreFromTrash(id: String) = operate("Putting back…", touched = null) { "Put back at ${trash.restore(id).absolutePath}" }
     override fun deleteFromTrash(id: String) = operate("Deleting for good…") { trash.deleteForever(id); "Deleted for good" }
     override fun emptyTrash() = operate("Emptying the Trash…") { trash.empty(); "Trash emptied" }
 

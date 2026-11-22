@@ -12,6 +12,7 @@ import com.eumeter.ui.files.core.FileWalk
 import com.eumeter.ui.files.core.TrashBin
 import com.eumeter.ui.files.core.TrashItem
 import com.eumeter.ui.filesmanager.BrowseRoot
+import com.eumeter.ui.filesmanager.Collide
 import com.eumeter.ui.filesmanager.Item
 import com.eumeter.ui.filesmanager.Loc
 import com.eumeter.ui.filesmanager.RootKind
@@ -85,8 +86,11 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         val data = android.provider.MediaStore.MediaColumns.DATA
         val proj = arrayOf(data, android.provider.MediaStore.MediaColumns.SIZE,
             android.provider.MediaStore.MediaColumns.DATE_MODIFIED, android.provider.MediaStore.MediaColumns.MIME_TYPE)
-        val where = listOfNotNull(sel, "${android.provider.MediaStore.MediaColumns.MIME_TYPE} IS NOT NULL", "$data NOT LIKE '%/Android/%'",
-            if (showHidden) null else "$data NOT LIKE '%/.%'").joinToString(" AND ")
+        // Apps' private stores stay out (Android/data, Android/obb); Android/media — where chat apps keep what was sent
+        // and received — is the person's own and is in (U66: every WhatsApp file was invisible here). AndroidPaths.
+        val where = (listOfNotNull(sel, "${android.provider.MediaStore.MediaColumns.MIME_TYPE} IS NOT NULL") +
+            com.eumeter.ui.files.core.AndroidPaths.PRIVATE.map { "$data NOT LIKE '%$it%'" } +
+            listOfNotNull(if (showHidden) null else "$data NOT LIKE '%/.%'")).joinToString(" AND ")
         val args = android.os.Bundle().apply {
             putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, where)
             putString(android.content.ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${android.provider.MediaStore.MediaColumns.DATE_MODIFIED} DESC")
@@ -96,7 +100,7 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         ctx.contentResolver.query(android.provider.MediaStore.Files.getContentUri("external"), proj, args, null)?.use { c ->
             while (c.moveToNext() && out.size < limit) {
                 val f = c.getString(0)?.let(::File)
-                if (f != null && f.isFile && (showHidden || !f.name.startsWith("."))) out += Item(Loc("fs", f.absolutePath), f.name, false, c.getLong(1), c.getLong(2) * 1000, c.getString(3))
+                if (f != null && f.isFile && (showHidden || !f.name.startsWith(".")) && !com.eumeter.ui.files.core.AndroidPaths.isAppPrivate(f.absolutePath)) out += Item(Loc("fs", f.absolutePath), f.name, false, c.getLong(1), c.getLong(2) * 1000, c.getString(3))
             }
         }
         return out
@@ -246,54 +250,134 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         else { val (tree, id) = safDoc(item.loc) ?: error("Can't reach it."); if (!saf.delete(saf.docUri(tree, id))) error("This folder's app didn't allow the delete.") }
     }
 
-    /** Copy or move one item into a folder, across any mix of phone storage and linked folders. Returns files copied. */
-    fun paste(item: Item, into: Loc, move: Boolean, onFile: (String) -> Unit = {}): Int {
+    /** What one pasted thing became: where it is now (null = skipped), the files copied, whether it took another's place. */
+    class Pasted(val at: Item?, val files: Int, val replaced: Boolean)
+
+    /**
+     * Where [name] lands in the phone-storage folder [dir], by the person's choice for a name already there
+     * ([how]); null = skip it. REPLACE sends what is there to eufiles' trash first (so it can be put back) —
+     * unless that is the very thing being pasted, or holds it: then both are kept.
+     */
+    private fun fsTarget(dir: File, name: String, how: Collide, src: File?): Pair<File, Boolean>? {
+        val dst = File(dir, name)
+        if (!dst.exists()) return dst to false
+        val self = src != null && (runCatching { dst.canonicalFile == src.canonicalFile }.getOrDefault(true) || runCatching { FileWalk.isInside(src, dst) }.getOrDefault(true))
+        return when {
+            how == Collide.SKIP -> null
+            how == Collide.REPLACE && !self -> { EufilesTrash(volumeOf(dst)).trash(dst); dst to true }
+            else -> File(dir, FileWalk.freeName(dir, name)) to false
+        }
+    }
+
+    /**
+     * The same for a picker-linked folder, which has no trash: the new one is first written under a free name, and
+     * only once it is whole is the old one removed and the new one given its name ([safSettle]) — a copy that
+     * fails half-way never costs the file that was there. Returns (the name to write under, the old one to
+     * replace or null); null = skip.
+     */
+    private fun safTarget(dt: Uri, did: String, name: String, how: Collide, srcId: String?): Pair<String, Saf.Child?>? {
+        val there = saf.children(dt, did).firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return name to null
+        return when {
+            how == Collide.SKIP -> null
+            how == Collide.REPLACE && there.docId != srcId -> saf.freeName(dt, did, name) to there
+            else -> saf.freeName(dt, did, name) to null
+        }
+    }
+
+    /** After a whole copy under [wrote]: the replaced [old] goes and the copy takes [name]. Returns the name it ends up with. */
+    private fun safSettle(dt: Uri, did: String, wrote: String, name: String, old: Saf.Child?): String {
+        if (old == null) return wrote
+        if (!saf.delete(saf.docUri(dt, old.docId))) error("“$name” was copied as “$wrote”, but the one already there couldn't be replaced")
+        val id = saf.find(dt, did, wrote) ?: return wrote
+        return if (saf.rename(saf.docUri(dt, id), name) != null) name else wrote
+    }
+
+    private fun child(dir: Loc, name: String) = Loc(dir.root, if (dir.path.isEmpty()) name else "${dir.path}/$name")
+
+    /**
+     * Copy or move one item into a folder, across any mix of phone storage and linked folders. [how]: what to do
+     * when its name is taken there. [stop]: asked between files and blocks (Cancel).
+     */
+    fun paste(item: Item, into: Loc, move: Boolean, how: Collide = Collide.KEEP_BOTH, onFile: (String) -> Unit = {}, stop: () -> Boolean = { false }): Pasted {
         if (item.loc.root == "fs" && into.root == "fs") {
             val src = File(item.loc.path); val dir = File(into.path)
             if (src.isDirectory && FileWalk.isInside(dir, src)) error("Can't put “${src.name}” inside itself.")
-            val dst = File(dir, FileWalk.freeName(dir, src.name))
-            return if (move) { FileWalk.move(src, dst, onFile); 1 } else FileWalk.copyTree(src, dst, onFile)
+            val (dst, replaced) = fsTarget(dir, src.name, how, src) ?: return Pasted(null, 0, false)
+            val n = if (move) { FileWalk.move(src, dst, onFile, stop); 1 } else FileWalk.copyFresh(src, dst, onFile, stop)
+            return Pasted(item.copy(loc = Loc("fs", dst.absolutePath), name = dst.name), n, replaced)
         }
         if (item.loc.root.startsWith("saf:") && into.root.startsWith("saf:")) {
             val (st, sid) = safDoc(item.loc) ?: error("Can't reach “${item.name}”.")
             val (dt, did) = safDoc(into) ?: error("Can't reach that folder.")
-            if (move) {
+            val (wrote, old) = safTarget(dt, did, item.name, how, sid) ?: return Pasted(null, 0, false)
+            var n = 1
+            if (move && old == null && wrote == item.name) {
                 val parent = safDoc(Loc(item.loc.root, item.loc.path.substringBeforeLast('/', "")))?.second ?: error("Can't reach its folder.")
-                saf.move(st, sid, parent, item.isDir, item.name, item.mime.orEmpty(), dt, did); return 1
+                saf.move(st, sid, parent, item.isDir, item.name, item.mime.orEmpty(), dt, did)
+            } else {
+                // a name taken there: copied whole under a free name first (copyInto picks the same one), then settled
+                n = saf.copyInto(st, sid, item.isDir, item.name, item.mime.orEmpty(), dt, did, onFile)
+                if (move && !saf.delete(saf.docUri(st, sid))) error("“${item.name}” was copied, but the original couldn't be removed")
             }
-            return saf.copyInto(st, sid, item.isDir, item.name, item.mime.orEmpty(), dt, did, onFile)
+            val name = safSettle(dt, did, wrote, item.name, old)
+            return Pasted(item.copy(loc = child(into, name), name = name), n, old != null)
         }
         // across the two kinds: copy by streams, then (for a move) remove the original
-        val n = if (item.loc.root == "fs") fsToSaf(File(item.loc.path), into) else safToFs(item, File(into.path))
+        val done = if (item.loc.root == "fs") {
+            val (dt, did) = safDoc(into) ?: error("Can't reach that folder.")
+            val (wrote, old) = safTarget(dt, did, item.name, how, null) ?: return Pasted(null, 0, false)
+            val n = fsToSaf(File(item.loc.path), into, wrote, onFile, stop)
+            val name = safSettle(dt, did, wrote, item.name, old)
+            Pasted(item.copy(loc = child(into, name), name = name), n, old != null)
+        } else {
+            val (dst, replaced) = fsTarget(File(into.path), item.name, how, null) ?: return Pasted(null, 0, false)
+            val n = try { safToFs(item, dst, onFile, stop) } catch (e: Throwable) { dst.deleteRecursively(); throw e }
+            Pasted(item.copy(loc = Loc("fs", dst.absolutePath), name = dst.name), n, replaced)
+        }
         if (move) delete(item)
-        return n
+        return done
     }
 
-    private fun fsToSaf(src: File, into: Loc): Int {
+    /** [src] (a file or a whole folder on phone storage) written into the linked folder [into] as [name], which is free there. */
+    private fun fsToSaf(src: File, into: Loc, name: String, onFile: (String) -> Unit, stop: () -> Boolean): Int {
         val (dt, did) = safDoc(into) ?: error("Can't reach that folder.")
-        val name = saf.freeName(dt, did, src.name)
+        if (stop()) throw com.eumeter.ui.files.core.OpStopped()
         if (src.isDirectory) {
             saf.ensureDir(dt, did, name)
-            val sub = Loc(into.root, if (into.path.isEmpty()) name else "${into.path}/$name")
-            return src.listFiles().orEmpty().sumOf { fsToSaf(it, sub) }
+            val sub = child(into, name)
+            return src.listFiles().orEmpty().sumOf { fsToSaf(it, sub, it.name, onFile, stop) }
         }
+        onFile(src.name)
         src.inputStream().use { saf.copyStream(dt, did, name, mimeOf(src.name) ?: "", it, src.length()) }
         return 1
     }
 
-    private fun safToFs(item: Item, dir: File): Int {
+    /** A linked folder's [item] written to the phone-storage place [dst], which is free. */
+    private fun safToFs(item: Item, dst: File, onFile: (String) -> Unit, stop: () -> Boolean): Int {
         val (st, sid) = safDoc(item.loc) ?: error("Can't reach “${item.name}”.")
-        val dst = File(dir, FileWalk.freeName(dir, item.name))
+        if (stop()) throw com.eumeter.ui.files.core.OpStopped()
         if (item.isDir) {
             dst.mkdirs()
             return saf.children(st, sid).sumOf { c ->
-                safToFs(Item(Loc(item.loc.root, "${item.loc.path}/${c.name}".trimStart('/')), c.name, c.isDir, c.size, c.modified, c.mime), dst)
+                safToFs(Item(Loc(item.loc.root, "${item.loc.path}/${c.name}".trimStart('/')), c.name, c.isDir, c.size, c.modified, c.mime), File(dst, c.name), onFile, stop)
             }
         }
+        onFile(item.name)
         ctx.contentResolver.openInputStream(saf.docUri(st, sid))?.use { input -> dst.outputStream().use { input.copyTo(it) } } ?: error("Can't read ${item.name}.")
         if (item.size > 0 && dst.length() != item.size) { dst.delete(); error("${item.name} copied short") }
         return 1
     }
+
+    /** Does a delete in [loc] go to eufiles' trash (phone storage), where it can be put back? A picker-linked folder has none. */
+    fun trashKeeps(loc: Loc, full: Boolean): Boolean = full && loc.root == "fs"
+
+    /** A search neither shows nor enters apps' private stores (Android/data, Android/obb) nor eufiles' own trash. */
+    fun searchSkips(item: Item): Boolean = item.name == EufilesTrash.DIR ||
+        (item.loc.root == "fs" && com.eumeter.ui.files.core.AndroidPaths.isAppPrivate(item.loc.path))
+
+    /** Where "Find a file" walks: every storage volume with all-files access, else the folders that were linked. */
+    fun searchRoots(full: Boolean): List<Loc> = if (full) volumes.map { Loc("fs", it.absolutePath) }
+        else lib.store.folders.filter { it.path == null }.map { Loc("saf:${it.uid}", "") }
 
     // ── archives and duplicates ──────────────────────────────────────────────
 
@@ -314,7 +398,8 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
             val stage = File(ctx.cacheDir, "extract-" + System.currentTimeMillis()).apply { mkdirs() }
             try {
                 val out = com.eumeter.ui.files.core.Archives.extract(zip, stage, only, onFile)
-                fsToSaf(out, into)
+                val (dt, did) = safDoc(into) ?: error("Can't reach that folder.")
+                fsToSaf(out, into, saf.freeName(dt, did, out.name), {}, { false })
                 return out.name
             } finally { stage.deleteRecursively() }
         } finally { if (item.loc.root != "fs") zip.delete() }

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on eufiles' icon: straight to Downloads, or to the files touched lately
+     (docs/USABILITY_2026-11-21.md F6: the launcher could reach eufiles only by its icon).
+     Each is an action EufilesActivity.startLoc reads; nothing else is carried. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="downloads"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_downloads"
+        android:shortcutShortLabel="@string/shortcut_downloads">
+        <intent
+            android:action="com.eumeter.eufiles.action.DOWNLOADS"
+            android:targetPackage="com.eumeter.eufiles"
+            android:targetClass="com.eumeter.eufiles.EufilesActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="recent"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_recent"
+        android:shortcutShortLabel="@string/shortcut_recent">
+        <intent
+            android:action="com.eumeter.eufiles.action.RECENT"
+            android:targetPackage="com.eumeter.eufiles"
+            android:targetClass="com.eumeter.eufiles.EufilesActivity" />
+    </shortcut>
+</shortcuts>

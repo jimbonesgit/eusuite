@@ -234,6 +234,41 @@ interface FilesHost {
     val picking: Boolean get() = false
     fun pick(item: Item) {}
     fun cancelPick() {}
+    /** The asking app takes several at once (EXTRA_ALLOW_MULTIPLE): taps select, "Send" hands them all back. */
+    val pickMultiple: Boolean get() = false
+    /** Is [item] of a kind the asking app said it wants? Others are shown dimmed and say why they can't be chosen. */
+    fun pickAccepts(item: Item): Boolean = true
+    /** What the asking app wants, for the banner: "a picture", "pictures", "a file". */
+    val pickWants: String get() = "a file"
+    fun pick(items: List<Item>) { items.firstOrNull()?.let { pick(it) } }
+
+    // ── OUTCOMES (2026-11-22, docs/USABILITY_2026-11-21.md F1/U4/U117): the same acts as above, telling the screen
+    // what actually happened once it has, so an Undo is only ever made for something that was done and names what
+    // really landed. The defaults serve a host that can only say "asked": nothing is known, no Undo is offered.
+
+    /** Paste with the person's answer for each taken name ([collide]: name → choice; a name not in it is kept both). */
+    fun paste(items: List<Item>, into: Loc, move: Boolean, collide: Map<String, Collide>, then: (PasteDone) -> Unit) {
+        paste(items, into, move); then(PasteDone(known = false))
+    }
+    /** Delete; [then] is told which of [items] really went. */
+    fun trashItems(items: List<Item>, then: (gone: List<Item>) -> Unit) { trashItems(items); then(emptyList()) }
+    fun renameItem(item: Item, newName: String, then: (ok: Boolean) -> Unit) { renameItem(item, newName); then(false) }
+    fun newFolder(dir: Loc, name: String, then: (made: Boolean) -> Unit) { newFolder(dir, name); then(false) }
+    fun newFile(dir: Loc, name: String, then: (made: Boolean) -> Unit) { newFile(dir, name); then(false) }
+    /**
+     * Does deleting something in [loc] keep it where it can be put back (a trash)? False = it is gone forever:
+     * the asks say so, and no Undo that works by deleting (a copy, a new folder) is offered there.
+     */
+    fun trashKeeps(loc: Loc): Boolean = trash != null
+    /** The running copy or move can be stopped ([cancelBusy]): the progress bar shows Cancel. */
+    val canCancelBusy: Boolean get() = false
+    fun cancelBusy() {}
+
+    // ── SEARCH (U63): where "Find a file" walks on this device — its storage, not only the tracked folders' lists.
+    /** The tops the home search walks (phone: every storage volume, or the linked folders; computer: the home folder). */
+    val searchRoots: List<Loc> get() = emptyList()
+    /** Things a search neither shows nor goes into (apps' private stores, the trash). */
+    fun searchSkips(item: Item): Boolean = false
 }
 
 /** A browsable place, as its host understands it: [root] names the kind ("fs", "link:<uid>"), [path] is inside it. */

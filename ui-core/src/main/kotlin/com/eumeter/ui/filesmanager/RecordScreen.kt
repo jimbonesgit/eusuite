@@ -140,8 +140,11 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                           memory: IntArray = IntArray(4)) {
     val access = lib.recordAccess
     var tick by remember { mutableIntStateOf(0) }
+    // a record that can't be read says so (with nothing read before, it used to be a progress bar that never ended)
+    var unreadable by remember { mutableStateOf<String?>(null) }
     val model by produceState(RecordMap.last, access, lib.browseVersion, tick) {
-        value = withContext(Dispatchers.IO) { access?.let { a -> runCatching { RecordMap.load(a) }.getOrNull() } } ?: value
+        value = withContext(Dispatchers.IO) { access?.let { a -> runCatching { RecordMap.load(a) }
+            .onSuccess { unreadable = null }.onFailure { unreadable = it.message ?: "it couldn't be read" }.getOrNull() } } ?: value
     }
     // what eumeter takes from eufiles (an older eumeter is never asked what it doesn't list)
     val offers by produceState(emptySet<String>(), tick) {
@@ -330,6 +333,11 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
         HorizontalDivider()
         when {
             access == null -> Quiet("Connect eumeter's folder to see its record here.")
+            m == null && unreadable != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("eumeter's record can't be read from its folder: $unreadable.", color = MaterialTheme.colorScheme.error)
+                Text("If the folder was moved, or eufiles lost its access to it, connect it again in eufiles' Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilledTonalButton(onClick = { tick++ }) { EuLabel("Look again") }
+            }
             m == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             rows.isEmpty() -> Quiet(if (searching && q.length >= 2) "Nothing in the record is called that." else "Nothing here.")
             // THE GRID: the family's one grid (PagedTileGrid → PanelGridLayout), each row a tile in home's order;

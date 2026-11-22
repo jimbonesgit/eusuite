@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">eufiles</string>
+    <!-- the launcher's long-press shortcuts (xml/shortcuts.xml) -->
+    <string name="shortcut_downloads">Downloads</string>
+    <string name="shortcut_recent">Recent</string>
 </resources>

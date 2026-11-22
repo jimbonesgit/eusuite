@@ -37,16 +37,40 @@ object FileWalk {
         return "${name.substring(0, dot)} ($n)${name.substring(dot)}"
     }
 
-    /** Copies a file or folder tree; returns the files copied. Short copies fail loudly. [onFile] reports each file as it starts. */
-    fun copyTree(src: File, dst: File, onFile: (String) -> Unit = {}): Int {
+    /**
+     * Copies a file or folder tree; returns the files copied. Short copies fail loudly. [onFile] reports each file as it starts.
+     * [stop]: asked before each file and between its blocks — true ends the copy with [OpStopped], the half-written
+     * file removed (a Cancel that has to wait for a 4 GB video to finish is no Cancel).
+     */
+    fun copyTree(src: File, dst: File, onFile: (String) -> Unit = {}, stop: (() -> Boolean)? = null): Int {
         if (src.isDirectory) {
             if (!dst.mkdirs() && !dst.isDirectory) error("Couldn't make ${dst.name}")
-            return src.listFiles().orEmpty().filter { !IgnoredNames.ignored(it.name) }.sumOf { copyTree(it, File(dst, it.name), onFile) }
+            return src.listFiles().orEmpty().filter { !IgnoredNames.ignored(it.name) }.sumOf { copyTree(it, File(dst, it.name), onFile, stop) }
         }
+        if (stop?.invoke() == true) throw OpStopped()
         onFile(src.name)
-        Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
+        if (stop == null) Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
+        else {
+            if (dst.exists()) throw java.nio.file.FileAlreadyExistsException(dst.path)
+            try {
+                src.inputStream().use { i -> dst.outputStream().use { o ->
+                    val buf = ByteArray(1 shl 16)
+                    while (true) { if (stop()) throw OpStopped(); val n = i.read(buf); if (n < 0) break; o.write(buf, 0, n) }
+                } }
+            } catch (e: Throwable) { dst.delete(); throw e }
+            dst.setLastModified(src.lastModified())
+        }
         if (dst.length() != src.length()) { dst.delete(); error("${src.name} copied short") }
         return 1
+    }
+
+    /**
+     * [copyTree] to a place that is NEW ([dst] not there yet): when it fails or is stopped part-way, what it had
+     * written goes again, so a stopped copy never leaves half a folder that looks whole.
+     */
+    fun copyFresh(src: File, dst: File, onFile: (String) -> Unit = {}, stop: (() -> Boolean)? = null): Int {
+        val fresh = !dst.exists()
+        return try { copyTree(src, dst, onFile, stop) } catch (e: Throwable) { if (fresh) dst.deleteRecursively(); throw e }
     }
 
     /** How many files (and bytes) a copy of [items] involves — for "Copying 12 of 340". */
@@ -56,10 +80,10 @@ object FileWalk {
         return n to b
     }
 
-    /** Moves (instantly when on one disk), else copies, checks, then deletes the original. */
-    fun move(src: File, dst: File, onFile: (String) -> Unit = {}) {
+    /** Moves (instantly when on one disk), else copies, checks, then deletes the original. A copy that fails or is [stop]ped leaves the original whole and nothing half-made. */
+    fun move(src: File, dst: File, onFile: (String) -> Unit = {}, stop: (() -> Boolean)? = null) {
         runCatching { Files.move(src.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE) }.getOrElse {
-            copyTree(src, dst, onFile)
+            copyFresh(src, dst, onFile, stop)
             if (!src.deleteRecursively()) error("Copied ${src.name}, but couldn't remove the original")
         }
     }
@@ -68,6 +92,47 @@ object FileWalk {
     fun isInside(inner: File, outer: File): Boolean {
         val i = inner.canonicalFile; val o = outer.canonicalFile
         return generateSequence(i) { it.parentFile }.any { it == o }
+    }
+}
+
+/** A copy or move the person stopped (Cancel on the progress bar). */
+class OpStopped : RuntimeException("you stopped it")
+
+/** Why a file operation failed, in words for the person: the system's own are a path and an errno. */
+object OpWords {
+    fun why(e: Throwable): String {
+        val m = generateSequence(e) { it.cause }.mapNotNull { it.message }.joinToString(" ")
+        return when {
+            e is OpStopped -> "you stopped it"
+            m.contains("No space left", true) || m.contains("ENOSPC") || m.contains("EDQUOT") -> "there is no space left there"
+            m.contains("Permission denied", true) || m.contains("EACCES") || m.contains("EPERM") || e is SecurityException -> "writing there isn't allowed"
+            m.contains("Read-only file system", true) || m.contains("EROFS") -> "that place is read-only"
+            e is java.nio.file.NoSuchFileException || e is java.io.FileNotFoundException -> "it isn't there any more"
+            else -> e.message?.takeIf { it.isNotBlank() } ?: "it couldn't be written"
+        }
+    }
+
+    /**
+     * "Copied 3 of 12, then stopped at “x”: there is no space left there." — a batch that ended early says how far
+     * it got ([done] of [total]) and where, never only the system's words.
+     */
+    fun partial(verbed: String, done: Int, total: Int, at: String, e: Throwable): String =
+        if (e is OpStopped) "Stopped. $verbed $done of $total" + (if (done < total) " — “$at” and what came after were left as they were." else ".")
+        else "$verbed $done of $total, then stopped at “$at”: ${why(e)}."
+}
+
+/**
+ * WHICH OF ANDROID'S OWN FOLDERS COUNT AS THE PERSON'S FILES. `Android/data` and `Android/obb` are apps' private
+ * stores (caches, game data): never in Recent, "By kind" or a search. `Android/media/<app>` is where chat apps
+ * keep what was sent and received (WhatsApp's pictures, voice notes, documents) — those ARE the person's files,
+ * and leaving them out made every WhatsApp file invisible (docs/USABILITY_2026-11-21.md U66).
+ */
+object AndroidPaths {
+    val PRIVATE = listOf("/Android/data/", "/Android/obb/")
+    /** True for a path inside an app's private store ([PRIVATE]), or that folder itself. */
+    fun isAppPrivate(path: String): Boolean {
+        val p = if (path.endsWith("/")) path else "$path/"
+        return PRIVATE.any { p.contains(it) }
     }
 }
 

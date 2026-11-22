@@ -31,7 +31,13 @@ import java.io.File
 class Library(private val ctx: Context, private val scope: CoroutineScope) {
     val store = Store(ctx)
     private val saf = Saf(ctx.contentResolver)
-    private val lock = Mutex()
+    /**
+     * TWO LOCKS, NOT ONE (docs/USABILITY_2026-11-21.md U68). The walk of every tracked folder, the backup and the
+     * publishing of the lists hold [walkLock]; a rename, a paste, a delete hold [opLock]. They shared one, so a
+     * rename waited behind the walk every return to the app starts — and then re-walked everything itself.
+     */
+    private val walkLock = Mutex()
+    private val opLock = Mutex()
 
     /** This device's folders: uid → its inventory and each path's document id. */
     class Local(val folder: LinkedFolder, val inventory: Inventory, val docIds: Map<String, String>)
@@ -39,10 +45,15 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
     var locals by mutableStateOf<Map<String, Local>>(emptyMap()); private set
     var remotes by mutableStateOf<List<Inventory>>(emptyList()); private set
     var catalog by mutableStateOf(Catalog(emptyList())); private set
-    /** What is happening now ("Reading Camera… 1,250"), or null when idle. */
-    var busy by mutableStateOf<String?>(null); private set
+    private var opBusy by mutableStateOf<String?>(null)
+    private var walkBusy by mutableStateOf<String?>(null)
+    /** What is happening now ("Copying 12 of 340", else "Reading Camera… 1,250"), or null when idle. */
+    val busy: String? get() = opBusy ?: walkBusy
     /** The last thing that went wrong, said plainly; cleared on the next success. */
     var problem by mutableStateOf<String?>(null)
+    /** What the last walk said went wrong: the next walk takes back only its own words, never an operation's. */
+    private var walkProblem: String? = null
+    private fun walkSays(text: String) { walkProblem = text; problem = text }
     var folders by mutableStateOf(store.folders); private set
     var deviceName by mutableStateOf(store.deviceName); private set
     var recordConnected by mutableStateOf(store.recordTree != null); private set
@@ -64,39 +75,50 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
         rebuild()
     }
 
-    /** Re-walk every linked folder, publish this device's inventories, read everyone else's. */
-    fun refresh() = scope.launch { lock.withLock { withContext(Dispatchers.IO) { refreshNow() } } }
+    /**
+     * Re-walk the linked folders, publish this device's inventories, read everyone else's. [only]: just these
+     * folders (the ones an operation touched) — then the other devices' lists, which it can't have changed, are
+     * left as they are.
+     */
+    fun refresh(only: Set<String>? = null) = scope.launch { walkLock.withLock { withContext(Dispatchers.IO) {
+        // one failed walk must not leave "Reading…" on the screen for good, nor go unsaid
+        runCatching { refreshNow(only) }.onFailure { walkSays("Couldn't finish reading your folders: ${it.message ?: "something stopped it"}.") }
+        walkBusy = null
+    } } }
 
-    private fun refreshNow() {
-        problem = null
+    private fun refreshNow(only: Set<String>?) {
+        if (problem != null && problem == walkProblem) problem = null
+        walkProblem = null
         val fresh = HashMap(locals)
         for (f in store.folders) {
-            busy = "Reading ${f.name}…"
+            if (only != null && f.uid !in only) continue
+            walkBusy = "Reading ${f.name}…"
             val tree = Uri.parse(f.treeUri)
             val walk = if (f.path != null) runCatching {
                 Saf.Walk(com.eumeter.ui.files.core.FileWalk.walk(File(f.path), f.showHidden, androidTop = true), emptyMap())
             }.getOrNull()
-            else runCatching { saf.walk(tree, f.showHidden) { n -> busy = "Reading ${f.name}… %,d".format(n) } }.getOrNull()
-            if (walk == null) { problem = "Can't read “${f.name}” — find it again in Settings."; continue }
+            else runCatching { saf.walk(tree, f.showHidden) { n -> walkBusy = "Reading ${f.name}… %,d".format(n) } }.getOrNull()
+            if (walk == null) { walkSays("Can't read “${f.name}” — find it again in Settings."); continue }
             val inv = Inventory(source(f), withHashes(f, walk.entries))
             fresh[f.uid] = Local(f, inv, walk.docIds)
             runCatching { File(cacheDir, "${f.uid}.jsonl").writeText(InventoryCodec.encode(inv)) }
         }
         fresh.keys.retainAll(store.folders.map { it.uid }.toSet())
-        locals = fresh
+        // the folders an operation touched: merged into what is known now (a full walk may have landed meanwhile)
+        locals = if (only == null) fresh else locals.filterKeys { k -> store.folders.any { it.uid == k } } + fresh.filterKeys { it in only }
         rebuild()
         store.recordTree?.takeIf { tree ->
             // the eumeter folder reached by path needs All-files access; said once, plainly, when that was taken away
             (!Saf.isPath(tree) || PhoneStorage.hasFullAccess(ctx)).also { ok ->
-                if (!ok) problem = "eufiles no longer has all-files access, so it can't reach the eumeter folder — connect it again in Settings."
+                if (!ok) walkSays("eufiles no longer has all-files access, so it can't reach the eumeter folder — connect it again in Settings.")
             }
         }?.let { tree ->
             // BACK UP WITH EUSYNC: copy what changed into the eumeter folder first,
             // so the inventories published next already say it's kept.
-            for (f in store.folders.filter { it.backup }) {
+            for (f in store.folders.filter { it.backup && (only == null || it.uid in only) }) {
                 val l = locals[f.uid] ?: continue
                 if (l.docIds.isEmpty()) continue
-                runCatching { backup(tree, l) }.onFailure { problem = "Backing up “${f.name}” stopped: ${it.message}" }
+                runCatching { backup(tree, l) }.onFailure { walkSays("Backing up “${f.name}” stopped: ${it.message}") }
             }
             if (store.folders.any { it.backup }) {
                 folders = store.folders
@@ -104,13 +126,15 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
                     Local(f, Inventory(source(f).copy(indexedAt = l.inventory.source.indexedAt), l.inventory.entries), l.docIds) } ?: l }
                 rebuild()
             }
-            busy = "Sharing with your other devices…"
-            runCatching { publish(tree) }.onFailure { problem = "Couldn't write to the eumeter folder (${it.message})." }
-            busy = "Reading your other devices…"
-            runCatching { remotes = readRemotes(tree) }.onFailure { problem = "Couldn't read the eumeter folder (${it.message})." }
+            walkBusy = "Sharing with your other devices…"
+            runCatching { publish(tree) }.onFailure { walkSays("Couldn't write to the eumeter folder (${it.message}).") }
+            if (only == null) {
+                walkBusy = "Reading your other devices…"
+                runCatching { remotes = readRemotes(tree) }.onFailure { walkSays("Couldn't read the eumeter folder (${it.message}).") }
+            }
             rebuild()
         }
-        busy = null
+        walkBusy = null
     }
 
     private fun source(f: LinkedFolder) = InvSource(
@@ -207,7 +231,7 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
         }
         if (massAllowed == f.uid) massAllowed = null
         todo.forEachIndexed { i, e ->
-            busy = "Backing up ${f.name}… %,d of %,d".format(i + 1, todo.size)
+            walkBusy = "Backing up ${f.name}… %,d of %,d".format(i + 1, todo.size)
             val srcId = if (f.path != null) "" else l.docIds[e.path] ?: return@forEachIndexed
             // the folders on the way, made as needed
             var parent = dir
@@ -252,7 +276,7 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
     fun skipMassChange() { massChange = null }
 
     /** Forget deleted files' copies in a folder's backup (after the person confirms). */
-    fun clearRemoved(deviceId: String, uid: String) = operate("Clearing…") { s ->
+    fun clearRemoved(deviceId: String, uid: String) = operate("Clearing…", touched = setOf(uid)) { s ->
         val tree = store.recordTree ?: error("No eumeter folder.")
         val dir = backupRoot(tree, deviceId, uid, create = false) ?: return@operate null
         val m = readManifest(tree, dir)
@@ -366,26 +390,42 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
 
     fun docUri(l: Local, path: String): Uri? = l.docIds[path]?.let { saf.docUri(Uri.parse(l.folder.treeUri), it) }
 
-    /** Runs a change to files, then re-reads the folders it touched. */
-    fun operate(what: String, block: (Saf) -> String?) = scope.launch {
-        lock.withLock {
+    /**
+     * Runs a change to files. Open listings reload at once ([opVersion]); then ONLY the tracked folders it [touched]
+     * are walked again, after the operation's lock is let go (U68) — null = all of them (a change to the set of
+     * folders), empty = none (the change was outside every tracked folder, or in the trash). [stoppable]: the
+     * progress bar offers Cancel ([cancelOp]); the block asks [stopped] / [checkStop] between files.
+     */
+    fun operate(what: String, touched: Set<String>? = emptySet(), stoppable: Boolean = false, block: (Saf) -> String?) = scope.launch {
+        opLock.withLock {
             withContext(Dispatchers.IO) {
-                busy = what
+                stop = false
+                cancellable = stoppable
+                opBusy = what
                 var failed: String? = null
                 val note = runCatching { block(saf) }.getOrElse { failed = it.message ?: "That didn't work."; null }
-                busy = null
+                cancellable = false
+                opBusy = null
                 opVersion++
-                refreshNow()
-                // refreshNow() starts by clearing `problem`, which used to wipe this operation's own failure before
-                // it was ever drawn (disk full, a name taken, a provider refusing: nothing said). It is set after.
+                // The operation's own failure is said and STAYS until dismissed (U3): the walk that follows takes back
+                // only what a walk said. A success clears the problem bar, as before.
                 if (failed != null) problem = failed else if (note != null) problem = null
                 lastNote = note
             }
         }
+        if (touched == null) refresh() else if (touched.isNotEmpty()) refresh(touched)
     }
 
     /** Progress of the running operation ("Copying 12 of 340 · name"). */
-    fun progress(text: String) { busy = text }
+    fun progress(text: String) { if (!stop) opBusy = text }
+
+    // ── stopping a long copy or move (U65) ──
+    @Volatile private var stop = false
+    /** The running operation can be stopped: the progress bar shows Cancel. */
+    var cancellable by mutableStateOf(false); private set
+    fun cancelOp() { if (cancellable) { stop = true; opBusy = "Stopping…" } }
+    val stopped: () -> Boolean = { stop }
+    fun checkStop() { if (stop) throw com.eumeter.ui.files.core.OpStopped() }
 
     /** Bumped after every operation, so open listings reload. */
     var opVersion by mutableStateOf(0); private set
@@ -394,6 +434,16 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
     var lastNote by mutableStateOf<String?>(null)
 
     companion object {
+        /**
+         * ONE LIBRARY FOR THE WHOLE APP, not one per window (U65). It belonged to the activity and ran in its
+         * lifecycle's scope, so turning the phone — or anything else that rebuilt the window — cancelled a running
+         * copy half-way without a word and forgot its progress, problem and result. Now it lives as long as the
+         * process does: a copy carries on while the window is rebuilt or left, and comes back with its bar and Cancel.
+         */
+        @Volatile private var one: Library? = null
+        fun of(ctx: Context): Library = one ?: synchronized(this) {
+            one ?: Library(ctx.applicationContext, CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)).also { one = it }
+        }
         private const val DAY_MS = 24L * 60 * 60 * 1000
         private const val VERSION_DAYS = 30L
         private const val MASS_MIN = 200

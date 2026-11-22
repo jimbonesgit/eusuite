@@ -58,11 +58,18 @@
             android:name=".EufilesActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:windowSoftInputMode="adjustResize">
+            <!-- configChanges (2026-11-22): turning the phone, folding it, a keyboard or dark mode coming on
+                 no longer rebuilds the window, so the folder, the selection, what waits to be pasted, a
+                 search and a half-typed name all stay (Compose lays itself out again). What the system
+                 ending the process loses is put away by the screens themselves (rememberSaveable). -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- the launcher's long-press shortcuts: Downloads, Recent -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- Another app's "Attach / Upload a file": eufiles can be the chooser. -->
             <intent-filter>
                 <action android:name="android.intent.action.GET_CONTENT" />

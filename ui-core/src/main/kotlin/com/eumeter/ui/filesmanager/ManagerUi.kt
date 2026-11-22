@@ -167,10 +167,58 @@ private class Pane(start: List<Screen>) : NavStack<Screen>(start) {
     fun twin() = Pane(if (top == Screen.Home) listOf(Screen.Home) else listOf(Screen.Home, top))
     companion object Jump {
         var nextPane = 0
-        /** A jump to [loc] (the drawer, a bookmark, a link, Recent): the place's crumbs start there. */
-        fun jump(loc: Loc) = Screen.Browse(loc, loc)
+        /**
+         * A jump to [loc] (the drawer, a bookmark, a link, Recent): the place's crumbs start there.
+         * One of eufiles' own screens can be named the same way ([Places]: a launcher shortcut's "Recent").
+         */
+        fun jump(loc: Loc): Screen = when (loc) {
+            Places.RECENT -> Screen.Recent; Places.STARRED -> Screen.Starred; Places.TRASH -> Screen.Trash
+            else -> Screen.Browse(loc, loc)
+        }
     }
 }
+
+/**
+ * A SCREEN AS TEXT, for the system's saved state: where the person was is found again when Android ends eufiles in
+ * the background and they come back (U65). A chooser, an open archive, a recovery are finished with by then (null):
+ * the history is kept up to the screen under them.
+ */
+private fun Screen.keep(): String? = when (this) {
+    Screen.Home -> "home"; Screen.Recent -> "recent"; Screen.Starred -> "starred"; Screen.Trash -> "trash"
+    Screen.Duplicates -> "duplicates"; Screen.Settings -> "settings"; Screen.Marks -> "marks"; Screen.Phone -> "phone"
+    is Screen.Browse -> org.json.JSONObject().put("k", "browse").put("at", Kept.loc(loc)).apply { anchor?.let { put("from", Kept.loc(it)) } }.toString()
+    is Screen.Record -> org.json.JSONObject().put("k", "record").put("place", place).toString()
+    is Screen.Folder -> org.json.JSONObject().put("k", "folder").put("dev", deviceId).put("uid", uid).put("dir", dir).toString()
+    is Screen.Report -> org.json.JSONObject().put("k", "report").put("dev", deviceId).toString()
+    is Screen.Pick, is Screen.Archive, is Screen.Recover -> null
+}
+
+private fun screenOf(s: String): Screen? = runCatching {
+    when (s) {
+        "home" -> Screen.Home; "recent" -> Screen.Recent; "starred" -> Screen.Starred; "trash" -> Screen.Trash
+        "duplicates" -> Screen.Duplicates; "settings" -> Screen.Settings; "marks" -> Screen.Marks; "phone" -> Screen.Phone
+        else -> org.json.JSONObject(s).let { o -> when (o.getString("k")) {
+            "browse" -> Screen.Browse(Kept.loc(o.getJSONObject("at")), o.optJSONObject("from")?.let { Kept.loc(it) })
+            "record" -> Screen.Record(o.getString("place"))
+            "folder" -> Screen.Folder(o.getString("dev"), o.getString("uid"), o.optString("dir"))
+            "report" -> Screen.Report(o.getString("dev"))
+            else -> null
+        } }
+    }
+}.getOrNull()
+
+/** Every tab's history (its pane in view), as one string — and back. The last 40 steps of each are enough to find one's way. */
+private val tabsSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateList<Tab>, Any>(
+    save = { tabs -> org.json.JSONArray().apply { tabs.forEach { t ->
+        put(org.json.JSONArray().apply { t.pane.stack.map { it.keep() }.takeWhile { it != null }.takeLast(40).forEach { put(it) } }) } }.toString() },
+    restore = { v -> runCatching {
+        val a = org.json.JSONArray(v as String)
+        val l = (0 until a.length()).mapNotNull { i ->
+            val st = a.getJSONArray(i)
+            (0 until st.length()).mapNotNull { screenOf(st.getString(it)) }.takeIf { it.isNotEmpty() }?.let { Tab(Pane(it)) } }
+        if (l.isEmpty()) null else androidx.compose.runtime.mutableStateListOf<Tab>().apply { addAll(l) }
+    }.getOrNull() },
+)
 
 /** A tab: one pane, or two side by side (split view, F3). */
 private class Tab(first: Pane) {
@@ -202,12 +250,16 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
     // OPENED ON A PLACE (a folder tile on eumeter's home, the bookmarks widget, another app's "open folder"): eufiles'
     // top with that place on it, so Back goes to the top, then leaves (2026-11-21). It was the ONLY screen — the
     // first Back left the app, which is what Jim met ("back button closing the app instead of going up a level").
-    val tabs = remember { androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOfNotNull(Screen.Home, start?.let { Pane.jump(it) })))) }
-    var current by remember { mutableStateOf(0) }
+    // KEPT WHEN THE SYSTEM ENDS EUFILES IN THE BACKGROUND (rememberSaveable; a rotation no longer rebuilds the window at
+    // all — the phone's manifest): the tabs' histories and which one is in front, so coming back is to the same folder.
+    val tabs = androidx.compose.runtime.saveable.rememberSaveable(saver = tabsSaver) {
+        androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOfNotNull(Screen.Home, start?.let { Pane.jump(it) }))))
+    }
+    var current by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     val tab = tabs[current.coerceIn(0, tabs.lastIndex)]
     val pane = tab.pane
     // THE CLIPBOARD: what Copy / Cut picked up, carried between folders, panes and tabs until pasted.
-    var clip by remember { mutableStateOf<Clip?>(null) }
+    var clip by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = Kept.clipSaver) { mutableStateOf<Clip?>(null) }
     fun newTab(from: Pane = pane) { tabs.add(current + 1, Tab(from.twin())); current += 1 }
     fun newTabAt(loc: Loc) { tabs.add(current + 1, Tab(Pane(listOf(Screen.Home, Pane.jump(loc))))) }
     // A place handed in while open (a family link from eumeter's home, the widget): its own tab in front (desktop),
@@ -281,7 +333,8 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
     Column(Modifier.weight(1f).fillMaxSize()) {
         if (lib.picking) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("Choose a file to send back", color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
+            // what the asking app said it wants (U67): "Choose a picture…", "Choose pictures…" when it takes several
+            Text("Choose ${lib.pickWants} to send back" + if (lib.pickMultiple) " — tap each, then Send" else "", color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
             TextButton(onClick = { lib.cancelPick() }) { EuLabel("Cancel") }
         }
         lib.massChange?.let { m ->
@@ -358,8 +411,12 @@ private fun StatusBars(lib: FilesHost, prefs: UiPrefs, modifier: Modifier = Modi
             bar(MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Column {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(msg, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(msg, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp))
+                        // A LONG COPY OR MOVE CAN BE STOPPED (U65): what was done stays done and is said; nothing is left half-written
+                        if (lib.canCancelBusy) TextButton(onClick = { lib.cancelBusy() }, modifier = Modifier.padding(end = 4.dp)) { EuLabel("Cancel") }
+                    }
                 }
             }
         }
@@ -441,7 +498,7 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
                 onUp = { above -> p.upTo(above?.let { Screen.Browse(it, s.anchor) } ?: Screen.Home) },
                 onBack = back, onHome = { p.upTo(Screen.Home) }, landing = s.anchor,
                 onOpen = { p.go(Screen.Browse(it, s.anchor)) }, onArchive = { p.go(Screen.Archive(it)) },
-                onNewTab = onNewTab, split = split, splitOn = splitOn, memory = p.memoryOf(s), active = active)
+                onNewTab = onNewTab, split = split, splitOn = splitOn, memory = p.memoryOf(s), active = active, onMenu = onMenu)
         }
         is Screen.Archive -> ArchiveScreen(lib, s.item, onBack = back)
         is Screen.Record -> androidx.compose.runtime.key(s) {
@@ -450,9 +507,9 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
                 onBack = back, onHome = { p.upTo(Screen.Home) }, memory = p.memoryOf(s))
         }
         Screen.Duplicates -> DuplicatesScreen(lib, onBack = back, onFolder = { p.go(Pane.jump(it)) })
-        Screen.Trash -> TrashScreen(lib, onBack = back)
-        Screen.Recent -> RecentScreen(lib, onBack = back, onFolder = { p.go(Pane.jump(it)) })
-        Screen.Starred -> StarredScreen(lib, prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) })
+        Screen.Trash -> TrashScreen(lib, onBack = back, onMenu = onMenu)
+        Screen.Recent -> RecentScreen(lib, onBack = back, onFolder = { p.go(Pane.jump(it)) }, onMenu = onMenu)
+        Screen.Starred -> StarredScreen(lib, prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) }, onMenu = onMenu)
         Screen.Home -> HomeScreen(lib, prefs, wide, memory = p.memoryOf(Screen.Home), onRecent = { p.go(Screen.Recent) }, onOpenFolder = { d, u ->
                 val live = if (d == lib.deviceId) lib.locOfTracked(u) else null
                 p.go(if (live != null) Pane.jump(live) else Screen.Folder(d, u, "")) },
@@ -514,8 +571,9 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                        onPhone: () -> Unit, onBrowse: (Loc) -> Unit = {}, onTrash: () -> Unit = {}, onDuplicates: () -> Unit = {},
                        onMarks: () -> Unit = {}, onRoot: (BrowseRoot) -> Unit = { onBrowse(it.loc) }, onStarred: () -> Unit = {},
                        onRecord: () -> Unit = {}, onMenu: (() -> Unit)? = null) {
-    var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    // the search and what was typed in it are kept when the system ends eufiles in the background
+    var searching by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var more by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     val cat = lib.catalog
@@ -550,21 +608,89 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
         }
         if (searching) {
             val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-            LaunchedEffect(Unit) { focus.requestFocus() }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             OutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text("Find a file on any device") },
+                placeholder = { Text("Find a file by name") },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
             )
         }
         if (searching && query.isNotBlank()) {
-            val hits = remember(query, cat) { cat.search(query) }
+            // FIND A FILE = ON THIS DEVICE FIRST (U63). It used to look only through the lists of TRACKED folders, so
+            // on a phone with nothing tracked every search said "Nothing called that, anywhere". Now the device's own
+            // storage is walked by name (off the main thread, each find shown as it turns up, a Stop beside the
+            // count), and the other devices' lists follow.
+            val q = query.trim()
+            val roots = lib.searchRoots
+            var walk by remember { mutableStateOf<NameSearch.State?>(null) }
+            var stoppedFor by remember { mutableStateOf<String?>(null) }
+            val halted = stoppedFor == q
+            val walking = roots.isNotEmpty() && q.length >= 2
+            LaunchedEffect(q, roots, prefs.showHidden, halted) {
+                if (halted) return@LaunchedEffect
+                walk = null
+                if (!walking) return@LaunchedEffect
+                kotlinx.coroutines.delay(300)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val end = NameSearch.run(roots, q, list = { listAny(lib, it, prefs.showHidden) }, skip = { lib.searchSkips(it) }) { walk = it }
+                    walk = end
+                }
+            }
+            val here = walk?.hits.orEmpty()
+            // this device's own tracked folders are in the walk already: the lists add the other devices
+            val lists = remember(query, cat, walking) { cat.search(query).filter { !walking || it.source.deviceId != me } }
+            val running = walking && !halted && walk?.done != true
             LazyColumn(Modifier.fillMaxSize()) {
-                if (hits.isEmpty()) item { Quiet("Nothing called that, anywhere.") }
-                items(hits, key = { it.source.deviceId + it.source.uid + it.entry.path }) { p ->
+                if (walking) item {
+                    Column {
+                        if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(when {
+                                halted -> "Stopped after %,d folders.".format(walk?.folders ?: 0)
+                                running -> walk?.note() ?: "Looking on this ${lib.deviceNoun}…"
+                                else -> walk?.note() ?: (counted(here.size, "find") + " on this ${lib.deviceNoun}")
+                            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            if (running) TextButton(onClick = { stoppedFor = q }) { EuLabel("Stop") }
+                            else if (halted) TextButton(onClick = { stoppedFor = null }) { EuLabel("Search again") }
+                        }
+                    }
+                }
+                items(here, key = { "w" + it.loc.root + "|" + it.loc.path }) { i ->
+                    val parent = parentOf(i.loc)
+                    Row(Modifier.fillMaxWidth().clickable { if (i.isDir) onBrowse(i.loc) else openOrPick(lib, i) }
+                        .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ItemThumb(lib, i, 40.dp)
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(i.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(parent?.let { lib.pathOf(it) ?: lib.label(it) }, if (i.isDir) null else humanSize(i.size)).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (parent != null && !i.isDir) IconButton(onClick = { onBrowse(parent) }) {
+                            Icon(Icons.Outlined.Folder, "Show in its folder", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+                if (lists.isNotEmpty() && walking) item { Section("In your devices' folder lists") }
+                items(lists, key = { it.source.deviceId + it.source.uid + it.entry.path }) { p ->
                     EntryRow(p.entry, sub = "${p.source.deviceName} · ${p.source.name}${if (p.entry.parent.isNotEmpty()) " › " + p.entry.parent.replace("/", " › ") else ""}",
                         onClick = { onPlace(p) })
                 }
+                if (here.isEmpty() && lists.isEmpty() && !running) item {
+                    Quiet(when {
+                        walking && q.length >= 2 -> "Nothing called that on this ${lib.deviceNoun}" + (if (lib.recordConnected) ", nor in your other devices' folder lists." else ".")
+                        roots.isNotEmpty() -> "Type one more letter to search this ${lib.deviceNoun}."
+                        else -> "Nothing called that in your tracked folders."
+                    })
+                }
+                // limited mode is said where it bites: the search could only look in the folders that were added
+                if (lib.fullAccess == false && !running) item {
+                    Column {
+                        Quiet(if (roots.isEmpty()) "eufiles can only search folders you've added, and none is added yet."
+                            else "Only the folders you added were searched — eufiles can't see the rest of this ${lib.deviceNoun} without all-files access.")
+                        TextButton(onClick = { lib.requestFullAccess() }, modifier = Modifier.padding(horizontal = 8.dp)) { EuLabel("Allow access to all files") }
+                    }
+                }
+                item { Spacer(Modifier.height(32.dp)) }
             }
             return@Column
         }
@@ -585,13 +711,27 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                         TextButton(onClick = onRecent, modifier = Modifier.padding(top = 12.dp, end = 8.dp)) { EuLabel("See all") }
                     }
                 }
-                item { RecentStrip(lib, recent) { lib.openItem(it) } }
+                // while another app is choosing, a tap on a recent file hands it back (U67)
+                item { RecentStrip(lib, recent) { openOrPick(lib, it) } }
             }
             // ── this device: where things are, then what's tracked ──
             item { Section((if (lib.deviceNoun == "phone") "This phone" else "This computer") + " · " + lib.deviceName) }
+            // WITHOUT ALL-FILES ACCESS, SAID PLAINLY (U69): what the one permission buys and what the limited mode is —
+            // not a single row that read like an optional extra while Recent, Downloads and the trash were silently absent.
             if (lib.fullAccess == false) item {
-                NavRow(Icons.Outlined.Storage, "See everything on this ${lib.deviceNoun}",
-                    "Allow eufiles all-files access — it still has no internet", accent = true) { lib.requestFullAccess() }
+                Card {
+                    Text(if (lib.folders.isEmpty()) "eufiles can't see your files yet" else "Limited: only the folders you added",
+                        style = MaterialTheme.typography.titleMedium)
+                    Text("Android shows an app only what it is allowed to see. With all-files access eufiles is a whole file manager: " +
+                        "Downloads, pictures and documents, Recent, search across the ${lib.deviceNoun}, and a trash that keeps what you delete for 30 days.",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text("Without it, eufiles shows only folders you add one by one: no Recent, no Downloads, no trash — deleting there is forever. " +
+                        "Either way eufiles has no internet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(onClick = { lib.requestFullAccess() }) { EuLabel("Allow access to all files") }
+                        TextButton(onClick = { if (lib.usualPlaces.isEmpty()) onLink() else adding = true }) { EuLabel(if (lib.folders.isEmpty()) "Add one folder instead" else "Add a folder") }
+                    }
+                }
             }
             // the usual folders as tiles (Downloads, Pictures…) — the sidebar has them on a wide window
             // HOME FOLLOWS THE VIEW TOO (Jim, 2026-11-20: "the list/grid button does nothing on home"): tiles, or rows
@@ -874,7 +1014,8 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EntryRow(e: InvEntry, sub: String, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, marks: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .padding(start = 16.dp, end = if (onLongClick != null) 4.dp else 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(iconFor(e), null, tint = if (e.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(16.dp))
@@ -883,6 +1024,10 @@ private fun EntryRow(e: InvEntry, sub: String, onClick: () -> Unit, onLongClick:
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         marks()
+        // THE ROW'S ⋮ (FAMILY_UI §11; U64): what the long press opens, behind a door that can be seen
+        if (onLongClick != null) IconButton(onClick = onLongClick, modifier = Modifier.padding(start = 4.dp).size(40.dp)) {
+            Icon(Icons.Outlined.MoreVert, "More for ${e.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

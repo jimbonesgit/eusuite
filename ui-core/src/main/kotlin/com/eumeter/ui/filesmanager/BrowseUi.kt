@@ -122,17 +122,27 @@ internal fun RootRow(r: BrowseRoot, onEject: (() -> Unit)? = null, onClick: () -
 
 /** THE TRASH — everything deleted through eufiles (and, on desktop, the system Trash), restorable. */
 @Composable
-internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit) {
+internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit, onMenu: (() -> Unit)? = null) {
     val bin = lib.trash
-    val items by produceState(emptyList<com.eumeter.ui.files.core.TrashItem>(), lib.browseVersion) {
-        value = withContext(Dispatchers.IO) { runCatching { bin?.list().orEmpty() }.getOrDefault(emptyList()) }
+    // a trash that can't be read says so (it used to look empty, which reads as "everything is gone")
+    val read by produceState<Result<List<com.eumeter.ui.files.core.TrashItem>>?>(null, lib.browseVersion) {
+        value = withContext(Dispatchers.IO) { runCatching { bin?.list().orEmpty() } }
     }
+    val items = read?.getOrNull().orEmpty()
     var chosen by remember { mutableStateOf<com.eumeter.ui.files.core.TrashItem?>(null) }
+    var forever by remember { mutableStateOf<com.eumeter.ui.files.core.TrashItem?>(null) }
     var emptying by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Trash", if (lib.deviceNoun == "phone") "Emptied after 30 days" else "Your system's Trash", onBack = onBack) {
             if (items.isNotEmpty()) TextButton(onClick = { emptying = true }) { EuLabel("Empty", color = MaterialTheme.colorScheme.error) }
+            MenuDoor(onMenu)
         } }
+        val r = read
+        if (r == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+        else if (r.isFailure) item { Text("The trash can't be read: ${r.exceptionOrNull()?.message ?: "no reason given"}. Nothing in it has been removed.",
+            color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+        else if (items.isEmpty()) item { Quiet(if (lib.deviceNoun == "phone") "Nothing in the trash. What you delete on this phone's storage waits here for 30 days."
+            else "Nothing in the Trash.") }
         items(items, key = { it.id }) { t ->
             Row(Modifier.fillMaxWidth().clickable { chosen = t }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(itemIcon(Item(Loc("", ""), t.name, t.isDir)), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -142,14 +152,35 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit) {
                     Text("deleted ${ago(t.deletedAt)} · from ${t.originalPath.substringBeforeLast('/')}", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                // the same two acts as a tap, as words behind the row's ⋮
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More for ${t.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Put back") }, onClick = { menu = false; lib.restoreFromTrash(t.id) })
+                        DropdownMenuItem(text = { Text("Delete forever…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; forever = t })
+                    }
+                }
             }
         }
+        item { Spacer(Modifier.height(32.dp)) }
     }
+    // A tap used to offer "Put back" or "Delete forever" and nothing else (U118): the only way out was to tap beside
+    // the dialog. Now there is a Cancel, and "Delete forever" is asked once more before it can't be taken back.
     chosen?.let { t ->
         AlertDialog(onDismissRequest = { chosen = null }, title = { Text(t.name) },
             text = { Text("Deleted ${ago(t.deletedAt)} from ${t.originalPath}.") },
             confirmButton = { TextButton(onClick = { chosen = null; lib.restoreFromTrash(t.id) }) { EuLabel("Put back") } },
-            dismissButton = { TextButton(onClick = { chosen = null; lib.deleteFromTrash(t.id) }) { EuLabel("Delete forever", color = MaterialTheme.colorScheme.error) } })
+            dismissButton = {
+                TextButton(onClick = { chosen = null; forever = t }) { EuLabel("Delete forever…", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { chosen = null }) { EuLabel("Cancel") }
+            })
+    }
+    forever?.let { t ->
+        AlertDialog(onDismissRequest = { forever = null }, title = { Text("Delete “${t.name}” forever?") },
+            text = { Text("It leaves the trash and can't be put back after this.") },
+            confirmButton = { TextButton(onClick = { forever = null; lib.deleteFromTrash(t.id) }) { EuLabel("Delete forever", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { forever = null }) { EuLabel("Cancel") } })
     }
     if (emptying) AlertDialog(onDismissRequest = { emptying = false }, title = { Text("Empty the trash?") },
         text = { Text(counted(items.size, "item") + (if (items.size == 1) " is deleted for good. It" else " are deleted for good. They") + " can't be put back after this.") },
@@ -248,14 +279,18 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
 @Composable
 internal fun DuplicatesScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc) -> Unit) {
     var progress by remember { mutableStateOf("Looking for files of the same size…") }
+    // a comparison that failed says so: it used to read as "No identical files", which is a different thing
+    var failed by remember { mutableStateOf<String?>(null) }
     val groups by produceState<List<com.eumeter.ui.files.core.Duplicates.Group>?>(null, lib.browseVersion) {
-        value = withContext(Dispatchers.IO) { runCatching { lib.duplicates { progress = it } }.getOrDefault(emptyList()) }
+        value = withContext(Dispatchers.IO) { runCatching { lib.duplicates { progress = it } }
+            .onSuccess { failed = null }.getOrElse { failed = "Couldn't compare the files: ${it.message ?: "reading them failed"}."; emptyList() } }
     }
     var deleting by remember { mutableStateOf<Item?>(null) }
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Duplicates", groups?.let { g -> if (g.isEmpty()) "in your tracked folders" else "%s could be freed".format(humanSize(g.sumOf { it.spare })) }, onBack = onBack) }
         val g = groups
         if (g == null) { item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }; item { Quiet(progress) } }
+        else if (failed != null) item { Text(failed!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         else if (g.isEmpty()) item { Quiet("No identical files in your tracked folders on this ${lib.deviceNoun}. (Only tracked folders are compared — use “Keep track of this folder” to include one.)") }
         else for (grp in g) {
             item {
