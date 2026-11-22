@@ -109,6 +109,11 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             sed -i '/^StartupWMClass=/d' "${'$'}f"
             echo 'StartupWMClass=eumeter' >> "${'$'}f"
             sed -i 's/^Categories=.*/Categories=Utility;/' "${'$'}f"
+            # What it is and does, so the desktop's app search finds it by that (U77); set afresh on every run.
+            sed -i -e '/^GenericName=/d' -e '/^Comment=/d' -e '/^Keywords=/d' "${'$'}f"
+            echo 'GenericName=Notes and tracker' >> "${'$'}f"
+            echo 'Comment=Notes, habits and anything you track, kept on this computer (know thyself)' >> "${'$'}f"
+            echo 'Keywords=notes;habits;tracker;journal;metrics;reminders;alarm;know thyself;' >> "${'$'}f"
             for s in postinst prerm; do
                 sed -i 's|eumeter-eumeter\.desktop|eumeter.desktop|g' "patch-work/DEBIAN/${'$'}s"
                 if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then

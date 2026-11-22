@@ -17,6 +17,12 @@ class ActionReceiver : BroadcastReceiver() {
             "com.eumeter.euhome.action.CLOSE_SHADE" -> { LockService.closeShade(); return }
             else -> return
         }
-        if (!done) Toast.makeText(context, "euhome is switched off — open it to turn it on", Toast.LENGTH_SHORT).show()
+        // which of the two it is (BlockWords): "switched off" was also said of a switch that is on with a dead service
+        if (!done) Toast.makeText(
+            context,
+            if (LockService.enabled(context)) "euhome is switched on but its service isn't running — open euhome to see how to restart it"
+            else "euhome is switched off — open it to turn it on",
+            Toast.LENGTH_LONG,
+        ).show()
     }
 }

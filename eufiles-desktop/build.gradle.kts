@@ -60,6 +60,11 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             sed -i '/^MimeType=/d' "${'$'}f"
             echo 'MimeType=inode/directory;' >> "${'$'}f"
             sed -i 's/^Categories=.*/Categories=Utility;/' "${'$'}f"
+            # What it is and does, so the desktop's app search finds it by that (U77); set afresh on every run.
+            sed -i -e '/^GenericName=/d' -e '/^Comment=/d' -e '/^Keywords=/d' "${'$'}f"
+            echo 'GenericName=Files' >> "${'$'}f"
+            echo 'Comment=Browse, move and open the files and folders on this computer' >> "${'$'}f"
+            echo 'Keywords=folder;file manager;documents;downloads;' >> "${'$'}f"
             for s in postinst prerm; do
                 sed -i 's|eufiles-eufiles\.desktop|eufiles.desktop|g' "patch-work/DEBIAN/${'$'}s"
                 if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then

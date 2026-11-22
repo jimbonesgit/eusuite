@@ -48,8 +48,12 @@ object Blocks {
         runCatching { SafeFile.writeText(File(ctx.filesDir, FILE), b.toJson(), ownerOnly = true) }
     }
 
-    /** Is the blocking access on (euhome's App blocking service, in Android's Accessibility settings)? */
-    fun ready(ctx: Context): Boolean = BlockService.enabled(ctx)
+    /**
+     * Will something keep blocked apps closed: euhome's App blocking service
+     * switched on in Android's Accessibility settings AND running (BlockWords;
+     * a moment after a process start counts, Android is still connecting it).
+     */
+    fun ready(ctx: Context): Boolean = BlockWords.working(BlockService.state(ctx))
 
     // ── eumeter's asks (EuhomeOffers) ─────────────────────────────────────
 
@@ -248,35 +252,98 @@ object Blocks {
     /**
      * The block's notification: what and until when, a countdown, gone by
      * itself at the end (setTimeoutAfter — nothing has to wake for it). A
-     * tap opens euhome's page; a gentle block has End.
+     * tap opens euhome's page on the running blocks (U107); a gentle block
+     * has End, which opens the same place and asks there (U48: it was one
+     * tap round the pause).
+     *
+     * IT SAYS THE TRUTH (U44): while nothing keeps the apps closed — App
+     * blocking switched off, or on with its service not running — the same
+     * notification says "Not blocking: …" instead of "Blocking 12 apps". It
+     * is posted again whenever that changes ([serviceChanged]).
      */
     fun notify(ctx: Context, b: AppBlocks.Block) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         val now = System.currentTimeMillis()
         if (b.finished || b.endAt <= now) return
         prepareChannel(ctx)
-        val open = PendingIntent.getActivity(
-            ctx, notifId(b.id), Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        val state = BlockService.state(ctx)
+        // just started: Android connects the service in a moment; look again before saying it isn't running
+        if (state == BlockWords.Service.STARTING) lookAgainSoon(ctx)
+        val bad = BlockWords.unenforced(state, b.routineName, hhmm(b.endAt))
+        fun page(code: Int, end: Boolean) = PendingIntent.getActivity(
+            ctx, code,
+            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // told apart by action: extras alone don't make two PendingIntents different
+                .setAction(if (end) "com.eumeter.euhome.action.BLOCK_END_ASK" else "com.eumeter.euhome.action.BLOCK_SHOW")
+                .setData(android.net.Uri.fromParts("euhome-block", b.id, null))
+                .putExtra(MainActivity.EXTRA_ASK, "blocks")
+                .apply { if (end) putExtra(MainActivity.EXTRA_END, b.id) },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val text = bad?.second ?: (b.routineName + if (b.firm) " · firm" else " · gentle")
         val n = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_bell).setColor(0xFFD4860A.toInt())
-            .setContentTitle(AppBlocks.line(b, hhmm(b.endAt)))
-            .setContentText(b.routineName + if (b.firm) " · firm" else " · gentle")
+            .setContentTitle(bad?.first ?: AppBlocks.line(b, hhmm(b.endAt)))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(true).setWhen(b.endAt).setUsesChronometer(true).setChronometerCountDown(true)
             .setTimeoutAfter(b.endAt - now)
-            .setContentIntent(open)
+            .setContentIntent(page(notifId(b.id), end = false))
             .setCategory(Notification.CATEGORY_STATUS)
-        if (!b.firm) {
-            val end = PendingIntent.getBroadcast(
-                ctx, notifId(b.id), Intent(ctx, BlockActionReceiver::class.java).setAction(BlockActionReceiver.ACTION_END).putExtra(BlockActionReceiver.EXTRA_ID, b.id),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            n.addAction(Notification.Action.Builder(null, "End", end).build())
-        }
+        if (!b.firm) n.addAction(Notification.Action.Builder(null, "End…", page(notifId(b.id) xor 0x08000000, end = true)).build())
         runCatching { nm.notify(notifId(b.id), n.build()) }
+    }
+
+    /**
+     * App blocking was switched on or off, connected or dropped — or the
+     * page was opened: every running block's notification is put up again
+     * in the words that are true now ([notify]).
+     */
+    fun serviceChanged(ctx: Context) {
+        runCatching { pending(ctx).forEach { notify(ctx, it) } }
+        // the settings string and the connection change a moment apart: one more look once both have settled
+        lookAgainSoon(ctx)
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var lookingAgain = false
+
+    private fun lookAgainSoon(ctx: Context) {
+        if (lookingAgain) return
+        lookingAgain = true
+        val app = ctx.applicationContext
+        main.postDelayed({
+            lookingAgain = false
+            runCatching { pending(app).forEach { notify(app, it) } }
+        }, BlockWords.SETTLE_MS + 1_000L)
+    }
+
+    // ── What still opens (the block screen, U108) ─────────────────────────
+
+    /** [allowed]: the apps an "allow only" block names; [essentials]: what always opens; [everythingElse]: a list is blocked, the rest opens. */
+    class StillOpen(val allowed: List<String>, val essentials: List<String>, val everythingElse: Boolean)
+
+    /**
+     * What a person can still open under [b], by the names their phone
+     * shows: only apps with an icon of their own (the keyboard and the
+     * system's own surfaces always work and aren't "opened"). The family
+     * first, then as the phone lists them. Not on the main thread.
+     */
+    fun stillOpen(ctx: Context, b: AppBlocks.Block): StillOpen {
+        val pm = ctx.packageManager
+        fun names(pkgs: Collection<String>): List<String> = pkgs.asSequence()
+            .filter { it != ctx.packageName && runCatching { pm.getLaunchIntentForPackage(it) }.getOrNull() != null }
+            .sortedBy { !it.startsWith("com.eumeter.") }
+            .mapNotNull { p -> runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrNull() }
+            .distinct().toList()
+        val ess = names(AppBlocks.ALWAYS_OPEN + essentials(ctx))
+        return when (b.what) {
+            AppBlocks.What.BLOCK -> StillOpen(emptyList(), ess, everythingElse = true)
+            AppBlocks.What.ALLOW -> StillOpen(names(b.packages).filter { it !in ess }, ess, everythingElse = false)
+            AppBlocks.What.ESSENTIALS -> StillOpen(emptyList(), ess, everythingElse = false)
+        }
     }
 
     fun cancel(ctx: Context, id: String) {

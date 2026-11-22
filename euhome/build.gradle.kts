@@ -100,4 +100,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
+    // the words for "on / on but not running / off" are plain Kotlin and tested (BlockWordsTest)
+    testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

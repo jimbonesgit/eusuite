@@ -87,7 +87,8 @@ class WidgetPickActivity : ComponentActivity() {
                     cancel()
                 }
                 else runCatching { Hosted.host(this).startAppWidgetConfigureActivityForResult(this, configureId, 0, REQ_CONFIGURE, null) }
-                    .onFailure { cancel() }
+                    // said, not a sheet that flashes and goes (F1)
+                    .onFailure { say("This widget's settings didn't open"); cancel() }
             }
             return
         }
@@ -95,7 +96,8 @@ class WidgetPickActivity : ComponentActivity() {
         if (direct != null) {
             if (savedInstanceState == null) {
                 val info = mgr.installedProviders.firstOrNull { it.provider == direct }
-                if (info == null) cancel() else pick(info)
+                // the app asked for a widget this phone no longer lists (updated or removed meanwhile): said, not a silent nothing
+                if (info == null) { say("That widget isn't on this phone any more"); cancel() } else pick(info)
             }
             return
         }
@@ -116,7 +118,8 @@ class WidgetPickActivity : ComponentActivity() {
             ) {
                 // A SHEET OVER YOUR EUMETER HOME (the window is see-through):
                 // the home stays in view behind it, dimmed; a tap above closes.
-                var query by remember { mutableStateOf("") }
+                // kept when the phone is turned
+                var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
                 Box(
                     Modifier.fillMaxSize().clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -260,17 +263,24 @@ class WidgetPickActivity : ComponentActivity() {
     }.getOrDefault(info.provider.packageName)
 
     private fun pick(info: AppWidgetProviderInfo) {
-        val host = Hosted.host(this)
-        pendingId = host.allocateAppWidgetId()
-        pendingInfo = info
-        val mgr = AppWidgetManager.getInstance(this)
-        if (mgr.bindAppWidgetIdIfAllowed(pendingId, info.provider)) configureOrFinish()
-        else bind.launch(
-            Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider),
-        )
+        // a tap on a widget must end in the widget or in words: Android refusing to
+        // hand out a place, or having no way to ask, used to crash or close in silence
+        val ok = runCatching {
+            val host = Hosted.host(this)
+            pendingId = host.allocateAppWidgetId()
+            pendingInfo = info
+            val mgr = AppWidgetManager.getInstance(this)
+            if (mgr.bindAppWidgetIdIfAllowed(pendingId, info.provider)) configureOrFinish()
+            else bind.launch(
+                Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider),
+            )
+        }.isSuccess
+        if (!ok) { say("Android didn't let euhome add this widget"); cancel() }
     }
+
+    private fun say(words: String) = android.widget.Toast.makeText(this, words, android.widget.Toast.LENGTH_LONG).show()
 
     private fun configureOrFinish() {
         val info = pendingInfo ?: AppWidgetManager.getInstance(this).getAppWidgetInfo(pendingId)

@@ -1,60 +1,125 @@
 package com.eumeter.euhome
 
-import com.eumeter.eulock.LockService
-import com.eumeter.eulock.NotifService
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.dp
+import com.eumeter.common.AppBlocks
+import com.eumeter.common.EuApps
+import com.eumeter.euhome.BlockWords.Mark
+import com.eumeter.euhome.BlockWords.Service
+import com.eumeter.eulock.LockService
+import com.eumeter.eulock.NotifService
+import com.eumeter.look.EuChipHost
+import com.eumeter.look.EuChips
 import com.eumeter.look.EuFamily
+import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
 import com.eumeter.look.EuTopBar
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.ui.unit.dp
-import android.app.NotificationManager
-import android.content.Context
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
+import kotlinx.coroutines.delay
 
-/** One screen: is the switch on, and the way to Android's switch. */
+/**
+ * EUHOME'S ONE PAGE (docs/USABILITY_2026-11-21.md U44–U48, U107, U109).
+ * From the top: what runs now (a block, with its time left and its End),
+ * where each thing euhome does for eumeter stands (on / needs attention /
+ * off, a tap jumps to it), then a section per access: its state in words
+ * that are true, the one button, what Android will show, and the long
+ * explanation folded under "What it does, and what it reads".
+ *
+ * "On" means WORKING here (BlockWords): a service switched on in Android's
+ * settings but not running is said to be exactly that. Nothing a person
+ * presses does nothing: a page Android won't open is said, with the way by hand.
+ */
 class MainActivity : ComponentActivity() {
-    private var on by mutableStateOf(false)
+    // ── Where each thing stands, read on every return and every second while the page shows ──
+    private var lock by mutableStateOf(Service.OFF)
+    private var block by mutableStateOf(Service.OFF)
     private var notifsOn by mutableStateOf(false)
+    private var notifBound by mutableStateOf(false)
+    private var notifCount by mutableStateOf(0)
+    private var usageOn by mutableStateOf(false)
+    private var bluetoothOn by mutableStateOf(false)
+    private var dndOn by mutableStateOf(false)
+    private var settingsOn by mutableStateOf(false)
+    /** Let through during a block (People, CallGate, Quiet): its grants. */
+    private var contactsOn by mutableStateOf(false)
+    private var screenOn by mutableStateOf(false)
+    /** App blocking (Blocks): what runs now. */
+    private var blocks by mutableStateOf<List<AppBlocks.Block>>(emptyList())
+    /** The widgets euhome holds for eumeter's home (Hosted.held), read on each return. */
+    private var held by mutableStateOf<List<Hosted.Held>>(emptyList())
+    private var bellInUse by mutableStateOf(false)
+    private var canTell by mutableStateOf(true)
+    /** Is eumeter on this phone? euhome does nothing without it, and says so. */
+    private var eumeterHere by mutableStateOf(true)
+    private var now by mutableStateOf(System.currentTimeMillis())
 
-    /**
-     * ONE BACK = ONE STEP (2026-11-18, the fix eufiles found first). Android
-     * hands Back to the window as a key; Compose reads an unconsumed Back key
-     * as "move focus out" (Key.Back -> FocusDirection.Exit), so while anything
-     * on screen held keyboard focus (a text field after its keyboard closed, a
-     * focusable list) the first Back only dropped that focus. Back goes
-     * straight to the back handlers here. A showing soft keyboard still takes
-     * Back first: the IME sees the key before the window does.
-     */
+    // ── What the person is in the middle of (kept through turning the phone: onSaveInstanceState) ──
+    /** The widget whose Release is being asked about. */
+    private var releasingId by mutableStateOf(0)
+    /** The gentle block whose End is being asked about, and when its pause began (EndGentleAsk). */
+    private var endingId by mutableStateOf<String?>(null)
+    private var endingFrom by mutableStateOf(0L)
+
+    /** The section a link or a status row asked for: scrolled to and lit for a moment (U45). */
+    private var focus by mutableStateOf<String?>(null)
+    private var focusNonce by mutableStateOf(0)
+    /** Each section's top inside the scrolling column, as laid out. */
+    private val tops = HashMap<String, Int>()
+    /** What didn't happen, said where the person is looking (F1). */
+    private val chips = EuChips()
+
+    private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() { live(); ticker.postDelayed(this, 1_000L) }
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
             if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
@@ -65,14 +130,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        askFrom(intent)
+        // a link is followed once: not again when the phone is turned and this page is rebuilt
+        if (savedInstanceState == null) askFrom(intent)
+        else {
+            releasingId = savedInstanceState.getInt("releasingId")
+            endingId = savedInstanceState.getString("endingId")
+            endingFrom = savedInstanceState.getLong("endingFrom")
+        }
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             // The family's theme (docs/FAMILY_UI.md), from eu-look — following the
             // phone's light or dark as the rest of the family does (it was always dark).
             val dark = androidx.compose.foundation.isSystemInDarkTheme()
-            androidx.compose.runtime.LaunchedEffect(dark) {
+            LaunchedEffect(dark) {
                 val style = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
@@ -82,18 +153,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("releasingId", releasingId)
+        outState.putString("endingId", endingId)
+        outState.putLong("endingFrom", endingFrom)
+    }
+
     override fun onResume() {
         super.onResume()
-        on = LockService.enabled(this)
         notifsOn = NotifService.enabled(this)
         NotifService.refreshNow(this)
-        notifCount = NotifService.packages(this).size
-        notifBound = NotifService.connected
         usageOn = UsageProvider.hasAccess(this)
         bluetoothOn = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         dndOn = (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).isNotificationPolicyAccessGranted
         settingsOn = Settings.System.canWrite(this)
+        eumeterHere = runCatching { packageManager.getLaunchIntentForPackage(EuApps.EUMETER.androidPackage!!) }.getOrNull() != null
         // eumeter's bell in use: its one notification's channel exists, so
         // Android can ask here (once) whether euhome may post it
         val bell = Bell.settings(this)
@@ -101,50 +177,147 @@ class MainActivity : ComponentActivity() {
         if (bellInUse) Bell.prepareChannel(this)
         canTell = Bell.canTell(this)
         held = runCatching { Hosted.held(this) }.getOrDefault(emptyList())
-        blockOn = BlockService.enabled(this)
-        blocks = runCatching { Blocks.pending(this) }.getOrDefault(emptyList())
-        // blocking in use: its notification's channel exists, so Android can ask here (once) whether euhome may post it
-        if (blockOn || blocks.isNotEmpty()) Blocks.prepareChannel(this)
         contactsOn = People.allowed(this)
         screenOn = CallGate.held(this)
         if (contactsOn) People.forget()
+        live()
+        // blocking in use: its notification's channel exists, so Android can ask here (once) whether euhome may post it
+        if (block != Service.OFF || blocks.isNotEmpty()) Blocks.prepareChannel(this)
+        // a running block's notification, in the words that are true now (App blocking switched on or off meanwhile)
+        if (blocks.isNotEmpty()) Blocks.serviceChanged(this)
         runCatching { Quiet.settle(this) }
+        ticker.removeCallbacks(tick); ticker.postDelayed(tick, 1_000L)
     }
-    /** Let through during a block (People, CallGate, Quiet): its grants. */
-    private var contactsOn by mutableStateOf(false)
-    private var screenOn by mutableStateOf(false)
-    /** App blocking (Blocks): its switch, and what runs now. */
-    private var blockOn by mutableStateOf(false)
-    private var blocks by mutableStateOf<List<com.eumeter.common.AppBlocks.Block>>(emptyList())
-    /** The widgets euhome holds for eumeter's home (Hosted.held), read on each return. */
-    private var held by mutableStateOf<List<Hosted.Held>>(emptyList())
-    private var releasing by mutableStateOf<Hosted.Held?>(null)
-    private var bellInUse by mutableStateOf(false)
-    private var canTell by mutableStateOf(true)
+
+    override fun onPause() {
+        super.onPause()
+        ticker.removeCallbacks(tick)
+    }
+
+    /**
+     * What can change while the page is looked at, read again each second:
+     * whether each service RUNS (not only whether its switch is on), and the
+     * blocks with their time left.
+     */
+    private fun live() {
+        now = System.currentTimeMillis()
+        lock = LockService.state(this)
+        block = BlockService.state(this)
+        notifBound = NotifService.connected
+        notifCount = NotifService.packages(this).size
+        blocks = runCatching { Blocks.pending(this) }.getOrDefault(blocks)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         askFrom(intent)
     }
 
-    /** eumeter sent the person here for ONE grant (a quick-settings tile
-     *  that needs it): go straight to that switch. */
+    /**
+     * eumeter (or euhome's own notification) sent the person here for ONE
+     * thing: the page scrolls to its section and lights it (U45). It used to
+     * land at the top for "block" and "through", and throw the person
+     * straight into Android's settings with no word for "service" and
+     * "notifs". Android's settings are now one press away in the lit
+     * section, under a line saying what will show and what to tap. Only
+     * Android's own in-place question (Bluetooth) still comes up at once.
+     */
     private fun askFrom(intent: Intent?) {
-        when (intent?.getStringExtra(EXTRA_ASK)) {
-            "bluetooth" -> askBluetooth()
-            "dnd" -> runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
-            "settings" -> askWriteSettings()
-            "service" -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            // eumeter's bell, when euhome hears nothing
-            "notifs" -> runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-            // eumeter's first Block apps step (docs/ROUTINES.md §8): the page
-            // shows its section, and Android's switch is one tap on
-            "block" -> Blocks.prepareChannel(this)
-            // a Block apps step's "let through" was turned on: the page shows its section,
-            // each grant explained, each asked only by its own button
-            "through" -> Blocks.prepareChannel(this)
+        val ask = intent?.getStringExtra(EXTRA_ASK)
+        val key = when (ask) {
+            "bluetooth", "dnd", "settings" -> "quick"
+            "service" -> "lock"
+            "notifs" -> "notifs"
+            // eumeter's first Block apps step (docs/ROUTINES.md §8)
+            "block" -> "block"
+            // a Block apps step's "let through" was turned on: each grant explained, each asked only by its own button
+            "through" -> "through"
+            // a running block's notification (U107): the blocks at the top
+            "blocks" -> "blocks"
+            else -> return
         }
+        if (ask == "block" || ask == "through") Blocks.prepareChannel(this)
+        focusOn(key)
+        if (ask == "bluetooth" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !bluetoothRefusedForGood() &&
+            checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) askBluetooth()
+        // the notification's "End…"
+        intent.getStringExtra(EXTRA_END)?.let { id -> Blocks.get(this, id)?.let(::askEnd) ?: chips.say("That block has already ended.") }
     }
+
+    private fun focusOn(key: String) { focus = key; focusNonce++ }
+
+    /**
+     * End, from the page or the notification — by the block screen's rules
+     * (U107): a gentle block asks first and takes the pause (EndGentleAsk); a
+     * firm one goes to the block screen, where its emergency end waits.
+     */
+    private fun askEnd(b: AppBlocks.Block) {
+        if (b.finished || b.endAt <= System.currentTimeMillis()) { chips.say("“${b.routineName}” has already ended."); return }
+        if (!b.firm) { endingId = b.id; endingFrom = System.currentTimeMillis(); return }
+        val ok = runCatching {
+            startActivity(
+                Intent(this, BlockedActivity::class.java).putExtra(BlockedActivity.EXTRA_ID, b.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+        }.isSuccess
+        if (!ok) chips.say("The block's screen didn't open. Open an app it blocks: its emergency end is on the screen that comes up.")
+    }
+
+    // ── The ways into Android's settings ──────────────────────────────────
+    //
+    // U46: each goes to EUHOME'S OWN ROW where this Android has such a page,
+    // and only then to the general list. A press never does nothing: when
+    // Android opens neither, the way by hand is said.
+
+    private fun open(byHand: String, vararg ways: Intent) {
+        for (i in ways) if (runCatching { startActivity(i) }.isSuccess) return
+        chips.say("Android didn't open that page on this phone. By hand: $byHand.")
+    }
+
+    /** euhome's own page in Android's settings: its permissions, and ⋮ › Allow restricted settings. */
+    private fun appInfo() = open(
+        "Settings › Apps › euhome",
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+    )
+
+    /** One of euhome's two accessibility services: its own switch (Android 10+, where the phone's Settings has that page), else the list lit on its row. */
+    private fun accessibility(service: Class<*>, entry: String) {
+        val name = ComponentName(this, service).flattenToString()
+        open(
+            "Settings › Accessibility › $entry",
+            Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, name),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .putExtra(":settings:fragment_args_key", name)
+                .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", name) }),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+        )
+    }
+
+    private fun notifAccess() {
+        val ways = ArrayList<Intent>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ways += Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(this, NotifService::class.java).flattenToString())
+        ways += Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        open("Settings › Notifications › Notification access › euhome", *ways.toTypedArray())
+    }
+
+    private fun usageAccess() = open(
+        "Settings › Apps › Special app access › Usage access › euhome",
+        Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$packageName")),
+        Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+    )
+
+    private fun dndAccess() = open(
+        "Settings › Apps › Special app access › Do not disturb access › euhome",
+        Intent("android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS", Uri.parse("package:$packageName")),
+        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+    )
+
+    private fun ownNotifications() = open(
+        "Settings › Apps › euhome › Notifications",
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+    )
 
     /**
      * Contacts, for let through. Asked once with Android's question; after a
@@ -153,9 +326,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun askContacts() {
         val p = getSharedPreferences("asks", Context.MODE_PRIVATE)
-        if (p.getBoolean("contactsAsked", false)) runCatching {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        } else {
+        if (p.getBoolean("contactsAsked", false)) appInfo()
+        else {
             p.edit().putBoolean("contactsAsked", true).apply()
             requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 8)
         }
@@ -168,251 +340,486 @@ class MainActivity : ComponentActivity() {
         if (ask != null && !p.getBoolean("screenAsked", false)) {
             p.edit().putBoolean("screenAsked", true).apply()
             @Suppress("DEPRECATION")
-            runCatching { startActivityForResult(ask, 9) }
-        } else runCatching { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+            if (runCatching { startActivityForResult(ask, 9) }.isSuccess) return
+        }
+        open("Settings › Apps › Default apps › Caller ID & spam app › euhome", Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
     }
+
+    /** Android stops showing its Bluetooth question after it was refused twice. */
+    private fun bluetoothRefusedForGood(): Boolean =
+        getSharedPreferences("asks", Context.MODE_PRIVATE).getBoolean("bluetoothAsked", false) &&
+            !shouldShowRequestPermissionRationale(android.Manifest.permission.BLUETOOTH_CONNECT)
 
     private fun askBluetooth() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         // Android stops showing its question after it was refused twice; a press then did nothing at all.
         // Asked before and refused for good: euhome's own page in Android's settings, where Nearby devices is.
-        val p = getSharedPreferences("asks", Context.MODE_PRIVATE)
-        val refusedForGood = p.getBoolean("bluetoothAsked", false) &&
-            !shouldShowRequestPermissionRationale(android.Manifest.permission.BLUETOOTH_CONNECT)
-        if (refusedForGood) runCatching {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        } else {
-            p.edit().putBoolean("bluetoothAsked", true).apply()
+        if (bluetoothRefusedForGood()) appInfo()
+        else {
+            getSharedPreferences("asks", Context.MODE_PRIVATE).edit().putBoolean("bluetoothAsked", true).apply()
             requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 7)
         }
     }
-    private fun askWriteSettings() {
-        runCatching { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))) }
-            .onFailure { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)) } }
+
+    private fun askWriteSettings() = open(
+        "Settings › Apps › Special app access › Modify system settings › euhome",
+        Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")),
+        Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS),
+    )
+
+    private fun openEumeter() {
+        val launch = runCatching { packageManager.getLaunchIntentForPackage(EuApps.EUMETER.androidPackage!!) }.getOrNull()
+        if (launch == null || runCatching { startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure)
+            chips.say("eumeter didn't open: it isn't on this phone.")
     }
-    private var bluetoothOn by mutableStateOf(false)
-    private var dndOn by mutableStateOf(false)
-    private var settingsOn by mutableStateOf(false)
 
     companion object {
-        /** Extra naming the one grant to go to: "bluetooth" | "dnd" | "settings" | "service" | "notifs" | "block" | "through". */
+        /** Extra naming the one thing to show: "bluetooth" | "dnd" | "settings" | "service" | "notifs" | "block" | "through" | "blocks". */
         const val EXTRA_ASK = "com.eumeter.euhome.ASK"
+        /** With "blocks": the id of the block whose End was pressed on its notification. */
+        const val EXTRA_END = "com.eumeter.euhome.END"
     }
-    private var notifCount by mutableStateOf(0)
-    private var notifBound by mutableStateOf(false)
-    private var usageOn by mutableStateOf(false)
 
     @Composable
     private fun Screen() {
         // THE FAMILY'S PAGE (docs/FAMILY_UI.md): the bar, then one scrolling
-        // column in the 16 dp gutter, a section per access. Clear of the
+        // column in the 16 dp gutter (8 of it each section's own, so a lit
+        // section's tint has a margin round its words). Clear of the
         // status bar and the bottom buttons: Android draws apps edge to edge
         // now, and the last rows hid under the navigation bar.
+        val scroll = rememberScrollState()
+        LaunchedEffect(focusNonce) {
+            val key = focus ?: return@LaunchedEffect
+            // laid out first: on a cold start the sections have no place yet
+            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+            tops[key]?.let { scroll.animateScrollTo(it) }
+            delay(2_600L)
+            if (focus == key) focus = null
+        }
+        val through = BlockWords.throughMissing(contactsOn, screenOn, dndOn, notifsOn)
+        val notifs = BlockWords.service(notifsOn, notifBound, BlockService.processAgeMs())
+        val canThrough = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             EuTopBar("euhome", onBack = null)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp)) {
+                    // RUNNING NOW (U107): it was one line far down the page, with no End
+                    if (blocks.isNotEmpty()) Sect("blocks") {
+                        EuSection(if (blocks.size == 1) "Running now" else "Running now (${blocks.size})")
+                        for (b in blocks) { Gap(8); BlockCard(b, through) }
+                    }
+                    // WHERE EACH THING STANDS (U47): the first screen answers "what is on, what needs me"
+                    Sect("status") {
+                        Text(
+                            if (eumeterHere) "What euhome does for eumeter, and where each stands. Everything is off until you switch it on; " +
+                                "eumeter asks for each the first time you use what needs it, so nothing has to be set up beforehand."
+                            else "eumeter isn't on this phone. euhome is a helper for eumeter, the family's home screen and tracker: " +
+                                "it holds the Android accesses eumeter's home uses, so eumeter itself holds none. Without eumeter nothing here does anything, and there is nothing to set up.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Gap(8)
+                        StatusRow("Lock, power menu, shade", BlockWords.mark(lock), key = "lock")
+                        StatusRow("Notification dots and bell", BlockWords.mark(notifs), key = "notifs")
+                        StatusRow("Phone use", if (usageOn) Mark.ON else Mark.OFF, key = "usage")
+                        StatusRow(
+                            "App blocking",
+                            // a block that nothing enforces needs the person, whether the switch is off or stalled
+                            if (blocks.isNotEmpty() && !BlockWords.working(block)) Mark.ATTENTION else BlockWords.mark(block),
+                            key = "block",
+                        )
+                        StatusRow(
+                            "Letting people through a block",
+                            when {
+                                !canThrough -> Mark.OFF
+                                through.isEmpty() -> Mark.ON
+                                blocks.any { it.through != null } -> Mark.ATTENTION
+                                else -> Mark.OFF
+                            },
+                            key = "through",
+                            word = when {
+                                !canThrough -> "Needs Android 10"
+                                through.isEmpty() || through.size == 4 || blocks.any { it.through != null } -> null
+                                else -> "${4 - through.size} of 4 allowed"
+                            },
+                        )
+                        val quick = listOfNotNull(settingsOn, dndOn, bluetoothOn.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S })
+                        StatusRow(
+                            "Quick-settings switches",
+                            if (quick.all { it }) Mark.ON else Mark.OFF,
+                            key = "quick",
+                            word = if (quick.all { it } || quick.none { it }) null else "${quick.count { it }} of ${quick.size} allowed",
+                        )
+                        StatusRow(
+                            "Other apps' widgets",
+                            if (held.isNotEmpty()) Mark.ON else Mark.OFF,
+                            key = "widgets",
+                            word = when {
+                                Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> "Needs Android 11"
+                                held.isEmpty() -> "Nothing to switch on"
+                                else -> "${held.size} held"
+                            },
+                        )
+                        About(
+                            "eumeter keeps working and nothing in your record is lost. What stops: locking the screen, the power menu and the shade from eumeter's home; " +
+                                "notification dots and the bell (what the bell kept on this phone goes with euhome); phone-use entries; " +
+                                "app blocks — a running block ends at once, and finished blocks eumeter has not collected yet are lost; " +
+                                "letting people through a block; the quick-settings switches; other apps' widgets on eumeter's home. " +
+                                "Android takes back every access euhome was given.",
+                            title = "If you uninstall euhome",
+                        )
+                    }
+                    Sect("lock") {
+                        EuSection("Screen lock, power menu, notification shade")
+                        Gap(8)
+                        Stand(BlockWords.mark(lock), BlockWords.stateLine(lock, "euhome"))
+                        Gap(8)
+                        Open(lock != Service.OFF, "Accessibility settings", "Turn on…") { accessibility(LockService::class.java, "euhome") }
+                        if (lock == Service.OFF) {
+                            Hint(
+                                "Android opens euhome's own switch, or its Accessibility list. In the list pick “euhome” (not “euhome · App blocking”, " +
+                                    "the separate switch for blocks), switch it on, and confirm Android's warning.",
+                            )
+                            Restricted()
+                        }
+                        if (lock == Service.RUNNING) Row {
+                            // tried and refused is said: the buttons used to do nothing when the service had stopped
+                            TextButton(onClick = { if (!LockService.lock()) chips.say("The screen didn't lock: euhome's service isn't answering. Switch “euhome” off and on under Accessibility.") }, contentPadding = PaddingValues(0.dp)) { EuLabel("Lock now") }
+                            Spacer(Modifier.width(24.dp))
+                            TextButton(onClick = { if (!LockService.power()) chips.say("The power menu didn't open: euhome's service isn't answering. Switch “euhome” off and on under Accessibility.") }, contentPadding = PaddingValues(0.dp)) { EuLabel("Power menu") }
+                        }
+                        About(
+                            "Lets eumeter lock the screen, open the power menu and pull down notifications from its home screen. " +
+                                "It reads nothing on screen and does nothing else.",
+                        )
+                    }
+                    // NOTIFICATION DOTS (presence only) AND EUMETER'S BELL (Bell.kt):
+                    // what the bell keeps is read only once it is turned on in eumeter.
+                    Sect("notifs") {
+                        EuSection("Notification dots and eumeter's bell")
+                        Gap(8)
+                        // WHAT IT SEES, so a missing dot can be placed: the listener
+                        // bound or not, and how many apps it counts right now.
+                        Stand(
+                            BlockWords.mark(notifs),
+                            when (notifs) {
+                                Service.RUNNING -> "On and listening. " + if (notifCount == 1) "1 app has a notification right now." else "$notifCount apps have a notification right now."
+                                Service.STARTING -> "On. Android is still connecting the listener…"
+                                Service.STALLED -> "Allowed, but Android has not connected the listener, so no dot or bell entry is being made. " +
+                                    "Switch “euhome” off and on under Notification access."
+                                Service.OFF -> "Off. Allow “euhome” under Notification access."
+                            },
+                        )
+                        Gap(8)
+                        Open(notifsOn, "Notification access settings", "Allow…") { notifAccess() }
+                        if (!notifsOn) {
+                            Hint("Android opens euhome's row under Notification access, or the list: pick “euhome”. Switch “Allow notification access” on and confirm.")
+                            Restricted()
+                        }
+                        // the one notification euhome posts: what came while notifications showed only in the bell
+                        if (bellInUse && !canTell) {
+                            Gap(8)
+                            Grant(
+                                "Saying what came while notifications were only in the bell", "its notifications", false,
+                                "Android opens euhome's own notification settings: switch “All euhome notifications” on.",
+                            ) { ownNotifications() }
+                        }
+                        // U109: every switch of the bell is eumeter's; say where
+                        InEumeter("The bell is switched on, and set up, in eumeter › Settings › Notifications.")
+                        About(
+                            "Lets eumeter show a quiet dot on an app's tile while that app has a notification. " +
+                                "Only which apps have one is kept — unless you turn eumeter's bell on (eumeter › Settings › Notifications): " +
+                                "then euhome also keeps what it says, two weeks at most, on this phone only, and takes notifications down while they show only in the bell.",
+                        )
+                    }
+                    // PHONE USE: Android's own log of screen time and app use,
+                    // handed to eumeter as data when its Phone use switch is on.
+                    Sect("usage") {
+                        EuSection("Phone use")
+                        Gap(8)
+                        Stand(if (usageOn) Mark.ON else Mark.OFF, if (usageOn) "On." else "Off. Allow “euhome” under Usage access.")
+                        Gap(8)
+                        Open(usageOn, "Usage access settings", "Allow…") { usageAccess() }
+                        if (!usageOn) {
+                            Hint("Android opens euhome's row under Usage access, or the list: pick “euhome”. Switch “Permit usage access” on.")
+                            if (Build.VERSION.SDK_INT >= 35) Restricted()
+                        }
+                        About(
+                            "Lets eumeter record what Android already logs — every screen-on stretch, every unlock, " +
+                                "every stretch an app was open — as entries in your own record. euhome reads the log and keeps nothing.",
+                        )
+                    }
+                    // APP BLOCKING (docs/ROUTINES.md §8): eumeter's routines' Block
+                    // apps steps, kept here; a separate switch from the lock's.
+                    Sect("block") {
+                        EuSection("App blocking")
+                        Gap(8)
+                        Stand(BlockWords.mark(block), BlockWords.stateLine(block, "euhome · App blocking"))
+                        Gap(8)
+                        Open(block != Service.OFF, "Accessibility settings", "Turn on…") { accessibility(BlockService::class.java, "euhome · App blocking") }
+                        if (block == Service.OFF) {
+                            Hint(
+                                "Android opens the switch for “euhome · App blocking”, or its Accessibility list. In the list pick “euhome · App blocking” " +
+                                    "(not plain “euhome”, which is the lock), switch it on, and confirm Android's warning.",
+                            )
+                            Restricted()
+                        }
+                        // a block's notification is where it shows outside this page; refused, that is said here
+                        if ((block != Service.OFF || blocks.isNotEmpty()) && !canTell) {
+                            Gap(8)
+                            Grant(
+                                "Showing a running block in the shade", "its notifications", false,
+                                "Android opens euhome's own notification settings: switch “All euhome notifications” on.",
+                            ) { ownNotifications() }
+                        }
+                        // U109: nothing here makes a block; say where one is made
+                        InEumeter("Blocks are made in eumeter › Settings › Routines: add a “Block apps” step to a routine. What runs shows at the top of this page.", button = true)
+                        About(
+                            "Lets a routine in eumeter keep chosen apps closed for a while — everything but the essentials, or a list you choose. " +
+                                "euhome is told only which app comes to the front, and acts only while a block runs. " +
+                                "Calls, emergency calls, texts, alarms, eumeter, euclock, the home screen and Android's Settings always open — " +
+                                "so you can always switch this off there, even during a firm block.",
+                        )
+                    }
+                    // LET THROUGH (docs/ROUTINES.md §8.6): only for a block whose step
+                    // says so; each grant here, explained, asked by its own button.
+                    Sect("through") {
+                        EuSection("Let people through a block")
+                        Gap(8)
+                        if (canThrough) {
+                            Grant(
+                                "Knowing who calls or writes, and your groups", "Contacts", contactsOn,
+                                "Android asks in its own words: choose Allow. After a no it doesn't ask again; the button then opens euhome's App info, where it is Permissions › Contacts.",
+                            ) { askContacts() }
+                            Text(
+                                "Read on this phone only. eumeter gets the names of your groups and people to choose from — never a number.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Gap(8)
+                            Grant(
+                                "Silencing calls from everyone else", "Caller ID & spam (call screening)", screenOn,
+                                "Android asks whether euhome should screen calls: choose euhome. If it doesn't ask, Default apps opens: Caller ID & spam app › euhome.",
+                            ) { askScreening() }
+                            Text(
+                                "A call that isn't let through still shows on screen to answer, and is in missed calls; it just doesn't ring. " +
+                                    "If another app screens your calls now, this takes its place.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Gap(8)
+                            Grant(
+                                "Keeping the phone quiet meanwhile", "Do not disturb access", dndOn,
+                                "Android opens euhome's row under Do not disturb access, or the list: pick “euhome” and switch it on.",
+                            ) { dndAccess() }
+                            Gap(8)
+                            State(notifsOn, "Messages — notification access allowed (above).", "Messages — allow notification access above.")
+                            if (!notifsOn) TextButton(onClick = { focusOn("notifs") }, contentPadding = PaddingValues(0.dp)) { EuLabel("Show notification access") }
+                        } else Text(
+                            "Letting people through a block needs Android 10 or newer.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        InEumeter("Who gets through is chosen on the routine's “Block apps” step in eumeter (Calls and messages).")
+                        About(
+                            "When a routine's block lets chosen people through, their calls ring and their messages sound as usual, " +
+                                "and everyone else's wait quietly until the block ends — then one notification says what came, and eumeter's bell has them. " +
+                                "Alarms always ring. A second call from the same number within 15 minutes rings too. " +
+                                "Nothing here is used unless a block asks for it.",
+                        )
+                    }
+                    // QUICK-SETTINGS SWITCHES (Jim, 2026-11-07): the few Android
+                    // lets any app flip, each behind its own grant.
+                    Sect("quick") {
+                        EuSection("Quick-settings switches")
+                        Gap(8)
+                        Grant(
+                            "Brightness slider", "Modify system settings", settingsOn,
+                            "Android opens “Modify system settings” for euhome: switch “Allow modifying system settings” on.",
+                        ) { askWriteSettings() }
+                        Gap(8)
+                        Grant(
+                            "Do not disturb", "Do not disturb access", dndOn,
+                            "Android opens euhome's row under Do not disturb access, or the list: pick “euhome” and switch it on.",
+                        ) { dndAccess() }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Gap(8)
+                            Grant(
+                                "Bluetooth", "Nearby devices", bluetoothOn,
+                                "Android asks for “Nearby devices”: choose Allow. After two refusals it stops asking; the button then opens euhome's App info, where it is Permissions › Nearby devices.",
+                            ) { askBluetooth() }
+                        }
+                        InEumeter("The switches themselves are tiles on eumeter's home: add one there, under Quick settings among its new widgets.")
+                        About(
+                            "Lets a tap on eumeter's quick-settings tiles switch the few things Android lets an app switch. " +
+                                "Wi-Fi, mobile data, airplane mode, location, hotspot, battery saver and NFC have no such switch for any app; " +
+                                "eumeter opens the phone's own sheet for those.",
+                        )
+                    }
+                    // OTHER APPS' WIDGETS (WidgetProvider): nothing to switch on, but a person
+                    // looking for "where do widgets come from" finds the answer here
+                    Sect("widgets") {
+                        EuSection("Other apps' widgets")
+                        Gap(8)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            Stand(Mark.OFF, if (held.isEmpty()) "Nothing to switch on. None held yet." else "Nothing to switch on. Held for eumeter's home:")
+                            // WHAT IT HOLDS, each with Release: one a removed tile left behind stays bound
+                            // otherwise. Releasing is what eumeter asks when a tile goes; a tile still
+                            // there shows that its widget is gone.
+                            for (w in held) Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(if (w.widget.isBlank()) w.app else "${w.app} · ${w.widget}", style = MaterialTheme.typography.bodyMedium)
+                                    if (w.onShow) Text("On eumeter's home now", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { releasingId = w.id }) { EuLabel("Release") }
+                            }
+                            InEumeter("A widget is added on eumeter's home, among its new widgets; Android asks once per app whether euhome may show its widgets.")
+                            About("Widgets from other apps (music playing, a calendar) on eumeter's home are held here, so eumeter itself holds no widget access.")
+                        } else Stand(Mark.OFF, "Widgets from other apps on eumeter's home need Android 11 or newer.")
+                    }
+                    // EUMETER'S ROOMS: a room's "notifications only in the bell" is carried
+                    // out here (Bell.kt) — no switch: the room's own is the consent.
+                    Sect("look") {
+                        EuSection("Appearance")
+                        com.eumeter.look.EuTonesRow()
+                    }
+                    // room for the words at the foot (EuChipHost) over the last row
+                    Gap(56)
+                }
+                // WHAT DIDN'T HAPPEN (F1), where the person is looking; long enough to read a sentence
+                EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(16.dp), lifeMs = 12_000)
+            }
+        }
+        held.firstOrNull { it.id == releasingId }?.let { w ->
+            com.eumeter.look.EuConfirm(
+                title = "Release ${w.app}'s widget?",
+                confirm = "Release",
+                text = "euhome lets go of it. If a tile on eumeter's home still shows it, the tile says the widget is gone; " +
+                    "remove the tile, or add the widget again from eumeter's home.",
+                onConfirm = {
+                    runCatching { Hosted.release(this@MainActivity, w.id) }
+                    releasingId = 0
+                    held = runCatching { Hosted.held(this@MainActivity) }.getOrDefault(emptyList())
+                    // still listed after the ask: it was not let go, and that is said
+                    if (held.any { it.id == w.id }) chips.say("${w.app}'s widget wasn't released: Android still holds it for euhome.")
+                },
+                onDismiss = { releasingId = 0 },
+            )
+        }
+        blocks.firstOrNull { it.id == endingId }?.let { b ->
+            EndGentleAsk(
+                b, pauseFrom = endingFrom,
+                onEnd = {
+                    endingId = null
+                    val a = runCatching { Blocks.stop(this@MainActivity, b.id) }.getOrNull()
+                    live()
+                    chips.say(if (a?.ok == true) "“${b.routineName}” ended." else "That didn't end “${b.routineName}”. It still runs until ${Blocks.hhmm(b.endAt)}.")
+                },
+                onDismiss = { endingId = null },
+            )
+        }
+    }
+
+    // ── The page's parts ──────────────────────────────────────────────────
+
+    /** One section: its place is noted for links to it, and it lights for a moment when one arrives (U45). */
+    @Composable
+    private fun Sect(key: String, content: @Composable ColumnScope.() -> Unit) {
+        val tint by animateColorAsState(
+            if (focus == key) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent, label = "lit",
+        )
+        Column(
+            Modifier.fillMaxWidth()
+                .onGloballyPositioned { tops[key] = it.positionInParent().y.toInt() }
+                .background(tint, RoundedCornerShape(12.dp))
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            content = content,
+        )
+    }
+
+    @Composable
+    private fun Gap(dp: Int) = Spacer(Modifier.height(dp.dp))
+
+    /** A capability and where it stands; a tap goes to its section. */
+    @Composable
+    private fun StatusRow(label: String, mark: Mark, key: String, word: String? = null) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = "Show $label") { focusOn(key) }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                word ?: mark.word,
+                style = MaterialTheme.typography.labelLarge,
+                color = when (mark) {
+                    Mark.ON -> MaterialTheme.colorScheme.primary
+                    Mark.ATTENTION -> MaterialTheme.colorScheme.error
+                    Mark.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1, softWrap = false,
+            )
+            Icon(EuIcons.Into, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    /**
+     * A RUNNING BLOCK (U107): what it does and until when, the time left,
+     * whether it is really being kept (U44) and really letting people
+     * through, what it has done so far, and its End — by the block screen's
+     * rules ([askEnd]).
+     */
+    @Composable
+    private fun BlockCard(b: AppBlocks.Block, throughMissing: List<String>) {
+        val until = Blocks.hhmm(b.endAt)
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text(AppBlocks.line(b, until), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 Text(
-                    "The home-screen accesses eumeter never holds itself, in one small app you can read in a minute. " +
-                        "Each is off until you switch it on here.",
+                    b.routineName + (if (b.firm) " · firm · " else " · gentle · ") +
+                        if (now < b.startAt) "starts at ${Blocks.hhmm(b.startAt)}" else BlockWords.left(b.endAt - now),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Spacer(Modifier.height(24.dp))
-                EuSection(
-                    "Screen lock, power menu, notification shade",
-                    "Lets eumeter lock the screen, open the power menu and pull down notifications from its home screen. " +
-                        "It reads nothing on screen and does nothing else.",
-                )
-                Spacer(Modifier.height(12.dp))
-                State(on, "Switched on.", "Switched off — turn on “euhome” under Accessibility.")
-                Spacer(Modifier.height(8.dp))
-                Open(on, "Accessibility settings", "Turn on…") {
-                    runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                }
-                if (on) {
-                    Row {
-                        TextButton(onClick = { LockService.lock() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Lock now") }
-                        Spacer(Modifier.width(24.dp))
-                        TextButton(onClick = { LockService.power() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Power menu") }
-                    }
-                }
-                // NOTIFICATION DOTS (presence only) AND EUMETER'S BELL (Bell.kt):
-                // what the bell keeps is read only once it is turned on in eumeter.
-                Spacer(Modifier.height(24.dp))
-                EuSection(
-                    "Notification dots and eumeter's bell",
-                    "Lets eumeter show a quiet dot on an app's tile while that app has a notification. " +
-                        "Only which apps have one is kept — unless you turn eumeter's bell on (eumeter › Settings › Notifications): " +
-                        "then euhome also keeps what it says, two weeks at most, on this phone only, and takes notifications down while they show only in the bell.",
-                )
-                Spacer(Modifier.height(12.dp))
-                State(notifsOn, "Switched on.", "Switched off — allow “euhome” under Notification access.")
-                // WHAT IT SEES, so a missing dot can be placed: the listener
-                // bound or not, and how many apps it counts right now.
-                if (notifsOn) Text(
-                    (if (notifBound) "Listening. " else "Allowed, but Android has not connected the listener yet — switching it off and on under Notification access usually does it. ") +
-                        (if (notifCount == 1) "1 app has a notification right now." else "$notifCount apps have a notification right now."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                Open(notifsOn, "Notification access settings", "Allow…") {
-                    runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                }
-                // the one notification euhome posts: what came while notifications showed only in the bell
-                if (bellInUse && !canTell) {
-                    Spacer(Modifier.height(8.dp))
-                    Grant("Saying what came while notifications were only in the bell", "its notifications", false) {
-                        runCatching {
-                            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                        }
-                    }
-                }
-                // PHONE USE: Android's own log of screen time and app use,
-                // handed to eumeter as data when its Phone use switch is on.
-                Spacer(Modifier.height(24.dp))
-                EuSection(
-                    "Phone use",
-                    "Lets eumeter record what Android already logs — every screen-on stretch, every unlock, " +
-                        "every stretch an app was open — as entries in your own record. euhome reads the log and keeps nothing.",
-                )
-                Spacer(Modifier.height(12.dp))
-                State(usageOn, "Switched on.", "Switched off — allow “euhome” under Usage access.")
-                Spacer(Modifier.height(8.dp))
-                Open(usageOn, "Usage access settings", "Allow…") {
-                    runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-                }
-                // APP BLOCKING (docs/ROUTINES.md §8): eumeter's routines' Block
-                // apps steps, kept here; a separate switch from the lock's.
-                Spacer(Modifier.height(24.dp))
-                EuSection(
-                    "App blocking",
-                    "Lets a routine in eumeter keep chosen apps closed for a while — everything but the essentials, or a list you choose. " +
-                        "euhome is told only which app comes to the front, and acts only while a block runs. " +
-                        "Calls, emergency calls, texts, alarms, eumeter, euclock, the home screen and Android's Settings always open — " +
-                        "so you can always switch this off there, even during a firm block.",
-                )
-                Spacer(Modifier.height(12.dp))
-                State(blockOn, "Switched on.", "Switched off — turn on “euhome · App blocking” under Accessibility.")
-                Spacer(Modifier.height(8.dp))
-                Open(blockOn, "Accessibility settings", "Turn on…") {
-                    runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                }
-                for (b in blocks) {
-                    val until = Blocks.hhmm(b.endAt)
+                BlockWords.doneSoFar(b)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                BlockWords.unenforced(block, b.routineName, until)?.let { (title, _) ->
+                    Gap(6)
                     Text(
-                        com.eumeter.common.AppBlocks.line(b, until) + " · " + b.routineName + if (b.firm) " · firm" else " · gentle",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 4.dp),
+                        "$title. Nothing keeps its apps closed until it is " + (if (block == Service.OFF) "switched on." else "switched off and on again."),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                     )
+                    TextButton(onClick = { focusOn("block") }, contentPadding = PaddingValues(0.dp)) { EuLabel("Show App blocking") }
                 }
-                // LET THROUGH (docs/ROUTINES.md §8.6): only for a block whose step
-                // says so; each grant here, explained, asked by its own button.
-                Spacer(Modifier.height(24.dp))
-                EuSection(
-                    "Let people through a block",
-                    "When a routine's block lets chosen people through, their calls ring and their messages sound as usual, " +
-                        "and everyone else's wait quietly until the block ends — then one notification says what came, and eumeter's bell has them. " +
-                        "Alarms always ring. A second call from the same number within 15 minutes rings too. " +
-                        "Nothing here is used unless a block asks for it.",
-                )
-                Spacer(Modifier.height(12.dp))
-                Grant("Knowing who calls or writes, and your groups", "Contacts", contactsOn) { askContacts() }
-                Text(
-                    "Read on this phone only. eumeter gets the names of your groups and people to choose from — never a number.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    Grant("Silencing calls from everyone else", "Caller ID & spam (call screening)", screenOn) { askScreening() }
+                if (b.through != null) BlockWords.throughLine(throughMissing)?.let { line ->
+                    Gap(6)
+                    Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { focusOn("through") }, contentPadding = PaddingValues(0.dp)) { EuLabel("Show what to allow") }
+                }
+                Gap(4)
+                if (b.firm) {
                     Text(
-                        "A call that isn't let through still shows on screen to answer, and is in missed calls; it just doesn't ring. " +
-                            "If another app screens your calls now, this takes its place.",
+                        "Firm: it ends at $until. Only an emergency end stops it sooner, after a wait of " +
+                            (if (b.emergencyWaitS >= 60) "${b.emergencyWaitS / 60} min" else "${b.emergencyWaitS} s") + ".",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Grant("Keeping the phone quiet meanwhile", "Do not disturb access", dndOn) {
-                        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    State(notifsOn, "Messages — notification access allowed (above).", "Messages — allow notification access above.")
-                } else Text(
-                    "Letting people through a block needs Android 10 or newer.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                // QUICK-SETTINGS SWITCHES (Jim, 2026-11-07): the few Android
-                // lets any app flip, each behind its own grant.
-                Spacer(Modifier.height(24.dp))
-                EuSection(
-                    "Quick-settings switches",
-                    "Lets a tap on eumeter's quick-settings tiles switch the few things Android lets an app switch. " +
-                        "Wi-Fi, mobile data, airplane mode, location, hotspot, battery saver and NFC have no such switch for any app; " +
-                        "eumeter opens the phone's own sheet for those.",
-                )
-                Spacer(Modifier.height(12.dp))
-                Grant("Brightness slider", "Modify system settings", settingsOn) { askWriteSettings() }
-                Spacer(Modifier.height(8.dp))
-                Grant("Do not disturb", "Do not disturb access", dndOn) {
-                    runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Spacer(Modifier.height(8.dp))
-                    Grant(
-                        "Bluetooth", "Nearby devices",
-                        bluetoothOn,
-                    ) { askBluetooth() }
-                }
-                // OTHER APPS' WIDGETS (WidgetProvider): nothing to switch on, but a person
-                // looking for "where do widgets come from" finds the answer here
-                Spacer(Modifier.height(24.dp))
-                EuSection(
-                    "Other apps' widgets",
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-                        "Widgets from other apps (music playing, a calendar) on eumeter's home are held here, so eumeter itself holds no widget access. " +
-                            "Add one on eumeter's home, among its new widgets; Android asks once per app whether euhome may show its widgets. Nothing to switch on here."
-                    else "Widgets from other apps on eumeter's home need Android 11 or newer.",
-                )
-                // WHAT IT HOLDS, each with Release: one a removed tile left behind stays bound
-                // otherwise. Releasing is what eumeter asks when a tile goes; a tile still
-                // there shows that its widget is gone.
-                if (held.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    for (w in held) Row(Modifier.padding(vertical = 2.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(if (w.widget.isBlank()) w.app else "${w.app} · ${w.widget}", style = MaterialTheme.typography.bodyMedium)
-                            if (w.onShow) Text("On eumeter's home now", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextButton(onClick = { releasing = w }) { EuLabel("Release") }
-                    }
-                }
-                releasing?.let { w ->
-                    com.eumeter.look.EuConfirm(
-                        title = "Release ${w.app}'s widget?",
-                        confirm = "Release",
-                        text = "euhome lets go of it. If a tile on eumeter's home still shows it, the tile says the widget is gone; " +
-                            "remove the tile, or add the widget again from eumeter's home.",
-                        onConfirm = { Hosted.release(this@MainActivity, w.id); releasing = null; held = Hosted.held(this@MainActivity) },
-                        onDismiss = { releasing = null },
-                    )
-                }
-                // EUMETER'S ROOMS: a room's "notifications only in the bell" is carried
-                // out here (Bell.kt) — no switch: the room's own is the consent.
-                Spacer(Modifier.height(24.dp))
-                EuSection("Appearance")
-                com.eumeter.look.EuTonesRow()
+                    TextButton(onClick = { askEnd(b) }, contentPadding = PaddingValues(0.dp)) { EuLabel("Emergency end…", color = MaterialTheme.colorScheme.error) }
+                } else TextButton(onClick = { askEnd(b) }, contentPadding = PaddingValues(0.dp)) { EuLabel("End this block…") }
             }
         }
     }
 
-    /** Where an access stands: in the accent while it is on, plain text while it is not. */
+    /** Where a thing stands, in the colour of its mark: the accent while it works, the error colour when it needs the person, plain while off. */
     @Composable
-    private fun State(granted: Boolean, onText: String, offText: String) {
+    private fun Stand(mark: Mark, text: String) {
         Text(
-            if (granted) onText else offText,
+            text,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            color = when (mark) {
+                Mark.ON -> MaterialTheme.colorScheme.primary
+                Mark.ATTENTION -> MaterialTheme.colorScheme.error
+                Mark.OFF -> MaterialTheme.colorScheme.onSurface
+            },
         )
     }
+
+    /** Where an access stands: in the accent while it is on, plain text while it is not. */
+    @Composable
+    private fun State(granted: Boolean, onText: String, offText: String) = Stand(if (granted) Mark.ON else Mark.OFF, if (granted) onText else offText)
 
     /** The way to Android's own switch: the page's main button while the
      *  access is still to give, a plain text action once it stands. */
@@ -422,10 +829,74 @@ class MainActivity : ComponentActivity() {
         else FilledTonalButton(onClick = ask) { EuLabel(askLabel) }
     }
 
+    /** One sentence before leaving for Android's settings: what will show, and what to tap (U45, U46). */
     @Composable
-    private fun Grant(title: String, grant: String, granted: Boolean, ask: () -> Unit) {
+    private fun Hint(text: String) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    }
+
+    @Composable
+    private fun Grant(title: String, grant: String, granted: Boolean, hint: String, ask: () -> Unit) {
         State(granted, "$title — allowed.", "$title — allow “euhome” under $grant.")
         Spacer(Modifier.height(4.dp))
         Open(granted, "Settings", "Allow…", ask)
+        if (!granted) Hint(hint)
+    }
+
+    /**
+     * A fold: its title and a labelled arrow; a tap opens the words under
+     * it. The long explanations live here (U47: the page opened on a wall of
+     * prose), one tap away and never gone. Stays as it was left when the phone is turned.
+     */
+    @Composable
+    private fun About(text: String, title: String = "What it does, and what it reads", extra: @Composable () -> Unit = {}) {
+        var open by rememberSaveable { mutableStateOf(false) }
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Close" else "Read") { open = !open }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                title, style = MaterialTheme.typography.labelLarge,
+                color = if (open) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                if (open) EuIcons.Previous else EuIcons.Next, contentDescription = if (open) "Collapse" else "Expand",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp),
+            )
+        }
+        if (open) {
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            extra()
+        }
+    }
+
+    /**
+     * ANDROID 13+ HOLDS THESE SWITCHES BACK for an app that didn't come from
+     * an app store ("Restricted setting"), and says little about how to pass
+     * it (U46). Folded: only someone who met the grey switch needs it.
+     */
+    @Composable
+    private fun Restricted() {
+        if (Build.VERSION.SDK_INT < 33) return
+        About(
+            "Android 13 and newer hold this switch back for an app that didn't come from an app store. " +
+                "After Android has shown you “Restricted setting” once: open euhome's App info, tap ⋮ at the top right, then “Allow restricted settings”, " +
+                "and confirm with your screen lock. Come back here and press the button again; the switch now works.",
+            title = "Greyed out, or “Restricted setting”?",
+        ) {
+            TextButton(onClick = { appInfo() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Open euhome's App info") }
+        }
+    }
+
+    /** U109: what is only done in eumeter, said where the person would look for it here — with the way over, when eumeter is on this phone. */
+    @Composable
+    private fun InEumeter(text: String, button: Boolean = false) {
+        Text(
+            if (eumeterHere) text else "$text (eumeter isn't on this phone.)",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        if (button && eumeterHere) TextButton(onClick = { openEumeter() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Open eumeter") }
     }
 }

@@ -27,6 +27,10 @@ class LockService : AccessibilityService() {
             list.split(':').any { it.equals(me, ignoreCase = true) }
         }.getOrDefault(false)
 
+        /** On must mean working (BlockWords): switched on in Android's settings AND connected here. */
+        fun state(context: Context): com.eumeter.euhome.BlockWords.Service =
+            com.eumeter.euhome.BlockWords.service(enabled(context), instance != null, com.eumeter.euhome.BlockService.processAgeMs())
+
         fun lock(): Boolean = instance?.let { runCatching { it.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }.getOrDefault(false) } ?: false
         fun power(): Boolean = instance?.let { runCatching { it.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG) }.getOrDefault(false) } ?: false
         fun notifications(): Boolean = instance?.let { runCatching { it.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }.getOrDefault(false) } ?: false

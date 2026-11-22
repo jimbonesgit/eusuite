@@ -67,6 +67,11 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             sed -i '/^StartupWMClass=/d' "${'$'}f"
             echo 'StartupWMClass=euclock' >> "${'$'}f"
             sed -i 's/^Categories=.*/Categories=Utility;Clock;/' "${'$'}f"
+            # What it is and does, so the desktop's app search finds it by that (U77); set afresh on every run.
+            sed -i -e '/^GenericName=/d' -e '/^Comment=/d' -e '/^Keywords=/d' "${'$'}f"
+            echo 'GenericName=Clock' >> "${'$'}f"
+            echo 'Comment=Clock, world clocks, alarms, timers and stopwatches' >> "${'$'}f"
+            echo 'Keywords=alarm;timer;stopwatch;world clock;time;reminder;' >> "${'$'}f"
             for s in postinst prerm; do
                 sed -i 's|euclock-euclock\.desktop|euclock.desktop|g' "patch-work/DEBIAN/${'$'}s"
                 if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then

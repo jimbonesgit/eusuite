@@ -29,6 +29,8 @@ class EuhomeOffers : EuOffers {
                 Bundle().apply {
                     putBoolean("ok", a.ok)
                     a.why?.let { putString("why", it) }
+                    // "ready" = something will keep the apps closed: on AND running (it was the
+                    // settings switch alone, so eumeter said nothing when the service was dead)
                     putBoolean("ready", Blocks.ready(ctx))
                     a.block?.let { putLong("endAt", it.endAt); putInt("apps", it.apps) }
                 }

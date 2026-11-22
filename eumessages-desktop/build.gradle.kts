@@ -61,6 +61,11 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             sed -i '/^StartupWMClass=/d' "${'$'}f"
             echo 'StartupWMClass=eumessages' >> "${'$'}f"
             sed -i 's/^Categories=.*/Categories=Network;InstantMessaging;/' "${'$'}f"
+            # What it is and does, so the desktop's app search finds it by that (U77); set afresh on every run.
+            sed -i -e '/^GenericName=/d' -e '/^Comment=/d' -e '/^Keywords=/d' "${'$'}f"
+            echo 'GenericName=Messages' >> "${'$'}f"
+            echo 'Comment=Chats and texts from every app in one inbox' >> "${'$'}f"
+            echo 'Keywords=chat;sms;text;signal;whatsapp;inbox;' >> "${'$'}f"
             for s in postinst prerm; do
                 sed -i 's|eumessages-eumessages\.desktop|eumessages.desktop|g' "patch-work/DEBIAN/${'$'}s"
                 if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then

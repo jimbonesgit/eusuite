@@ -60,7 +60,15 @@ class BlockService : AccessibilityService() {
     }
 
     override fun onInterrupt() = Unit
-    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
+    // SWITCHED OFF, OR DROPPED BY ANDROID, WHILE A BLOCK RUNS: the block's
+    // notification must stop saying "Blocking…" at once (Blocks.serviceChanged).
+    override fun onUnbind(intent: Intent?): Boolean { gone(); return super.onUnbind(intent) }
+    override fun onDestroy() { gone(); super.onDestroy() }
+    private fun gone() {
+        if (instance !== this) return
+        instance = null
+        runCatching { Blocks.serviceChanged(applicationContext) }
+    }
 
     companion object {
         @Volatile var instance: BlockService? = null
@@ -72,5 +80,15 @@ class BlockService : AccessibilityService() {
             val list = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
             list.split(':').any { it.equals(me, ignoreCase = true) }
         }.getOrDefault(false)
+
+        /**
+         * ON MUST MEAN WORKING (BlockWords): switched on in Android's settings
+         * AND connected here. The settings string alone showed "Switched on"
+         * for a service Android had dropped, while nothing was blocked.
+         */
+        fun state(context: Context): BlockWords.Service = BlockWords.service(enabled(context), instance != null, processAgeMs())
+
+        /** How long this process has lived: Android connects an enabled service a moment after a start. */
+        fun processAgeMs(): Long = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
     }
 }
