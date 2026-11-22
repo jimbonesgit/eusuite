@@ -419,7 +419,7 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                         compose = {
                             // on the Email side New writes a mail: in eumail when it is here, else in eumessages' own mail window
                             val mailSide = emailSide && Eumail.effective(context, store) == MailView.Shows.TWO_SIDES
-                            if (!(mailSide && Eumail.installed(context) && Eumail.compose(context))) { newMail = mailSide; composing = true }
+                            if (!(mailSide && Eumail.on(context) && Eumail.compose(context))) { newMail = mailSide; composing = true }
                         },
                         showUnread = showUnread, emailSide = emailSide, setSide = { emailSide = it },
                     )
@@ -499,7 +499,9 @@ private fun Inbox(
     LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; source = null; content = null } }
     val spaces = loaded(store, initial = emptyList()) { store.spaces() }
     val allSources = loaded(store, initial = emptyList()) { store.sources() }
-    val sources = allSources.filter { it.lastTime > 0 }
+    // a mail app has a chip only while mail shows here by itself (Settings › Mail): it would list nothing otherwise
+    val mailAlone = loaded(store, initial = false) { store.showEmails }
+    val sources = allSources.filter { it.lastTime > 0 && (mailAlone || it.kind != Rules.EMAILS) }
     // an app that lately posted a message with its name and content held back, and has shown nothing since
     val hiding = allSources.filter { it.included && it.hiddenAt > it.lastTime && System.currentTimeMillis() - it.hiddenAt < DateUtils.DAY_IN_MILLIS }
     val archivedCount = loaded(store, initial = -1) { store.archivedCount() }
@@ -513,7 +515,7 @@ private fun Inbox(
     }
     // deleted and still within its chip's Undo: out of the list at once (Deleting)
     val deleting by Deleting.hidden.collectAsState()
-    val hits = remember(allHits, deleting) { if (deleting.isEmpty()) allHits else allHits?.filter { it.conv.id !in deleting } }
+    val heldHits = remember(allHits, deleting) { if (deleting.isEmpty()) allHits else allHits?.filter { it.conv.id !in deleting } }
     // conversations holding a message that did not go: said on the row, not only inside the thread
     val unsent = loaded(store, initial = emptySet<Long>()) { store.unsentConvs() }
     val setupPutAway = loaded(store, initial = true) { store.setupPutAway }
@@ -531,9 +533,17 @@ private fun Inbox(
         asked.isNotBlank() -> searchedMail
         else -> inboxShown
     }
+    // NO MAIL TWICE (both of Settings › Mail's switches on): a conversation taken from a mail app's notifications
+    // steps aside where eumail's own row of that mail is listed (MailView.withoutDoubles; nothing is deleted)
+    val doublesOf = when { !wantsMail -> emptyList(); asked.isNotBlank() -> searchedMail; else -> inboxMail }
+    val hits = remember(heldHits, doublesOf) { heldHits?.let { h -> MailView.withoutDoubles(h, doublesOf) { MailView.captured(it.conv) } } }
     // THE UNREAD COUNT FOR WHAT IS SELECTED: the Messages side counts messages, the Email side mail, one place both
-    val unreadCount = loaded(store, shows, onEmailSide, inboxMail, initial = 0) { MailView.unreadShown(shows, onEmailSide, store::unreadCount, inboxMail) }
-    val hasEumail = loaded(store, initial = false) { Eumail.installed(context) }
+    val unreadCount = loaded(store, shows, onEmailSide, inboxMail, initial = 0) {
+        val doubles = if (inboxMail.isEmpty() || !mailCounted) 0 else store.conversations(null, "", archived = false, unreadOnly = true, kind = Rules.EMAILS)
+            .count { !it.conv.quiet && MailView.captured(it.conv)?.let { c -> MailView.doubled(c, inboxMail) } == true }
+        MailView.unreadShown(shows, onEmailSide, store::unreadCount, inboxMail, doubles)
+    }
+    val hasEumail = loaded(store, initial = false) { Eumail.on(context) }
     // the Email side's order: the same bar and choices as the desktop (shared MailSortBar), kept in this app's prefs
     val mailSort = rememberMailSort(remember { Eumail.listMemory(context) })
     val shownMail = remember(mail, mailSort.value, onEmailSide, query) { if (onEmailSide && query.isBlank()) sortThreads(mail, mailSort.value) else mail }
@@ -646,7 +656,7 @@ private fun Inbox(
             grid -> GridHome(store, gridState, open) { sp -> space = sp }
             hits == null -> {}
             hits.isEmpty() && mail.isEmpty() && onEmailSide && query.isBlank() -> Quiet(
-                if (hasEumail) "Mail from the inboxes you chose in eumail shows here." else "Mail that mail apps announce shows here. eumail, the family's mail app, would show your accounts' mail.",
+                if (hasEumail) MailView.EMPTY_WITH_EUMAIL else MailView.EMPTY_ALONE,
                 waiting = false,
             )
             // NOTHING YET: the ways messages get here, each with how it stands and its one tap — offered, never a
@@ -1683,7 +1693,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
     val takeOver = loaded(store, initial = false) { store.takeOver }
     val rounds = loaded(store, initial = "") { store.roundTimes }
     val showMessages = loaded(store, initial = true) { store.showMessages }
-    val showEmails = loaded(store, initial = true) { store.showEmails }
+    val showEmails = loaded(store, initial = false) { store.showEmails }
     var seeing by remember { mutableStateOf(false) }
     var passedOver by remember { mutableStateOf<List<Skipped>?>(null) }
     var contactsOn by remember { mutableStateOf(Contacts.allowed(context)) }
@@ -1807,8 +1817,9 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 EuSection("Apps", "Switch one off and eumessages stops taking anything from it. What is already here stays.")
                 Spacer(Modifier.height(6.dp))
             }
-            // message apps first, then mail apps; within each, the most recently heard from first
-            items(sources.sortedBy { it.kind }, key = { it.pkg }) { s ->
+            // message apps first, then mail apps (listed only while mail shows here by itself: a switch for one would do
+            // nothing otherwise); within each, the most recently heard from first
+            items(sources.filter { showEmails || it.kind != Rules.EMAILS }.sortedBy { it.kind }, key = { it.pkg }) { s ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(s.pkg, 30); Spacer(Modifier.width(12.dp))
                     Text(appLabel(context, s.pkg), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

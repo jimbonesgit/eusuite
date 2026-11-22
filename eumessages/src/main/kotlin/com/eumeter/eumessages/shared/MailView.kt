@@ -10,13 +10,18 @@ import org.json.JSONObject
  * source folder (eumessages-desktop/build.gradle.kts). Phone-only rules that
  * lean on the phone's store (which kind a side lists) are in MailSides.kt.
  *
- * Jim, 2026-11-20: mail has its own app, eumail (Thunderbird and a thin
- * layer of ours, docs/EUMAIL.md), and eumessages is "flexible, not fixed":
- * the person chooses how mail shows here ([Shows]) and which of eumail's
- * inboxes ([Inbox]). ALL MAIL DATA COMES THROUGH EUMAIL'S SEAM, read when a
- * screen asks and never written down: eumessages keeps no copy of eumail's
- * mail. Without eumail, the mail eumessages itself took from mail apps'
- * notifications follows the same choice.
+ * Jim, 2026-11-22: "eumessages maybe should focus on messages not email,
+ * turn off email stuff by default and stick to messages, eumail for email,
+ * but have in settings that can turn on both standalone eumessages and even
+ * better via integration with eumail." So MAIL IS OFF UNTIL ASKED FOR, by
+ * two switches in Settings › Mail, each its own consent ([inForce]):
+ *  - [ALONE_TITLE]: mail apps' notifications, listed here by eumessages itself;
+ *  - [EUMAIL_TITLE]: eumail's inboxes, read over the family seam (eumail
+ *    installed). ALL OF EUMAIL'S MAIL COMES THROUGH ITS SEAM, read when a
+ *    screen asks and never written down: eumessages keeps no copy of it.
+ * With both on, a mail both ways tell of shows once, as eumail's ([withoutDoubles]).
+ * Once mail shows at all the person chooses how ([Shows]) and which of
+ * eumail's inboxes ([Inbox]).
  *
  * The seam (answered by eumail's layer, `EumailFamilyProvider`):
  *  - `accounts` → `json`: [{"id","name","address","folders":[{"id","name","inbox":bool}]}]
@@ -44,8 +49,33 @@ object MailView {
         ;
         companion object {
             fun of(key: Int): Shows = entries.firstOrNull { it.key == key } ?: TWO_SIDES
+            /** What Settings offers once mail is on: whether mail shows at all is the two switches' business, not a third choice here. */
+            val offered = listOf(ONE_PLACE, TWO_SIDES)
         }
     }
+
+    /**
+     * THE CHOICE IN FORCE. Neither switch on (or eumail's on with no eumail
+     * here) = messages only: no mail rows, no Email tab, nothing asked of
+     * eumail. Otherwise the person's [chosen] way; an old "Mail stays in
+     * eumail" kept from before the switches reads as the default, since
+     * switching mail on is asking to see it.
+     */
+    fun inForce(alone: Boolean, fromEumail: Boolean, chosen: Shows): Shows = when {
+        !alone && !fromEumail -> Shows.MAIL_ELSEWHERE
+        chosen == Shows.MAIL_ELSEWHERE -> DEFAULT
+        else -> chosen
+    }
+
+    /**
+     * WHO ALREADY HAD EUMAIL'S MAIL HERE ON PURPOSE (before 2026-11-22 it
+     * showed by itself once eumail was installed): the person picked how it
+     * shows — anything but "Mail stays in eumail" — with eumail on the
+     * device, or picked which inboxes. They keep it on. Never touched = the
+     * new default, off.
+     */
+    fun hadEumailOnPurpose(pickedShows: Shows?, pickedInboxes: Boolean, eumailHere: Boolean): Boolean =
+        pickedInboxes || (eumailHere && pickedShows != null && pickedShows != Shows.MAIL_ELSEWHERE)
 
     /**
      * The choice when the person has made none: TWO SIDES. Mail and chats
@@ -125,6 +155,45 @@ object MailView {
         return top + rest.sortedByDescending { it.time }
     }
 
+    // ── both switches on: one mail, one row ─────────────────────────────────
+
+    /** A conversation eumessages itself took from a mail app's notifications, as far as the rule below reads it. */
+    data class Captured(val name: String, val address: String, val text: String, val time: Long)
+
+    /** A notification comes after its mail was sent, by however long the mail app took to fetch it. */
+    const val SAME_MAIL_SLACK_MS = 2 * 60 * 60 * 1000L
+
+    private fun plain(s: String) = s.trim().lowercase()
+
+    /** The same sender: by address when both give one (then only the address decides), else by name. */
+    fun sameSender(c: Captured, t: Thread): Boolean {
+        val a = plain(c.address); val b = plain(t.address)
+        if ('@' in a && '@' in b) return a == b
+        val n = plain(c.name)
+        return n.isNotEmpty() && (n == plain(t.from) || n == b)
+    }
+
+    /**
+     * Is [c] a mail eumail's [threads] already show? Same sender, and either
+     * eumail's thread is as new as what the notification told of (within
+     * [SAME_MAIL_SLACK_MS]) or the thread's subject stands in the
+     * notification's words. Deliberately narrow: a mail to an account eumail
+     * doesn't hold must stay visible, so anything unsure is shown.
+     */
+    fun doubled(c: Captured, threads: List<Thread>): Boolean = threads.any { t ->
+        sameSender(c, t) && (t.time >= c.time - SAME_MAIL_SLACK_MS || (t.subject.isNotBlank() && plain(t.subject) in plain(c.text)))
+    }
+
+    /**
+     * NO MAIL TWICE: with both switches on, a conversation taken from a mail
+     * app's notifications steps aside for eumail's row of the same mail
+     * (eumail's is the real thing: it opens, answers and marks read). It is
+     * only left out of the list; nothing kept is deleted. [captured] = null
+     * for anything that is not such a conversation (chats, texts).
+     */
+    fun <C> withoutDoubles(convs: List<C>, threads: List<Thread>, captured: (C) -> Captured?): List<C> =
+        if (threads.isEmpty()) convs else convs.filterNot { c -> captured(c)?.let { doubled(it, threads) } == true }
+
     // ── links into eumail ───────────────────────────────────────────────────
     fun openLink(t: Thread) = com.eumeter.common.EuLink(EUMAIL, "thread", t.id, label = t.subject)
     fun replyLink(t: Thread) = com.eumeter.common.EuLink(EUMAIL, "reply", t.id, label = t.subject)
@@ -133,7 +202,12 @@ object MailView {
 
     // ── the words, one copy for both apps ───────────────────────────────────
     const val SETTINGS_TITLE = "Mail"
-    const val SETTINGS_ABOUT = "Mail comes from eumail, read when you look; eumessages keeps no copy of it."
+    const val ALONE_TITLE = "Show mail here by itself"
+    const val ALONE_ABOUT = "Lists what your mail apps announce: sender and first lines, read from their notifications. Off: none is recorded; earlier ones are kept, hidden."
+    const val EUMAIL_TITLE = "Show mail from eumail"
+    const val EUMAIL_ABOUT = "Lists the inboxes of your eumail accounts, read when you look; eumessages keeps no copy. Opening and answering happen in eumail."
+    /** [device] = "phone" / "computer". The row is ghosted; nothing asks for eumail to be installed. */
+    fun eumailAbsent(device: String) = "eumail is not on this $device."
     const val HOW_TITLE = "How mail shows here"
     fun whichLabel(picked: Set<String>?) = if (picked == null) "Which inboxes: every account's Inbox" else "Which inboxes: ${picked.size} chosen"
     const val SIDE_MESSAGES = "Messages"
@@ -141,6 +215,7 @@ object MailView {
     const val SEARCH_HEAD = "In eumail"
     const val CAPTURED_HEAD = "From mail apps' notifications"
     const val EMPTY_WITH_EUMAIL = "Mail from the inboxes you chose in eumail shows here."
+    const val EMPTY_ALONE = "Mail that your mail apps announce shows here."
 
     /** eumail's own notifications are never taken in: its mail reaches eumessages through the seam alone. */
     const val EUMAIL_PACKAGE = "com.eumeter.eumail"

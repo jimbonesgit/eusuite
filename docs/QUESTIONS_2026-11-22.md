@@ -91,6 +91,19 @@ questions from work still running are added at the end.
     through Android's media controls (not one audio engine mixing services,
     which their terms do not allow)? I would check their current terms first.
 
+## eumessages (mail now off by default)
+
+23. **Desktop**: mail-program notifications were always listed before (there
+    was no switch), so the code cannot tell a deliberate set-up from the old
+    default; it now defaults off, and mail already listed is hidden (kept, not
+    deleted) until "Show mail here by itself" is turned on. Right, or should a
+    desktop that already holds mail conversations keep it on, as the phone does?
+24. **Both switches on**: the same mail is shown once (eumail's row wins). The
+    match is narrow on purpose; the cost is that a mail fetched more than 2
+    hours late, whose notification lacks the subject, can show twice. Looser?
+25. **Phone widget** still says "unread in Messages" when mail is off. Plain
+    "unread conversations" then?
+
 ## Still to come
 
 Work running now will add questions here: eutime tiles already placed on your

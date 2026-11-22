@@ -95,13 +95,13 @@ fun MailThreadLine(
     }
 }
 
-/** Settings › Mail: "How mail shows here" and its three choices, the chosen one lit. */
+/** Settings › Mail: "How mail shows here" and its choices (MailView.Shows.offered), the chosen one lit. Shown once mail is on. */
 @Composable
 fun MailShowsChoices(shows: MailView.Shows, pick: (MailView.Shows) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Spacer(Modifier.height(10.dp))
     Text(MailView.HOW_TITLE, style = MaterialTheme.typography.titleSmall)
-    for (s in MailView.Shows.entries) Row(
+    for (s in MailView.Shows.offered) Row(
         Modifier.fillMaxWidth().clickable { pick(s) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

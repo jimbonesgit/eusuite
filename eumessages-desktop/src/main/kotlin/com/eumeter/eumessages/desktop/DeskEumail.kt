@@ -23,8 +23,9 @@ import java.io.File
  * (`eumail --link=eu://eumail/…`), which starts eumail when it is closed and
  * passes the link through the door when it runs.
  *
- * The choices (how mail shows, which inboxes) live in the store's prefs under
- * the phone's names: mailShows, mailPicked, mailInboxes.
+ * The choices (whether eumail's mail shows here, how, which inboxes) live in
+ * the store's prefs under the phone's names: mailFromEumail, mailShows,
+ * mailPicked, mailInboxes.
  *
  * [door] is the socket file (a test points it at a fake eumail), [launcher]
  * finds eumail's program (null = not installed), [run] starts a command.
@@ -47,11 +48,24 @@ class DeskEumail(
     fun setShows(s: MailView.Shows) = store.setPref("mailShows", s.key.toString())
 
     /**
-     * The choice in force. Without eumail the inbox stays as it always was
-     * here: one list, mail programs' notifications in it — "how mail shows"
-     * applies once eumail is on the computer.
+     * "Show mail from eumail" (Settings › Mail; Jim, 2026-11-22: mail is off here until asked for). Never
+     * touched = off — except for whoever already had eumail's mail here on purpose
+     * ([MailView.hadEumailOnPurpose]), read once and written down, so nothing they set up goes unasked.
      */
-    fun effective(): MailView.Shows? = if (!installed()) null else shows()
+    fun fromEumail(): Boolean {
+        if (store.pref(FROM_EUMAIL).isBlank()) {
+            val picked = store.pref("mailShows").toIntOrNull()?.let { MailView.Shows.of(it) }
+            store.setPrefQuiet(FROM_EUMAIL, if (MailView.hadEumailOnPurpose(picked, store.pref("mailPicked") == "1", installed())) "1" else "0")
+        }
+        return store.pref(FROM_EUMAIL) == "1"
+    }
+    fun setFromEumail(on: Boolean) = store.setPref(FROM_EUMAIL, if (on) "1" else "0")
+
+    /** eumail's mail shows here: the switch is on and eumail is on this computer. Nothing asks eumail otherwise. */
+    fun on(): Boolean = installed() && fromEumail()
+
+    /** The choice in force ([MailView.inForce]): neither switch on = only messages, no Email tab, eumail not asked. */
+    fun effective(): MailView.Shows = MailView.inForce(store.mailAlone, on(), shows())
 
     /** The inboxes the person chose ("<account>/<folder>"); null = every account's Inbox. */
     fun picked(): Set<String>? =
@@ -70,6 +84,7 @@ class DeskEumail(
 
     /** eumail's threads for the chosen inboxes, newest first, and the unread count; null = eumail closed or silent. */
     fun inbox(max: Int = MAX): Pair<List<MailView.Thread>, Int>? {
+        if (!on()) return emptyList<MailView.Thread>() to 0
         val req = JSONObject().put("op", "inbox").put("max", max)
         MailView.only(picked())?.let { req.put("only", JSONArray(it)) }
         val r = ask(req) ?: return null
@@ -78,7 +93,7 @@ class DeskEumail(
 
     /** eumail's threads holding [words]; null = eumail closed or silent. */
     fun search(words: String, max: Int = MAX): List<MailView.Thread>? {
-        if (words.isBlank()) return emptyList()
+        if (words.isBlank() || !on()) return emptyList()
         return ask(JSONObject().put("op", "search").put("words", words.trim()).put("max", max))?.let { heldAsRead(MailView.threads(it.optString("json"))) }
     }
 
@@ -137,19 +152,26 @@ class DeskEumail(
                 .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).start(); true
         }.getOrDefault(false)
 
-        /** What eumessages itself holds that a side lists: mail programs' notifications on the Email side, the rest on Messages. */
-        fun isMailSource(pkg: String) = pkg == "desktop:thunderbird" || pkg in com.eumeter.common.NotifBell.mailApps
+        private const val FROM_EUMAIL = "mailFromEumail"
+
+        /** Mail programs: what "Show mail here by itself" takes in, and what the Email side lists of what eumessages holds. */
+        val mailSources: Set<String> get() = com.eumeter.common.NotifBell.mailApps + "desktop:thunderbird"
+        fun isMailSource(pkg: String) = pkg in mailSources
+
+        /** A conversation as the no-doubles rule reads it (MailView.withoutDoubles): only a mail program's can be a double of eumail's. */
+        fun captured(c: Conv): MailView.Captured? =
+            if (!isMailSource(c.pkg)) null else MailView.Captured(c.title, c.addr, c.lastText, c.lastTime)
 
         /**
          * THE UNREAD COUNT FOR WHAT IS SELECTED (Jim, 2026-11-21: "the unread number in eumessages isnt
          * aware of if messages or email selected") — the list's own rule: the Messages side counts what is
          * not mail, the Email side mail programs' conversations plus eumail's threads with something unread,
-         * one place (or no eumail here, [shows] null) everything. [sources] = the app of each unread conversation.
+         * one place everything. [sources] = the app of each unread conversation the lists show (mail programs' are
+         * not among them while mail is off, and a double of eumail's row is left out before this is asked).
          */
-        fun sideUnread(shows: MailView.Shows?, emailSide: Boolean, sources: List<String>, threads: List<MailView.Thread>): Int {
+        fun sideUnread(shows: MailView.Shows, emailSide: Boolean, sources: List<String>, threads: List<MailView.Thread>): Int {
             val mailThreads = threads.count { it.unread > 0 }
             return when {
-                shows == null -> sources.size
                 shows == MailView.Shows.ONE_PLACE -> sources.size + mailThreads
                 shows == MailView.Shows.TWO_SIDES && emailSide -> sources.count { isMailSource(it) } + mailThreads
                 else -> sources.count { !isMailSource(it) }

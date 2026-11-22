@@ -337,6 +337,8 @@ class Bus(private val store: Store, private val only: String? = System.getProper
             return
         }
         if (src.pkg in off) return
+        // mail is taken only while "Show mail here by itself" is on (Settings › Mail; off unless asked for): not recorded otherwise
+        if (DeskEumail.isMailSource(src.pkg) && !store.mailAlone) return
         if (mine == null) store.noteExe(src.pkg, n.exe)
         if (carried(src.pkg)) {
             // the phone tells this message itself; the program's own notification is still taken down if that is asked

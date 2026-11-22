@@ -45,11 +45,28 @@ object Eumail {
     fun setShows(context: Context, s: MailView.Shows) { prefs(context).edit().putInt("mailShows", s.key).apply(); Store.get(context).bump() }
 
     /**
-     * The choice in force: it applies only once mail comes in at all — from eumail, or from mail apps'
-     * notifications when the person switched those on. Neither = only messages, and no Email tab.
+     * "Show mail from eumail" (Settings › Mail; Jim, 2026-11-22: mail is off here until asked for). Never
+     * touched = off — except for whoever already had eumail's mail here on purpose
+     * ([MailView.hadEumailOnPurpose]), read once and written down, so nothing they set up goes unasked.
      */
-    fun effective(context: Context, store: Store): MailView.Shows =
-        if (!installed(context) && !store.showEmails) MailView.Shows.MAIL_ELSEWHERE else shows(context)
+    fun fromEumail(context: Context): Boolean {
+        val p = prefs(context)
+        if (!p.contains(FROM_EUMAIL)) {
+            val had = MailView.hadEumailOnPurpose(
+                if (p.contains("mailShows")) shows(context) else null, p.getBoolean("mailPicked", false), installed(context),
+            )
+            p.edit().putBoolean(FROM_EUMAIL, had).apply()
+        }
+        return p.getBoolean(FROM_EUMAIL, false)
+    }
+    fun setFromEumail(context: Context, on: Boolean) { prefs(context).edit().putBoolean(FROM_EUMAIL, on).apply(); Store.get(context).bump() }
+    private const val FROM_EUMAIL = "mailFromEumail"
+
+    /** eumail's mail shows here: the switch is on and eumail is on this phone. Everything that asks eumail goes through this. */
+    fun on(context: Context): Boolean = installed(context) && fromEumail(context)
+
+    /** The choice in force ([MailView.inForce]): neither switch on = only messages, no Email tab, eumail not asked. */
+    fun effective(context: Context, store: Store): MailView.Shows = MailView.inForce(store.showEmails, on(context), shows(context))
 
     /** The inboxes the person chose ("<account>/<folder>"); null = every account's Inbox. */
     fun picked(context: Context): Set<String>? =
@@ -64,13 +81,14 @@ object Eumail {
 
     /** eumail's threads for the chosen inboxes, newest first, and the unread count; null = eumail absent or silent. */
     fun inbox(context: Context, max: Int = 60): Pair<List<MailView.Thread>, Int>? {
+        if (!on(context)) return null
         val extras = MailView.only(picked(context))?.let { Bundle().apply { putStringArrayList("only", it) } }
         val b = EuSeam.call(context, EuApps.EUMAIL, "inbox", max.toString(), extras) ?: return null
         return heldAsRead(context, MailView.threads(b.getString("json"))) to b.getInt("unread")
     }
 
     fun search(context: Context, words: String): List<MailView.Thread> =
-        if (words.isBlank()) emptyList() else heldAsRead(context, MailView.threads(EuSeam.call(context, EuApps.EUMAIL, "search", words.trim())?.getString("json")))
+        if (words.isBlank() || !on(context)) emptyList() else heldAsRead(context, MailView.threads(EuSeam.call(context, EuApps.EUMAIL, "search", words.trim())?.getString("json")))
 
     /** A Mark all read waiting for its Undo ([HeldRead]) already shows its threads read here. */
     private fun heldAsRead(context: Context, threads: List<MailView.Thread>): List<MailView.Thread> {
@@ -125,22 +143,28 @@ internal fun MailThreadRow(
     )
 }
 
-/** Settings › Mail: how mail shows here, and which of eumail's inboxes (the choices are shared with the desktop). */
+/**
+ * Settings › Mail: the two ways mail shows here, both off until switched on (each switch is the whole consent);
+ * then how it shows, and which of eumail's inboxes (the choices are shared with the desktop).
+ */
 @Composable
 internal fun MailSettings(store: Store) {
     val context = LocalContext.current
-    val shows = loaded(store, initial = MailView.DEFAULT) { Eumail.shows(context) }
     val hasEumail = loaded(store, initial = false) { Eumail.installed(context) }
-    val fromNotifications = loaded(store, initial = false) { store.showEmails }
+    val alone = loaded(store, initial = false) { store.showEmails }
+    val fromEumail = loaded(store, initial = false) { Eumail.on(context) }
+    val shows = loaded(store, initial = MailView.DEFAULT) { Eumail.effective(context, store) }
     var choosing by remember { mutableStateOf(false) }
-    EuSection(MailView.SETTINGS_TITLE, if (hasEumail) MailView.SETTINGS_ABOUT else null)
+    EuSection(MailView.SETTINGS_TITLE)
+    com.eumeter.look.EuSwitchRow(MailView.ALONE_TITLE, alone, { store.showEmails = it }, about = MailView.ALONE_ABOUT)
+    // offered only with eumail here; without it the row is ghosted and says so, and nothing asks for it to be installed
     com.eumeter.look.EuSwitchRow(
-        "Show emails from notifications", fromNotifications, { store.showEmails = it },
-        about = "Mail as mail apps announce it: sender and the first lines, read out of their notifications. Off: none is recorded; earlier ones are kept, hidden.",
+        MailView.EUMAIL_TITLE, fromEumail, { Eumail.setFromEumail(context, it) },
+        about = if (hasEumail) MailView.EUMAIL_ABOUT else MailView.eumailAbsent("phone"), enabled = hasEumail,
     )
-    // how mail shows applies once mail comes in at all
-    if (hasEumail || fromNotifications) MailShowsChoices(shows) { Eumail.setShows(context, it) }
-    if (hasEumail && shows != MailView.Shows.MAIL_ELSEWHERE) {
+    // how mail shows applies once mail shows at all
+    if (shows != MailView.Shows.MAIL_ELSEWHERE) MailShowsChoices(shows) { Eumail.setShows(context, it) }
+    if (fromEumail) {
         val picked = loaded(store, initial = null as Set<String>?) { Eumail.picked(context) }
         WhichInboxesButton(picked) { choosing = true }
     }

@@ -41,6 +41,8 @@ class DeskEumailTest {
         dir = Files.createTempDirectory("eum").toFile()
         store = Store(File(dir, "home").apply { mkdirs() })
         door = File(dir, "eumail.sock")
+        // the door's tests are of a person who switched "Show mail from eumail" on (off by default: see the tests below)
+        store.setPref("mailFromEumail", "1")
     }
 
     @After fun tearDown() { fake?.stop(); dir.deleteRecursively() }
@@ -124,12 +126,97 @@ class DeskEumailTest {
     }
 
     @Test fun theChoiceAppliesOnlyWithEumailInstalled() {
-        assertNull(eumail(installed = false).effective())
+        assertEquals(MailView.Shows.MAIL_ELSEWHERE, eumail(installed = false).effective())
         val m = eumail()
         assertEquals(MailView.Shows.TWO_SIDES, m.effective())
         m.setShows(MailView.Shows.ONE_PLACE)
         assertEquals(MailView.Shows.ONE_PLACE, eumail().effective())
         assertEquals("the phone's key", "0", store.pref("mailShows"))
+    }
+
+    // ── Jim, 2026-11-22: mail is off until asked for ──────────────────────
+
+    private fun fresh() = Store(File(dir, "fresh").apply { mkdirs() })
+    private fun eumailOf(s: Store) = DeskEumail(s, door, launcher = { launcher }, run = { ran += it; true }, timeoutMs = 3_000)
+
+    @Test fun outOfTheBoxNoMailShowsAndEumailIsNotAsked() {
+        openEumail()
+        val s = fresh(); val m = eumailOf(s)
+        assertFalse(s.mailAlone); assertFalse(m.fromEumail()); assertFalse(m.on())
+        assertEquals(MailView.Shows.MAIL_ELSEWHERE, m.effective())
+        asked.clear()
+        assertEquals(emptyList<MailView.Thread>(), m.inbox()!!.first)
+        assertEquals(emptyList<MailView.Thread>(), m.search("zebra"))
+        assertTrue("eumail was asked for mail with its switch off: $asked", asked.none { it.optString("op") in setOf("inbox", "search") })
+    }
+
+    @Test fun eachSwitchIsItsOwnConsent() {
+        val s = fresh(); val m = eumailOf(s)
+        m.setFromEumail(true)
+        assertTrue(m.on()); assertFalse(s.mailAlone)
+        assertEquals(MailView.Shows.TWO_SIDES, m.effective())
+        m.setFromEumail(false); s.mailAlone = true
+        assertFalse(m.on())
+        assertEquals(MailView.Shows.TWO_SIDES, m.effective())
+        // the switch for eumail does nothing where eumail is not
+        val none = DeskEumail(s, door, launcher = { null }, run = { true })
+        none.setFromEumail(true)
+        assertFalse(none.on())
+    }
+
+    @Test fun whoPickedHowEumailsMailShowsKeepsIt() {
+        val s = fresh()
+        s.setPref("mailShows", MailView.Shows.ONE_PLACE.key.toString())   // picked before the switches existed
+        assertTrue(eumailOf(s).on())
+        assertEquals(MailView.Shows.ONE_PLACE, eumailOf(s).effective())
+        val t = Store(File(dir, "inboxes").apply { mkdirs() })
+        t.setPref("mailPicked", "1"); t.setPref("mailInboxes", "a1/INBOX")
+        assertTrue(eumailOf(t).on())
+        // and it is written down once: switching it off afterwards holds
+        eumailOf(t).setFromEumail(false)
+        assertFalse(eumailOf(t).on())
+    }
+
+    @Test fun mailProgramsNotificationsAreNotRecordedUntilSwitchedOnAndNothingKeptIsDeleted() {
+        val s = fresh(); val bus = Bus(s)
+        fun tb(body: String, cookie: Long) = Note("Thunderbird", "Grace Hopper", body, ":1.9", cookie, exe = "/snap/thunderbird/1312/thunderbird")
+        bus.take(Note("Signal", "Ada", "see you at 7", ":1.5", 1, exe = "/opt/Signal/signal-desktop"))
+        bus.take(tb("Minutes from Tuesday attached", 2))
+        assertEquals("off: only the chat", listOf("Ada"), s.conversations(null, "", false, false).map { it.conv.title })
+        assertEquals(listOf(Sources.SIGNAL), s.sources().map { it.pkg })
+        s.mailAlone = true
+        assertEquals("nothing is filled in afterwards", listOf("Ada"), s.conversations(null, "", false, false).map { it.conv.title })
+        bus.take(tb("Agenda for Friday", 3))
+        assertEquals(setOf("Ada", "Grace Hopper"), s.conversations(null, "", false, false).map { it.conv.title }.toSet())
+        assertEquals(2, s.unreadCount())
+        // switched off again: hidden from the lists and the counts, kept in the store
+        s.mailAlone = false
+        assertEquals(listOf("Ada"), s.conversations(null, "", false, false).map { it.conv.title })
+        assertEquals(1, s.unreadCount()); assertEquals(listOf(Sources.SIGNAL), s.unreadSources())
+        assertTrue(s.conversations(null, "Agenda", false, false).isEmpty())
+        s.mailAlone = true
+        assertEquals(1, s.conversations(null, "Agenda", false, false).size)
+    }
+
+    @Test fun sayingABrowserIsAMailSiteWasSettingMailUp() {
+        val s = fresh()
+        s.setPref("browser.Firefox", "com.google.android.gm")
+        assertTrue(s.mailAlone)
+        val t = Store(File(dir, "wa").apply { mkdirs() })
+        t.setPref("browser.Firefox", Sources.WHATSAPP)
+        assertFalse(t.mailAlone)
+    }
+
+    @Test fun withBothOnAMailShowsOnceAsEumails() {
+        val s = fresh(); val bus = Bus(s)
+        s.mailAlone = true
+        bus.take(Note("Thunderbird", "Ann", "Zebra crossing — are you coming?", ":1.9", 1, exe = "/usr/bin/thunderbird"))
+        bus.take(Note("Thunderbird", "Carol", "Budget", ":1.9", 2, exe = "/usr/bin/thunderbird"))
+        bus.take(Note("Signal", "Ann", "hi", ":1.5", 3, exe = "/opt/Signal/signal-desktop"))
+        val convs = s.conversations(null, "", false, false).map { it.conv }
+        // eumail lists Ann's thread "Zebra crossing" (the fake's mail is from long ago: the subject is what matches)
+        val left = MailView.withoutDoubles(convs, MailView.threads(threadsJson), DeskEumail::captured)
+        assertEquals(setOf("Carol" to "desktop:thunderbird", "Ann" to Sources.SIGNAL), left.map { it.title to it.pkg }.toSet())
     }
 
     @Test fun noCopyOfMailIsKept() {
@@ -165,6 +252,5 @@ class DeskEumailTest {
         assertEquals(1 + 1, DeskEumail.sideUnread(MailView.Shows.TWO_SIDES, emailSide = true, sources, threads))
         assertEquals(3 + 1, DeskEumail.sideUnread(MailView.Shows.ONE_PLACE, emailSide = false, sources, threads))
         assertEquals(2, DeskEumail.sideUnread(MailView.Shows.MAIL_ELSEWHERE, emailSide = false, sources, threads))
-        assertEquals(3, DeskEumail.sideUnread(null, emailSide = false, sources, emptyList()))
     }
 }

@@ -13,47 +13,87 @@ app, or separate apps"*.
 
 eumessages stays first a notification inbox (every app, nothing to set
 up). On top of that it now **carries some conversations itself** where
-that can be done properly and officially, and **shows mail from eumail**
-by the person's choice. Nothing here is forced: each is offered in
-Settings, and eumessages is fully usable without any of it.
+that can be done properly and officially. Nothing here is forced: each is
+offered in Settings, and eumessages is fully usable without any of it.
+
+**Messages, not mail (2026-11-22).** Jim: *"eumessages maybe should
+focus on messages not email, turn off email stuff by default and stick to
+messages, eumail for email, but have in settings that can turn on both
+standalone eumessages and even better via integration with eumail."* Out
+of the box eumessages shows chats and texts only; mail is two switches in
+Settings › Mail, both off (§2).
 
 ## 1. Where each kind comes from
 
 | Kind | Route | State |
 |---|---|---|
 | Any app's messages | notifications (the listener, as before) | built |
-| **Mail** | **eumail** (Thunderbird + layer, its own app: docs/EUMAIL.md), read over the family seam; or mail apps' notifications if the person switches that on | built (M0 seam; eumail itself never built) |
+| **Mail** | **off unless switched on** (§2): mail apps' notifications, and/or **eumail** (Thunderbird + layer, its own app: docs/EUMAIL.md) read over the family seam | built (M0 seam; eumail itself never built) |
 | **Text messages** | eumessages as the phone's **SMS app** (Android's SMS role, offered) | **SMS1 built** |
 | **Signal** | eumessages as a **linked Signal device** (libsignal) | **S1 built, never run against Signal** |
 | Telegram | TDLib (official) | plan, needs Jim (§T) |
 | Matrix | matrix-rust-sdk | plan (§M) |
 | WhatsApp | notifications; WhatsApp Web inside eumessages possibly later | notifications built; Web = feasibility notes (§W) |
 
-## 2. Mail in eumessages (built)
+## 2. Mail in eumessages (built; off by default since 2026-11-22)
 
-Settings › Mail:
-- **Show emails from notifications** — OFF by default (Jim: "without
-  eumail installed dont do janky email notif thing unless users want
-  it"). Migration: an install that already held mail taken this way keeps
-  it on, so nothing it showed vanishes unasked (one switch turns it off);
-  a fresh install starts off. (`Store.showEmails`.)
-- **How mail shows here** — shown once mail comes in at all (eumail
-  installed, or the switch above on):
-  - *One place*: chats and mail in one inbox, newest first, pinned on top.
-  - *Two sides*: Messages | Email tabs (the same TabRow eumeter's Manage
-    screen uses). **The default**: mail and chats keep different rhythms,
-    so apart by default but one tab away; the same default with or without
-    eumail, so installing it changes nothing about where things are.
-  - *Mail stays in eumail*: only messages here.
-- **Which inboxes** — eumail's accounts' folders; default every account's
-  Inbox (eumail's unified inbox).
+Out of the box: no mail rows, no Email tab, no "Email" chip in New, no
+mail app among the app chips or Settings › Apps, and eumail is not asked
+anything. Nothing on the main surface mentions mail.
 
-Without eumail and with the switch off, there is no Email tab at all.
-**All mail data comes through eumail's seam, read when a screen shows it;
-eumessages keeps no copy** (`MailView.kt`, `Eumail.kt`). Mail rows open,
-answer and write in eumail (eu:// links). eumail's own notifications are
-never taken in (its mail comes through the seam alone). The old top
-"Messages / Emails" filter chips are gone.
+Settings › **Mail** has the two ways, each one switch that is the whole
+consent (no second confirmation, no other switch elsewhere):
+- **Show mail here by itself** — eumessages' own handling: what mail apps
+  (desktop: mail programs, a mail site in a browser) announce is taken
+  from their notifications and listed. Off: none is recorded, and what
+  was recorded earlier stays in the store, hidden from every list and
+  count. (`Store.showEmails` on the phone, `Store.mailAlone` on the
+  desktop, pref `mailAlone`.)
+- **Show mail from eumail** — eumail's inboxes over the family seam (the
+  desktop: its family door), read when a screen shows them, **never
+  copied** (`MailView.kt`, `Eumail.kt`, `DeskEumail.kt`; pref
+  `mailFromEumail` on both). Offered only with eumail installed; without
+  it the row is ghosted and says "eumail is not on this phone/computer",
+  nothing more. Mail rows open, answer and write in eumail (eu:// links).
+  eumail's own notifications are never taken in.
+
+Once either is on (`MailView.inForce`):
+- **How mail shows here** — *Two sides* (Messages | Email tabs, the
+  default) or *One place* (chats and mail in one inbox, newest first,
+  pinned on top). The old third choice "Mail stays in eumail" is what the
+  switches being off now means; a stored one reads as the default.
+- **Which inboxes** (eumail on) — eumail's accounts' folders; default
+  every account's Inbox.
+
+**Both on: no mail twice** (`MailView.withoutDoubles`). A conversation
+taken from a mail app's notifications is left out of the list (and of the
+unread count) where eumail's own row shows the same mail: same sender (by
+address when both give one, else by name) and either eumail's thread is
+as new as the notification (2 h slack for a late fetch) or the thread's
+subject stands in the notification's words. Narrow on purpose: a mail to
+an account eumail does not hold must stay visible. Nothing is deleted;
+switch eumail's side off and the conversation is listed again.
+
+**Who had mail before** (nothing stored is deleted either way):
+- phone, by itself: unchanged from 2026-11-20 — an install that already
+  held mail taken from notifications when the switch was first read keeps
+  it on; everyone else off.
+- eumail's side (phone and desktop): kept on only for a person who had
+  picked how it shows (anything but "Mail stays in eumail") with eumail
+  installed, or picked which inboxes (`MailView.hadEumailOnPurpose`, read
+  once and written down). Before, it showed by itself as soon as eumail
+  was installed; whoever never touched it gets the new default.
+- desktop, by itself: there was no switch before (mail programs'
+  notifications were simply in the list), so the code cannot tell a
+  deliberate set-up from the old default and starts **off** — except
+  where the person had said in Settings › Browsers that a browser's
+  notifications are a mail site's, which was setting mail up. What the
+  desktop recorded before stays in its store and shows again when the
+  switch is turned on.
+
+Rooms: eumessages has no room switch of its own for mail; what a room
+holds in eumeter's bell is the bell's (euhome / eumeter, `NotifBell`) and
+is not changed by this.
 
 Search is shared: a search on either side finds conversations of both
 kinds that eumessages holds, plus eumail's threads ("In eumail").

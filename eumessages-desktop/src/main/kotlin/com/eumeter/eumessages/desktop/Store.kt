@@ -223,6 +223,23 @@ class Store(val home: File) {
     var deliver: Boolean get() = pref("deliver") == "1"; set(v) = setPref("deliver", if (v) "1" else "0")
     /** …and takes the program's own notification down once it has been read in, so a message shows once, not twice. */
     var takeOver: Boolean get() = pref("takeOver") == "1"; set(v) = setPref("takeOver", if (v) "1" else "0")
+    /**
+     * Settings › Mail, "Show mail here by itself" (Jim, 2026-11-22: eumessages is for messages; mail is off until
+     * asked for): mail programs' notifications ([DeskEumail.isMailSource]) taken in and listed. Off = none is
+     * recorded (Bus.take, Link) and what was recorded earlier stays in the store, hidden from every list and count
+     * ([mailClause]) — the phone's own rule for its switch. Never touched = off, except where the person had said
+     * a browser's notifications are a mail site's (Settings › Browsers): that was setting mail up, so it stays on.
+     */
+    var mailAlone: Boolean
+        get() {
+            if (pref("mailAlone").isBlank()) keep("mailAlone", if (saidABrowserIsMail()) "1" else "0")
+            return pref("mailAlone") == "1"
+        }
+        set(v) = setPref("mailAlone", if (v) "1" else "0")
+    @Synchronized private fun saidABrowserIsMail(): Boolean =
+        prefs.stringPropertyNames().any { it.startsWith("browser.") && DeskEumail.isMailSource(prefs.getProperty(it).orEmpty()) }
+    /** " AND …" for a query over conv: mail programs' conversations only while mail shows here by itself. */
+    private fun mailClause() = if (mailAlone) "" else " AND pkg NOT IN (" + DeskEumail.mailSources.joinToString(",") { "'" + it.replace("'", "''") + "'" } + ")"
     /** Closing the window leaves eumessages listening. */
     var stayListening: Boolean get() = pref("stay", "1") == "1"; set(v) = setPref("stay", if (v) "1" else "0")
 
@@ -567,6 +584,7 @@ class Store(val home: File) {
     /** Pinned first, then newest first. [query] matches names and message text. */
     fun conversations(pkg: String?, query: String, archived: Boolean, unreadOnly: Boolean): List<Hit> {
         val where = StringBuilder("archived=?"); val args = mutableListOf<Any?>(if (archived) 1 else 0)
+        where.append(mailClause())
         if (pkg != null) { where.append(" AND pkg=?"); args += pkg }
         if (unreadOnly) where.append(" AND unread>0")
         // every word, in any order, in the name or a message (the phone's rule: shared/Search.kt)
@@ -586,16 +604,16 @@ class Store(val home: File) {
         return null
     }
 
-    fun unreadCount(): Int = long("SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0", none = 0).toInt()
+    fun unreadCount(): Int = long("SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0" + mailClause(), none = 0).toInt()
     /** The app of each unread conversation (not archived): a side counts its own ([DeskEumail.sideUnread]). */
-    fun unreadSources(): List<String> = q("SELECT pkg FROM conv WHERE unread>0 AND archived=0") { buildList { while (it.next()) add(it.getString(1)) } }
+    fun unreadSources(): List<String> = q("SELECT pkg FROM conv WHERE unread>0 AND archived=0" + mailClause()) { buildList { while (it.next()) add(it.getString(1)) } }
     /** Puts each conversation's unread count back as it was ([com.eumeter.eumessages.ReadSnapshot]): one transaction, one redraw. */
     fun restoreUnread(counts: Map<Long, Int>) {
         if (counts.isEmpty()) return
         tx { for ((id, n) in counts) x("UPDATE conv SET unread=? WHERE id=?", n, id) }
         bump()
     }
-    fun archivedCount(): Int = long("SELECT COUNT(*) FROM conv WHERE archived=1", none = 0).toInt()
+    fun archivedCount(): Int = long("SELECT COUNT(*) FROM conv WHERE archived=1" + mailClause(), none = 0).toInt()
     fun conv(id: Long): Conv? = q("SELECT $convCols FROM conv WHERE id=?", id) { if (it.next()) conv(it) else null }
 
     /** The newest messages from the other side that are still unread — what a notification for this conversation shows. Oldest first. */
@@ -616,9 +634,13 @@ class Store(val home: File) {
         }
     }
 
-    /** Every source seen, most recently heard from first (never A–Z). */
+    /**
+     * Every source seen, most recently heard from first (never A–Z). A mail program is among them only while mail
+     * shows here by itself ([mailAlone]): its chip would list nothing and its switch do nothing otherwise.
+     */
     fun sources(): List<Source> = q("SELECT s.pkg, s.included, COALESCE((SELECT MAX(last_time) FROM conv WHERE conv.pkg=s.pkg), 0) AS t, s.hidden FROM source s ORDER BY t DESC") {
-        buildList { while (it.next()) add(Source(it.getString(1), it.getInt(2) != 0, it.getLong(3), it.getLong(4))) }
+        val mail = mailAlone
+        buildList { while (it.next()) add(Source(it.getString(1), it.getInt(2) != 0, it.getLong(3), it.getLong(4))) }.filter { mail || !DeskEumail.isMailSource(it.pkg) }
     }
 
     /**

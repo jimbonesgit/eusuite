@@ -57,7 +57,7 @@ internal fun FirstRun(store: Store, bus: Bus?, link: Link?, new: () -> Unit, set
             Spacer(Modifier.height(8.dp))
             if (bus != null) Way(
                 "This computer's notifications",
-                if (remember(v) { bus.listening }) "Listening. What Signal, a WhatsApp Web tab or a mail program shows the desktop arrives here by itself."
+                if (remember(v) { bus.listening }) "Listening. What Signal or a WhatsApp Web tab shows the desktop arrives here by itself."
                 else "Not listening" + (bus.trouble.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."),
             )
             if (link != null) Way(

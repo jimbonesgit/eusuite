@@ -175,6 +175,7 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
     var chosen by rememberSaveable { mutableStateOf<String?>(if (startWithMail) MAIL else null) }
     val app = chosen ?: apps.firstOrNull()
     val mail = app == MAIL
+    val mailOn = loaded(store, initial = false) { Eumail.effective(context, store) != MailView.Shows.MAIL_ELSEWHERE }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val route = remember(app) { if (app == null || mail) null else routeFor(context, app) }
 
@@ -218,7 +219,8 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             for (a in apps) Chip(appLabel(context, a), a, app == a) { chosen = a; query = "" }
-            Chip("Email", null, mail) { chosen = MAIL; query = "" }
+            // writing a mail is offered only while mail shows here at all (Settings › Mail; off unless asked for)
+            if (mailOn || mail) Chip("Email", null, mail) { chosen = MAIL; query = "" }
         }
         // 2 · the person (or, for mail, the mail's own window)
         if (mail) EmailCompose(store, back)

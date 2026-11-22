@@ -32,5 +32,13 @@ fun MailView.listsMail(shows: MailView.Shows, emailSide: Boolean): Boolean = whe
  * announced, kept here, plus eumail's threads with something unread), one
  * place both. [held] = eumessages' own unread conversations of a kind (null = both).
  */
-fun MailView.unreadShown(shows: MailView.Shows, emailSide: Boolean, held: (Int?) -> Int, threads: List<MailView.Thread>): Int =
-    held(kindFor(shows, emailSide)) + (if (listsMail(shows, emailSide)) threads.count { it.unread > 0 } else 0)
+fun MailView.unreadShown(shows: MailView.Shows, emailSide: Boolean, held: (Int?) -> Int, threads: List<MailView.Thread>, doubles: Int = 0): Int {
+    val kind = kindFor(shows, emailSide)
+    // [doubles] = unread mail conversations left out because eumail's row shows the same mail (MailView.withoutDoubles)
+    val out = if (kind != Rules.MESSAGES && listsMail(shows, emailSide)) doubles else 0
+    return (held(kind) - out).coerceAtLeast(0) + (if (listsMail(shows, emailSide)) threads.count { it.unread > 0 } else 0)
+}
+
+/** A conversation as the no-doubles rule reads it: only mail taken from notifications can be a double of eumail's. */
+fun MailView.captured(c: Conv): MailView.Captured? =
+    if (c.kind != Rules.EMAILS) null else MailView.Captured(c.title, c.addr, c.lastText, c.lastTime)
