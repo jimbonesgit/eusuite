@@ -24,10 +24,14 @@ import kotlinx.coroutines.launch
  * access and with nothing kept it is a quiet door into the app — it does
  * not ask for the access; that is the app's own conversation to have.
  */
-/** The words under the widget's number: what it counts ([kind] null = messages and mail, one place). */
-internal fun widgetSide(count: Int, kind: Int?): String = when (kind) {
-    Rules.MESSAGES -> "unread in Messages"
-    Rules.EMAILS -> "unread in Email"
+/**
+ * The words under the widget's number: what it counts ([kind] null = messages and mail, one place).
+ * A side is named only while there are sides ([sides]: mail shows here on a tab of its own); with mail
+ * off there is nothing called "Messages" in the app, so it says the plain thing (Jim, 2026-11-22).
+ */
+internal fun widgetSide(count: Int, kind: Int?, sides: Boolean = true): String = when {
+    sides && kind == Rules.MESSAGES -> "unread in Messages"
+    sides && kind == Rules.EMAILS -> "unread in Email"
     else -> if (count == 1) "unread conversation" else "unread conversations"
 }
 
@@ -36,10 +40,11 @@ class MessagesWidget : EuWidgetProvider() {
         val store = Store.get(ctx)
         face.tap(EuFace.open(ctx, MainActivity::class.java))
         // WHAT IT LABELS (Jim, 2026-11-21: the count must follow messages or mail): with mail on a side of
-        // its own, or kept in eumail, the widget is the Messages side's — it opens there — and counts messages;
-        // with one place it counts both. (eumail's own threads are not asked from here: a widget reads only
+        // its own the widget is the Messages side's — it opens there — and counts messages, and says so; with
+        // mail off it counts the same and says the plain "unread conversations"; with one place it counts both. (eumail's own threads are not asked from here: a widget reads only
         // what eumessages keeps.)
-        val kind = MailView.kindFor(Eumail.effective(ctx, store), emailSide = false)
+        val shows = Eumail.effective(ctx, store)
+        val kind = MailView.kindFor(shows, emailSide = false)
         val unread = store.conversations(null, "", archived = false, unreadOnly = true, kind = kind)
         val count = unread.size
         if (face.tile) {
@@ -56,7 +61,7 @@ class MessagesWidget : EuWidgetProvider() {
             return
         }
         face.value(count.toString())
-        face.side(widgetSide(count, kind))
+        face.side(widgetSide(count, kind, sides = shows == MailView.Shows.TWO_SIDES))
         // Who is waiting, newest first (pinned lead, as in the inbox) — as many as the height holds.
         val room = ((face.size.h - 16 - 16 - 40) / 24).coerceIn(0, 4)
         face.rows(unread.take(room).map { hit ->

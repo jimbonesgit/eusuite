@@ -68,6 +68,40 @@ object Eumail {
     /** The choice in force ([MailView.inForce]): neither switch on = only messages, no Email tab, eumail not asked. */
     fun effective(context: Context, store: Store): MailView.Shows = MailView.inForce(store.showEmails, on(context), shows(context))
 
+    /**
+     * STOP SHOWING MAIL HERE ([MailView.STOP_TITLE]): both of Settings › Mail's switches off at once. Nothing
+     * kept is deleted (mail taken from notifications stays in the store, hidden, as with the switch itself)
+     * and eumail is no longer asked. Returns the way back: the switches as they stood.
+     */
+    fun stopShowing(context: Context, store: Store): () -> Unit {
+        val app = context.applicationContext
+        val alone = store.showEmails; val eumail = fromEumail(app)
+        if (eumail) setFromEumail(app, false)
+        if (alone) store.showEmails = false
+        return { if (eumail) setFromEumail(app, true); if (alone) store.showEmails = true }
+    }
+
+    /**
+     * THE ONE QUIET LINE for whoever's mail was kept on from before ([MailView.keptHintDue]). [noteKept]
+     * judges it once, when the inbox first shows after the update (0 = not due, 1 = due, 2 = said);
+     * [takeKeptHint] is asked where mail shows and answers true exactly once.
+     */
+    fun noteKept(context: Context, store: Store) {
+        val p = prefs(context)
+        if (!p.contains(KEPT_HINT)) p.edit().putInt(KEPT_HINT, if (MailView.keptHintDue(store.showEmails, on(context))) 1 else 0).apply()
+    }
+    fun takeKeptHint(context: Context, store: Store): Boolean {
+        noteKept(context, store)
+        val p = prefs(context)
+        if (p.getInt(KEPT_HINT, 0) != 1) return false
+        p.edit().putInt(KEPT_HINT, 2).apply()
+        return true
+    }
+    private const val KEPT_HINT = "mailKeptHint"
+
+    /** The addresses of the accounts eumail shows here ([MailView.heldAddresses]); null = eumail didn't say. Blocking. */
+    fun heldAddresses(context: Context): Set<String>? = if (!on(context)) null else MailView.heldAddresses(accounts(context), picked(context))
+
     /** The inboxes the person chose ("<account>/<folder>"); null = every account's Inbox. */
     fun picked(context: Context): Set<String>? =
         if (!prefs(context).getBoolean("mailPicked", false)) null else prefs(context).getStringSet("mailInboxes", emptySet())
@@ -121,6 +155,12 @@ object Eumail {
         if (installed(context) && EuSeam.open(context, MailView.composeLink(to))) return true
         return runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(to, "@,"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
     }
+}
+
+/** [Eumail.stopShowing], and the chip that says so with Undo: from the Email side's gear and from a mail row's menu. */
+internal fun stopShowingMail(context: Context, store: Store, chips: com.eumeter.look.EuChips) {
+    val back = Eumail.stopShowing(context, store)
+    chips.offer(MailView.STOP_DONE) { back() }
 }
 
 /** One of eumail's threads as a row (the row itself is shared with the desktop: shared/MailParts.kt). */

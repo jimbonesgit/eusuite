@@ -65,19 +65,56 @@ Once either is on (`MailView.inForce`):
 - **Which inboxes** (eumail on) — eumail's accounts' folders; default
   every account's Inbox.
 
-**Both on: no mail twice** (`MailView.withoutDoubles`). A conversation
-taken from a mail app's notifications is left out of the list (and of the
-unread count) where eumail's own row shows the same mail: same sender (by
-address when both give one, else by name) and either eumail's thread is
-as new as the notification (2 h slack for a late fetch) or the thread's
-subject stands in the notification's words. Narrow on purpose: a mail to
-an account eumail does not hold must stay visible. Nothing is deleted;
-switch eumail's side off and the conversation is listed again.
+**Both on: no mail twice** (`MailView.withoutDoubles`; Jim, 2026-11-22
+evening: duplicates are not wanted). The rule, in full:
+- A conversation taken from a mail app's notifications is left out of the
+  list (and of the unread count) when eumail's list has a thread **from
+  the same sender** (by address when both give one, else by name). The
+  mail is in eumail's row, which opens, answers and marks read.
+- A second way to the same mail: the thread's subject (8 letters or more)
+  stands in the notification's words. That catches a sender the phone's
+  contacts name differently, and another writer in the same thread.
+- **No clock in it.** The first version asked that eumail's thread be no
+  more than two hours older than the notification; a mail app that fetched
+  later than that (a laptop asleep overnight announces the night's mail in
+  the morning) then showed the mail twice. A notification's time says when
+  the mail app fetched, not when the mail was sent, so no number of hours
+  is right.
+- What keeps a row: the notification says which account the mail came to
+  (many mail apps write the account's address under it; kept as the
+  conversation's `context`) and eumail shows no such account
+  (`MailView.heldAddresses`: the accounts of the chosen inboxes). eumail
+  cannot have that mail, so it stays where it can be read. And of course a
+  sender eumail lists nothing from stays.
+- Known limit: where the notification names no account (the desktop's
+  never do; the phone's when the mail app does not write one), a mail to
+  an account eumail does not hold is hidden while eumail lists another
+  thread from that same sender. Nothing is deleted; switching eumail's
+  side off lists the conversation again.
+
+**Stop showing mail here** (Jim, 2026-11-22: "a way to say unlink email
+quickly easily, to undo"). One item where the mail is: in the gear on the
+Email side (or in the one place), in a mail conversation's menu (More…),
+and for eumail's rows in their menu (desktop: right click or ⋮; phone:
+long press, then ⋮). It turns both switches off at once; the chip says
+"Mail off here · Settings › Mail" with **Undo**, which puts back exactly
+the switches that were on. Nothing stored is deleted and nothing changes
+in eumail or the mail apps (`Eumail.stopShowing`, `DeskEumail.stopShowing`,
+`MailView.STOP_TITLE`).
 
 **Who had mail before** (nothing stored is deleted either way):
 - phone, by itself: unchanged from 2026-11-20 — an install that already
   held mail taken from notifications when the switch was first read keeps
-  it on; everyone else off.
+  it on; everyone else off. Reviewed 2026-11-22 against Jim's "turn it
+  off" (said of the desktop): holding mail was never the same as choosing
+  it, but a phone's working list is not emptied silently. So it stays on,
+  and **whoever's mail was showing when the update first looked is told
+  once**: the first time they open the Email side (or the one place), one
+  quiet line "Mail is still shown here, as it was before." with **Stop
+  showing mail here** beside it. Not a dialog; gone when they leave the
+  side, never shown again (pref `mailKeptHint`: 0 not due, 1 due, 2 said;
+  judged once in `Eumail.noteKept`, so someone who switches mail on later
+  in Settings is never told).
 - eumail's side (phone and desktop): kept on only for a person who had
   picked how it shows (anything but "Mail stays in eumail") with eumail
   installed, or picked which inboxes (`MailView.hadEumailOnPurpose`, read
@@ -89,7 +126,15 @@ switch eumail's side off and the conversation is listed again.
   where the person had said in Settings › Browsers that a browser's
   notifications are a mail site's, which was setting mail up. What the
   desktop recorded before stays in its store and shows again when the
-  switch is turned on.
+  switch is turned on. Jim, 2026-11-22: "turn it off" — so it stays
+  off; nothing else switches it on (the getter's one-time rule above, the
+  Settings switch and the Undo of "Stop showing mail here" are the only
+  writers of `mailAlone`; the phone link
+  and the bus both ask it before taking mail in).
+
+**The phone widget** names a side ("unread in Messages") only while mail
+has a tab of its own; with mail off, or in one place, it says the plain
+"unread conversations" (`widgetSide`).
 
 Rooms: eumessages has no room switch of its own for mail; what a room
 holds in eumeter's bell is the bell's (euhome / eumeter, `NotifBell`) and

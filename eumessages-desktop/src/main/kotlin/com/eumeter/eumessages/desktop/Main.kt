@@ -441,7 +441,7 @@ private fun Inbox(
     // NO MAIL TWICE (both of Settings › Mail's switches on): a mail program's conversation steps aside where eumail's
     // own row of that mail is listed (MailView.withoutDoubles; nothing is deleted)
     val hits = remember(sideHits, got.threads) { MailView.withoutDoubles(sideHits, got.threads) { DeskEumail.captured(it.conv) } }
-    val unreadSources = remember(unreadConvs, got.threads) { MailView.withoutDoubles(unreadConvs, got.threads, DeskEumail::captured).map { it.pkg } }
+    val unreadSources = remember(unreadConvs, got.threads) { MailView.withoutDoubles(unreadConvs, got.threads, captured = DeskEumail::captured).map { it.pkg } }
     val sort = rememberMailSort(remember(store) { storeMemory(store) })
     val threads = remember(got.threads, sort.value, onEmailSide) { if (onEmailSide) sortThreads(got.threads, sort.value) else got.threads }
     // THE UNREAD COUNT FOR WHAT IS SELECTED: the Messages side counts messages, the Email side mail, one place both
@@ -472,6 +472,8 @@ private fun Inbox(
             // no tray icon: this is the door out), then the way to every setting
             com.eumeter.look.EuGearMenu(onOpenSettings = settings, tint = c.onSurfaceVariant) {
                 MarkAllRead(store, bus, link, mail, hits.map { it.conv }, if (wantsMail) threads else emptyList())
+                // where the mail is (the Email side, or the one place): both of Settings › Mail's switches off, Undo in the chip
+                if (onEmailSide || shows == MailView.Shows.ONE_PLACE) Action(MailView.STOP_TITLE) { stopShowingMail(store, mail, chips) }
                 Action("Quit eumessages") { quit() }
             }
         }
@@ -582,6 +584,12 @@ private fun rememberMail(store: Store, mail: DeskEumail?, wants: Boolean, query:
     return got
 }
 
+/** [DeskEumail.stopShowing], and the chip that says so with Undo: from the Email side's gear and from a mail row's menu. */
+private fun stopShowingMail(store: Store, mail: DeskEumail?, chips: com.eumeter.look.EuChips) {
+    val back = (mail ?: DeskEumail(store)).stopShowing()
+    chips.offer(MailView.STOP_DONE) { back() }
+}
+
 /** Said when eumail's launcher is missing or would not start (writing, opening and replying to mail are all its own). */
 private const val EUMAIL_WONT_OPEN = "eumail could not be opened from here."
 
@@ -653,6 +661,7 @@ private fun MailRow(store: Store, mail: DeskEumail?, t: MailView.Thread, showSou
             DropdownMenuItem({ Text("Open in eumail") }, { menu = false; hand(mail?.open(t)) })
             DropdownMenuItem({ Text("Reply") }, { menu = false; hand(mail?.reply(t)) })
             if (t.address.isNotBlank()) DropdownMenuItem({ Text("Write to ${t.address}") }, { menu = false; hand(mail?.compose(t.address)) })
+            DropdownMenuItem({ Text(MailView.STOP_TITLE) }, { menu = false; stopShowingMail(store, mail, chips) })
         }
     }
 }
@@ -777,6 +786,7 @@ private fun ConvRow(
 /** What can be done with a conversation — the same list from the inbox row (right click) and from inside the thread. */
 @Composable
 private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: () -> Unit, delete: (List<Conv>) -> Unit, link: Link? = null) {
+    val chips = LocalChips.current
     var more by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     DropdownMenu(shown && !more, onDismissRequest = close) {
@@ -800,6 +810,8 @@ private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: ()
         DropdownMenuItem({ Text(if (c.group) "Not a group" else "This is a group") }, { more = false; close(); store.setGroup(c.id, !c.group) })
         DropdownMenuItem({ Text("Colour…") }, { pick("colour") })
         DropdownMenuItem({ Text("Details") }, { pick("details") })
+        // a mail row's own way out of mail altogether (both of Settings › Mail's switches off; the chip has Undo)
+        if (DeskEumail.isMailSource(c.pkg)) DropdownMenuItem({ Text(MailView.STOP_TITLE) }, { more = false; close(); stopShowingMail(store, null, chips) })
         // the destructive item last, after a divider (FAMILY_UI §6), as on the phone
         androidx.compose.material3.HorizontalDivider()
         DropdownMenuItem({ Text("Delete…", color = MaterialTheme.colorScheme.error) }, { pick("delete") })

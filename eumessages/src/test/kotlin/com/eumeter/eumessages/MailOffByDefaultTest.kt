@@ -73,22 +73,76 @@ class MailOffByDefaultTest {
 
     @Test fun sendersMatchByAddressWhenBothGiveOneElseByName() {
         val t = thread("Ann Lee", "ann@x.org", "Minutes", 10 * hour)
-        assertTrue(MailView.sameSender(MailView.Captured("Annie", "ANN@x.org", "", 0), t))
-        assertFalse("another address is another sender, whatever the name", MailView.sameSender(MailView.Captured("Ann Lee", "ann@other.org", "", 0), t))
-        assertTrue(MailView.sameSender(MailView.Captured("ann lee", "", "", 0), t))
-        assertTrue("a notification that names only the address", MailView.sameSender(MailView.Captured("ann@x.org", "", "", 0), t))
-        assertFalse(MailView.sameSender(MailView.Captured("", "", "", 0), t))
+        assertTrue(MailView.sameSender(MailView.Captured("Annie", "ANN@x.org", ""), t))
+        assertFalse("another address is another sender, whatever the name", MailView.sameSender(MailView.Captured("Ann Lee", "ann@other.org", ""), t))
+        assertTrue(MailView.sameSender(MailView.Captured("ann lee", "", ""), t))
+        assertTrue("a notification that names only the address", MailView.sameSender(MailView.Captured("ann@x.org", "", ""), t))
+        assertFalse(MailView.sameSender(MailView.Captured("", "", ""), t))
     }
 
-    @Test fun aMailEumailDoesNotHoldStaysVisible() {
-        val now = 100 * hour
-        // the same sender wrote days ago to an eumail account, and now to an account eumail doesn't hold
-        val old = listOf(thread("Ann Lee", "ann@x.org", "Holiday", now - 72 * hour))
-        assertFalse(MailView.doubled(MailView.Captured("Ann Lee", "ann@x.org", "Invoice 12", now), old))
-        // …unless the notification's words carry that thread's subject: then it is that mail
-        assertTrue(MailView.doubled(MailView.Captured("Ann Lee", "ann@x.org", "Re: Holiday — yes!", now), old))
-        // a mail fetched a while after it was sent is still the same mail
-        assertTrue(MailView.doubled(MailView.Captured("Ann Lee", "ann@x.org", "Invoice 12", now), listOf(thread("Ann Lee", "ann@x.org", "Invoice 12", now - hour))))
+    @Test fun noClockInTheRuleSoALateFetchIsNeverADuplicate() {
+        // Jim, 2026-11-22: no duplicates. eumail lists Ann's thread; her mail was announced days after it was
+        // sent (a mail app that had not fetched): still the one row, eumail's. Conv's time plays no part.
+        val threads = listOf(thread("Ann Lee", "ann@x.org", "Invoice 12", 10 * hour))
+        for (announced in listOf(10 * hour, 13 * hour, 300 * hour)) {
+            val ann = conv(1, "Ann Lee", "ann@x.org", "Invoice 12", announced)
+            assertTrue(MailView.withoutDoubles(listOf(ann), threads) { MailView.captured(it) }.isEmpty())
+        }
+        // nobody of that name or address in eumail's list: the notification's row is the only one, and stays
+        assertFalse(MailView.doubled(MailView.Captured("Bob", "bob@x.org", "Lunch?"), threads))
+    }
+
+    @Test fun aMailToAnAccountEumailDoesNotHoldStaysVisible() {
+        val threads = listOf(thread("Ann Lee", "ann@x.org", "Holiday", 10 * hour))
+        val held = setOf("me@home.org")
+        // the mail app says which account the mail came to, and eumail has no such account: eumail cannot show it
+        assertFalse(MailView.doubled(MailView.Captured("Ann Lee", "ann@x.org", "Invoice 12", account = "me@work.org"), threads, held))
+        // to an account eumail holds, however the notification writes it
+        assertTrue(MailView.doubled(MailView.Captured("Ann Lee", "ann@x.org", "Invoice 12", account = "Me@Home.org"), threads, held))
+        assertTrue(MailView.doubled(MailView.Captured("Ann Lee", "ann@x.org", "Invoice 12", account = "Home <me@home.org>"), threads, held))
+        // no account named (or a name, not an address), or eumail did not say which it holds: the sender decides
+        assertTrue(MailView.doubled(MailView.Captured("Ann Lee", "ann@x.org", "Invoice 12"), threads, held))
+        assertTrue(MailView.doubled(MailView.Captured("Ann Lee", "ann@x.org", "Invoice 12", account = "Work"), threads, held))
+        assertTrue(MailView.doubled(MailView.Captured("Ann Lee", "ann@x.org", "Invoice 12", account = "me@work.org"), threads, held = null))
+        // a conversation carries the account its notification named
+        val c = conv(1, "Ann Lee", "ann@x.org", "Invoice 12", 0).copy(context = "me@work.org")
+        assertEquals(listOf(c), MailView.withoutDoubles(listOf(c), threads, held) { MailView.captured(it) })
+    }
+
+    @Test fun theAccountsEumailShowsAreThoseOfTheChosenInboxes() {
+        val accts = MailView.accounts("""[{"id":"a","address":"Me@Home.org","folders":[{"id":"INBOX","name":"Inbox","inbox":true}]},
+            {"id":"b","address":"me@work.org","folders":[{"id":"INBOX","name":"Inbox","inbox":true}]}]""")
+        assertEquals(setOf("me@home.org", "me@work.org"), MailView.heldAddresses(accts, null))
+        assertEquals(setOf("me@work.org"), MailView.heldAddresses(accts, setOf("b/INBOX")))
+        assertEquals("eumail silent: not known, which is not the same as none", null, MailView.heldAddresses(emptyList(), null))
+        assertEquals(null, MailView.heldAddresses(null, null))
+    }
+
+    @Test fun theSubjectIsASecondWayToTheSameMail() {
+        val threads = listOf(thread("Ann Lee", "ann@x.org", "Weekly minutes", 10 * hour))
+        // the phone's contacts call her "Mum" and the notification gives no address: the subject in its words tells
+        assertTrue(MailView.doubled(MailView.Captured("Mum", "", "Re: Weekly Minutes — see attached"), threads))
+        // another writer in the same thread: eumail's row is that thread
+        assertTrue(MailView.doubled(MailView.Captured("Bob", "", "Re: weekly minutes"), threads))
+        // a subject too short to tell one mail from another is nobody's
+        assertFalse(MailView.doubled(MailView.Captured("Mum", "", "Hi there"), listOf(thread("Ann Lee", "ann@x.org", "Hi", 0))))
+        // two different addresses are two senders, whatever the subject
+        assertFalse(MailView.doubled(MailView.Captured("Bob", "bob@y.org", "Weekly minutes"), threads))
+    }
+
+    // ── stop showing mail; who is told once ─────────────────────────────────
+
+    @Test fun onlyWhoseMailWasAlreadyShowingIsToldOnce() {
+        assertFalse("a new install, or one that never had mail: nothing to say", MailView.keptHintDue(alone = false, fromEumail = false))
+        assertTrue(MailView.keptHintDue(alone = true, fromEumail = false))
+        assertTrue(MailView.keptHintDue(alone = false, fromEumail = true))
+    }
+
+    @Test fun stoppingSaysWhereItIsTurnedBackOn() {
+        assertEquals("Stop showing mail here", MailView.STOP_TITLE)
+        assertTrue(MailView.SETTINGS_TITLE in MailView.STOP_DONE && "Settings" in MailView.STOP_DONE)
+        // both switches off is messages only, whatever was chosen: what the one act leaves
+        assertEquals(MailView.Shows.MAIL_ELSEWHERE, MailView.inForce(alone = false, fromEumail = false, chosen = MailView.Shows.ONE_PLACE))
     }
 
     @Test fun theUnreadCountLeavesTheDoublesOut() {

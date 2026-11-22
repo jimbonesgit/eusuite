@@ -536,14 +536,23 @@ private fun Inbox(
     // NO MAIL TWICE (both of Settings › Mail's switches on): a conversation taken from a mail app's notifications
     // steps aside where eumail's own row of that mail is listed (MailView.withoutDoubles; nothing is deleted)
     val doublesOf = when { !wantsMail -> emptyList(); asked.isNotBlank() -> searchedMail; else -> inboxMail }
-    val hits = remember(heldHits, doublesOf) { heldHits?.let { h -> MailView.withoutDoubles(h, doublesOf) { MailView.captured(it.conv) } } }
+    // the accounts eumail shows here: a notification that names another account is mail eumail cannot have, and stays
+    val heldAccounts = loaded(store, mailCounted || wantsMail, initial = null as Set<String>?) { if (mailCounted || wantsMail) Eumail.heldAddresses(context) else null }
+    val hits = remember(heldHits, doublesOf, heldAccounts) { heldHits?.let { h -> MailView.withoutDoubles(h, doublesOf, heldAccounts) { MailView.captured(it.conv) } } }
     // THE UNREAD COUNT FOR WHAT IS SELECTED: the Messages side counts messages, the Email side mail, one place both
-    val unreadCount = loaded(store, shows, onEmailSide, inboxMail, initial = 0) {
+    val unreadCount = loaded(store, shows, onEmailSide, inboxMail, heldAccounts, initial = 0) {
         val doubles = if (inboxMail.isEmpty() || !mailCounted) 0 else store.conversations(null, "", archived = false, unreadOnly = true, kind = Rules.EMAILS)
-            .count { !it.conv.quiet && MailView.captured(it.conv)?.let { c -> MailView.doubled(c, inboxMail) } == true }
+            .count { !it.conv.quiet && MailView.captured(it.conv)?.let { c -> MailView.doubled(c, inboxMail, heldAccounts) } == true }
         MailView.unreadShown(shows, onEmailSide, store::unreadCount, inboxMail, doubles)
     }
     val hasEumail = loaded(store, initial = false) { Eumail.on(context) }
+    // WHERE MAIL IS: the Email side, or the one place. The gear there has "Stop showing mail here" (both of
+    // Settings › Mail's switches off, Undo in the chip), and whoever's mail was kept on from before mail became
+    // off by default is told so once, with that same act beside it (Eumail.takeKeptHint).
+    val mailHere = picking == null && (onEmailSide || shows == MailView.Shows.ONE_PLACE)
+    var keptHint by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Eumail.noteKept(context, store) } }
+    LaunchedEffect(mailHere) { if (mailHere && withContext(Dispatchers.IO) { Eumail.takeKeptHint(context, store) }) keptHint = true }
     // the Email side's order: the same bar and choices as the desktop (shared MailSortBar), kept in this app's prefs
     val mailSort = rememberMailSort(remember { Eumail.listMemory(context) })
     val shownMail = remember(mail, mailSort.value, onEmailSide, query) { if (onEmailSide && query.isBlank()) sortThreads(mail, mailSort.value) else mail }
@@ -602,6 +611,7 @@ private fun Inbox(
                         // every conversation this list shows (side, filter, search), each read by its own route; the
                         // chip after it has Undo. In the menu, never a bar button: one stray tap read everything.
                         MarkAllRead(store, hits?.map { it.conv }, mail, enabled = content == null, scope = scope)
+                        if (mailHere) Action(MailView.STOP_TITLE) { keptHint = false; stopShowingMail(context, store, chips) }
                         Divider()
                         View(look.home == 0, label = "Home") { list -> Look.set(context) { it.copy(home = if (list) 0 else 1) }; clear() }
                         Divider()
@@ -620,8 +630,15 @@ private fun Inbox(
         }
         // TWO SIDES: Messages | Email — the same tabs eumeter's Manage screen uses (TabRow + Tab + EuLabel)
         if (shows == MailView.Shows.TWO_SIDES && !searching) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0) {
-            Tab(selected = !onEmailSide, onClick = { if (onEmailSide) { clear(); setSide(false) } }, text = { EuLabel("Messages") })
+            Tab(selected = !onEmailSide, onClick = { if (onEmailSide) { clear(); keptHint = false; setSide(false) } }, text = { EuLabel("Messages") })
             Tab(selected = onEmailSide, onClick = { if (!onEmailSide) { clear(); setSide(true) } }, text = { EuLabel("Email") })
+        }
+        // said once to whoever's mail was kept on from before: one quiet line, the act beside it (never a dialog)
+        if (keptHint && mailHere && !searching) Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(MailView.KEPT_LINE, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { keptHint = false; stopShowingMail(context, store, chips) }) { EuLabel(MailView.STOP_TITLE) }
         }
         if (pickNote != null) Text(pickNote, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // a round in waiting: how many are held, and when they come
@@ -892,10 +909,11 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             DropdownMenuItem({ Text(when (c.notify) { 1 -> "Notifications: muted"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { dismiss(); notifying = true })
             DropdownMenuItem({ Text("Colour…") }, { dismiss(); colouring = true })
             DropdownMenuItem({ Text(if (tile != null) "Take off the grid" else "Put on the grid") }, { val t = tile; io { if (t != null) store.removeTile(t.id) else store.addTile("conv", c.id.toString()) } })
-            // the phone's home (eumeter, or any launcher): Android's own pin request, asked there
-            if (com.eumeter.seam.EuPin.supported(context)) DropdownMenuItem({ Text("Put on home") }, {
+            // the family's ways onto a grid (eu-seam EuPin.ways): "Put on home" where eumeter is the home app (or absent);
+            // "Add to eumeter" AND "Add to home" where eumeter is installed but another launcher is the home
+            for (way in com.eumeter.seam.EuPin.ways(context)) DropdownMenuItem({ Text(way.label) }, {
                 dismiss()
-                com.eumeter.seam.EuPin.request(context, threadLink(c), c.title, R.mipmap.ic_launcher)
+                com.eumeter.seam.EuPin.ask(context, way, threadLink(c), c.title, R.mipmap.ic_launcher)
             })
         }
         if (more && person && c.addr.isNotEmpty() && !c.group) {
@@ -903,6 +921,8 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             DropdownMenuItem({ Text("Add to contacts") }, { dismiss(); if (!addToContacts(context, c.title, c.addr)) chips.say("The phone's contacts didn't open.") })
         }
         if (more) DropdownMenuItem({ Text(if (c.space.isEmpty()) "Group under…" else "Grouped under ${c.space}") }, { dismiss(); grouping = true })
+        // a mail row's own way out of mail altogether (both of Settings › Mail's switches off; the chip has Undo)
+        if (more && c.kind == Rules.EMAILS) DropdownMenuItem({ Text(MailView.STOP_TITLE) }, { dismiss(); stopShowingMail(context, store, chips); onGone() })
         // what WhatsApp and Signal hang on this person's contact: their chat in the other app, a voice call, a video call
         if (more) for (a in contactActions) if (!(a.chat && a.pkg == c.pkg)) DropdownMenuItem({ Text(a.label) }, { dismiss(); runCatching { context.startActivity(a.intent) }.onFailure { chips.say("“${a.label}” didn't open.") } })
         if (more && person) DropdownMenuItem({ Text("Details") }, {

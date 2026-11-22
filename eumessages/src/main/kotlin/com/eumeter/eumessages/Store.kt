@@ -145,6 +145,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
      * "Show emails from notifications" (Jim, 2026-11-20: mail read out of mail apps' notifications is "a bit janky
      * comparatively"; mail proper is eumail's): OFF unless the person turns it on. An install that already holds mail
      * taken that way keeps it on, so nothing it showed vanishes unasked; one switch turns it off.
+     * Reviewed 2026-11-22 (Jim on the desktop's default: "turn it off"; on the phone: "a way to say unlink email
+     * quickly"): holding mail was never the same as choosing it, but a phone's working list is not emptied
+     * silently either. So the rule stands, and those it kept on are told once on the Email side, with "Stop showing
+     * mail here" beside the line and in the gear there (Eumail.takeKeptHint, MailView.STOP_TITLE).
      */
     var showEmails: Boolean
         get() {

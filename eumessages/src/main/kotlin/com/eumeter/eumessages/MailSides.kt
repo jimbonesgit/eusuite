@@ -41,4 +41,4 @@ fun MailView.unreadShown(shows: MailView.Shows, emailSide: Boolean, held: (Int?)
 
 /** A conversation as the no-doubles rule reads it: only mail taken from notifications can be a double of eumail's. */
 fun MailView.captured(c: Conv): MailView.Captured? =
-    if (c.kind != Rules.EMAILS) null else MailView.Captured(c.title, c.addr, c.lastText, c.lastTime)
+    if (c.kind != Rules.EMAILS) null else MailView.Captured(c.title, c.addr, c.lastText, account = c.context)

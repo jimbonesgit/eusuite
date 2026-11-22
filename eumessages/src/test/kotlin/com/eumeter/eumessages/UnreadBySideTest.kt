@@ -32,6 +32,9 @@ class UnreadBySideTest {
         assertEquals("unread in Messages", widgetSide(4, Rules.MESSAGES))
         assertEquals("unread conversations", widgetSide(4, null))
         assertEquals("unread conversation", widgetSide(1, null))
+        // mail off: the app has no side called "Messages", so the widget says the plain thing (Jim, 2026-11-22)
+        assertEquals("unread conversations", widgetSide(4, Rules.MESSAGES, sides = false))
+        assertEquals("unread conversation", widgetSide(1, Rules.MESSAGES, sides = false))
     }
 
     @Test fun snapshotKeepsOnlyWhatWasUnreadWithItsCount() {

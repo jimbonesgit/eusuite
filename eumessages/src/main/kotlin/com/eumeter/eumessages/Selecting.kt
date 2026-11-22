@@ -130,6 +130,8 @@ internal fun InboxSelectionBar(
                 if (picked.isNotEmpty()) DropdownMenuItem({ Text(if (allPinned) "Unpin" else "Pin to top") }, { more = false; val on = !allPinned; each(end = false) { store.setPinned(it.id, on) } })
                 if (picked.size == 1 && pickedMail.isEmpty()) DropdownMenuItem({ Text("More for ${picked[0].title}…") }, { more = false; one = true })
                 if (pickedMail.size == 1 && picked.isEmpty()) DropdownMenuItem({ Text("Open in eumail") }, { more = false; selection.clear(); Eumail.open(context, pickedMail[0]) })
+                // a mail row's way out of mail altogether (both of Settings › Mail's switches off; the chip has Undo)
+                if (pickedMail.isNotEmpty() || picked.any { it.kind == Rules.EMAILS }) DropdownMenuItem({ Text(MailView.STOP_TITLE) }, { more = false; selection.clear(); stopShowingMail(context, store, chips) })
             }
             picked.singleOrNull()?.let { c -> oneMenu(c, one) { one = false } }
         }

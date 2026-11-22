@@ -67,6 +67,18 @@ class DeskEumail(
     /** The choice in force ([MailView.inForce]): neither switch on = only messages, no Email tab, eumail not asked. */
     fun effective(): MailView.Shows = MailView.inForce(store.mailAlone, on(), shows())
 
+    /**
+     * STOP SHOWING MAIL HERE ([MailView.STOP_TITLE], the phone's own act): both of Settings › Mail's switches
+     * off at once. Nothing kept is deleted (mail programs' conversations stay in the store, hidden, as with
+     * the switch itself) and eumail is no longer asked. Returns the way back: the switches as they stood.
+     */
+    fun stopShowing(): () -> Unit {
+        val alone = store.mailAlone; val eumail = fromEumail()
+        if (eumail) setFromEumail(false)
+        if (alone) store.mailAlone = false
+        return { if (eumail) setFromEumail(true); if (alone) store.mailAlone = true }
+    }
+
     /** The inboxes the person chose ("<account>/<folder>"); null = every account's Inbox. */
     fun picked(): Set<String>? =
         if (store.pref("mailPicked") != "1") null else store.pref("mailInboxes").split('\n').filter { it.isNotBlank() }.toSet()
@@ -160,7 +172,7 @@ class DeskEumail(
 
         /** A conversation as the no-doubles rule reads it (MailView.withoutDoubles): only a mail program's can be a double of eumail's. */
         fun captured(c: Conv): MailView.Captured? =
-            if (!isMailSource(c.pkg)) null else MailView.Captured(c.title, c.addr, c.lastText, c.lastTime)
+            if (!isMailSource(c.pkg)) null else MailView.Captured(c.title, c.addr, c.lastText, account = c.context)
 
         /**
          * THE UNREAD COUNT FOR WHAT IS SELECTED (Jim, 2026-11-21: "the unread number in eumessages isnt

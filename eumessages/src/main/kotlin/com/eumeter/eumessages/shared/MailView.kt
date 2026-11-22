@@ -19,7 +19,8 @@ import org.json.JSONObject
  *  - [EUMAIL_TITLE]: eumail's inboxes, read over the family seam (eumail
  *    installed). ALL OF EUMAIL'S MAIL COMES THROUGH ITS SEAM, read when a
  *    screen asks and never written down: eumessages keeps no copy of it.
- * With both on, a mail both ways tell of shows once, as eumail's ([withoutDoubles]).
+ * With both on, a mail both ways tell of shows once, as eumail's ([withoutDoubles]);
+ * one item where the mail is turns both off again ([STOP_TITLE]).
  * Once mail shows at all the person chooses how ([Shows]) and which of
  * eumail's inboxes ([Inbox]).
  *
@@ -157,13 +158,16 @@ object MailView {
 
     // ── both switches on: one mail, one row ─────────────────────────────────
 
-    /** A conversation eumessages itself took from a mail app's notifications, as far as the rule below reads it. */
-    data class Captured(val name: String, val address: String, val text: String, val time: Long)
-
-    /** A notification comes after its mail was sent, by however long the mail app took to fetch it. */
-    const val SAME_MAIL_SLACK_MS = 2 * 60 * 60 * 1000L
+    /**
+     * A conversation eumessages itself took from a mail app's notifications, as far as the rule below reads it:
+     * who wrote ([name], [address]), the notification's words ([text]) and, where the mail app said it, the
+     * account the mail came to ([account]: what it wrote under the notification, when that is an address).
+     */
+    data class Captured(val name: String, val address: String, val text: String, val account: String = "")
 
     private fun plain(s: String) = s.trim().lowercase()
+    private val anAddress = Regex("[^\\s<>()\",;]+@[^\\s<>()\",;]+")
+    private fun addressIn(s: String) = anAddress.find(s)?.value?.let(::plain).orEmpty()
 
     /** The same sender: by address when both give one (then only the address decides), else by name. */
     fun sameSender(c: Captured, t: Thread): Boolean {
@@ -173,26 +177,70 @@ object MailView {
         return n.isNotEmpty() && (n == plain(t.from) || n == b)
     }
 
+    /** A subject long enough to be told from another mail's ("Hi", "Re:" are nobody's). */
+    const val SUBJECT_TELLS = 8
+
+    /** The second way to the same mail: the thread's subject stands in the notification's words, and the two do not name different addresses. */
+    private fun sameSubject(c: Captured, t: Thread): Boolean {
+        val s = plain(t.subject)
+        if (s.length < SUBJECT_TELLS || s !in plain(c.text)) return false
+        val a = plain(c.address); val b = plain(t.address)
+        return !('@' in a && '@' in b && a != b)
+    }
+
     /**
-     * Is [c] a mail eumail's [threads] already show? Same sender, and either
-     * eumail's thread is as new as what the notification told of (within
-     * [SAME_MAIL_SLACK_MS]) or the thread's subject stands in the
-     * notification's words. Deliberately narrow: a mail to an account eumail
-     * doesn't hold must stay visible, so anything unsure is shown.
+     * The addresses of the accounts whose mail eumail shows here (the chosen inboxes' accounts): what
+     * [doubled] holds a notification's account against. Null = eumail didn't say (closed, silent).
      */
-    fun doubled(c: Captured, threads: List<Thread>): Boolean = threads.any { t ->
-        sameSender(c, t) && (t.time >= c.time - SAME_MAIL_SLACK_MS || (t.subject.isNotBlank() && plain(t.subject) in plain(c.text)))
+    fun heldAddresses(accounts: List<Account>?, picked: Set<String>?): Set<String>? {
+        if (accounts.isNullOrEmpty()) return null
+        val shown = chosen(accounts, picked).map { it.account }.toSet()
+        return accounts.filter { it.id in shown }.map { plain(it.address) }.filter { '@' in it }.toSet()
+    }
+
+    /**
+     * Is [c] mail that eumail's [threads] already show? (Jim, 2026-11-22: no duplicates.) THE RULE: eumail
+     * lists a thread from the same sender — or one whose subject stands in the notification's words. NO
+     * CLOCK IN IT: a notification comes whenever the mail app fetched (a laptop asleep all night announces
+     * the night's mail in the morning), so any limit in hours let late mail show twice. The one thing that
+     * keeps a row: the notification names the account it came to and that is not one of eumail's
+     * ([held], [heldAddresses]) — eumail cannot have that mail, so it stays where it can be read.
+     */
+    fun doubled(c: Captured, threads: List<Thread>, held: Set<String>? = null): Boolean {
+        val to = addressIn(c.account)
+        if (to.isNotEmpty() && held != null && to !in held) return false
+        return threads.any { t -> sameSender(c, t) || sameSubject(c, t) }
     }
 
     /**
      * NO MAIL TWICE: with both switches on, a conversation taken from a mail
-     * app's notifications steps aside for eumail's row of the same mail
+     * app's notifications steps aside for eumail's row of the same sender's mail
      * (eumail's is the real thing: it opens, answers and marks read). It is
      * only left out of the list; nothing kept is deleted. [captured] = null
      * for anything that is not such a conversation (chats, texts).
      */
-    fun <C> withoutDoubles(convs: List<C>, threads: List<Thread>, captured: (C) -> Captured?): List<C> =
-        if (threads.isEmpty()) convs else convs.filterNot { c -> captured(c)?.let { doubled(it, threads) } == true }
+    fun <C> withoutDoubles(convs: List<C>, threads: List<Thread>, held: Set<String>? = null, captured: (C) -> Captured?): List<C> =
+        if (threads.isEmpty()) convs else convs.filterNot { c -> captured(c)?.let { doubled(it, threads, held) } == true }
+
+    // ── stop showing mail, in one act ───────────────────────────────────────
+    /**
+     * Jim, 2026-11-22: "a way to say unlink email quickly easily, to undo for users who might now want to
+     * switch over to eumail and not keep them linked." One item where the mail is (the Email side's gear, a
+     * mail row's menu): both of Settings › Mail's switches off at once, a chip that says so with Undo.
+     * Nothing kept is deleted, and nothing in eumail or the mail apps changes.
+     */
+    const val STOP_TITLE = "Stop showing mail here"
+    /** The chip after it: what happened and where it is turned back on (a chip with Undo is one line). */
+    const val STOP_DONE = "Mail off here · Settings › Mail"
+    /** Said once, on the Email side, to whoever's mail was kept on from before mail became off by default ([keptHintDue]). */
+    const val KEPT_LINE = "Mail is still shown here, as it was before."
+
+    /**
+     * WHO IS TOLD ONCE: an install whose mail was showing when this update first looked — kept on by the
+     * keep-what-was-set-up rules, not switched on in Settings › Mail since (there the person has just seen
+     * the switches). Judged once and written down by each app; a new install never is.
+     */
+    fun keptHintDue(alone: Boolean, fromEumail: Boolean): Boolean = alone || fromEumail
 
     // ── links into eumail ───────────────────────────────────────────────────
     fun openLink(t: Thread) = com.eumeter.common.EuLink(EUMAIL, "thread", t.id, label = t.subject)

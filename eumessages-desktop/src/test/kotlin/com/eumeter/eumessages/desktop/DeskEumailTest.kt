@@ -214,9 +214,26 @@ class DeskEumailTest {
         bus.take(Note("Thunderbird", "Carol", "Budget", ":1.9", 2, exe = "/usr/bin/thunderbird"))
         bus.take(Note("Signal", "Ann", "hi", ":1.5", 3, exe = "/opt/Signal/signal-desktop"))
         val convs = s.conversations(null, "", false, false).map { it.conv }
-        // eumail lists Ann's thread "Zebra crossing" (the fake's mail is from long ago: the subject is what matches)
-        val left = MailView.withoutDoubles(convs, MailView.threads(threadsJson), DeskEumail::captured)
+        // eumail lists Ann's thread (the fake's mail is from long ago, the notification from now: no clock in the rule)
+        val left = MailView.withoutDoubles(convs, MailView.threads(threadsJson), captured = DeskEumail::captured)
         assertEquals(setOf("Carol" to "desktop:thunderbird", "Ann" to Sources.SIGNAL), left.map { it.title to it.pkg }.toSet())
+    }
+
+    @Test fun stopShowingMailTurnsBothOffKeepsEverythingAndUndoes() {
+        val s = fresh(); val bus = Bus(s); val m = eumailOf(s)
+        s.mailAlone = true; m.setFromEumail(true)
+        bus.take(Note("Thunderbird", "Carol", "Budget", ":1.9", 2, exe = "/usr/bin/thunderbird"))
+        assertEquals(1, s.conversations(null, "", false, false).size)
+        val back = m.stopShowing()
+        assertFalse(s.mailAlone); assertFalse(m.on()); assertEquals(MailView.Shows.MAIL_ELSEWHERE, m.effective())
+        assertTrue("hidden, not deleted", s.conversations(null, "", false, false).isEmpty())
+        back()
+        assertTrue(s.mailAlone); assertTrue(m.on())
+        assertEquals("what was kept shows again", 1, s.conversations(null, "", false, false).size)
+        // only what was on comes back: a person with eumail's side alone does not get the other switched on by Undo
+        s.mailAlone = false
+        m.stopShowing()()
+        assertFalse(s.mailAlone); assertTrue(m.on())
     }
 
     @Test fun noCopyOfMailIsKept() {
