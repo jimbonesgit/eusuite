@@ -5,4 +5,5 @@
     <color name="eu_background">#14110E</color>
     <color name="eu_surface">#1C1815</color>
     <color name="eu_on_surface">#E4DACD</color>
+    <color name="eu_outline_variant">#332C26</color>
 </resources>

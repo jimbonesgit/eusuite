@@ -146,3 +146,14 @@ which holds the build packages and a Node 22, since the release wants Node
   `QT_VERSION` in `fetch_qt.sh`, rebuild (minutes; the engine is not
   rebuilt). Started offscreen from the staged tree in an empty home: it
   came up and stayed up. Never installed, never seen in a window.
+
+**The phone's look, second pass (2026-11-22 evening, Jim's answers 8 to 10).**
+The editor's phone bar reads as a family bar, by CSS alone (`branding.css`):
+way out first, undo/redo beside it, tools at the end, "More" last; Back,
+Done, Undo, Redo, Add are the family's glyphs. The start screen's bar is flat
+on the page with a divider, the new-document labels rounded, Settings on the
+family ground with plain section names (`apply.py`, `branding/android/`).
+Laid twice on both trees (second run writes nothing); the phone app rebuilt
+and the APK carries the new CSS and resources (Gradle re-runs `make` in
+`browser/` on every build, so a changed `branding.css` is always picked up).
+Seen only in a static mock of the bar in headless Chrome; never on a phone.

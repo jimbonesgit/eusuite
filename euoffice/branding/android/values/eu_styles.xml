@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euoffice: Settings' section names in the text colour (docs/FAMILY_UI.md §8: a section's name is
+     a heading; the accent is kept for what can be pressed). The preference library paints them in
+     the accent from its own overlay, which wins over the activity's theme, hence an overlay of ours;
+     euoffice/android/apply.py names it on LibreOfficeTheme.Base (preferenceTheme). -->
+<resources>
+    <style name="EuofficePreferences" parent="PreferenceThemeOverlay">
+        <item name="preferenceCategoryTitleTextColor">?android:attr/textColorPrimary</item>
+    </style>
+</resources>

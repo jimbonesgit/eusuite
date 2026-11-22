@@ -88,3 +88,67 @@
 	top: 7px;
 	left: 0;
 }
+
+/* ── A phone's top bar, arranged and drawn as a family bar ─────────────────
+ * Jim 2026-11-22, on the menu: "location certainly, style can also be more
+ * consistent in places where icons might as well be shared". The family's
+ * bar (docs/FAMILY_UI.md §5; the shared file editor in ui-core is the model
+ * for an editor): the way out FIRST, undo and redo beside it, the page's
+ * tools at the END and the one "More" last of all. Upstream packs everything
+ * but the way out against the end, so the menu read as one more tool in a
+ * crowd. Here the bar's own spacers (upstream's, between redo and the tools)
+ * take the room instead of the row's:
+ *
+ *   upstream   ‹ ................. ↶ ↷  A  +  ▭  ≡
+ *   here       ←  ↶ ↷ .................  A  +  ▭  ⋮
+ *
+ * "More" stays last at the end: that is where every family bar has it.
+ * Phone only: `.mobile` is put on the wrapper by upstream on a small screen,
+ * and #toolbar-mobile-back has no width anywhere else. */
+#toolbar-wrapper.mobile #toolbar-row > .ui-spacer {
+	display: none;
+}
+#toolbar-wrapper.mobile #toolbar-up {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+/* The family's glyphs where the action is plainly the family's (FAMILY_UI §4:
+ * Back, Done, Undo, Redo, Add; Material's outlined paths, Apache-2.0), drawn
+ * in the bar's own text colour so they follow light and dark. Collabora's
+ * document tools (formatting, comments, tracked changes) keep their icons.
+ * The way out was a thin chevron (and a blue tick while editing). */
+#toolbar-mobile-back.editmode-off,
+#toolbar-mobile-back.editmode-on {
+	background: var(--color-main-text) !important;
+	-webkit-mask: var(--eu-glyph) center / 24px no-repeat;
+	mask: var(--eu-glyph) center / 24px no-repeat;
+}
+#toolbar-mobile-back.editmode-off {
+	--eu-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z'/%3E%3C/svg%3E");
+}
+#toolbar-mobile-back.editmode-on {
+	--eu-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z'/%3E%3C/svg%3E");
+}
+html[dir='rtl'] #toolbar-mobile-back.editmode-off {
+	transform: scaleX(-1);
+}
+/* Undo, redo and insert are pictures inside buttons: the picture keeps its
+ * place unseen and the button is drawn through the family's glyph. */
+#toolbar-wrapper.mobile #toolbar-up :is(#undo, #redo, #insertion_mobile_wizard) > .unobutton {
+	background: var(--color-main-text);
+	-webkit-mask: var(--eu-glyph) center / 24px no-repeat;
+	mask: var(--eu-glyph) center / 24px no-repeat;
+}
+#toolbar-wrapper.mobile #toolbar-up :is(#undo, #redo, #insertion_mobile_wizard) > .unobutton > * {
+	visibility: hidden;
+}
+#toolbar-wrapper.mobile #toolbar-up #undo {
+	--eu-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z'/%3E%3C/svg%3E");
+}
+#toolbar-wrapper.mobile #toolbar-up #redo {
+	--eu-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18.4,10.6C16.55,8.99 14.15,8 11.5,8c-4.65,0 -8.58,3.03 -9.96,7.22L3.9,16c1.05,-3.19 4.05,-5.5 7.6,-5.5 1.95,0 3.73,0.72 5.12,1.88L13,16h9V7l-3.6,3.6z'/%3E%3C/svg%3E");
+}
+#toolbar-wrapper.mobile #toolbar-up #insertion_mobile_wizard {
+	--eu-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'/%3E%3C/svg%3E");
+}

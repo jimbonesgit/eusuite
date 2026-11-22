@@ -27,7 +27,10 @@ What it lays (docs/EUOFFICE.md has the why):
   - the start screen's bar the family's way (docs/FAMILY_UI.md §5, §6): no
     hamburger and no side drawer (it held only Settings and About under an
     empty black header); the gear, last at the top right, holds them, its
-    last item "Open settings" (the gear's picture is layer-only)
+    last item "Open settings" (the gear's picture is layer-only); the bar
+    flat on the page's ground with a divider under it; the new-document
+    labels rounded; Settings on the family ground, its section names in the
+    text colour (the editor's own top bar is CSS: branding/branding.css)
   - Microsoft formats first: a new document is .docx / .xlsx / .pptx
   - the APK carries euoffice's fonts (Gelasio, Selawik) and the thesaurus
     files of the dictionaries upstream already bundles
@@ -140,7 +143,12 @@ def main(src):
          '        <item name="colorAccent">@color/eu_accent</item>\n'
          '        <item name="colorControlActivated">@color/eu_accent</item>\n'
          '        <item name="android:colorBackground">@color/eu_background</item>\n'
+         '        <item name="android:windowBackground">@color/eu_background</item>\n'
+         '        <item name="preferenceTheme">@style/EuofficePreferences</item>\n'
          '    </style>\n'),
+        ("the new-document labels on the family's surface, corners 8 dp (eu_label.xml, branding folder)",
+         '        <item name="android:background">?android:attr/colorPrimary</item>\n',
+         '        <item name="android:background">@drawable/eu_label</item> <!-- euoffice -->\n'),
         ("recent documents' names readable in dark mode (were always black)",
          '        <item name="android:textColor">@android:color/black</item>\n',
          '        <item name="android:textColor">?android:attr/textColorPrimary</item> <!-- euoffice -->\n'),
@@ -153,6 +161,31 @@ def main(src):
          '                app:backgroundTint="@color/background_normal"\n',
          '                app:backgroundTint="@color/eu_surface"\n'
          '                app:tint="@color/eu_on_surface"\n'),
+        # 2b · THE START SCREEN'S BAR FLAT ON THE PAGE (Jim 2026-11-22, question 10a; docs/FAMILY_UI.md §5:
+        #      "a plain row on the page's own background: no coloured band, no elevation", a divider under it).
+        #      Here and not on the theme: colorPrimary also paints the new-document buttons, which keep it.
+        ("start screen: the bar on the page's ground, no shadow",
+         '        <com.google.android.material.appbar.AppBarLayout\n'
+         '            android:layout_width="match_parent"\n'
+         '            android:layout_height="wrap_content">\n',
+         '        <com.google.android.material.appbar.AppBarLayout\n'
+         '            android:layout_width="match_parent"\n'
+         '            android:layout_height="wrap_content"\n'
+         '            android:background="?android:attr/colorBackground"\n'
+         '            app:elevation="0dp">\n'),
+        ("start screen: the bar itself casts no shadow",
+         '                android:elevation="3dp"\n'
+         '                app:theme="@style/LibreOfficeTheme.Base"\n',
+         '                android:elevation="0dp"\n'
+         '                app:theme="@style/LibreOfficeTheme.Base"\n'),
+        ("start screen: the divider under the bar (it leaves and returns with the bar)",
+         '                app:layout_scrollFlags="enterAlways|scroll" />\n',
+         '                app:layout_scrollFlags="enterAlways|scroll" />\n\n'
+         '            <View\n'
+         '                android:layout_width="match_parent"\n'
+         '                android:layout_height="1dp"\n'
+         '                android:background="@color/eu_outline_variant"\n'
+         '                app:layout_scrollFlags="enterAlways|scroll" />\n'),
     ])
     # 3 · Microsoft formats first (Jim 2026-11-20: "all microsoft compatibility to start"):
     #     a new document is a .docx / .xlsx / .pptx (upstream ships those blank templates too)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euoffice: the ground of the start screen's new-document labels: the family's surface with the
+     family's small corner (docs/FAMILY_UI.md §2: 8 dp). Upstream: a square of colorPrimary. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/eu_surface" />
+    <corners android:radius="8dp" />
+</shape>
