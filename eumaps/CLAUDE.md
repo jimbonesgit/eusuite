@@ -126,3 +126,5 @@ where the spec left them open.
   `words/collisions.json`. A word you are not sure of goes in the file's
   `unsure` (not loaded), never into matching. The language typed never reaches
   a server. Tests: `tests/languages.test.js`, `tests/languages.test.html`.
+
+- Zoom tiers (what is drawn, named, tappable and fetched at each zoom): `docs/ZOOM.md`. In a row of chips only what searches or filters is a chip; what opens something is a "door" (`docs/DECISIONS.md`, 2026-11-22).

@@ -111,6 +111,10 @@ export async function usabilityTests({ ok, eq, section }) {
   renderQuickKinds(quick, { food: [{ kind: 'restaurant', label: 'Restaurant' }], onPick() {}, onMore() {}, onSaved: () => door++ });
   quick.querySelector('[data-act="saved-door"]').click();
   eq([[...quick.querySelectorAll('button')].map((b) => b.textContent), door], [['Saved', 'Restaurant', 'More kinds'], 1], 'the Saved door is on the main screen, first in the row');
+  // One look, one behaviour (2026-11-22): what opens a list is not a chip — it cannot be read as a filter that is on.
+  const doors = [...quick.querySelectorAll('.door')], chipsIn = [...quick.querySelectorAll('.chip')];
+  eq([doors.map((b) => b.dataset.act), doors.every((b) => !b.classList.contains('chip') && b.getAttribute('aria-haspopup') === 'dialog' && b.lastElementChild.tagName.toLowerCase() === 'svg'), chipsIn.map((b) => b.dataset.kind), [...quick.children].map((n) => (n.classList.contains('tool-rule') ? '|' : n.classList.contains('door') ? 'door' : 'chip')).join(' ')],
+    [['saved-door', 'more-kinds'], true, ['restaurant'], 'door | chip | door'], 'Saved and More kinds are doors (words and a ›, set apart by a rule); only what searches is a chip');
 
   const menu = document.createElement('div');
   let marked = 0;

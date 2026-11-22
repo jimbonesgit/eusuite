@@ -5,12 +5,96 @@
 import { SHOP_KINDS } from './kinds.js';
 import { AREA_PAD, MIN_HALF_SPAN_M } from './area.js';
 
+/**
+ * ZOOM IS A DIMENSION (Jim, 2026-11-22; docs/ZOOM.md). What the map is FOR changes with how far
+ * out it is, in five tiers — each the zoom it starts at:
+ *   street   ≥ 15  every place a dot, every name where it has room
+ *   district ≥ 12  every place a dot; the LABEL_TOP_N leaders named and numbered; places are FETCHED from here in
+ *   city     ≥ 10  places are small quiet points (where they gather, not which they are); only the
+ *                  CITY_LABEL_N leaders are named; nothing is fetched, the list does not follow the map
+ *   country  ≥ 5   NO place is drawn, named or tappable: the map is geography (cities, regions, borders, water)
+ *   world    < 5   the same, for whole continents
+ * Below `city` only what is the person's own stays: saved stars (smaller, quieter), the open
+ * card's dot (unnamed, not a target), the location dot, a drawn route.
+ */
+export const TIERS = { street: 15, district: 12, city: 10, country: 5 };
+/** The tier of a zoom: 'street' | 'district' | 'city' | 'country' | 'world'. */
+export function tierOf(zoom) {
+  return zoom >= TIERS.street ? 'street' : zoom >= TIERS.district ? 'district' : zoom >= TIERS.city ? 'city' : zoom >= TIERS.country ? 'country' : 'world';
+}
+/** Places are asked for (a server, the device, the map's own tiles) only from this zoom in. */
+export const FETCH_MIN_ZOOM = TIERS.district;
+/** Below this zoom no place is drawn, named or tappable. */
+export const PLACES_MIN_ZOOM = TIERS.city;
+/** In the city tier this many places are named. */
+export const CITY_LABEL_N = 3;
+/** In the city tier dots fade towards its far end (× this at PLACES_MIN_ZOOM, full at the district tier). */
+export const CITY_FADE = 0.55;
+
 /** With a search, this many results from the head of the list stand out on the map. */
 export const TOP_N = 10;
-/** This many results from the head of the list are named on the map at any zoom… */
+/** This many places are named on the map from the district tier in — open ones first (mapPriority)… */
 export const LABEL_TOP_N = 12;
 /** …and from this zoom every result is, wherever there is room for its name. */
-export const LABEL_ALL_ZOOM = 15;
+export const LABEL_ALL_ZOOM = TIERS.street;
+
+/**
+ * OPEN BEFORE CLOSED ON THE MAP (Jim, 2026-11-22: "closed places are being named and prioritized
+ * for taps above open ones"). The list keeps its own order (search.js THE ORDER); the MAP gives its
+ * room and the finger to places open now first, then hours unknown, then closed — the list's order
+ * within each. `open` is search.js openRank: 0 open, 1 unknown, 2 closed.
+ *   names: placed in mapPriority order; the leaders named first are the head of THAT order;
+ *   dots:  an open dot is drawn over a closed one; a closed one is quieter (CLOSED_DIM, CLOSED_LABEL);
+ *   taps:  the finger's distance to each dot under it, plus TAP_PENALTY px — so where dots touch
+ *          or overlap the open one is taken, and a closed one is taken only when the finger is
+ *          plainly on it (pickTap).
+ */
+export const CLOSED_DIM = 0.55;        // a closed place's dot in a search: × this (before a search LIT.closed already says it)
+export const CLOSED_LABEL = '#8E8377'; // a closed place's name
+export const TAP_PENALTY = [0, 5, 10]; // px added to the finger's distance: open, unknown, closed
+
+/** For each result (given as its openRank, in the list's order) its place in the map's order: 0 = first named. */
+export function mapPriority(openRanks) {
+  const idx = openRanks.map((_, i) => i).sort((a, b) => openRanks[a] - openRanks[b] || a - b);
+  const pos = new Array(openRanks.length);
+  idx.forEach((i, at) => { pos[i] = at; });
+  return pos;
+}
+
+/** Which of the dots under a finger a tap takes: cands = [{ d: px from the finger, open: 0|1|2, order }] → its index, −1 for none. */
+export function pickTap(cands) {
+  let best = -1, bestCost = Infinity;
+  cands.forEach((c, i) => {
+    const cost = c.d + (TAP_PENALTY[c.open] ?? TAP_PENALTY[1]);
+    if (cost < bestCost || (cost === bestCost && best >= 0 && (c.order ?? 0) < (cands[best].order ?? 0))) { bestCost = cost; best = i; }
+  });
+  return best;
+}
+
+/**
+ * A name the MAP draws, tapped while exploring (country and world tiers): what it is and how far in
+ * a tap on it goes — from what the map's own tiles carry (OpenMapTiles `place`, `water_name`,
+ * `mountain_peak`, `park`), nothing asked of anyone. zoom null = stay at this zoom, only centre it.
+ */
+export const GEO_LAYERS = new Set(['place', 'water_name', 'mountain_peak', 'park', 'aerodrome_label']);
+const GEO_ZOOM = { continent: 3, country: 5, state: 7, province: 7, region: 7, island: 9, city: FETCH_MIN_ZOOM, town: 13, village: 14, suburb: 14, quarter: 14, neighbourhood: 15, hamlet: 15 };
+const GEO_WORD = { state: 'Region', province: 'Region', mountain_peak: 'Peak', water_name: 'Water', aerodrome_label: 'Airport', park: 'Park' };
+export function geoFromLabel(f, { lang = 'en', zoom = 0, imperial = false } = {}) {
+  const p = f?.properties || {};
+  if (!GEO_LAYERS.has(f?.sourceLayer)) return null;
+  const local = p.name || p['name:latin'] || '';
+  const mine = p[`name:${lang}`] || p[`name_${lang}`] || '';
+  const name = mine || local || p.name_en || p['name:en'] || '';
+  if (!name || f.geometry?.type !== 'Point') return null;
+  const cls = f.sourceLayer === 'place' ? String(p.class || 'place') : f.sourceLayer === 'water_name' ? String(p.class || 'water') : f.sourceLayer;
+  const word = GEO_WORD[cls] || cls.replace(/_/g, ' ');
+  let what = `${word[0].toUpperCase()}${word.slice(1)}`;
+  if (f.sourceLayer === 'mountain_peak' && (imperial ? p.ele_ft : p.ele)) what += ` · ${imperial ? `${p.ele_ft} ft` : `${p.ele} m`}`;
+  const [lon, lat] = f.geometry.coordinates;
+  const target = f.sourceLayer === 'place' ? GEO_ZOOM[cls] ?? null : null;
+  // Each tap goes further in: never out, and at least one zoom level when it moves at all.
+  return { name, local: local && local !== name ? local : '', what, cls, lat, lon, zoom: target == null ? null : Math.max(target, Math.min(zoom + 1, FETCH_MIN_ZOOM)) };
+}
 
 /** Radius in px, colour and opacity per rank. */
 export const DOT = {
@@ -51,7 +135,7 @@ export const LIT = { open: 1, closed: 0.35, unknown: 0.7 };
  *   scale at FAR_ZOOM = far × (1 − crowdShrink × crowd);  at MID_ZOOM = mid × (1 − crowdShrink/2 × crowd)
  * `crowd` (0‥1) = how many other places stand within CROWD_M metres, CROWD_N or more counting as 1.
  */
-export const DOT_SCALE = { farZoom: 12, far: 0.55, midZoom: 15, mid: 0.85, fullZoom: 17, crowdM: 40, crowdN: 6, crowdShrink: 0.4, minRadius: 2 };
+export const DOT_SCALE = { cityZoom: PLACES_MIN_ZOOM, city: 0.4, farZoom: 12, far: 0.55, midZoom: 15, mid: 0.85, fullZoom: 17, crowdM: 40, crowdN: 6, crowdShrink: 0.4, minRadius: 2 };
 
 /** crowd (0‥1) for each of `places` ({lat, lon}), in their order: a grid of CROWD_M cells, neighbours counted around each. */
 export function crowding(places, s = DOT_SCALE) {
@@ -77,7 +161,13 @@ export function crowding(places, s = DOT_SCALE) {
 /** A MapLibre expression: `base` (a number or an expression) scaled by zoom and the feature's `crowd`. */
 export function scaledByZoom(base, s = DOT_SCALE, floor = s.minRadius) {
   const at = (k, shrink) => ['max', floor, ['*', base, k, ['-', 1, ['*', shrink, ['coalesce', ['get', 'crowd'], 0]]]]];
-  return ['interpolate', ['linear'], ['zoom'], s.farZoom, at(s.far, s.crowdShrink), s.midZoom, at(s.mid, s.crowdShrink / 2), s.fullZoom, base];
+  return ['interpolate', ['linear'], ['zoom'], s.cityZoom, at(s.city, s.crowdShrink), s.farZoom, at(s.far, s.crowdShrink), s.midZoom, at(s.mid, s.crowdShrink / 2), s.fullZoom, base];
+}
+
+/** `expr` (an opacity) faded through the city tier: × CITY_FADE at its far end, itself from the district tier in. */
+export function fadedInCity(expr) {
+  // (The open card's dot is never faded.)
+  return ['interpolate', ['linear'], ['zoom'], PLACES_MIN_ZOOM, ['case', ['==', ['get', 'rank'], 'active'], expr, ['*', CITY_FADE, expr]], TIERS.district, expr];
 }
 
 /** The rank of the i-th result (0 = first in the list). */
@@ -127,7 +217,7 @@ const SORT_RULE = {
  * `minutes` = what route.js minutesLegend says about the minutes on the rows (measured or
  * estimated, from where, at what speed); with it, "nearest" means the fewest minutes.
  */
-const SHRINK = ` Zoomed out, and where places crowd together, every dot is drawn smaller (down to ${Math.round(DOT_SCALE.far * (1 - DOT_SCALE.crowdShrink) * 100)}%) so they do not cover each other; from zoom ${DOT_SCALE.fullZoom} they are full size. A tap still finds the nearest dot.`;
+const SHRINK = ` Zoomed out, and where places crowd together, every dot is drawn smaller (down to ${Math.round(DOT_SCALE.far * (1 - DOT_SCALE.crowdShrink) * 100)}%) so they do not cover each other; from zoom ${DOT_SCALE.fullZoom} they are full size. The finger’s target does not shrink with them.`;
 
 export function legendLines({ hasQuery, sort, mode, fromMe, minutes = '', fromName = '', general = false, likely = 0 }) {
   const pct = Math.round(DOT.dim.opacity * 100);
@@ -137,14 +227,16 @@ export function legendLines({ hasQuery, sort, mode, fromMe, minutes = '', fromNa
     ? `The ${TOP_N} results at the head of the list are the large dots (${DOT.top.radius} px, with a glow). Every other result is ${DOT.dim.radius} px. Size says where a place stands in the list, nothing about the place itself.${SHRINK}`
     : `Places to eat and drink are ${DOT.plain.radius} px; food shops are smaller (${DOT.shop.radius} px). With a search, the ${TOP_N} results at the head of the list become the large dots.${SHRINK}`]);
   lines.push(['Opacity', hasQuery
-    ? `Results after the first ${TOP_N} are faded to ${pct}%. Nothing else changes opacity.`
+    ? `Results after the first ${TOP_N} are faded to ${pct}%. A place closed now is fainter again (${Math.round(CLOSED_DIM * 100)}% of that), and its name is grey.`
     : `How lit a dot is says whether the place is open now by its OpenStreetMap hours: open in full, closed at ${Math.round(LIT.closed * 100)}%, hours unknown at ${Math.round(LIT.unknown * 100)}%. With a search, results after the first ${TOP_N} fade to ${pct}% instead.`]);
   // Beyond food, a result can be a guess from what its kind of place usually offers: drawn weaker, wherever it stands.
   if (hasQuery && (general || likely)) lines.push(['Likely', `A place that only likely has what you searched — its kind of place usually or sometimes does, no tag says so — is a small dot (${DOT.likely.radius} px) at ${lpct}%, even at the head of the list. A place that is it, or whose OpenStreetMap tags state it, is drawn in full.${likely ? ` ${likely} of these results ${likely === 1 ? 'is' : 'are'} likely.` : ''}`]);
   lines.push(['Colour', hasQuery
     ? 'Gold is the place whose card is open. Violet is a place known only from Google. The rest are amber or orange.'
     : `By kind of place: ${CATEGORIES.map((c) => `${c.label.toLowerCase()} ${COLOUR_WORD[c.id]}`).join(', ')}. Gold is the place whose card is open; violet, a place known only from Google.`]);
-  lines.push(['Names', `The first ${LABEL_TOP_N} in the list are named at any zoom; from zoom ${LABEL_ALL_ZOOM} every result is, where its name has room.`]);
+  lines.push(['Names', `Open places are named first: ${LABEL_TOP_N} places from zoom ${TIERS.district} — those open now, in the list’s order, then hours unknown, then closed (in grey). From zoom ${LABEL_ALL_ZOOM} every result is named, where its name has room. Further out than zoom ${TIERS.district} only ${CITY_LABEL_N} are.`]);
+  lines.push(['Taps', 'Where dots touch or overlap, a tap takes the open one; a closed place is taken when the finger is plainly on it.']);
+  lines.push(['Zoom', `Places are shown from zoom ${PLACES_MIN_ZOOM} in, and looked for from zoom ${FETCH_MIN_ZOOM}. Further out the map is for exploring — countries, regions, cities, water: no place is drawn or named there, only your saved stars; a tap on a city or a country goes to it.`]);
   const near = minutes ? 'the minutes it takes' : 'distance';
   lines.push(['Order', hasQuery && general
     ? `Match strength first: places that are what you searched or whose tags state it, then likely ones — “what it is for” before “usually” before “sometimes”. Then, for places people visit (sights, museums, stations), how prominent the place is: a Wikidata entry, a Wikipedia article, heritage listing, being a transport hub. ${sort === 'nearest' ? `Sorted Nearest: within each strength, by ${near}.` : `Then ${OPEN_RULE}. Then ${near}; for everyday needs (a pharmacy, a cash machine, toilets) nearness decides straight after match strength and open now.`}`

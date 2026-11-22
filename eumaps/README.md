@@ -104,6 +104,10 @@ been exercised against the live API yet.
   *Use OpenStreetMap's name search*, or an address of their own), **Search
   place names** asks it — on that tap only, after the ask that says what
   is sent (the words typed, nothing about where you are).
+- **Zoom is a dimension** (`docs/ZOOM.md`). Places are dots and names up
+  close, quiet points across a city, and gone from zoom 10 out: there the
+  map is geography, and a tap on a city, region or country goes to it. On
+  the map open places are named, drawn and tapped before closed ones.
 - **A map by itself.** Any name the map draws can be tapped for the same
   card. A long press marks a spot: what is there (the street the map shows,
   the nearest known place, the town — from the device), its coordinates to
@@ -135,7 +139,7 @@ eumaps/
 ├── worker/                  the Cloudflare Worker proxy (holds the Google key, caps, shared cache)
 ├── bake/                    bake.py (food layer, every other kind of place, the gazetteer) · bake_graph.py (walk/bike graph) from OpenStreetMap extracts · bake_countries.py (the country grid in web/data, from data already on the machine)
 ├── tests/                   validate_data.py (schemas) · engine.test.js + routing.test.js + general.test.js + languages.test.js (headless Chrome) · test_bake_graph.py
-└── docs/                    decisions and notes · KNOWLEDGE.md (how to add a word, a thing, an inference, a language; how a native speaker reviews one)
+└── docs/                    decisions and notes · ZOOM.md (what the map shows, names and fetches at each zoom) · KNOWLEDGE.md (how to add a word, a thing, an inference, a language; how a native speaker reviews one)
 ```
 
 ## Run it

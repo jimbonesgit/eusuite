@@ -36,6 +36,7 @@ const ICONS = {
   share: 'M18,16.08c-0.76,0 -1.44,0.3 -1.96,0.77L8.91,12.7c0.05,-0.23 0.09,-0.46 0.09,-0.7s-0.04,-0.47 -0.09,-0.7l7.05,-4.11c0.54,0.5 1.25,0.81 2.04,0.81 1.66,0 3,-1.34 3,-3s-1.34,-3 -3,-3 -3,1.34 -3,3c0,0.24 0.04,0.47 0.09,0.7L8.04,9.81C7.5,9.31 6.79,9 6,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3c0.79,0 1.5,-0.31 2.04,-0.81l7.12,4.16c-0.05,0.21 -0.08,0.43 -0.08,0.65 0,1.61 1.31,2.92 2.92,2.92s2.92,-1.31 2.92,-2.92c0,-1.61 -1.31,-2.92 -2.92,-2.92zM18,4c0.55,0 1,0.45 1,1s-0.45,1 -1,1 -1,-0.45 -1,-1 0.45,-1 1,-1zM6,13c-0.55,0 -1,-0.45 -1,-1s0.45,-1 1,-1 1,0.45 1,1 -0.45,1 -1,1zM18,20.02c-0.55,0 -1,-0.45 -1,-1s0.45,-1 1,-1 1,0.45 1,1 -0.45,1 -1,1z',
   openInNew: 'M19,19H5V5h7V3H5c-1.11,0 -2,0.9 -2,2v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2v-7h-2v7zM14,3v2h3.59l-9.83,9.83 1.41,1.41L19,6.41V10h2V3h-7z',
   down: 'M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6z',
+  next: 'M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z',
   up: 'M7.41,15.41L12,10.83l4.59,4.58L18,14l-6,-6 -6,6z',
   // Getting there: one icon per way of going (Material Outlined: DirectionsWalk, DirectionsBike, DirectionsTransit).
   walk: 'M13.5,5.5c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM9.8,8.9L7,23h2.1l1.8,-8 2.1,2v6h2v-7.5l-2.1,-2 0.6,-3C14.8,12 16.8,13 19,13v-2c-1.9,0 -3.5,-1 -4.3,-2.4l-1,-1.6c-0.4,-0.6 -1,-1 -1.7,-1 -0.3,0 -0.5,0.1 -0.8,0.1L6,8.3V13h2V9.6l1.8,-0.7',
@@ -120,16 +121,21 @@ export function kindWords(p, cuisines = 3) {
 // ── kinds before a search ─────────────────────────────────────────────────
 /**
  * The row under the search box while nothing is searched: FOOD first — a few kinds people
- * want most — then one "More kinds" for everything that is not food. A tap is a search.
+ * want most — then one "More kinds" for everything that is not food. A tap on a chip is a search.
+ * ONE LOOK, ONE BEHAVIOUR (Jim, 2026-11-22: "Saved" was an amber-edged chip among the chips, read
+ * as a filter switched on, and opened a list instead): what OPENS something — the saved places, the
+ * sheet of more kinds — is a DOOR: plain words with a › after them, no chip around it, set apart
+ * from the chips by a rule. Only what searches is a chip.
  * food: [{ kind, label }]
  */
 export function renderQuickKinds(container, { food = [], onPick, onMore, onSaved = null }) {
   container.replaceChildren();
   container.hidden = false;
   // The door to the saved places, on the main screen (2026-11-22): always there; with none saved yet its sheet says how to save one.
-  if (onSaved) container.append(el('button', { type: 'button', class: 'chip quick saved-door with-icon', dataset: { act: 'saved-door' }, 'aria-haspopup': 'dialog', title: 'Your saved places', onClick: onSaved }, icon('star'), el('span', { class: 'label' }, 'Saved')));
+  const door = (cls, act, label, onClick, lead = null, title = '') => el('button', { type: 'button', class: `door ${cls}`, dataset: { act }, 'aria-haspopup': 'dialog', ...(title ? { title } : {}), onClick }, lead, el('span', { class: 'label' }, label), icon('next'));
+  if (onSaved) container.append(door('saved-door', 'saved-door', 'Saved', onSaved, icon('star'), 'Your saved places: opens the list'), el('span', { class: 'tool-rule', 'aria-hidden': 'true' }));
   for (const f of food) container.append(el('button', { type: 'button', class: 'chip quick', dataset: { kind: f.kind }, onClick: () => onPick(f) }, el('span', { class: 'label' }, f.label)));
-  container.append(el('button', { type: 'button', class: 'chip quick more-kinds', dataset: { act: 'more-kinds' }, 'aria-haspopup': 'dialog', onClick: onMore }, el('span', { class: 'label' }, 'More kinds')));
+  container.append(el('span', { class: 'tool-rule', 'aria-hidden': 'true' }), door('more-kinds', 'more-kinds', 'More kinds', onMore));
 }
 
 /**

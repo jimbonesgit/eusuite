@@ -9,7 +9,7 @@ import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, D
 import { encodeState, parseState } from '../web/src/state.js';
 import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend } from '../web/src/ui.js';
 import { SearchSession, paddedArea, rigidArea, movedAway, inArea, MIN_HALF_SPAN_M, AREA_PAD } from '../web/src/area.js';
-import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, crowding, scaledByZoom, DOT_SCALE, LIT } from '../web/src/markers.js';
+import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, crowding, scaledByZoom, DOT_SCALE, LIT, TIERS, tierOf, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, mapPriority, pickTap, TAP_PENALTY, geoFromLabel, fadedInCity } from '../web/src/markers.js';
 import { nameSimilarity } from '../web/src/google.js';
 import { tilesForBounds, buildFoodQuery, tileBounds, OverpassClient, LiveError, LIVE, tileRects, planRequest, rectBounds, liveMessage, retryAfterSeconds, cleanEndpoints, waitWords, tileKey, lonToX, latToY } from '../web/src/overpass.js';
 import { keepArea, keptAreas, removeKept, clearUnkept } from '../web/src/keep.js';
@@ -681,7 +681,7 @@ async function main() {
     ok(/Nearest/.test(Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' })).Order) && !('Area' in Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' }))), 'Nearest is named when chosen; no area line before any search');
     const box = document.createElement('div'); let closed = 0;
     renderLegend(box, legendLines({ hasQuery: true, sort: 'evidence', mode: 'around' }), { onClose: () => closed++ });
-    ok(box.querySelector('[data-line="size"]') && box.querySelector('[data-line="opacity"]') && box.querySelectorAll('.legend-body p').length === 6, 'the legend draws a sentence each');
+    ok(box.querySelector('[data-line="size"]') && box.querySelector('[data-line="opacity"]') && box.querySelectorAll('.legend-body p').length === 8, 'the legend draws a sentence each');
     box.querySelector('.icon-btn').click(); eq(closed, 1, 'and closes');
     // The key: every kind of dot, drawn as the map draws it, with its meaning in words.
     eq(legendKey({ hasQuery: false }).map((k) => k.label), ['Open now', 'Closed now', 'Hours unknown', 'Food shop', 'Its card is open', 'Known only from Google'], 'before a search the key names open, closed, unknown, shops, the open card, Google');
@@ -699,8 +699,40 @@ async function main() {
     eq([c[0], c[9], c[10], c[11]], [1, 1 / DOT_SCALE.crowdN, 1 / DOT_SCALE.crowdN, 0], 'eight neighbours within 40 m → crowded (1); one neighbour 30 m off → 1/6; a lone place 0');
     eq(crowding([at(0, 0)]), [0], 'one place is never crowded');
     const e = scaledByZoom(7);
-    ok(e[0] === 'interpolate' && e[2][0] === 'zoom' && e[3] === DOT_SCALE.farZoom && e[e.length - 2] === DOT_SCALE.fullZoom && e[e.length - 1] === 7, 'radius: interpolated on zoom, full size from zoom 17');
+    ok(e[0] === 'interpolate' && e[2][0] === 'zoom' && e[3] === DOT_SCALE.cityZoom && e[5] === DOT_SCALE.farZoom && e[e.length - 2] === DOT_SCALE.fullZoom && e[e.length - 1] === 7, 'radius: interpolated on zoom, full size from zoom 17');
     ok(/smaller/.test(Object.fromEntries(legendLines({ hasQuery: false, sort: 'nearest' })).Size), 'and the legend says so');
+  }
+
+  section('zoom tiers (docs/ZOOM.md)');
+  {
+    eq([17, 15, 14.9, 12, 11.9, 10, 9.9, 5, 4.9, 1].map(tierOf), ['street', 'street', 'district', 'district', 'city', 'city', 'country', 'country', 'world', 'world'], 'five tiers, each from the zoom it starts at');
+    ok(FETCH_MIN_ZOOM === TIERS.district && PLACES_MIN_ZOOM === TIERS.city && LABEL_ALL_ZOOM === TIERS.street && PLACES_MIN_ZOOM < FETCH_MIN_ZOOM, 'places are looked for from the district tier, drawn from the city tier, all named from the street tier');
+    ok(DOT_SCALE.cityZoom === PLACES_MIN_ZOOM && DOT_SCALE.city < DOT_SCALE.far, 'in the city tier the dots are smaller still');
+    const f = fadedInCity(0.6);
+    ok(f[0] === 'interpolate' && f[2][0] === 'zoom' && f[3] === PLACES_MIN_ZOOM && f[5] === TIERS.district && f[6] === 0.6, 'and fade towards its far end');
+    const lg = Object.fromEntries(legendLines({ hasQuery: true, sort: 'evidence' }));
+    ok(lg.Zoom.includes(`zoom ${PLACES_MIN_ZOOM}`) && lg.Zoom.includes(`zoom ${FETCH_MIN_ZOOM}`) && /exploring/.test(lg.Zoom) && lg.Names.includes(`only ${CITY_LABEL_N}`), `the legend says it with the code's numbers: ${lg.Zoom}`);
+    // A name the map draws, tapped while exploring: what it is, and how far in the tap goes.
+    const label = (sourceLayer, properties, at = [12.37, 51.34]) => ({ sourceLayer, properties, geometry: { type: 'Point', coordinates: at } });
+    const de = geoFromLabel(label('place', { class: 'country', name: 'Deutschland', 'name:en': 'Germany' }), { lang: 'en', zoom: 3 });
+    eq([de.name, de.local, de.what, de.zoom, de.lat], ['Germany', 'Deutschland', 'Country', 5, 51.34], 'a country: its name in the reader’s language, the local one beside it, and a step in');
+    eq(geoFromLabel(label('place', { class: 'country', name: 'Lëtzebuerg' }), { zoom: 6.5 }).zoom, 7.5, 'tapped again from nearer, it goes one level further');
+    eq([geoFromLabel(label('place', { class: 'city', name: 'Leipzig' }), { zoom: 6 }).zoom, geoFromLabel(label('place', { class: 'state', name: 'Sachsen' }), { zoom: 4 }).what], [FETCH_MIN_ZOOM, 'Region'], 'a city: to where its places begin; a state is a region');
+    const peak = geoFromLabel(label('mountain_peak', { name: 'Mont Blanc', ele: 4808, ele_ft: 15774 }), { zoom: 6 });
+    eq([peak.what, peak.zoom, geoFromLabel(label('mountain_peak', { name: 'Mont Blanc', ele: 4808, ele_ft: 15774 }), { zoom: 6, imperial: true }).what, geoFromLabel(label('water_name', { name: 'Ostsee', class: 'sea' }), { zoom: 4 }).what], ['Peak · 4808 m', null, 'Peak · 15774 ft', 'Sea'], 'a peak says its height in the units chosen, a sea that it is one; neither changes the zoom');
+    eq([geoFromLabel(label('poi', { name: 'Konsum', class: 'grocery' }), { zoom: 6 }), geoFromLabel(label('place', { class: 'city' }), { zoom: 6 })], [null, null], 'a shop’s label is not geography; a label without a name is nothing');
+  }
+
+  section('open before closed on the map');
+  {
+    eq(mapPriority([2, 0, 1, 0, 2]), [3, 0, 2, 1, 4], 'names are placed open first, then hours unknown, then closed — the list’s order within each');
+    eq(mapPriority([1, 1, 1]), [0, 1, 2], 'all alike: the list’s order');
+    eq(pickTap([{ d: 2, open: 2, order: 0 }, { d: 8, open: 0, order: 5 }]), 1, 'two dots overlapping: the open one takes the tap though the closed one is nearer');
+    eq(pickTap([{ d: 1, open: 2, order: 0 }, { d: 14, open: 0, order: 5 }]), 0, 'the finger plainly on a closed dot, the open one well off: the closed one');
+    eq([pickTap([{ d: 6, open: 0, order: 4 }, { d: 3, open: 0, order: 9 }]), pickTap([{ d: 4, open: 1, order: 7 }, { d: 4, open: 1, order: 2 }]), pickTap([])], [1, 1, -1], 'alike: the nearest, then the earlier in the list; nothing under the finger, nothing');
+    ok(TAP_PENALTY[0] === 0 && TAP_PENALTY[1] < TAP_PENALTY[2] && TAP_PENALTY[2] <= 2 * DOT.plain.radius, 'a closed dot gives way by no more than two dots’ radius: it can always be tapped by itself');
+    const lg = Object.fromEntries(legendLines({ hasQuery: true, sort: 'evidence' }));
+    ok(/Open places are named first/.test(lg.Names) && /open one/.test(lg.Taps) && /closed now is fainter/.test(lg.Opacity), 'the legend says all three');
   }
 
   finish();

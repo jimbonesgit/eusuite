@@ -17,7 +17,7 @@ import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
 import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
-import { DOT, GOOGLE_ONLY_COLOR, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
+import { DOT, GOOGLE_ONLY_COLOR, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, TIERS, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, CLOSED_DIM, CLOSED_LABEL, mapPriority, pickTap, geoFromLabel, GEO_LAYERS, fadedInCity, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
 import { Chips, renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
@@ -34,12 +34,13 @@ const STYLE_URLS = {
   bright: 'https://tiles.openfreemap.org/styles/bright',
 };
 const DEFAULT_VIEW = { lat: 20, lon: 0, zoom: 1.6 }; // the world — nothing about a place is assumed
-const MIN_ZOOM_FOR_PLACES = 12;
+const MIN_ZOOM_FOR_PLACES = FETCH_MIN_ZOOM; // places are looked for from the district tier in (markers.js TIERS, docs/ZOOM.md)
 // Places and the location dot are map layers (drawn by the GPU with the tiles), never DOM
 // markers: a DOM marker is moved by CSS on every frame and visibly trails a pan or a pinch.
 const PLACES_SRC = 'eumaps-places';
 const PLACES_HIT = 'eumaps-places-hit';
-const LABEL_LAYERS = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-active'];
+const LABEL_LAYERS = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-city', 'eumaps-places-label-active'];
+const OPEN_FAR = 'eumaps-places-open-far'; // the open card's dot further out than any place is drawn: a mark, not a target
 const NUM_LAYER = 'eumaps-places-num'; // the list's first rows, numbered on their dots
 const ME_SRC = 'eumaps-me';
 const ROUTE_SRC = 'eumaps-route'; // the way to one place, in the family's accent
@@ -347,7 +348,7 @@ function initMap() {
   // slow or fail (tiles are a nicety; the list is the product).
   setStatus('');
   if (app.state.view) setTimeout(onMoveEnd, 0);
-  else setStatus('Zoom in to a city, or tap the location button for where you are.');
+  else setStatus(START_NOTE);
   const map = app.map;
   app.tileErrors ||= new Set();
   map.on('error', (e) => {
@@ -545,33 +546,43 @@ function ensureLayers() {
   if (!m.getSource(PLACES_SRC)) m.addSource(PLACES_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: app.placeFeatures } });
   if (!m.getSource(ME_SRC)) m.addSource(ME_SRC, { type: 'geojson', data: meFeatures() });
   // A wide invisible disc under each dot: a finger lands on it.
-  if (!m.getLayer(PLACES_HIT)) m.addLayer({ id: PLACES_HIT, type: 'circle', source: PLACES_SRC, paint: { 'circle-radius': 16, 'circle-color': '#000000', 'circle-opacity': 0 } });
-  if (!m.getLayer('eumaps-places-glow')) m.addLayer({ id: 'eumaps-places-glow', type: 'circle', source: PLACES_SRC, filter: ['==', ['get', 'rank'], 'top'], paint: { 'circle-radius': scaledByZoom(13), 'circle-color': DOT.top.color, 'circle-opacity': 0.3, 'circle-blur': 0.7 } });
+  // ZOOM TIERS (markers.js TIERS, docs/ZOOM.md): every layer of places starts at the city tier — further
+  // out nothing local is drawn, named or under the finger. In the city tier the target shrinks with the dots.
+  if (!m.getLayer(PLACES_HIT)) m.addLayer({ id: PLACES_HIT, type: 'circle', source: PLACES_SRC, minzoom: PLACES_MIN_ZOOM, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], PLACES_MIN_ZOOM, 9, TIERS.district, 16], 'circle-color': '#000000', 'circle-opacity': 0 } });
+  if (!m.getLayer('eumaps-places-glow')) m.addLayer({ id: 'eumaps-places-glow', type: 'circle', source: PLACES_SRC, minzoom: TIERS.district, filter: ['==', ['get', 'rank'], 'top'], paint: { 'circle-radius': scaledByZoom(13), 'circle-color': DOT.top.color, 'circle-opacity': 0.3, 'circle-blur': 0.7 } });
   // Size, colour and opacity all come from markers.js — the legend reads the same numbers.
   const byRank = (prop) => ['match', ['get', 'rank'], ...Object.entries(DOT).filter(([k]) => k !== 'plain').flatMap(([k, v]) => [k, v[prop]]), DOT.plain[prop]];
   // Before a search (ranks plain and shop): colour by kind of place, lit by open now (markers.js CATEGORIES, LIT).
   const unsearched = ['in', ['get', 'rank'], ['literal', ['plain', 'shop']]];
   const byCat = ['match', ['get', 'cat'], ...Object.entries(CATEGORY_COLOR).flatMap(([k, v]) => [k, v]), CATEGORY_COLOR.other];
+  const dotOpacity = ['case', unsearched, ['get', 'lit'], ['all', ['==', ['get', 'open'], 2], ['!=', ['get', 'rank'], 'active']], ['*', CLOSED_DIM, byRank('opacity')], byRank('opacity')];
   if (!m.getLayer('eumaps-places-dot')) {
     m.addLayer({
-      id: 'eumaps-places-dot', type: 'circle', source: PLACES_SRC,
+      id: 'eumaps-places-dot', type: 'circle', source: PLACES_SRC, minzoom: PLACES_MIN_ZOOM,
       layout: { 'circle-sort-key': ['get', 'sort'] },
       paint: {
         // Smaller zoomed out and where places crowd (markers.js DOT_SCALE); full size from zoom 17.
         'circle-radius': scaledByZoom(byRank('radius')),
         'circle-color': ['case', ['==', ['get', 'rank'], 'active'], DOT.active.color, ['==', ['get', 'src'], 'google'], GOOGLE_ONLY_COLOR, unsearched, byCat, byRank('color')],
-        'circle-opacity': ['case', unsearched, ['get', 'lit'], byRank('opacity')],
+        // Before a search `lit` says open / closed / unknown; in a search a closed place is fainter than its rank (CLOSED_DIM).
+        // Through the city tier every dot fades (fadedInCity): there they say where places gather, not which they are.
+        'circle-opacity': fadedInCity(dotOpacity),
         'circle-stroke-color': '#14110E',
         'circle-stroke-width': scaledByZoom(1.5, undefined, 0.75),
-        'circle-stroke-opacity': ['case', unsearched, ['get', 'lit'], byRank('opacity')],
+        'circle-stroke-opacity': fadedInCity(dotOpacity),
       },
     });
   }
+  // The place whose card is open, further out than places are drawn: where it is in the country — a small gold mark, no name, not a target.
+  if (!m.getLayer(OPEN_FAR)) m.addLayer({ id: OPEN_FAR, type: 'circle', source: PLACES_SRC, maxzoom: PLACES_MIN_ZOOM, filter: ['==', ['get', 'rank'], 'active'], paint: { 'circle-radius': 4, 'circle-color': DOT.active.color, 'circle-opacity': 0.9, 'circle-stroke-color': '#14110E', 'circle-stroke-width': 1 } });
   ensureLabels();
   // Saved places: stars over the dots (a tap opens the place).
   if (!m.getSource(SAVED_SRC)) m.addSource(SAVED_SRC, { type: 'geojson', data: savedFeatures() });
   try { if (!m.hasImage('eumaps-star')) m.addImage('eumaps-star', starImage(), { pixelRatio: 2.6 }); } catch { /* a map that takes no images */ }
-  if (!m.getLayer('eumaps-saved')) m.addLayer({ id: 'eumaps-saved', type: 'symbol', source: SAVED_SRC, layout: { 'icon-image': 'eumaps-star', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  if (!m.getLayer('eumaps-saved')) m.addLayer({ id: 'eumaps-saved', type: 'symbol', source: SAVED_SRC,
+    // The person's own: they stay at every zoom, smaller and quieter the further out (docs/ZOOM.md).
+    layout: { 'icon-image': 'eumaps-star', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], TIERS.country, 0.5, PLACES_MIN_ZOOM, 0.7, 13, 1] },
+    paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], TIERS.country, 0.65, TIERS.district, 1] } });
   // A marked spot is a ring (not a place's dot); the spot the minutes are measured from is a filled one.
   if (!m.getSource(SPOT_SRC)) m.addSource(SPOT_SRC, { type: 'geojson', data: spotFeatures() });
   if (!m.getLayer('eumaps-spot')) m.addLayer({ id: 'eumaps-spot', type: 'circle', source: SPOT_SRC, paint: { 'circle-radius': 8, 'circle-color': ['case', ['==', ['get', 'role'], 'from'], '#E4DACD', 'rgba(0,0,0,0)'], 'circle-stroke-color': ['case', ['==', ['get', 'role'], 'from'], '#14110E', '#E8B84B'], 'circle-stroke-width': 3 } });
@@ -598,16 +609,21 @@ function ensureLabels() {
     'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.9, 'text-justify': 'auto', 'text-padding': 3,
     'symbol-sort-key': ['get', 'order'],
   };
-  const paint = (color) => ({ 'text-color': color, 'text-halo-color': '#14110E', 'text-halo-width': 1.6 });
+  // A place closed now is named in grey (markers.js CLOSED_LABEL); names are placed open first (`order` = mapPriority).
+  const paint = (color, quietClosed = true) => ({ 'text-color': quietClosed ? ['case', ['==', ['get', 'open'], 2], CLOSED_LABEL, color] : color, 'text-halo-color': '#14110E', 'text-halo-width': 1.6 });
   const named = ['!=', ['get', 'name'], ''];
   const add = (layer) => { if (!m.getLayer(layer.id)) { try { m.addLayer(layer); } catch { /* a style without usable fonts: dots only */ } } };
-  add({ id: LABEL_LAYERS[0], type: 'symbol', source: PLACES_SRC, minzoom: LABEL_ALL_ZOOM, filter: ['all', named, ['!=', ['get', 'lead'], 1], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#CDBFAE') });
-  add({ id: LABEL_LAYERS[1], type: 'symbol', source: PLACES_SRC, filter: ['all', named, ['==', ['get', 'lead'], 1], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#F3E9DC') });
+  // By tier (markers.js TIERS): every name from the street tier; the LABEL_TOP_N leaders (lead ≥ 1) from the
+  // district tier; in the city tier only the CITY_LABEL_N first of them (lead 2); further out, none.
+  add({ id: LABEL_LAYERS[0], type: 'symbol', source: PLACES_SRC, minzoom: LABEL_ALL_ZOOM, filter: ['all', named, ['==', ['get', 'lead'], 0], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#CDBFAE') });
+  add({ id: LABEL_LAYERS[1], type: 'symbol', source: PLACES_SRC, minzoom: TIERS.district, filter: ['all', named, ['>=', ['get', 'lead'], 1], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#F3E9DC') });
+  add({ id: LABEL_LAYERS[2], type: 'symbol', source: PLACES_SRC, minzoom: PLACES_MIN_ZOOM, maxzoom: TIERS.district, filter: ['all', named, ['==', ['get', 'lead'], 2], ['!=', ['get', 'rank'], 'active']], layout: { ...layout, 'text-size': 11 }, paint: paint('#CDBFAE') });
   // The first rows' numbers on their dots (the list shows the same number): how a row and a dot are told to be one place.
-  add({ id: NUM_LAYER, type: 'symbol', source: PLACES_SRC, filter: ['>', ['get', 'num'], 0],
+  // (From the district tier in: further out the dots lie on each other and one stray number is all that shows — the "little number 2".)
+  add({ id: NUM_LAYER, type: 'symbol', source: PLACES_SRC, minzoom: TIERS.district, filter: ['>', ['get', 'num'], 0],
     layout: { 'text-field': ['to-string', ['get', 'num']], 'text-font': layout['text-font'], 'text-size': 11, 'text-ignore-placement': true, 'symbol-sort-key': ['get', 'num'] },
     paint: { 'text-color': '#14110E', 'text-halo-color': '#F3E9DC', 'text-halo-width': 1.4 } });
-  add({ id: LABEL_LAYERS[2], type: 'symbol', source: PLACES_SRC, filter: ['all', named, ['==', ['get', 'rank'], 'active']], layout: { ...layout, 'text-size': 13, 'text-allow-overlap': true }, paint: paint(DOT.active.color) });
+  add({ id: LABEL_LAYERS[3], type: 'symbol', source: PLACES_SRC, minzoom: PLACES_MIN_ZOOM, filter: ['all', named, ['==', ['get', 'rank'], 'active']], layout: { ...layout, 'text-size': 13, 'text-allow-overlap': true }, paint: paint(DOT.active.color, false) });
 }
 
 /** The north button: on show only while the map is turned, pointing where north is. */
@@ -618,16 +634,18 @@ function syncNorth() {
   n.querySelector('.ic').style.transform = `rotate(${-b}deg)`;
 }
 
-/** A tap on the map: the dot nearest the finger among those under it. */
+/**
+ * A tap on the map: of the dots under the finger, an OPEN one before a closed one where they touch
+ * or overlap, then the nearest, then the list's order (markers.js pickTap — it was the nearest
+ * alone, so a closed place lying on an open one took the tap).
+ */
 function onMapTap(e) {
   const feats = e.features || [];
   if (!feats.length) return;
-  let best = null, bestD = Infinity;
-  for (const f of feats) {
+  const best = feats[pickTap(feats.map((f) => {
     const pt = app.map.project(f.geometry.coordinates);
-    const d = (pt.x - e.point.x) ** 2 + (pt.y - e.point.y) ** 2;
-    if (d < bestD) { bestD = d; best = f; }
-  }
+    return { d: Math.hypot(pt.x - e.point.x, pt.y - e.point.y), open: f.properties.open, order: f.properties.order };
+  }))];
   const r = app.results.find((x) => x.place.key === best.properties.key);
   if (r) openPlace(r);
 }
@@ -640,6 +658,7 @@ const MAP_LABEL_LAYERS = new Set(['poi', 'place', 'aerodrome_label', 'mountain_p
 function onMapLabelTap(e) {
   const m = app.map;
   if (Date.now() - (app.spotAt || 0) < 900) return; // the finger lifting after a long press is not a tap on a label
+  if (m.getZoom() < PLACES_MIN_ZOOM) { exploreTap(e); return; } // further out the map is geography: a name tapped is somewhere to go
   let feats = [];
   try {
     const ours = [PLACES_HIT, ...LABEL_LAYERS, 'eumaps-transit-stops', 'eumaps-saved'].filter((id) => m.getLayer(id));
@@ -652,6 +671,26 @@ function onMapLabelTap(e) {
   if (!place) return;
   const r = app.results.find((x) => x.place.key === place.key);
   if (r) openPlace(r); else openLoose(app.places.get(place.key) || place);
+}
+
+/**
+ * EXPLORING (country and world tiers, docs/ZOOM.md): a tap on a name the map draws — a country, a
+ * region, a city, a sea, a peak — says what it is and goes to it, one step further in each time
+ * (a city: to where its places begin). Only what the map's own tiles carry; nothing is asked of anyone.
+ */
+function exploreTap(e) {
+  const m = app.map;
+  let feats = [];
+  try {
+    if (m.getLayer('eumaps-saved') && m.queryRenderedFeatures(e.point, { layers: ['eumaps-saved'] }).length) return; // a star: onSavedTap has it
+    feats = m.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]]);
+  } catch { return; }
+  const own = new Set([PLACES_SRC, ME_SRC, ROUTE_SRC, SPOT_SRC, TRANSIT_SRC, SAVED_SRC, NAV_SRC]);
+  const f = feats.find((x) => !own.has(x.source) && x.layer?.type === 'symbol' && GEO_LAYERS.has(x.sourceLayer));
+  const g = f && geoFromLabel(f, { lang: (navigator.language || 'en').split('-')[0], zoom: m.getZoom(), imperial: units() === 'imperial' });
+  if (!g) return;
+  notify(`${g.name}${g.local ? ` (${g.local})` : ''} — ${g.what}`);
+  try { m.flyTo({ center: [g.lon, g.lat], ...(g.zoom != null ? { zoom: g.zoom } : {}), duration: 900 }); } catch { /* a map with no size yet */ }
 }
 
 function initControls() {
@@ -1161,13 +1200,28 @@ function followHere() {
  * to search there (the location button, a link).
  */
 const LOAD_QUIET_MS = 150;
+const START_NOTE = 'Zoom in to a city — a tap on its name goes there — or tap the location button for where you are.';
+const EXPLORE_NOTE = 'Places show from city zoom in. Out here, tap a city or a country to go there.';
+/**
+ * Crossing into, or back out of, the tiers where no place is drawn (docs/ZOOM.md): the dots have
+ * gone because of the zoom, and the map's line says so once — unless it is saying something else.
+ */
+function syncTier() {
+  const far = app.map.getZoom() < PLACES_MIN_ZOOM;
+  if (far === app.farTier) return;
+  app.farTier = far;
+  const now = $('#status').textContent;
+  if (far && app.results.length && !now) setStatus(EXPLORE_NOTE);
+  else if (!far && now === EXPLORE_NOTE) setStatus('');
+}
 function onMoveEnd() {
+  syncTier();
   const c = app.map.getCenter();
   app.state.view = { lat: c.lat, lon: c.lng, zoom: app.map.getZoom() };
   persist();
   if (app.searchOnArrive || !app.session.area) {
     if (app.map.getZoom() >= MIN_ZOOM_FOR_PLACES) { app.searchOnArrive = false; searchHere('around'); scheduleGoogle(); }
-    else if (!app.places.size) setStatus('Zoom in to a city, or tap the location button for where you are.');
+    else if (!app.places.size) setStatus(START_NOTE);
     return;
   }
   app.session.viewChanged(currentView());
@@ -1490,10 +1544,13 @@ function savedPlace(s) {
 function savedFeatures() {
   return { type: 'FeatureCollection', features: (app.saved || []).filter((s) => isFinite(s.lat) && isFinite(s.lon)).map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: { key: s.key, name: s.name || '' } })) };
 }
+function goSaved(p) { goTo({ name: p.name, what: p.what, kind: p.kind === 'spot' ? null : p.kind, key: p.key, lat: p.lat, lon: p.lon, zoom: 16.5 }); }
 function drawSaved() { app.map?.getSource(SAVED_SRC)?.setData(savedFeatures()); }
 function onSavedTap(e) {
   const s = (app.saved || []).find((x) => x.key === e.features?.[0]?.properties?.key);
   if (!s) return;
+  // Further out than places are drawn, a star is somewhere to go: the map goes there, as from the list of saved places.
+  if (app.map.getZoom() < PLACES_MIN_ZOOM) { goSaved(s); return; }
   const r = app.results.find((x) => x.place.key === s.key);
   if (r) openPlace(r); else openLoose(savedPlace(s));
 }
@@ -1574,7 +1631,7 @@ function openKinds({ teach = '', saved = false, recent = false } = {}) {
   } : saved ? {
     title: 'Saved places', groups: [], onClose: closeModals,
     note: app.saved.length ? 'Kept on this device only, and drawn on the map as stars. A tap goes there; its card offers “Minutes from here”.' : 'Nothing saved yet. Open any place and tap “Save” (the star) on its card: it is kept on this device, listed here and drawn on the map as a star.',
-    saved: app.saved.map((p) => ({ ...p, onGo: () => { closeModals(); goTo({ name: p.name, what: p.what, kind: p.kind === 'spot' ? null : p.kind, key: p.key, lat: p.lat, lon: p.lon, zoom: 16.5 }); }, onRemove: async () => { app.saved = app.saved.filter((x) => x.key !== p.key); await settings.set('saved', app.saved); tellFamilyPlaces(app.saved, app.prefs); drawSaved(); redrawCard(); if (app.saved.length) openKinds({ saved: true }); else closeModals(); notify(`${p.name} taken off your saved places.`, () => toggleSaved(p)); } })),
+    saved: app.saved.map((p) => ({ ...p, onGo: () => { closeModals(); goSaved(p); }, onRemove: async () => { app.saved = app.saved.filter((x) => x.key !== p.key); await settings.set('saved', app.saved); tellFamilyPlaces(app.saved, app.prefs); drawSaved(); redrawCard(); if (app.saved.length) openKinds({ saved: true }); else closeModals(); notify(`${p.name} taken off your saved places.`, () => toggleSaved(p)); } })),
   } : teach ? {
     title: `What is “${teach}”?`, groups: [...food, ...general], onClose: closeModals,
     note: 'Pick the kind of place it means. eumaps remembers it on this device; Settings lists what you taught.',
@@ -2478,7 +2535,7 @@ function syncRouteFocus() {
     m.setPaintProperty('eumaps-places-dot', 'circle-opacity', on ? faded : app.dotPaint.o);
     m.setPaintProperty('eumaps-places-dot', 'circle-stroke-opacity', on ? faded : app.dotPaint.so);
     m.setPaintProperty('eumaps-places-glow', 'circle-opacity', on ? 0 : app.dotPaint.g);
-    for (const id of [...LABEL_LAYERS.slice(0, 2), NUM_LAYER]) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible');
+    for (const id of [...LABEL_LAYERS.slice(0, 3), NUM_LAYER]) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible');
   } catch { /* a style without our layers yet: set again on the next draw */ app.routeFocus = undefined; }
 }
 
@@ -2814,15 +2871,20 @@ function renderMarkers() {
   // a map with dots only around its centre reads as places missing.
   const hasQuery = !!app.state.query;
   const crowd = crowding(app.results.slice(0, 3000).map((r) => r.place));
+  // The map's own order (markers.js mapPriority): open now first, then hours unknown, then closed — the list's order within each.
+  const opens = app.results.slice(0, 3000).map(openRank);
+  const prio = mapPriority(opens);
   app.placeFeatures = app.results.slice(0, 3000).map((r, i) => {
     const p = r.place;
     const rank = rankOf(i, p, { hasQuery, openKey: app.openKey, likely: r.likely }); // size, colour, opacity: markers.js
     return {
       type: 'Feature', id: i,
       geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-      // order: the list's order — names are placed in it, so the leaders get the room. lead: named at any zoom.
+      // order: the map's order (open first) — names are placed in it, so open places get the room. lead: 1 = named from the
+      // district tier, 2 = also in the city tier (the first CITY_LABEL_N). open: 0 open now, 1 unknown, 2 closed. sort: what
+      // is drawn on top — by rank, and within a rank an open dot over a closed one.
       // cat, lit: before a search a dot's colour says what kind of place it is, and how lit it is whether it is open now.
-      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0, num: i < TOP_N ? i + 1 : 0, cat: categoryOf(p), lit: LIT[r.hours?.state] ?? LIT.unknown, crowd: Math.round(crowd[i] * 100) / 100 },
+      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank] * 3 + (2 - opens[i]), order: prio[i], open: opens[i], lead: prio[i] < CITY_LABEL_N ? 2 : prio[i] < LABEL_TOP_N ? 1 : 0, num: i < TOP_N ? i + 1 : 0, cat: categoryOf(p), lit: LIT[r.hours?.state] ?? LIT.unknown, crowd: Math.round(crowd[i] * 100) / 100 },
     };
   });
   app.map?.getSource(PLACES_SRC)?.setData({ type: 'FeatureCollection', features: app.placeFeatures });

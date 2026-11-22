@@ -1369,3 +1369,23 @@ agent that built it. What was chosen where the list left it open:
   with plural rules (Intl.PluralRules) — the knowledge layer's `t()` already does this for a handful; sentence templates
   instead of concatenation; dates and hours through Intl with the chosen locale; a language setting; and one file per
   language beside `web/data/words/`. Several days of mechanical work plus the translations themselves.
+
+## 2026-11-22 — zoom is a dimension; open before closed on the map; "Saved" is a door, not a chip
+
+- **Zoom tiers** (Jim: "I zoom out to see all of Europe and there still neighbourhood grocery named in Leipzig"):
+  street ≥ 15, district ≥ 12, city ≥ 10, country ≥ 5, world — `docs/ZOOM.md`, numbers in `markers.js` `TIERS`. Below
+  zoom 10 no place is drawn, named or tappable (it was: the 12 leaders' names and the open place's had NO lowest
+  zoom, the dots and their 16 px targets neither); below 12 nothing is looked for (already so). Kept out there: the
+  saved stars (smaller, quieter), the open card's place as an unnamed mark. A tap on a country / region / city name
+  goes there, from the tiles on the screen alone.
+- **Open before closed on the map** (Jim: "closed places are being named and prioritized for taps above open ones"):
+  the list's order is unchanged; the map's names, drawing order and taps go open → unknown → closed (ZOOM.md › Open
+  before closed). The legend says it ("Names", "Taps", "Opacity").
+- **"Saved" was a chip that was not a chip** (Jim: "highlighted as if it can be deselected like all the other identical
+  buttons but brings up a list"). It had the chips' shape with an amber edge — the look of a filter that is on — and
+  opened a sheet. Rule: **in a row of chips, only what searches or filters is a chip; what opens something is a door**
+  — plain words with a › after them, no outline, set apart by a rule (`.door`, ui.js `renderQuickKinds`). "Saved" and
+  "More kinds" (a dashed chip that opened a sheet) are doors. In the list's header the two drop-downs ("Open for…",
+  "Any distance") looked like the switch "Open now" beside them: they now carry a caret. "Filters" keeps its pill: it
+  has its own icon, is pinned, and counts what is on.
+

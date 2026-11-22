@@ -306,7 +306,30 @@
       ok(keys().length > 0 && A.session.searches === searchesF, 'turning the map searched nothing');
       // ── names beside the dots ────────────────────────────────────────────
       // Every result carries its name and its place in the list for the map's label layers.
-      ok(A.placeFeatures.every((f, i) => f.properties.order === i && f.properties.lead === (i < 12 ? 1 : 0) && typeof f.properties.name === 'string'), 'each dot carries its name, its list position, and whether it leads (named at any zoom)');
+      // The MAP's order is open first (markers.js mapPriority): open now, then hours unknown, then closed — the list's order within each.
+      {
+        const P = A.placeFeatures.map((f) => f.properties);
+        const byOrder = P.slice().sort((a, b) => a.order - b.order);
+        ok(P.every((p) => typeof p.name === 'string' && [0, 1, 2].includes(p.open)) && byOrder.every((p, i) => p.order === i && (i === 0 || byOrder[i - 1].open <= p.open)), `each dot carries its name and its place in the map's order: open first (${byOrder.slice(0, 14).map((p) => p.open).join('')}…)`);
+        ok(P.every((p) => p.lead === (p.order < 3 ? 2 : p.order < 12 ? 1 : 0)), 'the first 12 of that order lead (named from the district tier), the first 3 of them also in the city tier');
+        const st = (k) => A.results.find((r) => r.place.key === k)?.hours?.state;
+        ok(P.every((p) => (st(p.key) === 'open' ? p.open === 0 : st(p.key) === 'closed' ? p.open === 2 : true)), 'open and closed are the places’ own hours');
+      }
+      // ZOOM TIERS on the real map (docs/ZOOM.md): out to a country, nothing local is under the finger, and nothing was looked for.
+      {
+        const c0 = A.map.getCenter(), z0 = A.map.getZoom(), s0 = A.session.searches, n0 = A.results.length;
+        const under = () => A.map.queryRenderedFeatures({ layers: ['eumaps-places-hit', 'eumaps-places-dot'] }).length;
+        for (let i = 0; i < 40 && !under(); i++) await sleep(50);
+        const near = under();
+        A.map.jumpTo({ center: [c0.lng, c0.lat], zoom: 6 }); await sleep(500);
+        ok(near > 0 && under() === 0, `at zoom ${z0} ${near} places are under the map's layers; at zoom 6 (a country) none: nothing local can be tapped`);
+        ok(A.session.searches === s0 && A.results.length === n0, 'zooming out looked for nothing and left the list alone');
+        ok(d.querySelector('#search-area').hidden, 'and no search is offered out there');
+        A.map.jumpTo({ center: [c0.lng, c0.lat], zoom: 11 }); await sleep(500);
+        ok(under() > 0 && A.session.searches === s0, 'in the city tier (zoom 11) the places are back as points, still nothing looked for');
+        A.map.jumpTo({ center: [c0.lng, c0.lat], zoom: z0 }); await sleep(400);
+        ok(A.session.searches === s0 && A.results.length === n0, 'back in: the same results');
+      }
       // The label layers need a style with fonts. (This machine has none to draw with — the test only
       // checks that, given such a style, the three layers are accepted by the map as written.)
       {
@@ -315,10 +338,14 @@
         A.blankStyle = true; // keep the app's own "no style" recovery out of the way
         A.map.setStyle({ version: 8, glyphs: `${w.location.origin}/no-fonts/{fontstack}/{range}.pbf`, sources: {}, layers: [{ id: 'g', type: 'background', paint: { 'background-color': '#1C1815' } }, { id: 'own', type: 'symbol', source: 'none', layout: { 'text-font': ['Some Font'] } }].slice(0, 1) }, { diff: false });
         for (let i = 0; i < 60 && !A.map.getLayer('eumaps-places-label-active'); i++) await sleep(50);
-        const ids = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-active'];
-        ok(ids.every((id) => A.map.getLayer(id)), 'with a style that has fonts, the three name layers are added');
+        const ids = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-city', 'eumaps-places-label-active'];
+        ok(ids.every((id) => A.map.getLayer(id)), 'with a style that has fonts, the name layers are added');
         ok(!errors.some((m) => /layers\.|text-|symbol|filter/i.test(m)), `and the map accepts them as written (${errors.filter((m) => /layers\.|text-|symbol|filter/i.test(m)).join(' ; ') || 'no style errors'})`);
-        ok(A.map.getLayer('eumaps-places-label').minzoom === 15 && A.map.getLayoutProperty('eumaps-places-label-active', 'text-allow-overlap') === true && !A.map.getLayoutProperty('eumaps-places-label-lead', 'text-allow-overlap'), 'all names from zoom 15; the leaders at any zoom; only the open place may overlap');
+        ok(A.map.getLayer('eumaps-places-label').minzoom === 15 && A.map.getLayoutProperty('eumaps-places-label-active', 'text-allow-overlap') === true && !A.map.getLayoutProperty('eumaps-places-label-lead', 'text-allow-overlap'), 'all names from zoom 15; only the open place may overlap');
+        // ZOOM TIERS (docs/ZOOM.md): the leaders from the district tier, three in the city tier, and NOTHING of a place further out.
+        const L = (id) => A.map.getLayer(id);
+        ok(L('eumaps-places-label-lead').minzoom === 12 && L('eumaps-places-num').minzoom === 12 && L('eumaps-places-label-city').minzoom === 10 && L('eumaps-places-label-city').maxzoom === 12 && L('eumaps-places-label-active').minzoom === 10, 'leaders and numbers from zoom 12; three names between 10 and 12; none further out — not even the open place’s');
+        ok(['eumaps-places-hit', 'eumaps-places-dot'].every((id) => L(id).minzoom === 10) && L('eumaps-places-open-far').maxzoom === 10 && L('eumaps-saved') && !L('eumaps-saved').minzoom, 'dots and their targets from zoom 10; further out only the open card’s mark and the saved stars');
         A.map.off('error', onErr);
       }
       d.querySelector('#legend-btn').click(); await sleep(20);

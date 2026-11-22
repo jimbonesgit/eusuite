@@ -365,7 +365,9 @@ details.more[open] > summary::before { content: '▾ '; }
 .seg-btn.is-on { background: rgba(212, 134, 10, 0.16); color: var(--amber); }
 .seg-btn .ic { width: 18px; height: 18px; }
 /* "Within N min": the system's own picker inside a pill. */
-.pill-select { appearance: none; -webkit-appearance: none; font: inherit; padding-right: 12px; max-width: 150px; }
+/* A pill that opens a choice carries a caret (as the chips' weight does): it is not a switch like "Open now" beside it. */
+.pill-select { appearance: none; -webkit-appearance: none; font: inherit; padding-right: 26px; max-width: 164px; }
+.pill.pill-select, .pill.pill-select:hover, .pill.pill-select.is-on { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath fill='%239A8878' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 8px 5px; }
 .pill-select option { background: var(--elevated); color: var(--text); }
 #from-pill { max-width: 60vw; }
 #from-pill span { overflow: hidden; text-overflow: ellipsis; }
@@ -430,7 +432,15 @@ details.more[open] > summary::before { content: '▾ '; }
 
 /* ── beyond food: kinds before a search, likely matches, going to a named place ───────────── */
 .chip.quick { padding: 0 12px; color: var(--text); }
-.chip.quick.more-kinds { border-style: dashed; color: var(--muted); }
+/* A DOOR in a row of chips: it opens something (the saved places, the sheet of kinds) instead of searching — plain
+   words and a ›, no chip around it, so it cannot be read as a filter that is on (ui.js renderQuickKinds). */
+.door { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 2px 0 4px; border: 0; border-radius: 15px; background: transparent; color: var(--text); font: inherit; white-space: nowrap; cursor: pointer; }
+.door:hover { background: var(--surface); }
+.door .ic { flex: 0 0 auto; width: 16px; height: 16px; color: var(--muted); }
+.door.saved-door .ic:first-child { color: var(--amber); }
+.door.more-kinds { color: var(--muted); }
+.quick-row { align-items: center; }
+.quick-row .tool-rule { margin: 0 2px; }
 .kind-grid { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px; }
 .kinds-sheet .saved-go { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 0; }
 /* A likely reason — what this kind of place usually offers, no tag says so — is drawn weaker than a tagged one. */
@@ -571,8 +581,6 @@ table.compare thead th .btn { padding: 0; font-weight: 600; text-align: left; }
 .chip-weight.is-graph { border-style: dashed; color: var(--amber-dim); }
 .chip-weight.is-removed, .chip-weight:disabled { opacity: 0.45; }
 .chip-weight.is-empty { opacity: 0.45; }
-.chip.saved-door { gap: 4px; padding-left: 8px; color: var(--amber); border-color: var(--amber); }
-.chip.saved-door .ic { width: 16px; height: 16px; }
 /* The first rows' numbers (the same number is on the dot). */
 .row[data-num] .name::before { content: attr(data-num); display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 6px; padding: 0 4px; border-radius: 9px; background: #F3E9DC; color: #14110E; font-size: 11px; font-weight: 600; vertical-align: 1px; }
 /* The card: today's hours on its head (the line is always there, so every card is one height); Call · Website · Save lead the details, right under the strip. */
@@ -597,8 +605,9 @@ table.compare thead th .btn { padding: 0; font-weight: 600; text-align: left; }
 .ask-acts .btn { white-space: normal; text-align: right; }
 /* A finger's size (44 px) for what a finger taps, on a touch screen: chips, pills, the status line's action. (The bar between map and list keeps its height: it is dragged, and a tap no longer hides the map.) */
 @media (pointer: coarse) {
-  .chip, .chips .match, .chip-weight, .pill, .seg, .seg-btn, .status-act, .link-btn, .eu-chip-act { min-height: 44px; }
+  .chip, .chips .match, .chip-weight, .pill, .seg, .seg-btn, .status-act, .link-btn, .eu-chip-act, .door { min-height: 44px; }
   .chip, .chips .match, .chip-weight, .pill { height: 44px; border-radius: 22px; }
+  .door { height: 44px; border-radius: 22px; padding: 0 4px 0 6px; }
   .chip-pair .chip { border-radius: 22px 0 0 22px; }
   .chip-weight { border-radius: 0 22px 22px 0; }
   .list-sub .link-btn, .filter-line .link-btn { display: inline-flex; align-items: center; }
