@@ -35,10 +35,12 @@ kotlin {
 // the check below fails the build if any second copy does.
 configurations.all { exclude(group = "net.java.dev.jna", module = "jna") }
 val checkOneJna by tasks.registering {
-    val files = configurations.named("runtimeClasspath")
+    // A plain file collection, not the configuration itself: the configuration cache
+    // (which install-desktop.sh builds with) cannot store the latter.
+    val files: FileCollection = files(configurations.named("runtimeClasspath"))
     inputs.files(files)
     doLast {
-        val jna = files.get().files.map { it.name }.filter { Regex("^jna(-jpms)?-\\d.*\\.jar$").matches(it) }
+        val jna = files.files.map { it.name }.filter { Regex("^jna(-jpms)?-\\d.*\\.jar$").matches(it) }
         check(jna.size == 1) { "eusync-desktop must carry exactly one JNA (the tray breaks otherwise); found: $jna" }
     }
 }
