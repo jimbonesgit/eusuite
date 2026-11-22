@@ -440,11 +440,11 @@ recurring faults). Compiled, unit-tested and rendered at 360 dp / font 1.3
   the sentence, the day in one quiet line ("Today: high 12° · low 4° · rain
   60% · 2.4 mm", `core/Plain.kt` `dayLine`), and a **Radar** pill beside the
   sentence (to the Map page).
-- **A swipe over the graph turns the page.** A tap still reads an hour;
-  scrubbing is press-and-hold, then drag (a plain drag with a mouse; one
-  line under the graph says so on a phone). While another hour is looked at
-  its name is in the accent. The page marks are larger. A day's row carries
-  the fold arrow.
+- **The graph's drag** was made press-and-hold, then drag, so that a swipe
+  over the graph turned the page — and is a plain drag again (below, "The
+  graph is dragged as before"). While another hour is looked at its name is
+  in the accent. The page marks are larger. A day's row carries the fold
+  arrow.
 - **Home** (Places › a place's ⋮ › Make home): the place the widgets and the
   notices are about — no longer the page last looked at. Until chosen:
   "Here" where there is one, else the first place (older stores too). On the
@@ -508,21 +508,114 @@ width — nothing looks different until someone arranges.
   arrangement". Every change has its undo.
 - Side by side (a wide window) only while each tile keeps its least width;
   narrower, one under another in reading order.
-- Kept per device (`page_arrangement`), one arrangement for every place;
-  nothing is kept while it is the suggested one.
-- The page is DRAWN by `shared/Arrange.kt` `PageTiles`, not by ui-core's
-  `PanelGridLayout` (fixed 36 dp rows; these tiles are as tall as what they
-  say). Why, and the change to shared code that would close the gap:
-  `docs/GRID_PRINCIPLE.md` §1.
+- Kept per device, by default one arrangement for every place
+  (`page_arrangement`; nothing is kept while it is the suggested one). See
+  "For every place, or only this one" below.
+- The page is DRAWN by the family's grid as well (below, "Drawn by the
+  shared grid").
 
 Compiled for phone and desktop, unit-tested (`ArrangementTest`), and
-rendered: `place-plain/full/hour.png` compared pixel by pixel with those
-made before (nothing moved: no pixel differs by more than 3 in 255 — the
-whole picture, background included, came out one shade darker, cause not
-found), `place-arrange.png` (arranging, 360 dp, font
-1.3), `place-wide.png` (the days beside the graph, 1000 dp). Not on a phone:
-dragging and resizing by finger, the hold under the page against the
-scroll and the pull-down, the undo chip's place over the system bar.
+rendered: `place-plain/full/hour.png`, `place-arrange.png` (arranging,
+360 dp, font 1.3), `place-wide.png` (the days beside the graph, 1000 dp).
+Not on a phone: dragging and resizing by finger, the hold under the page
+against the scroll and the pull-down, the undo chip's place over the system
+bar.
+
+## After Jim's answers (2026-11-22, evening)
+
+His answers to questions 1–4 and 32–35 of `docs/QUESTIONS_2026-11-22.md`.
+Staying as built: the quiet "Today: high · low · rain" line and the Radar
+pill ("as long as simple minimal unobtrusive"); the words Likely range,
+Notify me, Nearby, Best match ("more descriptive wordings are certainly
+better"); arranging as a plan of named tiles ("live faces would be too
+heavy"); entering by the gear's Arrange or a hold under the page.
+
+### The graph is dragged as before
+
+"As before was fine." A sideways drag on the graph moves along it at once,
+by finger as by mouse: no hold first (`core/Graph.kt`,
+`detectHorizontalDragGestures`, the gesture of before the usability pass),
+and the line under the graph that explained the hold is gone. In an opened
+day the empty hour line says "Touch the graph for an hour" again. What he
+accepted with it: a sideways drag that BEGINS on the graph does not turn
+the place's page; the pages turn from anywhere else on the page (the head,
+the chips, the days, the folds) and from the marks in the bar. A drag up or
+down that begins on the graph is not the graph's (only a sideways drag past
+the touch slop is taken): the page scrolls and the pull-down updates, as
+before.
+
+### For every place, or only this one
+
+"Ideally users choose if same for all places or per place." While
+arranging, one plain choice above the grid: **This arrangement is for:
+Every place · Only <the place's name>**.
+
+- **Every place** is how it starts, and how it was built: one arrangement,
+  shown on every place's page.
+- **Only <place>** gives that page an arrangement of its own, begun as a
+  copy of the one it had, so nothing moves at the moment of choosing. From
+  then on, what is arranged there is that page's alone, and what is
+  arranged for every place does not reach it.
+- Choosing **Every place** again asks nothing and throws nothing away: the
+  page is shown as every place is, its own arrangement is kept, and "Only
+  <place>" comes back to it. To begin its own again from everyone's: "Start
+  again from the arrangement for every place", under "Back to the suggested
+  arrangement" (both with their undo; both act on whichever arrangement the
+  choice names).
+- Kept (`shared/Store.kt`): `page_arrangements`, a JSON object of page id →
+  cells, and `page_arrangement_own`, the pages using theirs now. The id is
+  the PAGE's (`Place.page`: the spot's key, or "here", which keeps its
+  arrangement as it moves with the phone). A place removed takes its own
+  arrangement with it.
+- **Not built: two pages of the same city** ("in theory could even have two
+  pages of same city with different elements if one really wants"). The
+  store does not stand in its way: arrangements are kept by page id and
+  nothing assumes one page per place (`ArrangementTest.keptByThePageNotByTheSpot`
+  keeps one under a second id). What it would need is the pages themselves:
+  the list of places becoming a list of pages (a place may be listed twice,
+  each with an id of its own), the pager's keys and the per-page state
+  (`states`, keyed `page|key`) following, and "Add this place again" in
+  Places. A possible next step.
+
+### Drawn by the shared grid
+
+"Seems fine yeah" (question 32). ui-core's `PanelGridLayout` has an opt-in
+`contentRows` mode: a tile keeps its columns and is as tall as what it
+says, and a row begins where the tallest tile ending above it ends. It is
+off by default, and off, the layout runs the lines it ran before (the mode
+is one early branch into a function of its own; eumeter's home, eutime,
+eufiles and eumessages do not pass it). euweather's own drawing layout is
+gone: `PageTiles` (`shared/Arrange.kt`) hands the cells to
+`PanelGridLayout`, and `Arrangement.drawn` only takes apart a band whose
+tiles would be too narrow in a window made narrow. Arranging is unchanged
+(`EditTileGrid`, as a plan).
+
+The pictures were made before and after the switch (both on the plain
+palette) and compared pixel by pixel: `place-plain`, `place-full`,
+`place-hour` and `place-wide` (the days beside the graph) are identical,
+every pixel; `place-arrange` differs only by the new choice above the grid.
+**Why every picture came out one shade darker
+last time:** not the page and not a fault. The family's grounds follow the
+hour and the season (eu-look `EuTide`: dimmer and warmer at night), and the
+preview drew with the real clock, so pictures made at different hours
+differ by up to 3 in 255 all over, background included. `PlacePagePreview`
+now draws on the plain palette (`EuTide.enabled = false` for the test), so
+its pictures can be compared whenever they are made.
+
+### Verified, and not
+
+Compiled for phone and desktop; the full unit tests of `:euweather`,
+`:euweather-desktop`, `:ui-core`, `:app` and `:desktop`; `ArrangementTest`
+covers the per-page store (the fork, the others not moving, back to every
+place keeping the own one, a restart, "here", removal, a broken store).
+Only the phone can confirm: (1) a sideways drag on the graph scrubs at
+once and the page does not turn under it; (2) a sideways drag begun on the
+head, the chips, the days or a fold turns the page; (3) a drag up or down
+begun on the graph scrolls the page, and at the top pulls down to update,
+without the hour moving; (4) a slanted drag goes to whichever it first
+exceeds; (5) a tap on the graph still reads an hour; (6) the choice chips
+above the arranging grid with a long place name at large text (the row
+scrolls sideways).
 
 ## Not built
 

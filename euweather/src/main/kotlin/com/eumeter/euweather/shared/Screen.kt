@@ -531,7 +531,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                         val ps = stateOf(place)
                         PlaceLoader(store, place, ps, active = pager.settledPage == n, resumed = resumed, settled = overlay == Overlay.NONE)
                         val pf = ps.forecast
-                        if (arranging) ArrangePage(store, layoutUndo, onDone = { arranging = false }) else {
+                        if (arranging) ArrangePage(store, place, layoutUndo, onDone = { arranging = false }) else {
                         // DRAG DOWN TO UPDATE (Jim, 2026-11-18), the same as the bar's button, on EVERY state of the
                         // page — the empty one too, where it is wanted most. Its own pull state per page, so a pull
                         // half-made on one page is never shown on the next.
@@ -759,8 +759,9 @@ private fun PlacePage(
     val seen = if (whole >= 0) h.time[whole].toLocalDate() else null          // the date being looked at
     fun dayMonth(d: LocalDate) = "${d.dayOfMonth} ${d.month.getDisplayName(DateTextStyle.FULL_STANDALONE, locale)}"
     // THE PAGE IS TILES (shared/Arrange.kt), laid out as the person arranged them — or, until they do, as
-    // suggested: in the order written here, each the full width (the graph-first page of 2026-11-22).
-    val cells = store.arrangement
+    // suggested: in the order written here, each the full width (the graph-first page of 2026-11-22). Every
+    // place's arrangement, or this page's own where the person chose so.
+    val cells = store.arrangementOf(place.page)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
         PageTiles(cells) { tile -> when (tile) {
         // ── Now, or the hour under the finger. ──
@@ -821,14 +822,9 @@ private fun PlacePage(
             f, start, count, nowF, look, onCursor = { st.cursor = it }, lines = store.lines, units = units,
             hourTick = { hourTickText(it, words.h24) }, dayLabel = { weekday(it.toLocalDate()) }, colors = colors,
             conditions = conditions, models = modelLines, usual = usualOf,
-            spread = spread, air = air?.aqi, clock = ::clock, mainDim = focus != null, holdToScrub = !host.pointer,
+            spread = spread, air = air?.aqi, clock = ::clock, mainDim = focus != null,
             // the tile made taller or lower while arranging: the plot with it
             mainHeight = com.eumeter.euweather.core.MAIN_H * ((cells[PageTile.GRAPH.key]?.rowSpan ?: GRAPH_ROWS).toFloat() / GRAPH_ROWS),
-        )
-        // The one thing about the graph that trying does not find (touch only: a plain drag is the pages' swipe).
-        if (count >= 2 && !host.pointer) Text(
-            "Tap the graph for an hour; hold, then drag, to move along it.",
-            Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
         )
         }
         // ── How wide the graph looks: half a day to the whole forecast. ──

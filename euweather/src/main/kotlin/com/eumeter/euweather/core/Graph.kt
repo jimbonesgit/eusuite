@@ -1,7 +1,6 @@
 package com.eumeter.euweather.core
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -93,12 +92,14 @@ private val TEMP_STEPS = doubleArrayOf(1.0, 2.0, 5.0)
 /**
  * THE GRAPH — euweather's whole plain case: [count] hours from [start], the
  * temperature as one line, rain as bars rising from the floor, night as a
- * darker band, sunrise and sunset marked on the hours they fall in. A TAP
- * anywhere puts the cursor on that hour ([onCursor]). Scrubbing is PRESS
- * AND HOLD, then drag ([holdToScrub], the phone): a plain sideways swipe
- * over the graph is left to whatever is round it — the pages — so turning
- * to the next place never changes the hour looked at (2026-11-22). With a
- * mouse (the desktop, no swipe there) a plain drag scrubs. It does not pan.
+ * darker band, sunrise and sunset marked on the hours they fall in. A tap
+ * anywhere puts the cursor on that hour ([onCursor]); dragging sideways
+ * scrubs, by finger as by mouse — a plain drag, no hold first (for a day,
+ * 2026-11-22, the phone asked for a hold so that a swipe over the graph
+ * turned the page; Jim: "as before was fine"). So a sideways drag that
+ * begins on the graph moves along it and does not turn the place's page;
+ * the pages turn from anywhere else. A drag up or down is not the graph's:
+ * the page scrolls. It does not pan.
  *
  * Both scales are explicit: temperature at the left (its unit above it),
  * rain at the right; every strip underneath carries its own two figures.
@@ -135,8 +136,6 @@ fun Meteogram(
     clock: ((LocalDateTime) -> String)? = null,
     /** The forecast's own line drawn faint: one of [models] is picked out, and it alone is to stand out. */
     mainDim: Boolean = false,
-    /** Scrub only after a press-and-hold (touch: a swipe belongs to the pages); false = any sideways drag scrubs (a mouse). */
-    holdToScrub: Boolean = true,
     /** The plot's height (the tile resized while arranging the page); the strips under it keep theirs. */
     mainHeight: androidx.compose.ui.unit.Dp = MAIN_H,
 ) {
@@ -429,11 +428,10 @@ fun Meteogram(
                 // pull-to-update that begins on the graph, and moved the hour under a finger that was only scrolling.
                 detectTapGestures(onTap = { send(idx(it.x)) })
             }
-            .pointerInput(start, count, holdToScrub) {
+            .pointerInput(start, count) {
                 fun idx(x: Float) = start + ((x - AXIS_GUTTER.toPx()) / ((size.width - AXIS_GUTTER.toPx() - RAIN_GUTTER.toPx()) / count.toFloat()) - 0.5f).roundToInt().coerceIn(0, count - 1)
-                // The hold itself already answers (the hour under the finger), so it is felt to have taken before any drag.
-                if (holdToScrub) detectDragGesturesAfterLongPress(onDragStart = { send(idx(it.x)) }) { change, _ -> change.consume(); send(idx(change.position.x)) }
-                else detectHorizontalDragGestures { change, _ -> send(idx(change.position.x)) }
+                // Only a SIDEWAYS drag is taken (past the touch slop): one that goes up or down stays the page's scroll and pull.
+                detectHorizontalDragGestures { change, _ -> send(idx(change.position.x)) }
             },
     ) {
         androidx.compose.foundation.layout.Spacer(Modifier.matchParentSize().drawWithCache(build))

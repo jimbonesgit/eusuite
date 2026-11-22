@@ -217,7 +217,7 @@ private fun DayDetailView(
         Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
                 Text(
-                    if (look == null) (if (LocalHost.current.pointer) "Click or drag on the graph for an hour" else "Tap the graph for an hour · hold and drag to move along it")
+                    if (look == null) (if (LocalHost.current.pointer) "Click or drag on the graph for an hour" else "Touch the graph for an hour")
                     else listOfNotNull(
                         words.clock(h.time[look]), units.temp(h.temp[look]), codeWord(h.code[look]).lowercase().takeIf { it.isNotBlank() },
                         h.rain.getOrNull(look + 1)?.takeIf { !it.isNaN() && it >= WET_MM }?.let { units.rain(it) },
@@ -235,7 +235,6 @@ private fun DayDetailView(
             hourTick = { hourTickText(it, words.h24) }, dayLabel = { words.weekday(it.toLocalDate()) }, colors = colors,
             conditions = store.conditions, models = modelLines, usual = usualOf,
             spread = st.spread, air = st.air?.aqi, clock = words::clock, mainDim = modelLines.any { it.strong },
-            holdToScrub = !LocalHost.current.pointer,
         )
         // The other lines, switched on and off right at the day's graph too — each with its figure at the hour
         // looked at in this day, or at the present when it falls in it; on another day with no hour chosen, the name alone.

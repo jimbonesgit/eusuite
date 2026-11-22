@@ -722,11 +722,12 @@ of thousands of tiles passes `lazy = true` (`PanelGridLayout`'s
 
 **A page of content as tiles** (euweather's place page, 2026-11-22;
 `docs/GRID_PRINCIPLE.md`): arranged in the same edit mode (`EditTileGrid`,
-`EditPickBar`, `UndoChip`, `EditDoneButton`), as a plan of named tiles —
-but DRAWN by the app's own bands, not `PanelGridLayout`, because its tiles
-are as tall as what they say and the grid's rows are fixed. The one known
-exception to "never a layout of its own"; the shared change that would
-remove it is described there and waits for Jim.
+`EditPickBar`, `UndoChip`, `EditDoneButton`), as a plan of named tiles,
+and DRAWN by `PanelGridLayout` with `contentRows = true`: a tile keeps its
+columns and is as tall as what it says, a row begins where the tallest tile
+ending above it ends. The mode is off unless asked for; a grid of tiles
+(eumeter's home and every other) never passes it. No layout of an app's own
+here either.
 
 **A right-click on a tile** is its hold on the desktop: `panelGestures`
 waits for the press with `awaitPanelDown` (primary, secondary or middle;

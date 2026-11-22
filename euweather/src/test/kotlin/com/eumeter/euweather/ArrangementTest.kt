@@ -17,7 +17,8 @@ import java.util.Locale
  * A place's page as tiles (2026-11-22): the suggested arrangement is the
  * graph-first page, tile for tile; taking a tile off, putting it back,
  * moving, resizing within limits, going back to the suggestion; what is kept
- * and read back. A store on a map in memory; no network.
+ * and read back; one arrangement for every place or a place's own. A store
+ * on a map in memory; no network.
  */
 class ArrangementTest {
     private class MapPrefs(val map: MutableMap<String, Any?> = HashMap()) : StorePrefs {
@@ -43,17 +44,24 @@ class ArrangementTest {
 
     private fun store(prefs: MapPrefs) = Store(Env(prefs, Files.createTempDirectory("euweather-arr").toFile()), Locale.GERMANY)
 
-    /** The page top to bottom, as drawn [wide] dp wide: each band's tiles, left to right. */
-    private fun page(cells: Map<String, Cell>, wide: Float = 360f) = Arrangement.bands(cells, wide).map { band -> band.flatMap { it.tiles } }
+    /** The page in reading order, as the grid draws it [wide] dp wide. */
+    private fun page(cells: Map<String, Cell>, wide: Float = 360f) = Arrangement.drawn(cells, wide).keys.toList()
+
+    /** No two tiles of [cells] on one cell. */
+    private fun assertNoOverlap(cells: Collection<Cell>) {
+        val taken = HashSet<Pair<Int, Int>>()
+        for (cell in cells) for (r in 0 until cell.rowSpan) for (col in 0 until cell.colSpan) assertTrue(taken.add((cell.col + col) to (cell.row + r)))
+    }
 
     @Test fun theSuggestedArrangementIsTheGraphFirstPage() {
         // the order of the page as restored on 2026-11-22: head, graph, span slider, line chips, models, days, then the folds
         assertEquals(
             listOf("head", "graph", "span", "lines", "models", "days", "explore", "usual", "sun", "best", "radar", "nearby", "source"),
-            page(Arrangement.suggested).map { it.single().key },
+            page(Arrangement.suggested).map { it.key },
         )
-        // every tile the full width, on a phone and on a wide window alike
-        for (w in listOf(320f, 360f, 1400f)) assertTrue(Arrangement.bands(Arrangement.suggested, w).all { it.size == 1 && it[0].col == 0 && it[0].span == 8 })
+        // drawn as it is — every tile the full width, one under another — on a phone and on a wide window alike
+        for (w in listOf(320f, 360f, 1400f)) assertEquals(Arrangement.suggested, Arrangement.drawn(Arrangement.suggested, w).mapKeys { it.key.key })
+        assertTrue(Arrangement.suggested.values.all { it.col == 0 && it.colSpan == 8 })
         // sound as it stands: nothing on anything, no gaps
         assertEquals(Arrangement.suggested, Arrangement.normal(Arrangement.suggested))
         assertEquals(GRAPH_ROWS, Arrangement.suggested.getValue("graph").rowSpan)
@@ -75,7 +83,7 @@ class ArrangementTest {
         assertFalse("sun" in s.arrangement)
         assertEquals(listOf(PageTile.SUN), Arrangement.off(s.arrangement))
         // what stood under it closed up: still no gaps, the order otherwise as it was
-        assertEquals(Arrangement.suggested.keys.filter { it != "sun" }, page(s.arrangement).map { it.single().key })
+        assertEquals(Arrangement.suggested.keys.filter { it != "sun" }, page(s.arrangement).map { it.key })
         assertEquals(s.arrangement, Arrangement.normal(s.arrangement))
         // a restart reads the same page back
         val again = store(prefs)
@@ -83,7 +91,7 @@ class ArrangementTest {
         // put back: at the foot, the full width
         again.arrange(Arrangement.added(again.arrangement, "sun"))
         assertTrue(Arrangement.off(again.arrangement).isEmpty())
-        assertEquals("sun", page(again.arrangement).last().single().key)
+        assertEquals("sun", page(again.arrangement).last().key)
         assertEquals(8, again.arrangement.getValue("sun").colSpan)
         // putting back what is there changes nothing
         assertEquals(again.arrangement, Arrangement.added(again.arrangement, "sun"))
@@ -115,14 +123,13 @@ class ArrangementTest {
     @Test fun movedTilesBumpAndLeaveNoGaps() {
         // the days dragged to the top: they are first, everything is still on the page once, nothing overlaps
         val c = Arrangement.moved(Arrangement.suggested, "days", 0, 0)
-        assertEquals("days", page(c).first().single().key)
+        assertEquals("days", page(c).first().key)
         assertEquals(Arrangement.suggested.keys, c.keys)
         assertEquals(c, Arrangement.normal(c))
-        val taken = HashSet<Pair<Int, Int>>()
-        for (cell in c.values) for (r in 0 until cell.rowSpan) for (col in 0 until cell.colSpan) assertTrue(taken.add((cell.col + col) to (cell.row + r)))
+        assertNoOverlap(c.values)
         // a tile dropped far below everything comes up to the foot: a gap means nothing here
         val far = Arrangement.moved(Arrangement.suggested, "head", 0, 400)
-        assertEquals("head", page(far).last().single().key)
+        assertEquals("head", page(far).last().key)
         assertEquals(far.values.sumOf { it.rowSpan }, far.values.maxOf { it.row + it.rowSpan })
     }
 
@@ -142,17 +149,30 @@ class ArrangementTest {
         var c = Arrangement.resized(Arrangement.suggested, "graph", 4, GRAPH_ROWS, 1000f)
         c = Arrangement.resized(c, "days", 4, 4, 1000f)
         c = Arrangement.moved(c, "days", 4, c.getValue("graph").row)
-        val wide = Arrangement.bands(c, 1000f)
-        val band = wide.first { b -> b.any { PageTile.GRAPH in it.tiles } }
-        assertEquals(listOf(0, 4), band.map { it.col })
-        assertEquals(listOf(4, 4), band.map { it.span })
-        assertTrue(band[1].tiles.contains(PageTile.DAYS))
-        // the same arrangement in a window made narrow: nothing is squeezed, every tile the full width, in reading order
-        val narrow = Arrangement.bands(c, 400f)
-        assertTrue(narrow.all { it.size == 1 && it[0].span == 8 && it[0].tiles.size == 1 })
-        assertEquals(PageTile.entries.size, narrow.size)
-        val order = narrow.map { it[0].tiles[0] }
-        assertTrue(order.indexOf(PageTile.GRAPH) < order.indexOf(PageTile.DAYS))
+        // wide enough: drawn in the cells as arranged, the days beside the graph
+        val wide = Arrangement.drawn(c, 1000f)
+        assertEquals(c, wide.mapKeys { it.key.key })
+        assertEquals(wide.getValue(PageTile.GRAPH).row, wide.getValue(PageTile.DAYS).row)
+        assertEquals(0 to 4, wide.getValue(PageTile.GRAPH).let { it.col to it.colSpan })
+        assertEquals(4 to 4, wide.getValue(PageTile.DAYS).let { it.col to it.colSpan })
+        // the same arrangement in a window made narrow: nothing is squeezed, every tile the full width, in reading
+        // order, none on another and no rows left empty — and what is kept has not changed
+        val narrow = Arrangement.drawn(c, 400f)
+        assertEquals(PageTile.entries.toSet(), narrow.keys)
+        assertTrue(narrow.values.all { it.col == 0 && it.colSpan == 8 })
+        assertNoOverlap(narrow.values)
+        assertEquals(narrow.values.sumOf { it.rowSpan }, narrow.values.maxOf { it.row + it.rowSpan })
+        assertEquals(narrow.values.map { it.row }.sorted(), narrow.values.map { it.row })
+        assertTrue(page(c, 400f).indexOf(PageTile.GRAPH) < page(c, 400f).indexOf(PageTile.DAYS))
+        // a band taken apart pushes down what is under it, a band left alone keeps its tiles side by side
+        var two = Arrangement.resized(c, "sun", 4, 2, 1000f)
+        two = Arrangement.resized(two, "best", 4, 2, 1000f)
+        two = Arrangement.moved(two, "best", 4, two.getValue("sun").row)
+        val mixed = Arrangement.drawn(two, 500f)                 // 4 of 8 columns of 500 dp = 250 dp: enough for a fold (240), not for the graph (300)
+        assertEquals(8, mixed.getValue(PageTile.GRAPH).colSpan)
+        assertEquals(4, mixed.getValue(PageTile.SUN).colSpan)
+        assertEquals(mixed.getValue(PageTile.SUN).row, mixed.getValue(PageTile.BEST).row)
+        assertNoOverlap(mixed.values)
     }
 
     @Test fun whatIsKeptIsReadBackSoundWhateverItSays() {
@@ -164,5 +184,141 @@ class ArrangementTest {
         assertEquals(Arrangement.suggested, Arrangement.decode(null))
         assertEquals(Arrangement.suggested, Arrangement.decode(""))
         assertEquals(c, Arrangement.decode(Arrangement.encode(c)))
+    }
+
+    // ── One arrangement for every place, or a place's own (Jim, 2026-11-22) ──
+
+    private val lyon = com.eumeter.euweather.core.Place("Lyon", "France", 45.76, 4.84)
+    private val kyoto = com.eumeter.euweather.core.Place("Kyoto", "Japan", 35.01, 135.77)
+
+    @Test fun everyPlaceIsArrangedAlikeUntilOneIsGivenItsOwn() {
+        val prefs = MapPrefs()
+        val s = store(prefs)
+        s.add(lyon); s.add(kyoto)
+        val all = Arrangement.removed(s.arrangement, "sun")
+        s.arrange(all)
+        assertEquals(all, s.arrangementOf(lyon.page))
+        assertEquals(all, s.arrangementOf(kyoto.page))
+        assertFalse(s.hasOwnArrangement(lyon.page))
+        assertFalse(prefs.map.containsKey("page_arrangements"))
+        assertFalse(prefs.map.containsKey("page_arrangement_own"))
+    }
+
+    @Test fun onlyThisPlaceForksTheArrangementAndTheOthersDoNotMove() {
+        val prefs = MapPrefs()
+        val s = store(prefs)
+        s.add(lyon); s.add(kyoto)
+        val all = Arrangement.removed(s.arrangement, "sun")
+        s.arrange(all)
+        // choosing "only Lyon" moves nothing: its own begins as the arrangement it had
+        s.useOwnArrangement(lyon.page, true)
+        assertTrue(s.hasOwnArrangement(lyon.page))
+        assertEquals(all, s.arrangementOf(lyon.page))
+        // a change to Lyon's is Lyon's alone
+        val lyons = Arrangement.moved(Arrangement.removed(all, "radar"), "days", 0, 0)
+        s.arrange(lyons, lyon.page)
+        assertEquals(lyons, s.arrangementOf(lyon.page))
+        assertEquals(all, s.arrangement)
+        assertEquals(all, s.arrangementOf(kyoto.page))
+        // and a change to every place's does not reach Lyon
+        val all2 = Arrangement.removed(all, "source")
+        s.arrange(all2)
+        assertEquals(all2, s.arrangementOf(kyoto.page))
+        assertEquals(lyons, s.arrangementOf(lyon.page))
+        // a restart reads both back
+        val again = store(prefs)
+        assertTrue(again.hasOwnArrangement(lyon.page))
+        assertFalse(again.hasOwnArrangement(kyoto.page))
+        assertEquals(lyons, again.arrangementOf(lyon.page))
+        assertEquals(all2, again.arrangementOf(kyoto.page))
+    }
+
+    @Test fun backToEveryPlaceThrowsNothingAway() {
+        val prefs = MapPrefs()
+        val s = store(prefs)
+        s.add(lyon)
+        s.useOwnArrangement(lyon.page, true)
+        val lyons = Arrangement.removed(s.arrangementOf(lyon.page), "nearby")
+        s.arrange(lyons, lyon.page)
+        // "every place" again: Lyon is shown as every place is…
+        s.useOwnArrangement(lyon.page, false)
+        assertFalse(s.hasOwnArrangement(lyon.page))
+        assertEquals(Arrangement.suggested, s.arrangementOf(lyon.page))
+        // …its own is kept (across a restart too), and "only Lyon" comes back to it, not to a fresh copy
+        val again = store(prefs)
+        assertFalse(again.hasOwnArrangement(lyon.page))
+        assertEquals(lyons, again.ownArrangements[lyon.page])
+        again.arrange(Arrangement.removed(again.arrangement, "head"))
+        again.useOwnArrangement(lyon.page, true)
+        assertEquals(lyons, again.arrangementOf(lyon.page))
+        // choosing what is already chosen changes nothing
+        again.useOwnArrangement(lyon.page, true)
+        assertEquals(lyons, again.arrangementOf(lyon.page))
+    }
+
+    @Test fun aPlacesOwnMayBeTheSuggestedOneWhileEveryPlaceIsNot() {
+        val prefs = MapPrefs()
+        val s = store(prefs)
+        s.add(lyon); s.add(kyoto)
+        s.arrange(Arrangement.removed(s.arrangement, "sun"))
+        s.useOwnArrangement(kyoto.page, true)
+        s.arrange(Arrangement.suggested, kyoto.page)                  // "Back to the suggested arrangement", for Kyoto only
+        val again = store(prefs)
+        assertEquals(Arrangement.suggested, again.arrangementOf(kyoto.page))
+        assertFalse("sun" in again.arrangementOf(lyon.page))
+        // and one with every tile taken off is an empty page, not the suggestion
+        var none = again.arrangementOf(kyoto.page)
+        for (t in PageTile.entries) none = Arrangement.removed(none, t.key)
+        again.arrange(none, kyoto.page)
+        assertTrue(store(prefs).arrangementOf(kyoto.page).isEmpty())
+    }
+
+    @Test fun keptByThePageNotByTheSpot() {
+        // "Here" is its own page even on a saved place's spot: each may have its own arrangement
+        val prefs = MapPrefs()
+        val s = store(prefs)
+        s.add(lyon)
+        val here = s.moveHere(lyon.lat, lyon.lon)
+        assertEquals(lyon.key, here.key)
+        s.useOwnArrangement(here.page, true)
+        val heres = Arrangement.removed(s.arrangementOf(here.page), "explore")
+        s.arrange(heres, here.page)
+        assertEquals(heres, s.arrangementOf("here"))
+        assertEquals(Arrangement.suggested, s.arrangementOf(lyon.page))
+        // "here" moving with the phone keeps its page, and so its arrangement
+        val moved = s.moveHere(35.01, 135.77)
+        assertEquals(heres, store(prefs).arrangementOf(moved.page))
+        // any page id is taken as it is: nothing assumes one page per place
+        s.arrange(Arrangement.removed(Arrangement.suggested, "days"), "${lyon.page}#2")
+        s.useOwnArrangement("${lyon.page}#2", true)
+        assertFalse("days" in store(prefs).arrangementOf("${lyon.page}#2"))
+        assertTrue("days" in store(prefs).arrangementOf(lyon.page))
+    }
+
+    @Test fun aRemovedPlaceTakesItsOwnArrangementWithIt() {
+        val prefs = MapPrefs()
+        val s = store(prefs)
+        s.add(lyon); s.add(kyoto)
+        s.useOwnArrangement(lyon.page, true)
+        s.arrange(Arrangement.removed(s.arrangementOf(lyon.page), "sun"), lyon.page)
+        s.remove(lyon)
+        assertFalse(prefs.map.containsKey("page_arrangements"))
+        assertFalse(prefs.map.containsKey("page_arrangement_own"))
+        // added again, it is arranged as every place
+        val again = store(prefs)
+        again.add(lyon)
+        assertFalse(again.hasOwnArrangement(lyon.page))
+        assertEquals(Arrangement.suggested, again.arrangementOf(lyon.page))
+    }
+
+    @Test fun whatIsKeptPerPageIsReadBackSoundWhateverItSays() {
+        // not JSON at all: no page has its own; a page named as using its own with nothing kept is as every place
+        val broken = MapPrefs(hashMapOf<String, Any?>("page_arrangements" to "{not json", "page_arrangement_own" to setOf(lyon.page)))
+        val s = store(broken)
+        assertFalse(s.hasOwnArrangement(lyon.page))
+        assertEquals(Arrangement.suggested, s.arrangementOf(lyon.page))
+        // and choosing "only Lyon" there still gives it its own
+        s.useOwnArrangement(lyon.page, true)
+        assertTrue(s.hasOwnArrangement(lyon.page))
     }
 }

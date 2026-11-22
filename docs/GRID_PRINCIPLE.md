@@ -23,8 +23,10 @@ back, and go back to the suggestion. Arranging is eumeter's edit mode
 - **The suggested arrangement** is that order, every tile the full width:
   the graph-first page of 2026-11-22. The previews (`PlacePagePreview`,
   360 dp, font 1.3) were compared pixel by pixel with the ones made before:
-  nothing has moved (no pixel differs by more than 3 in 255; the whole
-  picture came out one shade darker, background included, cause not found).
+  nothing has moved. (Every pixel was up to 3 in 255 darker, background
+  included: the family's grounds follow the hour, eu-look `EuTide`, and the
+  two sets were made at different hours. The preview now draws on the plain
+  palette.)
 - **Arranging**: gear › Arrange, or a hold on the empty space under the last
   tile (a right-click there with a mouse). The bar's icons give way to
   eumeter's Done. The page is shown as a plan — each tile by its name on
@@ -53,39 +55,47 @@ back, and go back to the suggestion. Arranging is eumeter's edit mode
 - **Kept** per device in euweather's own store (`page_arrangement`; nothing
   is written while the page is the suggested one, so the suggestion can still
   be bettered for whoever never arranged). **One arrangement for every
-  place**, not one per place: per place would need the question "this place
-  or all?" asked at every change.
+  place, or a place's own** (Jim: "ideally users choose if same for all
+  places or per place"): one choice above the arranging grid, "This
+  arrangement is for: Every place · Only <place>". The question is asked
+  once, there, not at every change; a place's own begins as a copy, and going
+  back to "Every place" keeps it (`page_arrangements`, by page id). Two
+  pages of one city with different tiles is not built; the store, keyed by
+  page, would take it.
 - Phone and desktop compile the same files (`core/Arrangement.kt`,
   `shared/Arrange.kt`).
 
-### What the shared grid lacks (a question for Jim)
+### Content rows: the shared grid draws the page too (2026-11-22)
 
 ui-core's `PanelGridLayout` gives every tile a **fixed height in 36 dp rows**
-(`Constraints.fixed`), and `EditTileGrid` / `GridEdit` reckon every hit,
-bump and landing cell on those same rows. That is right for eumeter's home.
-A page of content is different: its tiles are as tall as what they say —
-words at the person's text size, a row of chips, a day opened in place, a
-fold opened onto a table or the radar. Put on fixed rows, each tile would be
-rounded up to the next 44 dp (thirteen tiles: by rough reckoning some 300 dp of new
-air on the page, the folds drifting apart), and a fold opening would have to push
-everything below it row by row.
+(`Constraints.fixed`). That is right for eumeter's home. A page of content
+is different: its tiles are as tall as what they say — words at the
+person's text size, a row of chips, a day opened in place, a fold opened
+onto a table or the radar. Put on fixed rows, each tile would be rounded up
+to the next 44 dp and a fold opening would have to push everything below it
+row by row.
 
-So, without touching the shared grid:
+So `PanelGridLayout` has an opt-in **`contentRows`** mode (Jim: "seems
+fine yeah"): a tile is measured at the width of its columns and its own
+height, and each grid row begins where the tallest tile ending above it
+ends, so tiles that do not share a cell never overlap. It is OFF by
+default; off, the layout is the code it was (the mode is one early branch
+into its own function), so eumeter's home, eutime, eufiles and eumessages
+are untouched. An app with a page of content hands its cells over with
+`contentRows = true` (each tile one layout node; gaps as it likes —
+euweather passes none, its tiles bring their own air) and keeps no layout
+of its own: euweather's `PageTiles` is now that call.
 
-- the page is **arranged** on the shared grid, as a plan (names, not faces);
-- the page is **drawn** by euweather's own small layout (`PageTiles`: bands of
-  tiles whose rows overlap, each tile its share of the eight columns) from
-  the same cells.
+What an app still decides itself, before handing the cells over, is what a
+window made NARROW does to tiles set side by side (euweather's
+`Arrangement.drawn`: a band in which some tile would be narrower than it
+can be read is drawn one tile under another).
 
-The smallest change to shared code that would let `PanelGridLayout` draw the
-page too: an opt-in **content rows** mode (off by default, so eumeter's home
-runs the code it runs today) in which a tile is measured at its fixed width
-and its own height, and each row begins where the tallest tile above it
-ends — about thirty lines in `PanelGridLayout.kt`. Arranging a page **with
-its live faces** rather than as a plan would be the larger change: the same
-uneven rows carried through `EditTileGrid` and `GridEdit` (hit-testing, the
-ghost, the bump preview), which eumeter's home depends on. Neither was done;
-both wait for Jim's word.
+Still open, and larger: arranging a page **with its live faces** rather
+than as a plan would carry the same uneven rows through `EditTileGrid` and
+`GridEdit` (hit-testing, the ghost, the bump preview), which eumeter's home
+depends on. Jim: "live faces would be too heavy" — a plan of named tiles
+it stays.
 
 ## 2. The other apps
 
@@ -128,7 +138,7 @@ never be tiles. Its **start screen** (Home.kt: recent files, folders, the
 ways in) is sections of tiles in a fixed order: recents, places, kinds. That
 could be a suggested arrangement — recents first for one person, folders
 first for another. Gain: modest. Cost: small to medium (the sections are
-lazy lists of file cells; needs content rows). Later.
+lazy lists of file cells; content rows, now in the grid). Later.
 
 **eufiles.** Folders and the record navigator are already the shared grid
 (`PagedTileGrid`), arranged per folder. The list view's order is its sort:
@@ -167,8 +177,8 @@ clocks first for one, a big face only for another). The **Alarms list** is
 one list in time with the day strip: its order is its meaning, do not. Its
 **data page** is ui-core's, as eumeter's. Gain: real, and visible daily.
 Cost: small (parts are separate composables in `shared/ClockTab.kt`,
-`Clocks.kt`; the face has a fixed size, the lists need content rows or the
-euweather way). Another agent is in eutime today; nothing was touched.
+`Clocks.kt`; the face has a fixed size, the lists take content rows, as
+euweather's page does). Another agent is in eutime today; nothing was touched.
 
 **eusafe.** The vault is a list of logins, codes and notes: search and sort
 are how it is used, and a security app's screens should be where the hand
@@ -201,9 +211,9 @@ first day.
 
 ## 4. Recommended order
 
-1. **Live with euweather's place page on the phone**, and answer the two
-   questions of §1 (content rows in `PanelGridLayout`; a plan or live faces
-   while arranging). Everything after reuses that answer.
+1. **Live with euweather's place page on the phone.** The two questions of
+   §1 are answered (content rows: built; arranging stays a plan of named
+   tiles), and everything after reuses that.
 2. **eutime's Clock tab** — small, seen every day, the parts are ready.
 3. **eumeter's metric data page** — the largest gain, on shared code for
    both devices; needs the decision of where a per-type arrangement is kept.

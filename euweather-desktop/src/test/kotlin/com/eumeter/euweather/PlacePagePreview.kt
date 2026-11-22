@@ -41,6 +41,13 @@ import kotlin.math.sin
  *   :euweather-desktop:test --tests com.eumeter.euweather.PlacePagePreview
  */
 class PlacePagePreview {
+    // The family's grounds follow the hour and the season (eu-look EuTide), so a picture made in the evening is a
+    // shade darker all over than one made at noon (up to 3 in 255: the "one shade darker" of 2026-11-22). Pictures
+    // that are compared with earlier ones are made on the plain palette.
+    private var tide = true
+    @org.junit.Before fun plainGrounds() { tide = com.eumeter.look.EuTide.enabled; com.eumeter.look.EuTide.enabled = false }
+    @org.junit.After fun groundsBack() { com.eumeter.look.EuTide.enabled = tide }
+
     private val zone = ZoneId.of("UTC")
     private val t0 = LocalDateTime.of(2026, 11, 22, 0, 0)
     private val place = Place("Saint-Rémy-de-Provence", "Bouches-du-Rhône, France", 43.79, 4.83)
@@ -126,7 +133,7 @@ class PlacePagePreview {
                 CompositionLocalProvider(LocalDark provides true, LocalHost provides host) {
                     com.eumeter.look.EuFamily(true) {
                         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            if (shot == "arrange") ArrangePage(store, com.eumeter.ui.grid.GridUndoState(), onDone = {})
+                            if (shot == "arrange") ArrangePage(store, place, com.eumeter.ui.grid.GridUndoState(), onDone = {})
                             else PlacePagePreview(place, f, now, store, st)
                         }
                     }

@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,13 +43,17 @@ import com.eumeter.euweather.core.Arrangement
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
 import com.eumeter.euweather.core.PageTile
+import com.eumeter.euweather.core.Place
+import com.eumeter.look.EuLabel
 import com.eumeter.ui.filesmanager.FolderLayout
 import com.eumeter.ui.grid.EditPickBar
 import com.eumeter.ui.grid.EditTileGrid
 import com.eumeter.ui.grid.EditTileLook
-import com.eumeter.ui.grid.GRID_COLUMNS
 import com.eumeter.ui.grid.GridEdit
 import com.eumeter.ui.grid.GridUndoState
+import com.eumeter.ui.grid.PanelGridItem
+import com.eumeter.ui.grid.PanelGridLayout
+import com.eumeter.ui.model.PanelBox
 import com.eumeter.ui.grid.UndoChip
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -60,10 +66,15 @@ import com.eumeter.ui.grid.UndoChip
 // nothing of euweather's own (docs/FAMILY_UI.md §13) — as a plan of the page:
 // each tile by its name.
 //
-// It is DRAWN by [PageTiles], not by ui-core's PanelGridLayout: that layout
-// gives every tile a fixed height in 36 dp rows, and these tiles are as tall as
-// what they say (words at the person's text size, a day opened in place, a fold
-// opened onto a table). See docs/GRID_PRINCIPLE.md, "What the shared grid lacks".
+// It is DRAWN by the same grid too: ui-core's PanelGridLayout in its "content
+// rows" mode (Jim, 2026-11-22: "seems fine yeah"), in which a tile keeps its
+// columns and is as tall as what it says — words at the person's text size, a
+// day opened in place, a fold opened onto a table. [PageTiles] only hands the
+// cells over. See docs/GRID_PRINCIPLE.md §1.
+//
+// ONE ARRANGEMENT FOR EVERY PLACE, OR A PLACE'S OWN (Jim: "ideally users
+// choose if same for all places or per place"): one plain choice at the top of
+// the arranging page says which is being changed (Store.arrangementOf).
 //
 // HOW ARRANGING IS ENTERED — the rule, so the graph's own hold is never taken:
 // the gear's "Arrange", or a hold on the empty space under the last tile (a
@@ -73,27 +84,23 @@ import com.eumeter.ui.grid.UndoChip
 // "a hold on empty space arranges; a hold on a tile is the tile's own").
 // ──────────────────────────────────────────────────────────────────────────────
 
-/** The page's tiles where the arrangement puts them ([Arrangement.bands]); [tile] draws one. */
+/**
+ * The page's tiles where the arrangement puts them ([Arrangement.drawn]), on the family's grid; [tile] draws one.
+ * Each tile is one column of whatever it draws (nothing at all, for a tile with nothing to say just now), with no
+ * gaps of the grid's between tiles: the tiles bring their own air, as the page always had it.
+ */
 @Composable
 internal fun PageTiles(cells: Map<String, FolderLayout.Cell>, tile: @Composable (PageTile) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val bands = remember(cells, maxWidth) { Arrangement.bands(cells, maxWidth.value) }
-        Column(Modifier.fillMaxWidth()) {
-            for (band in bands) {
-                val one = band.singleOrNull()?.takeIf { it.span == GRID_COLUMNS }
-                // A tile the full width is laid straight into the page's column, as the page always was.
-                if (one != null) for (t in one.tiles) key(t) { tile(t) }
-                else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    var at = 0
-                    for (s in band) {
-                        if (s.col > at) Spacer(Modifier.weight((s.col - at).toFloat()))
-                        Column(Modifier.weight(s.span.toFloat())) { for (t in s.tiles) key(t) { tile(t) } }
-                        at = s.col + s.span
-                    }
-                    if (at < GRID_COLUMNS) Spacer(Modifier.weight((GRID_COLUMNS - at).toFloat()))
+        val drawn = remember(cells, maxWidth) { Arrangement.drawn(cells, maxWidth.value) }
+        PanelGridLayout(
+            items = drawn.map { (t, c) ->
+                PanelGridItem(PanelBox(id = t.ordinal.toLong(), gridCol = c.col, gridRow = c.row, gridColSpan = c.colSpan, gridRowSpan = c.rowSpan)) {
+                    key(t) { Column(Modifier.fillMaxWidth()) { tile(t) } }
                 }
-            }
-        }
+            },
+            modifier = Modifier.fillMaxWidth(), columnGap = 0.dp, rowGap = 0.dp, contentRows = true,
+        )
     }
 }
 
@@ -120,18 +127,27 @@ internal fun Modifier.holdToArrange(onArrange: () -> Unit): Modifier {
  * space puts the picked down, then leaves ([onDone]). Under the grid: what is
  * not on the page, to put back, and the way back to the suggested arrangement.
  * Every change can be taken back ([undo]).
+ *
+ * Above the grid, WHOSE arrangement this is: every place's, or only
+ * [place]'s. Choosing "Only …" gives the place its own, begun as a copy of
+ * the one it had; choosing "Every place" again shows it as every place is —
+ * its own is kept, and is what "Only …" comes back to.
  */
 @Composable
-internal fun ArrangePage(store: Store, undo: GridUndoState, onDone: () -> Unit) {
+internal fun ArrangePage(store: Store, place: Place, undo: GridUndoState, onDone: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var picked by remember { mutableStateOf(setOf<Long>()) }
-    val cells = store.arrangement
+    // What is changed here: this page's own arrangement, or (null) the one for every place.
+    val own = store.hasOwnArrangement(place.page)
+    val whose = if (own) place.page else null
+    val cells = store.arrangementOf(place.page)
     fun keyAt(id: Long) = Arrangement.keys.getOrNull(id.toInt())
     fun change(after: Map<String, FolderLayout.Cell>, label: String) {
-        val before = store.arrangement
+        val before = cells
         if (Arrangement.normal(after) == before) return
-        store.arrange(after)
-        undo.offer(label) { store.arrange(before) }
+        store.arrange(after, whose)
+        // the undo puts back the arrangement that was changed, whichever is being looked at by then
+        undo.offer(label) { store.arrange(before, whose) }
     }
     val done = { if (picked.isNotEmpty()) picked = emptySet() else onDone() }
     // New objects whenever the cells change: the edit grid reads a tile's box again only for a new list.
@@ -145,7 +161,12 @@ internal fun ArrangePage(store: Store, undo: GridUndoState, onDone: () -> Unit) 
         Box(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
             fun remove(id: Long) { picked = picked - id; keyAt(id)?.let { change(Arrangement.removed(cells, it), "Undo remove") } }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Spacer(Modifier.height(8.dp))
+                // Whose arrangement this is. A choice, not a switch: both answers are said.
+                Text("This arrangement is for", Modifier.padding(start = 8.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                ChipRow(Modifier.padding(bottom = 4.dp)) {
+                    FilterChip(selected = !own, onClick = { picked = emptySet(); store.useOwnArrangement(place.page, false) }, label = { EuLabel("Every place") })
+                    FilterChip(selected = own, onClick = { picked = emptySet(); store.useOwnArrangement(place.page, true) }, label = { EuLabel("Only ${place.name}", Modifier.widthIn(max = 220.dp)) })
+                }
                 EditTileGrid(
                     items = placed,
                     boxOf = { it.box },
@@ -178,6 +199,10 @@ internal fun ArrangePage(store: Store, undo: GridUndoState, onDone: () -> Unit) 
                 TextButton(onClick = { picked = emptySet(); change(Arrangement.suggested, "Undo") }, enabled = cells != Arrangement.suggested, modifier = Modifier.padding(top = 4.dp)) {
                     // (a sentence, not a one-word label: it may wrap on a narrow phone with large text rather than be cut)
                     Text("Back to the suggested arrangement")
+                }
+                // A place with its own arrangement can begin again from everyone's (its own comes back with the undo).
+                if (own && cells != store.arrangement) TextButton(onClick = { picked = emptySet(); change(store.arrangement, "Undo") }) {
+                    Text("Start again from the arrangement for every place")
                 }
                 // below it all, as on eumeter's home: a tap on nothing is the way out
                 Spacer(Modifier.fillMaxWidth().height(160.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = done))

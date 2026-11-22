@@ -50,7 +50,9 @@ private const val GRAPH_ROWS_MAX = 10
  * tiles). A tile that is not in the map is not on the page — and is listed to
  * be put back. Pure: cells in, cells out.
  *
- * One arrangement for every place, on this device.
+ * The functions here know nothing of places: the store keeps one
+ * arrangement for every place and, where the person asked, one for a page
+ * of its own (shared/Store.kt).
  */
 object Arrangement {
     /** Every tile, in the suggested order: tile i is box i for the placement rules. */
@@ -129,43 +131,31 @@ object Arrangement {
     }
 
     /**
-     * THE PAGE, FROM THE CELLS. Tiles are as tall as what they say, so the
-     * page is not drawn on fixed rows: it is BANDS, top to bottom — a band is
-     * the tiles whose rows overlap — and in a band, COLUMNS left to right (the
-     * tiles whose columns overlap, one under another), each as wide as its
-     * share of the eight columns ([Stack.col], [Stack.span]). A band in which
-     * some tile would be narrower than it can be read ([PageTile.minDp] on a
-     * page [widthDp] wide — a window made narrow) is drawn one tile under
-     * another instead, in reading order. The suggested arrangement is thirteen
-     * bands of one full-width tile: the page as it has always been.
+     * THE PAGE, FROM THE CELLS, as the shared grid is to draw it (ui-core's
+     * PanelGridLayout with content rows: a tile keeps its columns and is as
+     * tall as what it says). The cells as they are — but a BAND (the tiles
+     * whose rows overlap) in which some tile would be narrower than it can be
+     * read ([PageTile.minDp] on a page [widthDp] wide: a window made narrow)
+     * is taken apart, its tiles the full width one under another in reading
+     * order; they are side by side again when the window widens. The
+     * suggested arrangement comes back as it is at any width: the page as it
+     * has always been. In reading order.
      */
-    class Stack(val col: Int, val span: Int, val tiles: List<PageTile>)
-
-    fun bands(cells: Map<String, Cell>, widthDp: Float): List<List<Stack>> {
+    fun drawn(cells: Map<String, Cell>, widthDp: Float): Map<PageTile, Cell> {
         val all = cells.mapNotNull { (k, c) -> PageTile.of(k)?.let { it to c } }.sortedWith(compareBy({ it.second.row }, { it.second.col }))
-        val out = ArrayList<List<Stack>>()
+        val out = LinkedHashMap<PageTile, Cell>()
+        var shift = 0       // the rows that bands taken apart above have added
         var i = 0
         while (i < all.size) {
             var end = all[i].second.row + all[i].second.rowSpan
             var j = i + 1
             while (j < all.size && all[j].second.row < end) { end = maxOf(end, all[j].second.row + all[j].second.rowSpan); j++ }
             val band = all.subList(i, j)
-            val tooNarrow = band.any { (t, c) -> c.colSpan < minCols(t, widthDp) }
-            if (tooNarrow) band.forEach { (t, _) -> out += listOf(Stack(0, GRID_COLUMNS, listOf(t))) }
-            else {
-                val byCol = band.sortedWith(compareBy({ it.second.col }, { it.second.row }))
-                val stacks = ArrayList<Stack>()
-                var a = 0
-                while (a < byCol.size) {
-                    val from = byCol[a].second.col
-                    var to = from + byCol[a].second.colSpan
-                    var b = a + 1
-                    while (b < byCol.size && byCol[b].second.col < to) { to = maxOf(to, byCol[b].second.col + byCol[b].second.colSpan); b++ }
-                    stacks += Stack(from, to - from, byCol.subList(a, b).sortedBy { it.second.row }.map { it.first })
-                    a = b
-                }
-                out += stacks
-            }
+            if (band.any { (t, c) -> c.colSpan < minCols(t, widthDp) }) {
+                var row = all[i].second.row + shift
+                for ((t, c) in band) { out[t] = Cell(0, row, GRID_COLUMNS, c.rowSpan); row += c.rowSpan }
+                shift = row - end
+            } else for ((t, c) in band) out[t] = c.copy(row = c.row + shift)
             i = j
         }
         return out

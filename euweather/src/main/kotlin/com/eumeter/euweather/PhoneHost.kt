@@ -79,13 +79,14 @@ class PhoneHost(private val ctx: Context, private val store: Store? = null) : We
     override fun eumeterPresent(): Boolean = com.eumeter.seam.EuSeam.installed(ctx, com.eumeter.common.EuApps.EUMETER)
 
     @Composable override fun PlaceMenuItems(place: Place, close: () -> Unit) {
-        if (com.eumeter.seam.EuPin.supported(ctx)) {
-            DropdownMenuItem(text = { EuLabel("Put on home screen") }, onClick = {
-                close()
-                com.eumeter.seam.EuPin.request(ctx, placeLink(place), place.name, R.mipmap.ic_launcher)
-            })
-            HorizontalDivider()
-        }
+        // the family's ways onto a grid (eu-seam EuPin.ways): one item where eumeter is the home app (or absent),
+        // "Add to eumeter" and "Add to home" where eumeter is installed but another launcher is the home
+        val ways = com.eumeter.seam.EuPin.ways(ctx)
+        for (way in ways) DropdownMenuItem(text = { EuLabel(if (ways.size == 1) "Put on home screen" else way.label) }, onClick = {
+            close()
+            com.eumeter.seam.EuPin.ask(ctx, way, placeLink(place), place.name, R.mipmap.ic_launcher)
+        })
+        if (ways.isNotEmpty()) HorizontalDivider()
     }
 
     @Composable override fun HistoryFollow(store: Store) {

@@ -141,13 +141,71 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
 
     /**
      * HOW A PLACE'S PAGE IS ARRANGED (Jim, 2026-11-22: "a default grid arrangement by default but let users
-     * customise"): which tiles are on it and where ([com.eumeter.euweather.core.Arrangement]). One arrangement
-     * for every place, on this device; nothing is kept while it is the suggested one.
+     * customise"): which tiles are on it and where ([com.eumeter.euweather.core.Arrangement]), on this device.
+     *
+     * ONE ARRANGEMENT FOR EVERY PLACE ([arrangement], kept as `page_arrangement`; nothing is kept while it is
+     * the suggested one) — unless the person gave a page ITS OWN (Jim: "ideally users choose if same for all
+     * places or per place"). Those are kept BY PAGE, under the page's lasting id ([Place.page]):
+     * [ownArrangements] (`page_arrangements`, a JSON object: page id → cells), and [ownPages]
+     * (`page_arrangement_own`), the pages that are using theirs now. A page switched back to "every place"
+     * leaves [ownPages] and keeps its entry: nothing arranged is thrown away by a choice, and choosing "only
+     * this place" again comes back to it.
+     *
+     * Keyed by the PAGE, never by the city or the spot: today a place is one page, but nothing here assumes
+     * so — a second page of the same city (Jim: "could even have two pages of same city with different
+     * elements") would be one more page id with its own entry.
      */
     var arrangement by mutableStateOf(com.eumeter.euweather.core.Arrangement.decode(prefs.getString("page_arrangement", null))); private set
-    fun arrange(cells: Map<String, com.eumeter.ui.filesmanager.FolderLayout.Cell>) {
-        arrangement = com.eumeter.euweather.core.Arrangement.normal(cells)
-        prefs.edit().putString("page_arrangement", com.eumeter.euweather.core.Arrangement.encode(arrangement)).apply()
+    var ownArrangements: Map<String, Map<String, com.eumeter.ui.filesmanager.FolderLayout.Cell>> by mutableStateOf(loadOwnArrangements()); private set
+    var ownPages: Set<String> by mutableStateOf(prefs.getStringSet("page_arrangement_own", emptySet()).orEmpty().toSet()); private set
+
+    /** Is [page] arranged its own way (true), or as every place is? */
+    fun hasOwnArrangement(page: String): Boolean = page in ownPages && page in ownArrangements
+
+    /** How [page] is arranged: its own way if it has been given one, else as every place. */
+    fun arrangementOf(page: String): Map<String, com.eumeter.ui.filesmanager.FolderLayout.Cell> =
+        if (page in ownPages) ownArrangements[page] ?: arrangement else arrangement
+
+    /**
+     * [page] arranged its own way ([own]) or as every place. The first time, its own begins as a copy of the
+     * arrangement for every place (so nothing moves at the moment of choosing); after that its own is kept
+     * through any number of changes of mind.
+     */
+    fun useOwnArrangement(page: String, own: Boolean) {
+        if (own == hasOwnArrangement(page)) return
+        if (own && page !in ownArrangements) { ownArrangements = ownArrangements + (page to arrangement); saveOwnArrangements() }
+        ownPages = if (own) ownPages + page else ownPages - page
+        prefs.edit().putStringSet("page_arrangement_own", ownPages.takeIf { it.isNotEmpty() }).apply()
+    }
+
+    /** Keeps [cells] as the arrangement for every place — or, with [page], as that page's own. */
+    fun arrange(cells: Map<String, com.eumeter.ui.filesmanager.FolderLayout.Cell>, page: String? = null) {
+        val sound = com.eumeter.euweather.core.Arrangement.normal(cells)
+        if (page == null) {
+            arrangement = sound
+            prefs.edit().putString("page_arrangement", com.eumeter.euweather.core.Arrangement.encode(arrangement)).apply()
+        } else {
+            ownArrangements = ownArrangements + (page to sound)
+            saveOwnArrangements()
+        }
+    }
+
+    /** A page that is gone takes its own arrangement with it. */
+    private fun forgetArrangement(page: String) {
+        if (page in ownArrangements) { ownArrangements = ownArrangements - page; saveOwnArrangements() }
+        if (page in ownPages) { ownPages = ownPages - page; prefs.edit().putStringSet("page_arrangement_own", ownPages.takeIf { it.isNotEmpty() }).apply() }
+    }
+
+    private fun loadOwnArrangements(): Map<String, Map<String, com.eumeter.ui.filesmanager.FolderLayout.Cell>> = runCatching {
+        val o = JSONObject(prefs.getString("page_arrangements", null) ?: return@runCatching emptyMap())
+        o.keys().asSequence().associateWith { com.eumeter.euweather.core.Arrangement.decode(o.optString(it)) }
+    }.getOrDefault(emptyMap())
+
+    private fun saveOwnArrangements() {
+        // a page's own arrangement is always written, the suggested one as "" (read back as the suggestion, whatever that is by then)
+        val o = JSONObject()
+        for ((page, cells) in ownArrangements) o.put(page, com.eumeter.euweather.core.Arrangement.encode(cells) ?: "")
+        prefs.edit().putString("page_arrangements", if (ownArrangements.isEmpty()) null else o.toString()).apply()
     }
 
     /**
@@ -253,6 +311,7 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
         if (selectedKey == p.key) { selectedKey = places.firstOrNull()?.key; prefs.edit().putString("selected", selectedKey).apply() }
         // A home taken away is not silently another place for good: back to the rule (here, else the first).
         if (homePage == p.page) { homePage = null; prefs.edit().putString("home", null).apply() }
+        if (places.none { it.page == p.page }) forgetArrangement(p.page)
     }
 
     fun setLine(line: Line, on: Boolean) {
