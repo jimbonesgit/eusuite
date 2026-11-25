@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val store = Store(this)
         shown = store
+        FamilyOffers.shown = java.lang.ref.WeakReference(store)   // eumeter's switches turn this very store
         if (savedInstanceState == null) takeLink(intent)
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }

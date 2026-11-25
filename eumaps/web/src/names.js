@@ -56,12 +56,19 @@ function sameWord(a, b, all) {
 
 const PLACE_TYPES = { c: ['City', 12.5, 0.5], t: ['Town', 13.5, 0.4], v: ['Village', 14.5, 0.2], s: ['Suburb', 14.5, 0.25], h: ['Hamlet', 15, 0.1], q: ['Neighbourhood', 15, 0.15] };
 
+/**
+ * May a typed word count as the start of a longer name? From 3 letters — but from 2 in Han, Kana or Hangul,
+ * where one sign carries a syllable or a word (東京 → 東京都, 서울 → 서울특별시). A whole name of any length always counts.
+ */
+const DENSE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー々]+$/u;
+function prefixOk(w) { return w.length >= 3 || (w.length === 2 && DENSE.test(w)); }
+
 /** Does every query word start a word of the entry? → the share of the entry's words that were typed in full (0 = no match). */
 function matchScore(q, entryTokens, all = NO_ABBR.abbrAll) {
   let exact = 0;
   for (const w of q) {
     let hit = 0;
-    for (const t of entryTokens) { if (sameWord(t, w, all)) { hit = 2; break; } if (w.length >= 3 && t.startsWith(w)) hit = 1; }
+    for (const t of entryTokens) { if (sameWord(t, w, all)) { hit = 2; break; } if (prefixOk(w) && t.startsWith(w)) hit = 1; }
     if (!hit) return 0;
     if (hit === 2) exact++;
   }
@@ -138,7 +145,7 @@ export class Gazetteer {
     for (const letter of letters) {
       for (const [name, lat, lon, loc, town] of await this.layer.streetShard(letter)) {
         const own = nameTokens(name, undefined, this.abbr);
-        if (!q.some((w) => own.some((t) => sameWord(t, w, this.abbr.abbrAll) || (w.length >= 3 && t.startsWith(w))))) continue; // the street's own name must be typed, not only its town
+        if (!q.some((w) => own.some((t) => sameWord(t, w, this.abbr.abbrAll) || (prefixOk(w) && t.startsWith(w))))) continue; // the street's own name must be typed, not only its town
         const l = this.places[loc], t = this.places[town];
         const s = matchScore(q, [...own, ...(l ? l.tokens : []), ...(t ? t.tokens : [])], this.abbr.abbrAll);
         if (!s) continue;
@@ -160,4 +167,169 @@ export class Gazetteer {
     }
     return best ? { name: best.name, what: (PLACE_TYPES[best.type] || PLACE_TYPES.v)[0], m: bd } : null;
   }
+}
+
+// ── names from other lists: the countries, the map's own names ────────────
+/**
+ * WHERE THE GAZETTEER IS NOT (Jim, 2026-11-23: "searching cities, towns, countries, provinces must
+ * work"). The gazetteer is baked for the baked regions only, and the place-name server is asked only
+ * when a person has chosen one; everywhere else a city or a country typed found nothing. Two lists the
+ * device already has answer the same way as the gazetteer, nothing sent:
+ *   · countryEntries: every country, named by the browser in each language (Intl.DisplayNames) and
+ *     placed by data/country_points.json (bake/bake_country_points.py, from the country grid);
+ *   · the names the map's own tiles carry (regions, provinces, cities, towns: main.js mapNameEntries) —
+ *     only as far as the map has loaded them.
+ * entries: [{ name, alt: [other names], what, lat, lon, zoom, rank, names?, bbox?, geo? }]
+ * → hits as Gazetteer.lookup gives them (source: 'device'), best first.
+ */
+export function matchNames(query, entries, { filler, abbr = null, named = true, center = null, limit = 5 } = {}) {
+  const ab = abbrOf(abbr);
+  const q = nameTokens(query, filler, ab).filter((w) => !/^\d+$/.test(w));
+  if (!q.length || !entries?.length) return [];
+  const whole = q.join(' ');
+  const out = [];
+  for (const e of entries) {
+    if (!e.tokens) prepEntry(e, ab);
+    let s = matchScore(q, e.tokens, ab.abbrAll);
+    if (!s) continue;
+    // Without a word nobody knows ("italy" is also a cuisine's word), only a name typed in full counts.
+    if (!named && !e.each.some((t) => t.join(' ') === whole)) continue;
+    // Typed in full as one of its names: as strong as a name can be (a country's tokens hold every language's name).
+    if (e.each.some((t) => t.join(' ') === whole)) s = Math.max(s, 1);
+    const local = matchScore(q, e.own, ab.abbrAll) > 0;
+    out.push({ name: e.name, names: e.names || {}, what: e.what, local, lat: e.lat, lon: e.lon, zoom: e.zoom, score: s + (e.rank || 0), m: center ? distanceM(center.lat, center.lon, e.lat, e.lon) : null, source: 'device', keys: e.each.map((t) => t.join(' ')), ...(e.where ? { where: e.where } : {}), ...(e.bbox ? { bbox: e.bbox } : {}), ...(e.geo ? { geo: true } : {}), ...(e.list ? { list: e.list } : {}) });
+  }
+  out.sort((a, b) => b.score - a.score || b.local - a.local || (a.m ?? 0) - (b.m ?? 0));
+  return out.slice(0, limit);
+}
+
+/** An entry's names cut into words for matching, once (kept on the entry). */
+function prepEntry(e, ab) {
+  e.own = nameTokens(e.name, undefined, ab);
+  e.each = [e.name, ...(e.alt || [])].map((n) => nameTokens(n, undefined, ab));
+  e.tokens = [...new Set(e.each.flat())];
+}
+
+/**
+ * Cut a long list's names into words ahead of the first search, a slice at a time while the phone is idle
+ * (the world list: some 12,000 entries, too many to do under the first key pressed). → a stop function.
+ */
+export function warmEntries(entries, { abbr = null, slice = 400, later = (f) => setTimeout(f, 30) } = {}) {
+  const ab = abbrOf(abbr);
+  let i = 0, stopped = false;
+  const step = () => {
+    if (stopped) return;
+    for (const end = Math.min(entries.length, i + slice); i < end; i++) if (!entries[i].tokens) prepEntry(entries[i], ab);
+    if (i < entries.length) later(step);
+  };
+  later(step);
+  return () => { stopped = true; };
+}
+
+/** A country's name in a language, from the browser (Intl.DisplayNames) — '' where it has none. */
+function countryNamer() {
+  const namers = new Map();
+  return (lang, code) => {
+    if (!namers.has(lang)) { try { namers.set(lang, new Intl.DisplayNames([lang], { type: 'region', fallback: 'none' })); } catch { namers.set(lang, null); } }
+    try { return namers.get(lang)?.of(code) || ''; } catch { return ''; }
+  };
+}
+
+/**
+ * Every country as an entry for matchNames. points: country_points.json's `countries`; langs: the
+ * reader's languages; localLangs(code): the languages on the country's signs (countries.json). Listed
+ * under its local name with the reader's beside it, as every place is (DECISIONS 2026-11-17).
+ */
+export function countryEntries(points, { langs = ['en'], localLangs = () => [] } = {}) {
+  const nameIn = countryNamer();
+  const reader = langs[0] || 'en';
+  const out = [];
+  for (const [code, [lat, lon, west, south, east, north]] of Object.entries(points || {})) {
+    const local = localLangs(code) || [];
+    const mine = nameIn(reader, code), own = local.length ? nameIn(local[0], code) : '';
+    const name = own || mine || nameIn('en', code);
+    if (!name) continue;
+    const alt = [...new Set([...langs, ...local, 'en'].map((l) => nameIn(l, code)).filter((n) => n && n !== name))];
+    out.push({ name, alt, names: mine && mine !== name ? { [reader]: mine } : {}, what: 'Country', lat, lon, zoom: 5, rank: 0.6, bbox: [west, south, east, north], geo: true, code });
+  }
+  return out;
+}
+
+/**
+ * The world's cities, towns and provinces as entries for matchNames (Jim, 2026-11-23: "ship with a
+ * world list of cities so names work offline"). doc: data/world_places.json (bake/bake_world_places.py,
+ * from Natural Earth); langs: the reader's languages, the first eumaps has names in is the one shown.
+ * Each is listed under its local name with the reader's beside it, and says where it is in the reader's
+ * language: "Paris" · "City · Île-de-France, France". A city goes to where its places begin (and is
+ * searched there, as a city named by the map's tiles); a province is shown whole (its bounds).
+ */
+export const WORLD_RANK = { region: 0.45, place: 0.4, pop: 25, popMax: 0.3 };
+export function worldEntries(doc, { langs = ['en'] } = {}) {
+  if (!doc || !Array.isArray(doc.places) || !Array.isArray(doc.regions)) return [];
+  const have = Array.isArray(doc.langs) ? doc.langs : ['en', 'de', 'fr', 'ja'];
+  const reader = langs.find((l) => have.includes(l)) || null;
+  const ui = langs[0] || 'en';
+  const nameIn = countryNamer();
+  const countries = new Map();
+  const countryName = (cc) => { if (!countries.has(cc)) countries.set(cc, nameIn(ui, cc) || nameIn('en', cc) || cc); return countries.get(cc); };
+  // "local|en|de|fr|ja|alt…": "" = what it falls back to (en → local; de, fr, ja → en, else local), "=" = the local name.
+  const unpack = (packed) => {
+    const f = String(packed || '').split('|');
+    const local = f[0] || '';
+    const by = {};
+    have.forEach((l, i) => {
+      const v = f[i + 1] || '';
+      by[l] = v === '=' ? local : v || (l === 'en' ? local : by.en || local);
+    });
+    return { local, by, alt: f.slice(have.length + 1).filter(Boolean) };
+  };
+  const shown = (n) => (reader && n.by[reader]) || n.local;
+  const others = (n) => [...new Set([...Object.values(n.by), ...n.alt].filter((x) => x && x !== n.local))];
+  const mineOf = (n) => { const m = reader ? n.by[reader] : ''; return m && m !== n.local ? { [reader]: m } : {}; };
+  const regions = doc.regions.map(([packed, lat, lon, w, s, e, nn, cc, sr, up], i) => {
+    const n = unpack(packed);
+    const wrap = (x) => (x < -180 ? x + 360 : x > 180 ? x - 360 : x);
+    return { i, n, lat, lon, cc, sr, up, bbox: [wrap(+(lon - w / 10).toFixed(2)), Math.max(-85, +(lat - s / 10).toFixed(2)), wrap(+(lon + e / 10).toFixed(2)), Math.min(85, +(lat + nn / 10).toFixed(2))] };
+  });
+  // Where a place or a province is: the region it lies in (when that is not just the country again), and the country.
+  const wheres = new Map();
+  const whereOf = (r, cc) => {
+    const k = `${r ? r.i : -1}|${cc}`;
+    if (wheres.has(k)) return wheres.get(k);
+    const country = countryName(cc);
+    const reg = r ? shown(r.n) : '';
+    const w = [reg && reg !== country ? reg : null, country].filter(Boolean).join(', ');
+    wheres.set(k, w);
+    return w;
+  };
+  const out = [];
+  for (const r of regions) {
+    const up = r.up >= 0 ? regions[r.up] : null;
+    out.push({ name: r.n.local, alt: others(r.n), names: mineOf(r.n), what: 'Region', where: whereOf(up, r.cc), lat: r.lat, lon: r.lon, zoom: 7, rank: WORLD_RANK.region + (10 - Math.min(10, r.sr)) / 200, bbox: r.bbox, geo: true, list: 'world' });
+  }
+  for (const [packed, lat, lon, cc0, ri, popK, cap] of doc.places) {
+    const n = unpack(packed);
+    const r = ri >= 0 ? regions[ri] : null;
+    const cc = cc0 || r?.cc || '';
+    const city = cap > 0 || popK >= 100;
+    out.push({ name: n.local, alt: others(n), names: mineOf(n), what: city ? 'City' : 'Town', where: whereOf(r, cc), lat, lon, zoom: city ? 12 : 13, rank: WORLD_RANK.place + Math.min(WORLD_RANK.popMax, Math.log10(1 + popK * 1000) / WORLD_RANK.pop), list: 'world' });
+  }
+  return out;
+}
+
+/**
+ * The same place found in two lists (the gazetteer, the world list, the map's own names)? Both kinds of
+ * place (a town, or a region / province), a name in common, and near: a town within 20 km, a region whose
+ * point lies inside the other's bounds (or within 50 km). A country is never the same as a region.
+ * hits carry `keys` (their names folded, from matchNames) or a name.
+ */
+export function samePlace(a, b) {
+  if (!!a.geo !== !!b.geo || (a.what === 'Country') !== (b.what === 'Country')) return false;
+  const keys = (h) => new Set(h.keys || [nameTokens(h.name).join(' ')]);
+  const ka = keys(a);
+  if (![...keys(b)].some((k) => ka.has(k))) return false;
+  const m = distanceM(a.lat, a.lon, b.lat, b.lon);
+  if (!a.geo) return m < 20000;
+  const inBox = (bb, p) => !!bb && p.lat >= bb[1] && p.lat <= bb[3] && (bb[0] <= bb[2] ? p.lon >= bb[0] && p.lon <= bb[2] : p.lon >= bb[0] || p.lon <= bb[2]);
+  return m < 50000 || inBox(a.bbox, b) || inBox(b.bbox, a);
 }

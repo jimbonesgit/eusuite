@@ -188,7 +188,7 @@ internal fun BackfillDialog(
                     }
                 }
                 // ── When ─────────────────────────────────────────────────
-                val dayFmt = remember { SimpleDateFormat("EEE, d MMM yyyy") }
+                val dayFmt = remember { SimpleDateFormat(com.eumeter.common.EuDate.WITH_DAY) }
                 val timeFmt = remember { SimpleDateFormat("HH:mm") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(

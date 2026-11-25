@@ -121,6 +121,8 @@ class PhoneHost(private val ctx: Context, private val store: Store? = null) : We
             "No new position is asked for, and it is rounded to about a kilometre as always.")
     }
 
+    override val hasWidgets: Boolean get() = android.appwidget.AppWidgetManager.getInstance(ctx)?.isRequestPinAppWidgetSupported == true
+
     @Composable override fun WidgetsFold() {
         // The home-screen widget, offered from here: the launcher's own "add" sheet does the placing.
         val widgets = remember { android.appwidget.AppWidgetManager.getInstance(ctx) }

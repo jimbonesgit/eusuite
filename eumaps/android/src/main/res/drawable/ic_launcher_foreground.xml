@@ -9,6 +9,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+<!-- eu_standard: the mark sized and centred to the family standard by scripts/family_icons.py (docs/LAUNCHER_AND_ICONS.md §7); after changing the drawing, run: python3 scripts/family_icons.py phone, with write eumaps. -->
+<group android:name="eu_standard" android:pivotX="54" android:pivotY="54" android:scaleX="1.0737" android:scaleY="1.0737" android:translateX="0" android:translateY="-0">
     <path android:fillColor="#FD5F3A"
         android:pathData="M34.11,76.07 a2.40,2.40 0 1,0 4.80,0 a2.40,2.40 0 1,0 -4.80,0 Z" />
     <path android:fillColor="#FC7D36"
@@ -26,4 +28,6 @@
     </path>
     <path android:fillColor="#0D0A08"
         android:pathData="M56.86,41.53 a5.04,5.04 0 1,0 10.08,0 a5.04,5.04 0 1,0 -10.08,0 Z" />
+</group>
+<!-- /eu_standard -->
 </vector>

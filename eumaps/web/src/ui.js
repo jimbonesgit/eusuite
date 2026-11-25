@@ -11,7 +11,7 @@ import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf,
 import { renderTransitPlan, lineColor, lineLabel, lineText, alertList, feedWords } from './transit/view.js';
 import { cityState, newerIn, dayWords as shelfDay, sizeWords, isKept, inBox, TIMETABLES } from './transit/shelf.js';
 import { HOSTED_LAYER } from './foodlayer.js';
-import { chipTap } from './plain.js';
+import { chipTap, fullDate } from './plain.js';
 
 export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
@@ -79,6 +79,8 @@ export function setLanguage({ strings, signs, language, langs } = {}) {
 }
 
 /** A piece of text in whatever direction its own letters run, inside a line that runs the other way (a Hebrew name in an English row). */
+/** The day a kept area was kept, in full on this device's calendar: "2026/11/23". */
+function keptDay(ms) { const d = new Date(ms); return fullDate(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
 function bdi(text, cls = null) { return el('bdi', cls ? { class: cls } : {}, text); }
 
 /**
@@ -311,12 +313,10 @@ export function evidenceBadge(e) {
     el('span', { class: 'src' }, e.source), e.likely ? el('span', { class: 'likely-tag' }, say('likely')) : null, bdi(e.text), e.learned ? el('span', { class: 'learned' }, ' · learned') : null);
 }
 
-export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCount = 0, num = 0 }) {
+export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCount = 0 }) {
   const p = result.place;
   const g = p.google || {};
-  // The first rows carry a number, and so does their dot on the map (2026-11-22): the two can be told to be the same place.
-  // Drawn by the stylesheet from data-num, so the name's own text stays the name (it is selected, copied and read as such).
-  const li = el('li', { class: `row${active ? ' is-active' : ''}`, dataset: num ? { key: p.key, num: String(num) } : { key: p.key }, tabindex: '0', role: 'button' });
+  const li = el('li', { class: `row${active ? ' is-active' : ''}`, dataset: { key: p.key }, tabindex: '0', role: 'button' });
   li.append(
     el('div', { class: 'name' }, ...nameNodes(p, p.label)),
     // How long it takes · how far. "about" marks an estimate; a bare number was measured (route.js).
@@ -1106,7 +1106,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       kept.length ? el('h3', {}, 'Kept areas') : null,
       kept.length ? el('p', { class: 'note' }, 'Places held on this device: searchable with no connection, never fetched again by themselves, and not removed by clearing the cache.') : null,
       ...kept.map((k) => el('div', { class: 'kept-row', dataset: { kept: k.id } },
-        el('span', { class: 'kept-name' }, `${k.name} · ${k.places} place${k.places === 1 ? '' : 's'} · ${new Date(k.keptAt).toISOString().slice(0, 10)}`),
+        el('span', { class: 'kept-name' }, `${k.name} · ${k.places} place${k.places === 1 ? '' : 's'} · ${keptDay(k.keptAt)}`),
         el('button', { type: 'button', class: 'btn text small', onClick: () => onRemoveKept(k.id) }, 'Remove'))),
       el('h3', {}, 'What leaves this phone'),
       el('ul', { class: 'leaves' }, ...whatLeaves(prefs, liveDefaults, record).map((t) => el('li', {}, t))),

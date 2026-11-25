@@ -81,7 +81,8 @@ object VersionSides {
             days == 0L -> com.eumeter.look.EuClock.dateTime("today", hm, " ")
             days == 1L -> com.eumeter.look.EuClock.dateTime("yesterday", hm, " ")
             days in 2L..6L -> com.eumeter.look.EuClock.dateTime(z.dayOfWeek.name.take(1) + z.dayOfWeek.name.substring(1, 3).lowercase(), hm, " ")
-            else -> com.eumeter.look.EuClock.dateTime("${z.dayOfMonth} ${MONTHS[z.monthValue - 1]}" + (if (z.year != today.year) " ${z.year}" else ""), hm)
+            z.year != today.year -> com.eumeter.look.EuClock.dateTime(com.eumeter.common.EuDate.date(z.toLocalDate()), hm, " ")
+            else -> com.eumeter.look.EuClock.dateTime("${z.dayOfMonth} ${MONTHS[z.monthValue - 1]}", hm)
         }
     }
 

@@ -114,8 +114,20 @@ where the spec left them open.
   drawn weaker than a tagged one; other kinds are asked of a live server
   only on an explicit search, inside that search's one request, as that
   kind's tags (`buildQuery`) — typing sends nothing. A place by name:
-  the baked gazetteer (`names.js`) on the device, else the place-name
-  server (`ROUTE.services.names`) on its own tap after `ensureConsent` —
+  on the device the baked gazetteer (`names.js`), every country
+  (`countryEntries`: names from the browser, places from
+  `web/data/country_points.json`, `bake/bake_country_points.py`), the world's
+  cities, towns and provinces (`worldEntries`: `web/data/world_places.json`,
+  ~0.9 MB, written by `bake/bake_world_places.py` from Natural Earth 5.1.2 —
+  public domain, credited under the map's ©; the two source files were downloaded
+  once by hand, their URLs are in the script; names in en/de/fr/ja + the local
+  one; Jim, 2026-11-23: "ship with a world list of cities so names work
+  offline") and the regions/cities the map's loaded tiles name (`mapNameEntries`
+  in main.js) — one place found in two of them is one row (`samePlace`: the
+  gazetteer's, else the world list's, else the map's), ordered by fit then size,
+  never by name; a city goes to where its places begin and is searched there, a
+  province is fitted whole (docs/ZOOM.md › Finding by name);
+  else the place-name server (`ROUTE.services.names`) on its own tap after `ensureConsent` —
   never auto-complete (its policy forbids it).
 - Across languages (`docs/KNOWLEDGE.md` › Across languages, Jim 2026-11-17):
   tags are the core, words are per-language data; the code knows scripts
@@ -127,4 +139,4 @@ where the spec left them open.
   `unsure` (not loaded), never into matching. The language typed never reaches
   a server. Tests: `tests/languages.test.js`, `tests/languages.test.html`.
 
-- Zoom tiers (what is drawn, named, tappable and fetched at each zoom): `docs/ZOOM.md`. Map layers (`web/src/layers.js`: base maps, overlays, geography below zoom 10 — › Geography, › Layers there): overlays are drawn ONLY from the vector tiles already loaded; a layer that needs another request or host is Jim's decision, and styles are read by what their layers draw, never by layer ID. In a row of chips only what searches or filters is a chip; what opens something is a "door" (`docs/DECISIONS.md`, 2026-11-22).
+- Zoom tiers (what is drawn, named, tappable and fetched at each zoom): `docs/ZOOM.md`. Map layers (`web/src/layers.js`: base maps, overlays, geography below zoom 10 — › Geography, › Layers there): overlays are drawn ONLY from the vector tiles already loaded; a layer that needs another request or host is Jim's decision (Satellite was his: EOX 2016 + NASA GIBS, `SATELLITE` in layers.js, docs/ZOOM.md › Satellite), and styles are read by what their layers draw, never by layer ID. In a row of chips only what searches or filters is a chip; what opens something is a "door" (`docs/DECISIONS.md`, 2026-11-22).

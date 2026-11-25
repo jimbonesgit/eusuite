@@ -1,0 +1,4 @@
+#!/bin/bash
+export HOME=$GH/euoffice-collabora/perf/home XDG_RUNTIME_DIR=$GH/euoffice-collabora/perf/run XDG_CONFIG_HOME=$GH/euoffice-collabora/perf/home/.config XDG_DATA_HOME=$GH/euoffice-collabora/perf/home/.local/share XDG_CACHE_HOME=$GH/euoffice-collabora/perf/home/.cache XDG_STATE_HOME=$GH/euoffice-collabora/perf/home/.local/state
+unset WAYLAND_DISPLAY DISPLAY DBUS_SESSION_BUS_ADDRESS
+exec env -u GSETTINGS_SCHEMA_DIR -u GTK_PATH -u GIO_MODULE_DIR -u LD_LIBRARY_PATH -u LOCPATH -u GTK_EXE_PREFIX -u GDK_PIXBUF_MODULE_FILE -u GDK_PIXBUF_MODULEDIR -u QT_PLUGIN_PATH XDG_DATA_DIRS=/usr/local/share:/usr/share PATH=/usr/bin:/bin dbus-run-session -- bash -c 'echo "$DBUS_SESSION_BUS_ADDRESS" > $GH/euoffice-collabora/perf/dbus; exec gnome-shell --headless --wayland --no-x11 --virtual-monitor 2880x1800 --wayland-display eu-0'

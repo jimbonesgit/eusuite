@@ -183,9 +183,18 @@ fun OpenVault(model: LockModel) {
     }
     // A launcher shortcut ("Codes"; "Search" is home's own) — never over an editor with text in it.
     val wanted = model.wanted
-    LaunchedEffect(wanted, route) {
+    LaunchedEffect(wanted, route, model.vault) {
         if (wanted != null && route is Route.Edit) model.wanted = null
         else if (wanted == "codes") { model.wanted = null; route = Route.Codes }
+        // a family link to one entry (eu://eusafe/item/<uid or title>): its page; one that isn't here leaves the list showing
+        // (waits while the entries are still being read in after the unlock)
+        else if (wanted != null && wanted.startsWith("item:") && model.vault.live.isNotEmpty()) {
+            model.wanted = null
+            val id = wanted.removePrefix("item:")
+            val live = model.vault.live
+            val hit = live.firstOrNull { it.uid == id } ?: live.filter { it.current.title.equals(id, ignoreCase = true) }.singleOrNull()
+            route = if (hit != null) Route.View(hit.uid) else { model.notice = "That entry is not in this safe."; Route.List }
+        }
         else if (wanted == "search" && route !is Route.Edit && route != Route.List) route = Route.List
     }
     val home = { route = Route.List }
@@ -699,12 +708,12 @@ private fun HistorySection(model: LockModel, h: EntryHistory) {
     if (!open) return
     // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): the day a version was made, not its time
     val clockHidden = com.eumeter.look.EuClock.hidden
-    val fmt = remember(clockHidden) { if (clockHidden) DateFormat.getDateInstance(DateFormat.MEDIUM) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     h.versions.asReversed().forEachIndexed { i, v ->
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(10.dp)) {
             SelectionContainer {
                 Column {
-                    Text(fmt.format(Date(v.at)) + (if (i == 0) " · current" else "") + (if (v.deleted) " · deleted" else ""),
+                    Text(com.eumeter.look.EuClock.fullDate(v.at, time.format(Date(v.at))) + (if (i == 0) " · current" else "") + (if (v.deleted) " · deleted" else ""),
                         style = MaterialTheme.typography.labelMedium)
                     if (!v.deleted) Text(v.title.ifBlank { "(no name)" } + (if (v.user.isNotBlank()) " · ${v.user}" else ""), style = MaterialTheme.typography.bodySmall)
                 }

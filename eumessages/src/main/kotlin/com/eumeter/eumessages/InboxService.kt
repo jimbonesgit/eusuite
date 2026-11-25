@@ -562,7 +562,9 @@ class InboxService : NotificationListenerService() {
             if (plainTitle.isEmpty() || text.isEmpty()) return null
             if (Rules.isDigest(plainTitle, x.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.isNotEmpty() == true)) return null   // "3 new messages": a digest, nobody's words
             if (appLabel.isNotEmpty() && plainTitle.equals(appLabel, ignoreCase = true)) return null     // "WhatsApp: 1 new message" — nobody's words
-            val time = if (n.`when` > 0) n.`when` else sbn.postTime
+            // the time the app wrote on it when that could be true, else when it was posted (MailTime: a mail app may
+            // write the mail's own date there, and a mail's date is whatever its sender claimed)
+            val time = MailTime.shown(n.`when`, sbn.postTime, System.currentTimeMillis())
             return Parsed(key = shortcut ?: "t:$plainTitle", title = plainTitle, group = false, styled = false,
                 messages = listOf(Incoming(sender = plainTitle, text = text, time = time, out = false)), context = subText, raw = describe(sbn), kind = kind)
         }

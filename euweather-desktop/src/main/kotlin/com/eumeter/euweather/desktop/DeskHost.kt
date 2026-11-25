@@ -149,11 +149,6 @@ object DeskTelling {
  * DeskNotify); notify-send if gdbus isn't there; quietly nothing otherwise.
  */
 object DeskNotify {
-    fun post(title: String, body: String, icon: String = "weather-overcast") {
-        val gdbus = listOf("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
-            "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
-            "euweather", "0", icon, title, body, "[]", "{}", "-1")
-        val ok = runCatching { ProcessBuilder(gdbus).redirectErrorStream(true).start().waitFor() == 0 }.getOrDefault(false)
-        if (!ok) runCatching { ProcessBuilder("notify-send", "-a", "euweather", "-i", icon, title, body).start() }
-    }
+    /** Through the family's one sender (eu-desk FamilyNotify): it carries the glowing orb, as every family app's does. */
+    fun post(title: String, body: String) = com.eumeter.desk.FamilyNotify.post("euweather", title, body)
 }

@@ -165,6 +165,8 @@ val MailSortKeys = listOf(
 )
 
 fun sortThreads(ts: List<MailView.Thread>, sort: EuSort<MailSort>): List<MailView.Thread> {
+    // by date: a mail with no believable date (MailTime) stands last whichever way the list is turned
+    if (sort.key == MailSort.TIME) return ts.sortedWith(MailTime.order(sort.ascending) { it.time })
     val by: Comparator<MailView.Thread> = when (sort.key) {
         MailSort.TIME -> compareBy { it.time }
         MailSort.FROM -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.from.ifBlank { it.address } }

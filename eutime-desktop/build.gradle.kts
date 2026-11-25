@@ -61,8 +61,8 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             # Cache-proof icon: GNOME caches absolute-path icons stubbornly —
             # a version-stamped filename guarantees a fresh cache key.
             if [ -f "${'$'}lib/eutime.png" ]; then
-                cp "${'$'}lib/eutime.png" "${'$'}lib/eutime-mark-0.1.png"
-                sed -i 's|^Icon=.*|Icon=/opt/eutime/lib/eutime-mark-0.1.png|' "${'$'}f"
+                cp "${'$'}lib/eutime.png" "${'$'}lib/eutime-mark-2.png"
+                sed -i 's|^Icon=.*|Icon=/opt/eutime/lib/eutime-mark-2.png|' "${'$'}f"
             fi
             sed -i '/^StartupWMClass=/d' "${'$'}f"
             echo 'StartupWMClass=eutime' >> "${'$'}f"
@@ -93,7 +93,9 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
 compose.desktop {
     application {
         mainClass = "com.eumeter.euclock.desktop.MainKt"
-        jvmArgs += listOf("-Dawt.application.name=eutime")
+        // --add-opens: Main.kt sets the window class by reflection; closed on JDK 17
+        // without it, and then the dock cannot pin the app (see eufiles-desktop).
+        jvmArgs += listOf("-Dawt.application.name=eutime", "--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED")
         // Memory budget 384m (docs/DESKTOP_INSTALL.md, "Memory budgets").
         @Suppress("UNCHECKED_CAST")
         jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("384m")

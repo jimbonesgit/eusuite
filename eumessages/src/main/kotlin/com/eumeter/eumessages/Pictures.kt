@@ -6,14 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.ui.graphics.asImageBitmap
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.compose.foundation.Image
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +36,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import com.eumeter.ui.files.ZoomMath
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -64,45 +70,94 @@ import java.io.File
 @Composable
 internal fun PictureView(file: File, close: () -> Unit) {
     val context = LocalContext.current
+    PictureView(file, { decode(file, 2560) }, { file.exists() }, { Pictures.save(context, file) }, { Pictures.share(context, file) }, close)
+}
+
+/**
+ * A picture from WhatsApp's own folder (a backup's message, wabackup/WaMedia), full size, read from where it lies.
+ * Share lends it on as it is; Save is not offered: it is already a file on this phone, in WhatsApp's folder.
+ */
+@Composable
+internal fun PictureView(uri: Uri, close: () -> Unit) {
+    val context = LocalContext.current
+    PictureView(uri, { com.eumeter.eumessages.wabackup.WaMedia.picture(context, uri, 2560)?.asImageBitmap() }, { true }, null, {
+        val send = Intent(Intent.ACTION_SEND).setType(context.contentResolver.getType(uri) ?: "image/*").putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, uri) }
+        if (runCatching { context.startActivity(Intent.createChooser(send, null)) }.isSuccess) null else "No app on this phone took the picture."
+    }, close)
+}
+
+/** The viewer itself: [load] reads the picture (off the main thread), [exists] whether it is still there; [save] null = no Save. */
+@Composable
+private fun PictureView(key: Any, load: () -> ImageBitmap?, exists: () -> Boolean, save: (() -> String)?, share: () -> String?, close: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val file = key
     var said by remember(file) { mutableStateOf("") }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val bmp by produceState<ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { decode(file, 2560) } }
+        val bmp by produceState<ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { load() } }
         var loaded by remember(file) { mutableStateOf(false) }
         var scale by remember(file) { mutableStateOf(1f) }
         var offset by remember(file) { mutableStateOf(Offset.Zero) }
         Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f)).safeDrawingPadding()) {
-            Box(
-                Modifier.weight(1f).fillMaxWidth()
-                    .pointerInput(file) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 6f)
-                            // dragged only while zoomed in, and never further than the picture's own grown edge
-                            val reach = Offset(size.width * (scale - 1) / 2, size.height * (scale - 1) / 2)
-                            offset = if (scale == 1f) Offset.Zero else Offset((offset.x + pan.x).coerceIn(-reach.x, reach.x), (offset.y + pan.y).coerceIn(-reach.y, reach.y))
-                        }
-                    }
-                    .pointerInput(file) {
-                        detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f })
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
+            // ANY SIZE, WHERE THE FINGERS ARE (Jim, 2026-11-23: zoom is continuous, not steps): two fingers
+            // enlarge the picture about the point between them, to any size from fitted to ZoomMath.MAX, and move
+            // it; one finger moves it once it is larger; an edge never comes away from its side. The arithmetic is
+            // the family's (ui-core ZoomMath: euview's pictures, video and PDF pages zoom by the same).
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.Center) {
                 val b = bmp
+                val vw = constraints.maxWidth.toFloat()
+                val vh = constraints.maxHeight.toFloat()
+                val pad = with(LocalDensity.current) { 16.dp.toPx() }      // the picture's 8 dp margin, both sides
+                val (fw, fh) = if (b == null) vw to vh else ZoomMath.fit(b.width.toFloat(), b.height.toFloat(), (vw - pad).coerceAtLeast(1f), (vh - pad).coerceAtLeast(1f))
+                fun settle(s: Float, x: Float, y: Float) {
+                    scale = s.coerceIn(ZoomMath.MIN, ZoomMath.MAX)
+                    offset = if (scale <= 1f) Offset.Zero else Offset(ZoomMath.clamp(x, fw, scale, vw), ZoomMath.clamp(y, fh, scale, vh))
+                }
+                Box(
+                    Modifier.fillMaxSize()
+                        .pointerInput(file, fw, fh, vw, vh) {
+                            detectTransformGestures { centroid, pan, zoom, _ ->
+                                val s = (scale * zoom).coerceIn(ZoomMath.MIN, ZoomMath.MAX)
+                                val z = s / scale
+                                settle(s, ZoomMath.zoomAbout(offset.x, centroid.x - vw / 2f, z) + pan.x, ZoomMath.zoomAbout(offset.y, centroid.y - vh / 2f, z) + pan.y)
+                            }
+                        }
+                        .pointerInput(file, fw, fh, vw, vh) {
+                            // a double tap still jumps: in where the finger is, or back to the whole picture; it glides there
+                            detectTapGestures(onDoubleTap = { p ->
+                                val from = scale; val at = offset
+                                val to = if (from > 1.01f) 1f else ZoomMath.DOUBLE_TAP
+                                val fx = p.x - vw / 2f; val fy = p.y - vh / 2f
+                                scope.launch {
+                                    androidx.compose.animation.core.animate(0f, 1f, animationSpec = androidx.compose.animation.core.tween(220)) { v, _ ->
+                                        val s = from + (to - from) * v
+                                        val z = s / from
+                                        if (to <= 1f) { scale = s; offset = at * (1f - v) } else settle(s, ZoomMath.zoomAbout(at.x, fx, z), ZoomMath.zoomAbout(at.y, fy, z))
+                                    }
+                                    if (to <= 1f) settle(1f, 0f, 0f)
+                                }
+                            })
+                        },
+                )
                 if (b != null) Image(
                     b, "Picture", contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().padding(8.dp).graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
                 ).also { loaded = true }
                 // a file that is gone or can't be read says so, instead of a black screen
-                else if (!file.exists()) Text("This picture is no longer kept here.", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                else if (!exists()) Text("This picture is no longer kept here.", color = Color.White, style = MaterialTheme.typography.bodyMedium)
             }
             if (said.isNotEmpty()) SelectionContainer(Modifier.padding(horizontal = 16.dp)) { Text(said, color = Color.White, style = MaterialTheme.typography.bodySmall) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = close) { EuLabel("Close", color = Color.White) }
+                // the family's Close (docs/FAMILY_UI.md §4: the icon, at the start); Save and Share keep their words,
+                // ghosted when the picture is gone (the white used to stay bright on a button that did nothing)
+                androidx.compose.material3.IconButton(onClick = close) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Close, "Close", tint = Color.White) }
                 Box(Modifier.weight(1f))
-                TextButton(enabled = file.exists(), onClick = {
-                    scope.launch { said = withContext(Dispatchers.IO) { Pictures.save(context, file) } }
-                }) { EuLabel("Save", color = Color.White) }
-                TextButton(enabled = file.exists(), onClick = { Pictures.share(context, file)?.let { said = it } }) { EuLabel("Share", color = Color.White) }
+                val there = exists()
+                val ink = if (there) Color.White else Color.White.copy(alpha = 0.38f)
+                if (save != null) TextButton(enabled = there, onClick = {
+                    scope.launch { said = withContext(Dispatchers.IO) { save() } }
+                }) { EuLabel("Save", color = ink) }
+                TextButton(enabled = there, onClick = { share()?.let { said = it } }) { EuLabel("Share", color = ink) }
             }
         }
     }

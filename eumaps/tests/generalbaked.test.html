@@ -58,9 +58,9 @@
       ok($('.goto-row') && /Dresden (Hauptbahnhof|Hbf)/.test($('.goto-row .name').textContent), `“Dresden Hauptbahnhof” from Leipzig: ${$('.goto-row')?.textContent}`);
       $('.goto-row').click(); await sleep(700);
       const c = A.map.getCenter();
-      ok(Math.abs(c.lat - 51.04) < 0.02 && Math.abs(c.lng - 13.732) < 0.02 && !$('#search-area').hidden && $('#q').value === 'Dresden Hauptbahnhof', 'Go there: the map is at the station in Dresden; “Search this area” is offered, the words kept');
-      $('#search-area').click();
-      ok(await until(() => A.areaSettled && A.results.some((r) => r.place.kind === 'station' && /Dresden H/.test(r.place.name))), `searching there finds the station in full: ${names(2).join(' · ')}`);
+      ok(Math.abs(c.lat - 51.04) < 0.02 && Math.abs(c.lng - 13.732) < 0.02 && $('#q').value === 'Dresden Hauptbahnhof', 'Go there: the map is at the station in Dresden, the words kept');
+      // (2026-11-23, "new cities don't load": Go there IS the search there — no "Search this area" to find first.)
+      ok(await until(() => A.areaSettled && A.results.some((r) => r.place.kind === 'station' && /Dresden H/.test(r.place.name))), `and that tap searched there: the station in full: ${names(2).join(' · ')}`);
       await type('Karl-Liebknecht-Straße Leipzig'); await submit();
       ok(await until(() => $$('.goto-row').some((r) => /Karl-Liebknecht-Straße/.test(r.textContent) && /Street/.test(r.textContent))), `a street by name: ${$$('.goto-row').map((r) => r.querySelector('.name').textContent).slice(0, 3).join(' · ')}`);
       await type('Görlitz');

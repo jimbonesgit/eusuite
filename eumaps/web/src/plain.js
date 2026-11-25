@@ -2,6 +2,13 @@
 // recurring faults: a thing that did not happen says so; nothing narrows the list unseen; every
 // act has a visible door). Pure functions — no DOM, no map — so tests/usability.test.js can pin them.
 
+/** A full date as every family app shows one, "2026/11/23" (docs/FAMILY_UI.md §17, eu-common
+ *  EuDate): display only — what is stored or sent keeps its own form. A date without its year
+ *  ("12 Dec") is not this; it stays as it is. */
+export function fullDate(year, month, day) {
+  return `${String(year).padStart(4, '0')}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
+}
+
 /** The filters as state.js holds them, all off. */
 export function clearedFilters() {
   return { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false, openFor: 0, cats: [] };
@@ -98,4 +105,54 @@ export function fromWords(originName = '') {
   if (originName === 'you' || originName === 'Where you are') return 'where you are';
   if (!originName || originName === 'the middle of the searched area') return 'the middle of the map (eumaps does not know where you are)';
   return originName;
+}
+
+/**
+ * A DOUBLE TAP IS NOT A TAP (Jim, 2026-11-23: "double tap to zoom also registers as a tap"). The map
+ * reports each of a double tap's two taps as a tap of its own, so the first opened a place or closed
+ * what was open before the zoom began. Here a tap WAITS `waitMs` for a second one:
+ *   · none comes: it does what a tap does (a third of a second late, the price of telling them apart);
+ *   · a second tap near it within `againMs`: neither does anything — the map zooms, and that is all;
+ *   · the map says "double click", or a finger begins to zoom: what was waiting is dropped (cancel).
+ * One tap can be heard by several listeners (a dot, a name, the map itself): `id` says which tap it
+ * was, so they are one tap and not two.
+ */
+export const DOUBLE_TAP = { waitMs: 300, againMs: 500, nearPx: 30 };
+export class TapGate {
+  constructor({ waitMs = DOUBLE_TAP.waitMs, againMs = DOUBLE_TAP.againMs, nearPx = DOUBLE_TAP.nearPx, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (t) => clearTimeout(t) } = {}) {
+    Object.assign(this, { waitMs, againMs, nearPx, now, setTimer, clearTimer });
+    this.last = null;   // the tap before: { t, x, y, id }
+    this.waiting = [];  // what the waiting tap would do
+    this.timer = null;
+    this.dropId = null; // the second tap of a double tap: its other listeners are dropped too
+  }
+
+  /** A tap at `point` ({x, y} px) that would do `run`. → true when it waits to be done, false when it was half of a double tap. */
+  tap(point, run, id = {}) {
+    if (id === this.dropId) return false;
+    const t = this.now(), prev = this.last;
+    if (prev && prev.id === id) { this.waiting.push(run); return true; } // the same tap, heard by another listener
+    if (prev && t - prev.t <= this.againMs && Math.hypot(point.x - prev.x, point.y - prev.y) <= this.nearPx) {
+      this.cancel(); this.dropId = id; // the second of two: the first is dropped, and so is this one
+      return false;
+    }
+    this.last = { t, x: point.x, y: point.y, id };
+    this.dropId = null;
+    this.waiting.push(run);
+    if (this.timer == null) this.timer = this.setTimer(() => this.flush(), this.waitMs);
+    return true;
+  }
+
+  /** What was waiting is not done (the map zoomed instead). */
+  cancel() {
+    if (this.timer != null) this.clearTimer(this.timer);
+    this.timer = null; this.waiting = []; this.last = null;
+  }
+
+  /** The wait is over and no second tap came: the tap is a tap. */
+  flush() {
+    const runs = this.waiting;
+    this.timer = null; this.waiting = [];
+    for (const run of runs) run();
+  }
 }

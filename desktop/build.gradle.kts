@@ -106,8 +106,23 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
                 mv "${'$'}lib/eumeter-eumeter.desktop" "${'$'}lib/eumeter.desktop"
             fi
             f="${'$'}lib/eumeter.desktop"
+            # Cache-proof icon (as the other family apps): GNOME caches absolute-path
+            # icons stubbornly; a stamped filename is a fresh cache key. Stamp 2 =
+            # the mark on the family's rounded dark tile (2026-11-23); stamp 3 = the
+            # family icon standard (scripts/family_icons.py, same day). Every family
+            # app's stamp moves when its icon is relaid.
+            if [ -f "${'$'}lib/eumeter.png" ]; then
+                cp "${'$'}lib/eumeter.png" "${'$'}lib/eumeter-mark-3.png"
+                sed -i 's|^Icon=.*|Icon=/opt/eumeter/lib/eumeter-mark-3.png|' "${'$'}f"
+            fi
             sed -i '/^StartupWMClass=/d' "${'$'}f"
             echo 'StartupWMClass=eumeter' >> "${'$'}f"
+            # THE FAMILY'S eu:// LINKS (FAM-9, docs/INTEGRATION.md §3.1): eumeter takes every eu:// link the desktop
+            # hands out (a browser, a mail, a document) and passes it to its app over the family socket: a new tab
+            # in that app's open window, else the app starts with it. Main.kt: FamilyOpen.dispatch.
+            grep -q '%U' "${'$'}f" || sed -i '/^Exec=/ s/${'$'}/ %U/' "${'$'}f"
+            sed -i '/^MimeType=/d' "${'$'}f"
+            echo 'MimeType=x-scheme-handler/eu;' >> "${'$'}f"
             sed -i 's/^Categories=.*/Categories=Utility;/' "${'$'}f"
             # What it is and does, so the desktop's app search finds it by that (U77); set afresh on every run.
             sed -i -e '/^GenericName=/d' -e '/^Comment=/d' -e '/^Keywords=/d' "${'$'}f"
@@ -158,7 +173,7 @@ compose.desktop {
             packageVersion = "1.5.30"
             description = "eumeter — know thyself"
             linux {
-                iconFile.set(project.file("src/main/resources/eumeter-icon.png"))
+                iconFile.set(project.file("src/main/resources/eumeter-tile.png"))
             }
         }
     }

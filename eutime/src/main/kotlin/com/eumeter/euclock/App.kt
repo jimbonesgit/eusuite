@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.HourglassBottom
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Icon
@@ -48,8 +49,8 @@ import com.eumeter.look.EuTopBar
 import com.eumeter.look.LocalEuListMemory
 import kotlinx.coroutines.delay
 
-/** The four tabs, in the order of the bar. */
-enum class Tab(val key: String, val label: String) { CLOCK("clock", "Clock"), ALARMS("alarms", "Alarms"), TIMERS("timers", "Timers"), STOPWATCH("stopwatch", "Stopwatch");
+/** The tabs, in the order of the bar (the metronome beside the timers and the stopwatch: Jim, 2026-11-23). */
+enum class Tab(val key: String, val label: String) { CLOCK("clock", "Clock"), ALARMS("alarms", "Alarms"), TIMERS("timers", "Timers"), STOPWATCH("stopwatch", "Stopwatch"), METRONOME("metronome", "Metronome");
     companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } }
 }
 
@@ -268,11 +269,13 @@ fun ClockApp(
                             say = { chips.say(it) }, prefill = timerPrefill)
                         Tab.STOPWATCH -> StopwatchesPage(host, watchGrid, onPhone = true, open = { page = Page.Watch(it) },
                             adding = newWatch, onAdding = { newWatch = it }, records = records, clocks = ringing)
+                        // it ticks from a foreground service: its notification (with Stop) is asked for like a running timer's
+                        Tab.METRONOME -> MetronomeTab(remember { PhoneMetronome.get(ctx) }, onStarted = { maybeAsk() })
                     }
                     NavigationBar {
                         for (t in Tab.entries) NavigationBarItem(
                             selected = tab == t, onClick = { pickTab(t) },
-                            icon = { Icon(when (t) { Tab.CLOCK -> Icons.Outlined.Schedule; Tab.ALARMS -> Icons.Outlined.Alarm; Tab.TIMERS -> Icons.Outlined.HourglassBottom; Tab.STOPWATCH -> Icons.Outlined.Timer }, contentDescription = null) },
+                            icon = { Icon(when (t) { Tab.CLOCK -> Icons.Outlined.Schedule; Tab.ALARMS -> Icons.Outlined.Alarm; Tab.TIMERS -> Icons.Outlined.HourglassBottom; Tab.STOPWATCH -> Icons.Outlined.Timer; Tab.METRONOME -> Icons.Outlined.MusicNote }, contentDescription = null) },
                             label = { Text(t.label, maxLines = 1, softWrap = false) },
                         )
                     }

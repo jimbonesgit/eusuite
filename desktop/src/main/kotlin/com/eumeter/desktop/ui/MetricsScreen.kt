@@ -351,7 +351,7 @@ fun MetricsScreen(
             onValueChange = { query = it },
             label = { Text("search metrics") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().findField(),
         )
         Spacer(Modifier.height(10.dp))
         if (shown.isEmpty()) {

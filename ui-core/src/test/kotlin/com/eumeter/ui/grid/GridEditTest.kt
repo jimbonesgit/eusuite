@@ -343,4 +343,100 @@ class GridEditTest {
             GridEdit.landingCell(10_000f, 3 * 108f, 108f, 108f, 2),
         )
     }
+
+    // ── A resize pushes down (2026-11-23) ──
+
+    /** A page of full-width tiles one under another, tile i at row 2i, two rows tall. */
+    private fun column(n: Int) = List(n) { Box(it.toLong(), col = 0, row = 2 * it, colSpan = GRID_COLUMNS, rowSpan = 2, isSpacer = true) }
+
+    private fun settled(boxes: List<Box>, id: Long, cs: Int, rs: Int, pushes: List<Triple<Long, Int, Int>>): List<Box> =
+        boxes.map { b ->
+            if (b.id == id) b.copy(colSpan = cs, rowSpan = rs)
+            else pushes.firstOrNull { it.first == b.id }?.let { b.copy(col = it.second, row = it.third) } ?: b
+        }
+
+    private fun assertNoOverlap(boxes: List<Box>) {
+        val taken = HashSet<Pair<Int, Int>>()
+        for (b in boxes) for (r in 0 until b.rowSpan) for (c in 0 until b.colSpan)
+            assertEquals("two tiles on (${b.col + c}, ${b.row + r})", true, taken.add((b.col + c) to (b.row + r)))
+    }
+
+    @Test
+    fun `a tile made a row taller shifts everything below down a row and changes nothing else`() {
+        val page = column(5)
+        val pushes = GridEdit.resizePushesFor(1, 0, 2, GRID_COLUMNS, 3, page)
+        // the three tiles under it, each one row down, in their columns, in their order
+        assertEquals(listOf(Triple(2L, 0, 5), Triple(3L, 0, 7), Triple(4L, 0, 9)), pushes)
+        assertNoOverlap(settled(page, 1, GRID_COLUMNS, 3, pushes))
+    }
+
+    @Test
+    fun `the drag coming back puts the neighbours back`() {
+        val page = column(4)
+        // three rows more, then one, then none: asked afresh each time of the tiles as they are stored
+        assertEquals(listOf(Triple(2L, 0, 7), Triple(3L, 0, 9)), GridEdit.resizePushesFor(1, 0, 2, GRID_COLUMNS, 5, page))
+        assertEquals(listOf(Triple(2L, 0, 5), Triple(3L, 0, 7)), GridEdit.resizePushesFor(1, 0, 2, GRID_COLUMNS, 3, page))
+        assertEquals(emptyList<Triple<Long, Int, Int>>(), GridEdit.resizePushesFor(1, 0, 2, GRID_COLUMNS, 2, page))
+        // made lower: nothing is pushed (what closes up under it is the app's to decide)
+        assertEquals(emptyList<Triple<Long, Int, Int>>(), GridEdit.resizePushesFor(1, 0, 2, GRID_COLUMNS, 1, page))
+    }
+
+    @Test
+    fun `only what is in the way moves, and only as far as it must`() {
+        // a 2x2 grown to 4x2 covers the tile beside it; the one in the far columns and the one under the far columns stay
+        val beside = Box(3, 2, 0, 2, 2)
+        val under = Box(4, 2, 2, 2, 2)      // right where `beside` must go: it goes down in turn
+        val far = Box(5, 6, 2, 2, 2)
+        val all = listOf(a, b, beside, under, far)
+        val pushes = GridEdit.resizePushesFor(1, 0, 0, 4, 2, all)
+        assertEquals(listOf(Triple(3L, 2, 2), Triple(4L, 2, 4)), pushes)
+        assertNoOverlap(settled(all, 1, 4, 2, pushes))
+    }
+
+    @Test
+    fun `a tile made wider and taller at once pushes down whatever either covers`() {
+        val right = Box(3, 2, 0, 2, 1)
+        val below = Box(4, 0, 2, 1, 1)
+        val all = listOf(a, right, below)
+        val pushes = GridEdit.settleDown(1, 0, 0, 4, 3, all)
+        assertEquals(setOf(3L, 4L), pushes.map { it.first }.toSet())
+        assertNoOverlap(settled(all, 1, 4, 3, pushes))
+        // each kept its column
+        assertEquals(2, pushes.first { it.first == 3L }.second)
+        assertEquals(0, pushes.first { it.first == 4L }.second)
+    }
+
+    // ── Rows as tall as their content (a page arranged at its own sizes) ──
+
+    @Test
+    fun `even rows are eumeter's arithmetic`() {
+        val rows = GridRows(null, stride = 44f, cellHeight = 36f, gap = 8f)
+        assertEquals(88f, rows.top(2), 0f)
+        assertEquals(36f * 3 + 8f * 2, rows.height(5, 3), 0f)
+        assertEquals(123f, rows.even(123f), 0f)
+    }
+
+    @Test
+    fun `content rows begin where the tallest tile above ends`() {
+        // head (rows 0-3) 100 px; graph (3-8) 300 px beside days (3-7) 500 px; a fold under both (8-10) 40 px
+        val rowOf = intArrayOf(0, 3, 3, 8); val spanOf = intArrayOf(3, 5, 4, 2); val tall = intArrayOf(100, 300, 500, 40)
+        val tops = contentRowTops(rowOf, spanOf, tall, 0)
+        assertEquals(100, tops[3])
+        assertEquals(600, tops[7])      // the days end here
+        assertEquals(600, tops[8])      // and the fold begins under the taller of the two
+        assertEquals(640, tops[10])
+        // rows inside tiles are shared out evenly between the rows tiles begin and end at
+        val spread = spreadRowTops(tops, rowOf, spanOf)
+        assertEquals(listOf(0f, 100f / 3, 200f / 3, 100f), spread.subList(0, 4))
+        assertEquals(600f, spread[7], 0f); assertEquals(600f, spread[8], 0f); assertEquals(620f, spread[9], 0f)
+        // the edit grid then draws each tile as tall as the page does, and reads a finger on the even rows
+        val rows = GridRows(spread, stride = 36f, cellHeight = 36f, gap = 0f)
+        assertEquals(100f, rows.height(0, 3), 0.01f)
+        assertEquals(500f, rows.height(3, 4), 0.01f)
+        assertEquals(40f, rows.height(8, 2), 0.01f)
+        assertEquals(3 * 36f, rows.even(100f), 0.01f)                // the top of row 3
+        assertEquals(5 * 36f, rows.even(350f), 0.01f)                // half-way down rows 3..7 = row 5
+        assertEquals(640f + 2 * 36f, rows.top(12), 0.01f)            // past the page the rows are even again
+        assertEquals(12 * 36f, rows.even(640f + 2 * 36f), 0.01f)
+    }
 }

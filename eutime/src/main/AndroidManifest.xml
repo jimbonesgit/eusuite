@@ -101,6 +101,12 @@
             android:name=".RingService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- the metronome: ticks from a foreground service so it goes on with the screen off; its
+             notification has Stop. It plays as media over other sound and asks for no audio focus. -->
+        <service
+            android:name=".MetronomeService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <activity
             android:name=".RingActivity"
             android:exported="false"

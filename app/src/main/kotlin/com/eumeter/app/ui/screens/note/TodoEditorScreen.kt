@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -411,6 +412,12 @@ fun TodoEditorScreen(
     // and a per-row pointerInput would restart (and drop the drag) each time.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var draggingLine by remember { mutableStateOf<Int?>(null) }
+    // FIND: the lines as shown; a match brings its line into view.
+    val findLines = remember(rows) { com.eumeter.ui.note.LinesFind(rows.map { it.shownText }) }
+    val find = com.eumeter.ui.note.rememberNoteFind(Unit, findLines.text) { m ->
+        listState.scrollToItem(findLines.lineOf(m), -80)
+    }
+    androidx.activity.compose.BackHandler(enabled = find.isOpen) { find.close() }
 
     fun commitEdit() {
         editIndex?.let { idx ->
@@ -627,7 +634,7 @@ fun TodoEditorScreen(
                         )
                     },
             ) {
-                items(rows, key = { it.lineIndex }) { row ->
+                itemsIndexed(rows, key = { _, it -> it.lineIndex }) { rowIndex, row ->
                     when (row) {
                         is TodoHeadingRow -> {
                             if (editIndex == row.lineIndex) {
@@ -638,7 +645,7 @@ fun TodoEditorScreen(
                                 )
                             } else {
                                 Text(
-                                    text       = row.text,
+                                    text       = com.eumeter.ui.note.findLitLine(findLines, rowIndex, find),
                                     style      = when (row.level) {
                                         1    -> MaterialTheme.typography.titleMedium
                                         2    -> MaterialTheme.typography.titleSmall
@@ -668,7 +675,7 @@ fun TodoEditorScreen(
                                 )
                             } else {
                                 Text(
-                                    text     = row.text,
+                                    text     = com.eumeter.ui.note.findLitLine(findLines, rowIndex, find),
                                     style    = MaterialTheme.typography.bodyMedium,
                                     color    = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
@@ -719,7 +726,7 @@ fun TodoEditorScreen(
                                 )
                             } else {
                                 Text(
-                                    text           = row.label,
+                                    text           = com.eumeter.ui.note.findLitLine(findLines, rowIndex, find),
                                     style          = MaterialTheme.typography.bodyLarge,
                                     color          = if (row.checked)
                                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -751,8 +758,9 @@ fun TodoEditorScreen(
                 }
             }
 
-            if (loaded) {
-                TextButton(onClick = {
+            com.eumeter.ui.note.NoteFindBar(find, onClose = {})
+            if (loaded) Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(modifier = Modifier.weight(1f, fill = false), onClick = {
                     scope.launch {
                         viewModel.flush()
                         onEditAsText()
@@ -765,8 +773,18 @@ fun TodoEditorScreen(
                         maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     )
                 }
+                // (the top row is full; Find keeps a quiet place beside this one)
+                TextButton(onClick = { commitEdit(); find.open(androidx.compose.ui.text.input.TextFieldValue("")) }) {
+                    Text(
+                        text  = "Find",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, softWrap = false,
+                    )
+                }
             }
-            Spacer(Modifier.height(96.dp))
+            // (the gap clears the pulse bar; over the keyboard it would push the find bar up)
+            Spacer(Modifier.height(if (find.isOpen) 8.dp else 96.dp))
         }
     }
     // Stand down while the record is being rewritten — a tick taken now can

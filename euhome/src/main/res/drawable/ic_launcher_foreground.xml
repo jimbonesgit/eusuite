@@ -13,6 +13,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+<!-- eu_standard: the mark sized and centred to the family standard by scripts/family_icons.py (docs/LAUNCHER_AND_ICONS.md §7); after changing the drawing, run: python3 scripts/family_icons.py phone, with write euhome. -->
+<group android:name="eu_standard" android:pivotX="54" android:pivotY="54" android:scaleX="0.8129" android:scaleY="0.8129" android:translateX="0" android:translateY="-0">
     <!-- THE WHOLE MARK INSIDE THE SAFE ZONE (Jim, 2026-10-30: "on a 1x1
          panel … the dot circle extends outside the frame"): the ring is drawn
          about the house's centre (54,60), so its bottom dots reached 38.4 from
@@ -52,4 +54,6 @@
     <path android:fillColor="#FD6F38" android:pathData="M32.32,37.02 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
     <path android:fillColor="#FC7C36" android:pathData="M41.34,31.81 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
     </group>
+</group>
+<!-- /eu_standard -->
 </vector>

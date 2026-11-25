@@ -28,14 +28,16 @@ import java.io.File
 import java.io.IOException
 
 /**
- * THE RUNNING EUVIEW: its windows (one file each, or the start screen), what
+ * THE RUNNING EUVIEW: its tabs (one file each, or the start screen), what
  * it remembers (recents, the text size) and where unsaved typing is parked.
  * Everything here is touched on the UI thread only; work that waits (a
  * dialog, a disk) goes to [io] and comes back.
  *
- * One file, one window: each file keeps its own unsaved state, Back and
- * title, the window manager arranges them, and closing one never asks about
- * another. A file already open comes forward instead of opening twice.
+ * One file, one TAB of the one window (FAM-9; Jim, 2026-11-23: "we don't
+ * like new windows always prefer new tab"; until then each file had a
+ * window): each file keeps its own unsaved state, Back and title, and
+ * closing one never asks about another. A file already open comes forward
+ * instead of opening twice. ([Win] is a tab; the names stayed.)
  */
 object Session {
     /** euview's own folders (eu-desk's XDG paths): data = recents and parked drafts, config = the few settings. */
@@ -53,8 +55,13 @@ object Session {
     val apps: DesktopApps by lazy { DesktopApps.system() }
     val ui = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    /** The tabs, in strip order (named before they were tabs). */
     val windows = mutableStateListOf<Win>()
     private var nextId = 1
+    /** The tab on screen. */
+    var current by mutableStateOf<Win?>(null)
+    /** The one window, once it is up. */
+    @Volatile var window: java.awt.Window? = null
 
     var recents by mutableStateOf<List<DeskRecent>>(emptyList())
         private set
@@ -114,16 +121,37 @@ object Session {
 
     // ── windows ──────────────────────────────────────────────────────────────
 
-    private fun newWindow(): Win = Win(nextId++).also { windows += it }
+    private fun newWindow(): Win = Win(nextId++).also { windows += it; current = it }
 
-    /** The window the person is most likely looking at: the focused one, else the newest. */
-    fun front(): Win? = windows.firstOrNull { it.awt?.isFocused == true } ?: windows.lastOrNull()
+    /** A new tab on the start screen (the strip's +, Ctrl+T). */
+    fun newTab() { newWindow().raise() }
+
+    /** The window comes up minimised once (a lent tab that came back because euview was quit). */
+    var startMinimised by mutableStateOf(false)
+
+    /** The tab the person is looking at: never one whose page is in another app's window. */
+    fun front(): Win? = current?.takeIf { it in windows && !it.away } ?: windows.lastOrNull { !it.away }
+
+    /** Ctrl+Tab / Ctrl+Shift+Tab: the next or previous tab. */
+    fun cycle(by: Int) {
+        val here = windows.filter { !it.away }
+        val n = here.size
+        if (n < 2) return
+        val i = here.indexOf(front()).coerceAtLeast(0)
+        current = here[((i + by) % n + n) % n]
+    }
+
+    /** A tab dragged past its neighbour. */
+    fun move(from: Int, to: Int) {
+        if (from !in windows.indices || to !in windows.indices) return
+        windows.add(to, windows.removeAt(from))
+    }
 
     /**
      * Opens what a launch, a second launch, "Open a file…" or a drop asked
-     * for. Each file gets a window: [from] itself when it is still on its
+     * for. Each file gets a tab: [from] itself when it is still on its
      * start screen, a file already open comes forward, every other file a
-     * new window — so a window with unsaved typing is never replaced. With
+     * new tab of the open window — so a tab with unsaved typing is never replaced. With
      * nothing to open, euview comes forward on its start screen.
      */
     fun open(ask: OpenAsk, from: Win? = null) {
@@ -131,7 +159,7 @@ object Session {
         var last: Win? = null
         for (f in ask.files) {
             val already = windows.firstOrNull { it.source?.path == f.absolutePath }
-            if (already != null) { already.raise(); last = already; continue }
+            if (already != null) { Lending.bringHome(already); already.raise(); last = already; continue }
             val w = spare ?: windows.firstOrNull { it.source == null } ?: newWindow()
             spare = null
             // a file that won't open leaves its window on the start screen, with the reason said there
@@ -139,13 +167,24 @@ object Session {
             w.raise(); last = w
         }
         val target = last ?: from ?: windows.firstOrNull { it.source == null } ?: front() ?: newWindow()
-        for (d in ask.folders) target.chips.say("${d.name} is a folder: euview opens files, one window each.")
+        for (d in ask.folders) target.chips.say("${d.name} is a folder: euview opens files, one tab each.")
         if (ask.files.isEmpty()) target.raise()
+    }
+
+    /** [f] in a tab nobody is shown yet (another app asked for it as a tab of its own); null when it won't open. */
+    fun openQuietly(f: File): Win? {
+        val w = newWindow()
+        w.awaited = true
+        if (w.show(f)) return w
+        close(w)
+        return null
     }
 
     /** Closing [win]: unsaved changes ask first (the window comes forward to ask). */
     fun requestClose(win: Win) {
         if (win.unsaved) {
+            // its ask is in euview's own window
+            Lending.bringHome(win)
             win.raise()
             win.discardAsk = Win.DiscardAsk("${win.source?.name ?: "This file"} has unsaved changes.") { close(win) }
         } else close(win)
@@ -153,11 +192,21 @@ object Session {
 
     private fun close(win: Win) {
         win.awt = null
+        Lending.closed(win)
+        val i = windows.indexOf(win)
         windows.remove(win)
+        // the tab before it comes up (as eumeter's strip does), else the first
+        if (current === win) current = windows.getOrNull((i - 1).coerceAtLeast(0)) ?: windows.firstOrNull()
     }
 
     /** Ctrl+Q: every window closes; each with unsaved changes asks for itself, and euview stays until they are answered. */
-    fun quit() { windows.toList().forEach { requestClose(it) } }
+    fun quit() {
+        val here = windows.filter { it.lentTo == null }
+        // tabs lent to other apps come home first (TabLender.OnQuit says where to), the others close
+        Lending.quitting()
+        here.forEach { requestClose(it) }
+        if (windows.isNotEmpty() && windows.none { it.unsaved }) startMinimised = true
+    }
 
     const val TEXT_MIN = 0.7f
     const val TEXT_MAX = 2.5f
@@ -214,6 +263,21 @@ class Win(val id: Int) {
     var pdf by mutableStateOf<PdfCtl?>(null)
     var awt: java.awt.Window? = null
 
+    // ── lent to another family app (docs/SHARED_TABS.md, Lending.kt) ──────────
+    /** The app whose strip it is in; null at home. */
+    var lentTo by mutableStateOf<String?>(null)
+    var lentHow by mutableStateOf(com.eumeter.desk.TabWire.How.LINK)
+    /** Where its page stands there. */
+    var place by mutableStateOf<com.eumeter.desk.TabWire.Place?>(null)
+    /** Its page is in a window of its own (not merely its tab elsewhere). */
+    val away: Boolean get() = awaited || (lentTo != null && lentHow != com.eumeter.desk.TabWire.How.LINK)
+    /** Opened for another app that has not taken it yet (a moment): shown nowhere. */
+    var awaited by mutableStateOf(false)
+    /** Its name in the protocol, the same for as long as it is lent, whatever file it walks to. */
+    var tabId: String? = null
+    /** What it shows, one composition that moves whole between euview's window and a lent page's: typing, place and Back with it. */
+    val page = androidx.compose.runtime.movableContentOf { WinContent(this) }
+
     class DiscardAsk(val text: String, val then: () -> Unit)
     class OpenWithAsk(val file: File, val choice: DesktopApps.Choice?)
 
@@ -227,8 +291,10 @@ class Win(val id: Int) {
 
     private val ui get() = Session.ui
 
+    /** This tab comes up, and the window comes forward. */
     fun raise() {
-        val w = awt ?: return
+        Session.current = this
+        val w = awt ?: Session.window ?: return
         java.awt.EventQueue.invokeLater {
             runCatching {
                 (w as? java.awt.Frame)?.let { f -> if (f.extendedState and java.awt.Frame.ICONIFIED != 0) f.extendedState = f.extendedState and java.awt.Frame.ICONIFIED.inv() }
@@ -463,6 +529,8 @@ class Win(val id: Int) {
                 if (Session.textScale != 1f) add("Normal text size   Ctrl 0" to { Session.changeTextScale(1f) })
             }
             add((if (full) "Leave full screen" else "Full screen") + "   F11" to { toggleFull() })
+            // the family apps that run and take tabs
+            addAll(Lending.places(this@Win))
             add("Open a file…   Ctrl+O" to { pickAndOpen() })
             add("Close   Ctrl+W" to { Session.requestClose(this@Win) })
         }

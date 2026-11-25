@@ -3,7 +3,7 @@ package com.eumeter.ui.grid
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,8 +37,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.composed
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -189,6 +193,89 @@ class TileGridScrolls {
 @Composable
 fun rememberTileGridScrolls(): TileGridScrolls = remember { TileGridScrolls() }
 
+// ──────────────────────────────────────────────────────────────────────────────
+// A HOLD ARRANGES, WHEREVER THE SCREEN LOOKS FREE (Jim, 2026-11-23:
+// "entering arrange mode … was hard when pretending to be naive user long
+// holding spaces that seem available"; docs/GRID_PRINCIPLE.md, the hold rule).
+//
+// The rule is about the PRESS, not about a list of places: a hold arranges
+// when nothing under the finger has a use for it. Whatever has one says so in
+// one of two ways —
+//  · it takes the press (a chip, a button, a row, a slider, a graph that is
+//    tapped and scrubbed: Compose's own detectors consume it), or
+//  · it is marked [ownsHold] (words a hold selects, a map a hold pins): a hold
+//    there is that part's, though it lets the press pass.
+// Everything else — margins, the gaps between tiles, a tile's own padding,
+// its headings and labels, the space under the page — arranges. A press that
+// travels (a scroll, a swipe to the next page) is not a hold.
+// ──────────────────────────────────────────────────────────────────────────────
+
+/** The press some part of the screen has claimed for a hold of its own ([ownsHold]). */
+private object HoldClaim { var downAt = Long.MIN_VALUE }
+
+/** This part has a hold of its own (words that a hold selects): a hold here never arranges ([arrangeOnHold]). */
+fun Modifier.ownsHold(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent()
+            e.changes.firstOrNull { it.changedToDownIgnoreConsumed() }?.let { HoldClaim.downAt = it.uptimeMillis }
+        }
+    }
+}
+
+/**
+ * A hold anywhere inside that nothing there has a use for calls [onArrange]
+ * (see the rule above); so does a right-click, the mouse's hold. [free] may
+ * rule a point out (a tile whose hold is its own to answer).
+ */
+fun Modifier.arrangeOnHold(
+    enabled: Boolean = true,
+    free: (Offset) -> Boolean = { true },
+    onArrange: () -> Unit,
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val arrange by rememberUpdatedState(onArrange)
+    val isFree by rememberUpdatedState(free)
+    val haptics = LocalHapticFeedback.current
+    pointerInput(Unit) {
+        awaitEachGesture {
+            var down: PointerInputChange? = null
+            var secondary = false
+            while (down == null) {
+                val e = awaitPointerEvent()
+                val ch = e.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                // taken by what is under it, claimed by it, or on a tile that answers its own hold
+                if (ch.isConsumed || HoldClaim.downAt == ch.uptimeMillis || !isFree(ch.position)) return@awaitEachGesture
+                down = ch
+                secondary = e.buttons.isSecondaryPressed
+            }
+            if (secondary) { arrange(); return@awaitEachGesture }
+            val first = down ?: return@awaitEachGesture
+            val start = first.position
+            val id = first.id
+            val moved = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                var gone = false
+                while (!gone) {
+                    val e = awaitPointerEvent()
+                    val ch = e.changes.firstOrNull { it.id == id }
+                    gone = ch == null || !ch.pressed || ch.isConsumed || (ch.position - start).getDistance() > viewConfiguration.touchSlop
+                }
+                true
+            }
+            if (moved == null) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                arrange()
+                // the lift that follows is not a tap on whatever is there by then
+                while (true) {
+                    val e = awaitPointerEvent()
+                    e.changes.forEach { it.consume() }
+                    if (e.changes.none { it.pressed }) break
+                }
+            }
+        }
+    }
+}
+
 /** eumeter's home is one page wide on the desktop too: a grid never spreads wider than this. */
 val TILE_GRID_MAX_WIDTH = 720.dp
 
@@ -199,6 +286,9 @@ val TILE_GRID_MAX_WIDTH = 720.dp
  * Ordinarily every tile is its own [face] (taking its own taps); a HOLD on
  * empty space, or a right-click there, enters edit mode ([onEdit]) — a hold
  * on a tile is the tile's own to answer (eumeter's tiles enter edit mode).
+ * Empty space is ALL of it ([arrangeOnHold]): the gaps between tiles, the
+ * margins beside the grid, everything under the last tile to the foot of
+ * the screen.
  * While [editing]: drag to move (neighbours bump aside while the drag is in
  * hand), drag a corner to resize, hold at the grid's edge to carry the tile
  * to the next page ([onMoveToPage]), tap (or hold, or right-click) to pick and
@@ -257,39 +347,33 @@ fun <T> PagedTileGrid(
                         (top - 8)..(top + (viewPx / stridePx).toInt() + 16)
                     }
                 } }
+                val boxes = remember(here) { here.map { it.box } }
+                val widthPx = with(density) { w.toPx() }
+                val leftPx = (constraints.maxWidth - widthPx) / 2f
+                val cellW = (widthPx - gapPx * (GRID_COLUMNS - 1)) / GRID_COLUMNS
+                // (a point of the whole page area: is a tile under it?)
+                fun onTile(p: Offset): Boolean {
+                    val x = p.x - leftPx; val y = p.y + scroll.value
+                    return boxes.any { b ->
+                        val l = b.col * (cellW + gapPx); val t = b.row * stridePx
+                        x >= l && x <= l + b.colSpan * cellW + (b.colSpan - 1) * gapPx &&
+                            y >= t && y <= t + b.rowSpan * stridePx - gapPx
+                    }
+                }
+                // a HOLD (or a right-click) on empty space arranges, as on eumeter's home: between the
+                // tiles, beside the grid, under it to the foot of the screen
+                Box(Modifier.fillMaxSize().arrangeOnHold(enabled = !editing, free = { !onTile(it) }) { edit() }, contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.width(w).fillMaxHeight().verticalScroll(scroll)) {
                     if (!editing) {
-                        val boxes = remember(here) { here.map { it.box } }
-                        val widthPx = with(density) { w.toPx() }
-                        val cellW = (widthPx - gapPx * (GRID_COLUMNS - 1)) / GRID_COLUMNS
-                        fun onTile(p: Offset) = boxes.any { b ->
-                            val l = b.col * (cellW + gapPx); val t = b.row * stridePx
-                            p.x >= l && p.x <= l + b.colSpan * cellW + (b.colSpan - 1) * gapPx &&
-                                p.y >= t && p.y <= t + b.rowSpan * stridePx - gapPx
-                        }
-                        // a HOLD (or a right-click) on empty space arranges, as on eumeter's home
-                        fun Modifier.toArrange(tilesHere: Boolean) = this
-                            .pointerInput(boxes, widthPx, tilesHere) {
-                                detectTapGestures(onLongPress = { p -> if (!tilesHere || !onTile(p)) edit() })
-                            }
-                            .pointerInput(boxes, widthPx, tilesHere) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val e = awaitPointerEvent()
-                                        if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed &&
-                                            e.changes.none { it.isConsumed } && e.changes.none { tilesHere && onTile(it.position) }) edit()
-                                    }
-                                }
-                            }
                         PanelGridLayout(
                             items = here.map { t ->
                                 PanelGridItem(PanelBox(id = t.box.id, gridCol = t.box.col, gridRow = t.box.row,
                                     gridColSpan = t.box.colSpan, gridRowSpan = t.box.rowSpan, gridPage = page)) { face(t.item) }
                             },
-                            modifier = Modifier.fillMaxWidth().toArrange(tilesHere = true),
+                            modifier = Modifier.fillMaxWidth(),
                             rowWindow = window,
                         )
-                        Spacer(Modifier.fillMaxWidth().height(160.dp).toArrange(tilesHere = false))
+                        Spacer(Modifier.fillMaxWidth().height(160.dp))
                     } else {
                         EditTileGrid(
                             items = here,
@@ -312,6 +396,7 @@ fun <T> PagedTileGrid(
                         Spacer(Modifier.fillMaxWidth().height(160.dp).clickable(
                             interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = done))
                     }
+                }
                 }
             }
         }

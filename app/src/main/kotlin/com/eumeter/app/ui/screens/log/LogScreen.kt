@@ -2659,7 +2659,7 @@ private fun BackfillEntrySheet(
             }
 
             // ── When ─────────────────────────────────────────────────────
-            val dayFmt  = remember { SimpleDateFormat("EEE, d MMM yyyy", java.util.Locale.getDefault()) }
+            val dayFmt  = remember { SimpleDateFormat(com.eumeter.common.EuDate.WITH_DAY, java.util.Locale.getDefault()) }
             val timeFmt = remember { SimpleDateFormat("HH:mm", java.util.Locale.getDefault()) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 androidx.compose.material3.OutlinedButton(

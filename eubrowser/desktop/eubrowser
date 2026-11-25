@@ -39,6 +39,8 @@ for f in "$LAYER"/menu/*.sys.mjs; do lay "$f" "$FX/eubrowser-menu/$(basename "$f
 # eubrowser's own new tab (the module, and the page it shows): the same way.
 # It is the new tab unless "Firefox's own new tab" is switched on.
 for f in "$LAYER"/newtab/*; do lay "$f" "$FX/eubrowser-newtab/$(basename "$f")"; done
+# gentler form filling (nothing typed is overwritten): the same way.
+for f in "$LAYER"/autofill/*.sys.mjs; do lay "$f" "$FX/eubrowser-autofill/$(basename "$f")"; done
 # eumessages' own unseen instance (eumessages-desktop, Own.kt): the engine
 # with the layer laid as above, on a profile that is eumessages' own, with
 # none of eubrowser's first-open questions, options or hand-offs. The

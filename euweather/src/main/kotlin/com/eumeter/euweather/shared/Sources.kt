@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -146,7 +145,7 @@ internal fun ForecastFacts(store: Store, place: Place, f: Forecast) {
             "Model grid point" to "${coords(f.gridLat, f.gridLon)}${if (f.elevation.isNaN()) "" else ", ${f.elevation.roundToInt()} m above sea level"} — the forecast is for this cell of the model, the nearest to the place.",
             "Place asked" to "${coords(place.lat, place.lon)} (${place.name}; rounded to two decimals, about a kilometre, before sending)",
             "Fetched" to stamp(f.fetchedAt),
-            "Covers" to if (h.size > 0) "${h.size} hours: ${h.time.first().toLocalDate()} to ${h.time.last().toLocalDate()}, in the place's own time (${f.zone})" else "",
+            "Covers" to if (h.size > 0) "${h.size} hours: ${com.eumeter.common.EuDate.date(h.time.first().toLocalDate())} to ${com.eumeter.common.EuDate.date(h.time.last().toLocalDate())}, in the place's own time (${f.zone})" else "",
             "Not given by this model" to absent.joinToString(", "),
             "Request" to OpenMeteo.forecastUrl(place, source),
         ),

@@ -141,7 +141,66 @@ class ArrangementTest {
         // the graph may be made taller or lower, within limits; a row of chips is as tall as it is
         assertEquals(10, Arrangement.resized(Arrangement.suggested, "graph", 8, 40, 336f).getValue("graph").rowSpan)
         assertEquals(3, Arrangement.resized(Arrangement.suggested, "graph", 8, 1, 336f).getValue("graph").rowSpan)
-        assertEquals(PageTile.LINES.rows, Arrangement.resized(Arrangement.suggested, "lines", 8, 9, 336f).getValue("lines").rowSpan)
+        // any other tile is never lower than suggested, and may be made up to six rows taller
+        assertEquals(PageTile.LINES.rows, Arrangement.resized(Arrangement.suggested, "lines", 8, 1, 336f).getValue("lines").rowSpan)
+        assertEquals(PageTile.LINES.rows + 6, Arrangement.resized(Arrangement.suggested, "lines", 8, 40, 336f).getValue("lines").rowSpan)
+    }
+
+    @Test fun aTileMadeARowTallerShiftsEverythingBelowDownAndChangesNothingElse() {
+        // Jim, 2026-11-23: "give the lines their figures an extra row of grid and shift everything else down no other change"
+        val before = Arrangement.suggested
+        val after = Arrangement.resized(before, "lines", 8, PageTile.LINES.rows + 1, 336f)
+        assertEquals(1, Arrangement.extraRows(after, PageTile.LINES))
+        assertEquals(page(before), page(after))                                     // the same order
+        assertNoOverlap(after.values)
+        val at = before.getValue("lines").row
+        for ((k, c) in before) {
+            val now = after.getValue(k)
+            assertEquals(c.col to c.colSpan, now.col to now.colSpan)
+            if (k != "lines") assertEquals(c.rowSpan, now.rowSpan)
+            assertEquals(k, if (c.row > at) c.row + 1 else c.row, now.row)          // below it: one row down; above it: where it was
+        }
+        // and back: the page as it was — nothing is kept for the suggested arrangement
+        assertEquals(before, Arrangement.resized(after, "lines", 8, PageTile.LINES.rows, 336f))
+        // the graph's rows are its plot's height, not room beside it
+        assertEquals(0, Arrangement.extraRows(Arrangement.resized(before, "graph", 8, 9, 336f), PageTile.GRAPH))
+    }
+
+    @Test fun chipsGoOntoAsManyLinesAsTheirTileHasRoomFor() {
+        val chips = List(10) { 100 }
+        // one line: everything on it, the strip as wide as they are (it scrolls)
+        assertEquals(10 * 100 + 9 * 8 to List(10) { 0 }, com.eumeter.euweather.core.chipLines(chips, 8, 320, 1))
+        // room for four lines in 320: three a line (3 × 100 + 2 × 8 = 316), nothing scrolls
+        val (w4, l4) = com.eumeter.euweather.core.chipLines(chips, 8, 320, 4)
+        assertEquals(320, w4)
+        assertEquals(listOf(0, 0, 0, 1, 1, 1, 2, 2, 2, 3), l4)
+        // two lines only: five a line, in the narrowest strip that takes them
+        val (w2, l2) = com.eumeter.euweather.core.chipLines(chips, 8, 320, 2)
+        assertEquals(5 * 100 + 4 * 8, w2)
+        assertEquals(listOf(0, 0, 0, 0, 0, 1, 1, 1, 1, 1), l2)
+        // a wide tile takes them all on one line though it was given two
+        assertEquals(List(10) { 0 }, com.eumeter.euweather.core.chipLines(chips, 8, 1200, 2).second)
+        // a chip wider than the tile is not squeezed
+        assertEquals(400, com.eumeter.euweather.core.chipLines(listOf(400, 50), 8, 320, 2).first)
+        assertEquals(320 to emptyList<Int>(), com.eumeter.euweather.core.chipLines(emptyList(), 8, 320, 2))
+    }
+
+    @Test fun theChipsOrderIsThePersonsAndIsKept() {
+        val prefs = MapPrefs()
+        val s = store(prefs)
+        val lines = com.eumeter.euweather.core.Line.entries
+        assertEquals(lines, s.lineOrder)
+        s.moveLine(lines.lastIndex, 0)                                               // the last chip dragged to the front
+        assertEquals(lines.last(), s.lineOrder.first())
+        assertEquals(lines.dropLast(1), s.lineOrder.drop(1))
+        assertEquals(s.lineOrder, store(prefs).lineOrder)                            // read back
+        s.moveLine(0, lines.lastIndex)                                               // and back: nothing is kept for the app's own order
+        assertFalse(prefs.map.containsKey("line_order"))
+        val models = com.eumeter.euweather.core.Model.entries
+        s.moveModel(0, 2)
+        assertEquals(listOf(models[1], models[2], models[0]), store(prefs).modelOrder.take(3))
+        // a line the kept order does not name (added to the app since) comes after those it does; an unknown name is passed over
+        assertEquals(listOf("c", "a", "b"), com.eumeter.euweather.core.orderOf("c,zz,a", listOf("a", "b", "c")) { it })
     }
 
     @Test fun besideEachOtherOnAWideWindowUnderEachOtherOnANarrowOne() {

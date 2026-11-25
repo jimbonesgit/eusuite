@@ -1355,8 +1355,12 @@ fun main(args: Array<String>) {
     // wedged-instance recovery above stay the single-instance guard; eumeter's
     // EusyncCall keeps the port for now (docs/INTEGRATION_BUILD.md stage 3).
     runCatching {
-        com.eumeter.desk.FamilySocket("eusync") { op, _ ->
-            if (op == "show") { showWindowRequests.value += 1; com.eumeter.desk.FamilySocket.ok() } else null
+        com.eumeter.desk.FamilySocket("eusync", offers = com.eumeter.desk.DeskSwitches.OPS + "open") { op, req ->
+            // eumeter's "What is recorded": "Runs on its own" (DeskSwitchOffers)
+            com.eumeter.desk.DeskSwitches.answer(op, req, DeskSwitchOffers.offers())?.let { return@FamilySocket it }
+            // `open {link}` (an eu://eusync/… link, eu-desk FamilyOpen): eusync has one window and no tabs, so a
+            // link only brings that window forward, never a second one
+            if (op == "show" || op == "open") { showWindowRequests.value += 1; com.eumeter.desk.FamilySocket.ok() } else null
         }.start()
     }
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
@@ -2010,8 +2014,11 @@ private fun runApp(args: Array<String>) = application {
         visible = windowVisible,
         state = windowState,
         title = "eusync",
-        icon = painterResource("eusync-icon.png"),
+        // the mark on the family's rounded dark tile, as every family app's window and launcher icon (2026-11-23)
+        icon = painterResource("eusync-tile.png"),
     ) {
+        // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
+        androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eusync"); onDispose { m.close() } }
         // Raise on EVERY request, including the one that just made the
         // window visible again.
         //
@@ -3358,10 +3365,27 @@ private fun RoomCard(
 }
 
 /** All the knobs, in one collapsed place: Drive connection, rooms folder,
- *  interval, autostart. Power users open it; nobody else has to. */
+ *  interval, autostart. Power users open it; nobody else has to.
+ *  FAM-6 (2026-11-23): under ten settings in four cards, so it stays one
+ *  page (plain case plain) rather than the family's grouped pages. */
 @Composable
 private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Unit) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp2p())) {
+        // eumeter's "What is recorded" (docs/TRACKED.md), first as it is in
+        // eumeter: every kind of data the eu apps keep or send, each with its
+        // switch. Only when eumeter is on this computer.
+        if (EumeterPage.installed()) {
+            Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+                modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 14.dp2p())) {
+                    com.eumeter.look.EuNavRow(
+                        "What is recorded",
+                        onClick = { EumeterPage.open(com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUMETER.name, "page", "tracked")) },
+                        about = "In eumeter: every kind of data the eu apps keep or send, each with its switch.",
+                    )
+                }
+            }
+        }
         Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
@@ -3508,6 +3532,19 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                 com.eumeter.look.EuTonesRow()
             }
         }
+    }
+}
+
+/** eumeter on this computer, for a link into one of its pages (eu://eumeter/…). */
+private object EumeterPage {
+    private val exe = File("/opt/eumeter/bin/eumeter")
+
+    fun installed(): Boolean = exe.exists()
+
+    /** The running eumeter opens [link] (over the family socket) and comes forward; a closed one starts at it. */
+    fun open(link: com.eumeter.common.EuLink) {
+        // the family's one way (eu-desk FamilyOpen): a new tab in eumeter's open window, else eumeter starts at it
+        com.eumeter.desk.FamilyOpen.openAsync(link)
     }
 }
 

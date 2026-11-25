@@ -241,10 +241,31 @@ object TimeText {
         return if (tenths) core + "." + ((t / 100) % 10) else core
     }
 
-    /** A typed length in seconds: a bare number is minutes ("10", "2.5"); "m:ss", "h:mm:ss"; null when it isn't one. */
+    /** "2h", "1h 30m", "1 h 30 min", "90 min", "45s", "1.5 h": a number and its unit, one or more times, biggest first. */
+    private val UNITS = Regex("""(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\s*""")
+
+    /**
+     * A typed length in seconds: a bare number is minutes ("10", "2.5");
+     * "m:ss", "h:mm:ss"; or said with its units, for any length up to many
+     * hours ("2h", "1h 30m", "90 min", "45s"). Null when it isn't one.
+     */
     fun parseLength(text: String): Long? {
-        val t = text.trim().replace(',', '.')
+        val t = text.trim().replace(',', '.').lowercase(java.util.Locale.ROOT)
         if (t.isEmpty()) return null
+        if (t.any { it.isLetter() }) {
+            var at = 0; var total = 0.0; var last = 4
+            while (at < t.length) {
+                // "1h30": a bare number after the hours is minutes
+                if (last == 3) t.substring(at).toLongOrNull()?.let { return (total + it * 60).toLong() }
+                val m = UNITS.matchAt(t, at) ?: return null
+                val rank = when (m.groupValues[2][0]) { 'h' -> 3; 'm' -> 2; else -> 1 }
+                if (rank >= last) return null
+                last = rank
+                total += m.groupValues[1].toDouble() * when (rank) { 3 -> 3600; 2 -> 60; else -> 1 }
+                at = m.range.last + 1
+            }
+            return total.toLong().takeIf { it > 0 }
+        }
         if (':' in t) {
             val p = t.split(':').map { it.trim().toLongOrNull() ?: return null }
             if (p.any { it < 0 }) return null

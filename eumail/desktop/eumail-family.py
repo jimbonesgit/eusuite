@@ -8,7 +8,7 @@ FamilySocket protocol, spoken here in Python because eumail is Thunderbird,
 which the layer never patches.
 
 Thunderbird starts this program itself: the layer's MailExtension
-(layer/extension, installed by policies.json) calls
+(layer/extension, laid in the profile by the launcher) calls
 runtime.connectNative("eumail_family"), and Thunderbird runs the program its
 native-messaging manifest names, talking over stdin/stdout (a 4-byte length,
 then JSON). So the door is open exactly while eumail runs, and closes with

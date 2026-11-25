@@ -408,7 +408,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
     /** One notification of eumessages' own (the bell's "what came" line). */
     fun tell(title: String, body: String) = runCatching {
         run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
-            "--method", "org.freedesktop.Notifications.Notify", gv("eumessages"), "0", gv(""),
+            "--method", "org.freedesktop.Notifications.Notify", gv("eumessages"), "0", gv(com.eumeter.desk.FamilyNotify.orb),
             gv(title), gv(body.replace("&", "&amp;").replace("<", "&lt;")), "[]", "{'desktop-entry': <'eumessages'>}", "int32 -1")
     }
 
@@ -427,7 +427,8 @@ class Bus(private val store: Store, private val only: String? = System.getProper
     internal fun deliver(conv: Long) = runCatching {
         val c = store.conv(conv) ?: return@runCatching
         val lines = store.unreadMessages(conv).joinToString("\n") { m -> (if (c.group && m.sender.isNotBlank()) m.sender + ": " else "") + m.text }
-        val face = store.avatarFile(conv).takeIf { it.exists() }?.absolutePath.orEmpty()
+        // the person's face where one is kept; otherwise the family's glowing orb (eu-desk FamilyNotify)
+        val face = store.avatarFile(conv).takeIf { it.exists() }?.absolutePath ?: com.eumeter.desk.FamilyNotify.orb
         val urgent = if (throughWhileQuiet(conv)) ", 'urgency': <byte 2>" else ""
         val out = run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
             "--method", "org.freedesktop.Notifications.Notify", gv("eumessages"), (ours[conv] ?: 0L).toString(), gv(face),

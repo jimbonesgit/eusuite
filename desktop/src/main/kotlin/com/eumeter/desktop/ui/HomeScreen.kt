@@ -774,6 +774,10 @@ fun LayoutGridScreen(
             when {
                 // a new metric, made the normal way (eutime's "New metric in eumeter…"): the add chooser, nothing made by the link
                 link.kind == "metric" && link.params["do"] == "new" -> { addChooser = true; true }
+                // "What is recorded" (eu://eumeter/page/tracked — eusync's line to it): a page, nothing changed by opening it
+                link.kind == com.eumeter.ui.tracked.Tracked.LINK_KIND && link.id == com.eumeter.ui.tracked.Tracked.LINK_ID -> {
+                    DesktopTrackedOpen.open = true; onOpenSettings(); true
+                }
                 row == null -> false
                 // as the phone (MainActivity): do=edit is eumeter's own editor for it (eutime's "Edit in
                 // eumeter"), do=reminders a reminder's manager ("Manage in eumeter"); otherwise as before
@@ -791,6 +795,14 @@ fun LayoutGridScreen(
             if (com.eumeter.desktop.FamilyDoor.onPin === pin) com.eumeter.desktop.FamilyDoor.onPin = null
             if (com.eumeter.desktop.FamilyDoor.onOpen === open) com.eumeter.desktop.FamilyDoor.onOpen = null
         }
+    }
+    // A link from outside eumeter: the window opened a new tab for it (FamilyDoor.newTab) and it is taken here,
+    // by the home grid that tab shows, and opened as this grid's own links open.
+    val handedLink = com.eumeter.desktop.FamilyDoor.handed.value
+    androidx.compose.runtime.LaunchedEffect(handedLink, contentStore) {
+        val link = handedLink ?: return@LaunchedEffect
+        com.eumeter.desktop.FamilyDoor.handed.value = null
+        com.eumeter.desktop.FamilyDoor.onOpen?.invoke(link)
     }
     // "Import a folder of notes here" — the in-cabinet import; its result
     // shows as one line under the breadcrumb until clicked away.
@@ -820,7 +832,12 @@ fun LayoutGridScreen(
         when {
             !cabinetSearch -> emptyList()
             drawerUid != null -> com.eumeter.desktop.store.CabinetOps.searchEntries(contentStore, drawerUid, drawerFiles)
-            else -> com.eumeter.desktop.store.CabinetOps.searchHomeEntries(contentStore)
+            else -> com.eumeter.desktop.store.CabinetOps.searchHomeEntries(contentStore) +
+                // "What is recorded" (docs/TRACKED.md): found by search from home, not from inside a room
+                listOfNotNull(if (inRoom) null else com.eumeter.ui.cabinet.SearchEntry(
+                    key = com.eumeter.ui.tracked.Tracked.SEARCH_KEY, kind = DrawerListItem.Kind.PANEL,
+                    name = com.eumeter.ui.tracked.Tracked.TITLE, text = com.eumeter.ui.tracked.Tracked.SEARCH_WORDS, place = "Settings",
+                ))
         }
     }
     // HOME AS A LIST (§17.6): a device preference behind the gear.
@@ -878,6 +895,8 @@ fun LayoutGridScreen(
             DrawerListItem.Kind.DRAWER -> onEnterDrawer(item.key.removePrefix("drawer:"))
             DrawerListItem.Kind.NOTE -> noteUidOf(item)?.let(onOpenNote)
             DrawerListItem.Kind.PANEL -> when {
+                // the "What is recorded" page, found by search (docs/TRACKED.md)
+                item.key == com.eumeter.ui.tracked.Tracked.SEARCH_KEY -> { DesktopTrackedOpen.open = true; onOpenSettings() }
                 item.key.startsWith("room:") -> item.key.removePrefix("room:").toLongOrNull()?.let { rid ->
                     roomUidById[rid]?.let { onEnterRoom(it, doorInfo[rid]?.name ?: "room") }
                 }
@@ -957,6 +976,13 @@ fun LayoutGridScreen(
     }
     var confirmAdopt by remember { mutableStateOf<JSONObject?>(null) }
 
+    // CTRL+F: this surface's own search (a cabinet's, or everything). Not
+    // while a line is being typed over the grid; an open search takes the keyboard back.
+    var searchFocusAsks by remember { mutableStateOf(0) }
+    FindTarget {
+        if (cabinetSearch) searchFocusAsks++
+        else if (!Hotkeys.textInputActive) cabinetSearch = true
+    }
     // The strip's + and gear act on THIS screen. Raised there, handled here.
     androidx.compose.runtime.LaunchedEffect(openSearch) {
         if (openSearch) { cabinetSearch = true; onSearchHandled() }
@@ -1240,6 +1266,7 @@ fun LayoutGridScreen(
                     onQueryChange = { cabinetQuery = it },
                     onClose = { cabinetSearch = false; cabinetQuery = "" },
                     placeholder = "Search " + (chain.lastOrNull()?.optString("name")?.ifBlank { null } ?: "this cabinet"),
+                    focusAsks = searchFocusAsks,
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
             } else if (drawerFiles.isNotEmpty() && !listView) {
@@ -2399,6 +2426,7 @@ fun LayoutGridScreen(
                             onQueryChange = { cabinetQuery = it },
                             onClose = { cabinetSearch = false; cabinetQuery = "" },
                             placeholder = "Search everything",
+                            focusAsks = searchFocusAsks,
                             modifier = Modifier.padding(bottom = 6.dp),
                         )
                     }

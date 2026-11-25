@@ -131,6 +131,8 @@ class EumailFamilyProvider : ContentProvider() {
             .put("from", from?.personal ?: from?.address.orEmpty()).put("address", from?.address.orEmpty())
             .put("preview", if (m.preview.isPreviewTextAvailable) m.preview.previewText else "")
             .put("time", m.messageDate)
+            // when the server took the mail in: eumessages lists by it where the date the mail carries cannot be true
+            .put("received", m.internalDate)
             .put("unread", if (m.isRead) 0 else 1)
             .put("count", m.threadCount.coerceAtLeast(1))
     }

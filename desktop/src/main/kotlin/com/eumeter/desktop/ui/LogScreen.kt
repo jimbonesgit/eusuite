@@ -467,7 +467,7 @@ private fun TimelineView(
                 onValueChange = { onFilter(filter.copy(query = it)) },
                 label = { Text("search") },
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).findField(),
             )
             Spacer(Modifier.width(8.dp))
             TextButton(

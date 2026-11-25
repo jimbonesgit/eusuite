@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -170,7 +169,7 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit, header: Boole
         val shown = if (useStation) stationScores else scores
         val stTruth = stationTruth
         if (useStation && stTruth != null && stTruth.time.isNotEmpty()) Note(
-            "${place.name}, ${stTruth.time.first().toLocalDate()} to ${stTruth.time.last().toLocalDate()}: what each model forecast, against the thermometer at ${st!!.name} (${st.id}), ${st.km} km away.",
+            "${place.name}, ${com.eumeter.common.EuDate.date(stTruth.time.first().toLocalDate())} to ${com.eumeter.common.EuDate.date(stTruth.time.last().toLocalDate())}: what each model forecast, against the thermometer at ${st!!.name} (${st.id}), ${st.km} km away.",
         ) else Note("${place.name}, $start to $end: what each model forecast, against what the archive's reanalysis says happened.")
         if (st != null && stationScores.isNotEmpty()) ChipRow {
             FilterChip(selected = !useStation, onClick = { byStation = false }, label = { EuLabel("Reanalysis · $ACCURACY_DAYS days") })

@@ -49,6 +49,12 @@ import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.MoveToInbox
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -70,6 +76,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -155,9 +162,12 @@ private object Instance {
      * this process looked for every 400 ms for as long as it ran.
      */
     fun watch(home: File, show: () -> Unit, open: (String) -> Boolean, backup: (java.io.OutputStream) -> Unit = {},
-              bell: (String, org.json.JSONObject) -> org.json.JSONObject? = { _, _ -> null }) {
+              bell: (String, org.json.JSONObject) -> org.json.JSONObject? = { _, _ -> null },
+              switches: () -> List<com.eumeter.common.FamilySwitches.Offer> = { emptyList() }) {
         File(home, "show").delete()
-        com.eumeter.desk.FamilySocket("eumessages", offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE) + DeskBellKeeper.OPS) { op, req ->
+        com.eumeter.desk.FamilySocket("eumessages", offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE) + DeskBellKeeper.OPS + com.eumeter.desk.DeskSwitches.OPS) { op, req ->
+            // eumeter's "What is recorded": which programs' notifications are read (DeskSwitchOffers)
+            com.eumeter.desk.DeskSwitches.answer(op, req, switches())?.let { return@FamilySocket it }
             when (op) {
                 // eusafe's sealed backups (docs/EUSAFE_PROTECT.md): written into eusafe's work folder; a restore is staged and used at the next start
                 com.eumeter.desk.DeskBackup.BACKUP -> com.eumeter.desk.DeskBackup.answerBackup(req) { out -> backup(out) }
@@ -177,7 +187,8 @@ fun main(args: Array<String>) {
     if (!com.eumeter.desk.FamilySocket.isRunning("eumessages")) com.eumeter.desk.DeskBackup.applyPending(Store.defaultHome())
     val store = Store(Store.defaultHome())
     // a family link handed in at launch (eumeter's tile, when eumessages wasn't running)
-    val linkArg = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
+    // (`--link=eu://…` or a bare link, eu-desk FamilyOpen; a running eumessages switches to that conversation, never a second window)
+    val linkArg = com.eumeter.desk.FamilyOpen.linkArg(args)
     if (!Instance.claim(store.home)) { Instance.ask(store.home, linkArg); return }
     // this copy holds the folder: what the last run left half-done is put straight (a send cut short says so; a delete never undone is final)
     store.resume()
@@ -214,6 +225,7 @@ fun main(args: Array<String>) {
         return c != null
     }
     Instance.watch(store.home, show = { shown.value = true; raise.value++ }, open = ::openLink, backup = store::writeBackup,
+        switches = { DeskSwitchOffers.offers(store) },
         bell = { op, req ->
             bell.answer(op, req, bus.listening, bus.trouble) { item ->
                 when {
@@ -244,6 +256,8 @@ fun main(args: Array<String>) {
             // Ctrl+F, Ctrl+N, Esc: heard by the window wherever the caret is, once nothing inside wanted the key
             onKeyEvent = { keys.on(it) },
         ) {
+            // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
+            androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eumessages"); onDispose { m.close() } }
             LaunchedEffect(raise.value) { if (raise.value > 0) { window.toFront(); window.requestFocus() } }
             App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = ::exitApplication, mail = mail, keys = keys)
         }
@@ -322,6 +336,8 @@ fun App(
         (pane as? Pane.Thread)?.let { p -> if (convs.any { it.id == p.id }) pane = Pane.None }
         Deleting.delete(store, chips, convs)
     }
+    /** The settings' own place (eu-look EuSettings) while they are open: Esc asks it first. */
+    var settingsPages by remember { mutableStateOf<com.eumeter.look.EuSettingsState?>(null) }
     /** Ctrl+F finds (inside the open conversation, else in the inbox), Ctrl+N starts one, Esc goes back a step. */
     fun onKey(e: KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown) return false
@@ -333,6 +349,8 @@ fun App(
                 // a selection first (as it always was), then the find bar, then what is open
                 selection.active -> { selection.clear(); true }
                 p is Pane.Thread && p.find != null -> { pane = p.copy(find = null); true }
+                // in the settings: a group's page back to the groups, a search cleared, before the settings close
+                p == Pane.Settings && settingsPages?.back() == true -> true
                 p != Pane.None -> { pane = Pane.None; true }
                 else -> false
             }
@@ -354,7 +372,12 @@ fun App(
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when (val p = pane) {
                         Pane.None -> Resting(store, bus)
-                        Pane.Settings -> SettingsPane(store, bus, link, mail, quit)
+                        Pane.Settings -> {
+                            // fresh at each opening: the groups, no search
+                            val pages = com.eumeter.look.rememberEuSettingsState()
+                            androidx.compose.runtime.DisposableEffect(pages) { settingsPages = pages; onDispose { if (settingsPages === pages) settingsPages = null } }
+                            SettingsPane(store, bus, link, mail, quit, pages, close = { pane = Pane.None })
+                        }
                         Pane.New -> NewPane(store, link, open = { pane = Pane.Thread(it) }, close = { pane = Pane.None })
                         // keyed: another conversation is a fresh pane, never the last one's rows while its own load
                         is Pane.Thread -> androidx.compose.runtime.key(p.id) {
@@ -574,19 +597,32 @@ private class MailGot(val threads: List<MailView.Thread>, val closed: Boolean)
  */
 @Composable
 private fun rememberMail(store: Store, mail: DeskEumail?, wants: Boolean, query: String, unreadOnly: Boolean): MailGot {
+    // eumail is asked only when it may have changed (DeskEumail.asks): something here changed what it holds or
+    // what is asked, the window came back to the front, or a minute passed with the list in front. A change of
+    // eumessages' own store only lays a Mark all read waiting for its Undo over what eumail last said.
     val v by store.version.collectAsState()
-    var got by remember { mutableStateOf(MailGot(emptyList(), closed = false)) }
+    val asked by DeskEumail.asks.collectAsState()
+    val inFront = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val front by rememberUpdatedState(inFront)
+    var back by remember { mutableStateOf(0) }
+    var away by remember { mutableStateOf(false) }
+    LaunchedEffect(inFront) { if (!inFront) away = true else if (away) { away = false; back++ } }
     var tick by remember { mutableStateOf(0) }
-    LaunchedEffect(wants) { while (wants) { kotlinx.coroutines.delay(60_000); tick++ } }
-    LaunchedEffect(wants, query, unreadOnly, v, tick) {
-        if (!wants || mail == null) { got = MailGot(emptyList(), closed = false); return@LaunchedEffect }
+    LaunchedEffect(wants) { while (wants) { kotlinx.coroutines.delay(60_000); if (front) tick++ } }
+    /** What eumail last said; null = closed or silent. */
+    var said by remember { mutableStateOf<List<MailView.Thread>?>(emptyList()) }
+    LaunchedEffect(wants, query, asked, back, tick) {
+        if (!wants || mail == null) { said = emptyList(); return@LaunchedEffect }
         if (query.isNotBlank()) kotlinx.coroutines.delay(300)
-        val answer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            if (query.isNotBlank()) mail.search(query) else mail.inbox()?.first
+        said = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (query.isNotBlank()) mail.search(query) else mail.inboxAsIs()
         }
-        got = if (answer == null) MailGot(emptyList(), closed = true) else MailGot(answer.filter { !unreadOnly || it.unread > 0 }, closed = false)
     }
-    return got
+    return remember(said, v, unreadOnly, mail) {
+        val s = said
+        if (s == null) MailGot(emptyList(), closed = true)
+        else MailGot((mail?.heldAsRead(s) ?: s).filter { !unreadOnly || it.unread > 0 }, closed = false)
+    }
 }
 
 /** [DeskEumail.stopShowing], and the chip that says so with Undo: from the Email side's gear and from a mail row's menu. */
@@ -1255,133 +1291,184 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean) {
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, quit: () -> Unit) {
+private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, quit: () -> Unit, pages: com.eumeter.look.EuSettingsState, close: () -> Unit) {
     val v by store.version.collectAsState()
     val look by Look.state.collectAsState()
     val c = MaterialTheme.colorScheme
     var ask by remember { mutableStateOf(false) }
     var atLogin by remember { mutableStateOf(Hand.startsAtLogin) }
     val chips = LocalChips.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 620.dp)) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall)
-
-        Head("Listening")
-        val listening = remember(v) { bus?.listening ?: false }
-        SelectionContainer {
-            Text(
-                if (listening) "eumessages reads what programs hand the desktop to show you — the same text as their own notifications. A program must be running (a web messenger's tab open) for its messages to arrive."
-                else "Not listening" + (bus?.trouble?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."),
-                style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
-            )
-        }
-        Toggle("Keep listening when the window is closed", "", store.stayListening) { store.stayListening = it }
-        Toggle("Start with the computer", if (Hand.canAutostart) "Starts without a window." else "For the installed eumessages only.", atLogin, enabled = Hand.canAutostart) { on ->
-            runCatching { Hand.startsAtLogin = on }
-            atLogin = Hand.startsAtLogin
-            // the switch fell back: say why (it was a switch that would not stay, and nothing else)
-            if (atLogin != on) chips.say("Could not change that: the desktop's autostart folder could not be written.")
-        }
-
-        link?.own?.let { own ->
-            Head("Without the phone")
-            SelectionContainer {
-                Text("eumessages can keep a messenger's own program running out of sight, linked to your account the way any computer is. It then hears and sends by itself: Enter here, and it has gone — phone off, nothing else open. Linking shows the messenger's own window once; close it when it is signed in.",
-                    style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+    // SETTINGS, ORGANISED (FAM-6; eu-look EuSettings, as eumessages on the phone): a first page of groups with a search
+    // over every setting, each group its own page. Every head and switch is the one that stood in the single column
+    // before: none removed, none renamed. Esc and the bar's arrow step back inside them first.
+    val sources = remember(v) { store.sources() }
+    val heard = remember(v) { store.pref("heard").split('\n').filter { it.isNotBlank() } }
+    val browsers = heard.filter { it.startsWith("b:") }.map { it.drop(2) }
+    val others = heard.filter { it.startsWith("p:") }.map { it.drop(2) }
+    val S = { label: String, words: String -> com.eumeter.look.EuSetting(label, words) }
+    val groups = listOfNotNull(
+        com.eumeter.look.EuSettingsGroup(
+            "sources", "Where messages come from", "Listening, each program, browsers, other programs that notify.", Icons.Outlined.MoveToInbox,
+            listOfNotNull(
+                S("Listening", "notifications desktop bus"), S("Keep listening when the window is closed", "background tray"),
+                S("Start with the computer", "autostart login"),
+                if (sources.isNotEmpty()) S("Messages come from", "programs apps switch off WhatsApp Signal Telegram") else null,
+                if (browsers.isNotEmpty()) S("Browsers", "web messenger site Firefox") else null,
+                if (others.isNotEmpty()) S("Other programs that notify", "gather") else null,
+            ),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Listening", "Keep listening when the window is closed", "Start with the computer") {
+                Head("Listening")
+                val listening = remember(v) { bus?.listening ?: false }
+                SelectionContainer {
+                    Text(
+                        if (listening) "eumessages reads what programs hand the desktop to show you — the same text as their own notifications. A program must be running (a web messenger's tab open) for its messages to arrive."
+                        else "Not listening" + (bus?.trouble?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."),
+                        style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
+                    )
+                }
+                Toggle("Keep listening when the window is closed", "", store.stayListening) { store.stayListening = it }
+                Toggle("Start with the computer", if (Hand.canAutostart) "Starts without a window." else "For the installed eumessages only.", atLogin, enabled = Hand.canAutostart) { on ->
+                    runCatching { Hand.startsAtLogin = on }
+                    atLogin = Hand.startsAtLogin
+                    // the switch fell back: say why (it was a switch that would not stay, and nothing else)
+                    if (atLogin != on) chips.say("Could not change that: the desktop's autostart folder could not be written.")
+                }
             }
-            for (k in listOf(own.whatsapp, own.signal)) {
-                // one wording here and on the empty inbox's card (FirstRun.kt); says why when it would not start
-                val state = ownState(k, v)
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(Sources.label(k.pkg), style = MaterialTheme.typography.bodyLarge, color = if (k.possible) c.onSurface else c.onSurfaceVariant, modifier = Modifier.width(96.dp))
-                    if (k.possible) {
-                        Chip(if (k.on) "Open its window" else "Link", false) { k.link() }
-                        if (k.on) Chip("Unlink", false) { k.unlink() }
+            if (sources.isNotEmpty()) com.eumeter.look.EuSettingAnchor("Messages come from") {
+                Head("Messages come from")
+                for (s in sources) Toggle(Sources.label(s.pkg), "", s.included) { store.setIncluded(s.pkg, it) }
+            }
+            if (browsers.isNotEmpty()) com.eumeter.look.EuSettingAnchor("Browsers") {
+                Head("Browsers")
+                Text("A browser does not say which site a notification is from. If one of these is where a web messenger lives, say which, and its notifications are taken as that messenger's.",
+                    style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                for (b in browsers) {
+                    val chosen = store.pref("browser.$b")
+                    Spacer(Modifier.height(10.dp))
+                    Text(b, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // a mail site is a choice only while mail shows here by itself (Settings › Mail); one chosen before stays shown
+                        for (p in Sources.browserChoices.filter { store.mailAlone || it == chosen || !DeskEumail.isMailSource(it) }) Chip(Sources.label(p), chosen == p, small = true) { store.setPref("browser.$b", if (chosen == p) "" else p) }
                     }
-                    SelectionContainer { Text(state, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
                 }
             }
-        }
-
-        if (link != null) {
-            Head("Phone")
-            SelectionContainer {
-                Text("Linked with eumessages on your phone over Bluetooth, this computer shows every message the phone hears, and what you write here is sent by the phone — Enter, and it has gone. Switch on Computer in the phone app's settings, and choose the phone here.",
-                    style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            if (others.isNotEmpty()) com.eumeter.look.EuSettingAnchor("Other programs that notify") {
+                Head("Other programs that notify")
+                Text("Only their names are kept. Switch one on to have what it shows gathered here too.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                for (o in others) { val k = "on.desktop:" + o.lowercase(); Toggle(o, "", store.pref(k) == "1") { store.setPref(k, if (it) "1" else "0") } }
             }
-            // asked off the window's thread (it runs the Bluetooth helper); NOT_YET until it answers, null = the helper could not run
-            val asked by androidx.compose.runtime.produceState<Any?>(NOT_YET) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HelperWire.pairedOrNull(store.home) } }
-            @Suppress("UNCHECKED_CAST") val phones = (asked as? List<Pair<String, String>>).orEmpty()
-            val chosen = remember(v) { link.address }
-            Spacer(Modifier.height(8.dp))
-            if (asked === NOT_YET) Text("Looking for paired phones…", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            else if (asked == null) SelectionContainer { Text("This computer could not list its paired phones: the Bluetooth helper needs python3, and it did not run.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
-            else if (phones.isEmpty()) Text("Pair the phone with this computer in the desktop's Bluetooth settings first.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((addr, name) in phones) Chip(name, addr == chosen) { if (addr == chosen) link.choose("", "") else link.choose(addr, name) }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "notifications", "Notifications", "Who notifies you of a message: eumessages, or the program itself.", Icons.Outlined.Notifications,
+            listOf(S("Notify through eumessages", "notification sound"), S("Take the program's own notification down", "twice duplicate once")),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Notify through eumessages", "Take the program's own notification down") {
+                Head("Notifications")
+                Toggle("Notify through eumessages", "One notification per conversation, in one look; a click opens it here.", store.deliver) { store.deliver = it }
+                Toggle("Take the program's own notification down", "A message then shows once, not twice.", store.takeOver, enabled = store.deliver) { store.takeOver = it }
             }
-            val status = remember(v) { link.status }
-            if (status.isNotBlank()) { Spacer(Modifier.height(8.dp)); SelectionContainer { Text(status, style = MaterialTheme.typography.bodyMedium, color = c.onSurface) } }
-        }
-
-        Head("Notifications")
-        Toggle("Notify through eumessages", "One notification per conversation, in one look; a click opens it here.", store.deliver) { store.deliver = it }
-        Toggle("Take the program's own notification down", "A message then shows once, not twice.", store.takeOver, enabled = store.deliver) { store.takeOver = it }
-
-        if (mail != null) MailSettings(store, mail)
-
-        Head("Appearance")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("As the desktop", "Dark", "Light").forEachIndexed { i, s -> Chip(s, look.mode == i) { Look.set(store) { it.copy(mode = i) } } }
-        }
-        Spacer(Modifier.height(12.dp))
-        ColourRow(look.accent) { hex -> Look.set(store) { it.copy(accent = hex) } }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(0.9f to "Small", 1f to "Standard", 1.15f to "Large", 1.3f to "Larger").forEach { (s, name) -> Chip(name, look.textScale == s) { Look.set(store) { it.copy(textScale = s) } } }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Round bubbles", "Squarer", "Plain lines").forEachIndexed { i, s -> Chip(s, look.bubbles == i) { Look.set(store) { it.copy(bubbles = i) } } }
-        }
-        Toggle("Compact rows", "", look.compact) { on -> Look.set(store) { it.copy(compact = on) } }
-        com.eumeter.look.EuTonesRow()
-
-        val sources = remember(v) { store.sources() }
-        if (sources.isNotEmpty()) {
-            Head("Messages come from")
-            for (s in sources) Toggle(Sources.label(s.pkg), "", s.included) { store.setIncluded(s.pkg, it) }
-        }
-        val heard = remember(v) { store.pref("heard").split('\n').filter { it.isNotBlank() } }
-        val browsers = heard.filter { it.startsWith("b:") }.map { it.drop(2) }
-        if (browsers.isNotEmpty()) {
-            Head("Browsers")
-            Text("A browser does not say which site a notification is from. If one of these is where a web messenger lives, say which, and its notifications are taken as that messenger's.",
-                style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            for (b in browsers) {
-                val chosen = store.pref("browser.$b")
-                Spacer(Modifier.height(10.dp))
-                Text(b, style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // a mail site is a choice only while mail shows here by itself (Settings › Mail); one chosen before stays shown
-                    for (p in Sources.browserChoices.filter { store.mailAlone || it == chosen || !DeskEumail.isMailSource(it) }) Chip(Sources.label(p), chosen == p, small = true) { store.setPref("browser.$b", if (chosen == p) "" else p) }
+        },
+        if (link == null) null else com.eumeter.look.EuSettingsGroup(
+            "linked", "Phone and messengers", "The link with your phone, and messengers kept running here without it.", Icons.Outlined.Devices,
+            listOfNotNull(
+                S("Phone", "Bluetooth pair link paired"),
+                if (link.own != null) S("Without the phone", "WhatsApp Signal link unlink own program") else null,
+            ),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Phone") {
+                Head("Phone")
+                SelectionContainer {
+                    Text("Linked with eumessages on your phone over Bluetooth, this computer shows every message the phone hears, and what you write here is sent by the phone — Enter, and it has gone. Switch on Computer in the phone app's settings, and choose the phone here.",
+                        style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                }
+                // asked off the window's thread (it runs the Bluetooth helper); NOT_YET until it answers, null = the helper could not run
+                val asked by androidx.compose.runtime.produceState<Any?>(NOT_YET) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HelperWire.pairedOrNull(store.home) } }
+                @Suppress("UNCHECKED_CAST") val phones = (asked as? List<Pair<String, String>>).orEmpty()
+                val chosen = remember(v) { link.address }
+                Spacer(Modifier.height(8.dp))
+                if (asked === NOT_YET) Text("Looking for paired phones…", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                else if (asked == null) SelectionContainer { Text("This computer could not list its paired phones: the Bluetooth helper needs python3, and it did not run.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                else if (phones.isEmpty()) Text("Pair the phone with this computer in the desktop's Bluetooth settings first.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((addr, name) in phones) Chip(name, addr == chosen) { if (addr == chosen) link.choose("", "") else link.choose(addr, name) }
+                }
+                val status = remember(v) { link.status }
+                if (status.isNotBlank()) { Spacer(Modifier.height(8.dp)); SelectionContainer { Text(status, style = MaterialTheme.typography.bodyMedium, color = c.onSurface) } }
+            }
+            link.own?.let { own ->
+                com.eumeter.look.EuSettingAnchor("Without the phone") {
+                    Head("Without the phone")
+                    SelectionContainer {
+                        Text("eumessages can keep a messenger's own program running out of sight, linked to your account the way any computer is. It then hears and sends by itself: Enter here, and it has gone — phone off, nothing else open. Linking shows the messenger's own window once; close it when it is signed in.",
+                            style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                    }
+                    for (k in listOf(own.whatsapp, own.signal)) {
+                        // one wording here and on the empty inbox's card (FirstRun.kt); says why when it would not start
+                        val state = ownState(k, v)
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(Sources.label(k.pkg), style = MaterialTheme.typography.bodyLarge, color = if (k.possible) c.onSurface else c.onSurfaceVariant, modifier = Modifier.width(96.dp))
+                            if (k.possible) {
+                                Chip(if (k.on) "Open its window" else "Link", false) { k.link() }
+                                if (k.on) Chip("Unlink", false) { k.unlink() }
+                            }
+                            SelectionContainer { Text(state, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                        }
+                    }
                 }
             }
-        }
-        val others = heard.filter { it.startsWith("p:") }.map { it.drop(2) }
-        if (others.isNotEmpty()) {
-            Head("Other programs that notify")
-            Text("Only their names are kept. Switch one on to have what it shows gathered here too.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            for (o in others) { val k = "on.desktop:" + o.lowercase(); Toggle(o, "", store.pref(k) == "1") { store.setPref(k, if (it) "1" else "0") } }
-        }
-
-        Head("This computer")
-        SelectionContainer { Text("Everything is kept in ${store.home.path} and goes nowhere else.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
-        Row {
-            TextButton({ ask = true }) { Text("Delete all messages…", color = c.error) }
-            TextButton(quit) { Text("Quit eumessages") }
-        }
+        },
+        if (mail == null) null else com.eumeter.look.EuSettingsGroup(
+            "mail", "Mail", "Whether mail shows here, how, and which inboxes.", Icons.Outlined.MailOutline,
+            listOf(
+                S(MailView.SETTINGS_TITLE, "email"), S(MailView.ALONE_TITLE, "email mail programs"), S(MailView.EUMAIL_TITLE, "email inboxes accounts"),
+                S("Which inboxes", "eumail accounts folders"),
+            ),
+        ) {
+            com.eumeter.look.EuSettingAnchor(MailView.SETTINGS_TITLE, MailView.ALONE_TITLE, MailView.EUMAIL_TITLE, "Which inboxes") { MailSettings(store, mail) }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "appearance", "Appearance", "Dark or light, colour, text size, bubbles, compact rows, tones.", Icons.Outlined.Palette,
+            listOf(S("Appearance", "dark light theme colour accent text size bubbles squarer plain lines"), S("Compact rows", "close dense"), S(com.eumeter.look.EuTones.LABEL, "day seasons")),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Appearance", "Compact rows", com.eumeter.look.EuTones.LABEL) {
+                Head("Appearance")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Dark first and the default (docs/FAMILY_UI.md §19); the numbers are what is kept (Look.mode)
+                    listOf("Dark" to 1, "Light" to 2, "As the desktop" to 0).forEach { (s, m) -> Chip(s, look.mode == m) { Look.set(store) { it.copy(mode = m) } } }
+                }
+                Spacer(Modifier.height(12.dp))
+                ColourRow(look.accent) { hex -> Look.set(store) { it.copy(accent = hex) } }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.9f to "Small", 1f to "Standard", 1.15f to "Large", 1.3f to "Larger").forEach { (s, name) -> Chip(name, look.textScale == s) { Look.set(store) { it.copy(textScale = s) } } }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Round bubbles", "Squarer", "Plain lines").forEachIndexed { i, s -> Chip(s, look.bubbles == i) { Look.set(store) { it.copy(bubbles = i) } } }
+                }
+                Toggle("Compact rows", "", look.compact) { on -> Look.set(store) { it.copy(compact = on) } }
+                com.eumeter.look.EuTonesRow()
+            }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "computer", "This computer", "Where everything is kept, deleting it all, quitting.", Icons.Outlined.Computer,
+            listOf(S("This computer", "folder kept stored"), S("Delete all messages…", "wipe erase remove everything"), S("Quit eumessages", "close exit")),
+        ) {
+            com.eumeter.look.EuSettingAnchor("This computer", "Delete all messages…", "Quit eumessages") {
+                Head("This computer")
+                SelectionContainer { Text("Everything is kept in ${store.home.path} and goes nowhere else.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                Row {
+                    TextButton({ ask = true }) { Text("Delete all messages…", color = c.error) }
+                    TextButton(quit) { Text("Quit eumessages") }
+                }
+            }
+        },
+    )
+    Box(Modifier.fillMaxHeight().widthIn(max = 720.dp)) {
+        com.eumeter.look.EuSettingsPages(groups, pages, close)
     }
     if (ask) EuConfirm(
         title = "Delete all messages?", confirm = "Delete", destructive = true,
@@ -1434,12 +1521,12 @@ internal fun clock(t: Long): String = DateTimeFormatter.ofLocalizedTime(FormatSt
 private fun dayLabel(d: LocalDate): String = when (d) {
     LocalDate.now(zone) -> "Today"
     LocalDate.now(zone).minusDays(1) -> "Yesterday"
-    else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).format(d)
+    else -> com.eumeter.common.EuDate.date(d)
 }
 
 /** The inbox's short stamp: the clock today, the weekday this week, the date before that. */
 internal fun shortWhen(t: Long): String {
-    if (t <= 0) return ""
+    if (!com.eumeter.eumessages.MailTime.plausible(t, System.currentTimeMillis())) return ""   // no date, or one that cannot be
     val d = dateOf(t); val today = LocalDate.now(zone)
     return when {
         d == today -> com.eumeter.look.EuClock.time(clock(t), "Today")

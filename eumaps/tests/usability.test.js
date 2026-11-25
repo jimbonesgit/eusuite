@@ -3,7 +3,7 @@
 // link from another app — and, where there is a page (the browser suite), the pieces of ui.js they drive.
 // Nothing here touches a network.
 
-import { clearedFilters, filterNames, filterLine, chipTap, backStep, parseNavLink, fromWords } from '../web/src/plain.js';
+import { clearedFilters, filterNames, filterLine, chipTap, backStep, parseNavLink, fromWords, TapGate, DOUBLE_TAP } from '../web/src/plain.js';
 import { parseState, encodeState } from '../web/src/state.js';
 
 export async function usabilityTests({ ok, eq, section }) {
@@ -25,6 +25,37 @@ export async function usabilityTests({ ok, eq, section }) {
   // Cleared filters are exactly the state a bare URL gives — so "Clear filters" also clears them from the link.
   eq(clearedFilters(), parseState('').filters, 'cleared = the filters of a bare URL');
   ok(!/(^|&)f=/.test(encodeState({ ...parseState('#q=pizza&f=open,veg,w:10'), filters: clearedFilters() })), 'and the link carries no filter after clearing');
+
+  section('usability: a double tap is not a tap');
+  {
+    // A clock and a timer of our own: nothing waits for real.
+    let now = 0, due = null;
+    const gate = () => new TapGate({ now: () => now, setTimer: (f, ms) => { due = { f, at: now + ms }; return due; }, clearTimer: (t) => { if (due === t) due = null; } });
+    const pass = (ms) => { now += ms; if (due && due.at <= now) { const d = due; due = null; d.f(); } };
+    let g = gate(); const did = [];
+    const at = (x, y) => ({ x, y });
+    ok(g.tap(at(100, 100), () => did.push('a'), 'e1') && did.length === 0, 'a tap does nothing at once: it waits for a second one');
+    pass(DOUBLE_TAP.waitMs - 1); eq(did, [], '…for the whole wait');
+    pass(1); eq(did, ['a'], 'none came: the tap is a tap');
+    g = gate(); did.length = 0; now = 0; due = null;
+    g.tap(at(100, 100), () => did.push('dot'), 'e1'); g.tap(at(100, 100), () => did.push('label'), 'e1');
+    pass(DOUBLE_TAP.waitMs); eq(did, ['dot', 'label'], 'one tap heard by two listeners (a dot, the map) is one tap: both act');
+    g = gate(); did.length = 0; now = 0; due = null;
+    g.tap(at(100, 100), () => did.push('first'), 'e1'); pass(120);
+    ok(!g.tap(at(104, 97), () => did.push('second'), 'e2') && !g.tap(at(104, 97), () => did.push('second, other listener'), 'e2'), 'a second tap beside it: half of a double tap');
+    pass(2000); eq(did, [], 'a double tap does nothing but zoom: neither tap opened or closed anything');
+    g.tap(at(104, 97), () => did.push('later'), 'e3'); pass(DOUBLE_TAP.waitMs); eq(did, ['later'], 'the next tap after it is a tap again');
+    g = gate(); did.length = 0; now = 0; due = null;
+    g.tap(at(100, 100), () => did.push('here'), 'e1'); pass(150); g.tap(at(300, 400), () => did.push('there'), 'e2'); pass(DOUBLE_TAP.waitMs);
+    eq(did, ['here', 'there'], 'two quick taps far apart are two taps');
+    g = gate(); did.length = 0; now = 0; due = null;
+    g.tap(at(100, 100), () => did.push('slow 1'), 'e1'); pass(DOUBLE_TAP.waitMs + 50);
+    ok(!g.tap(at(100, 100), () => did.push('slow 2'), 'e2'), 'a slow double tap (the map still zooms): the second tap does nothing');
+    pass(2000); eq(did, ['slow 1'], '…only the first had already been taken as a tap');
+    g = gate(); did.length = 0; now = 0; due = null;
+    g.tap(at(100, 100), () => did.push('x'), 'e1'); g.cancel(); pass(2000);
+    eq(did, [], 'the map said “double click”, or a finger began to zoom: the waiting tap is dropped');
+  }
 
   section('usability: a chip tap is on/off');
   eq([chipTap(1), chipTap(0.66), chipTap(0.33)], [0, 0, 0], 'a tap on a chip that is on switches it off — whatever it weighs (it used to step the weight down)');
@@ -63,7 +94,7 @@ export async function usabilityTests({ ok, eq, section }) {
   // ── with a page: the pieces of ui.js these drive ──
   if (typeof document === 'undefined') return;
   const { renderChips, renderPlaceCard, renderRow, renderQuickKinds, renderGearMenu, Chips } = await import('../web/src/ui.js');
-  section('usability: the chip row, the card strip, the numbered row (DOM)');
+  section('usability: the chip row, the card strip, the row (DOM)');
   const box = document.createElement('div');
   const calls = [];
   const chips = [{ key: 'cuisine:italian', label: 'Italian', type: 'cuisine', origin: 'typed', weight: 1 }, { key: 'cuisine:pizza', label: 'Pizza', type: 'cuisine', origin: 'graph', weight: 0.66 }];
@@ -104,7 +135,7 @@ export async function usabilityTests({ ok, eq, section }) {
   eq(calls, ['change', 'get'], 'both buttons do what they say');
 
   const row = renderRow(res, { units: 'metric', onOpen() {}, num: 3 });
-  eq([row.dataset.num, renderRow(res, { units: 'metric', onOpen() {} }).dataset.num, row.querySelector('.name').textContent], ['3', undefined, 'Da Mario'], 'the first rows carry the number their dot carries (drawn from data-num: the name’s text stays the name); later rows none');
+  eq([row.dataset.num, row.querySelector('.name').textContent], [undefined, 'Da Mario'], 'no row carries a number (2026-11-23), whatever it is handed; the name is the name');
 
   const quick = document.createElement('div');
   let door = 0;

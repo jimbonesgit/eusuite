@@ -325,7 +325,6 @@ private fun agoText(ms: Long): String {
         mins < 60 -> "$mins minutes ago"
         hours < 24 -> "$hours ${if (hours == 1L) "hour" else "hours"} ago"
         days < 30 -> "$days ${if (days == 1L) "day" else "days"} ago"
-        else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault())
-            .format(java.util.Date(ms))
+        else -> com.eumeter.common.EuDate.date(ms)
     }
 }

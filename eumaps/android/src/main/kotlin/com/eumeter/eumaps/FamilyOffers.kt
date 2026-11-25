@@ -19,10 +19,12 @@ import org.json.JSONArray
  *    triggers, with no places and a line saying where to turn it on.
  */
 class FamilyOffers : EuOffers {
-    override fun offers(ctx: Context): List<String> = listOf(FamilyTriggers.OP_OFFER)
+    override fun offers(ctx: Context): List<String> = listOf(FamilyTriggers.OP_OFFER) + com.eumeter.seam.EuSwitches.OPS
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? = when (method) {
         FamilyTriggers.OP_OFFER -> EuTriggers.answerOffer(PlaceTriggers.offers(ctx), caller)
+        // eumeter's "What is recorded" (MapsSwitches; eumeter alone, EuSwitches checks the caller)
+        in com.eumeter.seam.EuSwitches.OPS -> com.eumeter.seam.EuSwitches.answer(method, arg, caller, MapsSwitches.offers(ctx))
         else -> null
     }
 }
@@ -43,6 +45,8 @@ object PlaceTriggers {
     private const val KEY_ON = "on"
     private const val KEY_PLACES = "places"
     private const val KEY_STATE = "state"
+    /** The switch as eumeter last turned it, until the page has taken it (MapsSwitches; "on"/"off"). */
+    private const val KEY_PENDING = "pending"
 
     private val watch = PlaceWatch()
     /**
@@ -67,12 +71,35 @@ object PlaceTriggers {
         }
     }.getOrDefault(emptyList())
 
-    /** From the page: the saved places and the switch. Turning it off forgets where the person was. */
+    /**
+     * From the page: the saved places and the switch. Turning it off forgets where the person was.
+     * While eumeter's turn of the switch waits for the page to take it ([pending]), a page that
+     * hasn't yet hands over its older value: then only the places are taken.
+     */
     fun handOver(ctx: Context, placesJson: String, on: Boolean) {
-        val e = prefs(ctx).edit().putString(KEY_PLACES, placesJson).putBoolean(KEY_ON, on)
+        val p = prefs(ctx)
+        val waiting = pending(ctx)
+        val e = p.edit().putString(KEY_PLACES, placesJson)
+        if (waiting == null || waiting == on) {
+            e.putBoolean(KEY_ON, on).remove(KEY_PENDING)
+            if (!on) e.remove(KEY_STATE)
+        }
+        e.apply()
+    }
+
+    /**
+     * The switch turned from eumeter's "What is recorded" (docs/TRACKED.md): it acts here at once,
+     * and the page takes it the next time it opens or comes to the front (family.js
+     * followFamilyPlaces), so Settings shows it too. Off forgets where the person was, as the page's does.
+     */
+    fun setFromFamily(ctx: Context, on: Boolean) {
+        val e = prefs(ctx).edit().putBoolean(KEY_ON, on).putString(KEY_PENDING, if (on) "on" else "off")
         if (!on) e.remove(KEY_STATE)
         e.apply()
     }
+
+    /** eumeter's turn not yet taken by the page; null = none. */
+    fun pending(ctx: Context): Boolean? = when (prefs(ctx).getString(KEY_PENDING, null)) { "on" -> true; "off" -> false; else -> null }
 
     fun offers(ctx: Context): FamilyTriggers.Offers {
         val on = on(ctx)

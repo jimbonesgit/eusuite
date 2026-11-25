@@ -158,7 +158,7 @@ private fun VoiceRowEditor(row: VoiceRow, availableTags: List<String>, onCreateT
                     .padding(vertical = 6.dp),
             ) {
                 Text(
-                    SimpleDateFormat(com.eumeter.look.EuClock.pattern("EEE d MMM yyyy, HH:mm:ss", "EEE d MMM yyyy"), Locale.getDefault()).format(Date(row.timestamp)),
+                    SimpleDateFormat(com.eumeter.look.EuClock.pattern(com.eumeter.common.EuDate.withTime("HH:mm:ss", com.eumeter.common.EuDate.WITH_DAY), com.eumeter.common.EuDate.WITH_DAY), Locale.getDefault()).format(Date(row.timestamp)),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.width(8.dp))

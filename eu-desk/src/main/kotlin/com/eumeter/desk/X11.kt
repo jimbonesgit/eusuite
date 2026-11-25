@@ -57,6 +57,155 @@ object X11 {
         }
     }
 
+    /**
+     * Where [w]'s frame stands on the screen, title bar and all, in the units AWT uses (scaled pixels); null where
+     * the X server cannot say (no X display, not shown). The X server's own word: AWT's is not to be trusted about
+     * the title bar (see [WindowMemory]).
+     */
+    fun frameRect(w: java.awt.Window): java.awt.Rectangle? {
+        if (!w.isShowing) return null
+        val id = runCatching { Native.getWindowID(w) }.getOrNull()?.takeIf { it != 0L } ?: return null
+        val t = w.graphicsConfiguration?.defaultTransform ?: return null
+        val sx = t.scaleX.takeIf { it > 0 } ?: return null
+        val sy = t.scaleY.takeIf { it > 0 } ?: return null
+        return withDisplay(null) { x, display, root ->
+            val win = NativeLong(id)
+            val geo = List(7) { Memory(8).also { m -> m.clear() } }
+            if (x.XGetGeometry(display, win, geo[0], geo[1], geo[2], geo[3], geo[4], geo[5], geo[6]) == 0) return@withDisplay null
+            if (x.XTranslateCoordinates(display, win, root, 0, 0, geo[1], geo[2], geo[0]) == 0) return@withDisplay null
+            // left, right, top, bottom
+            val ext = longs(x, display, win, "_NET_FRAME_EXTENTS").takeIf { it.size == 4 } ?: listOf(0L, 0L, 0L, 0L)
+            fun px(v: Long, by: Double) = Math.round(v / by).toInt()
+            java.awt.Rectangle(
+                px(geo[1].getInt(0) - ext[0], sx), px(geo[2].getInt(0) - ext[2], sy),
+                px(geo[3].getInt(0) + ext[0] + ext[1], sx), px(geo[4].getInt(0) + ext[2] + ext[3], sy),
+            )
+        }
+    }
+
+    // ── one window of this program's, asked of the window manager ──────────
+
+    /** The directions of [moveResize], as EWMH numbers them. */
+    const val TOP_LEFT = 0; const val TOP = 1; const val TOP_RIGHT = 2; const val RIGHT = 3
+    const val BOTTOM_RIGHT = 4; const val BOTTOM = 5; const val BOTTOM_LEFT = 6; const val LEFT = 7; const val MOVE = 8
+
+    private fun idOf(w: java.awt.Window): Long? = runCatching { Native.getWindowID(w) }.getOrNull()?.takeIf { it != 0L }
+
+    /** [w]'s X id, once it has one. */
+    fun windowId(w: java.awt.Window): Long? = idOf(w)
+
+    private fun pointer(w: java.awt.Window): Pair<Long, Long>? = runCatching {
+        val p = java.awt.MouseInfo.getPointerInfo().location
+        val t = w.graphicsConfiguration.defaultTransform
+        Math.round(p.x * t.scaleX) to Math.round(p.y * t.scaleY)
+    }.getOrNull()
+
+    /**
+     * The window manager moves or resizes [w] with the pointer, from a press
+     * on it: a window that draws its own bar gets the desktop's moving,
+     * snapping, tiling and edge resizing (GNOME on XWayland, run 2026-11-24).
+     */
+    fun moveResize(w: java.awt.Window, direction: Int): Boolean {
+        val id = idOf(w) ?: return false
+        val (px, py) = pointer(w) ?: return false
+        return withDisplay(false) { x, d, root -> message(x, d, root, id, "_NET_WM_MOVERESIZE", px, py, direction.toLong(), 1, 1) }
+    }
+
+    /** The desktop's own window menu for [w], at the pointer. */
+    fun windowMenu(w: java.awt.Window): Boolean {
+        val id = idOf(w) ?: return false
+        val (px, py) = pointer(w) ?: return false
+        return withDisplay(false) { x, d, root -> message(x, d, root, id, "_GTK_SHOW_WINDOW_MENU", 0, px, py) }
+    }
+
+    /** [w] stands in for a page of window [host] (0: of none the X server knows): above it, and not a window of its own in the task list; null: ordinary again. */
+    fun asPageOf(w: java.awt.Window, host: Long?) {
+        val id = idOf(w) ?: return
+        withDisplay(Unit) { x, d, root ->
+            val atom = x.XInternAtom(d, "WM_TRANSIENT_FOR", 0)
+            if (host != null && host != 0L) {
+                val v = Memory(8).also { it.setLong(0, host) }
+                x.XChangeProperty(d, NativeLong(id), atom, NativeLong(XA_WINDOW), 32, 0, v, 1)
+            } else x.XDeleteProperty(d, NativeLong(id), atom)
+            fun a(n: String) = x.XInternAtom(d, n, 0).toLong()
+            message(x, d, root, id, "_NET_WM_STATE", if (host != null) 1 else 0, a("_NET_WM_STATE_SKIP_TASKBAR"), a("_NET_WM_STATE_SKIP_PAGER"), 1)
+        }
+    }
+
+    private const val XA_WINDOW = 33L
+
+    /** A client message about [id] to the root window, as a program asks the window manager. */
+    private fun message(x: Xlib, display: Pointer, root: NativeLong, id: Long, type: String, vararg data: Long): Boolean {
+        val ev = Memory(24L * 8).also { it.clear() }
+        ev.setInt(0, CLIENT_MESSAGE)
+        ev.setInt(16, 1)
+        ev.setPointer(24, display)
+        ev.setLong(32, id)
+        ev.setLong(40, x.XInternAtom(display, type, 0).toLong())
+        ev.setInt(48, 32)
+        data.take(5).forEachIndexed { i, v -> ev.setLong(56L + 8 * i, v) }
+        val sent = x.XSendEvent(display, root, 0, NativeLong(SUBSTRUCTURE_REDIRECT or SUBSTRUCTURE_NOTIFY), ev)
+        x.XFlush(display)
+        return sent != 0
+    }
+
+    // ── following another program's window ─────────────────────────────────
+
+    /** A connection of its own, for [WindowFollow]; its windows may vanish at any moment, which is never an error here. */
+    class Watch internal constructor(private val x: Any, private val display: Pointer, private val root: NativeLong) : AutoCloseable {
+        private val lib get() = x as Xlib
+        private val geo = List(7) { Memory(8).also { m -> m.clear() } }
+
+        /** The inside of window [id] on the screen, in pixels; null when it is gone. */
+        @Synchronized
+        fun inside(id: Long): java.awt.Rectangle? {
+            val w = NativeLong(id)
+            if (lib.XGetGeometry(display, w, geo[0], geo[1], geo[2], geo[3], geo[4], geo[5], geo[6]) == 0) return null
+            val ww = geo[3].getInt(0); val h = geo[4].getInt(0)
+            if (lib.XTranslateCoordinates(display, w, root, 0, 0, geo[1], geo[2], geo[0]) == 0) return null
+            return java.awt.Rectangle(geo[1].getInt(0), geo[2].getInt(0), ww, h)
+        }
+
+        @Synchronized
+        fun put(id: Long, r: java.awt.Rectangle) {
+            lib.XMoveResizeWindow(display, NativeLong(id), r.x, r.y, r.width.coerceAtLeast(1), r.height.coerceAtLeast(1))
+            lib.XFlush(display)
+        }
+
+        @Synchronized
+        override fun close() { forget(display); runCatching { lib.XCloseDisplay(display) } }
+    }
+
+    fun watch(): Watch? {
+        if (!possible()) return null
+        val x = xlib ?: return null
+        val d = runCatching { x.XOpenDisplay(null) }.getOrNull() ?: return null
+        quiet(x, d)
+        return Watch(x, d, x.XDefaultRootWindow(d))
+    }
+
+    /** Xlib ends the program on an error nobody handles (a window that closed as it was asked about): on our own connections it is nothing. */
+    private interface OnError : com.sun.jna.Callback { fun invoke(display: Pointer?, event: Pointer?): Int }
+    private val ours = java.util.concurrent.ConcurrentHashMap.newKeySet<Pointer>()
+    private var handler: OnError? = null          // kept: the X library calls it
+    private var before: Pointer? = null
+
+    @Synchronized
+    private fun quiet(x: Xlib, d: Pointer) {
+        ours.add(d)
+        if (handler != null) return
+        val h = object : OnError {
+            override fun invoke(display: Pointer?, event: Pointer?): Int {
+                if (display != null && display in ours) return 0
+                val b = before ?: return 0
+                return com.sun.jna.Function.getFunction(b).invokeInt(arrayOf(display, event))
+            }
+        }
+        handler = h
+        before = x.XSetErrorHandler(h)
+    }
+    private fun forget(d: Pointer) { ours.remove(d) }
+
     // ── Xlib plumbing ──────────────────────────────────────────────────────
 
     @Suppress("FunctionName")
@@ -71,6 +220,19 @@ object X11 {
             itemCount: NativeLongByReference, bytesAfter: NativeLongByReference, data: PointerByReference,
         ): Int
         fun XFree(data: Pointer): Int
+        fun XSetErrorHandler(handler: com.sun.jna.Callback): Pointer?
+        fun XMoveResizeWindow(display: Pointer, window: NativeLong, x: Int, y: Int, width: Int, height: Int): Int
+        fun XDeleteProperty(display: Pointer, window: NativeLong, property: NativeLong): Int
+        fun XChangeProperty(
+            display: Pointer, window: NativeLong, property: NativeLong, type: NativeLong, format: Int, mode: Int, data: Pointer, count: Int,
+        ): Int
+        fun XGetGeometry(
+            display: Pointer, drawable: NativeLong, root: Pointer, x: Pointer, y: Pointer,
+            width: Pointer, height: Pointer, border: Pointer, depth: Pointer,
+        ): Int
+        fun XTranslateCoordinates(
+            display: Pointer, from: NativeLong, to: NativeLong, x: Int, y: Int, toX: Pointer, toY: Pointer, child: Pointer,
+        ): Int
         fun XSendEvent(display: Pointer, window: NativeLong, propagate: Int, mask: NativeLong, event: Pointer): Int
         fun XFlush(display: Pointer): Int
     }

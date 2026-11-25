@@ -8,11 +8,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>New Tab</title>
+  <!-- The ground in the page itself, so the very first frame is already it
+       (dark under eubrowser's default dark theme), before anything else loads. -->
+  <style>html { color-scheme: light dark; background: light-dark(#f5efe6, #14110e); }</style>
   <link rel="icon" href="mark.png">
   <link rel="stylesheet" href="newtab.css">
   <script type="module" src="newtab.js"></script>
 </head>
-<body>
+<body class="waiting">
   <main id="grid" aria-label="New tab"></main>
   <button id="arrange" type="button" title="Arrange this page (or hold on an empty part of it)">Arrange</button>
   <div id="bar" role="toolbar" aria-label="Arranging" hidden></div>

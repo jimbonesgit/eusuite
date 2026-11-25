@@ -8,23 +8,19 @@ foreground are always the same drawing.
 mark.xml defaults to ./mark.xml — the chosen mark. Writes
     DIR/eubrowser-<size>.png   16…512, rounded tile on the deep ground
     DIR/ic_launcher_foreground.xml  (the mark, copied) for the Android app
-The renderer is eumaps/art/build_icon.py's (the family's one renderer).
+The tile, its corner and the mark's size on it are the family's one standard
+(scripts/family_icons.py, docs/LAUNCHER_AND_ICONS.md §7; 2026-11-23), so this
+icon sits with every other family icon at the same size.
 """
 import argparse, os, shutil, sys
 here = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(here, "..", "..", "eumaps", "art"))
-import cairo, build_icon as B
+sys.path.insert(0, os.path.join(here, "..", "..", "scripts"))
+import family_icons as F
 
 SIZES = (16, 32, 48, 64, 128, 256, 512)
-ZOOM = 1.42   # a launcher shows the middle 72 of the 108 units; a desktop tile should fill the same way
 
 def tile(mark, px):
-    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, px, px); c = cairo.Context(surf)
-    B.rounded_rect(c, 0, 0, px, px, px * 0.22); c.clip()
-    c.set_source_rgb(*B.hex_rgb(B.GROUND_HEX)); c.paint()
-    c.translate(px / 2, px / 2); c.scale(px / 108 * ZOOM, px / 108 * ZOOM); c.translate(-54, -54)
-    B.draw_android_vector(c, mark)
-    return surf
+    return F.tile(mark, px)
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()

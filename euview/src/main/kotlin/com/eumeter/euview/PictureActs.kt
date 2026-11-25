@@ -37,7 +37,7 @@ object PictureActs {
         val exif = runCatching { ctx.contentResolver.openInputStream(src.uri)?.use { ExifInterface(it) } }.getOrNull()
         val taken = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: exif?.getAttribute(ExifInterface.TAG_DATETIME)
         exifDate(taken)?.let { out += "Taken" to it }
-        modified(ctx, src.uri)?.let { out += "Modified" to (if (com.eumeter.look.EuClock.hidden) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)).format(java.util.Date(it)) }
+        modified(ctx, src.uri)?.let { out += "Modified" to com.eumeter.look.EuClock.fullDate(it, java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it))) }
         if (exif != null) {
             listOfNotNull(exif.getAttribute(ExifInterface.TAG_MAKE)?.trim(), exif.getAttribute(ExifInterface.TAG_MODEL)?.trim())
                 .filter { it.isNotEmpty() }.distinct().joinToString(" ").takeIf { it.isNotEmpty() }?.let { out += "Camera" to it }
@@ -63,7 +63,7 @@ object PictureActs {
     internal fun exifDate(raw: String?): String? {
         raw ?: return null
         val at = runCatching { java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.ROOT).parse(raw.trim()) }.getOrNull() ?: return null
-        return (if (com.eumeter.look.EuClock.hidden) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)).format(at)
+        return com.eumeter.look.EuClock.fullDate(at.time, java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(at))
     }
 
     /** Latitude and longitude as figures a map takes ("48.85661, 2.35222"). */

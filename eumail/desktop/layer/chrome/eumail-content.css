@@ -1,23 +1,22 @@
-/* eumail — pages. Pulled in by one @import line at the top of the person's
-   own chrome/userContent.css (the launcher adds it).
+/* eumail — pages. Pulled in by one @import line at the top of the person's own
+   chrome/userContent.css (the launcher adds it).
 
-   Only Thunderbird's OWN pages (about:… — Settings, Add-ons, the account
-   hub) take the family accent (amber #D4860A dark, #8A5500 light —
-   docs/FAMILY_UI.md §1), so they match the interface around them. A mail
-   is never touched: it looks exactly as its sender made it. */
-@-moz-document url-prefix("about:") {
+   Thunderbird's OWN pages (about:… — Settings, Add-ons, the account hub) take the family's
+   colours (eumail-tokens.css), so they match the interface around them.
+
+   A MAIL keeps the colours its sender gave it. The one rule for mails: with the dark look on
+   (and Thunderbird's dark reading of mails not turned off), the page under a mail that sets no
+   colours is the family's warm dark instead of Thunderbird's cold one. Not !important, so any
+   colour a mail sets wins. */
+@import url("eumail-tokens.css");
+
+@-moz-document url-prefix("mailbox:"), url-prefix("imap:"), url-prefix("ews:"), url-prefix("jsaccount:"), url-prefix("data:application/x-moz-"), url-prefix("mailbox-message:") {
   @media not (prefers-contrast) {
-    :root {
-      --color-primary-default-light: #8A5500 !important;
-      --color-primary-hover-light: #744700 !important;
-      --color-primary-pressed-light: #5E3A00 !important;
-      --color-primary-default-dark: #D4860A !important;
-      --color-primary-hover-dark: #E09A2B !important;
-      --color-primary-pressed-dark: #EBAF55 !important;
-      --color-accent-primary: light-dark(#8A5500, #D4860A) !important;
-      --color-accent-primary-hover: light-dark(#744700, #E09A2B) !important;
-      --color-accent-primary-active: light-dark(#5E3A00, #EBAF55) !important;
-      --focus-outline-color: light-dark(#8A5500, #D4860A) !important;
+    @media (prefers-color-scheme: dark) and -moz-pref("mail.dark-reader.enabled") {
+      /* Thunderbird's own mail stylesheet paints the page with these two */
+      :root { --color-gray-90: #1C1815 !important; --color-text-base-dark: #E4DACD !important; scrollbar-color: #5A4E44 transparent; }
+      a:link { color: #E09A2B; }
+      a:visited { color: #C7923F; }
     }
   }
 }

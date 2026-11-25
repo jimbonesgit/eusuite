@@ -4,11 +4,11 @@ import { Knowledge, normalize, scriptOf, isUnspaced } from './knowledge.js';
 import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW, LiveError, liveMessage } from './overpass.js';
 import { keptAreas, keepArea, removeKept, clearUnkept } from './keep.js';
 import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KIND_GROUPS, distanceM, fmtDistance, googleMapsUrl, streetAddress, nameLine } from './places.js';
-import { Gazetteer } from './names.js';
+import { Gazetteer, matchNames, countryEntries, worldEntries, warmEntries, samePlace } from './names.js';
 import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER, nameTyped, foldedNames, openRank } from './search.js';
 import { FOOD_SHOPS } from './kinds.js';
 import { readState, writeState, forgetWritten, encodeState } from './state.js';
-import { clearedFilters, filterNames, filterLine, backStep, parseNavLink, fromWords } from './plain.js';
+import { clearedFilters, filterNames, filterLine, backStep, parseNavLink, fromWords, TapGate } from './plain.js';
 import { nowAt, nowIn, evaluate as evaluateHours } from './hours.js';
 import { lonToX, latToY, TILE_ZOOM } from './overpass.js';
 import { Proxy, linkGoogleResults, restoreLinks, RatingsLoader, CapReached } from './google.js';
@@ -17,16 +17,16 @@ import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
 import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
-import { DOT, GOOGLE_ONLY_COLOR, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, TIERS, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, CLOSED_DIM, CLOSED_LABEL, mapPriority, pickTap, geoFromLabel, GEO_LAYERS, fadedInCity, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
+import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, TIERS, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, CLOSED_DIM, CLOSED_LABEL, mapPriority, pickTap, geoFromLabel, GEO_LAYERS, fadedInCity, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom, meSize } from './markers.js';
 import { Chips, renderChips, renderRow, renderPlaceCard, renderLegend, renderLayersSheet, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
 import { localOf, momentOf } from './transit/timetable.js';
 import { Travel } from './travel.js';
-import { tellFamilyPlaces, tellFamilyPosition, canOfferRoutines, ROUTINE_PLACES_PREF } from './family.js';
+import { tellFamilyPlaces, tellFamilyPosition, canOfferRoutines, followFamilyPlaces, ROUTINE_PLACES_PREF } from './family.js';
 import { recordController, KEPT_WORDS } from './record.js';
 import { Shelf, TIMETABLES, readStored, newerIn, sizeWords } from './transit/shelf.js';
-import { OVERLAYS, readLayers, withOverlay, styleInfo, geographyPlan, overlayPlan, overlayState, isOverlayLayer, overlayOfLayer, RELIEF_SRC } from './layers.js';
+import { OVERLAYS, DEFAULT_LAYERS, readLayers, withOverlay, layerDefaultsOnce, styleInfo, geographyPlan, overlayPlan, overlayState, isOverlayLayer, overlayOfLayer, RELIEF_SRC, baseStyle, isImagery, satellitePlan, SATELLITE } from './layers.js';
 
 const STYLE_URLS = {
   dark: 'https://tiles.openfreemap.org/styles/dark',
@@ -42,7 +42,6 @@ const PLACES_SRC = 'eumaps-places';
 const PLACES_HIT = 'eumaps-places-hit';
 const LABEL_LAYERS = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-city', 'eumaps-places-label-active'];
 const OPEN_FAR = 'eumaps-places-open-far'; // the open card's dot further out than any place is drawn: a mark, not a target
-const NUM_LAYER = 'eumaps-places-num'; // the list's first rows, numbered on their dots
 const ME_SRC = 'eumaps-me';
 const ROUTE_SRC = 'eumaps-route'; // the way to one place, in the family's accent
 const TRANSIT_SRC = 'eumaps-transit'; // a transit journey: each leg in its line's colour, walks dashed
@@ -99,7 +98,7 @@ const app = {
   overpass: new OverpassClient({ onStatus: (s) => { if (s.phase === 'request' && s.attempt > 1) setStatus(`${thinCount() ? 'Places from the map · ' : ''}OpenStreetMap details: trying ${s.mirror.replace('https://', '').split('/')[0]}…`); } }),
   proxy: null,
   ratings: null,
-  prefs: { mapStyle: 'dark', mapOverlays: [], mapGlobe: false, units: 'auto', proxyUrl: '', proxyKey: '', googleSearch: true, lazyRatings: true, foodLayerUrl: '', liveEndpoints: '',
+  prefs: { mapStyle: DEFAULT_LAYERS.base, mapOverlays: [...DEFAULT_LAYERS.overlays], mapGlobe: DEFAULT_LAYERS.globe, units: 'auto', proxyUrl: '', proxyKey: '', googleSearch: true, lazyRatings: true, foodLayerUrl: '', liveEndpoints: '',
     // Getting there (route.js): whose minutes the rows show; whether servers may be asked at all (each still
     // needs a tap and, the first time, a yes); their addresses ('' = built in); which servers were agreed to.
     travelMode: 'walk', routeAsk: true, transitAsk: true, routeWalkUrl: '', routeBikeUrl: '', transitUrl: '', transitLive: false, routeConsent: {},
@@ -144,7 +143,11 @@ const app = {
   pendingPlace: null,     // a place named in the URL, opened once it has loaded
   session: new SearchSession(), // the area the list answers for: set by an explicit search, never by the map moving (area.js)
   areaSettled: false,     // everything for that area has loaded
-  searchOnArrive: false,  // the app is taking the map somewhere to search there (location, a link)
+  searchOnArrive: false,
+  countryPoints: null,    // where each country is (data/country_points.json): found by name on the device
+  countryEntries: null,   // …named in the reader's languages: { sig, list }
+  worldPlaces: null,      // the world's cities, towns and provinces (data/world_places.json, Natural Earth): found by name on the device
+  worldEntries: null,     // …named in the reader's languages: { sig, list }  // the app is taking the map somewhere to search there (location, a link)
   cardFull: false,        // the place card is pulled up to its details
   meUsed: null,           // the location the listed distances were measured from
   listLimit: 300,
@@ -198,6 +201,8 @@ function units() {
 async function boot() {
   app.chips = new Chips($('#act-chips')); // the family's chip: a word after an act, Undo where it can be undone (ui.js)
   Object.assign(app.prefs, await settings.get('prefs', {}));
+  // The layers' defaults changed (2026-11-23: borders, relief far out and the globe are on): given once to a device that kept the old ones.
+  { const up = layerDefaultsOnce(app.prefs); if (up) { Object.assign(app.prefs, up); settings.set('prefs', app.prefs).catch(() => {}); } }
   app.proxy = new Proxy({ baseUrl: app.prefs.proxyUrl, key: app.prefs.proxyKey });
   app.overpass.setEndpoints(app.prefs.liveEndpoints); // Settings › Live OpenStreetMap servers; empty = the built-in list
   app.services = new RouteServices({ prefs: () => app.prefs, store: { get: (k) => db.get('kv', k), set: (k, v) => db.set('kv', k, v) } });
@@ -237,9 +242,14 @@ async function boot() {
   app.overpass.knowledge = app.knowledge;
   app.names = new Gazetteer({ layer: app.overpass.layer, kindLabel: (k) => KINDS[k] || 'Place', abbr: app.knowledge });
   app.names.load().then((d) => { if (d) scheduleSearch(); });
+  // Where each country is (bake/bake_country_points.py): a country found by its name, anywhere, nothing sent.
+  fetch('./data/country_points.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.countries) { app.countryPoints = d.countries; if (app.state.query.trim()) scheduleSearch(); } }).catch(() => {});
+  // The world's cities, towns and provinces (bake/bake_world_places.py, Natural Earth): "Paris" from Leipzig, nothing sent.
+  fetch('./data/world_places.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.places) { app.worldPlaces = d; if (app.state.query.trim()) scheduleSearch(); else (window.requestIdleCallback || setTimeout)(() => worldList()); } }).catch(() => {});
   app.saved = await settings.get('saved', []);
   app.recent = await settings.get('recent', []);
-  tellFamilyPlaces(app.saved, app.prefs); // eumeter's routines (family.js): the phone side learns the saved places
+  // eumeter's routines (family.js): the phone side learns the saved places — after taking the switch if eumeter turned it
+  if (!followFamilyPlaces(() => app.prefs, (on) => applyPref(ROUTINE_PLACES_PREF, on))) tellFamilyPlaces(app.saved, app.prefs);
   app.taught = await settings.get('taught', []);
   app.cats = await settings.get('categories', []);
   if (app.taught.length) app.knowledge.addLearned(app.taught.map(taughtEntry));
@@ -307,7 +317,7 @@ function initMap() {
   const v = app.state.view || DEFAULT_VIEW;
   app.map = new maplibregl.Map({
     container: 'map',
-    style: STYLE_URLS[app.prefs.mapStyle] || STYLE_URLS.dark,
+    style: styleUrl(),
     center: [v.lon, v.lat],
     zoom: v.zoom,
     // The credits live with the other tools at the top right (mountMapTools): the map's own corners
@@ -329,7 +339,7 @@ function initMap() {
   mountMapTools();
   initLongPress();
   // Geography and the chosen overlays first (they lie under eumaps' own dots), then the dots (layers.js; docs/ZOOM.md).
-  app.map.on('style.load', () => { applyGeography(); syncOverlays(); if (readLayers(app.prefs).globe) syncProjection(); ensureLayers(); app.routeFocus = undefined; app.dotPaint = null; syncRouteFocus(); if (!$('#layers').hidden) app.drawLayers?.(); });
+  app.map.on('style.load', () => { applySatellite(); applyGeography(); syncOverlays(); if (readLayers(app.prefs).globe) syncProjection(); ensureLayers(); app.routeFocus = undefined; app.dotPaint = null; syncRouteFocus(); if (!$('#layers').hidden) app.drawLayers?.(); });
   app.map.on('moveend', onMoveEnd);
   // Following a route, a hand moving the map lets it be: the map stops following until Recentre.
   app.map.on('dragstart', () => { if (app.nav && !app.nav.free) { app.nav.free = true; drawRoutePill(); } });
@@ -337,11 +347,18 @@ function initMap() {
   // Only for the area being searched, and only until its own places have loaded: after that
   // nothing the map draws while it is moved around may add to (or reorder) the results.
   app.map.on('idle', () => { if (app.session.area && !app.areaSettled && absorbMapPlaces()) scheduleSearch(); });
-  app.map.on('click', PLACES_HIT, onMapTap);
-  for (const id of LABEL_LAYERS) app.map.on('click', id, onMapTap); // a name is as good a target as its dot
-  app.map.on('click', onMapLabelTap); // …and so is any other name the map draws: the same card for it
-  app.map.on('click', 'eumaps-transit-stops', onStopTap); // a stop of the drawn journey: its name and times
-  app.map.on('click', 'eumaps-saved', onSavedTap); // a star: that saved place's card
+  // A double tap (to zoom) is not a tap: each tap waits a moment for a second one before it does anything (plain.js TapGate).
+  const taps = app.taps = new TapGate();
+  const map0 = app.map;
+  // (The map takes a tap's `features` off the event as soon as its listener returns: they are kept for when the wait is over.)
+  const tap = (fn) => (e) => { const features = e.features; taps.tap(e.point, () => { if (app.map !== map0) return; if (features) e.features = features; fn(e); }, e.originalEvent || e); };
+  app.map.on('dblclick', () => taps.cancel());
+  app.map.on('zoomstart', (e) => { if (e.originalEvent) taps.cancel(); }); // a finger zooming (tap, then hold and drag): the tap before it was the start of that
+  app.map.on('click', PLACES_HIT, tap(onMapTap));
+  for (const id of LABEL_LAYERS) app.map.on('click', id, tap(onMapTap)); // a name is as good a target as its dot
+  app.map.on('click', tap(onMapLabelTap)); // …and so is any other name the map draws: the same card for it
+  app.map.on('click', 'eumaps-transit-stops', tap(onStopTap)); // a stop of the drawn journey: its name and times
+  app.map.on('click', 'eumaps-saved', tap(onSavedTap)); // a star: that saved place's card
   app.map.on('mouseenter', 'eumaps-transit-stops', () => { app.map.getCanvas().style.cursor = 'pointer'; });
   app.map.on('mouseleave', 'eumaps-transit-stops', () => { app.map.getCanvas().style.cursor = ''; });
   app.map.on('mouseenter', PLACES_HIT, () => { app.map.getCanvas().style.cursor = 'pointer'; });
@@ -378,7 +395,7 @@ function initMap() {
 //  3. Tiles that failed while the network dropped stayed holes: they are asked again the same way.
 
 /** The style the person chose, or the plain ground while none can load. */
-function styleUrl() { return STYLE_URLS[app.prefs.mapStyle] || STYLE_URLS.dark; }
+function styleUrl() { return STYLE_URLS[baseStyle(app.prefs.mapStyle)] || STYLE_URLS.dark; } // (Satellite is drawn with Dark's names and lines: layers.js baseStyle)
 
 function watchMapHealth(map) {
   const canvas = map.getCanvas();
@@ -479,6 +496,8 @@ function mapCredits() {
   };
   try { for (const id of Object.keys(app.map.getStyle()?.sources || {})) { const a = app.map.getSource(id)?.attribution; if (a) add(a); } } catch { /* no style */ }
   if (![...seen].some((t) => /OpenStreetMap/i.test(t))) add('Places and map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors');
+  // The world list of cities, towns and provinces found by name on the device (bake/bake_world_places.py): public domain, credited anyway.
+  if (app.worldPlaces) add('Cities, towns and provinces by name: <a href="https://www.naturalearthdata.com/">Natural Earth</a> (public domain)');
   return out;
 }
 
@@ -532,6 +551,23 @@ function addPlanned(m, items) {
     if (m.getLayer(layer.id)) continue;
     try { m.addLayer(layer, before && m.getLayer(before) ? before : top); } catch { /* a style this layer does not fit: the map stays as the style drew it */ }
   }
+}
+/**
+ * The Satellite base map (layers.js SATELLITE, satellitePlan): the style's own ground is switched off and the
+ * photographs laid under its names, roads and borders. While they are on show their credit is too.
+ */
+function applySatellite() {
+  const m = app.map, style = m.getStyle();
+  const on = !!style && isImagery(app.prefs.mapStyle);
+  let note = $('#imagery-credit');
+  if (!note) { note = el('div', { id: 'imagery-credit', class: 'imagery-credit', role: 'note', hidden: true }); $('#map-wrap').append(note); }
+  note.textContent = on ? SATELLITE.short : '';
+  note.hidden = !on;
+  if (!on) return;
+  const plan = satellitePlan(style, layerOpts());
+  for (const id of plan.hide) { try { m.setLayoutProperty(id, 'visibility', 'none'); } catch { /* left as the style had it */ } }
+  for (const [sid, src] of Object.entries(plan.sources)) { try { if (!m.getSource(sid)) m.addSource(sid, src); } catch { /* a map that takes no such source */ } }
+  addPlanned(m, plan.add);
 }
 /** Once per loaded style: names legible, borders clear, seas / rivers / peaks where the style has none — all below zoom 10. */
 function applyGeography() {
@@ -650,7 +686,7 @@ function ensureLayers() {
   // Where you are: eumeter's notification orb — a cream heart fading out through yellow and gold to
   // amber, one continuous fall of light (ui-core WidgetPanelContent.kt drawNotificationOrb).
   try { if (!m.hasImage('eumaps-orb')) m.addImage('eumaps-orb', orbImage(), { pixelRatio: 2.6 }); } catch { /* a map that takes no images */ }
-  if (!m.getLayer('eumaps-me')) m.addLayer({ id: 'eumaps-me', type: 'symbol', source: ME_SRC, layout: { 'icon-image': 'eumaps-orb', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  if (!m.getLayer('eumaps-me')) m.addLayer({ id: 'eumaps-me', type: 'symbol', source: ME_SRC, layout: { 'icon-image': 'eumaps-orb', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': meSize() } }); // smaller far out (markers.js ME_SCALE)
 }
 
 /**
@@ -679,11 +715,7 @@ function ensureLabels() {
   add({ id: LABEL_LAYERS[0], type: 'symbol', source: PLACES_SRC, minzoom: LABEL_ALL_ZOOM, filter: ['all', named, ['==', ['get', 'lead'], 0], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#CDBFAE') });
   add({ id: LABEL_LAYERS[1], type: 'symbol', source: PLACES_SRC, minzoom: TIERS.district, filter: ['all', named, ['>=', ['get', 'lead'], 1], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#F3E9DC') });
   add({ id: LABEL_LAYERS[2], type: 'symbol', source: PLACES_SRC, minzoom: PLACES_MIN_ZOOM, maxzoom: TIERS.district, filter: ['all', named, ['==', ['get', 'lead'], 2], ['!=', ['get', 'rank'], 'active']], layout: { ...layout, 'text-size': 11 }, paint: paint('#CDBFAE') });
-  // The first rows' numbers on their dots (the list shows the same number): how a row and a dot are told to be one place.
-  // (From the district tier in: further out the dots lie on each other and one stray number is all that shows — the "little number 2".)
-  add({ id: NUM_LAYER, type: 'symbol', source: PLACES_SRC, minzoom: TIERS.district, filter: ['>', ['get', 'num'], 0],
-    layout: { 'text-field': ['to-string', ['get', 'num']], 'text-font': layout['text-font'], 'text-size': 11, 'text-ignore-placement': true, 'symbol-sort-key': ['get', 'num'] },
-    paint: { 'text-color': '#14110E', 'text-halo-color': '#F3E9DC', 'text-halo-width': 1.4 } });
+  // No numbers on the dots, nor on the rows (Jim, 2026-11-23: never asked for).
   add({ id: LABEL_LAYERS[3], type: 'symbol', source: PLACES_SRC, minzoom: PLACES_MIN_ZOOM, filter: ['all', named, ['==', ['get', 'rank'], 'active']], layout: { ...layout, 'text-size': 13, 'text-allow-overlap': true }, paint: paint(DOT.active.color, false) });
 }
 
@@ -752,6 +784,10 @@ function exploreTap(e) {
   const g = f && geoFromLabel(f, { lang: mapLang(), zoom: m.getZoom(), imperial: units() === 'imperial', at: e.lngLat });
   if (!g) return;
   notify(`${g.name}${g.local ? ` (${g.local})` : ''} — ${g.what}`);
+  // A tap on a city, a town or a village goes to where its places begin — and that tap IS the search there
+  // (Jim, 2026-11-23: "new cities don't load": the list only followed, from what the device held, and a city
+  // never visited holds nothing). One request, from this tap; a country or a region only moves the map.
+  if (g.zoom != null && g.zoom >= MIN_ZOOM_FOR_PLACES) app.searchOnArrive = true;
   try { m.flyTo({ center: [g.lon, g.lat], ...(g.zoom != null ? { zoom: g.zoom } : {}), duration: 900 }); } catch { /* a map with no size yet */ }
 }
 
@@ -1554,6 +1590,82 @@ function setUpNames() {
   notify(app.prefs.nameAsk === false ? 'One step first: tick “Allow asking a place-name server” here.' : 'One step first: choose a place-name search here. Your search then runs — after asking you once.');
 }
 
+/**
+ * Places by the words' name on this device: the baked gazetteer's (the baked regions), every country
+ * (names.js countryEntries), the world's cities, towns and provinces (worldEntries, Natural Earth), and
+ * the regions, cities and towns the map's own tiles name (mapNameEntries). One place found in two of
+ * them is listed once (names.js samePlace): the gazetteer's, else the world list's (it knows where the
+ * place is and a province's bounds), else the map's. Ordered by how well the name fits, then how big the
+ * place is — never by name.
+ */
+function placeNameHits(query, { named, center }) {
+  const opts = { filler: app.knowledge.filler, abbr: app.knowledge, named, center };
+  const kept = app.names?.ready ? app.names.lookup(query, opts) : [];
+  const lists = [matchNames(query, worldList(), { ...opts, limit: 8 }), matchNames(query, [...countryList(), ...mapNameEntries()], opts)];
+  for (const hits of lists) {
+    const before = kept.length;
+    for (const h of hits) {
+      const twin = kept.slice(0, before).find((g) => samePlace(g, h));
+      if (!twin) kept.push(h);
+      else if (!twin.where && h.where) twin.where = h.where; // the gazetteer's town, with where it is
+    }
+  }
+  return kept.sort((a, b) => b.score - a.score || b.local - a.local || (a.m ?? 0) - (b.m ?? 0)).slice(0, 6);
+}
+
+/** The world's cities, towns and provinces, named in the reader's languages (kept until those change). */
+function worldList() {
+  if (!app.worldPlaces) return [];
+  const langs = [...new Set([...(navigator.languages || []), navigator.language || 'en'].map((l) => String(l).split('-')[0]).filter(Boolean))];
+  const sig = langs.join();
+  if (app.worldEntries?.sig !== sig) {
+    app.worldEntries?.stop?.();
+    const list = worldEntries(app.worldPlaces, { langs: langs.length ? langs : ['en'] });
+    // Their names cut into words while the phone is idle, so the first search does not wait for 12,000 of them.
+    app.worldEntries = { sig, list, stop: warmEntries(list, { abbr: app.knowledge, later: (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 30)) }) };
+  }
+  return app.worldEntries.list;
+}
+
+/** Every country, named in the reader's and its own languages (kept until those change). */
+function countryList() {
+  if (!app.countryPoints) return [];
+  const langs = [...new Set([...(navigator.languages || []), navigator.language || 'en'].map((l) => String(l).split('-')[0]).filter(Boolean))];
+  const sig = langs.join();
+  if (app.countryEntries?.sig !== sig) app.countryEntries = { sig, list: countryEntries(app.countryPoints, { langs: langs.length ? langs : ['en'], localLangs: (c) => app.knowledge.countries?.[c] || [] }) };
+  return app.countryEntries.list;
+}
+
+/**
+ * The regions, provinces, cities, towns and villages the map's own vector tiles name (OpenMapTiles
+ * `place`) — only what the map has loaded, nothing asked of anyone. Countries come from countryList.
+ */
+const MAP_NAME_RANK = { state: 0.45, province: 0.45, region: 0.4, city: 0.5, town: 0.4, island: 0.3, village: 0.2, suburb: 0.25, quarter: 0.15, neighbourhood: 0.15, hamlet: 0.1 };
+function mapNameEntries() {
+  const m = app.map;
+  if (!m?.getStyle) return [];
+  const out = new Map();
+  for (const [id, src] of Object.entries(m.getStyle()?.sources || {})) {
+    if (src.type !== 'vector') continue;
+    let feats = [];
+    try { feats = m.querySourceFeatures(id, { sourceLayer: 'place' }); } catch { continue; }
+    for (const f of feats) {
+      const cls = String(f.properties?.class || '');
+      if (!(cls in MAP_NAME_RANK)) continue; // (countries and continents: countryList, complete everywhere)
+      const g = geoFromLabel(f, { lang: mapLang(), zoom: 0 });
+      if (!g || g.zoom == null) continue;
+      const p = f.properties;
+      const local = p.name || p['name:latin'] || g.name;
+      const k = `${local}|${cls}|${g.lat.toFixed(2)},${g.lon.toFixed(2)}`;
+      if (out.has(k)) continue; // one place, cut into several tiles
+      const alt = [...new Set(Object.entries(p).filter(([key, v]) => /^name([:_]|$)/.test(key) && typeof v === 'string' && v && v !== local).map(([, v]) => v))];
+      const mine = g.name !== local ? g.name : '';
+      out.set(k, { name: local, alt, names: mine ? { [mapLang()]: mine } : {}, what: g.what, lat: g.lat, lon: g.lon, zoom: g.zoom, rank: MAP_NAME_RANK[cls], geo: g.zoom < MIN_ZOOM_FOR_PLACES });
+    }
+  }
+  return [...out.values()];
+}
+
 /** The "Go there" rows for the current query: the baked gazetteer's, the streets', the server's. */
 function gotoHits() {
   const q = app.state.query;
@@ -1567,11 +1679,23 @@ function gotoHits() {
 }
 
 /**
- * Go to a place found by name: the map moves there and its card comes up; "Search this area"
- * then searches there. A town or a street starts afresh (the name is not a search for the
- * places IN it); a named feature keeps the words, so searching there finds it in full.
+ * Go to a place found by name: the map moves there, its card comes up and the places around it
+ * are searched for. A town or a street starts afresh (the name is not a search for the
+ * places IN it); a named feature keeps the words, so the search there finds it in full.
  */
 function goTo(hit) {
+  // A country or a region: the map goes there and shows it whole — no card, no search (no place is drawn out there; docs/ZOOM.md).
+  if (hit.geo) {
+    if (app.state.query) { app.state.query = ''; app.state.chipOverrides = {}; app.state.scroll = 0; persist({ push: true }); applyStateToControls(); runSearch(); }
+    app.selfMove = true;
+    const bb = hit.bbox;
+    try {
+      if (bb) app.map.fitBounds([[bb[0], bb[1]], [bb[2] < bb[0] ? bb[2] + 360 : bb[2], bb[3]]], { padding: 24, maxZoom: Math.max(hit.zoom || 5, 6), duration: 0 });
+      else app.map.jumpTo({ center: [hit.lon, hit.lat], zoom: hit.zoom || 5 });
+    } catch { /* a map with no size yet */ }
+    notify(`${hit.name} — tap a city, or zoom in, for its places.`);
+    return;
+  }
   const known = hit.place || (hit.key && app.places.get(hit.key));
   if (hit.place && !app.places.has(hit.place.key)) app.places.set(hit.place.key, hit.place);
   const place = known || { key: `goto:${hit.lat.toFixed(5)},${hit.lon.toFixed(5)}`, source: 'goto', osm: null, kind: hit.kind && KINDS[hit.kind] ? hit.kind : 'named_place', label: hit.what, name: hit.name, lat: hit.lat, lon: hit.lon, cuisines: [], diet: {}, names: hit.names || {}, tags: {}, hours: null, hoursRaw: null, general: true };
@@ -1579,12 +1703,13 @@ function goTo(hit) {
     app.state.query = ''; app.state.chipOverrides = {}; app.state.scroll = 0;
     persist({ push: true }); applyStateToControls(); runSearch();
   }
+  app.selfMove = true; // the app taking the map there: the search below is the one look, not a follow first
   app.map.jumpTo({ center: [hit.lon, hit.lat], zoom: Math.max(hit.zoom || 15, MIN_ZOOM_FOR_PLACES) });
   openLoose(place);
-  // "By that name, nearby" (a place of the typed name just beyond the searched area): the list moves
-  // there with the same words (Jim, 2026-11-21) — that tap is the search there.
-  if (hit.near && app.state.query.trim() && searchHere('around')) { notify(`${hit.name} — the list is now around it.`); return; }
-  notify(`${hit.name} — ${app.state.query.trim() ? '“Search this area” looks for places here' : 'its places come with “Search this area” or a search'}.`);
+  // "Go there" IS the search there (Jim, 2026-11-21 for a place nearby; 2026-11-23 for anywhere: "new cities
+  // don't load" — a town gone to showed nothing until "Search this area" was found and tapped). One request, from this tap.
+  if (searchHere('around')) { scheduleGoogle(); notify(`${hit.name} — ${app.state.query.trim() ? 'the list is now around it' : 'the places around it are listed'}.`); return; }
+  notify(`${hit.name}.`);
 }
 
 // ── saved places, taught words (both on this device only) ─────────────────
@@ -1863,8 +1988,8 @@ function runSearch() {
   };
   // Places elsewhere that the words NAME (the baked gazetteer, on this device): rows that take the map there.
   const hasWords = !!app.state.query.trim();
-  app.goto = hasWords && app.names?.ready
-    ? app.names.lookup(app.state.query, { filler: app.knowledge.filler, named: app.parsed.unknown.length > 0, center: origin })
+  app.goto = hasWords
+    ? placeNameHits(app.state.query, { named: app.parsed.unknown.length > 0, center: origin })
       .filter((h) => (h.key ? !(b && inArea(b, h.lat, h.lon)) : !(h.m != null && h.m < 1500)))
     : [];
   const inView = oneOfEach([...app.places.values()].filter((p) => !b || inArea(b, p.lat, p.lon)));
@@ -2850,7 +2975,7 @@ function renderList() {
     const prev = i ? shown[i - 1].tier : TIER.ANSWER;
     if (app.state.query && r.tier !== TIER.ANSWER && (i === 0 || prev === TIER.ANSWER) && r.tier < TIER.RELATED) frag.append(possibleHeading(answers));
     if (app.state.query && r.tier === TIER.RELATED && (i === 0 || prev < TIER.RELATED)) frag.append(relatedHeading(answers || shown.some((x) => x.tier < TIER.RELATED)));
-    const row = renderRow(r, { units: u, active: r.place.key === app.openKey, onOpen: openPlace, termCount: app.parsed.terms.length, num: i < TOP_N ? i + 1 : 0 });
+    const row = renderRow(r, { units: u, active: r.place.key === app.openKey, onOpen: openPlace, termCount: app.parsed.terms.length });
     if (r.place.google?.id && app.ratings.needs(r.place)) app.ratings.observe(row, r.place);
     frag.append(row);
   }
@@ -2908,7 +3033,12 @@ function renderList() {
         if (!canAskNames && !namesHere) say(here());
       }
     } else if (!app.places.size) {
-      say(el('div', { class: 'big' }, 'No places here yet'), el('div', {}, navigator.onLine === false ? 'This device is offline, and holds nothing for this part of the map.' : 'Waiting for the map and OpenStreetMap…'), navigator.onLine === false ? searchAgain() : null);
+      // The list only FOLLOWED the map here (nothing searched, nobody asked): say so, with the one tap that loads
+      // it — it used to say "Waiting for the map and OpenStreetMap…" while nothing was on its way (2026-11-23).
+      const followed = app.areaDeviceOnly && !app.liveInFlight;
+      say(el('div', { class: 'big' }, 'No places here yet'),
+        el('div', { dataset: { line: 'no-places' } }, navigator.onLine === false ? 'This device is offline, and holds nothing for this part of the map.' : followed ? 'This part of the map is not on this device yet. A search here loads its places:' : 'Waiting for the map and OpenStreetMap…'),
+        navigator.onLine === false || followed ? searchAgain() : null);
     } else if (!app.state.query) {
       say(el('div', { class: 'big' }, 'No food places around here'), el('div', {}, 'Look again where the map is now, or move it somewhere busier — the list follows the map.'), searchAgain());
     } else if (app.parsed.terms.length > 1 && app.state.match === 'all') {
@@ -2948,7 +3078,7 @@ function renderMarkers() {
       // district tier, 2 = also in the city tier (the first CITY_LABEL_N). open: 0 open now, 1 unknown, 2 closed. sort: what
       // is drawn on top — by rank, and within a rank an open dot over a closed one.
       // cat, lit: before a search a dot's colour says what kind of place it is, and how lit it is whether it is open now.
-      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank] * 3 + (2 - opens[i]), order: prio[i], open: opens[i], lead: prio[i] < CITY_LABEL_N ? 2 : prio[i] < LABEL_TOP_N ? 1 : 0, num: i < TOP_N ? i + 1 : 0, cat: categoryOf(p), lit: LIT[r.hours?.state] ?? LIT.unknown, crowd: Math.round(crowd[i] * 100) / 100 },
+      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank] * 3 + (2 - opens[i]), order: prio[i], open: opens[i], lead: prio[i] < CITY_LABEL_N ? 2 : prio[i] < LABEL_TOP_N ? 1 : 0, cat: categoryOf(p), lit: LIT[r.hours?.state] ?? LIT.unknown, crowd: Math.round(crowd[i] * 100) / 100 },
     };
   });
   app.map?.getSource(PLACES_SRC)?.setData({ type: 'FeatureCollection', features: app.placeFeatures });
@@ -3274,7 +3404,6 @@ function toggleLegend() {
   const minutes = app.originUsed && app.results.length ? minutesLegend({ mode: travelMode(), ...app.travel.stats(app.results), originName: app.originName }) : '';
   const general = app.parsed.chips.some((c) => c.general), likely = app.results.filter((r) => r.likely).length;
   const lines = legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general, likely });
-  lines.push(['Numbers', `The first ${TOP_N} places of the list carry their number on the map too.`]);
   if (app.saved.length) lines.push(['Stars', 'Your saved places (“Saved” under the search box lists them).']);
   renderLegend(box, lines, { onClose: closeLegend, cats: app.state.query ? null : CATEGORIES, key: legendKey({ hasQuery: !!app.state.query, general, likely }) });
   box.hidden = false;
@@ -3356,7 +3485,7 @@ async function applyPref(k, v) {
   app.prefs[k] = v;
   if (k === 'travelMode') syncModeSeg(); // at once: a search running while the setting is written already measures the new way
   await settings.set('prefs', app.prefs);
-  if (k === 'mapStyle') { app.blankStyle = false; app.map.setStyle(STYLE_URLS[v] || STYLE_URLS.dark, { diff: false }); }
+  if (k === 'mapStyle') { app.blankStyle = false; app.map.setStyle(styleUrl(), { diff: false }); }
   if (k === 'mapOverlays') syncOverlays();
   if (k === 'mapGlobe') syncProjection();
   if (k === 'foodLayerUrl') { setFoodLayer(); loadView(); }
@@ -3439,7 +3568,7 @@ async function openSettings(opts) {
         onSteps: () => { closeModals(); app.record.continueSteps(); },
         onOpenDays: () => app.record.openDays(),
       } : null,
-      namesInfo: app.names?.ready ? `Towns, streets and major places of the baked regions are found by name on this device (${app.names.places.length} towns and villages, ${app.names.features.length} features): nobody is asked.` : 'No gazetteer is on this device.',
+      namesInfo: `${app.worldPlaces ? `Every country, and ${app.worldPlaces.places.length.toLocaleString('en')} cities and towns and ${app.worldPlaces.regions.length.toLocaleString('en')} provinces and states of the world (Natural Earth), are found by name on this device. ` : ''}${app.names?.ready ? `Towns, streets and major places of the baked regions are found by name on this device (${app.names.places.length} towns and villages, ${app.names.features.length} features): nobody is asked.` : 'No gazetteer (streets, villages, stations) is on this device.'}`,
       timetables: timetablesView(draw),
       onWithdraw: async (host) => { const c = { ...(app.prefs.routeConsent || {}) }; delete c[host]; await applyPref('routeConsent', c); if (host === serverHost(liveServer(app.prefs))) await applyPref('transitLive', false); draw(); },
       onRemoveKept: async (id) => { await removeKept(id, app.overpass.db); draw(); },

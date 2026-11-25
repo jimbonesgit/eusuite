@@ -115,7 +115,7 @@ fun AppearanceSettings() {
     }
     Column {
         Heading("Appearance")
-        Choice(listOf("As the phone" to 0, "Dark" to 1, "Light" to 2), look.mode) { v -> set { it.copy(mode = v) } }
+        Choice(listOf("Dark" to 1, "Light" to 2, "As the phone" to 0), look.mode) { v -> set { it.copy(mode = v) } }
         Label("Theme colour")
         Sub("The family's amber, or your own. A conversation can also have a colour of its own, from its menu.")
         ColourRow(look.accent) { hex -> set { it.copy(accent = hex) } }

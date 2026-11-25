@@ -15,15 +15,22 @@ internal enum class SortBy(val label: String) {
     NAME("Name"), DATE("Modified"), SIZE("Size"), KIND("Type"),
     /** Where home shows it (page → row → column): offered only in eumeter's places, where it is the default. */
     HOME("Home"),
+    /**
+     * THE PERSON'S OWN ARRANGEMENT of this folder (Jim, 2026-11-23: "grid is sortable but also custom — which is
+     * it? maybe the sort drop-down should have 'custom' as option which preserves the users grid customisations").
+     * Choosing Name, Modified… shows that order and leaves the arrangement stored; choosing Custom brings it back
+     * exactly ([UiPrefs.customShown]). Offered per folder, never as the order of every folder.
+     */
+    CUSTOM("Custom"),
 }
 
 internal object FileSort {
     /** Names and kinds start A→Z; dates and sizes start newest / biggest first ([com.eumeter.look.EuSorts.pick]). */
-    val KEYS: List<EuSortKey<SortBy>> = SortBy.entries.filter { it != SortBy.HOME }
+    val KEYS: List<EuSortKey<SortBy>> = SortBy.entries.filter { it != SortBy.HOME && it != SortBy.CUSTOM }
         .map { EuSortKey(it, it.label, startsAscending = it == SortBy.NAME || it == SortBy.KIND) }
 
     fun current(prefs: UiPrefs): EuSort<SortBy> =
-        EuSort(runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME).takeIf { it != SortBy.HOME } ?: SortBy.NAME,
+        EuSort(runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME).takeIf { it != SortBy.HOME && it != SortBy.CUSTOM } ?: SortBy.NAME,
             ascending = !prefs.descending)
 
     fun choose(prefs: UiPrefs, s: EuSort<SortBy>) = prefs.sortBy(s.key.name, !s.ascending)
@@ -36,11 +43,28 @@ internal object FileSort {
 
     fun isRecordPlace(loc: Loc) = loc.root.startsWith("eumeter:")
 
-    fun currentFor(prefs: UiPrefs, loc: Loc): EuSort<SortBy> =
+    /** The order [loc]'s things flow in: what shows when its arrangement doesn't, and where the unarranged go when it does. */
+    fun flowFor(prefs: UiPrefs, loc: Loc): EuSort<SortBy> =
         if (isRecordPlace(loc)) com.eumeter.look.EuSorts.decode(prefs.recordSort, RECORD_KEYS, RECORD_DEFAULT) { it.name } else current(prefs)
 
-    fun keysFor(loc: Loc): List<EuSortKey<SortBy>> = if (isRecordPlace(loc)) RECORD_KEYS else KEYS
+    /** Custom has no direction: no arrow, and picking it again changes nothing (eu-look EuSortKey.directed). */
+    private val CUSTOM_KEY = EuSortKey(SortBy.CUSTOM, SortBy.CUSTOM.label, directed = false)
+    private val CUSTOM_SORT = EuSort(SortBy.CUSTOM, ascending = true)
 
-    fun chooseFor(prefs: UiPrefs, loc: Loc, s: EuSort<SortBy>) =
+    /** What the sort control reads in [loc]: Custom while the person's arrangement is the one shown, else the flow. */
+    fun currentFor(prefs: UiPrefs, loc: Loc): EuSort<SortBy> = if (prefs.customShown(loc)) CUSTOM_SORT else flowFor(prefs, loc)
+
+    /** [custom]: this folder can be arranged (or already is), so Custom is one of its orders — last, after the sorts. */
+    fun keysFor(loc: Loc, custom: Boolean = false): List<EuSortKey<SortBy>> =
+        (if (isRecordPlace(loc)) RECORD_KEYS else KEYS) + (if (custom) listOf(CUSTOM_KEY) else emptyList())
+
+    /**
+     * A sort leaves the arrangement stored and stops showing it; Custom shows it again, exactly as it was left.
+     * (A folder nobody arranged yet has nothing to show: the screen pins it as it stands first, BrowseScreen.)
+     */
+    fun chooseFor(prefs: UiPrefs, loc: Loc, s: EuSort<SortBy>) {
+        if (s.key == SortBy.CUSTOM) { prefs.showCustom(loc, true); return }
+        prefs.showCustom(loc, false)
         if (isRecordPlace(loc)) prefs.sortRecord(com.eumeter.look.EuSorts.encode(s) { it.name }) else choose(prefs, s)
+    }
 }

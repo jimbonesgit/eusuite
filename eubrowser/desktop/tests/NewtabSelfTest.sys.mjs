@@ -115,8 +115,12 @@ async function run(win) {
   out.dialogOpen = !!win.gDialogBox?.isOpen;
   for (let i = 0; i < 20 && win.gDialogBox?.isOpen; i++) { win.gDialogBox.dialog?.close(); await sleep(250); }
   const tripsGuid = out.on ? await seed() : null;
+  // The new tab Firefox keeps ready in the window (ours readies one as the window starts).
+  const ready = win.gBrowser.preloadedBrowser;
+  out.preloaded = ready ? ready.currentURI.spec : null;
   // A new tab, opened as Ctrl+T opens it.
   win.BrowserCommands.openTab();
+  out.preloadUsed = !!ready && win.gBrowser.selectedBrowser === ready;
   let browser;
   try {
     await waitFor("the new tab", () => {

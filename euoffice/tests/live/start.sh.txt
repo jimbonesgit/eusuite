@@ -1,0 +1,4 @@
+cd ~/Documents/GitHub/euoffice-collabora/perf
+for p in $(pgrep -x main) $(pgrep bwrap); do tr '\0' ' ' </proc/$p/environ 2>/dev/null | grep -q "perf/home" && kill $p; done; sleep 5
+for p in $(pgrep -x main); do tr '\0' ' ' </proc/$p/environ 2>/dev/null | grep -q "perf/home" && echo STILL $p; done
+(SCALE=2 nohup setsid ./app.sh ${1-$PWD/deck.pptx} > app.log 2>&1 &); sleep ${2-26}

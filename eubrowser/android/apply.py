@@ -141,6 +141,30 @@ def main(src):
          '<color name="homepage_tab_edge_to_edge_tab_strip_item_background_inactive">#0E1A40</color>',
          '<color name="homepage_tab_edge_to_edge_tab_strip_item_background_inactive">#262119</color>')
 
+    # DARK BY DEFAULT (Jim, 2026-11-23: "defaults for everything always is in the
+    # dark mode style"; docs/FAMILY_UI.md §19). Firefox's first run, finding no theme
+    # chosen, writes "Follow device theme" (Android 9+) or "Light"; here it writes
+    # "Dark". Settings › Customize still offers Light and Follow device theme, and a
+    # theme already chosen (the next starts) is read as before. Pages are not
+    # restyled: in its dark theme Firefox tells sites so, and a site with a dark
+    # version of its own may show it.
+    edit("src/main/java/org/mozilla/fenix/FenixApplication.kt", "dark by default (first run)",
+         """            // First run of app no default set, set the default to Follow System for 28+ and Normal Mode otherwise
+            else -> {
+                if (SDK_INT >= Build.VERSION_CODES.P) {
+                    AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+                    settings.shouldFollowDeviceTheme = true
+                } else {
+                    AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+                    settings.shouldUseLightTheme = true
+                }
+            }""",
+         """            // First run of app no default set: eubrowser starts dark (its layer, apply.py)
+            else -> {
+                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+                settings.shouldUseDarkTheme = true
+            }""")
+
     # Invisible improvements, the same spirit as desktop/layer/eubrowser.cfg
     # (eubrowser/docs/improvements.md): changed DEFAULTS only — each is still
     # a switch in Settings, and nothing a person does works differently.
@@ -403,25 +427,25 @@ def main(src):
         else: content.save(path, "WEBP", lossless=True)
     for f in ("ic_launcher_foreground.xml", "ic_launcher_monochrome.xml"):
         overlay("drawable", f, xml)
+    # The launcher bitmaps older phones take: the family's one icon standard (scripts/family_icons.py,
+    # docs/LAUNCHER_AND_ICONS.md §7), the same tile and mark size as every family icon.
     sys.path.insert(0, art); sys.path.insert(0, os.path.join(art, "..", "..", "eumaps", "art"))
-    import cairo, io, build_icon as B
+    sys.path.insert(0, os.path.join(art, "..", "..", "scripts"))
+    import cairo, io, build_icon as B, family_icons as F
     from PIL import Image, ImageDraw, ImageFont
     for d, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
-        for f, radius in (("ic_launcher.webp", 0.22), ("ic_launcher_round.webp", 0.5)):
+        for f, radius in (("ic_launcher.webp", F.RADIUS), ("ic_launcher_round.webp", 0.5)):
             path = os.path.join(res, f"mipmap-{d}", f)
             assert os.path.isfile(path), f"launcher bitmap moved: {path}"
-            s = cairo.ImageSurface(cairo.FORMAT_ARGB32, px, px); c = cairo.Context(s)
-            B.rounded_rect(c, 0, 0, px, px, px * radius); c.clip()
-            c.set_source_rgb(*B.hex_rgb(GROUND)); c.paint()
-            c.translate(px / 2, px / 2); c.scale(px / 108 * 1.42, px / 108 * 1.42); c.translate(-54, -54)
-            B.draw_android_vector(c, mark)
-            buf = io.BytesIO(); s.write_to_png(buf); buf.seek(0)
+            buf = io.BytesIO(); F.tile(mark, px, radius=radius).write_to_png(buf); buf.seek(0)
             Image.open(buf).save(path, "WEBP", lossless=True)
     print("  · launcher icon")
 
     # Vectors: the mark cropped to its ink (in colour), and the same in plain
     # white for places the system tints or that sit on a coloured ground.
-    INK = (24.7, 28.9, 62.0)   # left, top, side of the square the drawing fills (dots included)
+    # left, top, side of the square the drawing fills (dots included), measured on the drawing as made
+    # and carried through mark.xml's eu_standard group (the mark's size to the family standard)
+    INK = F.standard_square(mark, 24.7, 28.9, 62.0)
     head, body = xml.split(">", 1); body = body.rsplit("</vector>", 1)[0]
     assert head.startswith("<vector ") and 'android:viewportWidth="108"' in head and "<path" in body, "mark.xml is not the 108-unit vector this expects"
     white, n = re.subn(r'><aapt:attr name="android:fillColor">.*?</aapt:attr></path>', ' android:fillColor="#FFFFFF" />', body, flags=re.S)
@@ -445,7 +469,7 @@ def main(src):
     if not os.path.isfile(font_file): sys.exit(f"eubrowser layer: the wordmark's font is missing: {font_file}")
     def draw_mark(c, x, y, side):
         c.save(); c.translate(x, y); c.scale(side / INK[2], side / INK[2]); c.translate(-INK[0], -INK[1])
-        B.draw_android_vector(c, mark); c.restore()
+        F.draw(c, F.load(mark)); c.restore()
     def picture(w, h, paint):
         s = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h); paint(cairo.Context(s))
         buf = io.BytesIO(); s.write_to_png(buf); buf.seek(0)

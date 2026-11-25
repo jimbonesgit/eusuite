@@ -2,7 +2,13 @@ package com.eumeter.desktop.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.platform.LocalTextInputService
 import androidx.compose.ui.text.input.TextInputService
@@ -28,6 +34,65 @@ object Hotkeys {
     @Volatile
     var textInputActive = false
 }
+
+/**
+ * CTRL+F, IN WHATEVER IS OPEN (Jim, 2026-11-24). Each screen that can be
+ * searched puts its own here for as long as it stands; the newest (a note
+ * dialog over a list) answers. F3 and Escape reach an open find the same
+ * way, wherever the focus is.
+ */
+object FindTargets {
+    class Target(
+        val open: () -> Unit,
+        /** The next or previous match; false when no find is up here. */
+        val step: (Boolean) -> Boolean = { false },
+        /** Put the find away; false when none is up. */
+        val close: () -> Boolean = { false },
+    )
+    private val targets = mutableListOf<Target>()
+    fun add(t: Target) { targets += t }
+    fun remove(t: Target) { targets -= t }
+    fun open(): Boolean = targets.lastOrNull()?.let { it.open(); true } ?: false
+    fun step(forward: Boolean): Boolean = targets.lastOrNull()?.step?.invoke(forward) ?: false
+    fun close(): Boolean = targets.lastOrNull()?.close?.invoke() ?: false
+}
+
+/** This screen's answer to Ctrl+F while it is on screen. */
+@Composable
+fun FindTarget(
+    enabled: Boolean = true,
+    step: (Boolean) -> Boolean = { false },
+    close: () -> Boolean = { false },
+    open: () -> Unit,
+) {
+    val doOpen by rememberUpdatedState(open)
+    val doStep by rememberUpdatedState(step)
+    val doClose by rememberUpdatedState(close)
+    DisposableEffect(enabled) {
+        if (!enabled) return@DisposableEffect onDispose { }
+        val t = FindTargets.Target({ doOpen() }, { doStep(it) }, { doClose() })
+        FindTargets.add(t)
+        onDispose { FindTargets.remove(t) }
+    }
+}
+
+/** This field is what Ctrl+F goes to, for as long as it is on screen. */
+@Composable
+fun Modifier.findField(): Modifier {
+    val focus = remember { FocusRequester() }
+    FindTarget { runCatching { focus.requestFocus() } }
+    return this.focusRequester(focus)
+}
+
+/** [FindTarget] for a note's find: opens the bar, steps it, puts it away. */
+@Composable
+fun NoteFindTarget(find: com.eumeter.ui.note.NoteFindSession, enabled: Boolean = true, onClosed: () -> Unit, open: () -> Unit) =
+    FindTarget(
+        enabled = enabled,
+        step = { forward -> find.isOpen.also { if (it) find.step(forward) } },
+        close = { find.isOpen.also { if (it) { find.close(); onClosed() } } },
+        open = open,
+    )
 
 /**
  * Keeps [Hotkeys.textInputActive] honest for every text field under it:

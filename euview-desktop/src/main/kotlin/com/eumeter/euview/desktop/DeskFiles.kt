@@ -264,9 +264,9 @@ object DeskImages {
             out += "Dimensions" to "$w × $h pixels" + if (mp >= 0.95) String.format(java.util.Locale.ROOT, " (%.1f MP)", mp) else ""
         }
         (src.mime ?: bytes?.let { Exif.format(it) }?.let { "image/$it" })?.let { out += "Kind" to it }
-        val medium = (if (com.eumeter.look.EuClock.hidden) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT))
-        d?.taken?.let { raw -> runCatching { java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.ROOT).parse(raw.trim()) }.getOrNull() }?.let { out += "Taken" to medium.format(it) }
-        src.file.lastModified().takeIf { it > 0 }?.let { out += "Modified" to medium.format(java.util.Date(it)) }
+        val medium = { at: java.util.Date -> com.eumeter.look.EuClock.fullDate(at.time, java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(at)) }
+        d?.taken?.let { raw -> runCatching { java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.ROOT).parse(raw.trim()) }.getOrNull() }?.let { out += "Taken" to medium(it) }
+        src.file.lastModified().takeIf { it > 0 }?.let { out += "Modified" to medium(java.util.Date(it)) }
         if (d != null) {
             listOfNotNull(d.make, d.model).distinct().joinToString(" ").takeIf { it.isNotEmpty() }?.let { out += "Camera" to it }
             fun trimmed(x: Double) = if (x == Math.floor(x)) x.toInt().toString() else String.format(java.util.Locale.ROOT, "%.1f", x)

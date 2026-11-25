@@ -93,6 +93,8 @@ class FillActivity : ComponentActivity() {
         val domain = save?.webDomain ?: intent.getStringExtra(EXTRA_DOMAIN)
         val pkg = save?.packageName ?: intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
 
+        // eusafe's theme choice (dark unless chosen otherwise), as in the app itself
+        com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         setContent {
             // What was typed into "Save this login?" is held here, above the screens: the sheet locking (30 s away)
             // swaps the screen for the lock and back, and the typing used to be gone. Memory only, never saved state.

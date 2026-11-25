@@ -250,6 +250,20 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         else { val (tree, id) = safDoc(item.loc) ?: error("Can't reach it."); if (!saf.delete(saf.docUri(tree, id))) error("This folder's app didn't allow the delete.") }
     }
 
+    /** Gone at once, never to eufiles' trash (Shift+Delete): a link is removed, never what it points to. */
+    fun deleteForever(item: Item) {
+        if (item.loc.root == "fs") {
+            val p = File(item.loc.path).toPath()
+            if (java.nio.file.Files.isSymbolicLink(p) || !java.nio.file.Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) { java.nio.file.Files.delete(p); return }
+            java.nio.file.Files.walkFileTree(p, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                    java.nio.file.Files.delete(file); return java.nio.file.FileVisitResult.CONTINUE }
+                override fun postVisitDirectory(dir: java.nio.file.Path, exc: java.io.IOException?): java.nio.file.FileVisitResult {
+                    if (exc != null) throw exc; java.nio.file.Files.delete(dir); return java.nio.file.FileVisitResult.CONTINUE }
+            })
+        } else { val (tree, id) = safDoc(item.loc) ?: error("Can't reach it."); if (!saf.delete(saf.docUri(tree, id))) error("This folder's app didn't allow the delete.") }
+    }
+
     /** What one pasted thing became: where it is now (null = skipped), the files copied, whether it took another's place. */
     class Pasted(val at: Item?, val files: Int, val replaced: Boolean)
 

@@ -1,0 +1,14 @@
+import {ev,shot,done,sleep,send,key,click,profile} from './cdp.mjs';
+await send('Emulation.setDeviceMetricsOverride',{width:1440,height:850,deviceScaleFactor:2,mobile:false});await sleep(500);
+await ev(`window.__log=[];if(!window.__h3){window.__h3=1;const o=app.socket._onMessage.bind(app.socket);const s=app.socket.sendMessage.bind(app.socket);app.socket._onMessage=function(e){const t=e.textMsg||'';__log.push([performance.now(),'<',t.slice(0,90),t.length]);return o(e)};app.socket.sendMessage=function(m){__log.push([performance.now(),'>',String(m).slice(0,110),0]);return s(m)}}`);
+const S=+process.argv[2];await ev(`app.map.setPart(${S-1})`);await sleep(2500);await ev(`if(!document.querySelector('#custom_animation_list'))app.map.sendUnoCommand('.uno:CustomAnimation')`);await sleep(3000);
+const n=await ev(`document.querySelectorAll('#custom_animation_list .ui-treeview-entry').length`);console.log('entries',n);
+const run=async(name,fn,wait=3000)=>{await ev('__log.length=0;__t0=performance.now()');await fn();await sleep(wait);const l=JSON.parse(await ev('JSON.stringify(__log.map(x=>[Math.round(x[0]-__t0),x[1],x[2],x[3]]))'));const b=l.filter(x=>x[1]=='<');console.log('==',name,'msgs',b.length,'first',b[0]?.[0],'last',b.at(-1)?.[0],'bytes',b.reduce((a,x)=>a+x[3],0));if(process.env.V)l.forEach(x=>console.log(' ',...x));return l};
+const pos=async i=>JSON.parse(await ev(`JSON.stringify((()=>{const e=document.querySelectorAll('#custom_animation_list .ui-treeview-entry')[${i}];e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+80,r.y+r.height/2]})())`));
+await profile(async()=>{const p=await pos(1);await run('click row 1',()=>click(...p))});
+const p3=await pos(3);await run('click row 3',()=>click(...p3));
+console.log(await ev(`JSON.stringify(['effect_list','categorylb','start_effect_list','add_effect','remove_effect','move_up','anim_duration','delay_value'].map(i=>{const e=document.getElementById(i);return [i,e&&e.className.slice(0,60),!!e&&e.hasAttribute('disabled')]}))`));
+await shot('b1.png');
+await run('move down',()=>ev(`(document.querySelector('#move_down button')||document.querySelector('#move_down')).click()`));
+await shot('b2.png');
+done();

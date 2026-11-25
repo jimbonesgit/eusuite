@@ -16,7 +16,11 @@ plugins {
     alias(libs.plugins.jetbrains.compose)
 }
 
-kotlin { jvmToolchain(17) }
+kotlin {
+    jvmToolchain(17)
+    // what the family look has only on a computer: the window's own bar, tabs shared between the apps (eu-look/desktop)
+    sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
+}
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
@@ -74,8 +78,8 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             # Cache-proof icon: GNOME caches absolute-path icons stubbornly —
             # a version-stamped filename guarantees a fresh cache key.
             if [ -f "${'$'}lib/euview.png" ]; then
-                cp "${'$'}lib/euview.png" "${'$'}lib/euview-mark-0.1.png"
-                sed -i 's|^Icon=.*|Icon=/opt/euview/lib/euview-mark-0.1.png|' "${'$'}f"
+                cp "${'$'}lib/euview.png" "${'$'}lib/euview-mark-2.png"
+                sed -i 's|^Icon=.*|Icon=/opt/euview/lib/euview-mark-2.png|' "${'$'}f"
             fi
             sed -i '/^StartupWMClass=/d' "${'$'}f"
             echo 'StartupWMClass=euview' >> "${'$'}f"
@@ -123,7 +127,9 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
 compose.desktop {
     application {
         mainClass = "com.eumeter.euview.desktop.MainKt"
-        jvmArgs += listOf("-Dawt.application.name=euview")
+        // --add-opens: Main.kt sets the window class by reflection; closed on JDK 17
+        // without it, and then the dock cannot pin the app (see eufiles-desktop).
+        jvmArgs += listOf("-Dawt.application.name=euview", "--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED")
         // Memory budget 768m (docs/DESKTOP_INSTALL.md, "Memory budgets"): a 64 MB document read whole, with room.
         @Suppress("UNCHECKED_CAST")
         jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("768m")

@@ -1,0 +1,7 @@
+{
+  "uuid": "eushell@eumeter.com",
+  "name": "eushell",
+  "description": "Shows one eu family app's tab inside another: holds the page's window over the place the other app gives it. Does nothing else, and nothing until two family apps ask.",
+  "shell-version": ["50"],
+  "version-name": "1"
+}

@@ -10,6 +10,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -70,6 +72,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Movie
@@ -96,6 +99,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import com.eumeter.ui.grid.arrangeOnHold
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -209,16 +213,23 @@ private fun screenOf(s: String): Screen? = runCatching {
 
 /** Every tab's history (its pane in view), as one string — and back. The last 40 steps of each are enough to find one's way. */
 private val tabsSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateList<Tab>, Any>(
-    save = { tabs -> org.json.JSONArray().apply { tabs.forEach { t ->
-        put(org.json.JSONArray().apply { t.pane.stack.map { it.keep() }.takeWhile { it != null }.takeLast(40).forEach { put(it) } }) } }.toString() },
-    restore = { v -> runCatching {
-        val a = org.json.JSONArray(v as String)
-        val l = (0 until a.length()).mapNotNull { i ->
-            val st = a.getJSONArray(i)
-            (0 until st.length()).mapNotNull { screenOf(st.getString(it)) }.takeIf { it.isNotEmpty() }?.let { Tab(Pane(it)) } }
-        if (l.isEmpty()) null else androidx.compose.runtime.mutableStateListOf<Tab>().apply { addAll(l) }
-    }.getOrNull() },
+    save = { tabs -> tabsText(tabs) },
+    restore = { v -> tabsOf(v as String)?.let { l -> androidx.compose.runtime.mutableStateListOf<Tab>().apply { addAll(l) } } },
 )
+
+private fun tabsText(tabs: List<Tab>): String = org.json.JSONArray().apply { tabs.forEach { t ->
+    put(org.json.JSONArray().apply { t.pane.stack.map { it.keep() }.takeWhile { it != null }.takeLast(40).forEach { put(it) } }) } }.toString()
+private fun tabsOf(text: String): List<Tab>? = runCatching {
+    val a = org.json.JSONArray(text)
+    (0 until a.length()).mapNotNull { i ->
+        val st = a.getJSONArray(i)
+        (0 until st.length()).mapNotNull { screenOf(st.getString(it)) }.takeIf { it.isNotEmpty() }?.let { Tab(Pane(it)) } }
+        .takeIf { it.isNotEmpty() }
+}.getOrNull()
+
+/** The open tabs as a computer keeps them ([FilesHost.keepsTabs]): which one was in view, then each one's history. */
+private fun keptTabs(lib: FilesHost): Pair<Int, List<Tab>>? = lib.pref("tabs")?.let { t ->
+    tabsOf(t.substringAfter('|'))?.let { l -> (t.substringBefore('|').toIntOrNull() ?: 0).coerceIn(0, l.lastIndex) to l } }
 
 /** A tab: one pane, or two side by side (split view, F3). */
 private class Tab(first: Pane) {
@@ -253,13 +264,33 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
     // KEPT WHEN THE SYSTEM ENDS EUFILES IN THE BACKGROUND (rememberSaveable; a rotation no longer rebuilds the window at
     // all — the phone's manifest): the tabs' histories and which one is in front, so coming back is to the same folder.
     val tabs = androidx.compose.runtime.saveable.rememberSaveable(saver = tabsSaver) {
-        androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOfNotNull(Screen.Home, start?.let { Pane.jump(it) }))))
+        val kept = if (lib.keepsTabs) keptTabs(lib)?.second.orEmpty() else emptyList()
+        // a computer reopens the tabs that were open; a place it was started on is one more, in front
+        if (kept.isEmpty()) androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOfNotNull(Screen.Home, start?.let { Pane.jump(it) }))))
+        else androidx.compose.runtime.mutableStateListOf<Tab>().apply { addAll(kept); if (start != null) add(Tab(Pane(listOf(Screen.Home, Pane.jump(start))))) }
     }
-    var current by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var current by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(
+        if (!lib.keepsTabs) 0 else if (start != null) tabs.lastIndex else keptTabs(lib)?.first?.coerceIn(0, tabs.lastIndex) ?: 0) }
+    if (lib.keepsTabs) LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { "${current.coerceIn(0, tabs.lastIndex)}|${tabsText(tabs)}" }.collect { lib.setPref("tabs", it) }
+    }
     val tab = tabs[current.coerceIn(0, tabs.lastIndex)]
     val pane = tab.pane
     // THE CLIPBOARD: what Copy / Cut picked up, carried between folders, panes and tabs until pasted.
     var clip by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = Kept.clipSaver) { mutableStateOf<Clip?>(null) }
+    // PUTTING THINGS SOMEWHERE (Paster): paste, paste into, drops on a folder, a tab or a place — one way, one ask, one Undo
+    val pasteScope = androidx.compose.runtime.rememberCoroutineScope()
+    val paster = remember(lib) { Paster(lib, prefs, pasteScope) }
+    paster.onClip = { clip = it }
+    /** Things dropped on a place outside the folder in view (a tab, the side list's places): put there by the drop's rules. */
+    fun dropInto(d: Dropped, into: Loc): Boolean {
+        if (Virtual.isVirtual(into) || into.root.startsWith("cat:") || RecordRoles.closedFolder(lib, into)) { lib.lastNote = "Nothing can be put there"; return false }
+        val act = DropRules.decide(d.items, into, d.fromEufiles, d.keys, d.items.all { lib.sameDrive(it.loc, into) })
+        act.refused?.let { lib.lastNote = it; return false }
+        if (act.move && d.items.any { RecordRoles.eumeters(lib, it) }) { lib.problem = "eumeter's own files can't be moved — copy them instead (Ctrl while dropping)."; return false }
+        paster.paste(Clip(d.items, act.move), into, fromClipboard = false)
+        return true
+    }
     fun newTab(from: Pane = pane) { tabs.add(current + 1, Tab(from.twin())); current += 1 }
     fun newTabAt(loc: Loc) { tabs.add(current + 1, Tab(Pane(listOf(Screen.Home, Pane.jump(loc))))) }
     // A place handed in while open (a family link from eumeter's home, the widget): its own tab in front (desktop),
@@ -267,7 +298,14 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
     androidx.compose.runtime.LaunchedEffect(open) {
         if (open != null) { if (openInTab) { newTabAt(open); current += 1 } else pane.go(Pane.jump(open)); onOpened() }
     }
-    fun closeTab(i: Int) { if (tabs.size < 2) return; tabs.removeAt(i); if (i < current) current--; current = current.coerceIn(0, tabs.lastIndex) }
+    // closed tabs, newest last, for Ctrl+Shift+T (this run only)
+    val closedTabs = remember { ArrayList<Tab>() }
+    fun closeTab(i: Int) {
+        if (tabs.size < 2) return
+        closedTabs += tabs.removeAt(i); if (closedTabs.size > 20) closedTabs.removeAt(0)
+        if (i < current) current--; current = current.coerceIn(0, tabs.lastIndex)
+    }
+    fun reopenTab(): Boolean { val t = closedTabs.removeLastOrNull() ?: return false; tabs.add(t); current = tabs.lastIndex; return true }
     // THE NAVIGATION DRAWER on a narrow window (its state here: Back closes it first)
     val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
     val drawerScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -292,12 +330,22 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
     }
     fun openRoot(r: BrowseRoot, p: Pane) { if (r.mounted) p.go(Pane.jump(r.loc)) else lib.mount(r) { p.go(Pane.jump(it)) } }
     val rootFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
+    // the keys (Ctrl+T, Ctrl+W…) need the focus somewhere: a folder takes it itself, every other screen leaves it here
+    // (it was asked for once, and went with the first folder left: from then on no key worked on Home)
+    LaunchedEffect(tab.id, pane.top) { if (pane.top !is Screen.Browse) runCatching { rootFocus.requestFocus() } }
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()
         .onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) false
-            else if (e.isAltPressed) when (e.key) { Key.DirectionLeft -> { pane.back(); true }; Key.DirectionRight -> { pane.forward(); true }; Key.Home -> { pane.home(); true }; else -> false }
+            else if (e.isAltPressed) when (e.key) { Key.DirectionLeft -> { pane.back(); true }; Key.DirectionRight -> { pane.forward(); true }; Key.Home -> { pane.home(); true }
+                // Alt+1…9: that tab (GNOME's Files, every browser)
+                else -> TAB_KEYS.indexOf(e.key).let { i -> if (i in tabs.indices && tabs.size > 1) { current = i; true } else false } }
+            // Ctrl+Shift+PageUp / PageDown: the tab in view moves one place along (GNOME's Files)
+            else if (e.isCtrlPressed && e.isShiftPressed && (e.key == Key.PageDown || e.key == Key.PageUp)) {
+                val to = current + if (e.key == Key.PageUp) -1 else 1
+                if (to in tabs.indices) { tabs.add(to, tabs.removeAt(current)); current = to }
+                true
+            }
             else if (e.isCtrlPressed && (e.key == Key.Tab || e.key == Key.PageDown || e.key == Key.PageUp)) {
                 val back = e.isShiftPressed || e.key == Key.PageUp
                 if (tabs.size > 1) current = (current + if (back) tabs.size - 1 else 1) % tabs.size; tabs.size > 1
@@ -308,9 +356,12 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
             // what a focused field didn't take
             if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed) false
             else when (e.key) {
-                Key.T -> { newTab(); true }
+                // Ctrl+Shift+T: the tab closed last comes back
+                Key.T -> { if (e.isShiftPressed) reopenTab() else newTab(); true }
                 Key.W -> { if (tabs.size > 1) { closeTab(current); true } else false }
-                Key.Z -> prefs.undoLast()
+                // Ctrl+Z takes back, Ctrl+Shift+Z (or Ctrl+Y) does it again (GNOME's Files)
+                Key.Z -> if (e.isShiftPressed) prefs.redoLast() else prefs.undoLast()
+                Key.Y -> prefs.redoLast()
                 else -> false
             }
         }
@@ -327,7 +378,8 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
         Sidebar(lib, prefs, here = (pane.top as? Screen.Browse)?.loc, atHome = pane.top == Screen.Home,
             onHome = pane::home, onRecent = { pane.go(Screen.Recent) }, onBrowse = { pane.go(Pane.jump(it)) }, onTrash = { pane.go(Screen.Trash) },
             onStarred = { pane.go(Screen.Starred) }, onRoot = { openRoot(it, pane) },
-            onRecord = { pane.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) }, inRecord = pane.top is Screen.Record)
+            onRecord = { pane.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) }, inRecord = pane.top is Screen.Record,
+            at = sideAt(pane.top), onNewTab = ::newTabAt, onDropInto = ::dropInto)
         androidx.compose.material3.VerticalDivider()
     }
     Column(Modifier.weight(1f).fillMaxSize()) {
@@ -345,8 +397,16 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
                 confirmButton = { Button(onClick = { lib.allowMassChange(m.uid) }) { EuLabel("Back them up") } },
                 dismissButton = { TextButton(onClick = { lib.skipMassChange() }) { EuLabel("Skip this time") } })
         }
-        // TABS — the strip shows only once there are two
-        if (tabs.size > 1) TabStrip(tabs.map { t -> screenTitle(lib, t.pane.top) }, current, onPick = { current = it }, onClose = ::closeTab, onNew = { newTab() })
+        // TABS — on a phone the strip shows only once there are two; on a computer always, with its + (Jim: "no tabs?")
+        // A DRAG OVER A TAB brings that tab forward after a moment (GNOME's Files), so the drop can land in one of its folders;
+        // dropped on the tab itself, things go into the folder it shows
+        var tabHover by remember { mutableStateOf<Int?>(null) }
+        LaunchedEffect(tabHover) { val h = tabHover ?: return@LaunchedEffect; kotlinx.coroutines.delay(600); if (tabHover == h && h in tabs.indices) current = h }
+        if (tabs.size > 1 || (lib.keepsTabs && wide)) TabStrip(tabs.map { t -> com.eumeter.look.TabItem("t${t.id}", screenTitle(lib, t.pane.top), screenIcon(t.pane.top)) }, current, onPick = { current = it }, onClose = ::closeTab, onNew = { newTab() },
+            tabModifier = { i -> (tabs.getOrNull(i)?.pane?.top as? Screen.Browse)?.loc?.let { l ->
+                lib.dropTarget(l, onHover = { on -> tabHover = if (on) i else if (tabHover == i) null else tabHover }) { d -> tabHover = null; dropInto(d, l) } } ?: Modifier },
+            // dragged past a neighbour: the two swap, and the tab in view stays the one in view
+            onMove = { from, to -> if (from in tabs.indices && to in tabs.indices) { tabs.add(to, tabs.removeAt(from)); current = when (current) { from -> to; to -> from; else -> current } } })
         // THE NAVIGATION DRAWER on a narrow window (Jim, 2026-11-20: "a hamburger menu top left the way standard file
         // explorers have"): the wide window's sidebar, slid in — eumeter's record, Recent, Starred, places, folders, Trash.
         fun closeThen(f: () -> Unit) { f(); drawerScope.launch { drawer.close() } }
@@ -358,7 +418,8 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
                     onHome = { closeThen(pane::home) }, onRecent = { closeThen { pane.go(Screen.Recent) } },
                     onBrowse = { l -> closeThen { pane.go(Pane.jump(l)) } }, onTrash = { closeThen { pane.go(Screen.Trash) } },
                     onStarred = { closeThen { pane.go(Screen.Starred) } }, onRoot = { r -> closeThen { openRoot(r, pane) } },
-                    onRecord = { closeThen { pane.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) } }, inRecord = pane.top is Screen.Record)
+                    onRecord = { closeThen { pane.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) } }, inRecord = pane.top is Screen.Record,
+                    at = sideAt(pane.top), onNewTab = if (openInTab) ({ l -> closeThen { newTabAt(l) } }) else null)
             } }) {
         Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
@@ -378,7 +439,7 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
                 }) {
                     androidx.compose.runtime.key(p.id) {
                         androidx.compose.runtime.CompositionLocalProvider(LocalBackLayer provides p.layer) {
-                        PaneView(lib, prefs, p, wide, clip, onClip = { clip = it }, onNewTab = ::newTabAt, openRoot = { openRoot(it, p) },
+                        PaneView(lib, prefs, p, wide, clip, onClip = { clip = it }, onNewTab = ::newTabAt, openRoot = { openRoot(it, p) }, paster = paster,
                             split = if (wide) ::toggleSplit else null, splitOn = tab.panes.size > 1, active = i == tab.active || tab.panes.size == 1,
                             onMenu = openMenu)
                         }
@@ -388,6 +449,7 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
             }
         }
         StatusBars(lib, prefs, Modifier.align(Alignment.BottomCenter))
+        PasteAsks(paster)
         }
         }
     }
@@ -437,7 +499,18 @@ private fun StatusBars(lib: FilesHost, prefs: UiPrefs, modifier: Modifier = Modi
         val u = shownUndo
         // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): the last change with its Undo,
         // or the one-line result, as a recorded metric's word is drawn in eumeter.
-        if (u != null && u === newest) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // REDO: the step just undone, offered for ten seconds (Ctrl+Shift+Z works for the rest)
+        var shownRedo by remember { mutableStateOf<Undo?>(null) }
+        val undone = prefs.undone
+        LaunchedEffect(undone) { shownRedo = undone; if (undone != null) { kotlinx.coroutines.delay(10_000); if (shownRedo === undone) shownRedo = null } }
+        val r = shownRedo
+        // just undone: Redo first (the older step's Undo waits behind it)
+        if (r != null && r === undone) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            com.eumeter.look.EuChip(
+                text = "Undone: " + r.label.replaceFirstChar { it.lowercase() }, onDismiss = { shownRedo = null },
+                action = "Redo", onAction = { shownRedo = null; prefs.redoLast() },
+            )
+        } else if (u != null && u === newest) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             com.eumeter.look.EuChip(
                 text = u.label, onDismiss = { shownUndo = null },
                 action = "Undo", onAction = { shownUndo = null; prefs.undoLast() },
@@ -451,6 +524,11 @@ private fun StatusBars(lib: FilesHost, prefs: UiPrefs, modifier: Modifier = Modi
     }
 }
 
+private val TAB_KEYS = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+
+/** Which of the side list's own rows the screen in view is (its highlight). */
+private fun sideAt(s: Screen): String? = when (s) { Screen.Recent -> "recent"; Screen.Starred -> "starred"; Screen.Trash -> "trash"; else -> null }
+
 private fun screenTitle(lib: FilesHost, s: Screen): String = when (s) {
     is Screen.Browse -> if (Virtual.isVirtual(s.loc)) Virtual.label(lib, s.loc) else lib.label(s.loc)
     Screen.Home -> "eufiles"; Screen.Trash -> "Trash"; Screen.Recent -> "Recent"; Screen.Starred -> "Starred"
@@ -459,33 +537,21 @@ private fun screenTitle(lib: FilesHost, s: Screen): String = when (s) {
     else -> "eufiles"
 }
 
-@Composable
-private fun TabStrip(titles: List<String>, current: Int, onPick: (Int) -> Unit, onClose: (Int) -> Unit, onNew: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-            titles.forEachIndexed { i, t ->
-                val on = i == current
-                Row(Modifier.padding(horizontal = 2.dp, vertical = 4.dp).width(180.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .pointerInput(i) {
-                        // middle-click closes, as in every browser and file manager
-                        awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial)
-                            if (e.type == PointerEventType.Press && e.buttons.isTertiaryPressed) { e.changes.forEach { it.consume() }; onClose(i) } } }
-                    }
-                    .clickable { onPick(i) }.padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                        color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-                    IconButton(onClick = { onClose(i) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, "Close tab", modifier = Modifier.size(16.dp)) }
-                }
-            }
-        }
-        IconButton(onClick = onNew) { Icon(Icons.Outlined.Add, "New tab", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
+private fun screenIcon(s: Screen): ImageVector = when (s) {
+    is Screen.Browse, is Screen.Folder -> Icons.Outlined.Folder
+    Screen.Trash -> Icons.Outlined.Delete; Screen.Starred -> Icons.Outlined.Star; Screen.Settings -> Icons.Outlined.Settings
+    else -> Icons.Outlined.Home
 }
+
+/** The family's tab strip (eu-look FamilyTabs, docs/FAMILY_UI.md §16): the same tabs as eumeter's desktop window. */
+@Composable
+private fun TabStrip(tabs: List<com.eumeter.look.TabItem>, current: Int, onPick: (Int) -> Unit, onClose: (Int) -> Unit, onNew: () -> Unit, onMove: (Int, Int) -> Unit,
+                     tabModifier: @Composable (Int) -> Modifier = { Modifier }) =
+    com.eumeter.look.FamilyTabs(tabs, current, onSelect = onPick, onClose = onClose, onNew = onNew, onMove = onMove, tabModifier = tabModifier)
 
 /** One pane: whatever screen is on top of its stack. */
 @Composable
-private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, clip: Clip?, onClip: (Clip?) -> Unit, onNewTab: (Loc) -> Unit,
+private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, clip: Clip?, onClip: (Clip?) -> Unit, onNewTab: (Loc) -> Unit, paster: Paster? = null,
                      openRoot: (BrowseRoot) -> Unit, split: (() -> Unit)?, splitOn: Boolean, active: Boolean = true,
                      /** Opens the navigation drawer (narrow windows; null where the sidebar shows). */
                      onMenu: (() -> Unit)? = null) {
@@ -498,7 +564,7 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
                 onUp = { above -> p.upTo(above?.let { Screen.Browse(it, s.anchor) } ?: Screen.Home) },
                 onBack = back, onHome = { p.upTo(Screen.Home) }, landing = s.anchor,
                 onOpen = { p.go(Screen.Browse(it, s.anchor)) }, onArchive = { p.go(Screen.Archive(it)) },
-                onNewTab = onNewTab, split = split, splitOn = splitOn, memory = p.memoryOf(s), active = active, onMenu = onMenu)
+                onNewTab = onNewTab, split = split, splitOn = splitOn, memory = p.memoryOf(s), active = active, onMenu = onMenu, paster = paster)
         }
         is Screen.Archive -> ArchiveScreen(lib, s.item, onBack = back)
         is Screen.Record -> androidx.compose.runtime.key(s) {
@@ -508,7 +574,7 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
         }
         Screen.Duplicates -> DuplicatesScreen(lib, onBack = back, onFolder = { p.go(Pane.jump(it)) })
         Screen.Trash -> TrashScreen(lib, onBack = back, onMenu = onMenu)
-        Screen.Recent -> RecentScreen(lib, onBack = back, onFolder = { p.go(Pane.jump(it)) }, onMenu = onMenu)
+        Screen.Recent -> RecentScreen(lib, prefs = prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) }, onMenu = onMenu)
         Screen.Starred -> StarredScreen(lib, prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) }, onMenu = onMenu)
         Screen.Home -> HomeScreen(lib, prefs, wide, memory = p.memoryOf(Screen.Home), onRecent = { p.go(Screen.Recent) }, onOpenFolder = { d, u ->
                 val live = if (d == lib.deviceId) lib.locOfTracked(u) else null
@@ -519,7 +585,7 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
             onReport = { p.go(Screen.Report(it)) }, onSettings = { p.go(Screen.Settings) },
             onLink = { lib.link(null) }, onConnectRecord = { lib.connectRecordEasily() },
             onPhone = { p.go(Screen.Phone) }, onRoot = openRoot, onStarred = { p.go(Screen.Starred) },
-            onRecord = { p.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) }, onMenu = onMenu)
+            onRecord = { p.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) }, onMenu = onMenu, onNewTab = onNewTab)
         is Screen.Folder -> androidx.compose.runtime.key(s) { FolderScreen(lib, s, onBack = back, onDir = { p.go(s.copy(dir = it)) },
             onUp = { p.up(s.copy(dir = it)) }, memory = p.memoryOf(s),
             onCopyMove = { op -> p.go(Screen.Pick(op)) }, onRecover = { p.go(Screen.Recover(s.deviceId, s.uid)) },
@@ -570,33 +636,46 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                        onReport: (String) -> Unit, onSettings: () -> Unit, onLink: () -> Unit, onConnectRecord: () -> Unit,
                        onPhone: () -> Unit, onBrowse: (Loc) -> Unit = {}, onTrash: () -> Unit = {}, onDuplicates: () -> Unit = {},
                        onMarks: () -> Unit = {}, onRoot: (BrowseRoot) -> Unit = { onBrowse(it.loc) }, onStarred: () -> Unit = {},
-                       onRecord: () -> Unit = {}, onMenu: (() -> Unit)? = null) {
+                       onRecord: () -> Unit = {}, onMenu: (() -> Unit)? = null,
+                       /** A middle click on a folder's shortcut: that folder in a new tab (where there are tabs). */
+                       onNewTab: ((Loc) -> Unit)? = null) {
     // the search and what was typed in it are kept when the system ends eufiles in the background
     var searching by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var more by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    // HOME IS THE PERSON'S TO ARRANGE (2026-11-23, HomeGrid.kt): eumeter's edit mode over home's tiles, and its undo
+    var arranging by remember { mutableStateOf(false) }
+    val homeUndo = com.eumeter.ui.grid.rememberGridUndo()
     val cat = lib.catalog
     val me = lib.deviceId
-    ScreenBack(if (searching) BackStep.LEAVE_SEARCH else null) { searching = false; query = "" }
+    ScreenBack(if (arranging) BackStep.CLOSE_OVERLAY else if (searching) BackStep.LEAVE_SEARCH else null) {
+        if (arranging) arranging = false else { searching = false; query = "" }
+    }
+    // home's own menu: the ⋮'s, and (a computer) a right click's where nothing under the pointer took it
+    val homeMenu: @Composable (close: () -> Unit) -> Unit = { close ->
+        DropdownMenuItem(text = { Text("Look again") }, onClick = { close(); lib.refresh() })
+        DropdownMenuItem(text = { Text("Arrange this page") }, onClick = { close(); searching = false; query = ""; arranging = true })
+        if (lib.folders.isNotEmpty()) DropdownMenuItem(text = { Text("Find duplicates") }, onClick = { close(); onDuplicates() })
+        if (lib.trash != null) DropdownMenuItem(text = { Text("Trash") }, onClick = { close(); onTrash() })
+        DropdownMenuItem(text = { Text("If this ${lib.deviceNoun} were lost…") }, onClick = { close(); onReport(me) })
+        DropdownMenuItem(text = { Text("What the marks mean") }, onClick = { close(); onMarks() })
+    }
+    var menuAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onMenu != null) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // the drawer's door, top left, where every file explorer keeps it
             if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Places", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text("eufiles", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
             val tint = MaterialTheme.colorScheme.onSurfaceVariant
+            // while arranging, the bar's icons give way to eumeter's Done (the same component)
+            if (arranging) com.eumeter.ui.grid.EditDoneButton(onDone = { arranging = false }, modifier = Modifier.padding(end = 8.dp)) else {
             IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                 Icon(if (searching) Icons.Outlined.Close else Icons.Outlined.Search, if (searching) "Close search" else "Find a file", tint = tint)
             }
             Box {
                 IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = tint) }
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    DropdownMenuItem(text = { Text("Look again") }, onClick = { more = false; lib.refresh() })
-                    if (lib.folders.isNotEmpty()) DropdownMenuItem(text = { Text("Find duplicates") }, onClick = { more = false; onDuplicates() })
-                    if (lib.trash != null) DropdownMenuItem(text = { Text("Trash") }, onClick = { more = false; onTrash() })
-                    DropdownMenuItem(text = { Text("If this ${lib.deviceNoun} were lost…") }, onClick = { more = false; onReport(me) })
-                    DropdownMenuItem(text = { Text("What the marks mean") }, onClick = { more = false; onMarks() })
-                }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) { homeMenu { more = false } }
             }
             // The family's gear, last in the bar: how folders are shown, then the full settings.
             com.eumeter.look.EuGearMenu(onOpenSettings = onSettings, tint = tint) {
@@ -604,6 +683,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 // the family's view and order (FileSort → eu-look): the glyphs and the arrow, never the words
                 View(listView = !prefs.grid) { list -> prefs.chooseGrid(!list) }
                 Sort(FileSort.current(prefs), FileSort.KEYS) { FileSort.choose(prefs, it) }
+            }
             }
         }
         if (searching) {
@@ -700,25 +780,31 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
             lastRecent = value
         }
         // RETURNING HOME (Back from a room, a folder) finds it where it was left (Jim, 2026-11-18: "back again snaps to top of eufiles home")
-        val homeList = androidx.compose.foundation.lazy.rememberLazyListState(memory[0], memory[1])
-        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { memory[0] = homeList.firstVisibleItemIndex; memory[1] = homeList.firstVisibleItemScrollOffset } }
-        LazyColumn(Modifier.fillMaxSize(), state = homeList) {
+        // — the same scroll while home is arranged, so what was on screen stays on screen
+        val homeScroll = rememberScrollState(memory[0])
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { memory[0] = homeScroll.value } }
+        // how tall each tile stands as drawn: arranging shows the tiles at that very size (HomeGrid.kt)
+        val homeHeights = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
+        // HOME'S TILES (HomeLayout): the parts below in this order, each the full width, are the SUGGESTED arrangement —
+        // home as it has always been. The person moves, resizes and removes them, and adds a tile for any folder or file.
+        val cells = prefs.homeCells
+        // one tile's content, drawn the same whether home is looked at or arranged
+        val homeFace: @Composable (String, FolderLayout.Cell) -> Unit = { key, cell -> when (HomeLayout.Part.of(key)) {
             // ── recent: the files you were just in (Files by Google's first strip) ──
-            if (recent.isNotEmpty()) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { Section("Recent") }
-                        TextButton(onClick = onRecent, modifier = Modifier.padding(top = 12.dp, end = 8.dp)) { EuLabel("See all") }
-                    }
+            HomeLayout.Part.RECENT -> if (recent.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Section("Recent") }
+                    TextButton(onClick = onRecent, modifier = Modifier.padding(top = 12.dp, end = 8.dp)) { EuLabel("See all") }
                 }
                 // while another app is choosing, a tap on a recent file hands it back (U67)
-                item { RecentStrip(lib, recent) { openOrPick(lib, it) } }
+                RecentStrip(lib, recent) { openOrPick(lib, it) }
             }
             // ── this device: where things are, then what's tracked ──
-            item { Section((if (lib.deviceNoun == "phone") "This phone" else "This computer") + " · " + lib.deviceName) }
+            HomeLayout.Part.DEVICE -> {
+            Section((if (lib.deviceNoun == "phone") "This phone" else "This computer") + " · " + lib.deviceName)
             // WITHOUT ALL-FILES ACCESS, SAID PLAINLY (U69): what the one permission buys and what the limited mode is —
             // not a single row that read like an optional extra while Recent, Downloads and the trash were silently absent.
-            if (lib.fullAccess == false) item {
+            if (lib.fullAccess == false) {
                 Card {
                     Text(if (lib.folders.isEmpty()) "eufiles can't see your files yet" else "Limited: only the folders you added",
                         style = MaterialTheme.typography.titleMedium)
@@ -735,33 +821,32 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
             }
             // the usual folders as tiles (Downloads, Pictures…) — the sidebar has them on a wide window
             // HOME FOLLOWS THE VIEW TOO (Jim, 2026-11-20: "the list/grid button does nothing on home"): tiles, or rows
-            if (!wide && lib.quickPlaces.isNotEmpty()) item { PlacesAs(prefs.grid, lib.quickPlaces, onBrowse) }
-            items(lib.browseRoots, key = { "root" + it.loc + it.device }) { r -> RootRow(r, onEject = { lib.unmount(r) }) { onRoot(r) } }
+            if (!wide && lib.quickPlaces.isNotEmpty()) PlacesAs(prefs.grid, lib.quickPlaces, onBrowse)
+            lib.browseRoots.forEach { r -> androidx.compose.runtime.key("root" + r.loc + r.device) { RootRow(r, onEject = { lib.unmount(r) }) { onRoot(r) } } }
             val mine = lib.folders.map { f -> lib.localInventory(f.uid) ?: Inventory(
                 com.eumeter.ui.files.core.InvSource(f.uid, f.name, me, lib.deviceName, f.provider, f.cloud, backup = f.backup, backedUpAt = f.backedUpAt), emptyList()) }
-            items(mine, key = { "me" + it.source.uid }) { inv -> SourceRow(inv) { onOpenFolder(me, inv.source.uid) } }
-            item {
-                Box {
-                    NavRow(Icons.Outlined.Add, "Add a folder", null, accent = true) {
-                        if (lib.usualPlaces.isEmpty()) onLink() else adding = true
-                    }
-                    DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
-                        DropdownMenuItem(text = { Text("Your ${lib.deviceNoun}'s usual folders") }, onClick = { adding = false; onPhone() })
-                        DropdownMenuItem(text = { Text("Any folder…") }, onClick = { adding = false; onLink() })
-                    }
+            mine.forEach { inv -> androidx.compose.runtime.key("me" + inv.source.uid) { SourceRow(inv) { onOpenFolder(me, inv.source.uid) } } }
+            Box {
+                NavRow(Icons.Outlined.Add, "Add a folder", null, accent = true) {
+                    if (lib.usualPlaces.isEmpty()) onLink() else adding = true
+                }
+                DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
+                    DropdownMenuItem(text = { Text("Your ${lib.deviceNoun}'s usual folders") }, onClick = { adding = false; onPhone() })
+                    DropdownMenuItem(text = { Text("Any folder…") }, onClick = { adding = false; onLink() })
                 }
             }
+            }
             // ── every file of a kind (Files by Google's categories) ──
-            if (!wide && lib.categories.isNotEmpty()) { item { Section("By kind") }; item { PlacesAs(prefs.grid, lib.categories, onBrowse) } }
-            // ── starred ──
-            if (!wide && prefs.starred.isNotEmpty()) item { NavRow(Icons.Outlined.Star, "Starred", "%,d".format(prefs.starred.size), onClick = onStarred) }
+            HomeLayout.Part.KINDS -> if (!wide && lib.categories.isNotEmpty()) { Section("By kind"); PlacesAs(prefs.grid, lib.categories, onBrowse) }
+            // ── starred ── (the side list has it on a wide window)
+            HomeLayout.Part.STARRED -> if (!wide && prefs.starred.isNotEmpty()) NavRow(Icons.Outlined.Star, "Starred", "%,d".format(prefs.starred.size), onClick = onStarred)
             // ── bookmarks ──
-            if (!wide && prefs.bookmarks.isNotEmpty()) {
-                item { Section("Bookmarks") }
-                items(prefs.bookmarks, key = { "bm" + it.loc }) { b -> NavRow(Icons.Outlined.Bookmark, b.label, null) { onBrowse(b.loc) } }
+            HomeLayout.Part.BOOKMARKS -> if (!wide && prefs.bookmarks.isNotEmpty()) {
+                Section("Bookmarks")
+                prefs.bookmarks.forEach { b -> androidx.compose.runtime.key("bm" + b.loc) { NavRow(Icons.Outlined.Bookmark, b.label, null) { onBrowse(b.loc) } } }
             }
             // ── eumeter: its RECORD, as eumeter models it (RecordScreen) — home, cabinets, rooms, tidy up ──
-            if (lib.recordAccess != null) item {
+            HomeLayout.Part.RECORD -> if (lib.recordAccess != null) {
                 val m by produceState(com.eumeter.ui.files.core.RecordMap.last, lib.browseVersion, lib.recordConnected) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         lib.recordAccess?.let { a -> runCatching { com.eumeter.ui.files.core.RecordMap.load(a) }.getOrNull() } } ?: value
@@ -775,11 +860,12 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 }
             }
             // ── every other device ──
-            for (dev in cat.devices.filter { it.id != me }) {
-                item { DeviceHeader(dev.name, "seen ${ago(dev.lastSeen)}", onReport = { onReport(dev.id) }) }
-                items(dev.sources, key = { dev.id + it.source.uid }) { inv -> SourceRow(inv) { onOpenFolder(dev.id, inv.source.uid) } }
+            HomeLayout.Part.OTHERS -> {
+            for (dev in cat.devices.filter { it.id != me }) androidx.compose.runtime.key(dev.id) {
+                DeviceHeader(dev.name, "seen ${ago(dev.lastSeen)}", onReport = { onReport(dev.id) })
+                dev.sources.forEach { inv -> androidx.compose.runtime.key(inv.source.uid) { SourceRow(inv) { onOpenFolder(dev.id, inv.source.uid) } } }
             }
-            if (!lib.recordConnected) item {
+            if (!lib.recordConnected) {
                 Section("Your other devices")
                 // eumeter on this device: one row, one consent (it says where its folder is). Otherwise: find the folder by hand.
                 if (lib.eumeterHere) NavRow(Icons.Outlined.Devices, "Connect eumeter's folder",
@@ -787,7 +873,25 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 else NavRow(Icons.Outlined.Devices, "Connect your eumeter folder",
                     "Each device lists its folders there (names and sizes, never contents), so you see what's where", accent = true, onClick = onConnectRecord)
             }
-            item { Spacer(Modifier.height(32.dp)) }
+            }
+            // ── a shortcut: a folder or file the person put here ──
+            null -> prefs.homePins.firstOrNull { HomeLayout.pinKey(it.loc) == key }?.let { pin -> HomePin(lib, pin, cell.rowSpan, onBrowse, onNewTab) }
+            } }
+        // HOME BEING ARRANGED: home itself, every tile where and as large as it is, in eumeter's edit mode (HomeGrid.kt)
+        if (arranging) { ArrangeHome(lib, prefs, homeUndo, onDone = { arranging = false }, heights = homeHeights, scroll = homeScroll, face = homeFace); return@Column }
+        Box(Modifier.fillMaxSize()) {
+        // A HOLD ARRANGES wherever home has no other use for it (ui-core arrangeOnHold; docs/GRID_PRINCIPLE.md): the
+        // space under and between the tiles, headings, a tile's own padding — not a row, a chip or a button (they take the press)
+        // (a right click nothing on it takes: home's own menu, on a computer)
+        menuAt?.let { at -> Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(at.x.toInt(), at.y.toInt()) }) {
+            DropdownMenu(expanded = true, onDismissRequest = { menuAt = null }) { homeMenu { menuAt = null } } } }
+        Column(Modifier.fillMaxSize().onRightClick { if (lib.deviceNoun != "phone") menuAt = it }.verticalScroll(homeScroll).arrangeOnHold { searching = false; query = ""; arranging = true }) {
+            HomeTiles(cells, homeHeights, homeFace)
+            Spacer(Modifier.fillMaxWidth().height(160.dp))
+        }
+        // an arranging step can still be taken back after Done (ten seconds, eumeter's chip)
+        homeUndo.current?.let { u -> Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) {
+            com.eumeter.ui.grid.UndoChip(u.label, onClick = { homeUndo.take() }, onDismiss = { homeUndo.dismiss() }) } }
         }
     }
 }
@@ -1245,35 +1349,58 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
     var name by remember { mutableStateOf(lib.deviceName) }
     var removing by remember { mutableStateOf<FolderInfo?>(null) }
     var renaming by remember { mutableStateOf<FolderInfo?>(null) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { TopBar("Settings", onBack = onBack) }
-        item { Section("This device") }
-        item {
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Shown on your other devices as") }, modifier = Modifier.weight(1f))
-                TextButton(enabled = name.isNotBlank() && name != lib.deviceName, onClick = { lib.renameDevice(name) }) { EuLabel("Save") }
+    // SETTINGS, ORGANISED (FAM-6, eu-look EuSettings): two groups under a search, each its own page. Every section and
+    // row is the one that stood in the single column before: none removed, none renamed. Back asks the pages first.
+    val pages = com.eumeter.look.rememberEuSettingsState()
+    ScreenBack(if (pages.open != null) BackStep.CLOSE_OVERLAY else if (pages.query.isNotEmpty()) BackStep.LEAVE_SEARCH else null) { pages.back() }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val gap = @Composable { androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp)) }
+    val groups = listOf(
+        com.eumeter.look.EuSettingsGroup(
+            "folders", "Folders and devices", "Linked folders, the eumeter folder, this device's name.", Icons.Outlined.Folder,
+            listOf(
+                com.eumeter.look.EuSetting("Linked folders", "cloud unlink rename back up eusync hidden"),
+                com.eumeter.look.EuSetting("Link a folder", "add"),
+                com.eumeter.look.EuSetting("What the marks mean", "icons"),
+                com.eumeter.look.EuSetting("eumeter folder", "record connect change"),
+                com.eumeter.look.EuSetting("This device", "name shown on your other devices"),
+            ),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Linked folders", "Link a folder", "What the marks mean") {
+                com.eumeter.look.EuSection("Linked folders")
+                for (f in lib.folders) androidx.compose.runtime.key(f.uid) {
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { renaming = f }) {
+                                Text(f.name, style = MaterialTheme.typography.bodyLarge)
+                                Text(f.provider, style = MaterialTheme.typography.bodySmall, color = muted)
+                            }
+                            TextButton(onClick = { removing = f }) { EuLabel("Unlink") }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Kept in the cloud by its app", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            EuSwitch(checked = f.cloud, onCheckedChange = { c -> lib.editFolder(f.uid) { it.copy(cloud = c) } })
+                        }
+                        if (lib.eusyncHere || f.backup) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Back up with eusync", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text(if (f.backup) "On" else "Off", style = MaterialTheme.typography.bodyMedium, color = muted)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Show hidden files", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            EuSwitch(checked = f.showHidden, onCheckedChange = { c -> lib.editFolder(f.uid) { it.copy(showHidden = c) } })
+                        }
+                    }
+                }
+                FilledTonalButton(onClick = onLink, modifier = Modifier.padding(vertical = 4.dp)) { EuLabel("Link a folder") }
+                TextButton(onClick = onMarks, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { EuLabel("What the marks mean") }
             }
-        }
-        // this app's own tones switch (eu-look EuTones; kept per app, eumeter may set it for all)
-        item { Section("Appearance") }
-        item { com.eumeter.look.EuTonesRow(Modifier.padding(horizontal = 16.dp)) }
-        // HOW FOLDERS ARE SHOWN — the same choices the gear on Home and a folder's own strip change
-        item { Section("Browsing") }
-        item {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                com.eumeter.look.EuSwitchRow("Show hidden files", prefs.showHidden, { prefs.chooseHidden(it) }, about = "Names that start with a dot")
-                // the family's settings rows (FileSort → eu-look): the view's glyphs, the order with its arrow — never the words
-                com.eumeter.look.EuViewRow(listView = !prefs.grid, onChange = { list -> prefs.chooseGrid(!list) }, about = "For every folder you haven't set yourself")
-                com.eumeter.look.EuSortRow(FileSort.current(prefs), FileSort.KEYS, onSort = { FileSort.choose(prefs, it) })
-            }
-        }
-        item { Section("eumeter folder") }
-        item {
-            Column(Modifier.padding(horizontal = 16.dp)) {
+            gap()
+            com.eumeter.look.EuSettingAnchor("eumeter folder") {
+                com.eumeter.look.EuSection("eumeter folder")
                 Text(if (!lib.recordConnected) "Not connected — this device's folders are listed only here."
                     else if (lib.eusyncHere) "Connected — each device lists its folders there, and eusync carries the lists."
                     else "Connected — this device lists its folders there.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    style = MaterialTheme.typography.bodyMedium, color = muted)
                 // eumeter on this device: its own folder in one step; any other folder stays possible
                 // the section's act while nothing is connected (tonal); once connected, changing it is the lesser act (FAMILY_UI §10)
                 if (lib.eumeterHere) {
@@ -1283,40 +1410,64 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
                 } else if (!lib.recordConnected) FilledTonalButton(onClick = onConnectRecord) { EuLabel("Connect") }
                 else TextButton(onClick = onConnectRecord) { EuLabel("Change") }
             }
-        }
-        item { Section("Linked folders") }
-        items(lib.folders, key = { it.uid }) { f ->
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            gap()
+            com.eumeter.look.EuSettingAnchor("This device") {
+                com.eumeter.look.EuSection("This device")
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).clickable { renaming = f }) {
-                        Text(f.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(f.provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    TextButton(onClick = { removing = f }) { EuLabel("Unlink") }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Kept in the cloud by its app", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    EuSwitch(checked = f.cloud, onCheckedChange = { c -> lib.editFolder(f.uid) { it.copy(cloud = c) } })
-                }
-                if (lib.eusyncHere || f.backup) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Back up with eusync", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Text(if (f.backup) "On" else "Off", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Show hidden files", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    EuSwitch(checked = f.showHidden, onCheckedChange = { c -> lib.editFolder(f.uid) { it.copy(showHidden = c) } })
+                    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Shown on your other devices as") }, modifier = Modifier.weight(1f))
+                    TextButton(enabled = name.isNotBlank() && name != lib.deviceName, onClick = { lib.renameDevice(name) }) { EuLabel("Save") }
                 }
             }
-        }
-        item { FilledTonalButton(onClick = onLink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { EuLabel("Link a folder") } }
-        item { TextButton(onClick = onMarks, modifier = Modifier.padding(horizontal = 12.dp)) { EuLabel("What the marks mean") } }
-        item {
+            gap()
             Text("eufiles has no internet access. Dropbox, Drive and servers reach it as folders their own apps keep in sync; " +
                 (if (lib.eusyncHere) "the lists of what's where travel with your eumeter folder through eusync. "
                 else "the lists of what's where are kept in your eumeter folder. ") +
                 "Files themselves never leave their folder unless you copy or move them.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
-        }
+                style = MaterialTheme.typography.bodySmall, color = muted)
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "browsing", "Appearance and browsing", "Theme and tones, hidden files, list or grid, the order.", Icons.Outlined.Image,
+            listOf(
+                com.eumeter.look.EuSetting("Theme", "dark light appearance"),
+                com.eumeter.look.EuSetting(com.eumeter.look.EuTones.LABEL, "colour day seasons"),
+                com.eumeter.look.EuSetting("Show hidden files", "dot"),
+                com.eumeter.look.EuSetting("View", "list grid icons"),
+                *(if (lib.deviceNoun == "phone") emptyArray() else arrayOf(
+                    com.eumeter.look.EuSetting("Open files with a double click", "single one two mouse"),
+                    com.eumeter.look.EuSetting("Open folders with a double click", "single one two mouse"))),
+                com.eumeter.look.EuSetting("Sort by", "order name date size"),
+            ),
+        ) {
+            // this app's own tones switch (eu-look EuTones; kept per app, eumeter may set it for all)
+            com.eumeter.look.EuSettingAnchor("Theme", com.eumeter.look.EuTones.LABEL) {
+                com.eumeter.look.EuSection("Appearance")
+                com.eumeter.look.EuThemeRow()
+                com.eumeter.look.EuTonesRow()
+            }
+            gap()
+            // ONE CLICK OR TWO, files and folders apart (ClickRules); a computer's. A double click always opens, either way.
+            if (lib.deviceNoun != "phone") {
+                com.eumeter.look.EuSettingAnchor("Open files with a double click", "Open folders with a double click") {
+                    com.eumeter.look.EuSection("Opening")
+                    com.eumeter.look.EuSwitchRow("Open files with a double click", prefs.twoForFiles, { prefs.chooseTwoForFiles(it) }, about = "Off: one click opens a file. On: one click selects it")
+                    com.eumeter.look.EuSwitchRow("Open folders with a double click", prefs.twoForFolders, { prefs.chooseTwoForFolders(it) }, about = "Off: one click opens a folder. On: one click selects it")
+                }
+                gap()
+            }
+            // HOW FOLDERS ARE SHOWN — the same choices the gear on Home and a folder's own strip change
+            com.eumeter.look.EuSettingAnchor("Show hidden files", "View", "Sort by") {
+                com.eumeter.look.EuSection("Browsing")
+                com.eumeter.look.EuSwitchRow("Show hidden files", prefs.showHidden, { prefs.chooseHidden(it) }, about = "Names that start with a dot")
+                // the family's settings rows (FileSort → eu-look): the view's glyphs, the order with its arrow — never the words
+                com.eumeter.look.EuViewRow(listView = !prefs.grid, onChange = { list -> prefs.chooseGrid(!list) }, about = "For every folder you haven't set yourself")
+                com.eumeter.look.EuSortRow(FileSort.current(prefs), FileSort.KEYS, onSort = { FileSort.choose(prefs, it) })
+            }
+        },
+    )
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+        e.type == KeyEventType.KeyDown && e.key == Key.Escape && pages.back()
+    }) {
+        com.eumeter.look.EuSettingsPages(groups, pages, onBack)
     }
     removing?.let { f ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Unlink “${f.name}”?") },
@@ -1357,7 +1508,10 @@ internal fun ago(ms: Long): String {
     }
 }
 
-internal fun date(ms: Long): String = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
+internal fun date(ms: Long): String = com.eumeter.common.EuDate.date(ms)
+/** A date with its time of day ("2026/11/24 14:05"); the date alone while the family hides the clock. */
+internal fun dateTime(ms: Long): String = com.eumeter.look.EuClock.fullDate(ms, timeFmt.format(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())))
+private val timeFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
 
 /** eufiles wears the family look — see com.eumeter.look.EuFamilyTheme. */
 val EufilesDark get() = com.eumeter.look.EuFamilyTheme.dark

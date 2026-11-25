@@ -112,15 +112,12 @@ private fun MeasureScope.contentRowsLayout(panels: List<PanelBox>, measurables: 
         val w = (x(panels[i].gridCol + panels[i].gridColSpan) - x(panels[i].gridCol) - colGapPx).coerceAtLeast(0)
         m.measure(Constraints(minWidth = w, maxWidth = w))
     }
-    val rows = panels.maxOfOrNull { it.gridRow + it.gridRowSpan } ?: 0
-    val top = IntArray(rows + 1)
-    for (r in 0..rows) {
-        if (r > 0) top[r] = max(top[r], top[r - 1])
-        for (i in placeables.indices) if (panels[i].gridRow == r) {
-            val end = r + panels[i].gridRowSpan
-            top[end] = max(top[end], top[r] + placeables[i].height + rowGapPx)
-        }
-    }
+    // (the same arithmetic the edit grid arranges such a page on: GridEdit.kt's contentRowTops)
+    val top = contentRowTops(
+        IntArray(panels.size) { panels[it].gridRow }, IntArray(panels.size) { panels[it].gridRowSpan },
+        IntArray(panels.size) { placeables[it].height }, rowGapPx,
+    )
+    val rows = top.size - 1
     return layout(width, (top[rows] - rowGapPx).coerceAtLeast(0)) {
         placeables.forEachIndexed { i, p -> p.placeRelative(x(panels[i].gridCol), top[panels[i].gridRow]) }
     }

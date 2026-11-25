@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: undo, send later (ja). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_deleted_one">削除しました</string>
+    <plurals name="eumail_deleted_many">
+        <item quantity="other">%d 件を削除しました</item>
+    </plurals>
+    <string name="eumail_undo">元に戻す</string>
+    <string name="eumail_sending_one">送信中</string>
+    <plurals name="eumail_sending_many">
+        <item quantity="other">%d 件を送信中</item>
+    </plurals>
+    <string name="eumail_send_kept_in_outbox">送信していません。下書きに戻せなかったため、送信トレイに未送信のまま残しています。</string>
+    <string name="eumail_send_later">あとで送信</string>
+    <string name="eumail_send_later_tomorrow_morning">明日の朝 · %1$s</string>
+    <string name="eumail_send_later_tomorrow_afternoon">明日の午後 · %1$s</string>
+    <string name="eumail_send_later_monday_morning">月曜日の朝 · %1$s</string>
+    <string name="eumail_send_later_pick">日時を選ぶ</string>
+    <string name="eumail_send_later_past">その時刻は過ぎています。もっと後の時刻を選んでください。</string>
+    <string name="eumail_send_later_done">送信予定: %1$s</string>
+    <string name="eumail_send_later_done_late">送信予定: %1$s（数分遅れる場合があります。eumail の「アラームとリマインダー」がオフです）</string>
+    <string name="eumail_scheduled">送信予約</string>
+    <string name="eumail_scheduled_row">%1$s · %2$s · 宛先: %3$s</string>
+    <string name="eumail_scheduled_send_now">今すぐ送信</string>
+    <string name="eumail_scheduled_to_drafts">下書きに戻す</string>
+    <string name="eumail_no_subject">（件名なし）</string>
+    <string name="eumail_close">閉じる</string>
+</resources>

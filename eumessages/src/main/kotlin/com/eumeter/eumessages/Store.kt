@@ -61,6 +61,8 @@ data class Msg(
     val gone: Boolean = false, val was: String? = null, val react: String? = null, val reactTo: Long? = null,
     /** How a message written here went ([Sending]): sent, still going, not sent, or handed to its app (which eumessages cannot see sending it). */
     val state: Int = Sending.SENT,
+    /** A file it refers to in WhatsApp's own folder, as its backup names it ("Media/WhatsApp Images/IMG-….jpg"): shown inline from there, never copied (wabackup/WaMedia). */
+    val ref: String? = null,
 )
 
 /** A notification from an app eumessages takes messages from that it did not take as one: why, and how the notification described itself (no message text). */
@@ -91,7 +93,7 @@ data class Landed(val conv: Long, val fresh: Int)
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 11) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 12) {
 
     /** Pictures that arrived with messages. */
     val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
@@ -216,6 +218,21 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     val version: StateFlow<Int> = _version
     fun bump() { _version.value++ }
 
+    /**
+     * WHICH CONVERSATION'S MESSAGES CHANGED (Jim, 2026-11-23: "responsiveness and like calm flows"). [version]
+     * ticks at any change anywhere; an open conversation used to read all its messages again at every tick (a
+     * message arriving in another chat, a tap on a chip). Every write to a conversation's messages also counts up
+     * that conversation here, so the thread reads again only when [msgsTick] for it moved.
+     */
+    private val convTicks = java.util.concurrent.ConcurrentHashMap<Long, Int>()
+    @Volatile private var allTick = 0
+    fun msgsTick(conv: Long): Long = allTick * 1_000_003L + (convTicks[conv] ?: 0)
+    private fun touched(conv: Long) { convTicks.merge(conv, 1, Int::plus) }
+    private fun touchedAll() { allTick++ }
+    private fun touchedMsg(msg: Long) {
+        readableDatabase.rawQuery("SELECT conv FROM msg WHERE id=?", arrayOf(msg.toString())).use { if (it.moveToFirst()) touched(it.getLong(0)) }
+    }
+
     /** The conversation on screen right now: what arrives there is already seen. */
     @Volatile var openConv: Long = -1
 
@@ -238,8 +255,12 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         v7(db)
         v9(db)
         v10(db)
+        v12(db)
         db.execSQL("CREATE TABLE source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0)")
     }
+
+    /** v12: the file a message from a WhatsApp backup refers to (Msg.ref), read from WhatsApp's folder where it lies. */
+    private fun v12(db: SQLiteDatabase) { db.execSQL("ALTER TABLE msg ADD COLUMN ref TEXT") }
 
     private fun v7(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE skipped(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, pkg TEXT NOT NULL, why TEXT NOT NULL, what TEXT NOT NULL)")
@@ -320,6 +341,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         // v11: how a message written here went, kept WITH its row (Sending): a failed send stays "Not sent" in the
         // thread through rotation and a restart. Every earlier row reads as sent, which is what it was drawn as.
         if (oldVersion < 11) db.execSQL("ALTER TABLE msg ADD COLUMN state INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 12) v12(db)
     }
 
     /** Every conversation's reaction lines, read and placed (the v8 upgrade). */
@@ -434,8 +456,13 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             if (p.context.isNotBlank()) cv.put("context", p.context)
             if (p.raw.isNotBlank()) cv.put("raw", p.raw)
             val lastTime = db.rawQuery("SELECT last_time FROM conv WHERE id=?", arrayOf(id.toString())).use { if (it.moveToFirst()) it.getLong(0) else 0L }
-            if (newest != null && newest.time >= lastTime) {
-                cv.put("last_time", newest.time); cv.put("last_text", newest.text)
+            // the conversation's place in the list goes by a time that could be true (MailTime): a message carrying
+            // an impossible one (a mail dated 1970, or next century) counts as arriving now, and a last time
+            // kept from before this rule that cannot be never holds newer messages off
+            val now = System.currentTimeMillis()
+            val newestAt = newest?.let { MailTime.shown(it.time, now, now) } ?: 0L
+            if (newest != null && newestAt >= MailTime.kept(lastTime, now)) {
+                cv.put("last_time", newestAt); cv.put("last_text", newest.text)
                 cv.put("last_sender", newest.sender); cv.put("last_out", if (newest.out) 1 else 0)
             }
             cv.put("kind", p.kind)
@@ -459,7 +486,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
-        if (changed) bump()
+        if (changed) { touched(id); bump() }
         if (readNow) onRead?.invoke(id)
         // (a switched-off category does not get here from a notification; an import into one raises nothing)
         return Landed(id, if (id == openConv || !shows(p.kind)) 0 else fresh)
@@ -503,7 +530,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         val id = readableDatabase.rawQuery("SELECT id FROM conv WHERE pkg=? AND key=?", arrayOf(pkg, key)).use { if (it.moveToFirst()) it.getLong(0) else return }
         var any = false
         for (g in gone) if (markGone(writableDatabase, id, g.time, g.sender, g.text)) any = true
-        if (any) bump()
+        if (any) { touched(id); bump() }
     }
 
     // ── what was passed over ────────────────────────────────────────────────
@@ -575,6 +602,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             // answered from here: the "answer later" is done (a hand-off is not known to have been sent: it stays)
             if (state != Sending.HANDED) { put("remind_at", 0); put("remind_note", "") }
         }, "id=?", arrayOf(conv.toString()))
+        touched(conv)
         onRead?.invoke(conv)
         bump()
         return row
@@ -583,7 +611,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     // ── how a message written here went (Sending) ───────────────────────────
 
     fun setSendState(msg: Long, state: Int) {
-        writableDatabase.update("msg", ContentValues().apply { put("state", state) }, "id=?", arrayOf(msg.toString())); bump()
+        writableDatabase.update("msg", ContentValues().apply { put("state", state) }, "id=?", arrayOf(msg.toString())); touchedMsg(msg); bump()
     }
 
     /**
@@ -594,6 +622,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         if (msg < 0) return
         if (ok) writableDatabase.execSQL("UPDATE msg SET state=${Sending.SENT} WHERE id=? AND state=${Sending.SENDING}", arrayOf(msg))
         else writableDatabase.execSQL("UPDATE msg SET state=${Sending.FAILED} WHERE id=?", arrayOf(msg))
+        touchedMsg(msg)
         bump()
     }
 
@@ -603,6 +632,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
      */
     fun failStaleSending(before: Long) {
         writableDatabase.execSQL("UPDATE msg SET state=${Sending.FAILED} WHERE state=${Sending.SENDING} AND time<?", arrayOf(before))
+        touchedAll()
     }
 
     /** Conversations holding a message that did not go: the inbox says so on their rows. */
@@ -622,6 +652,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                 else { put("last_text", ""); put("last_sender", ""); put("last_out", 0) }
             }, "id=?", arrayOf(conv.toString()))
         }
+        touched(conv)
         bump()
     }
 
@@ -699,8 +730,100 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             }, "id=?", arrayOf(conv.toString()))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        touched(conv)
         bump()
         return added
+    }
+
+    /**
+     * One message or reaction read from a WhatsApp backup (wabackup/WaBackup). [ref] = its row in the backup (a
+     * reaction names the row it is about in [reactTo]); [match] = the words the same message would carry had a
+     * notification brought it, which is what "already here" is judged on; [text] is what is written.
+     */
+    class BackupItem(val ref: Long, val sender: String, val text: String, val match: String, val time: Long, val out: Boolean, val react: String? = null, val reactTo: Long? = null, val file: String? = null)
+
+    /**
+     * Lands a WhatsApp backup's chat in [conv] (MSG-3). A message already here — taken from a notification, or read
+     * from an earlier backup — is the same conversation, side and words within a minute and a half: it is kept as
+     * it is and nothing is added. A reaction lands as the line a notification would have carried, placed on its
+     * message (react / react_to, so the thread shows the chip), unless that same reaction is already there.
+     * Nothing becomes unread and nothing is raised: this is history. Returns how many rows were new.
+     */
+    @Synchronized
+    fun importBackupChat(conv: Long, items: List<BackupItem>): Int {
+        val db = writableDatabase
+        var added = 0
+        db.beginTransaction()
+        try {
+            val merge = com.eumeter.eumessages.wabackup.BackupMerge()
+            db.rawQuery("SELECT id, text, time, out FROM msg WHERE conv=? AND react IS NULL", arrayOf(conv.toString())).use { c ->
+                while (c.moveToNext()) merge.held(c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) != 0)
+            }
+            val rowOf = HashMap<Long, Long>()
+            var newest: BackupItem? = null
+            for (m in items.filter { it.react == null }) {
+                val same = merge.find(m.match, m.time, m.out)
+                if (same != null) {
+                    rowOf[m.ref] = same
+                    // the same message, now with where its file lies (its words untouched; a picture kept here stays)
+                    if (m.file != null) db.execSQL("UPDATE msg SET ref=? WHERE id=? AND ref IS NULL AND media IS NULL", arrayOf(m.file, same))
+                    continue
+                }
+                val row = db.insert("msg", null, ContentValues().apply {
+                    put("conv", conv); put("sender", m.sender); put("text", m.text); put("time", m.time); put("out", if (m.out) 1 else 0); put("ref", m.file)
+                })
+                if (row < 0) continue
+                merge.held(row, m.text, m.time, m.out)
+                rowOf[m.ref] = row
+                added++
+                if (newest == null || m.time >= newest.time) newest = m
+            }
+            for (r in items.filter { it.react != null }) {
+                val target = r.reactTo?.let { rowOf[it] } ?: continue
+                val there = db.rawQuery(
+                    "SELECT 1 FROM msg WHERE conv=? AND react=? AND react_to=? AND out=? AND (sender=? OR out=1) LIMIT 1",
+                    arrayOf(conv.toString(), r.react, target.toString(), if (r.out) "1" else "0", r.sender),
+                ).use { it.moveToFirst() }
+                if (there) continue
+                db.insert("msg", null, ContentValues().apply {
+                    put("conv", conv); put("sender", r.sender); put("text", r.text); put("time", r.time); put("out", if (r.out) 1 else 0)
+                    put("react", r.react); put("react_to", target)
+                })
+                added++
+            }
+            val lastTime = db.rawQuery("SELECT last_time FROM conv WHERE id=?", arrayOf(conv.toString())).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+            if (newest != null && newest.time >= lastTime) db.update("conv", ContentValues().apply {
+                put("last_time", newest.time); put("last_text", newest.text); put("last_sender", newest.sender); put("last_out", if (newest.out) 1 else 0)
+            }, "id=?", arrayOf(conv.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        if (added > 0) { touched(conv); bump() }
+        return added
+    }
+
+    /**
+     * The conversation a backup's chat lands in: the one already here under the same WhatsApp id ([key], which is
+     * what WhatsApp names its chats in its notifications too), else a one-to-one chat with the same number, else a
+     * group of the same name; else a new one under that id.
+     */
+    @Synchronized
+    fun convForBackup(pkg: String, key: String, title: String, group: Boolean, addr: String): Long {
+        val db = writableDatabase
+        db.execSQL("INSERT OR IGNORE INTO source(pkg, included) VALUES(?, 1)", arrayOf(pkg))
+        db.rawQuery("SELECT id FROM conv WHERE pkg=? AND key=?", arrayOf(pkg, key)).use { if (it.moveToFirst()) return it.getLong(0) }
+        fun tail(a: String) = a.filter { it.isDigit() }.takeLast(9).takeIf { it.length == 9 }
+        if (!group && addr.isNotEmpty()) {
+            val mine = tail(addr)
+            if (mine != null) db.rawQuery("SELECT id, addr FROM conv WHERE pkg=? AND grp=0 AND addr!='' ORDER BY last_time DESC", arrayOf(pkg)).use { c ->
+                while (c.moveToNext()) if (tail(c.getString(1)) == mine) return c.getLong(0)
+            }
+        }
+        if (title.isNotBlank()) db.rawQuery("SELECT id FROM conv WHERE pkg=? AND grp=? AND (key=? OR title=?) ORDER BY last_time DESC LIMIT 1", arrayOf(pkg, if (group) "1" else "0", "t:$title", title)).use {
+            if (it.moveToFirst()) return it.getLong(0)
+        }
+        val id = db.insert("conv", null, ContentValues().apply { put("pkg", pkg); put("key", key); put("title", title); put("grp", if (group) 1 else 0); put("addr", addr) })
+        bump()
+        return id
     }
 
     private fun set(conv: Long, column: String, value: Int) {
@@ -763,7 +886,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         get() = prefs.getStringSet("heldPeople", emptySet()) ?: emptySet()
         set(v) { prefs.edit().putStringSet("heldPeople", v).apply() }
     fun setStar(msg: Long, on: Boolean) {
-        writableDatabase.update("msg", ContentValues().apply { put("star", if (on) 1 else 0) }, "id=?", arrayOf(msg.toString())); bump()
+        writableDatabase.update("msg", ContentValues().apply { put("star", if (on) 1 else 0) }, "id=?", arrayOf(msg.toString())); touchedMsg(msg); bump()
     }
 
     // ── what messages carry ─────────────────────────────────────────────────
@@ -890,6 +1013,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         avatarFile(conv).delete()
         db.delete("grid", "kind='conv' AND ref=?", arrayOf(conv.toString())); db.delete("outbox", "conv=?", arrayOf(conv.toString()))
         db.delete("msg", "conv=?", arrayOf(conv.toString())); db.delete("conv", "id=?", arrayOf(conv.toString()))
+        touched(conv)
         bump()
     }
 
@@ -899,6 +1023,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         db.delete("msg", null, null); db.delete("conv", null, null); db.delete("grid", null, null); db.delete("outbox", null, null); db.delete("skipped", null, null)
         prefs.edit().remove("linkEpoch").apply()
         mediaDir.listFiles()?.forEach { it.delete() }; avatarDir.listFiles()?.forEach { it.delete() }
+        touchedAll()
         bump()
     }
 
@@ -936,7 +1061,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         // every word, in any order, in the name or a message (shared/Search.kt, the desktop's rule too)
         val words = Search.words(query)
         Search.convClause(words).let { (sql, a) -> where.append(sql); args.addAll(a) }
-        return readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE $where ORDER BY pinned DESC, last_time DESC", args.toTypedArray()).use { c ->
+        // newest first; a last time ahead of now (kept from before MailTime) never stands first
+        return readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE $where ORDER BY pinned DESC, CASE WHEN last_time>${System.currentTimeMillis() + com.eumeter.eumessages.MailTime.AHEAD} THEN 0 ELSE last_time END DESC", args.toTypedArray()).use { c ->
             buildList {
                 while (c.moveToNext()) {
                     val cv = conv(c)
@@ -1001,14 +1127,39 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
 
     /** Oldest first. */
     fun messages(conv: Long): List<Msg> =
-        readableDatabase.rawQuery("SELECT id, sender, text, time, out, media, star, gone, was, react, react_to, state FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
-            buildList {
-                while (c.moveToNext()) add(Msg(
-                    c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0, c.getInt(7) != 0, c.getString(8),
-                    c.getString(9), if (c.isNull(10)) null else c.getLong(10), c.getInt(11),
-                ))
-            }
+        readableDatabase.rawQuery("SELECT $msgCols FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(msg(c)) }
         }
+    private val msgCols = "id, sender, text, time, out, media, star, gone, was, react, react_to, state, ref"
+    private fun msg(c: Cursor) = Msg(
+        c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0, c.getInt(7) != 0, c.getString(8),
+        c.getString(9), if (c.isNull(10)) null else c.getLong(10), c.getInt(11), c.getString(12),
+    )
+
+    /**
+     * The newest [max] messages a conversation shows as bubbles ([msgs], oldest first), the reaction lines placed on
+     * them ([reactions], by the message they are about) and whether older ones are left ([more]). A reaction line
+     * whose message is in the conversation is never a bubble of its own, wherever that message stands, so a page
+     * counts bubbles only. (The thread shows a screenful and reads further back as it is scrolled: [messages] read
+     * the whole history at every change.)
+     */
+    class Page(val msgs: List<Msg>, val reactions: Map<Long, List<Msg>>, val more: Boolean)
+    fun page(conv: Long, max: Int): Page {
+        val c = conv.toString()
+        val newest = readableDatabase.rawQuery(
+            "SELECT $msgCols FROM msg WHERE conv=? AND NOT (react IS NOT NULL AND react_to IS NOT NULL AND react_to IN (SELECT id FROM msg WHERE conv=?)) " +
+                "ORDER BY time DESC, id DESC LIMIT ${max.toLong() + 1}", arrayOf(c, c),
+        ).use { cur -> buildList { while (cur.moveToNext()) add(msg(cur)) } }
+        val more = newest.size > max
+        val msgs = newest.take(max).asReversed()
+        if (msgs.isEmpty()) return Page(msgs, emptyMap(), more)
+        val ids = msgs.mapTo(HashSet()) { it.id }
+        val reactions = readableDatabase.rawQuery(
+            "SELECT ${msgCols.split(", ").joinToString(", ") { "r.$it" }} FROM msg r JOIN msg t ON t.id=r.react_to WHERE r.conv=? AND r.react IS NOT NULL AND t.conv=? AND t.time>=? ORDER BY r.time, r.id",
+            arrayOf(c, c, msgs.first().time.toString()),
+        ).use { cur -> buildList { while (cur.moveToNext()) add(msg(cur)) } }.filter { it.reactTo in ids }.groupBy { it.reactTo!! }
+        return Page(msgs, reactions, more)
+    }
 
     /** How many conversations of each category are held (whether or not the category is in the inbox). */
     fun kindCounts(): Pair<Int, Int> = readableDatabase.rawQuery("SELECT SUM(kind=0), SUM(kind=1) FROM conv", null).use { if (it.moveToFirst()) it.getInt(0) to it.getInt(1) else 0 to 0 }

@@ -114,10 +114,7 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
     }
 
     /** The installed program of a family app: the .deb's launcher, or eubrowser's own. */
-    private fun familyProgram(program: String): java.io.File? = listOf(
-        java.io.File("/opt/$program/bin/$program"),
-        java.io.File(System.getProperty("user.home"), ".local/bin/$program"),
-    ).firstOrNull { it.canExecute() }
+    private fun familyProgram(program: String): java.io.File? = com.eumeter.desk.FamilyOpen.program(program)
 
     override fun torchOn(): Boolean = flashlight
 
@@ -220,17 +217,8 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
                 com.eumeter.desktop.FamilyDoor.onOpen?.invoke(link)
                 return
             }
-            kotlin.concurrent.thread(isDaemon = true, name = "widget-link") {
-                val asked = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.byName(link.app) ?: return@thread,
-                    org.json.JSONObject().put("op", "open").put("link", link.format())) != null
-                if (!asked) {
-                    val bin = com.eumeter.common.EuApps.byName(link.app)?.desktopProgram?.let { familyProgram(it) }
-                    if (bin != null) runCatching {
-                        ProcessBuilder(bin.absolutePath, "--link=" + link.format())
-                            .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-                    } else java.awt.Toolkit.getDefaultToolkit().beep()
-                }
-            }
+            // (the family's one way, eu-desk FamilyOpen: a new tab in that app's open window, never a new window)
+            com.eumeter.desk.FamilyOpen.openAsync(link) { java.awt.Toolkit.getDefaultToolkit().beep() }
             return
         }
         if (spec.kind == WidgetKind.SHORTCUT) { java.awt.Toolkit.getDefaultToolkit().beep(); return }

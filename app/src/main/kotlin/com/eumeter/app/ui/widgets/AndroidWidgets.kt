@@ -611,13 +611,17 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
                 Intent("com.google.zxing.client.android.SCAN"),
                 Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
             )
-            // No system category for weather: the makers' own apps, then the
-            // common ones; none installed → "choose an app", like any basic.
-            WidgetKind.WEATHER -> listOf(
+            // WEATHER: euweather where it is installed (Jim, 2026-11-24: the
+            // tile "doesn't recognize euweather as a weather app"); then the
+            // makers' own apps and the common ones; then whatever else calls
+            // itself a weather app (Android 13's category: one opens, several
+            // and Android asks). None → "choose an app", like any basic.
+            WidgetKind.WEATHER -> listOfNotNull(
+                com.eumeter.common.EuApps.EUWEATHER.androidPackage,
                 "com.google.android.apps.weather", "com.sec.android.daemonapp", "com.miui.weather2",
                 "com.huawei.android.totemweather", "com.oneplus.weather", "com.motorola.weather",
                 "com.accuweather.android", "com.weather.Weather", "com.yahoo.mobile.client.android.weather",
-            ).mapNotNull { context.packageManager.getLaunchIntentForPackage(it) }
+            ).mapNotNull { context.packageManager.getLaunchIntentForPackage(it) } + main("android.intent.category.APP_WEATHER")
             else -> emptyList()
         }
     }
@@ -1112,7 +1116,9 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
                 }
             }
             Text(
-                if (chosen != null) "Opens $chosen." else "Opens the phone's own ${spec.kind.title.lowercase()} app.",
+                if (chosen != null) "Opens $chosen."
+                else if (spec.kind == WidgetKind.WEATHER && host.installed(com.eumeter.common.EuApps.EUWEATHER.androidPackage.orEmpty())) "Opens euweather."
+                else "Opens the phone's own ${spec.kind.title.lowercase()} app.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row {

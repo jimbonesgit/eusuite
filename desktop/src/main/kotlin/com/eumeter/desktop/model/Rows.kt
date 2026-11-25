@@ -62,7 +62,7 @@ fun formatAt(epochMs: Long, tzOffsetMin: Int?, pattern: String = "yyyy-MM-dd HH:
  * (eu-look EuClock; docs/FAMILY_UI.md §15); a pattern that is only a time
  * shows "–:–".
  */
-fun showAt(epochMs: Long, tzOffsetMin: Int?, pattern: String = "yyyy-MM-dd HH:mm"): String {
+fun showAt(epochMs: Long, tzOffsetMin: Int?, pattern: String = com.eumeter.common.EuDate.withTime()): String {
     if (!com.eumeter.look.EuClock.hidden) return formatAt(epochMs, tzOffsetMin, pattern)
     val date = com.eumeter.common.HiddenClock.dateOnly(pattern)
     return if (date.isBlank()) com.eumeter.common.HiddenClock.DASH else formatAt(epochMs, tzOffsetMin, date)

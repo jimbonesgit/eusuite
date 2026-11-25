@@ -196,7 +196,7 @@ fun QuickNotesScreen(store: DesktopStore) {
             onValueChange = { query = it },
             placeholder = { Text("Search notes and tags…") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().findField(),
         )
         Spacer(Modifier.height(6.dp))
         Row(
@@ -373,6 +373,16 @@ private fun QuickNoteDialog(
     var field by remember(uid) {
         mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text))
     }
+    // FIND (Ctrl+F): the note is shown to read, matches lit, while the bar
+    // is up; closing it goes back to what was open, the caret on the match.
+    val shownText = if (editing) field.text else note.optString("text")
+    val find = com.eumeter.ui.note.rememberNoteFind(uid, shownText) { m ->
+        if (editing) field = field.copy(selection = m.caretIn(field.text))
+    }
+    androidx.compose.runtime.LaunchedEffect(find.isOpen) {
+        if (editing && !find.isOpen) runCatching { editFocus.requestFocus() }
+    }
+    NoteFindTarget(find, onClosed = {}) { find.open(if (editing) field else androidx.compose.ui.text.input.TextFieldValue(shownText)) }
     androidx.compose.runtime.LaunchedEffect(editing) {
         if (!editing) return@LaunchedEffect
         field = androidx.compose.ui.text.input.TextFieldValue(
@@ -400,9 +410,11 @@ private fun QuickNoteDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(showAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "MMM d yyyy, HH:mm"))
+            Text(showAt(note.timestampMs, note.intOrNull("tzOffsetMin"), com.eumeter.common.EuDate.withTime()))
         },
         text = {
+            Column {
+            com.eumeter.ui.note.NoteFindBar(find, onClose = {})
             // A long note, or the tag picker expanded, must scroll rather
             // than push the dialog's buttons offscreen.
             Column(
@@ -410,7 +422,9 @@ private fun QuickNoteDialog(
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
-                if (editing) {
+                if (find.isOpen) {
+                    com.eumeter.ui.note.NoteFindReader(shownText, find, Modifier.fillMaxWidth())
+                } else if (editing) {
                     OutlinedTextField(
                         value = field,
                         onValueChange = { field = it; text = it.text },
@@ -447,7 +461,7 @@ private fun QuickNoteDialog(
                         EuLabel("Show in general too")
                     }
                 }
-                if (editing) {
+                if (editing && !find.isOpen) {
                     TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }) {
                         Text(
                             text = if (confirmDelete) "Click again — marks deleted, never erased"
@@ -457,6 +471,7 @@ private fun QuickNoteDialog(
                         )
                     }
                 }
+            }
             }
         },
         confirmButton = {

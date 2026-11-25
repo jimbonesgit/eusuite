@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- eumail's start page (Jim, 2026-11-23: "start page make our own custom one"). Shown in
+     the mail area until a mail is opened. Plain, the family's colours, nothing fetched, no
+     script. The picture is drawn at install from the mark (brand/icon128.png). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'">
+<title>eumail</title>
+<style>
+  /* dark first (the family's look); light only when the person chose a light look */
+  :root { color-scheme: dark light; --ground: #14110E; --text: #E4DACD; --soft: #9A8878; }
+  @media (prefers-color-scheme: light) { :root { --ground: #EDE5D8; --text: #1A130A; --soft: #5E544A; } }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--ground); color: var(--text); font: 15px/1.5 system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  img { width: 72px; height: 72px; border-radius: 16px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 6px 0 0; }
+  p { margin: 0; color: var(--soft); }
+</style>
+</head>
+<body>
+  <img src="brand/icon128.png" alt="">
+  <h1>eumail</h1>
+  <p>Pick a mail on the left to read it here.</p>
+</body>
+</html>

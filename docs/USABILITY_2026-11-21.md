@@ -1074,9 +1074,16 @@ had only a long press has a menu; every app has launcher shortcuts.
 1. **eumaps:** should the list follow the map when panning in both cases, or
    never? Is Call / Website / Save on a second line under the strip
    acceptable (seven buttons don't fit a narrow phone)?
+
+what both cases? use your judgement.
+second line is better yes.
+
 2. **euclock:** the gear now holds Data, Earlier runs and Arrange, which
    FAMILY_UI reserves for settings: keep, or another home? Keep every run by
    default after all?
+
+   sure.
+   
 3. **euweather:** the graph now sits about a screen down, under the strip and
    the Now block (the Now block could fold). Picking out one model line is
    gone with "Compare models". The new plain labels want a look.

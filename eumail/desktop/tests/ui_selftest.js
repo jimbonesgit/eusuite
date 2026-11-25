@@ -1,0 +1,496 @@
+
+// ui_test.py: appended to the throwaway install's eumail.cfg. Looks at what eumail's own
+// module (layer/ui) did to the windows and writes it to <profile>/eumail-test-ui-<run>.json.
+(function () {
+  // the config's own scope has none of these names; take them from the program
+  var Cc = Components.classes, Ci = Components.interfaces;
+  var Services = globalThis.Services || ChromeUtils.importESModule("resource://gre/modules/Services.sys.mjs").Services;
+  var { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+  var run = getenv("EUMAIL_TEST_RUN_NO") || "1";
+  var out = { run: run, errors: [] };
+  function save() {
+    var f = Services.dirsvc.get("ProfD", Ci.nsIFile); f.append("eumail-test-ui-" + run + ".json");
+    var t = new (Services.wm.getMostRecentWindow(null) || globalThis).TextEncoder().encode(JSON.stringify(out));
+    var s = Cc["@mozilla.org/network/file-output-stream;1"].createInstance(Ci.nsIFileOutputStream);
+    s.init(f, 0x02 | 0x08 | 0x20, 0o644, 0);
+    var b = Cc["@mozilla.org/binaryoutputstream;1"].createInstance(Ci.nsIBinaryOutputStream);
+    b.setOutputStream(s); b.writeByteArray(t); s.close();
+  }
+  function wait(win, ms) { return new Promise(function (r) { win.setTimeout(r, ms); }); }
+  async function until(win, fn, tries) {
+    for (var i = 0; i < (tries || 60); i++) { try { var v = fn(); if (v) return v; } catch (e) {} await wait(win, 250); }
+    return null;
+  }
+  function consoleLines() {
+    try {
+      return Services.console.getMessageArray().map(function (m) { return String(m.message || m); })
+        .filter(function (t) { return /eumail|EumailUi/i.test(t); }).slice(-20);
+    } catch (e) { return [String(e)]; }
+  }
+  Services.obs.addObserver(function go() {
+    Services.obs.removeObserver(go, "mail-startup-done");
+    out.stage = "mail-startup-done"; save();
+    var win = Services.wm.getMostRecentWindow("mail:3pane");
+    (async function () {
+      try {
+        var doc = win.document, xs = Services.xulStore, M = "chrome://messenger/content/messenger.xhtml";
+        out.title = doc.title;
+        out.outer = [win.outerWidth, win.outerHeight];
+        out.stored = { width: xs.getValue(M, "messengerWindow", "width"), height: xs.getValue(M, "messengerWindow", "height"),
+                       sizemode: xs.getValue(M, "messengerWindow", "sizemode"), spaces: xs.getValue(M, "spacesToolbar", "hidden") };
+        if (run != "1") { out.stage = "done"; save(); return; }
+        // brand
+        out.brandProps = Services.strings.createBundle("chrome://branding/locale/brand.properties").GetStringFromName("brandShortName");
+        out.brandFluent = await new win.Localization(["branding/brand.ftl", "messenger/preferences/preferences.ftl"]).formatValue("trademarkInfo");
+        var l10n = new win.Localization(["branding/brand.ftl", "messenger/aboutDialog.ftl"]);
+        out.aboutTitle = await l10n.formatValue("about-dialog-title");
+        var reg = Cc["@mozilla.org/chrome/chrome-registry;1"].getService(Ci.nsIChromeRegistry);
+        out.logo = reg.convertChromeURL(Services.io.newURI("chrome://branding/content/icon48.png")).spec;
+        out.logoSvg = reg.convertChromeURL(Services.io.newURI("chrome://branding/content/about-logo.svg")).spec;
+        // defaults
+        out.startPage = Services.prefs.getCharPref("mailnews.start_page.url", "");
+        out.autoHide = Services.prefs.getBoolPref("mail.tabs.autoHide");
+        out.openBehavior = Services.prefs.getIntPref("mail.openMessageBehavior");
+        out.conversation = Services.prefs.getBoolPref("eumail.conversation", false);
+        // the gear and the side bar
+        await until(win, function () { return doc.getElementById("eumail-gear"); });
+        var gear = doc.getElementById("eumail-gear");
+        out.gear = !!gear;
+        out.gearBeforeAppMenu = !!gear && gear.nextElementSibling && gear.nextElementSibling.id == "button-appmenu";
+        out.spacesHidden = win.gSpacesToolbar.isHidden;
+        if (gear) {
+          gear.click();
+          out.gearMenu = Array.from(doc.getElementById("eumail-gear-menu").children).map(function (m) { return m.getAttribute("label") || "-"; });
+          doc.getElementById("eumail-gear-menu").hidePopup();
+        }
+        // the 3-pane: folders, a mail open, closed again
+        var tabmail = doc.getElementById("tabmail");
+        var about = await until(win, function () { return tabmail.currentAbout3Pane && tabmail.currentAbout3Pane.folderTree && tabmail.currentAbout3Pane; });
+        var inbox = null;
+        for (var acct of MailServices.accounts.accounts) {
+          inbox = inbox || acct.incomingServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+        }
+        // the made-up folders have no summary yet: build each one's (as opening it would)
+        for (var sub of inbox.server.rootFolder.descendants) { try { sub.updateFolder(null); } catch (e) {} }
+        about.displayFolder(inbox.URI);
+        await until(win, function () { return about.gDBView && about.gDBView.rowCount > 0; });
+        await wait(win, 800);
+        about.eumailSweepFolders();
+        var rows = {};
+        for (var row of about.folderTree.querySelectorAll("li[is='folder-tree-row']")) {
+          var f = MailServices.folderLookup.getFolderForURL(row.uri);
+          if (f && !f.isServer) rows[f.name] = { hidden: row.classList.contains("eumail-empty"), total: f.getTotalMessages(true),
+                                                 display: about.getComputedStyle(row).display };
+        }
+        out.folders = rows;
+        Services.prefs.setBoolPref("eumail.folders.show_empty", true);
+        await wait(win, 600);
+        out.foldersShownAll = Array.from(about.folderTree.querySelectorAll("li.eumail-empty")).length == 0;
+        Services.prefs.clearUserPref("eumail.folders.show_empty");
+        out.closeBar = !!about.document.getElementById("eumailCloseMail");
+        out.closeBarBefore = about.getComputedStyle(about.document.getElementById("eumailCloseBar")).display;
+        about.threadTree.selectedIndex = 0;
+        await until(win, function () { return !about.document.getElementById("messageBrowser").hidden || !about.document.getElementById("multiMessageBrowser").hidden
+          || about.document.querySelector("conversation-view:not([hidden]), #eumailConversation:not([hidden])"); }, 40);
+        out.mailShown = !about.document.getElementById("messageBrowser").hidden || !about.document.getElementById("multiMessageBrowser").hidden
+          || !!about.document.querySelector("conversation-view:not([hidden]), #eumailConversation:not([hidden])");
+        out.closeBarWhileShown = about.getComputedStyle(about.document.getElementById("eumailCloseBar")).display;
+        out.conversationShown = !!about.eumailConversation && about.eumailConversation.visible;
+        about.document.getElementById("eumailCloseMail").click();
+        await wait(win, 500);
+        out.afterClose = { selected: about.gDBView.selection.count, message: about.document.getElementById("messageBrowser").hidden,
+                           multi: about.document.getElementById("multiMessageBrowser").hidden, web: about.document.getElementById("webBrowser").hidden,
+                           bar: about.getComputedStyle(about.document.getElementById("eumailCloseBar")).display };
+        var UI = ChromeUtils.importESModule("resource://eumail-ui/EumailUi.sys.mjs");
+        // defaults brought from Gmail
+        out.defaults = {
+          replyOnTop: Services.prefs.getIntPref("mail.identity.default.reply_on_top"),
+          sigBottom: Services.prefs.getBoolPref("mail.identity.default.sig_bottom"),
+          archive: Services.prefs.getIntPref("mail.identity.default.archive_granularity"),
+          rows: Services.prefs.getIntPref("mail.threadpane.cardsview.rowcount"),
+          theme: Services.prefs.getCharPref("extensions.activeThemeID", ""),
+          scan: Services.prefs.getIntPref("extensions.startupScanScopes"),
+          autoDisable: Services.prefs.getIntPref("extensions.autoDisableScopes"),
+          managed: Services.policies.status == Services.policies.ACTIVE,
+        };
+        Services.prefs.setBoolPref("eumail.layout.gmail", false);
+        out.defaults.rowsOff = Services.prefs.getIntPref("mail.threadpane.cardsview.rowcount");
+        Services.prefs.clearUserPref("eumail.layout.gmail");
+        // the dark look
+        out.dark = win.matchMedia("(prefers-color-scheme: dark)").matches;
+        // Gmail's keys, pressed as a person would (trusted key events)
+        try {
+          var inboxRows = function () { return about.gDBView.rowCount; };
+          about.displayFolder(inbox.URI);
+          await until(win, function () { return about.gDBView && about.gDBView.rowCount > 0; });
+          win.focus(); about.threadTree.table.body.focus();
+          about.threadTree.selectedIndex = 0;
+          await wait(win, 300);
+          var tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+          tip.beginInputTransactionForTests(win);
+          var press = function (key, code, keyCode) { var ev = new win.KeyboardEvent("", { key: key, code: code, keyCode: keyCode }); tip.keydown(ev); tip.keyup(ev); };
+          var first = about.gDBView.getMsgHdrAt(0);
+          var rowsBefore = inboxRows();
+          press("j", "KeyJ", 74); await wait(win, 400);
+          out.keyJ = { index: about.threadTree.selectedIndex, junked: first.getStringProperty("junkscore") == "100", rows: inboxRows(), rowsBefore: rowsBefore };
+          press("k", "KeyK", 75); await wait(win, 400);
+          out.keyK = about.threadTree.selectedIndex;
+          var flaggedBefore = about.gDBView.getMsgHdrAt(0).isFlagged;
+          press("s", "KeyS", 83); await wait(win, 400);
+          out.keyS = about.gDBView.getMsgHdrAt(0).isFlagged != flaggedBefore;
+          press("s", "KeyS", 83); await wait(win, 300);
+          Services.prefs.setBoolPref("eumail.keys.gmail", false);
+          about.threadTree.selectedIndex = 0; await wait(win, 300);
+          press("f", "KeyF", 70); await wait(win, 400);   // Thunderbird's own f: next message
+          out.keysOff = about.threadTree.selectedIndex;
+          Services.prefs.clearUserPref("eumail.keys.gmail");
+          out.keyMap = ["j", "k", "e", "#", "r", "a", "c", "s", "/", "u"].map(function (k) { return UI.gmailKeyFor(k, k == "#"); });
+          out.keyShiftLetter = UI.gmailKeyFor("j", true);
+        } catch (e) { out.errors.push("keys: " + e + " @ " + e.stack); }
+        // snooze: away now, back unread when its time comes
+        try {
+          var garden = null;
+          for (var h of inbox.messages) { if (h.subject == "The plan for the garden") garden = h; }
+          var mid = garden.messageId;
+          inbox.markMessagesRead([garden], true);
+          await UI.snoozeMessages([garden], Date.now() + 1200);
+          await wait(win, 600);
+          var snoozedF = inbox.server.rootFolder.getChildNamed("Snoozed");
+          out.snoozeAway = { inInbox: !!inbox.msgDatabase.getMsgHdrForMessageID(mid), inSnoozed: !!(snoozedF && snoozedF.msgDatabase.getMsgHdrForMessageID(mid)) };
+          await wait(win, 1200);
+          out.snoozeWoke = await UI.wakeSnoozed();
+          await wait(win, 600);
+          var back = inbox.msgDatabase.getMsgHdrForMessageID(mid);
+          out.snoozeBack = { inInbox: !!back, unread: !!back && !back.isRead, inSnoozed: !!snoozedF.msgDatabase.getMsgHdrForMessageID(mid) };
+          out.snoozeTimes = UI.snoozeTimes(new Date(2026, 10, 23, 10, 0)).map(function (t) { return t[0] + " " + t[1].toISOString(); });
+        } catch (e) { out.errors.push("snooze: " + e + " @ " + e.stack); }
+        // Gmail labels under a mail's header
+        try {
+          var g2 = null;
+          for (var h2 of inbox.messages) { if (h2.subject == "The plan for the garden") g2 = h2; }
+          g2.setStringProperty("X-GM-LABELS", '"\\\\Inbox" Work "\\\\Important"');
+          about.displayFolder(inbox.URI);
+          await until(win, function () { return about.gDBView && about.gDBView.rowCount > 0; });
+          var idx = -1;
+          for (var i = 0; i < about.gDBView.rowCount; i++) { if (about.gDBView.getMsgHdrAt(i).messageId == g2.messageId) idx = i; }
+          about.threadTree.selectedIndex = idx;
+          var amWin = await until(win, function () { var mw = about.messageBrowser.contentWindow; return mw && mw.gMessage && mw.gMessage.messageId == g2.messageId && mw; }, 40);
+          await wait(win, 500);
+          var line = amWin && amWin.document.getElementById("eumailLabels");
+          out.labels = line ? { text: line.querySelector(".eumail-labels-text").textContent, hidden: line.hidden } : null;
+          out.labelNames = UI.labelNames('"\\\\Inbox" "My label" \\Starred');
+          about.eumailCloseMail();
+        } catch (e) { out.errors.push("labels: " + e + " @ " + e.stack); }
+        // search with Gmail's words: a saved search "Search"
+        try {
+          var count = async function (text) {
+            UI.gmailSearch(win, text);
+            await until(win, function () { return about.gFolder && about.gFolder.name == "Search" && about.gDBView; }, 20);
+            await wait(win, 1500);
+            return about.gDBView ? about.gDBView.rowCount : -1;
+          };
+          out.search = {
+            words: UI.hasGmailWords("from:anna lunch") && !UI.hasGmailWords("plain words"),
+            none: await count("from:nobody-at-all"),
+            attachmentFirst: await count("has:attachment"),
+            fromAnna: await count("from:anna"),
+            subject: await count("subject:garden"),
+            plain: await count("from:carla garden"),
+            plainString: (function () { try { return ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs").VirtualFolderHelper.wrapVirtualFolder(about.gFolder).searchString; } catch (e) { return String(e); } })(),
+            attachment: await count("has:attachment"),
+            inKept: await count("in:kept"),
+            folder: about.gFolder && about.gFolder.name,
+          };
+          var box = doc.querySelector("global-search-bar");
+          out.search.box = !!box;
+          if (box) {
+            box.dispatchEvent(new win.CustomEvent("search", { detail: "from:ben" }));
+            await wait(win, 1500);
+            out.search.fromBox = about.gDBView ? about.gDBView.rowCount : -1;
+          }
+        } catch (e) { out.errors.push("search: " + e + " @ " + e.stack); }
+        // undo send: held, then Undo brings the window back and nothing leaves
+        try {
+          var fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+          fields.to = "someone@example.invalid"; fields.subject = "Undo test"; fields.body = "Hello.";
+          var params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+          params.composeFields = fields; params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText;
+          params.identity = MailServices.accounts.defaultAccount.defaultIdentity;
+          MailServices.compose.OpenComposeWindowWithParams(null, params);
+          var cw = await until(win, function () { var w = Services.wm.getMostRecentWindow("msgcompose"); return w && w.document.readyState == "complete" && w.gMsgCompose && w; }, 60);
+          await wait(win, 1500);
+          cw.GenericSendMessage(Ci.nsIMsgCompDeliverMode.Now);
+          await until(win, function () { return cw.eumailHeld; }, 20);
+          var bar = doc.querySelector(".eumail-undo-send");
+          out.undo = { held: !!cw.eumailHeld, bar: bar ? bar.textContent : null };
+          cw.eumailHeld.finish(false);
+          await wait(win, 1000);
+          out.undo.afterUndo = { open: !cw.closed, bar: !!doc.querySelector(".eumail-undo-send"), sending: !!cw.gSendOperationInProgress };
+          try { cw.SetContentAndBodyAsUnmodified(); } catch (e) {}
+          cw.gMsgCompose && (cw.gMsgCompose.bodyModified = false);
+          cw.close();
+        } catch (e) { out.errors.push("undo send: " + e + " @ " + e.stack); }
+        // ── the composer in the main window (MAIL-6), Send later, labels, eumeter, Open with ──
+        var C = ChromeUtils.importESModule("resource://eumail-ui/EumailCompose.sys.mjs");
+        var composeWindows = function () { var n = 0; for (var w of Services.wm.getEnumerator("msgcompose")) { if (!w.closed) n++; } return n; };
+        var foldersWith = function (flag, subject) {
+          var n = 0;
+          for (var srv of MailServices.accounts.allServers) {
+            for (var f of srv.rootFolder.descendants) {
+              if (!(f.flags & flag)) continue;
+              try { for (var h of f.messages) { if (h.mime2DecodedSubject == subject) n++; } } catch (e) {}
+            }
+          }
+          return n;
+        };
+        var D = Ci.nsMsgFolderFlags.Drafts, S = Ci.nsMsgFolderFlags.SentMail;
+        var cm = out.compose = {};
+        try {
+          cm.dock = !!doc.getElementById("eumail-compose-dock");
+          cm.routed = !!(win.ComposeMessage && win.ComposeMessage.eumail);
+          cm.commandLine = (function () { try { return Services.catMan.getCategoryEntry("command-line-handler", "a-eumail-compose"); } catch (e) { return null; } })();
+          var before = composeWindows();
+          win.MsgNewMessage(null);   // Thunderbird's own Write
+          await until(win, function () { return C._panes().length == 1; }, 20);
+          var p = C._panes()[0];
+          await wait(win, 400);
+          cm.opened = !!p;
+          cm.noWindow = composeWindows() == before;
+          cm.parent = p.root.parentNode && p.root.parentNode.id;
+          var r1 = p.root.getBoundingClientRect(), tp = doc.getElementById("tabpanelcontainer").getBoundingClientRect();
+          cm.corner = { right: Math.round(win.innerWidth - r1.right), gapBottom: Math.round(tp.bottom - r1.bottom), overMail: r1.top >= tp.top && r1.bottom <= tp.bottom + 1 };
+          cm.focusTo = doc.activeElement == p.toIn;
+          // typing a j in the text writes a j and moves nothing in the mail list
+          var tip2 = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+          tip2.beginInputTransactionForTests(win);
+          var key = function (k, code, kc) { var ev = new win.KeyboardEvent("", { key: k, code: code, keyCode: kc }); tip2.keydown(ev); tip2.keyup(ev); };
+          about.threadTree.selectedIndex = 0;
+          await wait(win, 300);
+          p.editor.focus();
+          var selBefore = about.threadTree.selectedIndex;
+          key("j", "KeyJ", 74); key("k", "KeyK", 75); await wait(win, 300);
+          cm.typed = p.editor.textContent;
+          cm.listStill = about.threadTree.selectedIndex == selBefore;
+          // the title, folding, the tab and back
+          p.toIn.value = "Anna <anna@example.invalid>"; p.subjectIn.value = "Pane test"; p.retitle(); p.changed();
+          cm.title = p.titleEl.textContent;
+          p.minimise(true); await wait(win, 100);
+          cm.folded = p.root.classList.contains("min") && p.bodyEl.getBoundingClientRect().height == 0 && p.root.getBoundingClientRect().height < 60;
+          p.minimise(false);
+          p.popOut(); await wait(win, 300);
+          cm.tab = { mode: tabmail.currentTabInfo.mode.name, title: tabmail.currentTabInfo.title, inside: p.root.parentNode == tabmail.currentTabInfo.panel, windows: composeWindows() == before };
+          p.popIn(); await wait(win, 300);
+          cm.back = p.root.parentNode.id == "eumail-compose-dock" && !tabmail.tabInfo.some(function (t) { return t.mode.name == "eumailCompose"; });
+          // Drafts: saved, saved again = still one copy
+          p.setText("Hello from the pane.\nSecond line.");
+          await p.save();
+          await wait(win, 800);
+          cm.draft1 = foldersWith(D, "Pane test");
+          p.editor.appendChild(doc.createElementNS("http://www.w3.org/1999/xhtml", "div")).textContent = "Third line.";
+          await p.save();
+          await wait(win, 1500);
+          cm.draft2 = foldersWith(D, "Pane test");
+          // a second pane stands to the left of the first
+          win.MsgNewMessage(null);
+          await until(win, function () { return C._panes().length == 2; }, 20);
+          var p2 = C._panes()[1];
+          await wait(win, 300);
+          cm.stacked = p2.root.getBoundingClientRect().right <= p.root.getBoundingClientRect().left + 1;
+          await p2.discard();
+          cm.afterDiscard = C._panes().length;
+          // a file attached, sent: Undo first, then the real send (the test's SMTP server), a Sent copy, the draft gone
+          var file = Services.dirsvc.get("ProfD", Ci.nsIFile); file.append("notes.txt");
+          var fo = Cc["@mozilla.org/network/file-output-stream;1"].createInstance(Ci.nsIFileOutputStream);
+          fo.init(file, 0x02 | 0x08 | 0x20, 0o644, 0); fo.write("eumail notes\n", 13); fo.close();
+          p.addFile(file);
+          p.send();
+          await until(win, function () { return p.held; }, 10);
+          cm.held = { hidden: p.root.hidden, bar: (doc.querySelector(".eumail-undo-send:not(.quiet)") || {}).textContent || null };
+          p.held.finish(false);
+          await wait(win, 300);
+          cm.undone = !p.root.hidden && !p.gone;
+          p.send();
+          await until(win, function () { return p.held; }, 10);
+          p.held.finish(true);
+          await until(win, function () { return p.gone; }, 60);
+          await wait(win, 2500);
+          cm.sent = { gone: !!p.gone, sentFlag: !!p.sent, sentCopy: foldersWith(S, "Pane test"), drafts: foldersWith(D, "Pane test"), note: (doc.querySelector(".eumail-undo-send") || {}).textContent || null };
+          if (!p.sent) cm.sendNote = p.noteEl.textContent;
+          // a reply with Gmail's r, from the list: To, Re:, the quote, the replied mark after sending
+          var garden = null;
+          for (var gh of inbox.messages) { if (gh.subject == "The plan for the garden") garden = gh; }
+          about.displayFolder(inbox.URI);
+          await until(win, function () { return about.gDBView && about.gDBView.rowCount > 0; });
+          for (var gi = 0; gi < about.gDBView.rowCount; gi++) { if (about.gDBView.getMsgHdrAt(gi).messageId == garden.messageId) about.threadTree.selectedIndex = gi; }
+          await wait(win, 600);
+          about.threadTree.table.body.focus();
+          key("r", "KeyR", 82);
+          await until(win, function () { return C._panes().length == 1 && C._panes()[0].subjectIn.value; }, 30);
+          var pr = C._panes()[0];
+          await wait(win, 1000);
+          cm.reply = { to: pr.toIn.value, subject: pr.subjectIn.value, quote: !!pr.quote && pr.quote.includes("wrote:"), quoteBtn: !pr.quoteBtn.hidden,
+                       references: pr.references, windows: composeWindows() == before, focus: doc.activeElement == pr.editor };
+          pr.setText("Sounds good.");
+          await pr.sendNow();
+          await wait(win, 1500);
+          cm.reply.replied = !!(garden.flags & Ci.nsMsgMessageFlags.Replied);
+          // forward with Gmail's f
+          about.threadTree.table.body.focus();
+          key("f", "KeyF", 70);
+          await until(win, function () { return C._panes().length == 1 && C._panes()[0].subjectIn.value; }, 30);
+          var pf = C._panes()[0];
+          await wait(win, 800);
+          cm.forward = { subject: pf.subjectIn.value, body: pf.editor.textContent.includes("Forwarded Message"), to: pf.toIn.value };
+          await pf.discard();
+          // a draft opened from Drafts comes back into a pane
+          win.MsgNewMessage(null);
+          await until(win, function () { return C._panes().length == 1; }, 20);
+          var pd = C._panes()[0];
+          pd.toIn.value = "ben@example.invalid"; pd.subjectIn.value = "Draft again"; pd.setText("Kept for later.");
+          await pd.save(); await pd.close();
+          await wait(win, 1500);
+          var dh = null, df = null;
+          for (var srv2 of MailServices.accounts.allServers) { for (var f2 of srv2.rootFolder.descendants) { if (f2.flags & D) { for (var h2 of f2.messages) { if (h2.mime2DecodedSubject == "Draft again") { dh = h2; df = f2; } } } } }
+          if (dh) {
+            win.ComposeMessage(Ci.nsIMsgCompType.Draft, Ci.nsIMsgCompFormat.Default, df, [df.getUriForMsg(dh)]);
+            await until(win, function () { return C._panes().length == 1 && C._panes()[0].subjectIn.value; }, 30);
+            var pd2 = C._panes()[0];
+            await wait(win, 500);
+            cm.reopened = { subject: pd2.subjectIn.value, to: pd2.toIn.value, text: pd2.editor.textContent.includes("Kept for later."), windows: composeWindows() == before };
+            await pd2.discard();
+            await wait(win, 1500);
+            cm.reopened.draftsAfterDiscard = foldersWith(D, "Draft again");
+          }
+          // a mailto: link and the command line
+          var mt = C.parseMailto("mailto:anna@example.invalid?subject=Hi%20there&cc=ben@example.invalid&body=Line%201");
+          cm.mailto = [mt.to, mt.subject, mt.cc, mt.body];
+          var ca = C.parseComposeArg("to=carla@example.invalid,subject='Dinner tonight?'");
+          cm.composeArg = [ca.to, ca.subject];
+          if (Components.utils.createCommandLine) {
+            var cl = Components.utils.createCommandLine(["-compose", "to=dora@example.invalid,subject='From outside'"], null, Ci.nsICommandLine.STATE_REMOTE_EXPLICIT);
+            Cc["@eumeter.com/eumail/compose-command-line;1"].getService(Ci.nsICommandLineHandler).handle(cl);
+            await until(win, function () { return C._panes().length == 1 && C._panes()[0].subjectIn.value; }, 30);
+            var po = C._panes()[0];
+            cm.fromOutside = po ? { to: po.toIn.value, subject: po.subjectIn.value, prevented: cl.preventDefault, windows: composeWindows() == before } : null;
+            if (po) await po.discard();
+          }
+          // templates (canned replies): saved from a pane, put into another
+          win.MsgNewMessage(null);
+          await until(win, function () { return C._panes().length == 1; }, 20);
+          var pt1 = C._panes()[0];
+          pt1.subjectIn.value = "Canned answer"; pt1.setText("Thanks, I will answer this week.");
+          await pt1.saveTemplate();
+          await pt1.discard();
+          await wait(win, 1500);
+          win.MsgNewMessage(null);
+          await until(win, function () { return C._panes().length == 1; }, 20);
+          var pt2 = C._panes()[0];
+          var th = null;
+          for (var srv6 of MailServices.accounts.allServers) { for (var f6 of srv6.rootFolder.descendants) { if (f6.flags & Ci.nsMsgFolderFlags.Templates) { for (var h6 of f6.messages) { if (h6.mime2DecodedSubject == "Canned answer") th = h6; } } } }
+          if (th) await pt2.insertTemplate(th);
+          cm.template = { found: !!th, subject: pt2.subjectIn.value, text: pt2.editor.textContent.includes("Thanks, I will answer this week.") };
+          await pt2.discard();
+          // the pane off: Thunderbird's own window again
+          Services.prefs.setBoolPref("eumail.compose.pane", false);
+          cm.offTakes = C.enabled();
+          Services.prefs.clearUserPref("eumail.compose.pane");
+          cm.takes = [C.takes(Ci.nsIMsgCompType.New, 0, null, []), C.takes(Ci.nsIMsgCompType.New, Ci.nsIMsgCompFormat.OppositeOfDefault, null, []),
+                      C.takes(Ci.nsIMsgCompType.Template, 0, null, ["x"])];
+          // the gear says it
+          gear.click();
+          cm.gear = Array.from(doc.getElementById("eumail-gear-menu").children).map(function (m) { return m.getAttribute("label") || "-"; });
+          doc.getElementById("eumail-gear-menu").hidePopup();
+        } catch (e) { out.errors.push("compose: " + e + " @ " + e.stack); }
+        // Send later: kept in Drafts, sent at its time, off the list
+        var sl = out.later = {};
+        try {
+          sl.times = C.scheduleTimes(new Date(2026, 10, 23, 10, 0)).map(function (t) { return t[0] + " " + t[1].getDay() + " " + t[1].getHours(); });
+          win.MsgNewMessage(null);
+          await until(win, function () { return C._panes().length == 1; }, 20);
+          var ps = C._panes()[0];
+          ps.toIn.value = "carla@example.invalid"; ps.subjectIn.value = "Scheduled test"; ps.setText("Later, please.");
+          await ps.schedule(Date.now() + 2500);
+          await wait(win, 1200);
+          var list = await C.readSchedule();
+          sl.listed = list.map(function (e) { return e.subject; });
+          sl.paneGone = !!ps.gone;
+          sl.inDrafts = foldersWith(D, "Scheduled test");
+          sl.early = await C.sendDue(false);
+          await wait(win, 2500);
+          sl.sent = await C.sendDue(false);
+          await wait(win, 2000);
+          sl.after = (await C.readSchedule()).length;
+          sl.draftsAfter = foldersWith(D, "Scheduled test");
+          sl.sentCopy = foldersWith(S, "Scheduled test");
+          // cancelled: stays in Drafts, not sent
+          win.MsgNewMessage(null);
+          await until(win, function () { return C._panes().length == 1; }, 20);
+          var ps2 = C._panes()[0];
+          ps2.toIn.value = "carla@example.invalid"; ps2.subjectIn.value = "Cancelled test"; ps2.setText("Never mind.");
+          await ps2.schedule(Date.now() + 1000);
+          var l2 = await C.readSchedule();
+          await C.cancelSchedule(l2[0].id);
+          await wait(win, 1500);
+          sl.cancelled = { sent: await C.sendDue(false), list: (await C.readSchedule()).length, drafts: foldersWith(D, "Cancelled test") };
+        } catch (e) { out.errors.push("send later: " + e + " @ " + e.stack); }
+        // labels: added (a copy in the label's folder), removed (only that copy), Thunderbird's copy of the labels kept up
+        var lb2 = out.labelEdit = {};
+        try {
+          var srv3 = inbox.server, receipts = srv3.rootFolder.getChildNamed("Receipts");
+          var dora = null;
+          for (var h3 of inbox.messages) { if (h3.subject == "Lunch on Friday?") dora = h3; }
+          lb2.choices = UI.labelChoices(srv3).map(function (c) { return c.name; });
+          await UI.setLabel(dora, receipts, true, "Receipts");
+          await wait(win, 800);
+          lb2.added = { inReceipts: !!receipts.msgDatabase.getMsgHdrForMessageID(dora.messageId), inInbox: !!inbox.msgDatabase.getMsgHdrForMessageID(dora.messageId), labels: dora.getStringProperty("X-GM-LABELS") };
+          await UI.setLabel(dora, receipts, false, "Receipts");
+          await wait(win, 800);
+          lb2.removed = { inReceipts: !!receipts.msgDatabase.getMsgHdrForMessageID(dora.messageId), inInbox: !!inbox.msgDatabase.getMsgHdrForMessageID(dora.messageId), labels: dora.getStringProperty("X-GM-LABELS") };
+          lb2.withLabel = [UI.withLabel('"\\\\Inbox" Work', "Work", false), UI.withLabel('"\\\\Inbox"', "My label", true), UI.withLabel("", "Inbox", true)];
+        } catch (e) { out.errors.push("labels edit: " + e + " @ " + e.stack); }
+        // eumeter from a mail: the reminder over eumeter's family socket (the test's stand-in eumeter), the link
+        var fm = out.family = {};
+        try {
+          var lunch = null;
+          for (var h4 of inbox.messages) { if (h4.messageId == "lunch1@example.invalid") lunch = h4; }
+          fm.link = UI.mailLink(lunch);
+          fm.reply = await UI.remindInEumeter(lunch, new Date(2026, 10, 24, 8, 0).getTime());
+          fm.menu = ["eumailCopyLink", "eumailRemind", "eumailPin", "eumailLabelsMenu"].map(function (id) { return !!about.document.getElementById(id); });
+        } catch (e) { out.errors.push("family: " + e + " @ " + e.stack); }
+        // Open with: the programs that take the kind, the attachment opened with one
+        var ow = out.openWith = {};
+        try {
+          var apps = await UI.appsFor("text/plain");
+          ow.apps = apps.map(function (a) { return a.name; });
+          var testApp = apps.find(function (a) { return a.name == "Test viewer"; });
+          var sentMsg = null;
+          for (var srv5 of MailServices.accounts.allServers) { for (var f5 of srv5.rootFolder.descendants) { if (f5.flags & S) { for (var h5 of f5.messages) { if (h5.mime2DecodedSubject == "Pane test") sentMsg = h5; } } } }
+          if (sentMsg && testApp) {
+            var { MsgHdrToMimeMessage } = ChromeUtils.importESModule("resource:///modules/gloda/MimeMessage.sys.mjs");
+            var mm = await new Promise(function (res) { MsgHdrToMimeMessage(sentMsg, null, function (h, m) { res(m); }, true, {}); });
+            var a0 = mm && mm.allUserAttachments[0];
+            ow.attachment = a0 ? a0.name : null;
+            if (a0) {
+              var { AttachmentInfo } = ChromeUtils.importESModule("resource:///modules/AttachmentInfo.sys.mjs");
+              var info = new AttachmentInfo({ contentType: a0.contentType, url: a0.url, name: a0.name, uri: sentMsg.folder.getUriForMsg(sentMsg), isExternalAttachment: false });
+              var tmp = await UI.openWith(info, testApp);
+              ow.temp = tmp.path;
+            }
+          }
+          ow.menu = !!about.messageBrowser.contentDocument.getElementById("eumailOpenWith") || !!(about.messageBrowser.contentWindow && about.messageBrowser.contentWindow.document.getElementById("eumailOpenWith"));
+        } catch (e) { out.errors.push("open with: " + e + " @ " + e.stack); }
+        // how often mail is checked, in words
+        out.checked = ChromeUtils.importESModule("resource://eumail-ui/EumailUi.sys.mjs").checked().map(function (s) { return s.name + ": " + s.says; });
+        // a size the person gives the window is kept for the next start
+        win.resizeTo(940, 640);
+        await wait(win, 4000);
+        out.afterResize = { outer: [win.outerWidth, win.outerHeight], width: xs.getValue(M, "messengerWindow", "width"), height: xs.getValue(M, "messengerWindow", "height") };
+      } catch (e) {
+        out.errors.push(String(e) + " @ " + (e && e.stack));
+      }
+      out.console = consoleLines();
+      out.stage = "done";
+      save();
+    })();
+  }, "mail-startup-done");
+})();

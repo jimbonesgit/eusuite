@@ -28,6 +28,8 @@
     "base_liberty_note": "Mit Geländeschattierung, wenn weit herausgezoomt",
     "base_positron": "Hell",
     "base_bright": "Kräftig",
+    "base_satellite": "Satellit",
+    "base_satellite_note": "Aufnahmen aus dem All von 2016: scharf bis zur Kleinstadt, auf Straßenebene unscharf. Die Bilder werden bei zwei weiteren Servern abgerufen.",
     "ov_transit": "Öffentlicher Verkehr",
     "ov_transit_note": "Eisenbahn, Straßenbahn, U-Bahn und Haltestellen",
     "ov_cycling": "Radfahren",

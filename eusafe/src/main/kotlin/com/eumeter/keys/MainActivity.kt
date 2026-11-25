@@ -49,6 +49,8 @@ class MainActivity : ComponentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
+        // this app's theme: dark unless the person chose light or the phone's (eu-look EuTheme, eu-seam ThemePref)
+        com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         model = Held.attach(this)
         ProtectWorker.schedule(applicationContext)
         takeCode(intent)
@@ -57,7 +59,7 @@ class MainActivity : ComponentActivity() {
             // Back on a page with a "‹ Back" goes back a page; on the list it leaves eusafe.
             CompositionLocalProvider(LocalBackKey provides { onBack -> BackHandler(onBack = onBack) }) {
                 // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
-                com.eumeter.look.EuFamily(androidx.compose.foundation.isSystemInDarkTheme()) {
+                com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
                     com.eumeter.look.EuClockBar(window) { Box(Modifier.safeDrawingPadding()) { EulockApp(model) } }
                 }
             }

@@ -99,6 +99,38 @@ still sees it on and keeps the old colours until it is turned off and on
 again — nothing is rewritten for them. Checked by hand against `is_on`
 (new values, old values, a mix, none); not through a real start.
 
+## Dark by default (Jim, 2026-11-23)
+
+"defaults for everything always is in the dark mode style"; light is a
+choice (docs/FAMILY_UI.md §19).
+
+- **Desktop** (`layer/eubrowser.cfg`, last block): on a profile whose theme
+  was never chosen (`extensions.activeThemeID` unset or
+  `default-theme@mozilla.org`), Firefox's built-in **Dark** theme
+  (`firefox-compact-dark@mozilla.org`) is enabled once, at
+  `final-ui-startup`, through the AddonManager; `eubrowser.theme.darkDefault`
+  marks it done. Any other active theme is left alone; Add-ons › Themes
+  changes it back in one click. A carry-over from Firefox replaces prefs.js,
+  so the person's own Firefox theme then decides.
+- **Android** (`apply.py`, "dark by default (first run)"): Fenix's first run
+  writes Dark (`shouldUseDarkTheme`) instead of Follow device theme / Light.
+  Installs that already ran keep what was written.
+- **Web pages are not restyled.** No forced colours
+  (`browser.display.document_color_use` untouched), no inversion, and
+  `layout.css.prefers-color-scheme.content-override` left at its default
+  (follow the browser's theme). Like any browser in a dark theme, Firefox
+  tells sites so, and a site with a dark version of its own may show it —
+  the site's design. Settings › Website appearance still picks Light for
+  pages, and the "Ask sites for their dark version" switch keeps its meaning
+  for someone who picks a light browser theme. Firefox's chrome cannot be
+  dark while pages follow the system without a theme of our own (a theme's
+  `content_color_scheme`, i.e. an add-on): not done.
+- The new tab (`newtab.css`, `color-scheme: light dark`) follows the theme,
+  so it is dark by default too.
+- Unbuilt and not run: the cfg block parses (gjs); the Android edit's text
+  was checked to occur once in the current Firefox source; no apply.py run,
+  no build, nothing seen on a screen.
+
 ## eubrowser's own actions in the browser's menus (Jim, 2026-11-21)
 
 "eubrowser options…", "Bring over from Firefox…" and "Add an ad blocker…"
@@ -163,6 +195,21 @@ false; before, it would have won over it). Everything is in
 | `EubrowserNewtab.sys.mjs` (+ `…Parent`, `…Child`) | The browser side, loaded by `eubrowser.cfg` like the eusafe module. Points Firefox's own new-tab door (`AboutNewTab.newTabURL`, the one an extension's new tab uses) and the DEFAULT home page at `resource://eubrowser-newtab/newtab.html`. Hands the page its lists, keeps the arrangement, and does what a page cannot: pin / unpin / edit / dismiss a site, open one in a new or a private window, the search hand-off. |
 | `newtab.html`, `newtab.css`, `newtab.js` | The page. An ordinary web-content page of its own site (so its own process): it can do nothing a web page cannot, and asks the browser side for everything through one event pair. |
 | `grid.mjs` | The rules as plain data and pure functions: the arrangement (12 columns; move / resize / remove / add / suggested / normalise) and where sites go (`pinAt`, `unpinned`, `merged`, `freePlace`), used by the page AND the browser side. |
+
+Opening fast (Jim, 2026-11-23: "slow to load, it loads old version before
+layering customization"). Two causes, measured headless on a copy of the
+engine: (1) the page drew the SUGGESTED arrangement, empty, at once and
+redrew the person's own only when the browser answered; (2) Firefox keeps a
+new tab loaded and unseen in each window only for its own page
+(`NewTabPagePreloading.enabled` is false once `AboutNewTab.newTabURL` is
+overridden), so every new tab of ours loaded from nothing. Now: the page
+draws nothing but its ground (set in `newtab.html` itself) until the answer,
+which comes in one round with every list fetched at once; the module lets
+Firefox's own preloading keep OUR page ready too (still off with
+`browser.newtab.preload` false, never for an extension's new tab) and readies
+the first one as each window starts. Measured: first paint 46–71 ms after
+Ctrl+T, suggested-then-own redraw → 6–15 ms, own arrangement only.
+`newtab_browser_test.py` checks the tab was ready before it was opened.
 
 What the person gets:
 - **Out of the box**: a search pill, two rows of their sites, their
@@ -396,6 +443,53 @@ app id must stay ours). The person: remove the eubrowser app link 1Password
 added to that login, and ask 1Password to add `com.eumeter.eubrowser` to
 its browsers. Desktop is unaffected by this: there the 1Password extension
 reads real tab addresses as in any Firefox.
+
+## Filling addresses and cards: nothing typed is overwritten (Jim, 2026-11-24)
+
+Jim: "browser autofill is annoying in not giving choice of how much or
+overriding past entries … different name same address then go to address
+line autofill and it overwrites name." APPLIED (desktop), `layer/autofill/`.
+
+**Why Firefox does it** (`FormAutofillHandler.fillFields`, read in 160.0.1 and
+reproduced, the test's control run): besides empty fields it fills (1) a field
+whose value equals its `value=""` attribute, taken for the site's own prefill
+— sites made with React and the like write what is typed back into that
+attribute, so there every typed field passes for a prefill; (2) anything an
+earlier fill put in, in any group; (3) every drop-down, also one the person
+set.
+
+**What ours does.** Firefox still finds, stores, asks and fills; its page-side
+function is called with fewer fields (`EubrowserAutofillChild.sys.mjs` wraps
+`FormAutofillHandler.fillFields` / `previewFields` in each page process, so the
+preview shows exactly what will be filled):
+- the field the entry was picked in is filled; of the others, only empty ones;
+- text typed or chosen by the person, and drop-downs they set, are never touched;
+- a field an earlier fill put in is replaced only within the same group
+  (name · contact · address; card · name on card): another address replaces
+  the address and nothing else;
+- **how much**: three rows under the entries, the chosen one marked, remembered
+  (`eubrowser.autofill.scope`): Everything empty · Only the address (the group
+  of the field one is in) · Only this field. Picking one reopens the list;
+- **Undo last fill**, beside Firefox's "Clear Autofill Form": each field gets
+  back what it held before, except one edited since; a form over several
+  frames is undone in all of them.
+
+Off: eubrowser options › Forms › "Firefox's own form filling"
+(`eubrowser.autofill.gentle` = false). If an update moves one of the six
+functions it leans on, it installs nothing: stock filling, one line in the
+console. Not touched: the rows' texts are English only; Smart Form Fill
+(Firefox's AI filling) is off in eubrowser and not covered.
+
+Test: `desktop/tests/autofill_test.py` (18 checks, three runs: on, off as the
+control, one hook removed), headless, on a copy of Firefox 160.0.1, 2026-11-24:
+all pass. Observed only there: never on a real screen; the same code fills
+cards, but no card fill was run.
+
+**Phone: not possible in the layer.** The filling code is GeckoView's engine
+(the same `FormAutofillHandler`, inside `omni.ja`); Fenix only supplies the
+list. GeckoView reads no autoconfig, and a built-in web extension cannot reach
+that code. It would need a changed engine, which the one rule forbids, so
+nothing was done.
 
 ## Waiting on Jim — small but noticeable
 

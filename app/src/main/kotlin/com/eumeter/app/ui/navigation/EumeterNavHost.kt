@@ -93,6 +93,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onNavigateToSurveys   = { go(Screen.Manage.route("surveys")) },
                 onNavigateToTags      = { go(Screen.Manage.route("tags")) },
                 onNavigateToRoutines  = { go(Screen.Routines.route) },
+                onNavigateToTracked   = { go(Screen.Tracked.route) },
             )
         }
 
@@ -209,6 +210,20 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onManageSurveys = { navController.navigate(Screen.Manage.route("surveys")) },
                 onManageCabinets = { navController.navigate(Screen.ManageCabinets.route) },
                 onRoutines = { navController.navigate(Screen.Routines.route) },
+                onTracked = { navController.navigate(Screen.Tracked.route) },
+            )
+        }
+
+        // ── What is recorded (docs/TRACKED.md) ───────────────────────────────
+        composable(Screen.Tracked.route) {
+            com.eumeter.app.ui.screens.settings.TrackedScreen(
+                onBack = { navController.popBackStack() },
+                // the one choice that isn't a switch (the bell's copy) is set in Settings
+                onOpenSettings = {
+                    // it is in Settings › Notifications: open the settings there (EuSettings)
+                    com.eumeter.app.ui.screens.settings.SettingsAt.open("notifications", "Notifications")
+                    navController.navigate(Screen.Settings.route) { launchSingleTop = true }
+                },
             )
         }
 

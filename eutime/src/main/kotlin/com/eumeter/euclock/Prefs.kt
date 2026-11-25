@@ -1,6 +1,7 @@
 package com.eumeter.euclock
 
 import android.content.Context
+import com.eumeter.euclock.core.TimerPresets
 
 enum class ThemeMode { DARK, LIGHT, SYSTEM }
 
@@ -44,7 +45,12 @@ class Prefs(ctx: Context) {
 
     /** Timer lengths kept for one-tap starts, in seconds. */
     var presets: List<Long>
-        get() = p.getString("presets", null)?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: DEFAULT_PRESETS
+        get() {
+            val kept = p.getString("presets", null)?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: return DEFAULT_PRESETS
+            // a list changed by hand before 30 min and 2 h were offered gets them once; taken out after that, they stay out
+            if (p.getBoolean(TimerPresets.TOPPED_UP, false)) return kept
+            return TimerPresets.topUp(kept).also { p.edit().putString("presets", it.joinToString(",")).putBoolean(TimerPresets.TOPPED_UP, true).apply() }
+        }
         set(v) = p.edit().putString("presets", v.distinct().joinToString(",")).apply()
 
     /** The lengths last started once (s), newest first: the Timers page's one-tap row (shared/TimerRecent). */
@@ -62,6 +68,14 @@ class Prefs(ctx: Context) {
         get() = p.getString("timerSound", "").orEmpty()
         set(v) = p.edit().putString("timerSound", v).apply()
 
+    /** The metronome's interval last used (µs between ticks) and its volume (0..1): this phone's, nothing more is kept of it. */
+    var metronomeMicros: Long
+        get() = p.getLong("metronomeMicros", com.eumeter.euclock.core.Beat.DEFAULT_MICROS).takeIf { com.eumeter.euclock.core.Beat.inRange(it) } ?: com.eumeter.euclock.core.Beat.DEFAULT_MICROS
+        set(v) = p.edit().putLong("metronomeMicros", v).apply()
+    var metronomeVolume: Float
+        get() = p.getFloat("metronomeVolume", 0.7f).coerceIn(0f, 1f)
+        set(v) = p.edit().putFloat("metronomeVolume", v).apply()
+
     /** The tab eutime opens on. */
     var tab: String
         get() = p.getString("tab", "clock") ?: "clock"
@@ -72,6 +86,6 @@ class Prefs(ctx: Context) {
         read = { p.getString(it, null) }, write = { k, v -> p.edit().putString(k, v).apply() })
 
     companion object {
-        val DEFAULT_PRESETS = listOf(60L, 3 * 60L, 5 * 60L, 10 * 60L, 15 * 60L, 25 * 60L, 45 * 60L, 60 * 60L)
+        val DEFAULT_PRESETS = TimerPresets.DEFAULT
     }
 }

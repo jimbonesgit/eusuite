@@ -605,13 +605,17 @@ private fun TextCaptureDialog(
     onDismiss: () -> Unit,
     onSave: (String, String?) -> Unit,
 ) {
-    var text by remember { mutableStateOf("") }
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
+    val text = field.text
     var tags by remember { mutableStateOf("") }
     // OPENING IS TYPING. The hue's hex field next door already focuses
     // itself; this one needed a second click before a word could be
     // written (Jim). Same rule as the phone's capture overlay.
     val entryFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { entryFocus.requestFocus() } }
+    // FIND (Ctrl+F): what is written so far is shown to read while the bar is up.
+    val find = com.eumeter.ui.note.rememberNoteFind(Unit, text) { m -> field = field.copy(selection = m.caretIn(field.text)) }
+    NoteFindTarget(find, onClosed = {}) { if (multiline) find.open(field) }
+    androidx.compose.runtime.LaunchedEffect(find.isOpen) { if (!find.isOpen) runCatching { entryFocus.requestFocus() } }
     CaptureSheet(
         title = title,
         onDismiss = onDismiss,
@@ -623,8 +627,10 @@ private fun TextCaptureDialog(
         },
     ) {
         Column {
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it },
+                com.eumeter.ui.note.NoteFindBar(find, onClose = {})
+                if (find.isOpen) com.eumeter.ui.note.NoteFindReader(text, find, Modifier.fillMaxWidth())
+                else OutlinedTextField(
+                    value = field, onValueChange = { field = it },
                     label = { Text(label) },
                     modifier = Modifier.fillMaxWidth().focusRequester(entryFocus),
                     singleLine = !multiline,

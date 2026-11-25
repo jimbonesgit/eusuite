@@ -36,7 +36,7 @@
     <application
         android:label="eusync"
         android:icon="@mipmap/ic_launcher"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:theme="@style/Theme.Eusync"
         android:allowBackup="false">
 
         <!-- WorkManager runs expedited carries inside ITS OWN foreground

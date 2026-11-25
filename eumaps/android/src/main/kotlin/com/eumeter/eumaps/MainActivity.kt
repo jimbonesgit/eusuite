@@ -505,6 +505,10 @@ class MainActivity : Activity() {
             runCatching { PlaceTriggers.handOver(applicationContext, json, on) }
         }
 
+        /** The routines switch as eumeter turned it, not yet taken by the page: "on", "off" or "" (MapsSwitches). */
+        @JavascriptInterface
+        fun familyPlacesPending(): String = when (runCatching { PlaceTriggers.pending(applicationContext) }.getOrNull()) { true -> "on"; false -> "off"; null -> "" }
+
         /** A fix the map's location dot received (only while ◎ follows, the app in front): arrivals and departures. */
         @JavascriptInterface
         fun position(lat: Double, lon: Double, accuracy: Double) {

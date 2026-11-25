@@ -33,7 +33,7 @@ Settings › Mail, both off (§2).
 | **Signal** | eumessages as a **linked Signal device** (libsignal) | **S1 built, never run against Signal** |
 | Telegram | TDLib (official) | plan, needs Jim (§T) |
 | Matrix | matrix-rust-sdk | plan (§M) |
-| WhatsApp | notifications; WhatsApp Web inside eumessages possibly later | notifications built; Web = feasibility notes (§W) |
+| WhatsApp | notifications; **the person's own nightly backup, read with their 64-digit key** (opt-in, §WB); WhatsApp Web inside eumessages possibly later | notifications built; **backup WB1 built, never run against a real backup**; Web = feasibility notes (§W) |
 
 ## 2. Mail in eumessages (built; off by default since 2026-11-22)
 
@@ -142,6 +142,22 @@ is not changed by this.
 
 Search is shared: a search on either side finds conversations of both
 kinds that eumessages holds, plus eumail's threads ("In eumail").
+
+**A mail's date is only believed when it could be true** (2026-11-23;
+`shared/MailTime.kt`, `MailTimeTest`). The date a mail carries is whatever
+its sender wrote (nothing, 1970, the nineties, next century), and a list in
+date order that trusts it lets such a mail stand first. One rule for
+eumail's threads and for what is taken from notifications, on both apps:
+the sent date stands when it is after 1990, not ahead of now and, where
+the time the mail ARRIVED is known, within a year before that; otherwise
+the arrival time stands in (eumail's seam gives it as `received`: the
+server's date; a notification's is when it was posted); with neither, the
+row is undated: it shows no date and stands after every dated row,
+newest first or oldest first. A conversation whose stored last time is
+ahead of now (kept from before the rule) no longer stands first either.
+The desktop's eumail door does not give `received` yet (Thunderbird's
+message list has only the carried date), so there an impossible date makes
+the row undated.
 
 ## 3. One inbox, no duplicates: the dedupe rule
 
@@ -307,6 +323,116 @@ signed out), and reading/sending would mean scripting the page — the
 desktop route Jim ruled "to be avoided but not fully off the table".
 On a phone that has WhatsApp itself, the gain over notification replies is
 small. **Not planned unless Jim asks.**
+
+## WB — WhatsApp's own backup, read with the person's key (MSG-3, built 2026-11-23, never run against a real backup)
+
+Jim asked (docs/ROUND_2026-11-23.md §12.3). It fills exactly what
+notifications leave out: what the person sent from WhatsApp itself,
+reactions, replies, groups and communities' groups, messages that never
+showed as a notification, and everything from before eumessages listened.
+It is a day behind at worst; notifications cover the day.
+
+**Where:** Settings › Where messages come from › **WhatsApp backup**. Off
+until switched on ("Read my WhatsApp backup"; the switch is the whole
+consent). Then two things, each once:
+- **The folder**, through Android's own folder picker (opened at
+  Android › media › com.whatsapp › WhatsApp › Databases where the phone
+  allows; the WhatsApp folder above it works too). The grant is that one
+  folder, kept; **no storage permission** is asked.
+- **The key**: the 64 hex digits WhatsApp shows when end-to-end encrypted
+  backup is set up **with a key, not a password** (WhatsApp › Settings ›
+  Chats › Chat backup). Typed or pasted once (spaces allowed), kept sealed
+  by Android's keystore (the same `Sealer` as Signal's account), never shown
+  again; **Forget key** removes it. A password-protected backup derives its
+  key on WhatsApp's servers, so it cannot be read this way (said under the
+  switch).
+
+**What happens:** every six hours (WorkManager, battery not low) and on
+**Read now**, the newest `msgstore….crypt15` in the folder is looked for and
+read **once**, when it is new (name, date and size differ from the last
+read). It is decrypted into eumessages' private cache, opened read-only,
+landed, and the copy deleted whatever happened. Settings says "From your
+WhatsApp backup of 2026/11/22" and what the read did ("Read 41 chats, 1 203
+new messages", or plainly why not: wrong key, no backup there, crypt14, a
+database of an unknown shape); a WhatsApp conversation says the same line
+under its bar. Nothing is sent anywhere and WhatsApp is never contacted;
+eumessages' Internet permission is not used by any of it.
+
+**Landing** (`Store.convForBackup`, `Store.importBackupChat`,
+`wabackup/BackupMerge`):
+- A chat goes to the conversation already here with the same WhatsApp id
+  (`447700900123@s.whatsapp.net`, `1203…@g.us`: what WhatsApp names its
+  chats in its notifications too), else a one-to-one chat with the same
+  number (last nine digits), else a group of the same name; else a new one
+  under that id. A one-to-one chat's name: the conversation's own, else the
+  phone's contact for the number (only with Settings › Contacts on), else
+  the number. A group's: its subject.
+- **No doubles:** a message already here (from a notification, or an
+  earlier backup) is the same conversation, side and words within a minute
+  and a half; it is kept as it is. Rows an earlier backup wrote are also
+  matched without their reply and file lines, so each night's read adds
+  only what is new.
+- Replies show the words they answer on a "↩ “…”" line above (as Signal's
+  quotes). Pictures, videos, voice messages and files are a line naming the
+  file (`[picture: IMG-….jpg]`), with the caption under it: **referred to,
+  not copied** (they sit in WhatsApp's own Media folders; the path is kept
+  with the row, `msg.ref`, DB v12). **Shown inline from there**
+  (`wabackup/WaMedia.kt`, `WaInline.kt`): read through the folder the
+  person granted, only when the bubble is drawn, scaled to 720 px; a
+  picture opens full size in the viewer (Share, no Save: it already is a
+  file on the phone), a video shows its poster frame and plays in the
+  phone's own video player (the person's choice), a voice message plays
+  and pauses in the bubble (one at a time). This needs the grant to reach
+  Media: the picker suggests the WhatsApp folder; with Databases alone, or
+  a file gone, the named line stays as it was. Reactions land as
+  the line a notification would have carried ("Reacted 👍 to “…”"), placed
+  on their message so the thread shows the chip; a reaction taken back is
+  not landed; one already there is not doubled. WhatsApp's own lines (joins,
+  calls, changed numbers) are left out. The status list is not a chat.
+- Nothing becomes unread and nothing is announced: it is history.
+
+**The format** (`wabackup/Crypt15.kt`), as the open tool wa-crypt-tools
+publishes it (read 2026-11-23: `lib/db/dbfactory.py`, `db15.py`,
+`key/key15.py`, `utils.py`, `proto/backup_prefix.proto`, `C15_IV.proto`):
+varint header length; protobuf `BackupPrefix` whose field 3 (`C15IV`,
+field 1) is the 16-byte IV (field 2 set instead = crypt14: refused);
+AES-256-GCM over the zlib-compressed SQLite database; 16-byte tag; 16-byte
+MD5 of everything before it (absent in a multi-file backup: told apart by
+whether it matches). Key = HKDF-SHA256(root key, salt 32 zero bytes, info
+"backup encryption"), one block. The platform's GCM holds a whole message
+before it answers, and a backup can be hundreds of megabytes, so GCM is
+done from its parts, streamed: the platform's AES in counter mode and the
+tag's GHASH in Kotlin (4-bit tables), checked at the end; nothing is used
+unless the tag matched.
+
+**The database** (`wabackup/WaRead.kt`), tables as the open
+WhatsApp-Chat-Exporter (KnugiHK, `android_handler.py`) reads the current
+schema: `message`, `chat`, `jid` (required), `message_quoted`,
+`message_media`, `message_add_on` + `message_add_on_reaction` (each read
+only when present).
+
+**Tests (offline, synthetic, never real data):** `WaBackupTest` builds a
+small msgstore.db with JDBC (invented people and words), compresses and
+seals it with the JVM's own AES-GCM in the documented layout, opens it with
+`Crypt15` and reads it with `WaRead`: sizes across block and read edges,
+multi-file tails, a two-byte header length, wrong key, a damaged byte,
+crypt14 refused, the merge rule, and the rows as landed (replies, pictures,
+reactions, the status list left out). Test dependency:
+`org.xerial:sqlite-jdbc:3.41.2.2` (the desktop's).
+
+**Not yet / risks:**
+- **Communities** come in as their groups (each with its own name); filing
+  a group under its community needs the table that links them, which no
+  open documentation read here names. To check against a real backup's
+  schema (`.tables` on a decrypted copy) before it is built.
+- Group senders newer WhatsApp writes as "LID" ids (`…@lid`) are shown by
+  that id until the mapping table is read (also unverified).
+- A picture taken from a notification without words ("📷 Photo") and the
+  same picture from the backup are not matched: it can show twice.
+- WhatsApp can change the file or the schema at any update; then reading
+  stops and says so until this follows.
+- Files: `wabackup/Crypt15.kt`, `WaRead.kt`, `BackupMerge.kt`, `WaMedia.kt`, `WaInline.kt`,
+  `WaBackup.kt` (folder, key, reading, the worker), `WaBackupSettings.kt`.
 
 ## Notifications from eumessages itself
 

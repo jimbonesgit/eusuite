@@ -36,6 +36,7 @@ const dialog = document.getElementById("edit");
 const arrangeButton = document.getElementById("arrange");
 
 let layout = G.suggested();
+let drawn = false; // nothing is drawn until the person's own arrangement is known
 let data = { sites: [], bookmarks: null, visited: [] };
 let privateWindows = true;
 let arranging = false;
@@ -82,7 +83,7 @@ const got = k => (k === "bookmarks" ? !!data.bookmarks : data[k].length > 0);
 
 async function load() {
   const first = await ask("Load", { kinds: kinds() });
-  if (!first) return;
+  if (!first) { if (!drawn) render(); return; }
   if (!arranging) layout = G.normalise(first.layout); // while arranging, the page's own is the newest
   privateWindows = first.privateWindows !== false;
   for (const [url, icon] of Object.entries(first.icons || {})) if (icon) icons.set(url, icon);
@@ -137,6 +138,8 @@ function picture(name) {
 }
 
 function render() {
+  drawn = true;
+  document.body.classList.remove("waiting");
   for (const [id, e] of tiles) {
     if (!G.tile(layout, id)) { e.remove(); tiles.delete(id); }
   }
@@ -787,5 +790,9 @@ window.addEventListener("contextmenu", e => {
 arrangeButton.addEventListener("click", () => setArranging(true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !arranging && !drag && !dragged && !dialog.open && menu.hidden) load(); });
 
-render();
+// The first drawing waits for the browser's answer, so the page opens on the
+// person's own arrangement with its sites in it: drawing the suggested one
+// first showed it, empty, a moment before theirs. Should no answer come, the
+// suggested one after a moment.
+setTimeout(() => { if (!drawn) render(); }, 1500);
 load();

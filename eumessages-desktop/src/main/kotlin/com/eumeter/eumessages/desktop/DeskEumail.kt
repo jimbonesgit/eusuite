@@ -45,7 +45,7 @@ class DeskEumail(
 
     // ── the choices ─────────────────────────────────────────────────────────
     fun shows(): MailView.Shows = MailView.Shows.of(store.pref("mailShows", MailView.DEFAULT.key.toString()).toIntOrNull() ?: MailView.DEFAULT.key)
-    fun setShows(s: MailView.Shows) = store.setPref("mailShows", s.key.toString())
+    fun setShows(s: MailView.Shows) { store.setPref("mailShows", s.key.toString()); changed() }
 
     /**
      * "Show mail from eumail" (Settings › Mail; Jim, 2026-11-22: mail is off here until asked for). Never
@@ -59,7 +59,7 @@ class DeskEumail(
         }
         return store.pref(FROM_EUMAIL) == "1"
     }
-    fun setFromEumail(on: Boolean) = store.setPref(FROM_EUMAIL, if (on) "1" else "0")
+    fun setFromEumail(on: Boolean) { store.setPref(FROM_EUMAIL, if (on) "1" else "0"); changed() }
 
     /** eumail's mail shows here: the switch is on and eumail is on this computer. Nothing asks eumail otherwise. */
     fun on(): Boolean = installed() && fromEumail()
@@ -85,6 +85,7 @@ class DeskEumail(
     fun setPicked(ids: Set<String>?) {
         if (ids == null) { store.setPref("mailPicked", "0"); store.setPref("mailInboxes", "") }
         else { store.setPref("mailInboxes", ids.sorted().joinToString("\n")); store.setPref("mailPicked", "1") }
+        changed()
     }
 
     // ── the door: blocking, call off the window's thread ────────────────────
@@ -103,6 +104,14 @@ class DeskEumail(
         return heldAsRead(MailView.threads(r.optString("json"))) to r.optInt("unread")
     }
 
+    /** [inbox]'s threads as eumail gave them, before a Mark all read waiting for its Undo is laid over them ([heldAsRead]); null = closed or silent. */
+    fun inboxAsIs(max: Int = MAX): List<MailView.Thread>? {
+        if (!on()) return emptyList()
+        val req = JSONObject().put("op", "inbox").put("max", max)
+        MailView.only(picked())?.let { req.put("only", JSONArray(it)) }
+        return ask(req)?.let { MailView.threads(it.optString("json")) }
+    }
+
     /** eumail's threads holding [words]; null = eumail closed or silent. */
     fun search(words: String, max: Int = MAX): List<MailView.Thread>? {
         if (words.isBlank() || !on()) return emptyList()
@@ -110,7 +119,7 @@ class DeskEumail(
     }
 
     /** A Mark all read waiting for its Undo ([DeskHeldRead]) already shows its threads read here. */
-    private fun heldAsRead(threads: List<MailView.Thread>): List<MailView.Thread> {
+    fun heldAsRead(threads: List<MailView.Thread>): List<MailView.Thread> {
         val held = DeskHeldRead.of(store).heldMail()
         return if (held.isEmpty()) threads else threads.map { if (it.id in held) it.copy(unread = 0) else it }
     }
@@ -124,10 +133,10 @@ class DeskEumail(
         FamilySocket.ask(door, JSONObject().put("op", "hello"), 800)?.optJSONArray("offers")?.let { a -> (0 until a.length()).any { a.optString(it) == "read" } } == true
 
     /** The newest mail of each thread (its id is that mail's Message-ID) unread again in eumail; false = not done. */
-    fun markUnread(threads: List<String>): Boolean = threads.isEmpty() || ask(JSONObject().put("op", "unread").put("ids", JSONArray(threads))) != null
+    fun markUnread(threads: List<String>): Boolean = threads.isEmpty() || (ask(JSONObject().put("op", "unread").put("ids", JSONArray(threads))) != null).also { changed() }
 
     /** Every unread mail of these threads (ids as the inbox gave them) read in eumail; false = not done. */
-    fun markRead(threads: List<String>): Boolean = threads.isEmpty() || ask(JSONObject().put("op", "read").put("ids", JSONArray(threads))) != null
+    fun markRead(threads: List<String>): Boolean = threads.isEmpty() || (ask(JSONObject().put("op", "read").put("ids", JSONArray(threads))) != null).also { changed() }
 
     // ── into eumail: links through its launcher ─────────────────────────────
     fun open(t: MailView.Thread) = hand(MailView.openLink(t))
@@ -147,6 +156,15 @@ class DeskEumail(
     }
 
     companion object {
+        /**
+         * WHEN EUMAIL IS ASKED AGAIN (the phone's rule, MSG-1): not at every change of eumessages' own store, but when
+         * something here changes what eumail holds or what is asked of it ([changed]: the switches, the inboxes, a
+         * mark read or unread sent to it), when the window comes back to the front, and every minute while a list of
+         * mail shows (Main.kt rememberMail).
+         */
+        val asks = kotlinx.coroutines.flow.MutableStateFlow(0)
+        fun changed() { asks.value++ }
+
         /** How many threads a list asks for (the door's own default). */
         const val MAX = 60
         /** eumail's door hands each question to Thunderbird, which may take a few seconds over many folders. */

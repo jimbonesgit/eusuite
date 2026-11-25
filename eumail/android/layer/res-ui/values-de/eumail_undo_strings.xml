@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: undo, send later (de). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_deleted_one">Gelöscht</string>
+    <plurals name="eumail_deleted_many">
+        <item quantity="one">%d gelöscht</item>
+        <item quantity="other">%d gelöscht</item>
+    </plurals>
+    <string name="eumail_undo">Rückgängig</string>
+    <string name="eumail_sending_one">Wird gesendet</string>
+    <plurals name="eumail_sending_many">
+        <item quantity="one">%d wird gesendet</item>
+        <item quantity="other">%d werden gesendet</item>
+    </plurals>
+    <string name="eumail_send_kept_in_outbox">Nicht gesendet. Die Mail konnte nicht wieder zum Entwurf werden und bleibt ungesendet im Postausgang.</string>
+    <string name="eumail_send_later">Später senden</string>
+    <string name="eumail_send_later_tomorrow_morning">Morgen früh · %1$s</string>
+    <string name="eumail_send_later_tomorrow_afternoon">Morgen Nachmittag · %1$s</string>
+    <string name="eumail_send_later_monday_morning">Montag früh · %1$s</string>
+    <string name="eumail_send_later_pick">Datum und Uhrzeit wählen</string>
+    <string name="eumail_send_later_past">Diese Zeit ist vorbei. Bitte eine spätere wählen.</string>
+    <string name="eumail_send_later_done">Wird gesendet: %1$s</string>
+    <string name="eumail_send_later_done_late">Wird gesendet: %1$s, vielleicht einige Minuten später: „Wecker und Erinnerungen“ ist für eumail aus</string>
+    <string name="eumail_scheduled">Geplant</string>
+    <string name="eumail_scheduled_row">%1$s · %2$s · an %3$s</string>
+    <string name="eumail_scheduled_send_now">Jetzt senden</string>
+    <string name="eumail_scheduled_to_drafts">Zurück zu den Entwürfen</string>
+    <string name="eumail_no_subject">(kein Betreff)</string>
+    <string name="eumail_close">Schließen</string>
+</resources>

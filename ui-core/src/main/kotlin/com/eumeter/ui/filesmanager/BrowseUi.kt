@@ -144,7 +144,8 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit, onMenu: (() -> Unit
         else if (items.isEmpty()) item { Quiet(if (lib.deviceNoun == "phone") "Nothing in the trash. What you delete on this phone's storage waits here for 30 days."
             else "Nothing in the Trash.") }
         items(items, key = { it.id }) { t ->
-            Row(Modifier.fillMaxWidth().clickable { chosen = t }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            var menu by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().onRightClick { menu = true }.clickable { chosen = t }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(itemIcon(Item(Loc("", ""), t.name, t.isDir)), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
@@ -152,8 +153,7 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit, onMenu: (() -> Unit
                     Text("deleted ${ago(t.deletedAt)} · from ${t.originalPath.substringBeforeLast('/')}", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                // the same two acts as a tap, as words behind the row's ⋮
-                var menu by remember { mutableStateOf(false) }
+                // the same two acts as a tap, as words behind the row's ⋮ (and a right click)
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More for ${t.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

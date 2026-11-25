@@ -290,7 +290,10 @@ class Store(val home: File) {
             if (p.raw.isNotBlank()) x("UPDATE conv SET raw=? WHERE id=?", p.raw, id)
             val lastTime = long("SELECT last_time FROM conv WHERE id=?", id, none = 0)
             newest?.let { n ->
-                if (n.time >= lastTime) x("UPDATE conv SET last_time=?, last_text=?, last_sender=?, last_out=? WHERE id=?", n.time, n.text, n.sender, n.out, id)
+                // listed by a time that could be true (shared MailTime, the phone's rule): an impossible one counts as now
+                val now = System.currentTimeMillis()
+                val at = com.eumeter.eumessages.MailTime.shown(n.time, now, now)
+                if (at >= com.eumeter.eumessages.MailTime.kept(lastTime, now)) x("UPDATE conv SET last_time=?, last_text=?, last_sender=?, last_out=? WHERE id=?", at, n.text, n.sender, n.out, id)
             }
             if (fresh > 0) {
                 // a quiet conversation takes its messages in without raising anything; news brings any other back out of the archive
@@ -590,7 +593,7 @@ class Store(val home: File) {
         // every word, in any order, in the name or a message (the phone's rule: shared/Search.kt)
         val words = com.eumeter.eumessages.Search.words(query)
         com.eumeter.eumessages.Search.convClause(words).let { (sql, a) -> where.append(sql); args.addAll(a) }
-        val convs = q("SELECT $convCols FROM conv WHERE $where ORDER BY pinned DESC, last_time DESC", *args.toTypedArray()) { buildList { while (it.next()) add(conv(it)) } }
+        val convs = q("SELECT $convCols FROM conv WHERE $where ORDER BY pinned DESC, CASE WHEN last_time>${System.currentTimeMillis() + com.eumeter.eumessages.MailTime.AHEAD} THEN 0 ELSE last_time END DESC", *args.toTypedArray()) { buildList { while (it.next()) add(conv(it)) } }
         return convs.map { cv ->
             val rest = com.eumeter.eumessages.Search.notInName(cv.title, words)
             Hit(cv, if (rest.isEmpty()) null else snippet(cv.id, rest))

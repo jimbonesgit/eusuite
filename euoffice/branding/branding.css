@@ -4,50 +4,216 @@
  * folder is given to configure (--with-app-branding): the same variables,
  * set again, win. Nothing of upstream's is edited.
  *
- * A LIGHT TOUCH (Jim 2026-11-21: "the eu way, but not too heavily"): only
- * the family's ONE accent, amber (everything interactive: chosen tab, focus,
- * primary buttons, links, the selection tint), and the family's warm ground
- * on the start screen (the "backstage": the app's own home, not the office
- * work). The editor's chrome (toolbars, borders, text, the grey around the
- * page, scrollbars, warnings) stays upstream's neutral greys, so nothing
- * fights the office UI. Values copied from eu-look's EuFamilyTheme
- * (docs/FAMILY_UI.md §1), never re-chosen. The document itself (page, cells,
- * slides) keeps its own colours: it is the person's. The per-kind tints
- * (--doc-type: Writer blue, Calc green, Impress orange) are kept on purpose —
- * they tell the kind of document at a glance.
+ * 2026-11-23 (Jim: "make sure colour schemes like loading bars and stuff
+ * are eu theme not collabora"): every colour the editor's chrome takes from
+ * Collabora is now the family's. The ONE accent, amber, on everything
+ * interactive (chosen tab, focus, primary buttons, links, toggles, checkboxes,
+ * the selection tint) and on every loading bar and spinner; the family's warm
+ * grounds and text for the chrome (dark is the default, docs/FAMILY_UI.md
+ * §19; light is the matching family set). Values copied from eu-look's
+ * EuFamilyTheme (docs/FAMILY_UI.md §1), never re-chosen. The document itself
+ * (page, cells, slides) keeps its own colours: it is the person's.
  *
- * 2026-11-21: pulled back from the first round, which also set every ground,
- * border, text and scrollbar colour of the editor to the family's.
+ * History: 2026-11-21 pulled the first round back to a light touch (accent and
+ * the start screen only; chrome in upstream's neutral greys, and the per-kind
+ * tints — Writer blue, Calc green, Impress orange — kept to tell the kind of
+ * document). Those greys and blue tints are what still read as Collabora, so
+ * 2026-11-23 sets them too; the per-kind tints give way to amber in
+ * "THE KIND'S TINT" below (one block: delete it to bring them back).
  */
 
-/* ── light ─────────────────────────────────────────────────────────────── */
+/* ── light (a choice: View › Dark Mode off) ──────────────────────────────── */
 :root {
 	--color-primary: #8A5500;             /* the accent */
-	--color-primary-text: #FBF7F1;        /* text on the accent (buttons, chosen tabs): onPrimary */
-	--color-primary-dark: #6E4400;
-	--color-primary-darker: #553400;
-	--color-primary-lighter: #E8B84B;
-	--color-btn-primary-hover-bg: #F1E3C8;
+	--color-primary-rgb: 138, 85, 0;      /* the same, for upstream's rgba(var(--color-primary-rgb), a) */
+	--color-primary-text: #FBF7F1;        /* text on the accent (buttons, chosen tabs) */
+	--color-primary-dark: #8A5500;        /* focus rings, chosen borders: the accent itself */
+	--color-primary-darker: #8A5500;
+	--color-primary-lighter: #E8B84B;     /* GoldBright: the accent's light fill */
+	--color-btn-primary-hover-bg: #E6DCCB; /* secondaryContainer */
 	--color-overlay: #8A550014;           /* the selection tint follows the accent */
 	--color-status-linked: #8A5500;
+	--color-hyperlink: #8A5500;
+	--eu-on-primary: #FBF7F1;
+
+	/* the family's grounds and text (light roles) */
+	--color-main-text: #1A130A;           /* onSurface */
+	--color-text-dark: #1A130A;
+	--color-text-darker: #1A130A;
+	--color-text-light: #5E544A;          /* onSurfaceVariant: secondary text */
+	--color-main-background: #F5EFE6;     /* background */
+	--color-background-dark: #EDE5D8;     /* surface (chosen rows) */
+	--color-background-darker: #E0D6C6;   /* surfaceDim (pressed) */
+	--color-background-lighter: #FBF7F1;  /* surfaceContainerLowest (toolbar, dialogs, hover) */
+	--color-background-tabs-group: #F1EADF; /* surfaceContainer */
+	--color-background-hover: #F1EADF;
+	--color-canvas: #EDE5D8;              /* around the page */
+	--color-toolbar-border: #D3C8B6;      /* outlineVariant */
+	--color-border-lighter: #E6DCCB;
+	--color-background-slideshow: #14110E; /* the slideshow's ground, as upstream: dark in both */
+	--color-slideshow: #9A8878;
+	--color-presenter-console-btn-hover: #2E2820;
 
 	--color-backstage-background: #F5EFE6;      /* start screen: the family ground */
 	--color-backstage-background-dark: #EDE5D8;
 }
 
-/* ── dark ──────────────────────────────────────────────────────────────── */
+/* ── dark (the default, docs/FAMILY_UI.md §19) ─────────────────────────── */
 [data-theme='dark'] {
 	--color-primary: #D4860A;
-	--color-primary-text: #14110E;
+	--color-primary-rgb: 212, 134, 10;
+	--color-primary-text: #14110E;        /* onPrimary */
 	--color-primary-dark: #E8B84B;
-	--color-primary-darker: #F0CB73;
-	--color-primary-lighter: #8A5500;
-	--color-btn-primary-hover-bg: #3A2A10;
+	--color-primary-darker: #E8B84B;
+	--color-primary-lighter: #8A5500;     /* primaryContainer */
+	--color-btn-primary-hover-bg: #262119; /* secondaryContainer */
 	--color-overlay: #D4860A14;
 	--color-status-linked: #E8B84B;
+	--color-hyperlink: #E8B84B;
+	--eu-on-primary: #14110E;
+
+	--color-main-text: #E4DACD;           /* onSurface */
+	--color-text-dark: #E4DACD;
+	--color-text-darker: #E4DACD;
+	--color-text-lighter: #E4DACD;
+	--color-text-light: #9A8878;          /* onSurfaceVariant */
+	--color-main-background: #14110E;     /* background */
+	--color-background-dark: #1C1815;     /* surface */
+	--color-background-darker: #0D0A08;   /* the family's deepest ground */
+	--color-background-lighter: #262119;  /* surfaceContainer (toolbar, dialogs, hover) */
+	--color-background-tabs-group: #2E2820; /* surfaceContainerHigh */
+	--color-background-hover: #2E2820;
+	--color-canvas: #0D0A08;              /* around the page */
+	--color-toolbar-border: #332C26;      /* outline */
+	--color-border-lighter: #332C26;
+	--color-background-slideshow: #14110E;
+	--color-slideshow: #E4DACD;
+	--color-presenter-console-btn-hover: #2E2820;
 
 	--color-backstage-background: #1C1815;      /* upstream's order kept: "-dark" the deeper one */
 	--color-backstage-background-dark: #14110E;
+}
+
+/* Native checkboxes, radios, range sliders and <progress> in the accent; the
+ * UI's own text selection and focus rings too (the document is drawn on a
+ * canvas: none of this reaches it). */
+html {
+	accent-color: var(--color-primary);
+}
+::selection {
+	background-color: rgba(var(--color-primary-rgb), 0.35);
+}
+:focus-visible {
+	outline-color: var(--color-primary);
+}
+
+/* ── THE KIND'S TINT ───────────────────────────────────────────────────────
+ * Upstream tints the chosen notebookbar tab, the sidebar's titles, the chosen
+ * sheet tab, chosen tool buttons, focus rings, the tour and the busy picture
+ * by the kind of document (--doc-type: Writer blue, Calc green, Impress
+ * orange, Draw yellow), and the start screen with no document in Collabora's
+ * purple. All of it is the accent now (Jim 2026-11-23). Doubled attribute:
+ * it outranks upstream's [data-theme='dark'] [data-doctype=…] rules. */
+body[data-doctype][data-doctype] {
+	--doc-type: var(--color-primary-rgb);
+}
+.backstage-view {
+	--doc-type-color: rgb(var(--doc-type, var(--color-primary-rgb)));
+	--color-on-primary: var(--eu-on-primary);   /* the header's text on amber */
+	--color-primary-text: var(--eu-on-primary);
+}
+.backstage-view .icon-light-purple {
+	fill: #E8B84B;
+}
+
+/* ── LOADING ───────────────────────────────────────────────────────────────
+ * Every bar and spinner amber on the family ground. */
+/* the document loading: the bar under the spinner (Collabora's purple), and pasting's */
+.leaflet-progress,
+.leaflet-paste-progress {
+	background: var(--color-background-dark);
+}
+.leaflet-progress > span,
+.leaflet-paste-progress > span {
+	background: var(--color-primary);
+	background-image: none;
+	border-color: var(--color-primary);
+	box-shadow: none;
+}
+.leaflet-progress > span > span,
+.leaflet-paste-progress > span > span {
+	color: var(--color-primary-text);
+	text-shadow: none;
+}
+[data-theme='dark'] .leaflet-progress-label {
+	color: var(--color-main-text) !important;
+}
+/* the bar under the document's name while it saves or renames */
+#document-name-input-loading-bar::after {
+	background-color: var(--color-primary);
+}
+/* upstream's progress bars (dialogs, export, slide import) */
+.ui-progressbar progress,
+[data-theme='dark'] .ui-progressbar progress,
+.ui-progressbar progress::-webkit-progress-bar,
+.ui-progressbar.infinite {
+	background-color: rgba(var(--color-primary-rgb), 0.2);
+}
+.ui-progressbar progress::-webkit-progress-value,
+.ui-progressbar.infinite::after {
+	background-color: rgb(var(--color-primary-rgb));
+}
+.ui-progressbar progress::-moz-progress-bar {
+	background-color: rgb(var(--color-primary-rgb));
+}
+/* the round spinner of dialogs */
+.spinner {
+	border-color: var(--color-background-dark);
+	border-top-color: var(--color-primary);
+}
+
+/* ── Collabora's blue written into upstream's CSS by value ──────────────── */
+.jsdialog-overlay.dimmed {
+	background: var(--color-overlay);
+}
+.button:focus-visible,
+.ui-pushbutton:focus-visible {
+	outline-color: var(--color-primary);
+}
+.spreadsheet-tab-selected {
+	color: var(--color-primary) !important;
+	border-color: var(--color-primary);
+}
+.ui-scroll-left,
+.ui-scroll-right {
+	box-shadow: 8px 0 13px 2px var(--color-primary), -6px 0 6px 6px var(--color-primary);
+}
+#toolbar-down .locking-disabled .w2ui-icon:before {
+	box-shadow: 0 0 1px 0 var(--color-primary), 0 0 3px 0 #00000075;
+}
+.no-color-control-mark,
+.auto-color-control-mark {
+	color: var(--color-primary) !important;
+}
+.colors-container-basic-color-mark {
+	border-top-color: var(--color-primary);
+}
+#mobile-wizard-content > #ScCellAppearancePropertyPanel + .ui-content.level-0.mobile-wizard .borderbutton.selected {
+	box-shadow: inset 0 0 0 2px var(--color-primary) !important;
+}
+#toggle-sidebar-btn {
+	background-color: var(--color-primary);
+	color: var(--color-primary-text);
+}
+#toggle-sidebar-btn:hover {
+	background-color: var(--color-primary-dark);
+}
+.hyperlink-pop-up-container a,
+.leaflet-container a {
+	color: var(--color-hyperlink);
+}
+.leaflet-zoom-box {
+	border-color: var(--color-primary);
 }
 
 /* The About dialog shows euoffice's mark (laid by euoffice/art/lay_mark.py). */
@@ -152,3 +318,161 @@ html[dir='rtl'] #toolbar-mobile-back.editmode-off {
 #toolbar-wrapper.mobile #toolbar-up #insertion_mobile_wizard {
 	--eu-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'/%3E%3C/svg%3E");
 }
+
+/* ── 2026-11-24 (Jim, on the installed app) ────────────────────────────── */
+/* The text caret: upstream draws it white in the dark theme, on the document's white page.
+ * Black with a thin light edge: seen on any page or picture. */
+@keyframes eu-blink {
+	from, to { background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8); }
+	50% { background: transparent; box-shadow: none; }
+}
+.leaflet-cursor {
+	background: #000;
+	box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+}
+.blinking-cursor {
+	animation-name: eu-blink;
+}
+/* The mouse over text: an I-beam with both a dark line and a light edge, whatever the system's
+ * pointer theme (a white one vanishes on a white page). */
+#document-canvas[style*="cursor: text"],
+.leaflet-interactive[style*="cursor: text"] {
+	cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3.5c1.6 0 3 .7 3 2 0-1.3 1.4-2 3-2M12 5.5v13M9 20.5c1.6 0 3-.7 3-2 0 1.3 1.4 2 3 2' stroke='%23fff' stroke-width='4'/%3E%3Cpath d='M9 3.5c1.6 0 3 .7 3 2 0-1.3 1.4-2 3-2M12 5.5v13M9 20.5c1.6 0 3-.7 3-2 0 1.3 1.4 2 3 2' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E") 12 12, text !important;
+}
+/* Sizes: the tabs, the toolbar's words and the panels' titles one step down (desktop). */
+@media (min-width: 900px) {
+	:root {
+		--tb-max-fs: 0.8125rem;
+		--tb-max-fs-u: 13;
+		--header-font-size: 0.8125rem;
+		--overflow-group-font-size: 0.6875rem;
+	}
+	.navigation-title,
+	.sidebar.ui-panel-title {
+		font-size: 1rem !important;
+	}
+}
+/* The Transition gallery (and the slide themes) sat on a white ground with light words. */
+[data-theme='dark'] body[data-doctype='presentation'] {
+	--color-stylesview-background: var(--color-background-lighter);
+	--brightness-stylesview: 1;
+}
+/* The animation list: its rows are words now (layer_use.py): one line each, cut with an ellipsis. */
+.sidebar#CustomAnimationsPanel #custom_animation_list .ui-treeview-cell-text {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.sidebar#CustomAnimationsPanel > .ui-scrollwindow:has(#bxApplied) {
+	min-height: 220px;
+}
+/* Insert › Icons (branding.js) */
+.eu-icons {
+	position: fixed; inset: 0; z-index: 100000;
+	background: rgba(0, 0, 0, 0.45);
+	display: flex; align-items: center; justify-content: center;
+}
+.eu-icons-box {
+	width: min(760px, 92vw); height: min(560px, 86vh);
+	display: flex; flex-direction: column;
+	background: var(--color-background-lighter); color: var(--color-main-text);
+	border: 1px solid var(--color-toolbar-border); border-radius: 12px; overflow: hidden;
+	font: 13px var(--cool-font);
+}
+.eu-icons-top { display: flex; gap: 12px; align-items: center; padding: 12px; }
+.eu-icons-top label { display: flex; gap: 6px; align-items: center; }
+.eu-icons-top input[type=search] {
+	flex: 1; height: 32px; padding: 0 10px; border-radius: 8px;
+	border: 1px solid var(--color-toolbar-border);
+	background: var(--color-main-background); color: var(--color-main-text);
+}
+.eu-icons-count { color: var(--color-text-light); min-width: 80px; text-align: end; }
+.eu-icons-close, .eu-icon { border: 0 !important; background: transparent; color: inherit; cursor: pointer; border-radius: 8px; }
+.eu-icons-close { width: 32px; height: 32px; }
+.eu-icons-grid {
+	flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 12px;
+	display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); grid-auto-rows: 52px;
+}
+.eu-icon { display: flex; align-items: center; justify-content: center; }
+.eu-icon:hover, .eu-icon:focus-visible, .eu-icons-close:hover { background: var(--color-background-hover); color: var(--color-primary); }
+/* The Open tab's folders (layer_use.py) */
+.eu-folders { margin-top: 24px; }
+.eu-folder-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.eu-folder-subs { max-height: 120px; overflow-y: auto; }
+.eu-folder-chip {
+	border: 1px solid var(--color-toolbar-border); border-radius: 8px; padding: 6px 12px; cursor: pointer;
+	background: var(--color-background-lighter); color: var(--color-main-text); font: 13px var(--cool-font);
+}
+.eu-folder-chip:hover { background: var(--color-background-hover); }
+.eu-folder-chip.chosen { border-color: var(--color-primary); color: var(--color-primary); }
+.eu-folder-here { display: flex; align-items: center; gap: 10px; color: var(--color-text-light); font: 13px var(--cool-font); user-select: text; }
+/* The animation pane: more rows in sight, the chosen one plain to see, its pictures drawn light. */
+#CustomAnimationsPanel .ui-treeview-entry { min-height: 24px !important; height: 24px; flex-shrink: 0; padding-block: 0 !important; border-radius: 6px; }
+#CustomAnimationsPanel #custom_animation_list .ui-treeview-expander-column { display: none; }
+#CustomAnimationsPanel #custom_animation_list .ui-treeview-entry { padding-inline: 8px !important; }
+#CustomAnimationsPanel .ui-treeview-entry.selected,
+#CustomAnimationsPanel .ui-treeview-entry.selected:hover {
+	background-color: rgba(var(--color-primary-rgb), 0.28) !important;
+	color: var(--color-main-text) !important;
+	border-color: rgba(var(--color-primary-rgb), 0.7) !important;
+}
+#CustomAnimationsPanel .ui-treeview-entry:not(.selected):hover {
+	background-color: var(--color-background-hover) !important;
+	border-color: transparent;
+}
+.sidebar#CustomAnimationsPanel .ui-grid > #effect_list { height: 112px; }
+.sidebar#CustomAnimationsPanel > .ui-scrollwindow:has(#bxApplied) { min-height: 260px; }
+[data-theme='dark'] #add_effect img,
+[data-theme='dark'] #remove_effect img { filter: brightness(0) invert(0.87); -webkit-mask: none; mask: none; }
+#custom_animation_list .eu-drop-before { box-shadow: inset 0 2px 0 var(--color-primary); }
+#custom_animation_list .eu-drop-after { box-shadow: inset 0 -2px 0 var(--color-primary); }
+#custom_animation_list .ui-treeview-entry { cursor: grab; }
+.eu-add-menu {
+	position: fixed; z-index: 100001; display: flex; gap: 8px; padding: 8px;
+	background: var(--color-background-lighter); color: var(--color-main-text);
+	border: 1px solid var(--color-toolbar-border); border-radius: 12px; font: 13px var(--cool-font);
+	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+}
+.eu-add-menu > div { display: flex; flex-direction: column; min-width: 96px; }
+.eu-add-head { padding: 4px 10px; color: var(--color-text-light); }
+.eu-add-menu button { border: 0 !important; background: transparent; color: inherit; font: inherit; text-align: start; width: 100%; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.eu-add-menu button:hover, .eu-add-menu button:focus-visible { background: var(--color-background-hover); color: var(--color-primary); outline: none; }
+/* the button's own hint does not cover its menu */
+body:has(.eu-add-menu) .cooltip-text { display: none !important; }
+.eu-recover {
+	position: fixed; right: 16px; bottom: 48px; z-index: 100000; padding: 12px; max-width: 520px;
+	background: var(--color-background-lighter); color: var(--color-main-text); font: 13px var(--cool-font);
+	border: 1px solid var(--color-toolbar-border); border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+	user-select: text;
+}
+.eu-recover-row { display: flex; gap: 8px; align-items: center; padding: 4px 10px; }
+.eu-recover-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eu-recover button { border: 1px solid var(--color-toolbar-border); border-radius: 8px; background: transparent; color: inherit; font: inherit; padding: 4px 12px; cursor: pointer; }
+.eu-recover button:hover { background: var(--color-background-hover); color: var(--color-primary); }
+.eu-recover-later { margin: 6px 10px 0; }
+/* The notes' own text is written in the page's colours: black on the dark pane could not be read. */
+[data-theme='dark'] #notespanel-container, [data-theme='dark'] #notespanel-container * { color: var(--color-main-text) !important; }
+/* Jim 2026-11-24 (night). The notes: one plain size, whatever the notes page says. */
+#notespanel-container .ui-editengine-paragraph, #notespanel-container .ui-editengine-paragraph * { font: 13px/1.5 var(--cool-font) !important; }
+#notespanel-container .ui-editengine { padding: 6px 10px; }
+/* One bar: the window's buttons at the end of the tabs. */
+[data-title-bar] #strip { padding-inline-start: 4px; }
+.eu-win { display: flex; align-self: stretch; align-items: center; gap: 2px; margin-inline-start: auto; padding: 0 6px 4px 12px; position: sticky; inset-inline-end: 0; z-index: 3; background: var(--strip-background); }
+.eu-win > div { width: 30px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 8px; cursor: default; }
+.eu-win svg { width: 16px; height: 16px; fill: none; stroke: var(--color-main-text); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.eu-win > div:hover { background: var(--color-background-hover); }
+.eu-win > .eu-win-close:hover { background: #c0392b; }
+[data-title-bar] .tab { cursor: default; }
+/* File as a menu. */
+.eu-file-menu {
+	position: fixed; z-index: 100002; display: flex; max-height: calc(100vh - 60px); overflow: auto; padding: 8px; gap: 8px;
+	background: var(--color-background-lighter); color: var(--color-main-text); border: 1px solid var(--color-toolbar-border);
+	border-radius: 12px; font: 13px var(--cool-font); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+}
+.eu-file-col { display: flex; flex-direction: column; min-width: 190px; }
+.eu-file-recent { min-width: 300px; max-width: 420px; border-inline-start: 1px solid var(--color-toolbar-border); padding-inline-start: 8px; }
+.eu-file-head { padding: 4px 10px; color: var(--color-text-light); }
+.eu-file-menu button { border: 0 !important; background: transparent !important; width: 100% !important; box-sizing: border-box; margin: 0 !important; color: inherit; font: inherit; text-align: start; padding: 7px 10px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; gap: 16px; width: 100%; }
+.eu-file-menu button:hover, .eu-file-menu button:focus-visible { background: var(--color-background-hover) !important; color: var(--color-primary); outline: none; }
+.eu-file-menu button small { color: var(--color-text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; max-width: 180px; }
+.eu-file-menu hr { border: 0; border-top: 1px solid var(--color-toolbar-border); margin: 6px 4px; width: auto; }

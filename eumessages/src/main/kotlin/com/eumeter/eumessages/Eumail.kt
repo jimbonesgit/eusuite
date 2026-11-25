@@ -9,6 +9,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -42,7 +46,19 @@ object Eumail {
 
     /** How mail shows here (MailView.Shows); unset = [MailView.DEFAULT]. */
     fun shows(context: Context): MailView.Shows = MailView.Shows.of(prefs(context).getInt("mailShows", MailView.DEFAULT.key))
-    fun setShows(context: Context, s: MailView.Shows) { prefs(context).edit().putInt("mailShows", s.key).apply(); Store.get(context).bump() }
+    fun setShows(context: Context, s: MailView.Shows) { prefs(context).edit().putInt("mailShows", s.key).apply(); changed(); Store.get(context).bump() }
+
+    /**
+     * WHEN EUMAIL IS ASKED AGAIN (Jim, 2026-11-23: "responsiveness and like calm flows"). eumail's inbox used to be
+     * asked over the seam at every change of eumessages' own store (each message arriving, each tap that wrote
+     * anything), though nothing of eumail's had changed. eumail does not say when its mail changes, so it is asked
+     * again only when something here changes what is asked or what eumail holds (the switches, the inboxes picked,
+     * a mark read or unread sent to it: [changed]), when eumessages comes back to the front (the person may have read
+     * in eumail), and every [EVERY_MS] while a list of mail is on screen.
+     */
+    val asks = kotlinx.coroutines.flow.MutableStateFlow(0)
+    fun changed() { asks.value++ }
+    const val EVERY_MS = 60_000L
 
     /**
      * "Show mail from eumail" (Settings › Mail; Jim, 2026-11-22: mail is off here until asked for). Never
@@ -59,7 +75,7 @@ object Eumail {
         }
         return p.getBoolean(FROM_EUMAIL, false)
     }
-    fun setFromEumail(context: Context, on: Boolean) { prefs(context).edit().putBoolean(FROM_EUMAIL, on).apply(); Store.get(context).bump() }
+    fun setFromEumail(context: Context, on: Boolean) { prefs(context).edit().putBoolean(FROM_EUMAIL, on).apply(); changed(); Store.get(context).bump() }
     private const val FROM_EUMAIL = "mailFromEumail"
 
     /** eumail's mail shows here: the switch is on and eumail is on this phone. Everything that asks eumail goes through this. */
@@ -107,25 +123,29 @@ object Eumail {
         if (!prefs(context).getBoolean("mailPicked", false)) null else prefs(context).getStringSet("mailInboxes", emptySet())
     fun setPicked(context: Context, ids: Set<String>?) {
         prefs(context).edit().apply { if (ids == null) remove("mailInboxes").putBoolean("mailPicked", false) else putStringSet("mailInboxes", ids).putBoolean("mailPicked", true) }.apply()
-        Store.get(context).bump()
+        changed(); Store.get(context).bump()
     }
 
     // ── the seam: blocking, call off the main thread ────────────────────────
     fun accounts(context: Context): List<MailView.Account> = MailView.accounts(EuSeam.call(context, EuApps.EUMAIL, "accounts")?.getString("json"))
 
     /** eumail's threads for the chosen inboxes, newest first, and the unread count; null = eumail absent or silent. */
-    fun inbox(context: Context, max: Int = 60): Pair<List<MailView.Thread>, Int>? {
+    fun inbox(context: Context, max: Int = 60): Pair<List<MailView.Thread>, Int>? =
+        inboxAsIs(context, max)?.let { (t, n) -> heldAsRead(context, t) to n }
+
+    /** [inbox] as eumail gave it, before a Mark all read waiting for its Undo is laid over it ([heldAsRead]). */
+    fun inboxAsIs(context: Context, max: Int = 60): Pair<List<MailView.Thread>, Int>? {
         if (!on(context)) return null
         val extras = MailView.only(picked(context))?.let { Bundle().apply { putStringArrayList("only", it) } }
         val b = EuSeam.call(context, EuApps.EUMAIL, "inbox", max.toString(), extras) ?: return null
-        return heldAsRead(context, MailView.threads(b.getString("json"))) to b.getInt("unread")
+        return MailView.threads(b.getString("json")) to b.getInt("unread")
     }
 
     fun search(context: Context, words: String): List<MailView.Thread> =
         if (words.isBlank() || !on(context)) emptyList() else heldAsRead(context, MailView.threads(EuSeam.call(context, EuApps.EUMAIL, "search", words.trim())?.getString("json")))
 
     /** A Mark all read waiting for its Undo ([HeldRead]) already shows its threads read here. */
-    private fun heldAsRead(context: Context, threads: List<MailView.Thread>): List<MailView.Thread> {
+    fun heldAsRead(context: Context, threads: List<MailView.Thread>): List<MailView.Thread> {
         val held = HeldRead.of(context).heldMail()
         return if (held.isEmpty()) threads else threads.map { if (it.id in held) it.copy(unread = 0) else it }
     }
@@ -140,11 +160,11 @@ object Eumail {
 
     /** The newest mail of each thread (a thread's id names it) unread again in eumail; false = not done. */
     fun markUnread(context: Context, threads: List<String>): Boolean =
-        threads.isEmpty() || EuSeam.call(context, EuApps.EUMAIL, "unread", null, Bundle().apply { putStringArrayList("ids", ArrayList(threads)) }) != null
+        threads.isEmpty() || (EuSeam.call(context, EuApps.EUMAIL, "unread", null, Bundle().apply { putStringArrayList("ids", ArrayList(threads)) }) != null).also { changed() }
 
     /** Every unread mail of these threads (ids as the inbox gave them) read in eumail; false = not done. */
     fun markRead(context: Context, threads: List<String>): Boolean =
-        threads.isEmpty() || EuSeam.call(context, EuApps.EUMAIL, "read", null, Bundle().apply { putStringArrayList("ids", ArrayList(threads)) }) != null
+        threads.isEmpty() || (EuSeam.call(context, EuApps.EUMAIL, "read", null, Bundle().apply { putStringArrayList("ids", ArrayList(threads)) }) != null).also { changed() }
 
     // ── into eumail: links, started from the screen the person is on ────────
     fun open(context: Context, t: MailView.Thread) = EuSeam.open(context, MailView.openLink(t))
@@ -155,6 +175,46 @@ object Eumail {
         if (installed(context) && EuSeam.open(context, MailView.composeLink(to))) return true
         return runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(to, "@,"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
     }
+}
+
+/**
+ * What eumail answers, asked over the seam only when there is reason to think it changed ([Eumail.asks]): when
+ * [keys] change, when something here changed what eumail holds or what is asked of it, when eumessages comes back
+ * to the front, and every [Eumail.EVERY_MS] while this is on screen and in front. Never at a change of eumessages'
+ * own store. [keep] as in [loaded]: drawn at once with the last answer.
+ */
+@Composable
+internal fun <T> askedOfEumail(vararg keys: Any?, initial: T, keep: String? = null, read: () -> T): T {
+    val asked by Eumail.asks.collectAsState()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var back by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycle) {
+        var away = false
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> away = true
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> if (away) { away = false; back++ }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(watch)
+        onDispose { lifecycle.removeObserver(watch) }
+    }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(Eumail.EVERY_MS)
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) tick++
+        }
+    }
+    @Suppress("UNCHECKED_CAST")
+    val start = if (keep != null && Kept.has(keep)) Kept.get(keep) as T else initial
+    val state by produceState(start, asked, back, tick, *keys) {
+        val r = withContext(Dispatchers.IO) { read() }
+        if (keep != null) Kept.put(keep, r)
+        value = r
+    }
+    return state
 }
 
 /** [Eumail.stopShowing], and the chip that says so with Undo: from the Email side's gear and from a mail row's menu. */

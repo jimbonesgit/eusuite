@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -137,7 +136,7 @@ internal fun coords(lat: Double, lon: Double): String =
     if (lat.isNaN() || lon.isNaN()) "–" else String.format(Locale.ROOT, "%.2f°%s %.2f°%s", abs(lat), if (lat >= 0) "N" else "S", abs(lon), if (lon >= 0) "E" else "W")
 
 internal fun stamp(millis: Long): String =
-    DateTimeFormatter.ofPattern(com.eumeter.look.EuClock.pattern("d MMM yyyy, HH:mm", "d MMM yyyy"), Locale.getDefault()).format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
+    DateTimeFormatter.ofPattern(com.eumeter.look.EuClock.pattern(com.eumeter.common.EuDate.withTime(), com.eumeter.common.EuDate.PATTERN), Locale.getDefault()).format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
 /**
  * WHERE SOMETHING COMES FROM, as plain label → value rows, all selectable.
@@ -418,7 +417,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
 
     val colors = graphColors()
     val units = store.units
-    val longDate = remember { DateTimeFormatter.ofPattern("d MMMM yyyy", locale) }
+    val longDate = remember { DateTimeFormatter.ofPattern(com.eumeter.common.EuDate.PATTERN, locale) }
     fun letter(m: Int) = Month.of(m).getDisplayName(DateTextStyle.NARROW, locale)
     fun monthName(m: Int) = Month.of(m).getDisplayName(DateTextStyle.FULL_STANDALONE, locale)
     fun dayMonth(d: LocalDate) = "${d.dayOfMonth} ${monthName(d.monthValue)}"

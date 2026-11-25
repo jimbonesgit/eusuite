@@ -33,12 +33,19 @@ class FamilyOffers : EuOffers {
         return buildList {
             if (store.shareWithEumeter) add("use")
             add(com.eumeter.common.NotifBell.Through.METHOD)
+            addAll(com.eumeter.seam.EuSwitches.OPS)
         }
     }
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
+        // eumeter's "What is recorded": Settings › Mirror › "Let eumeter record these", the same setter (eumeter alone)
+        if (method in com.eumeter.seam.EuSwitches.OPS) {
+            val store = Store.get(ctx)
+            return com.eumeter.seam.EuSwitches.answer(method, arg, caller,
+                listOf(com.eumeter.common.FamilySwitches.Offer("use", { store.shareWithEumeter }, { store.shareWithEumeter = it })))
+        }
         if (method == com.eumeter.common.NotifBell.Through.METHOD) {
             if (caller != com.eumeter.common.EuApps.EUHOME.androidPackage) return null
             return Bundle().apply { putString(com.eumeter.common.NotifBell.Through.KEY_KEYS, com.eumeter.common.NotifBell.Through.format(Store.get(ctx).throughConvs())) }

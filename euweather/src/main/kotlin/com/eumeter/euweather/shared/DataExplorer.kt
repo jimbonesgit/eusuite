@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -505,7 +504,7 @@ private fun trendText(t: com.eumeter.euweather.core.Trend, q: Query, panel: Plot
         Kind.TEMP -> (if (t.perDecade >= 0) "+" else "−") + units.tempDiff(t.perDecade).trimEnd('°') + " " + units.temp.label
         else -> (if (t.perDecade >= 0) "+" else "−") + String.format(Locale.ROOT, "%.2f", abs(units.show(k, t.perDecade) - units.show(k, 0f))) + " " + (panel?.unit ?: units.unitOf(k))
     }
-    val span = if (panel?.xKind == XKind.YEAR) "${t.from.roundToInt()}–${t.to.roundToInt()}" else "${LocalDate.ofEpochDay(t.from.toLong())} to ${LocalDate.ofEpochDay(t.to.toLong())}"
+    val span = if (panel?.xKind == XKind.YEAR) "${t.from.roundToInt()}–${t.to.roundToInt()}" else "${com.eumeter.common.EuDate.date(LocalDate.ofEpochDay(t.from.toLong()))} to ${com.eumeter.common.EuDate.date(LocalDate.ofEpochDay(t.to.toLong()))}"
     return "${if (t.label.isNotEmpty() && t.label != q.y.short) "${t.label}: " else ""}Fitted line $per a decade ($span, ${t.fit.n} points, r = ${String.format(Locale.ROOT, "%.2f", t.fit.r)})"
 }
 

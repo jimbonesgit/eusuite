@@ -73,8 +73,8 @@ fun offsetLabel(offsetMin: Int): String {
 fun showAtRecordedOffset(
     ts: Long,
     offsetMin: Int?,
-    pattern: String = "yyyy-MM-dd HH:mm:ss",
-    dateOnly: String = "yyyy-MM-dd",
+    pattern: String = com.eumeter.common.EuDate.withTime("HH:mm:ss"),
+    dateOnly: String = com.eumeter.common.EuDate.PATTERN,
 ): String = formatAtRecordedOffset(ts, offsetMin, com.eumeter.look.EuClock.pattern(pattern, dateOnly))
 
 fun formatAtRecordedOffset(

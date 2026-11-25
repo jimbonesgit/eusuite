@@ -12,7 +12,9 @@
 # The Qt Company's own open-source binaries (LGPL), from download.qt.io, by
 # aqtinstall, which checks each archive against the server's checksums.
 # A newer patch release = change QT_VERSION here and rebuild (minutes: the
-# engine is not rebuilt). Keep it on the line upstream's Flatpak names
+# engine is not rebuilt). These binaries have NO H.264/AAC (config_qtwebengine.summary:
+# "Proprietary Codecs ... no"; checked headless 2026-11-23: an MP4 fails, WebM plays), so a
+# slideshow's MP4 videos never play with them: docs/EUOFFICE.md §17.8. Keep it on the line upstream's Flatpak names
 # (qt/flatpak/com.collaboraoffice.Office.json: runtime-version).
 set -euo pipefail
 QT_VERSION="${EUOFFICE_QT_VERSION:-6.11.3}"

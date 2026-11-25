@@ -51,6 +51,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- a weather app, for any launcher's weather button (Android 13's own category) -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.APP_WEATHER" />
+            </intent-filter>
             <!-- family links to a place's page (eu://euweather/place/<key>): from a
                  tile on eumeter's home, a note, another family app. Not BROWSABLE. -->
             <intent-filter>

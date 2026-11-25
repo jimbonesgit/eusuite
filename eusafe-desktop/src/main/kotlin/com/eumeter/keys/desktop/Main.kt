@@ -299,15 +299,28 @@ fun pickFileNative(): String? {
     return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.absolutePath else null
 }
 
-fun main() {
+/**
+ * An entry a family link asked for (`eu://eusafe/item/<uid or title>`, eu-desk FamilyOpen), as the model's
+ * `wanted` ("item:<id>"): shown once the vault is open, so it is always behind the lock. Null for anything else.
+ */
+internal fun wantedOf(link: String?): String? =
+    com.eumeter.common.EuLink.parse(link)?.takeIf { it.app == com.eumeter.common.EuApps.EUSAFE.name && it.kind == "item" && it.id.isNotBlank() }
+        ?.let { "item:" + it.id }
+
+fun main(args: Array<String>) {
     // FIRST, before anything is read or made: eusafe was eulock until 2026-11-22. What that kept on this
     // computer (~/.config/eulock: how it opens here; ~/.local/share/eulock: the vault's private copy, the
     // backups it carries) is renamed to eusafe's folders: a rename, never a copy or a delete (eu-desk
     // OldHome). Folders under both names are left exactly as they are, and said in the window.
     val adopted = com.eumeter.desk.OldHome.adoptFor(com.eumeter.common.EuApps.EUSAFE)
     // One eusafe per person: opening it again brings the running one forward.
+    // A link to an entry while eusafe runs: that window shows it (after its unlock) and comes forward; never a second window.
+    val startWanted = wantedOf(com.eumeter.desk.FamilyOpen.linkArg(args))
+    if (startWanted != null && com.eumeter.desk.FamilySocket.isRunning("eusafe") && com.eumeter.desk.FamilyOpen.handOver("eusafe", args)) return
     if (Bridge.showRunning()) return
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eusafe") { com.eumeter.look.EuTide.enabled = it }
+    // this program's theme: dark unless the person chose light or the computer's (eu-look EuTheme, eu-desk ThemePref)
+    com.eumeter.look.EuTheme.keptIn(com.eumeter.desk.ThemePref.get("eusafe")) { com.eumeter.desk.ThemePref.set("eusafe", it) }
     // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
     com.eumeter.desk.DeskClock.follow()
     application {
@@ -315,11 +328,21 @@ fun main() {
         var visible by remember { mutableStateOf(true) }
         var raised by remember { mutableStateOf(0) }
         val platform = remember { DesktopPlatform() }
-        val model = remember { LockModel(platform, scope).also { it.start(); adopted.notice?.let(it::fail) } }
-        // eusafe's family socket (eu-desk): hello / status / show, nothing
-        // of the vault — eubrowser's filling keeps its own paired bridge.
+        val model = remember { LockModel(platform, scope).also { it.start(); adopted.notice?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
+        // eusafe's family socket (eu-desk): hello / status / show, and Protect's
+        // switches for eumeter's "What is recorded" (ProtectSwitches) — nothing
+        // of the vault; eubrowser's filling keeps its own paired bridge.
         remember {
-            com.eumeter.desk.FamilySocket("eusafe") { op, _ ->
+            com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open") { op, req ->
+                val runner = model.protect?.runner
+                if (runner != null) com.eumeter.desk.DeskSwitches.answer(op, req, com.eumeter.keys.ui.ProtectSwitches.offers(runner) {
+                    if (runner.deviceId.isNotEmpty()) Thread({ runCatching { runner.runDue() } }, "eusafe-protect-soon").apply { isDaemon = true }.start()
+                })?.let { return@FamilySocket it }
+                // a family link to an entry (eu-desk FamilyOpen): shown in this window once it is unlocked
+                if (op == "open") {
+                    val w = wantedOf(req.optString("link")) ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-link")
+                    model.wanted = w; visible = true; raised++; return@FamilySocket com.eumeter.desk.FamilySocket.ok()
+                }
                 if (op == "show") { visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
             }.start()
         }
@@ -348,9 +371,11 @@ fun main() {
             icon = painterResource("eusafe-icon.png"),
             state = rememberWindowState(size = DpSize(560.dp, 760.dp)),
         ) {
+            // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
+            androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eusafe"); onDispose { m.close() } }
             LaunchedEffect(raised) { if (raised > 0) { window.isMinimized = false; window.toFront(); window.requestFocus() } }
             // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
-            com.eumeter.look.EuFamily(androidx.compose.foundation.isSystemInDarkTheme()) {
+            com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
                 androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) { com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EulockApp(model) } }
             }
         }
@@ -371,7 +396,7 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
         if (s.clients.isEmpty()) Hint("No browser allowed yet. eubrowser asks the first time it connects.")
         s.clients.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(c.name + " · allowed " + java.text.DateFormat.getDateInstance().format(java.util.Date(c.added)), modifier = Modifier.weight(1f))
+                Text(c.name + " · allowed " + com.eumeter.common.EuDate.date(c.added), modifier = Modifier.weight(1f))
                 IconAction(Icons.Outlined.Delete, "Remove ${c.name}", onClick = { change { it.copy(clients = it.clients - c) } }, tint = MaterialTheme.colorScheme.error)
             }
         }

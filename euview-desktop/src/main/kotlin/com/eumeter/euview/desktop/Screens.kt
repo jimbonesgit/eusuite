@@ -195,6 +195,7 @@ fun StartScreen(win: Win) {
                 EuSection("Settings", modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                 EuSwitchRow("Remember the files I open", Session.keepRecents, { Session.changeKeepRecents(it) },
                     about = "Their names and where they are, on this computer only. Off clears the list.")
+                com.eumeter.look.EuThemeRow(device = "computer")
                 EuTonesRow()
                 Spacer(Modifier.height(96.dp))
             }

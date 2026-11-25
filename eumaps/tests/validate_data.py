@@ -322,7 +322,7 @@ HANT_ONLY = "藥館車銀醫廁書園場機郵劇鐵電麵飯門樓國廣樂兒�
 HANS_ONLY = "药馆车银医厕书园场机邮剧铁电饭门楼国广乐儿宠货诊图学桥买卖纪销术伞阳镜钥钱币柜厅饼杂笔纸礼宝龙点灯摄会议办员码号线运动网装区领钓渔鲜鸡鱼麦"
 UI_IDS = {"usually", "sometimes", "what_for", "likely", "on_signs", "read_as", "in_language"}
 # The Layers sheet (web/src/layers.js LAYER_STRINGS; tests/layers.test.js checks en.json holds every one).
-UI_IDS |= {"layers_title", "layers_base", "layers_shown", "layers_far", "layers_globe", "layers_globe_note", "layers_in_base", "layers_no_tiles", "base_dark", "base_liberty", "base_liberty_note", "base_positron", "base_bright", "ov_transit", "ov_transit_note", "ov_cycling", "ov_cycling_note", "ov_walking", "ov_walking_note", "ov_water", "ov_water_note", "ov_nature", "ov_nature_note", "ov_borders", "ov_borders_note", "ov_relief", "ov_relief_note"}
+UI_IDS |= {"layers_title", "layers_base", "layers_shown", "layers_far", "layers_globe", "layers_globe_note", "layers_in_base", "layers_no_tiles", "base_dark", "base_liberty", "base_liberty_note", "base_positron", "base_bright", "base_satellite", "base_satellite_note", "ov_transit", "ov_transit_note", "ov_cycling", "ov_cycling_note", "ov_walking", "ov_walking_note", "ov_water", "ov_water_note", "ov_nature", "ov_nature_note", "ov_borders", "ov_borders_note", "ov_relief", "ov_relief_note"}
 WORD_SECTIONS = ("kinds", "things", "labels", "signs", "thing_labels")
 
 
@@ -559,6 +559,7 @@ def check_languages(index, kinds, known, kind_ids, offer_ids, groups, things, in
                 if l not in langs:
                     err("countries.json", f"{code}: language {l!r} has no words file")
         check_country_grid({c.split("-")[0] for c in countries.get("languages", {})})
+        check_world_places()
 
     # One folded word, several languages: do they mean the same? A word that means DIFFERENT
     # things in two languages (no kind or thing in common) must be acknowledged in
@@ -726,6 +727,99 @@ def check_country_grid(sign_countries):
             err("country_grid.bin", f"{name}: {got!r}, expected {want!r}")
     for c in sorted(sign_countries - set(codes)):
         err("country_grid.bin", f"{c} has sign words (countries.json) but is not a country of the grid")
+    # Where each country is, for finding it by name (bake/bake_country_points.py, from the grid alone).
+    pts_path = os.path.join(DATA, "country_points.json")
+    if not os.path.exists(pts_path):
+        return err("country_points.json", "missing (bake/bake_country_points.py writes it)")
+    doc = json.load(open(pts_path, encoding="utf-8"))
+    pts, none = doc.get("countries", {}), set(doc.get("none", []))
+    if set(pts) - set(codes) or set(pts) | none != {c for c in codes if c} or len(none) > 5:
+        err("country_points.json", f"not the grid's countries: extra {sorted(set(pts) - set(codes))}, missing {sorted({c for c in codes if c} - set(pts) - none)}, none {sorted(none)}")
+    for c, v in pts.items():
+        if not (isinstance(v, list) and len(v) == 6 and all(isinstance(x, (int, float)) for x in v) and -90 <= v[0] <= 90 and -180 <= v[1] <= 180 and v[3] <= v[0] <= v[5]):
+            err("country_points.json", f"{c}: {v!r} is not [lat, lon, west, south, east, north] around its point")
+        elif at(v[0], v[1]) not in (c, None):
+            err("country_points.json", f"{c}: its point {v[0]}, {v[1]} lies in {at(v[0], v[1])!r}")
+    for name, (code, lat, lon) in {"France": ("FR", 46.6, 2.4), "Japan": ("JP", 36.5, 138.0), "Peru": ("PE", -9.5, -75.0)}.items():
+        p = pts.get(code)
+        if not p or abs(p[0] - lat) > 3 or abs(p[1] - lon) > 4:
+            err("country_points.json", f"{name}: {p!r}, expected near {lat}, {lon}")
+
+
+def check_world_places():
+    """The world's cities, towns and provinces (bake/bake_world_places.py, Natural Earth; read by web/src/names.js worldEntries)."""
+    name = "world_places.json"
+    path = os.path.join(DATA, name)
+    if not os.path.exists(path):
+        return err(name, "missing (bake/bake_world_places.py writes it)")
+    size = os.path.getsize(path)
+    if size > 1_000_000:
+        err(name, f"{size:,} bytes: over the 1 MB it is allowed (it rides in the APK and the offline cache)")
+    doc = json.load(open(path, encoding="utf-8"))
+    src = doc.get("source", {})
+    if src.get("name") != "Natural Earth" or not src.get("version") or not src.get("files"):
+        err(name, f"source must name Natural Earth, its version and the files used: {src!r}")
+    langs = doc.get("langs")
+    if langs != ["en", "de", "fr", "ja"]:
+        err(name, f"langs {langs!r}: names.js reads them in this order")
+    regions, places = doc.get("regions", []), doc.get("places", [])
+    if len(regions) < 3000 or len(places) < 5000:
+        return err(name, f"only {len(regions)} regions and {len(places)} places")
+    at, codes = country_grid(os.path.join(DATA, "country_grid.bin"))
+    is_num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
+    is_cc = lambda c: isinstance(c, str) and len(c) == 2 and c.isupper()
+    for i, r in enumerate(regions):
+        if not (isinstance(r, list) and len(r) == 10 and isinstance(r[0], str) and r[0].split("|")[0]
+                and all(is_num(x) for x in r[1:7]) and -90 <= r[1] <= 90 and -180 <= r[2] <= 180 and all(isinstance(x, int) for x in r[3:7]) and r[3] + r[5] >= 0 and r[4] + r[6] >= 0
+                and is_cc(r[7]) and isinstance(r[8], int) and isinstance(r[9], int) and -1 <= r[9] < len(regions)):
+            err(name, f"region {i}: {r!r} is not [names, lat, lon, west, south, east, north (tenths of a degree from the point; the point may lie outside), cc, scalerank, up]")
+            break
+    off = 0
+    for i, p in enumerate(places):
+        if not (isinstance(p, list) and len(p) == 7 and isinstance(p[0], str) and p[0].split("|")[0]
+                and is_num(p[1]) and is_num(p[2]) and -90 <= p[1] <= 90 and -180 <= p[2] <= 180
+                and (p[3] == "" or is_cc(p[3])) and isinstance(p[4], int) and -1 <= p[4] < len(regions)
+                and isinstance(p[5], int) and p[5] >= 0 and p[6] in (0, 1, 2) and (p[3] or p[4] >= 0)):
+            err(name, f"place {i}: {p!r} is not [names, lat, lon, cc or \"\", region, population in thousands, capital]")
+            break
+        if "|" in p[0] and len(p[0].split("|")) < 5:
+            err(name, f"place {i}: {p[0]!r} has fewer than local + en, de, fr, ja names")
+            break
+        cc = p[3] or regions[p[4]][7]
+        got = at(p[1], p[2])
+        if got is not None and got != cc:
+            off += 1
+    # Natural Earth's points against the country grid: a few lie across a border or on another's coast cell.
+    if off > len(places) * 0.03:
+        err(name, f"{off} of {len(places)} places lie in another country by the country grid")
+    if any(places[i][5] < places[i + 1][5] for i in range(len(places) - 1)):
+        err(name, "places must be listed biggest first")
+
+    def find(local_or_en, cc):
+        for p in places:
+            f = p[0].split("|")
+            if (local_or_en in (f[0], f[1] if len(f) > 1 else "")) and (p[3] or regions[p[4]][7]) == cc:
+                return p, f
+        return None, None
+    for want, cc, lat, lon, ja in [("Paris", "FR", 48.86, 2.35, "パリ"), ("Tokyo", "JP", 35.69, 139.7, "="), ("Lima", "PE", -12.05, -77.04, "リマ"),
+                                   ("Bangkok", "TH", 13.75, 100.5, "バンコク"), ("Naples", "IT", 40.85, 14.27, "ナポリ"), ("Leipzig", "DE", 51.34, 12.37, "ライプツィヒ")]:
+        p, f = find(want, cc)
+        if not p:
+            err(name, f"{want} ({cc}) is missing")
+        elif abs(p[1] - lat) > 0.3 or abs(p[2] - lon) > 0.3 or (len(f) > 4 and f[4] != ja):
+            err(name, f"{want}: {p!r}, expected near {lat}, {lon} and Japanese {ja!r}")
+    paris, _ = find("Paris", "FR")
+    if paris and regions[paris[4]][0].split("|")[0] != "Île-de-France":
+        err(name, f"Paris lies in {regions[paris[4]][0]!r}, expected Île-de-France")
+    by = {r[0].split("|")[0]: r for r in regions}
+    for rn, lat, lon in [("Sachsen", 51.0, 13.4), ("Texas", 31.0, -99.0), ("東京都", 35.68, 139.6), ("Île-de-France", 48.7, 2.5)]:
+        r = by.get(rn)
+        if not r:
+            err(name, f"region {rn} is missing")
+            continue
+        w, s_, e, n = r[2] - r[3] / 10, r[1] - r[4] / 10, r[2] + r[5] / 10, r[1] + r[6] / 10
+        if not (w <= lon <= e and s_ <= lat <= n) or e - w > 20:
+            err(name, f"region {rn}: bounds {w:.1f}, {s_:.1f}, {e:.1f}, {n:.1f} do not hold {lat}, {lon} (or are far too wide)")
 
 
 def finish():

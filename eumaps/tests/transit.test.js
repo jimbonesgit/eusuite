@@ -367,6 +367,7 @@ export async function transitTests({ ok, eq, section }) {
     eq([endOf({ start: '20261116', days: 14 }), st(Date.UTC(2026, 10, 25, 12)).state, st(Date.UTC(2026, 10, 30, 12)).state, st(Date.UTC(2026, 11, 6, 12)).state, st(Date.UTC(2026, 11, 7, 12)).state, st(Date.UTC(2026, 10, 20, 12)).state],
       ['20261129', 'ok', 'ending', 'ending', 'ended', 'early'], 'the window: fine, then "Ends …" in its last week, "Ended …" after its last day (6 Dec), and not yet begun');
     eq(dayWords('20261212', NOW), '12 Dec', '"Ends 12 Dec"');
+    eq(dayWords('20270105', NOW), '2027/01/05', 'a day in another year in full, the family way (yyyy/MM/dd)');
     // keep up to date: off → nothing asked; on → once a day
     asked.length = 0;
     eq([await shelf.keepUpToDate(), asked.length], [[], 0], '"Keep up to date" off (the default): nothing is asked at start');

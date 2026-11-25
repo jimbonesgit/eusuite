@@ -1414,6 +1414,11 @@ class HomeViewModel @Inject constructor(
                     modifiedAt = m.createdAt.takeIf { it > 0L },
                 ))
             }
+            // "What is recorded" (docs/TRACKED.md): found by search from home, not from inside a room
+            if (roomId == null) add(com.eumeter.ui.cabinet.SearchEntry(
+                key = com.eumeter.ui.tracked.Tracked.SEARCH_KEY, kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
+                name = com.eumeter.ui.tracked.Tracked.TITLE, text = com.eumeter.ui.tracked.Tracked.SEARCH_WORDS, place = "Settings",
+            ))
         }
     }
 

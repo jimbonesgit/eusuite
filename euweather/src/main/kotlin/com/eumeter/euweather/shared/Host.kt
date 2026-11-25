@@ -71,6 +71,9 @@ interface WeatherHost {
     /** Settings › Widgets (the phone's home-screen widgets); nothing where there are none. */
     @Composable fun WidgetsFold()
 
+    /** Does [WidgetsFold] draw anything here (so settings search offers "Widgets" only where there are some)? */
+    val hasWidgets: Boolean get() = false
+
     /** Is there a real map (the phone's WebView with eumaps' base)? Without one the Map page is the radar round a place ([RadarPage]). */
     val hasMap: Boolean
 

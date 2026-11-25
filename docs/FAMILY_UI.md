@@ -271,6 +271,14 @@ eubrowser) stay the system's: never themed.
   one line. A section's act that leaves the page or starts work (opens a
   picker, another app, an import, a sync) is a button, weighed by §10.
 - A destructive action is last, in `error`, with the trash icon.
+- **Long settings are organised** (`EuSettingsPages`, eu-look
+  `EuSettings.kt`; eumessages on the phone is the first user, 2026-11-23):
+  the first page is a few named groups (a small icon, the name, one quiet
+  line of what is inside) under a search field that reads every setting
+  and opens its group's page at it; each group's page is the column
+  described above. Groups are in the app's own order, never A to Z;
+  moving into a group removes and renames nothing. How an app adopts it
+  is written at the top of that file.
 - List section head (in lists and browsers, not settings): labelMedium
   SemiBold `onSurfaceVariant` over a hairline.
 
@@ -722,12 +730,27 @@ of thousands of tiles passes `lazy = true` (`PanelGridLayout`'s
 
 **A page of content as tiles** (euweather's place page, 2026-11-22;
 `docs/GRID_PRINCIPLE.md`): arranged in the same edit mode (`EditTileGrid`,
-`EditPickBar`, `UndoChip`, `EditDoneButton`), as a plan of named tiles,
-and DRAWN by `PanelGridLayout` with `contentRows = true`: a tile keeps its
-columns and is as tall as what it says, a row begins where the tallest tile
-ending above it ends. The mode is off unless asked for; a grid of tiles
-(eumeter's home and every other) never passes it. No layout of an app's own
-here either.
+`EditPickBar`, `UndoChip`, `EditDoneButton`) and DRAWN by `PanelGridLayout`
+with `contentRows = true`: a tile keeps its columns and is as tall as what
+it says, a row begins where the tallest tile ending above it ends. The mode
+is off unless asked for; a grid of tiles (eumeter's home and every other)
+never passes it. No layout of an app's own here either.
+
+**Arranging keeps sizes and places** (Jim, 2026-11-23). In every app the
+tiles are arranged at the size and place they have when looked at. For a
+grid of tiles that is the same cells in both; for a page of content
+`EditTileGrid` is handed the page's own rows (`rowTops`) and draws the
+tiles' own faces.
+
+**A hold arranges wherever the screen has no other use for it** (Jim,
+2026-11-23): ui-core's `arrangeOnHold` on the whole page, `ownsHold` on a
+part whose hold is its own (words that a hold selects). The rule, and
+euweather's page tile by tile, are in `docs/GRID_PRINCIPLE.md` §1.
+
+**A resize pushes down, live** (Jim, 2026-11-23): what a growing corner
+covers goes straight down, shown while the corner is dragged and put back
+if it comes back (`GridEdit.settleDown`, eubrowser's rule). A move still
+bumps to the nearest free cell.
 
 **A right-click on a tile** is its hold on the desktop: `panelGestures`
 waits for the press with `awaitPanelDown` (primary, secondary or middle;
@@ -866,3 +889,135 @@ The layer apps (eubrowser, eumail, euoffice) are other people's code: times
 inside their own screens stay, and the option that covers the system's
 clock says so. eumaps' web app does not follow yet (it would need the
 state passed into the page). What Android itself draws is §11.4's subject.
+
+## 16. Tabs
+
+Jim, 2026-11-23: "tab styles between apps consistentify, for all apps do
+consistency check". Three different things are called tabs; each has ONE
+look.
+
+**Tabs a person opens** (each a place of its own, closed and moved at
+will): `EuTabStrip` (eu-look `EuTabStrip.kt`). eumeter desktop's window
+strip is the model, and the standard is what it does:
+
+- a band in `surface`; the chosen tab is the page's colour (`background`)
+  continuing up into it, the others have no fill;
+- one width for every tab, 120 dp, 6 dp apart (`EuTabs`); the top two
+  corners round, 8 dp; `labelMedium`, one line, ellipsis;
+- a 12 dp ✕ on each tab while there are two or more; a middle click closes
+  too; a + after the last tab opens a new one;
+- more tabs than fit: the strip scrolls sideways, the wheel moves it, and
+  the chosen tab is brought into view;
+- drag to reorder: the dragged tab follows the pointer and swaps with a
+  neighbour as it crosses the neighbour's middle.
+
+**A page's fixed sections** (two to four, always all there): Material
+`TabRow` + `Tab` with `EuLabel`, the underline in the accent (eumeter's
+Manage screen is the model). Pages of one note, which grow: the same in
+`ScrollableTabRow`, `edgePadding = 0`.
+
+**An app's main areas**: a bottom `NavigationBar` on the phone; on a
+desktop window the same bar, or a `NavigationRail` where the areas are many
+(eumeter). One of a few values in a form is a
+`SingleChoiceSegmentedButtonRow` or chips (§8, §9): a choice, not a tab.
+
+### Inventory (2026-11-23)
+
+| App · where | Drawn by | Height · shape | Chosen | Close · new | Too many | Verdict |
+|---|---|---|---|---|---|---|
+| eumeter desktop · the window's tabs (`desktop/…/ui/App.kt` ~1640) | its own Row (the model) | 24 dp · top corners 8 dp · 120 dp wide, 6 dp gap | page colour (a room's colour, the note's paper, or cut out over a home picture) | ✕ 12 dp when ≥ 2, Ctrl+W · + 18 dp after the tabs, Ctrl+T | scrolls, wheel, side buttons; drag to reorder | the model. Not yet drawn by `EuTabStrip`: its room colours, picture cut-out, tooltips and keyboard are wired into the strip (larger; listed below) |
+| eufiles phone + desktop · folder tabs (`ui-core/…/filesmanager/ManagerUi.kt` `TabStrip`) | was its own Row | was 40 dp · a pill, all corners 10 dp · 180 dp wide | was `secondaryContainer` | was ✕ in a 32 dp button, middle click · + pinned at the far right | was: scrolls only with a sideways wheel; no reorder | **moved onto `EuTabStrip`** (2026-11-23): the model's look, wheel, drag to reorder, middle click kept |
+| eumeter phone · Manage: Metrics / Surveys / Rooms / Tags, and All / Active / Archived (`app/…/manage/ManageScreen.kt`) | Material `TabRow` | 48 dp · underline | accent underline and label | — | all fit | the model for sections |
+| eumeter desktop · Metrics: All / Active / Archived (`desktop/…/ui/MetricsScreen.kt`) | Material `TabRow` | the same | the same | — | — | same as the phone |
+| eumessages phone + desktop · Messages / Email | Material `TabRow` + `EuLabel` | the same | the same | — | — | same |
+| eumeter phone + desktop · a note's pages (`NoteEditorScreen.kt`, `StandingNotesScreen.kt`) | Material `ScrollableTabRow`, `edgePadding = 0` | 48 dp · underline | accent | pages are added and removed from the formatting bar | scrolls | same on both |
+| eutime phone + desktop · Clock / Alarms / Timers / Stopwatch / Metronome | Material `NavigationBar` (bottom), both | 80 dp · icon over label | Material's pill behind the icon | — | — | main areas; the desktop keeps the phone's bar (it draws the phone's screens) |
+| eumeter desktop · Home / Log / Notes / … | Material `NavigationRail`, collapsible, scrolls | — | Material's pill | — | scrolls | main areas |
+| eumeter (both), ui-core · schedule kind, timer form, value kind, panel settings | `SingleChoiceSegmentedButtonRow` | Material | Material | — | — | choices, not tabs |
+| eumaps (web) · list / map, result views | `.seg` pill (32 px, outline, the chosen in amber) | — | amber tint | — | — | a choice; web |
+| euview desktop · a file per tab (`euview-desktop/…/Main.kt` `Tabs`) | `EuTabStrip` (2026-11-23, FAM-9) | the model's | the model's | ✕ when ≥ 2, Ctrl+W · +, Ctrl+T · Ctrl+Tab cycles | scrolls; drag to reorder | one window; a file opened from anywhere is a new tab of it (until then a window per file) |
+| euweather, eusafe, eusync, euhome | — | — | — | — | — | no tabs (euweather's places are a pager with its own marks, §11); a link switches the open window to its place / entry and raises it |
+| eubrowser, eumail, euoffice | the engine's own tab strips (Firefox, Thunderbird, Collabora), tinted by our layer | theirs | accent line / page colour | theirs | theirs | other people's chrome; only colours are ours |
+
+**Still differs.**
+
+- **eumeter desktop's window strip is not `EuTabStrip` yet.** Same numbers,
+  two implementations. Moving it means carrying a tab's own colours (room,
+  note paper), the cut-out over a home picture, its tooltips and the X11
+  side-button scroll into the shared component as options.
+- **Tabs a person opens exist in three apps.** eumeter, eufiles and (since
+  FAM-9) euview; euweather, eutime, eusafe and eumessages have one page each; if
+  one of them gains tabs ("prefer new tabs to new windows"), it takes
+  `EuTabStrip`.
+
+## 17. Dates
+
+Jim, 2026-11-23: "across all apps preferred default date format should be
+yyyy/mm/DD, Japanese style, it's the least ambiguous and sorts
+alphabetically chronologically".
+
+A full date (one that names its year) is written **`2026/11/23`** on every
+screen of every app: eu-common `EuDate` (`EuDate.date(…)`; `EuDate.PATTERN`
+`yyyy/MM/dd`, `WITH_DAY` "Mon 2026/11/23", `WITH_LONG_DAY`, `withTime()`
+"2026/11/23 14:05" where a formatter is built from a pattern), and eu-look
+`EuClock.fullDate(ms, time)` where a time rides with it (the time goes
+while the clock is hidden, §15). No screen builds a full date from a
+locale's style (`DateFormat.MEDIUM`, `FormatStyle.LONG`) or a pattern of
+its own.
+
+- **Display only.** What is stored, exported, named or synced keeps its
+  form (`yyyy-MM-dd` keys, file names, CSV columns, period labels and
+  period reports written into the record).
+- **Stays as it is:** "Today", "Yesterday", weekday names, times of day,
+  and a date with no year ("3 Mar", "Mon 3 Mar": a month's name is not
+  ambiguous). A month alone stays "Mar 2026".
+- A date field a person TYPES into keeps the form it asks for (eumeter
+  desktop's import ask: `yyyy-MM-dd HH:mm`; euweather's exact dates).
+
+## 18. On the desktop: icons, notifications, windows
+
+- **The launcher and window icon** of every family app is its mark on the
+  family's rounded dark tile (`#0D0A08`, corner 22 % of the side), as the
+  phone's icon is the mark on that ground. eumeter and eusync, whose marks
+  stood on nothing, got the tile on 2026-11-23 (`eumeter-tile.png`,
+  `eusync-tile.png`); the mark alone (`…-icon.png`) is what an app draws
+  inside itself. Tray icons stay the system's kind (a bare glyph).
+  Every icon, phone and desktop, is drawn to one standard by
+  `scripts/family_icons.py`: the tile is the canvas, the mark's span 63 % of
+  the tile, centred (LAUNCHER_AND_ICONS.md §7); never draw one by hand.
+- **A notification carries the glowing orb** (eu-look `EuOrb`, the light a
+  tile wears while its app has a notification): eu-desk `FamilyNotify`
+  (`post`, or `FamilyNotify.orb` for an app with its own connection to the
+  notification service). A person's face, where eumessages has one, takes
+  its place. Which app it is from is said by the app's name and mark.
+- **A window reopens as it was left**: size, place, maximised. eu-desk
+  `WindowMemory.follow(window, "<app>")`, one line inside each app's
+  `Window`; eumeter's own code (its `Main.kt`) is the rule it was written
+  from.
+
+## 19. Dark by default
+
+Jim, 2026-11-23: "users get freedom for light but defaults for everything
+always is in the dark mode style."
+
+- **Every family app starts dark**, on the phone and on the desktop, even
+  when the system is light: its screens, its start screen, the window's
+  ground before the first frame, its desktop icon (the dark tile, §18) and
+  its widgets.
+- **Light is a choice, and so is following the system.** Where an app has a
+  theme setting, Dark is listed first and is the default; Light and "As the
+  phone" / "As the computer" stay offered. An app without a setting of its
+  own uses the shared one: eu-look `EuTheme` + `EuThemeRow` (Dark · Light ·
+  As the system) beside the tones switch, kept by eu-seam / eu-desk
+  `ThemePref`; the app draws with `EuFamily(euDark())`. A choice a person
+  made is never changed by a new default.
+- **Content stays as it was made.** A web page, a mail, a document, a
+  picture, a map's own colours are shown as their authors made them: nothing
+  is forced dark or inverted. (A browser in its dark theme tells sites so,
+  and a site with a dark version of its own may use it; that is the site's
+  design, not ours.)
+- **Native chrome stays native**: tray menus, the system's file and print
+  dialogs follow the system's theme, never ours.
+- Before the first frame: Android windows name the family's dark ground
+  (`android:windowBackground`); desktop windows get it from eu-desk
+  `WindowGround`, laid by `WindowMemory.follow`.

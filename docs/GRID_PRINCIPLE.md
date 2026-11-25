@@ -27,25 +27,70 @@ back, and go back to the suggestion. Arranging is eumeter's edit mode
   included: the family's grounds follow the hour, eu-look `EuTide`, and the
   two sets were made at different hours. The preview now draws on the plain
   palette.)
-- **Arranging**: gear › Arrange, or a hold on the empty space under the last
-  tile (a right-click there with a mouse). The bar's icons give way to
-  eumeter's Done. The page is shown as a plan — each tile by its name on
-  eumeter's edit grid (`EditTileGrid`): drag to move (what is covered steps
-  aside), drag the corner to resize, ✕ to take off, tap to pick
-  (`EditPickBar`). Under the grid: **Not on the page** (tap a name to put it
-  back, at the foot) and **Back to the suggested arrangement**. Every change
-  offers its undo (`UndoChip`, ten seconds, outliving Done).
-- **The hold rule.** Arranging is never entered from inside a tile: a hold in
-  the graph moves along it, a hold on words selects them (everything shown is
-  copyable), chips and rows are tapped. So: the gear, or the empty space
-  under the page. This is the shared grid's own rule for an app's grid
-  (`PagedTileGrid`: a hold on empty space arranges; a hold on a tile is the
-  tile's own).
+- **Arranging**: gear › Arrange, or a hold wherever the page has no other
+  use for it (the hold rule, below). The bar's icons give way to eumeter's
+  Done. **The page is arranged as itself** (Jim, 2026-11-23: "grids should
+  always maintain sizes and relative placements on arrange mode"): every
+  tile is drawn as it is when looked at, at that size and in that place,
+  under eumeter's edit grid (`EditTileGrid`) — drag to move (what is covered
+  steps aside), drag the corner to resize (what is below goes down, while
+  the corner is still in hand), ✕ to take off, tap to pick (`EditPickBar`);
+  a tile lower than two pills (a row of chips) wears its resize at the
+  right end and has its ✕ on the pick bar, as eumeter's one-row tiles. The
+  page keeps its scroll, so what was on screen stays on screen. Under the
+  grid: **Not on the page** (tap a name to put it back, at the foot) and
+  **Back to the suggested arrangement**. Every change offers its undo
+  (`UndoChip`, ten seconds, outliving Done). With no forecast to draw yet
+  the tiles are shown by name. (Until 2026-11-23 arranging was always that
+  plan of named boxes on even rows, whose sizes were not the page's.)
+- **The hold rule** (Jim, 2026-11-23: entering arrange mode "was hard when
+  pretending to be naive user long holding spaces that seem available"). A
+  hold arranges **wherever nothing under the finger has a use for it**. The
+  rule is about the press, not a list of places (ui-core `arrangeOnHold`,
+  `grid/TilePages.kt`): a part that has a use for a press either takes it
+  (Compose's chips, buttons, rows, sliders; a graph that is tapped and
+  scrubbed) or is marked as having a hold of its own (`ownsHold`: words a
+  hold selects). Everything else arranges; a press that travels (a scroll,
+  a swipe to the next page) is not a hold; a right-click is the mouse's
+  hold. On euweather's page, tile by tile:
+  - the margins, the space between tiles and under the last one — arrange;
+  - a tile's own padding, the air round its chips, labels that are not
+    figures ("Next 2 days" beside the slider) — arrange;
+  - the graph — its own (a tap sets the hour, a drag moves along it);
+  - chips, the slider, a day's row, a fold's heading, buttons — their own;
+  - words and figures (the head, a day's detail, a fold's text, the tables)
+    — a hold selects them, since everything shown can be copied. These are
+    the blocks in euweather's `SelectionContainer`, which says so to the
+    grid. **Open:** the head ("Now") is such a block from edge to edge, and
+    it is the first place a hand tries; whether a hold there should arrange
+    instead of select is Jim's call.
+
+  For an app's grid of tiles (`PagedTileGrid`: eufiles, eutime, eumessages)
+  the same modifier covers all the empty space — between the tiles, beside
+  the grid, under it to the foot of the screen (it was only the grid's own
+  rectangle and 160 dp under it); a hold on a tile stays the tile's own.
 - **Limits.** A tile is never narrower than it can be read (`minDp`: the
   graph and the days 300 dp, the others 220–240 dp) — on a phone that means
   the graph stays the full width. The graph may be made taller or lower
-  (3–10 rows; its plot grows with it); every other tile is as tall as what
-  it says, so its height is not the person's to set.
+  (3–10 rows; its plot grows with it). **Every other tile may be made up to
+  six rows taller than suggested** (Jim, 2026-11-23: "give the lines their
+  figures an extra row of grid and shift everything else down no other
+  change"): one drag of its corner, everything below going down by as much
+  and nothing else changing. The room is the tile's to use: the tiles of
+  chips (the lines, the models) set their chips on one more line per row;
+  any other tile stands a row (36 dp) taller per row. No tile is made lower
+  than what it says. While the corner is dragged the tile shows only sizes
+  it may have (`EditTileGrid`'s `spanLimit`).
+- **The chips' order and lines** (Jim, 2026-11-23: "should be able to
+  customize their order and of course go onto multiple lines if box for
+  them is big enough"). While arranging, the tiles of chips wear the gear:
+  it opens the chips' order, changed by dragging (the family's drag list,
+  `EuDragColumn`) and kept on the device (`line_order`, `model_order`;
+  nothing kept while it is the app's order). The day's graph and Settings
+  show the lines in the same order. One row (the suggestion) is the line
+  that scrolls sideways, as always; given more rows the chips fill the
+  first line, then the next (`core/Arrangement.kt` `chipLines`), and the
+  strip scrolls sideways only if they still do not fit.
 - **Narrow and wide.** Tiles set side by side (the days beside the graph on a
   wide desktop window) are drawn side by side while each is at least its
   least width; in a window made narrower they are drawn one under another, in
@@ -91,11 +136,41 @@ window made NARROW does to tiles set side by side (euweather's
 `Arrangement.drawn`: a band in which some tile would be narrower than it
 can be read is drawn one tile under another).
 
-Still open, and larger: arranging a page **with its live faces** rather
-than as a plan would carry the same uneven rows through `EditTileGrid` and
-`GridEdit` (hit-testing, the ghost, the bump preview), which eumeter's home
-depends on. Jim: "live faces would be too heavy" — a plan of named tiles
-it stays.
+**Arranged on the same rows (2026-11-23).** Jim: "grids should always
+maintain sizes and relative placements on arrange mode, for example
+euweather seems like boxes sizes in arrange and view differ" (this
+overrides the earlier "a plan of named tiles it stays"). `EditTileGrid`
+takes `rowTops`: where each grid row begins, in pixels, worked out from the
+tiles' own heights by the arithmetic that draws the page (`contentRowTops`,
+one function for both). Its drawing and hit-testing go through `GridRows`;
+every placement QUESTION is still `GridEdit`'s, asked on even rows
+(`GridRows.even` carries a point across), so the rules are not forked.
+`rowTops` null — eumeter's home and every grid of tiles — is the even
+36 dp rows it always was: nothing there changes. An app's grid of tiles
+already had one geometry for both (`PanelGridLayout` and `EditTileGrid` on
+the same cells), with the tiles' own faces under the outline in eumeter,
+eutime, eumessages and eufiles' folders (eufiles' record navigator shows
+named boxes of the same cells).
+
+### A resize pushes down, while it is dragged (2026-11-23)
+
+Jim: "dragging to move tiles does displace well, drag to resize just
+blocks from doing. Eubrowser tiles work responsively and nicely." Two
+things were wrong in the shared grid. The tiles a growing corner covers
+moved only on release (during the drag the tile simply lay over them); and
+they went to the NEAREST free cell, as after a move — on a page of
+full-width tiles that is the foot of the page.
+
+Now, in every app: `GridEdit.resizePushesFor` is `settleDown`, eubrowser's
+rule (`eubrowser/desktop/layer/newtab/grid.mjs` `settle`) — the resized
+tile stays, every other keeps its place when it can and otherwise goes
+straight down, top ones first, only as far as it must, and what it then
+covers goes down in turn; no tile changes column or order. `EditTileGrid`
+shows it live, asked afresh at every row or column the corner crosses, so
+a drag that comes back puts the neighbours back; on release the tiles stay
+as shown while the write comes round. A move still bumps to the nearest
+free cell (unchanged). eumeter's home on the phone and the desktop, eufiles,
+eutime and eumessages all ask the same function when they write.
 
 ## 2. The other apps
 
@@ -141,9 +216,21 @@ first for another. Gain: modest. Cost: small to medium (the sections are
 lazy lists of file cells; content rows, now in the grid). Later.
 
 **eufiles.** Folders and the record navigator are already the shared grid
-(`PagedTileGrid`), arranged per folder. The list view's order is its sort:
-not to be arranged. The bar's actions are fixed, rightly. Nothing more to
-do.
+(`PagedTileGrid`), arranged per folder; since 2026-11-23 the arrangement is
+the folder's **Custom** order in the sort control, kept when a sort is chosen
+and brought back exactly. The bar's actions are fixed, rightly.
+**Home, built 2026-11-23** (Jim: "the home for eufiles is just that a home
+for eufiles so users can customise as much as they like, current is a good
+baseline to suggest"): its parts (Recent · This device · By kind · Starred ·
+Bookmarks · eumeter · Your other devices) are tiles, in that order and the
+full width as the suggestion; the person moves, narrows and removes them and
+adds a tile for any folder or file (its ⋮ › Put on eufiles' home). Drawn with
+content rows, arranged as itself in `EditTileGrid` (each tile's own face, on
+the rows the tiles' own heights make, home's own scroll), as euweather's page
+is (`filesmanager/HomeLayout.kt`, `HomeGrid.kt`; entered from ⋮ › Arrange this
+page or a hold wherever home has no other use for it — the hold rule, §1). The arithmetic is
+euweather's `Arrangement` again with shortcuts added: a third page built this
+way should take both into one shared file.
 
 **euweather.** Done for a place's page (§1). Candidates left: **Climate**
 and **Which model does best here** (each a column of folds: This date · The

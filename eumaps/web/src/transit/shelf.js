@@ -30,6 +30,8 @@
 // Storage (a page that is not a secure context) a memory shelf stands in for the session.
 // No DOM in here.
 
+import { fullDate } from '../plain.js';
+
 export const TIMETABLES = {
   /**
    * The catalogue of downloadable city timetables. Published beside the web app's static files
@@ -106,11 +108,11 @@ const plusDays = (ymd, n) => { const d = ymdDate(ymd); d.setUTCDate(d.getUTCDate
 /** The window's last day, YYYYMMDD (the catalogue's `end`; else start + days − 1). */
 export function endOf(city) { return city.end || plusDays(city.start, city.days - 1); }
 
-/** "12 Dec" (with the year when it is not this one). */
+/** "12 Dec"; a date in another year in full, "2027/01/05" (the family's full date). */
 export function dayWords(ymd, now = Date.now()) {
   const d = ymdDate(ymd);
-  const sameYear = d.getUTCFullYear() === new Date(now).getUTCFullYear();
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' });
+  if (d.getUTCFullYear() !== new Date(now).getUTCFullYear()) return fullDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
 /** "0.6 MB", "850 KB". */

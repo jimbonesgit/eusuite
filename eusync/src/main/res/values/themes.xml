@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's own name for the theme it always had (Material, no action bar), so Android 12+ can be
+         told which picture its start screen shows: values-v31/themes.xml. The window's ground before the
+         first frame is the family's dark (the family's other apps; it was Material's grey). -->
+    <style name="Theme.Eusync" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
+    </style>
+</resources>

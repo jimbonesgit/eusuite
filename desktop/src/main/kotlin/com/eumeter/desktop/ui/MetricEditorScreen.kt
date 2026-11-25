@@ -2209,14 +2209,5 @@ private fun eutimeHere(): Boolean = eutimeBin.canExecute() || com.eumeter.desk.X
 /** eu://eutime/item/<uid>: to the running eutime over its socket, else eutime is started with it (the family's link rule). */
 private fun openInEuclock(uid: String, label: String?) {
     val link = com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUTIME.name, "item", uid, label?.ifBlank { null })
-    kotlin.concurrent.thread(isDaemon = true, name = "in-eutime") {
-        val asked = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUTIME,
-            org.json.JSONObject().put("op", "open").put("link", link.format())) != null
-        if (!asked) {
-            if (eutimeBin.canExecute()) runCatching {
-                ProcessBuilder(eutimeBin.absolutePath, "--link=" + link.format())
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-            } else java.awt.Toolkit.getDefaultToolkit().beep()
-        }
-    }
+    com.eumeter.desk.FamilyOpen.openAsync(link) { java.awt.Toolkit.getDefaultToolkit().beep() }
 }

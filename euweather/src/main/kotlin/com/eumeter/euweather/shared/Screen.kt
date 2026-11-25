@@ -28,7 +28,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
+import com.eumeter.ui.grid.arrangeOnHold
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -151,6 +151,10 @@ private const val ADD = "add"
  * offers them.
  */
 class PlaceState {
+    /** How tall each tile of the page stands as drawn, in pixels: arranging shows the tiles at that very size (shared/Arrange.kt). */
+    val tileHeights = androidx.compose.runtime.mutableStateMapOf<PageTile, Int>()
+    /** The page's scroll, the same while looking and while arranging: what was on screen stays on screen. */
+    val scroll = androidx.compose.foundation.ScrollState(0)
     var forecast by mutableStateOf<Forecast?>(null)
     var shownKey by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
@@ -533,7 +537,13 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                         val ps = stateOf(place)
                         PlaceLoader(store, place, ps, active = pager.settledPage == n, resumed = resumed, settled = overlay == Overlay.NONE)
                         val pf = ps.forecast
-                        if (arranging) ArrangePage(store, place, layoutUndo, onDone = { arranging = false }) else {
+                        // ARRANGING: the page itself, its tiles where and as large as they are (the same PlacePage, its
+                        // tiles handed to eumeter's edit grid). With no forecast to draw yet, the tiles by name.
+                        if (arranging && pf != null && pf.hourly.size >= 2) PlacePage(
+                            place, pf, nowMs, store, ps, onSource = {}, onClimate = {}, onAccuracy = {}, onExplore = {}, onMap = {}, onArrange = {},
+                            arranging = true, undo = layoutUndo, onDone = { arranging = false },
+                        )
+                        else if (arranging) ArrangePage(store, place, layoutUndo, onDone = { arranging = false }) else {
                         // DRAG DOWN TO UPDATE (Jim, 2026-11-18), the same as the bar's button, on EVERY state of the
                         // page — the empty one too, where it is wanted most. Its own pull state per page, so a pull
                         // half-made on one page is never shown on the next.
@@ -671,8 +681,9 @@ internal fun TopBarPreview(title: String, status: String, pages: Int) =
 
 /** A place's page as a preview draws it (euweather-desktop's PlacePagePreview): [f] as it stands at [nowMs], [st] holding what is laid over it. Nothing is fetched. */
 @Composable
-internal fun PlacePagePreview(place: Place, f: Forecast, nowMs: Long, store: Store, st: PlaceState) =
-    PlacePage(place, f, nowMs, store, st, onSource = {}, onClimate = {}, onAccuracy = {}, onExplore = {}, onMap = {}, onArrange = {})
+internal fun PlacePagePreview(place: Place, f: Forecast, nowMs: Long, store: Store, st: PlaceState, arranging: Boolean = false) =
+    PlacePage(place, f, nowMs, store, st, onSource = {}, onClimate = {}, onAccuracy = {}, onExplore = {}, onMap = {}, onArrange = {},
+        arranging = arranging, undo = if (arranging) remember { com.eumeter.ui.grid.GridUndoState() } else null)
 
 /** A colour per model — none of them the forecast's warm line, the rain's blue or the conditions' green. */
 internal fun modelColor(m: Model): Color = when (m) {
@@ -719,6 +730,10 @@ private fun PlacePage(
     onExplore: () -> Unit,
     onMap: () -> Unit,
     onArrange: () -> Unit,
+    /** The page being arranged: the same tiles, on eumeter's edit grid ([undo], [onDone]). */
+    arranging: Boolean = false,
+    undo: com.eumeter.ui.grid.GridUndoState? = null,
+    onDone: () -> Unit = {},
 ) {
     val usual = st.usual
     val is24 = LocalHost.current.is24Hour
@@ -764,8 +779,8 @@ private fun PlacePage(
     // suggested: in the order written here, each the full width (the graph-first page of 2026-11-22). Every
     // place's arrangement, or this page's own where the person chose so.
     val cells = store.arrangementOf(place.page)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
-        PageTiles(cells) { tile -> when (tile) {
+    // One tile's content, drawn the same whether the page is looked at or arranged.
+    val tileFace: @Composable (PageTile) -> Unit = { tile -> when (tile) {
         // ── Now, or the hour under the finger. ──
         PageTile.HEAD ->
         SelectionContainer {
@@ -834,21 +849,25 @@ private fun PlacePage(
         // ── What else the graph can show: ONE row, a chip per line — it draws the line and says its figure
         // at the hour looked at (also in Settings). ──
         PageTile.LINES -> {
-        LineChips(store) { l -> if (whole >= 0) lineFigure(l, f, whole, at, units, air, spread) else "" }
+        // (on as many lines as the tile was given rows: one, until the person makes it taller)
+        LineChips(store, lines = 1 + com.eumeter.euweather.core.Arrangement.extraRows(cells, PageTile.LINES)) { l -> if (whole >= 0) lineFigure(l, f, whole, at, units, air, spread) else "" }
         // A line switched on that has nothing to draw says why, right here (it was silence before).
         for (why in st.extraProblems.values) Text(why, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = scheme.error)
         }
         // ── The models, right at the graph: a chip each, with its reading at the hour looked at. ──
         PageTile.MODELS ->
         if (known.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The chips in the person's order, on as many lines as the tile was given rows (one, until made taller).
+            val modelLinesAllowed = 1 + com.eumeter.euweather.core.Arrangement.extraRows(cells, PageTile.MODELS)
+            val inOrder = if (store.modelOrder == Model.entries) known else known.sortedBy { store.modelOrder.indexOf(it.model) }
+            val chips: @Composable () -> Unit = {
                 // The forecast's own line (the thick warm one), named among them: "Best match" or the model chosen
                 // in Settings. A tap on it puts back a model picked out, so the forecast is the line that stands out again.
                 ModelChip(
                     forecastLineName(store.source), null, units.temp(h.temp.at(at)), ChipState.SHOWN,
                     warm = Brush.horizontalGradient(listOf(colors.warmA, colors.warmB)), onClick = if (focus != null) ({ st.focus = null }) else null,
                 )
-                for (r in known) {
+                for (r in inOrder) {
                     val state = when { r.model in hidden -> ChipState.HIDDEN; r.model == focus -> ChipState.PICKED; else -> ChipState.SHOWN }
                     val rain = r.rain.getOrNull(whole + 1)?.takeIf { !it.isNaN() && it >= WET_MM }
                     ModelChip(
@@ -864,6 +883,8 @@ private fun PlacePage(
                     )
                 }
             }
+            if (modelLinesAllowed <= 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { chips() }
+            else ChipLines(modelLinesAllowed, Modifier.padding(vertical = 6.dp), lineGap = 8.dp, content = chips)
             SelectionContainer {
                 Column(Modifier.padding(horizontal = 8.dp)) {
                     if (whole >= 0) hourSpread(drawn, whole)?.let { sp ->
@@ -1010,8 +1031,14 @@ private fun PlacePage(
         }
         }
         } }
-        // The empty space under the last tile: a hold here (a right-click with a mouse) arranges the page.
-        Spacer(Modifier.fillMaxWidth().height(96.dp).holdToArrange(onArrange))
+    if (arranging && undo != null) ArrangePage(store, place, undo, onDone, heights = st.tileHeights, scroll = st.scroll, face = tileFace)
+    // A HOLD ARRANGES wherever the page has no other use for it (ui-core's arrangeOnHold; docs/GRID_PRINCIPLE.md):
+    // the margins, the space between and under the tiles, a tile's own padding and labels. Not where a hold is
+    // the tile's own: the graph (its press is taken), words that a hold selects (SelectionContainer, below).
+    else Column(Modifier.fillMaxSize().verticalScroll(st.scroll).arrangeOnHold(onArrange = onArrange).padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+        PageTiles(cells, st.tileHeights, tileFace)
+        // (room under the last tile, as there always was)
+        Spacer(Modifier.fillMaxWidth().height(96.dp))
     }
 }
 
@@ -1042,9 +1069,10 @@ internal fun SpanSlider(spans: List<Int>, at: Int, onPick: (Int) -> Unit) {
  * not). Every graph in the app (the days' too) draws the same set.
  */
 @Composable
-internal fun LineChips(store: Store, figure: (Line) -> String = { "" }) {
-    ChipRow(Modifier.padding(vertical = 2.dp)) {
-        for (l in Line.entries) {
+internal fun LineChips(store: Store, lines: Int = 1, figure: (Line) -> String = { "" }) {
+    // In the person's order (Store.lineOrder), on [lines] lines (one: the row that scrolls sideways, as always).
+    ChipLines(lines, Modifier.padding(vertical = 2.dp)) {
+        for (l in store.lineOrder) {
             val on = l in store.lines
             val name = if (l == Line.SPREAD) "Likely range" else l.title
             val value = figure(l)

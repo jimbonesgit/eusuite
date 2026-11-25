@@ -12,4 +12,5 @@
     <color name="eu_surface">#EDE5D8</color>
     <color name="eu_on_surface">#1A130A</color>
     <color name="eu_outline_variant">#D3C8B6</color>
+    <color name="eu_dialog">#EBE3D5</color> <!-- surfaceContainerHigh: dialogs -->
 </resources>

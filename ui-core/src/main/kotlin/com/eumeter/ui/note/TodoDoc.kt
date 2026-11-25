@@ -13,10 +13,14 @@ object TodoDoc {
 
     /** The document IN ORDER — tasks, headings and notes between them, so a
      *  list has structure. Blank lines are not rows. */
-    sealed interface Row { val lineIndex: Int }
-    data class TaskRow(override val lineIndex: Int, val checked: Boolean, val label: String) : Row
-    data class HeadingRow(override val lineIndex: Int, val level: Int, val text: String) : Row
-    data class TextRow(override val lineIndex: Int, val text: String) : Row
+    sealed interface Row {
+        val lineIndex: Int
+        /** The words the row shows. */
+        val shownText: String
+    }
+    data class TaskRow(override val lineIndex: Int, val checked: Boolean, val label: String) : Row { override val shownText get() = label }
+    data class HeadingRow(override val lineIndex: Int, val level: Int, val text: String) : Row { override val shownText get() = text }
+    data class TextRow(override val lineIndex: Int, val text: String) : Row { override val shownText get() = text }
 
     fun rows(lines: List<String>): List<Row> = lines.mapIndexedNotNull { i, line ->
         val m = TASK_LINE.matchEntire(line)

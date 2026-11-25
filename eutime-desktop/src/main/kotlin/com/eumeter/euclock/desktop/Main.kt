@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.HourglassBottom
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.FilledTonalButton
@@ -62,6 +63,7 @@ import com.eumeter.euclock.ClockTab
 import com.eumeter.euclock.EarlierRunPage
 import com.eumeter.euclock.EditorPage
 import com.eumeter.euclock.HistoryPage
+import com.eumeter.euclock.MetronomeTab
 import com.eumeter.euclock.NewThingButton
 import com.eumeter.euclock.StopwatchesPage
 import com.eumeter.euclock.TimerPage
@@ -80,8 +82,8 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
-/** The four tabs, in the order of the bar (the phone's). */
-private enum class Tab(val key: String, val label: String) { CLOCK("clock", "Clock"), ALARMS("alarms", "Alarms"), TIMERS("timers", "Timers"), STOPWATCH("stopwatch", "Stopwatch");
+/** The tabs, in the order of the bar (the phone's). */
+private enum class Tab(val key: String, val label: String) { CLOCK("clock", "Clock"), ALARMS("alarms", "Alarms"), TIMERS("timers", "Timers"), STOPWATCH("stopwatch", "Stopwatch"), METRONOME("metronome", "Metronome");
     companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } }
 }
 
@@ -118,7 +120,9 @@ private fun handLink(link: String?): Boolean {
 
 /** eutime's family socket (eu-desk): `show` (a second launch brings this one forward), `open {link}`, `hello`, `tones`. */
 private val door = com.eumeter.desk.FamilySocket("eutime", offers = listOf("open", com.eumeter.common.FamilyTriggers.OP_OFFER,
-    com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE)) { op, req ->
+    com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE) + com.eumeter.desk.DeskSwitches.OPS) { op, req ->
+    // eumeter's "What is recorded": Data › "Let eumeter record these" (DeskSwitchOffers)
+    com.eumeter.desk.DeskSwitches.answer(op, req, DeskSwitchOffers.offers())?.let { return@FamilySocket it }
     when (op) {
         "show" -> { raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok() }
         "open" -> {
@@ -161,10 +165,10 @@ fun main(args: Array<String>) {
     // computer (~/.config/euclock, ~/.local/share/euclock) are renamed to eutime's: a rename, never a copy
     // or a delete; folders under both names are left as they are and said in the window.
     oldHomeNotice = com.eumeter.desk.OldHome.adoptFor(com.eumeter.common.EuApps.EUTIME).notice
-    val link = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
+    // `--link=eu://eutime/…` or a bare link (eu-desk FamilyOpen): the window already open shows it and comes forward
+    val link = com.eumeter.desk.FamilyOpen.linkArg(args)
     if (!door.start() && !com.eumeter.desk.SelfWindow.secondCopyAllowed) {
-        val req = if (link != null) org.json.JSONObject().put("op", "open").put("link", link) else org.json.JSONObject().put("op", "show")
-        com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUTIME, req)
+        com.eumeter.desk.FamilyOpen.handOver(com.eumeter.common.EuApps.EUTIME.name, args)
         return
     }
     // a backup handed back by eusafe is put in place now, before the book is read (this copy holds the socket: no other runs)
@@ -190,8 +194,10 @@ private fun run() = application {
         onCloseRequest = ::exitApplication,
         title = "eutime",
         icon = painterResource("eutime-icon.png"),
-        state = rememberWindowState(size = DpSize(560.dp, 860.dp)),
+        state = rememberWindowState(size = DpSize(560.dp, 780.dp)),
     ) {
+        // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
+        androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eutime"); onDispose { m.close() } }
         val scope = rememberCoroutineScope()
         val prefs = remember { DeskPrefs() }
         val clocks = remember { DeskClocks(scope, prefs).also { it.startEngine() } }
@@ -241,6 +247,9 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
     var notificationsOn by remember { mutableStateOf(prefs.notifications) }
     val watchGrid = remember { com.eumeter.euclock.ClockGridState() }
     val timerGrid = remember { com.eumeter.euclock.ClockGridState() }
+    // the metronome ticks through this computer's sound output while eutime runs; it stops with the window
+    val metronome = remember { DeskMetronome(prefs) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { metronome.stop() } }
     // the phone's one editor (shared/Editor.kt) with the desktop's words and way into eumeter
     val editorPlace = remember(clocks) { DeskUse.editorPlace(clocks) { chips.say(it) } }
     LaunchedEffect(Unit) { clocks.refresh(); store.flushSoon() }
@@ -315,11 +324,12 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                             savedRecent = prefs.recentTimers, keepRecent = { prefs.recentTimers = it }, say = { chips.say(it) })
                         Tab.STOPWATCH -> StopwatchesPage(store, watchGrid, onPhone = false, open = { page = Page.Watch(it) },
                             adding = newWatch, onAdding = { newWatch = it }, records = records, clocks = clocks)
+                        Tab.METRONOME -> MetronomeTab(metronome)
                     }
                     NavigationBar {
                         for (t in Tab.entries) NavigationBarItem(
                             selected = tab == t, onClick = { tab = t; prefs.tab = t.key; watchGrid.arranging = false; timerGrid.arranging = false },
-                            icon = { Icon(when (t) { Tab.CLOCK -> Icons.Outlined.Schedule; Tab.ALARMS -> Icons.Outlined.Alarm; Tab.TIMERS -> Icons.Outlined.HourglassBottom; Tab.STOPWATCH -> Icons.Outlined.Timer }, contentDescription = null) },
+                            icon = { Icon(when (t) { Tab.CLOCK -> Icons.Outlined.Schedule; Tab.ALARMS -> Icons.Outlined.Alarm; Tab.TIMERS -> Icons.Outlined.HourglassBottom; Tab.STOPWATCH -> Icons.Outlined.Timer; Tab.METRONOME -> Icons.Outlined.MusicNote }, contentDescription = null) },
                             label = { Text(t.label, maxLines = 1, softWrap = false) },
                         )
                     }

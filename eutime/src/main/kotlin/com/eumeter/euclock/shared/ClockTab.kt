@@ -82,7 +82,7 @@ fun ColumnScope.ClockTab(savedZones: List<String>, keepZones: (List<String>) -> 
             Spacer(Modifier.height(12.dp))
             // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): "–:–", the date stays
             Text(com.eumeter.look.EuClock.time(DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(now))), fontSize = 44.sp, fontWeight = FontWeight.Light, style = TabularFigures)
-            Text(DateFormat.getDateInstance(DateFormat.FULL).format(Date(now)), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+            Text(java.text.SimpleDateFormat(com.eumeter.common.EuDate.WITH_LONG_DAY).format(Date(now)), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
             next?.let { n ->
                 Spacer(Modifier.height(8.dp))
                 Text("Next: ${n.title} · ${whenText(n.at, now)}", style = MaterialTheme.typography.bodyMedium, color = c.primary, textAlign = TextAlign.Center)

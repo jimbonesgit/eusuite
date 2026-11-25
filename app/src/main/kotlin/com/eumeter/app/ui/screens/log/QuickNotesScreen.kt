@@ -436,7 +436,7 @@ private fun QuickNoteDialog(
         ),
         title            = {
             Text(
-                com.eumeter.app.domain.showAtRecordedOffset(note.timestamp, note.tzOffsetMin, "MMM d yyyy, HH:mm", "MMM d yyyy")
+                com.eumeter.app.domain.showAtRecordedOffset(note.timestamp, note.tzOffsetMin, com.eumeter.common.EuDate.withTime(), com.eumeter.common.EuDate.PATTERN)
                     .substringBeforeLast(' '),
             )
         },

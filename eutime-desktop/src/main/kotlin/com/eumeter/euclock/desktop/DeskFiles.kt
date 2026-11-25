@@ -3,6 +3,7 @@ package com.eumeter.euclock.desktop
 import com.eumeter.common.SafeFile
 import com.eumeter.desk.XdgPaths
 import com.eumeter.euclock.core.Mark
+import com.eumeter.euclock.core.TimerPresets
 import java.io.File
 import java.util.Properties
 
@@ -56,7 +57,12 @@ class DeskPrefs {
         set(v) = set("zones", v.joinToString(","))
 
     var presets: List<Long>
-        get() = get("presets")?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: DEFAULT_PRESETS
+        get() {
+            val kept = get("presets")?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: return DEFAULT_PRESETS
+            // a list changed by hand before 30 min and 2 h were offered gets them once; taken out after that, they stay out
+            if (get(TimerPresets.TOPPED_UP) == "true") return kept
+            return TimerPresets.topUp(kept).also { synchronized(p) { p.setProperty("presets", it.joinToString(",")) }; set(TimerPresets.TOPPED_UP, "true") }
+        }
         set(v) = set("presets", v.distinct().joinToString(","))
 
     /** The lengths last started once (s), newest first: the Timers page's one-tap row. */
@@ -67,6 +73,14 @@ class DeskPrefs {
     var tab: String
         get() = get("tab") ?: "clock"
         set(v) = set("tab", v)
+
+    /** The metronome's interval last used (µs between ticks) and its volume (0..1): this computer's, nothing more is kept of it. */
+    var metronomeMicros: Long
+        get() = get("metronomeMicros")?.toLongOrNull()?.takeIf { com.eumeter.euclock.core.Beat.inRange(it) } ?: com.eumeter.euclock.core.Beat.DEFAULT_MICROS
+        set(v) = set("metronomeMicros", v.toString())
+    var metronomeVolume: Float
+        get() = (get("metronomeVolume")?.toFloatOrNull() ?: 0.7f).coerceIn(0f, 1f)
+        set(v) = set("metronomeVolume", v.toString())
 
     /** Desktop notifications from eutime's own alarms and timers (eumeter absent). */
     var notifications: Boolean
@@ -90,7 +104,7 @@ class DeskPrefs {
     val listMemory: com.eumeter.look.EuListMemory = com.eumeter.look.EuListMemory.of(read = { get("list.$it") }, write = { k, v -> set("list.$k", v) })
 
     companion object {
-        val DEFAULT_PRESETS = listOf(60L, 3 * 60L, 5 * 60L, 10 * 60L, 15 * 60L, 25 * 60L, 45 * 60L, 60 * 60L)
+        val DEFAULT_PRESETS = TimerPresets.DEFAULT
     }
 }
 
@@ -101,11 +115,6 @@ class DeskPrefs {
  * 2026-11-03); notify-send if gdbus isn't there. Quietly nothing otherwise.
  */
 object DeskNotify {
-    fun post(title: String, body: String, icon: String = "alarm-clock") {
-        val gdbus = listOf("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
-            "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
-            "eutime", "0", icon, title, body, "[]", "{'urgency': <byte 2>}", "-1")
-        val ok = runCatching { ProcessBuilder(gdbus).redirectErrorStream(true).start().waitFor() == 0 }.getOrDefault(false)
-        if (!ok) runCatching { ProcessBuilder("notify-send", "-a", "eutime", "-i", icon, title, body).start() }
-    }
+    /** Through the family's one sender (eu-desk FamilyNotify): it carries the glowing orb, as every family app's does. */
+    fun post(title: String, body: String) = com.eumeter.desk.FamilyNotify.post("eutime", title, body, urgent = true)
 }

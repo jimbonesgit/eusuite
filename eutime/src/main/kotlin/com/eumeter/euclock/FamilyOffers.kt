@@ -26,12 +26,19 @@ import com.eumeter.seam.EuTriggers
  */
 class FamilyOffers : EuOffers {
     override fun offers(ctx: Context): List<String> =
-        listOf(FamilyTriggers.OP_OFFER) + if (Prefs(ctx).shareWithEumeter) listOf("use") else emptyList()
+        listOf(FamilyTriggers.OP_OFFER) + com.eumeter.seam.EuSwitches.OPS + if (Prefs(ctx).shareWithEumeter) listOf("use") else emptyList()
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? = when (method) {
         FamilyTriggers.OP_OFFER -> EuTriggers.answerOffer(ClockTriggers.OFFERS, caller)
         "use" -> use(ctx, arg, caller)
+        // eumeter's "What is recorded": Data › "Let eumeter record these", the same setter (eumeter alone)
+        in com.eumeter.seam.EuSwitches.OPS -> com.eumeter.seam.EuSwitches.answer(method, arg, caller, switches(ctx))
         else -> null
+    }
+
+    private fun switches(ctx: Context): List<com.eumeter.common.FamilySwitches.Offer> {
+        val prefs = Prefs(ctx)
+        return listOf(com.eumeter.common.FamilySwitches.Offer("use", { prefs.shareWithEumeter }, { prefs.shareWithEumeter = it }))
     }
 
     override fun backup(ctx: Context): com.eumeter.seam.EuBackup.Source = com.eumeter.seam.EuBackup.Source { out ->

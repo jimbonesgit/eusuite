@@ -40,8 +40,8 @@ object OpenArgs {
         for (a in args) {
             if (a.isEmpty()) continue
             if (!onlyFiles && a == "--") { onlyFiles = true; continue }
-            if (!onlyFiles && a.startsWith("-")) { if (a == "--edit") edit = true; continue }
-            val f = fileOf(a, cwd) ?: continue
+            if (!onlyFiles && a.startsWith("-") && !a.startsWith("--link=")) { if (a == "--edit") edit = true; continue }
+            val f = (if (onlyFiles) null else linkedFile(a.removePrefix("--link="))) ?: fileOf(a, cwd) ?: continue
             if (f.isDirectory) folders += f else files.putIfAbsent(f.path, f)
         }
         return OpenAsk(files.values.toList(), folders, edit)
@@ -77,9 +77,16 @@ object OpenArgs {
     /** The files of one such ask, as the running euview reads it. */
     fun handed(req: JSONObject): OpenAsk {
         val a = req.optJSONArray("files") ?: JSONArray()
-        val files = (0 until a.length()).mapNotNull { a.optString(it).takeIf { p -> p.isNotBlank() }?.let(::File) }
+        // a family link from another app (eu-desk FamilyOpen sends `open {link}`): the file it names
+        val files = (0 until a.length()).mapNotNull { a.optString(it).takeIf { p -> p.isNotBlank() }?.let(::File) } +
+            listOfNotNull(linkedFile(req.optString("link")))
         return OpenAsk(files.filter { !it.isDirectory }, files.filter { it.isDirectory }, req.optBoolean("edit", false))
     }
+
+    /** `eu://euview/file/<absolute path>`: the file a family link names (opened as a new tab); null for any other text. */
+    fun linkedFile(text: String?): File? = com.eumeter.common.EuLink.parse(text)
+        ?.takeIf { it.app == com.eumeter.common.EuApps.EUVIEW.name && it.kind == "file" && it.id.isNotBlank() }
+        ?.let { File("/" + it.id.trimStart('/')) }
 
     const val OP_OPEN = "open"
 }
@@ -117,7 +124,7 @@ object RecentRules {
         }
     }.getOrDefault(emptyList())
 
-    /** "Today 14:05", "Yesterday 09:12", "12 Nov 2026" — when a row was last opened, as of [now]. */
+    /** "Today 14:05", "Yesterday 09:12", "2026/11/12" — when a row was last opened, as of [now]. */
     fun whenLabel(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
         val t = java.time.Instant.ofEpochMilli(at).atZone(zone)
         val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
@@ -126,7 +133,7 @@ object RecentRules {
             // the clock hidden (eu-common HiddenClock): the day alone
             today -> com.eumeter.common.HiddenClock.dateTime("Today", hm, " ")
             today.minusDays(1) -> com.eumeter.common.HiddenClock.dateTime("Yesterday", hm, " ")
-            else -> t.toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
+            else -> com.eumeter.common.EuDate.date(t.toLocalDate())
         }
     }
 }

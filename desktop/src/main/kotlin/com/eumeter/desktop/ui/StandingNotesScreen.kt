@@ -983,6 +983,14 @@ private fun StandingEditor(
         com.eumeter.desktop.store.Prefs.setNoteFolds(metric.rowUid, foldedKeys)
     }
     val editorFocusRequester = remember(metric.rowUid) { androidx.compose.ui.focus.FocusRequester() }
+    // FIND (Ctrl+F): the page on screen. A match only ever moves the caret;
+    // the text, the undo history and the save guards never hear of it.
+    val find = com.eumeter.ui.note.rememberNoteFind(metric.rowUid, field.text) { m ->
+        field = field.copy(selection = m.caretIn(field.text))
+    }
+    // Closing leaves the caret on the match, ready to type there.
+    val findClosed: () -> Unit = { runCatching { editorFocusRequester.requestFocus() } }
+    NoteFindTarget(find, enabled = picking == null, onClosed = findClosed) { find.open(field) }
     val canSave = dirty || buried.isNotEmpty()
     // When THIS save happened — drives the visible "Saved ✓" moment on
     // the button. A save that changes nothing on screen reads as a dead
@@ -1091,9 +1099,13 @@ private fun StandingEditor(
         onDispose {
             EditorFlush.unregister(key)
             runCatching { g.saveIfDirty() }
-            // An untitled loose note settles on the way out: named from
-            // what was written, or deleted if nothing was (§16).
-            runCatching { com.eumeter.desktop.store.CabinetOps.finishUntitled(store, key) }
+            // An untitled loose note is NAMED on the way out, never deleted here:
+            // a dispose is also a tab switch, and on 2026-11-23 it deleted a titled
+            // note that was still open in its tab (Jim: "went to other note to copy
+            // a bit of content in another tab, then back… it's f***ing gone").
+            // Deleting an empty note belongs to really leaving it: App.kt, when its
+            // tab opens another note or closes, and only if no other tab holds it.
+            runCatching { com.eumeter.desktop.store.CabinetOps.finishUntitled(store, key, deleteEmpty = false) }
             // The phone pokes eusync on note-close (the "note-close" quick
             // push) so the other device sees the note in seconds rather
             // than at the next timer. Same here — but only if eusync is
@@ -2290,7 +2302,9 @@ private fun StandingEditor(
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = field,
-                    visualTransformation = transformation,
+                    visualTransformation = com.eumeter.ui.note.rememberFindHighlight(find, transformation) {
+                        renderedRef.value?.links.orEmpty()
+                    },
                     onValueChange = { rawNext ->
                         // Enter on a list line continues the list (and a second
                         // Enter ends it) — the phone's own editing behaviour,
@@ -2535,9 +2549,11 @@ private fun StandingEditor(
             // layout for that selection has landed, and everything it
             // reads is read fresh.
             var followArmed by remember { mutableStateOf(false) }
-            LaunchedEffect(field.selection) {
+            LaunchedEffect(field.selection, find.jumps) {
                 if (!followArmed) { followArmed = true; return@LaunchedEffect }
                 androidx.compose.runtime.withFrameNanos { }
+                // a match inside a fold: the fold opens first, and lays out a frame or two later
+                if (find.isOpen) repeat(2) { androidx.compose.runtime.withFrameNanos { } }
                 val lr = layoutResult ?: return@LaunchedEffect
                 val viewportH = viewportHolder.value
                 if (viewportH <= 0) return@LaunchedEffect
@@ -2565,6 +2581,7 @@ private fun StandingEditor(
                 }
             }
         }
+        com.eumeter.ui.note.NoteFindBar(find, onClose = findClosed)
         // The formatting row sits BELOW the writing, as on the phone: it
         // acts on the selection, so it belongs next to the hand, not above
         // the document where it reads as a header.

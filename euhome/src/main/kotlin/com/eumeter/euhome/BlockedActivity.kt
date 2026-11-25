@@ -100,8 +100,9 @@ class BlockedActivity : ComponentActivity() {
             val at = st.getLong("emergencyAt", 0L)
             if (at > 0L) emergency = AppBlocks.EmergencyWait(at, st.getInt("emergencyWaitS", AppBlocks.EMERGENCY_WAIT_S))
         }
+        com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         setContent {
-            val dark = androidx.compose.foundation.isSystemInDarkTheme()
+            val dark = com.eumeter.look.euDark()
             LaunchedEffect(dark) {
                 val style = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)

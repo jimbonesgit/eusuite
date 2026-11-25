@@ -211,3 +211,165 @@ launcher · world clocks as widgets, select time zone or always local."
   chooser has a "World clock" row that makes a clock named after the city.
   The face shows the time there and "tomorrow"/"yesterday" when its date
   is not ours.
+
+## 7. The family's app icons: one standard (23 Nov 2026)
+
+Jim: "I previously raised some being on black square backgrounds some
+transparent, but also net size seems somehow imbalanced with some. please
+make sure all very consistent in this regard." Settled the same day: every
+desktop launcher, dock and window icon is the rounded `#0D0A08` tile with the
+app's mark on it (FAMILY_UI.md §18, §19).
+
+Comparison sheet: `docs/marks/desktop-icons-2026-11-23.png` (before and after,
+48 and 128 px, dark and light desktop, plus the phone icons under a round mask).
+
+### 7.1 Measured before (512 px; the mark measured on the tile)
+
+"Mark" is the box of every pixel that is not the tile's ground, as a share of
+the tile's side; "span" is √(w × h) of that box; "ink" the share of the tile
+the mark actually covers; "centre" the box centre's offset from the tile's
+centre, % of the side (+ = right / down).
+
+| App | Where measured | Canvas | Ground | Tile / corner | Mark w × h | Span | Ink | Centre |
+|---|---|---|---|---|---|---|---|---|
+| eumeter | installed (`/opt/eumeter/lib`, and `~/.local/share/icons/eumeter.png`, see 7.5) | 512 | **clear** | — | 90 × 72 | **80** | 17 | −0.1, 0.0 |
+| eumeter | repo, not yet installed (`eumeter-tile.png`) | 512 | tile | 100 / 22 | 64 × 52 | 58 | 9 | −0.2, −0.1 |
+| eusync | installed | 512 | **clear** | — | 88 × 58 | 72 | 13 | 0.0, −0.1 |
+| eusync | repo, not yet installed (`eusync-tile.png`) | 512 | tile | 100 / 22 | 61 × 41 | **50** | 7 | −0.1, −0.1 |
+| eufiles | installed = repo | 512 | tile | 100 / 22 | 43 × 46 | **44** | 11 | +2.5, −1.3 |
+| euview | installed = repo | 512 | tile | 100 / 22 | 55 × 42 | **48** | 12 | −0.2, +2.4 |
+| euweather | installed = repo | 512 | tile | 100 / 23 | 64 × 60 | 62 | 20 | +0.8, −0.1 |
+| eumessages | installed = repo | 512 | tile | 100 / 22 | 70 × 58 | 64 | 15 | 0.0, +2.6 |
+| eutime | installed = repo | 512 | tile | 100 / 21 | 84 × 84 | **84** | 13 | 0.0, 0.0 |
+| eusafe | installed = repo | 512 | tile | 100 / 20 | 52 × 71 | 61 | 23 | 0.0, 0.0 |
+| eubrowser | installed (`~/.local/share/icons`) = `art/out` | 512 | tile | 100 / 22 | 77 × 62 | 69 | 13 | +2.1, **+7.7** |
+| eumail | installed (`~/.local/share/icons`) | 512 | tile | 100 / 22 | 63 × 45 | 53 | 13 | 0.0, 0.0 |
+| euoffice | installed (`/usr/share/icons`) = `branding/desktop` | 512 | tile | 100 / 20 | 45 × 66 | 54 | 14 | 0.0, 0.0 |
+
+euhome and eumaps have no desktop app. So: two grounds (eumeter and eusync
+still clear where installed), corners from 20 to 23 %, and marks from 44 % to
+84 % of the tile, some up to 8 % off centre. Each icon had been drawn its own
+way (eubrowser's builder zoomed the phone vector 1.42×; eumail's candidates
+drew a 20 % corner; the Gradle apps' PNGs were drawn one at a time).
+
+### 7.2 The standard
+
+- **Tile = the whole canvas**, rounded **22 %** of its side, `#0D0A08`. That is
+  what eubrowser's builder and nine of the eleven icons already had.
+- **The tile is the phone's visible icon.** A launcher shows the middle 72
+  of the adaptive icon's 108 units, so a desktop tile is the phone's 72 units
+  drawn at the tile's size: one drawing, the same proportions on both.
+- **The mark's size: its span is 63 % of the tile.** Span = the geometric mean
+  of √(box w × h) and √(convex hull area). Why this measure: the box alone
+  makes round and sparse marks read small (a disc fills π/4 of its box;
+  Material's product-icon keylines give a circle about 11 % more diameter
+  than a square for the same weight), and the hull alone over-corrects thin
+  diagonal marks (eusync's plane and trail, eumaps' pin and trail) until they
+  touch the edges. Ink area was rejected: it would blow up outline marks
+  (eumail's envelope, eutime's ring of dots) against solid ones (eusafe's
+  lock). 63 % is the middle of where the phone marks already were (62–67 %
+  for eight of thirteen), so most phone icons barely move.
+- **Limits:** no ink farther from the centre than the phone's safe zone (33 of
+  108, 45.8 % of the tile) and no box wider or taller than 80 % of the tile.
+  A mark that would cross either is drawn as large as they allow.
+- **Centred by its box.**
+
+Tray icons stay bare glyphs (§18). Only eusync has one (`tray-*.png`, 128 px):
+the plane, the plane in motion and the error cross are each 84–85 % wide,
+57–62 % high, within 5 % of centre: already even, unchanged.
+
+### 7.3 After
+
+All: 512 canvas, tile 100 %, corner 22 %, box centred (≤ 0.1 %).
+
+| App | Mark w × h | √(w·h) | Ink | Span (standard) |
+|---|---|---|---|---|
+| eumeter | 77 × 62 | 69 | 13 | 63 |
+| eusync | 78 × 52 | 63 | 11 | 53 (safe-zone limit) |
+| eufiles | 63 × 68 | 66 | 24 | 62 (safe-zone limit) |
+| euview | 77 × 59 | 67 | 24 | 63 |
+| euweather | 70 × 65 | 68 | 23 | 63 |
+| eumessages | 71 × 61 | 66 | 15 | 63 |
+| eutime | 68 × 68 | 68 | 9 | 63 |
+| eusafe | 56 × 75 | 65 | 26 | 63 |
+| eubrowser | 75 × 61 | 68 | 13 | 63 |
+| eumail | 75 × 54 | 64 | 18 | 63 |
+| euoffice | 52 × 76 | 63 | 18 | 62 (safe-zone limit) |
+
+### 7.4 One generator
+
+`scripts/family_icons.py` draws every icon from each app's phone vector (the
+108-unit Android `<vector>` its launcher shows; eumeter's is the traced
+`ic_splash_mark.xml`, its launcher foreground being a bitmap), never from a
+bitmap: `lay` writes the Gradle desktop apps' 512 px PNGs, `sizes` any set
+16–512 plus an SVG, `phone` reports (and `--write` sizes) the phone marks,
+`measure` reads any icon file, `sheet` draws the comparison. Its renderer
+handles groups, strokes and gradients and shares eumaps' path code.
+eubrowser's `art/build_icon.py` (also eumail's install) and euoffice's
+`art/lay_mark.py` call it, so a new icon cannot drift. A new app adds one
+line to `MARKS` (and `DESKTOP_PNGS`).
+
+Every phone mark (all thirteen) is wrapped in one group, `eu_standard`,
+that sizes and centres the drawing inside it to the same standard (the
+drawing itself is untouched; rerun `phone --write <app>` after changing a
+mark; euoffice's `art/lay_mark.py` does it itself). Before → after, span as %
+of the visible 72:
+
+| App | Before | After | Centre before (units of 108) |
+|---|---|---|---|
+| eusync | 45 | 53 (limit) | −4.5, +1.1 |
+| euhome | 78 | 63 | 0, 0 |
+| eufiles | 62 | 62 (limit) | +2.7, −1.3 |
+| euview | 67 | 63 | −0.2, +2.7 |
+| euweather | 64 | 63 | +0.6, −0.1 |
+| eumessages | 62 | 63 | −0.3, +3.5 |
+| eutime | 77 | 63 | 0, 0 |
+| eusafe | 63 | 63 | 0, 0 |
+| eumaps | 53 | 57 (limit) | 0, 0 |
+| eumeter | 66 | 63 | −0.6, +3.6 |
+| eubrowser | 68 | 63 | +1.7, +5.8 (ink was 33.7, just past the safe zone) |
+| eumail | 56 | 63 | 0, 0 |
+| euoffice | 57 | 62 (limit) | 0, 0 |
+
+- **eumeter**: its launcher bitmaps (`mipmap-*/ic_launcher_foreground.png`,
+  and `ic_launcher` / `ic_launcher_round` as the tile and the round tile)
+  are now drawn from the traced vector `ic_splash_mark.xml` (`family_icons.py
+  mipmaps eumeter app/src/main/res --foreground --round`). The trace matches
+  the old bitmap: under 1 % of pixels differ, all on edges; the mark looks
+  the same. The start screen and the launcher are one drawing again.
+- **eubrowser**: `art/mark.xml` carries the group; `android/apply.py` draws
+  the old-phone launcher bitmaps (`ic_launcher*.webp`) with `family_icons.tile`
+  and carries its fixed `INK` box through the group
+  (`family_icons.standard_square`), so the cropped logos (menu, notification,
+  wordmark, widget) still fill their pictures.
+- **eumail**: `android/layer/res/drawable/eu_mark_placeholder.xml` carries the
+  group; `apply.py`'s `MARK_BOX` is carried through it the same way
+  (`mark_box()`); the old-phone `layer/res/mipmap-*/ic_launcher.png` are
+  redrawn (`family_icons.py mipmaps eumail eumail/android/layer/res`).
+- **euoffice**: `lay_mark.py` gives `eu_mark.xml` the group and draws every
+  tile from it: the desktop icons and the in-app `images/euoffice-mark.svg`
+  (also `toolbar-bg-logo.svg`, `collabora-office-white.svg` and the engine's
+  logo SVGs). Its engine start pictures (`intro*.png`) are a banner, not a
+  tile, and stay as they were.
+
+eubrowser's and eumail's `apply.py` were each run twice against their
+upstream trees; the second run left the tree identical. Running
+`lay_mark.py E3` twice also leaves `branding/` identical.
+
+### 7.5 What carries it
+
+- The eight Gradle desktop packages (eumeter, eusync, eufiles, euview,
+  euweather, eumessages, eutime, eusafe): new `*-tile.png` / `*-icon.png`
+  (launcher and window icon). The stamped icon names that keep GNOME from
+  showing a cached old picture moved on (`eumeter-mark-3`, `eusync-mark-3`,
+  the others `-mark-2`).
+- eubrowser and eumail: drawn at install (`desktop/install.sh`, through `family_icons`).
+- euoffice: `branding/desktop/hicolor` (16–512 and the SVG) relaid; its
+  desktop build installs them.
+- The phone APKs of every app above (eumeter included); eubrowser's and
+  eumail's after their `apply.py` (already laid in their trees) and a build;
+  euoffice's after its next phone build (`branding/` is copied at build time).
+- A stale `~/.local/share/applications/eumeter.desktop` (from before the
+  package; `Icon=~/.local/share/icons/eumeter.png`, the bare mark on clear)
+  took precedence over the package's entry of the same name and kept the
+  clear eumeter icon in the menu; moved away the same day.

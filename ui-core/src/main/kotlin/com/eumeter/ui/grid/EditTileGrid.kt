@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -190,11 +191,25 @@ fun <T> EditTileGrid(
      *  right-click is already the hold: PanelGestures). Off, every button is
      *  the one finger the phone has. */
     secondaryIsHold  : Boolean = false,
+    /** The gap between cells (eumeter's 8 dp). A page of content, whose tiles
+     *  bring their own air, passes none. */
+    gap              : Dp = 8.dp,
+    /** A PAGE OF CONTENT (docs/GRID_PRINCIPLE.md): where each grid row begins,
+     *  in pixels, when the tiles are as tall as what they say ([GridRows],
+     *  [contentRowTops]) — the tiles are then arranged at the size and place
+     *  they have when looked at. Null: eumeter's even 36 dp rows. */
+    rowTops          : List<Float>? = null,
+    /** The span a tile may take while its corner is dragged (an app's own
+     *  limits: never narrower than it can be read, never taller than it may
+     *  be). The drag shows only what the drop will keep. Null: any span. */
+    spanLimit        : ((id: Long, colSpan: Int, rowSpan: Int) -> Pair<Int, Int>)? = null,
+    /** Which tiles wear the gear, where there is one ([onOpenSettings]). */
+    hasSettings      : (T) -> Boolean = { true },
     modifier         : Modifier = Modifier,
 ) {
     val density      = LocalDensity.current
     val haptics      = LocalHapticFeedback.current
-    val gapPx        = with(density) { 8.dp.toPx() }
+    val gapPx        = with(density) { gap.toPx() }
     val cellHeightPx = with(density) { 36.dp.toPx() }
     // Page-edge drop zone width — drops here move the panel to the adjacent page.
     val pageEdgePx   = with(density) { GestureSpec.PAGE_FLIP_EDGE_DP.toPx() }
@@ -211,6 +226,8 @@ fun <T> EditTileGrid(
     val boxesLatest      by rememberUpdatedState(newValue = boxes)
     val openFolderLatest by rememberUpdatedState(newValue = openFolderId)
     val opensFolderLatest by rememberUpdatedState(newValue = opensFolder)
+    val spanLimitLatest  by rememberUpdatedState(newValue = spanLimit)
+    val hasSettingsLatest by rememberUpdatedState(newValue = hasSettings)
     val pageCarry        = onMoveToPage != null
     val canRemove        = onRemove != null
     val canSettings      = onOpenSettings != null
@@ -223,9 +240,16 @@ fun <T> EditTileGrid(
     var dragGrabY   by remember { mutableStateOf(0f) }
     var fingerX     by remember { mutableStateOf(0f) }   // current finger position (canvas-local)
     var fingerY     by remember { mutableStateOf(0f) }
+    var dragHeightPx by remember { mutableStateOf(0f) }  // the dragged tile's own height (rows may be uneven)
     // The bump a DISPLACE drop just made, held on screen until the store
     // brings the tile's new cell — see BUMP_SETTLE_MS.
     var settlingBump by remember { mutableStateOf<List<GridBump>>(emptyList()) }
+    // The cell each settling tile stood on when it was bumped: once the store
+    // has put it anywhere else, the write has landed and the slide is over
+    // (an app's store may tidy the page as it writes, so "anywhere else" and
+    // not only "the previewed cell").
+    var settlingFrom by remember { mutableStateOf<Map<Long, Pair<Int, Int>>>(emptyMap()) }
+    var settlingIsResize by remember { mutableStateOf(false) }
     LaunchedEffect(settlingBump) {
         if (settlingBump.isNotEmpty()) {
             kotlinx.coroutines.delay(BUMP_SETTLE_MS)
@@ -238,12 +262,49 @@ fun <T> EditTileGrid(
     var resizeId       by remember { mutableStateOf<Long?>(null) }
     var resizeColSpan  by remember { mutableStateOf(1) }
     var resizeRowSpan  by remember { mutableStateOf(1) }
+    // RESIZING PUSHES WHILE IT IS DRAGGED (Jim, 2026-11-23: "dragging to
+    // move tiles does displace well, drag to resize just blocks"): the tiles
+    // the growing corner covers slide down as it grows and back as it comes
+    // back — GridEdit.resizePushesFor, the release's own call.
+    var resizeBump     by remember { mutableStateOf<List<GridBump>>(emptyList()) }
+    // The tile as it stood when its corner was taken, and whether the corner
+    // has been let go: the new size is held until the store brings it (or a
+    // moment passes), so the tile does not blink back to its old size.
+    var resizeFrom     by remember { mutableStateOf<GridEdit.Box?>(null) }
+    var resizeSettling by remember { mutableStateOf(false) }
+    LaunchedEffect(resizeSettling) {
+        if (resizeSettling) {
+            kotlinx.coroutines.delay(BUMP_SETTLE_MS)
+            if (resizeSettling) { resizeSettling = false; resizeId = null }
+        }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val widthPx     = with(density) { maxWidth.toPx() }
         val cellWidthPx = (widthPx - gapPx * (GRID_COLUMNS - 1)) / GRID_COLUMNS
         val colStride   = cellWidthPx + gapPx
         val rowStride   = cellHeightPx + gapPx
+        // Where the rows stand: even (eumeter's), or as the content makes them.
+        val rows        = remember(rowTops, rowStride, cellHeightPx, gapPx) { GridRows(rowTops, rowStride, cellHeightPx, gapPx) }
+        val rowsLatest  by rememberUpdatedState(newValue = rows)
+        // The pills a tile wears: by its span — and, where rows are as tall as
+        // their content, by the height it really has: a tile of several rows
+        // that stands lower than two pills (a row of chips) wears a row's.
+        val twoPillsPx = with(density) { 68.dp.toPx() }
+        fun pillsOf(b: GridEdit.Box, r: GridRows): EditPills {
+            val bySpan = editPillsFor(b.colSpan, b.rowSpan)
+            return if (r.isEven || r.height(b.row, b.rowSpan) >= twoPillsPx) bySpan
+            else if (bySpan == EditPills.CORNERS) EditPills.ROW
+            else if (bySpan == EditPills.COLUMN) EditPills.NONE
+            else bySpan
+        }
+        // The dragged tile's centre, as the placement rules read it (on even rows).
+        fun dragCentre(): Pair<Float, Float> {
+            val r = rowsLatest
+            return if (r.isEven) GridEdit.tileCentre(fingerX, fingerY, dragGrabX, dragGrabY, dragColSpan, dragRowSpan, cellWidthPx, cellHeightPx, gapPx)
+            else (fingerX - dragGrabX + (dragColSpan * cellWidthPx + (dragColSpan - 1) * gapPx) / 2f) to
+                r.even(fingerY - dragGrabY + dragHeightPx / 2f)
+        }
 
         // Canvas height = enough for existing tiles + 2 rows slack for drop targets.
         val maxRowEnd      = boxes.maxOfOrNull { it.row + it.rowSpan } ?: 4
@@ -257,7 +318,7 @@ fun <T> EditTileGrid(
         // the compounds nearer the edge. While a folder is open the canvas
         // extends far enough that the popup always lies inside it (the
         // extra space is just scrollable emptiness below the grid).
-        val canvasHeightDp = with(density) { (canvasRows * rowStride).toDp() } +
+        val canvasHeightDp = with(density) { (rows.top(maxRowEnd) + (canvasRows - maxRowEnd) * rowStride).toDp() } +
             (if (openFolderId != null) 640.dp else 0.dp)
 
         // Ghost (landing target) cell — recomputes only when finger crosses a cell boundary.
@@ -267,8 +328,8 @@ fun <T> EditTileGrid(
                 val wx = fingerX - dragGrabX
                 val wy = fingerY - dragGrabY
                 val gc = (wx / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - dragColSpan)
-                val gr = (wy / rowStride).roundToInt().coerceAtLeast(0)
-                val (px, py) = GridEdit.tileCentre(fingerX, fingerY, dragGrabX, dragGrabY, dragColSpan, dragRowSpan, cellWidthPx, cellHeightPx, gapPx)
+                val gr = (rowsLatest.even(wy) / rowStride).roundToInt().coerceAtLeast(0)
+                val (px, py) = dragCentre()
                 Triple(gc, gr, GridEdit.ghostStateFor(id, gc, gr, dragColSpan, dragRowSpan, boxesLatest, px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx))
             }
         }
@@ -279,7 +340,7 @@ fun <T> EditTileGrid(
                 val g = ghost ?: return@derivedStateOf null
                 val (gc, gr, gs) = g
                 if (gs != GridEdit.GhostState.COMPOUND) return@derivedStateOf null
-                val (px, py) = GridEdit.tileCentre(fingerX, fingerY, dragGrabX, dragGrabY, dragColSpan, dragRowSpan, cellWidthPx, cellHeightPx, gapPx)
+                val (px, py) = dragCentre()
                 GridEdit.dropTargetFor(
                     dragId ?: return@derivedStateOf null, gc, gr, dragColSpan, dragRowSpan, boxesLatest,
                     px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
@@ -324,7 +385,9 @@ fun <T> EditTileGrid(
             // ── 1. Visual tiles (no pointerInputs; root gesture surface handles all input) ──
             itemsLatest.forEachIndexed { index, item ->
                 val box = boxesLatest.getOrNull(index) ?: boxOf(item)
-                val effective = if (resizeId == box.id) box.copy(colSpan = resizeColSpan, rowSpan = resizeRowSpan) else box
+                // (a corner let go: the dragged size, until the store has changed the tile)
+                val resizing = resizeId == box.id && !(resizeSettling && box != resizeFrom)
+                val effective = if (resizing) box.copy(colSpan = resizeColSpan, rowSpan = resizeRowSpan) else box
                 val isDragging = dragId == box.id || externalDragId == box.id
                 if (rowWindow != null && !isDragging &&
                     (effective.row > rowWindow.last || effective.row + effective.rowSpan - 1 < rowWindow.first)) return@forEachIndexed
@@ -332,22 +395,36 @@ fun <T> EditTileGrid(
                 // scroll); eumeter's whole-page grid composes as it always did.
                 KeyedIf(rowWindow != null, box.id) {
                 val tileW = effective.colSpan * cellWidthPx + (effective.colSpan - 1) * gapPx
-                val tileH = effective.rowSpan * cellHeightPx + (effective.rowSpan - 1) * gapPx
+                // As tall as its rows stand — and, its corner in hand, a row more or less per row dragged.
+                val tileH = (rows.height(box.row, box.rowSpan) + (effective.rowSpan - box.rowSpan) * rowStride)
+                    .coerceAtLeast(minOf(cellHeightPx, rows.height(box.row, box.rowSpan)))
                 // Drawing only: the bumped tile slides to its previewed cell
                 // and back; its stored cell is not touched until release.
+                val moveBump = liveBump.firstOrNull { it.id == box.id }
+                val sizeBump = if (moveBump != null) null else resizeBump.firstOrNull { it.id == box.id }
+                val settling = settlingBump.firstOrNull {
+                    it.id == box.id && (settlingFrom[box.id].let { f -> f == null || f == (box.col to box.row) } || (it.col == box.col && it.row == box.row))
+                }
                 val bumpSlide = rememberBumpSlide(
                     box.id,
-                    liveBump.firstOrNull { it.id == box.id }
+                    moveBump ?: sizeBump
                         ?: externalBump.firstOrNull { it.id == box.id }
-                        ?: settlingBump.firstOrNull { it.id == box.id },
+                        ?: settling,
                     effective.col, effective.row, colStride, rowStride,
+                    // Uneven rows: a moved tile slides to where its new row stands; a tile pushed by a
+                    // growing corner slides as far as the corner grew (its new row has no place yet).
+                    rowTop = when {
+                        rows.isEven -> null
+                        sizeBump != null || (moveBump == null && settling != null && settlingIsResize) -> { r -> rows.top(box.row) + (r - box.row) * rowStride }
+                        else -> rows::top
+                    },
                 )
 
                 Box(
                     modifier = Modifier.offset {
                         IntOffset(
                             (effective.col * colStride).roundToInt(),
-                            (effective.row * rowStride).roundToInt(),
+                            rows.top(effective.row).roundToInt(),
                         ) + bumpSlide()
                     },
                 ) {
@@ -358,9 +435,9 @@ fun <T> EditTileGrid(
                         isOriginPlaceholder = isDragging,
                         isCompoundTarget    = (!isDragging && compoundTargetId == box.id),
                         compoundGlowAlpha   = if (!isDragging && compoundTargetId == box.id) compoundGlowAlpha else 0f,
-                        pills               = editPillsFor(effective.colSpan, effective.rowSpan),
+                        pills               = if (rows.isEven) editPillsFor(effective.colSpan, effective.rowSpan) else pillsOf(box, rows),
                         picked              = box.id in picked,
-                        showSettings        = canSettings,
+                        showSettings        = canSettings && hasSettings(item),
                         showRemove          = canRemove,
                     )
                     tileOverlay(item)
@@ -377,7 +454,7 @@ fun <T> EditTileGrid(
                 // uncentered"): the moving tile's landing cell sat in one
                 // corner of a bigger drawer; the drawer itself is the target.
                 val joinTgt = if (gs == GridEdit.GhostState.COMPOUND || gs == GridEdit.GhostState.ROOM_DROP)
-                    GridEdit.tileCentre(fingerX, fingerY, dragGrabX, dragGrabY, dragColSpan, dragRowSpan, cellWidthPx, cellHeightPx, gapPx).let { (px, py) ->
+                    dragCentre().let { (px, py) ->
                         GridEdit.dropTargetFor(
                             dragId ?: -1L, gc0, gr0, dragColSpan, dragRowSpan, boxesLatest,
                             px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
@@ -389,6 +466,9 @@ fun <T> EditTileGrid(
                     col = joinTgt?.col ?: gc0, row = joinTgt?.row ?: gr0,
                     colSpan = joinTgt?.colSpan ?: dragColSpan, rowSpan = joinTgt?.rowSpan ?: dragRowSpan,
                     colStride = colStride, rowStride = rowStride, cellWidthPx = cellWidthPx, cellHeightPx = cellHeightPx, gapPx = gapPx,
+                    // uneven rows: where the row stands; as tall as what is joined, or as the dragged tile is
+                    topPx = if (rows.isEven) null else rows.top(joinTgt?.row ?: gr0),
+                    heightPx = if (rows.isEven) null else joinTgt?.let { rows.height(it.row, it.rowSpan) } ?: dragHeightPx,
                 )
             }
 
@@ -399,14 +479,14 @@ fun <T> EditTileGrid(
                 val floatItem = itemsLatest.getOrNull(floatIndex)
                 if (floatIndex >= 0 && floatItem != null) {
                     val floatW = dragColSpan * cellWidthPx + (dragColSpan - 1) * gapPx
-                    val floatH = dragRowSpan * cellHeightPx + (dragRowSpan - 1) * gapPx
+                    val floatH = if (rows.isEven) dragRowSpan * cellHeightPx + (dragRowSpan - 1) * gapPx else dragHeightPx
                     EditTileFrame(
                         look                = lookOf(floatItem),
                         widthPx             = floatW,
                         heightPx            = floatH,
                         isOriginPlaceholder = false,
                         isFloating          = true,
-                        showSettings        = canSettings,
+                        showSettings        = canSettings && hasSettings(floatItem),
                         showRemove          = canRemove,
                         modifier            = Modifier
                             .offset {
@@ -456,9 +536,9 @@ fun <T> EditTileGrid(
                             // Hit-test: find the tile under the finger (if any).
                             val hitIndex = list.indexOfFirst { p ->
                                 val tx = p.col * colStride
-                                val ty = p.row * rowStride
+                                val ty = rowsLatest.top(p.row)
                                 val tw = p.colSpan * cellWidthPx + (p.colSpan - 1) * gapPx
-                                val th = p.rowSpan * cellHeightPx + (p.rowSpan - 1) * gapPx
+                                val th = rowsLatest.height(p.row, p.rowSpan)
                                 dx >= tx && dx <= tx + tw && dy >= ty && dy <= ty + th
                             }
                             if (hitIndex < 0 && secondaryHold) {
@@ -492,9 +572,9 @@ fun <T> EditTileGrid(
                             val hitItem = itemsLatest.getOrNull(hitIndex)
 
                             val tileX = hit.col * colStride
-                            val tileY = hit.row * rowStride
+                            val tileY = rowsLatest.top(hit.row)
                             val tileW = hit.colSpan * cellWidthPx + (hit.colSpan - 1) * gapPx
-                            val tileH = hit.rowSpan * cellHeightPx + (hit.rowSpan - 1) * gapPx
+                            val tileH = rowsLatest.height(hit.row, hit.rowSpan)
                             val localX = dx - tileX
                             val localY = dy - tileY
 
@@ -512,8 +592,8 @@ fun <T> EditTileGrid(
                             // ends of its long side; X stays in the pick bar (Jim,
                             // 2026-10-30: "they can fit the drag arrows and gears, just
                             // then tap for delete").
-                            val pillMode = editPillsFor(hit.colSpan, hit.rowSpan)
-                            val inSettings = canSettings && when (pillMode) {
+                            val pillMode = pillsOf(hit, rowsLatest)
+                            val inSettings = canSettings && (hitItem == null || hasSettingsLatest(hitItem)) && when (pillMode) {
                                 EditPills.CORNERS -> localX < pillW && localY < pillH
                                 EditPills.ROW     -> localX < pillW
                                 EditPills.COLUMN  -> localY < pillH
@@ -565,11 +645,16 @@ fun <T> EditTileGrid(
                                     val prow    = hit.row
                                     val startCs = hit.colSpan
                                     val startRs = hit.rowSpan
+                                    resizeSettling = false
+                                    resizeBump    = emptyList()
+                                    settlingBump  = emptyList()
+                                    resizeFrom    = hit
                                     resizeId      = pid
                                     resizeColSpan = startCs
                                     resizeRowSpan = startRs
                                     var accX = 0f
                                     var accY = 0f
+                                    var released = false
                                     while (true) {
                                         val ev = awaitPointerEvent()
                                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -577,21 +662,39 @@ fun <T> EditTileGrid(
                                         val d = ch.position - ch.previousPosition
                                         accX += d.x
                                         accY += d.y
-                                        // Allow any candidate size — overlapping tiles will be
-                                        // pushed to free cells on release.
-                                        resizeColSpan = (startCs + (accX / colStride).roundToInt()).coerceIn(1, GRID_COLUMNS - pcol)
-                                        resizeRowSpan = (startRs + (accY / rowStride).roundToInt()).coerceIn(1, 16)
+                                        // Any size the app allows — what it covers is pushed
+                                        // down, shown while the corner is still in hand.
+                                        var cs = (startCs + (accX / colStride).roundToInt()).coerceIn(1, GRID_COLUMNS - pcol)
+                                        var rs = (startRs + (accY / rowStride).roundToInt()).coerceIn(1, 16)
+                                        spanLimitLatest?.invoke(pid, cs, rs)?.let { (c, r) ->
+                                            cs = c.coerceIn(1, GRID_COLUMNS - pcol); rs = r.coerceAtLeast(1)
+                                        }
+                                        if (cs != resizeColSpan || rs != resizeRowSpan) {
+                                            resizeColSpan = cs
+                                            resizeRowSpan = rs
+                                            resizeBump = if (cs == startCs && rs == startRs) emptyList()
+                                                else GridEdit.resizePushesFor(pid, pcol, prow, cs, rs, boxesLatest).map { (i, c, r) -> GridBump(i, c, r) }
+                                        }
                                         if (!ch.pressed) {
+                                            released = true
                                             val finCs = resizeColSpan
                                             val finRs = resizeRowSpan
-                                            resizeId = null
                                             if (finCs != startCs || finRs != startRs) {
                                                 val pushes = GridEdit.resizePushesFor(pid, pcol, prow, finCs, finRs, boxesLatest)
+                                                // The pushed tiles and the new size stay as shown
+                                                // while the write comes round.
+                                                settlingFrom = boxesLatest.associate { it.id to (it.col to it.row) }
+                                                settlingIsResize = true
+                                                settlingBump = pushes.map { (i, c, r) -> GridBump(i, c, r) }
+                                                resizeBump = emptyList()
+                                                resizeSettling = true
                                                 onResizeWithPush(pid, pcol, prow, finCs, finRs, pushes)
-                                            }
+                                            } else { resizeBump = emptyList(); resizeId = null }
                                             break
                                         }
                                     }
+                                    // (the gesture was taken away mid-drag: nothing is resized)
+                                    if (!released) { resizeBump = emptyList(); resizeId = null }
                                 }
                                 else -> {
                                     // Tap vs drag — uniform for ALL tiles. A drag begins only
@@ -663,6 +766,7 @@ fun <T> EditTileGrid(
                                     dragRowSpan = prs
                                     dragGrabX   = localX
                                     dragGrabY   = localY
+                                    dragHeightPx = tileH
                                     fingerX     = lastX
                                     fingerY     = lastY
                                     // Launcher-style page carry: dwelling at a screen edge moves
@@ -718,9 +822,9 @@ fun <T> EditTileGrid(
                                             val wy = fingerY - dragGrabY
                                             val landCol = (wx / colStride).roundToInt()
                                                 .coerceIn(0, GRID_COLUMNS - pcs)
-                                            val landRow = (wy / rowStride).roundToInt()
+                                            val landRow = (rowsLatest.even(wy) / rowStride).roundToInt()
                                                 .coerceAtLeast(0)
-                                            val (px, py) = GridEdit.tileCentre(fingerX, fingerY, dragGrabX, dragGrabY, pcs, prs, cellWidthPx, cellHeightPx, gapPx)
+                                            val (px, py) = dragCentre()
                                             val gs = GridEdit.ghostStateFor(pid, landCol, landRow, pcs, prs, boxesLatest, px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
                                             dragId = null
                                             // The tile's coords may have changed mid-drag (edge
@@ -736,6 +840,8 @@ fun <T> EditTileGrid(
                                                 GridEdit.GhostState.DISPLACE -> {
                                                     // The bumped tiles stay where the preview
                                                     // slid them while the write comes round.
+                                                    settlingFrom = boxesLatest.associate { it.id to (it.col to it.row) }
+                                                    settlingIsResize = false
                                                     settlingBump = bumpFor(pid, landCol, landRow, pcs, prs, boxesLatest)
                                                     onDisplace(pid, landCol, landRow, pcs, prs)
                                                 }
@@ -770,11 +876,11 @@ fun <T> EditTileGrid(
                 key(u.label) {
                     val b = u.anchor
                     val w = b.colSpan * cellWidthPx + (b.colSpan - 1) * gapPx
-                    val h = b.rowSpan * cellHeightPx + (b.rowSpan - 1) * gapPx
+                    val h = rows.height(b.row, b.rowSpan)
                     Box(
                         Modifier.zIndex(40f).anchoredUndo(
                             b.col * colStride,
-                            if (u.below) b.row * rowStride + h + gapPx else b.row * rowStride,
+                            if (u.below) rows.top(b.row) + h + gapPx else rows.top(b.row),
                             w, if (u.below) 0f else h, widthPx,
                         ),
                     ) { UndoChip(u.label, onClick = u.onClick, onDismiss = u.onDismiss) }
@@ -785,8 +891,8 @@ fun <T> EditTileGrid(
             val anchor = folderAnchor
             if (openFolderId != null && anchor != null && folderPopup != null) {
                 val fpLeft = anchor.col * colStride
-                val fpTop  = anchor.row * rowStride
-                val fpH    = anchor.rowSpan * cellHeightPx + (anchor.rowSpan - 1) * gapPx
+                val fpTop  = rows.top(anchor.row)
+                val fpH    = rows.height(anchor.row, anchor.rowSpan)
                 val popupWidthPx = with(density) { 280.dp.toPx() }
                     .coerceAtMost(widthPx - with(density) { 32.dp.toPx() })
                 val popupLeftPx = fpLeft
@@ -842,10 +948,12 @@ fun EditGhostOutline(
     state: GridEdit.GhostState,
     col: Int, row: Int, colSpan: Int, rowSpan: Int,
     colStride: Float, rowStride: Float, cellWidthPx: Float, cellHeightPx: Float, gapPx: Float,
+    /** Uneven rows ([GridRows]): where the outline begins and how tall it is; null = from the row and span. */
+    topPx: Float? = null, heightPx: Float? = null,
 ) {
     val density = LocalDensity.current
     val ghostW = colSpan * cellWidthPx + (colSpan - 1) * gapPx
-    val ghostH = rowSpan * cellHeightPx + (rowSpan - 1) * gapPx
+    val ghostH = heightPx ?: (rowSpan * cellHeightPx + (rowSpan - 1) * gapPx)
     val ghostColor = when (state) {
         GridEdit.GhostState.VALID     -> MaterialTheme.colorScheme.primary
         GridEdit.GhostState.DISPLACE  -> MaterialTheme.colorScheme.secondary
@@ -856,7 +964,7 @@ fun EditGhostOutline(
     }
     Box(
         modifier = Modifier
-            .offset { IntOffset((col * colStride).roundToInt(), (row * rowStride).roundToInt()) }
+            .offset { IntOffset((col * colStride).roundToInt(), (topPx ?: (row * rowStride)).roundToInt()) }
             .width(with(density) { ghostW.toDp() })
             .height(with(density) { ghostH.toDp() })
             .zIndex(15f)

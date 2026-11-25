@@ -73,6 +73,20 @@ GEAR = ("M19.43,12.98c0.04,-0.32 0.07,-0.64 0.07,-0.98s-0.03,-0.66 -0.07,-0.98l2
         "M12,15.5c-1.93,0 -3.5,-1.57 -3.5,-3.5s1.57,-3.5 3.5,-3.5 3.5,1.57 3.5,3.5 -1.57,3.5 -3.5,3.5z")
 
 
+def dictionaries(t):
+    """The engine's dictionary folders for layer.LANGS: the code itself (pt-BR) or its language
+    (en-US → en), where the engine has one (engine/dictionaries/Dictionary_<code>.mk)."""
+    import subprocess
+    out = []
+    for lang in layer.LANGS:
+        for code in (lang, lang.split("-")[0]):
+            if subprocess.run(["git", "-C", t.src, "cat-file", "-e", f"HEAD:engine/dictionaries/Dictionary_{code}.mk"],
+                              capture_output=True).returncode == 0:
+                out.append(code)
+                break
+    return out
+
+
 def main(src):
     t = layer.Tree(src)
     if not os.path.isdir(os.path.join(t.src, APP)):
@@ -95,6 +109,18 @@ def main(src):
          '        android:theme="@style/LibreOfficeTheme">\n',
          '        android:theme="@style/LibreOfficeTheme"\n'
          '        android:localeConfig="@xml/eu_locales">\n'),
+        # The editor keeps its document through two more changes (research §4.4: "documents reload
+        # in viewing mode without saving changes on rotation, keyboard attach or backgrounding";
+        # upstream #7306 "app exits when a Bluetooth keyboard connects"). Upstream already handles
+        # the keyboard itself (onConfigurationChanged → updateHardwareKeyboardState), but a keyboard
+        # with arrow keys also changes `navigation`, and resizing a split screen, folding or
+        # unfolding, or a desktop window (DeX, Chromebook) changes `smallestScreenSize`: either one
+        # was not listed, so Android rebuilt the editor and the document was opened again.
+        ("the editor survives a keyboard with arrow keys and a resized or folded window",
+         '            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|uiMode"\n'
+         '            android:launchMode="singleTask"\n',
+         '            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"\n'
+         '            android:launchMode="singleTask"\n'),
         ("the provider and the link activity",
          "\n    </application>",
          "\n        <!-- euoffice: the family's door (EuofficeFamilyProvider) and links (EuofficeLinkActivity) -->\n"
@@ -145,6 +171,10 @@ def main(src):
          '        <item name="android:colorBackground">@color/eu_background</item>\n'
          '        <item name="android:windowBackground">@color/eu_background</item>\n'
          '        <item name="preferenceTheme">@style/EuofficePreferences</item>\n'
+         '        <!-- euoffice 2026-11-23: dialogs on the family\'s dialog ground, their bars and buttons amber\n'
+         '             (the editor\'s dialogs are the platform\'s own, which read android:alertDialogTheme) -->\n'
+         '        <item name="colorBackgroundFloating">@color/eu_dialog</item>\n'
+         '        <item name="android:alertDialogTheme">@style/EuofficeDialog</item>\n'
          '    </style>\n'),
         ("the new-document labels on the family's surface, corners 8 dp (eu_label.xml, branding folder)",
          '        <item name="android:background">?android:attr/colorPrimary</item>\n',
@@ -194,10 +224,35 @@ def main(src):
         ("new documents: PowerPoint", 'DEFAULT_IMPRESS_EXTENSION = ".odp";', 'DEFAULT_IMPRESS_EXTENSION = ".pptx"; // euoffice'),
         ("new documents: Excel", 'DEFAULT_SPREADSHEET_EXTENSION = ".ods";', 'DEFAULT_SPREADSHEET_EXTENSION = ".xlsx"; // euoffice'),
     ])
+    #     The blanks themselves are euoffice's (2026-11-23): Word's and Excel's page, and a plain deck
+    #     whose new slides have a title and a large bulleted box (euoffice/templates/blank_office.py).
+    #     They take the place of upstream's android/templates/untitled.* (what the APK carries).
+    layer.lay_blank_office(t, {"docx": "android/templates/untitled.docx", "xlsx": "android/templates/untitled.xlsx",
+                               "pptx": "android/templates/untitled.pptx",
+                               # A4 blanks; the Letter twins for the places that use Letter (picked in 3c)
+                               "docx-letter": "android/templates/untitled-letter.docx",
+                               "xlsx-letter": "android/templates/untitled-letter.xlsx"})
+    #     and Word / Excel / PowerPoint come first in the editor's Save as and Export as lists
+    layer.lay_office_first(t)
     t.patch(f"{APP}/src/main/java/org/libreoffice/androidapp/ui/LibreOfficeUIActivity.java", [
         ("new documents: the extension added when the name has none",
          'extension = (requestCode == CREATE_DOCUMENT_REQUEST_CODE) ? "odt" : ((requestCode == CREATE_SPREADSHEET_REQUEST_CODE) ? "ods" : "odp");',
          'extension = (requestCode == CREATE_DOCUMENT_REQUEST_CODE) ? "docx" : ((requestCode == CREATE_SPREADSHEET_REQUEST_CODE) ? "xlsx" : "pptx"); // euoffice'),
+        # 3c · the paper of a new document follows the phone's region (2026-11-23): US Letter in the
+        #      countries the engine itself gives Letter (i18nutil PaperInfo::getDefaultPaperForLocale),
+        #      else A4. Android has no LC_PAPER; the region of the phone's language decides.
+        ("new documents: Letter paper where the region uses it",
+         'templateFileStream = getAssets().open("templates/untitled." + extension);',
+         'templateFileStream = getAssets().open("templates/untitled" // euoffice: Letter where the region uses it\n'
+         '                            + (("docx".equals(extension) || "xlsx".equals(extension)) && java.util.Arrays.asList('
+         '"US", "PR", "CA", "VE", "CL", "MX", "CO", "PH", "BZ", "CR", "GT", "NI", "PA", "SV")'
+         '.contains(java.util.Locale.getDefault().getCountry()) ? "-letter." : ".") + extension);'),
+        # 3d · dark by default (Jim 2026-11-23: "defaults for everything always is in the dark mode
+        #      style"; light stays a choice): Settings › Theme starts on Dark instead of following the
+        #      system; Light and System default stay in that list and are remembered.
+        ("dark by default: the start screen and Settings",
+         "int mode = prefs.getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);",
+         "int mode = prefs.getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_YES); // euoffice: dark unless chosen"),
         # 3b · THE START SCREEN'S BAR, THE FAMILY'S WAY (Jim 2026-11-22: "hamburger menu … very at odds with
         #      our themology"; docs/FAMILY_UI.md §5–6). Upstream: a hamburger at the start opening a side drawer
         #      that holds two items (Settings, About) under an empty black header. The family: the title at the
@@ -254,6 +309,17 @@ def main(src):
           '    android:viewportWidth="24" android:viewportHeight="24" android:tint="?android:attr/colorControlNormal">\n'
           '    <path android:fillColor="#FF000000" android:pathData="' + GEAR + '"/>\n'
           '</vector>\n')
+    # 3e · Settings › Theme in the family's words and order (eu-look EuTheme: Dark · Light · As the
+    #      phone; Dark the default, 3d). Upstream's list is already Dark, Light, then "System default";
+    #      that last one takes the family's words (eu_theme_as_phone, en/fr/ja/de, lib-res).
+    t.patch(f"{APP}/src/main/res/layout/theme_selection.xml", [
+        ("theme: the family's 'As the phone'", 'android:text="@string/theme_system_default"', 'android:text="@string/eu_theme_as_phone"'),
+    ])
+    t.patch(f"{APP}/src/main/java/org/libreoffice/androidapp/SettingsActivity.java", [
+        ("theme: the family's 'As the phone' (the setting's summary)",
+         "themePreference.setSummary(R.string.theme_system_default);",
+         "themePreference.setSummary(org.libreoffice.androidlib.R.string.eu_theme_as_phone); // euoffice"),
+    ])
     # 4 · the engine's files the APK carries: euoffice's two fonts (laid into the engine's font
     #     folder by build.sh) and the thesaurus files of the bundled dictionaries (de, en, fr …)
     t.patch("android/lib/build.gradle", [
@@ -262,14 +328,28 @@ def main(src):
          '                "opens___.ttf",\n'
          '                "Gelasio-*.ttf", // euoffice: Georgia\'s widths\n'
          '                "selawk*.ttf",   // euoffice: Segoe UI\'s widths\n'
+         '                "texgyre*.otf",  // euoffice: Century Gothic, Palatino, Bookman, Schoolbook widths\n'
          '                "fc_local.conf"  // euoffice: the engine\'s font aliases (Aptos, Segoe UI, Georgia → their twins)\n'),
         ("dictionaries: the thesaurus too",
          "                    details.file.name.endsWith('.xml'))\n",
          "                    details.file.name.endsWith('.xml') ||\n"
          "                    details.file.name.endsWith('.dat') || details.file.name.endsWith('.idx')) // euoffice: thesaurus\n"),
+        # The APK carried NO spelling dictionary at all (found 2026-11-23 in the APK built 2026-11-22;
+        # upstream's #16306 "German dictionary not available"): the engine installs them under
+        # share/dictionaries/dict-<lang> (its registry points there), upstream's list still copies
+        # share/extensions/dict-<lang>, which no longer exists. The list is now layer.LANGS' own
+        # dictionaries (spelling, hyphenation, thesaurus) where the engine has one (Japanese has none).
+        ("dictionaries: where the engine puts them, for euoffice's languages",
+         "        includes = ['extensions/dict-de/**', 'extensions/dict-en/**', 'extensions/dict-es/**', 'extensions/dict-fr/**', 'extensions/dict-pt-BR/**']\n",
+         "        includes = [" + ", ".join(f"'dictionaries/dict-{d}/**'" for d in dictionaries(t)) + "] // euoffice: layer.LANGS\n"),
+        ("new documents: the Letter twins in the APK",
+         '            "${rootProject.getRootDir()}/templates/untitled.docx"\n',
+         '            "${rootProject.getRootDir()}/templates/untitled.docx",\n'
+         '            "${rootProject.getRootDir()}/templates/untitled-letter.docx", // euoffice: Letter paper\n'
+         '            "${rootProject.getRootDir()}/templates/untitled-letter.xlsx"\n'),
     ])
     # 5 · the editor (android/lib's LOActivity): two small patches, their texts and helper layer-only.
-    for f in ("EuofficeAuthorName.java",):
+    for f in ("EuofficeAuthorName.java", "EuofficeShare.java"):
         t.overlay(f"{LIB_JAVA}/{f}", os.path.join(HERE, "layer", "lib-java", f))
     for d in ("values", "values-fr", "values-ja", "values-de"):
         t.overlay(f"{LIB_RES}/{d}/eu_strings.xml", os.path.join(HERE, "layer", "lib-res", d, "eu_strings.xml"))
@@ -294,7 +374,47 @@ def main(src):
         ("convert offer: the button names the format (txt, csv)",
          "getString(R.string.convert_odf_message), getString(R.string.use_odf),",
          "getString(R.string.convert_odf_message), getString(R.string.eu_use_format, ext.toUpperCase(java.util.Locale.ROOT)),"),
+        # 5d · dark by default (Jim 2026-11-23), here too: the editor is often opened straight from
+        #      another app, before the start screen ever ran, so it sets the app's night mode itself
+        #      (the native parts, status bar) and gives the page dark unless Light was chosen.
+        ("dark by default: the editor opened from another app",
+         "        super.onCreate(savedInstanceState);\n        this.savedInstanceState = savedInstanceState;\n",
+         "        // euoffice: dark unless the person chose otherwise (Settings › Theme), even when opened from another app\n"
+         "        AppCompatDelegate.setDefaultNightMode(getSharedPreferences(EXPLORER_PREFS_KEY, MODE_PRIVATE)\n"
+         "                .getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_YES));\n"
+         "        super.onCreate(savedInstanceState);\n        this.savedInstanceState = savedInstanceState;\n"),
+        ("dark by default: the page",
+         "int mode = recentPrefs.getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);",
+         "int mode = recentPrefs.getInt(NIGHT_MODE_KEY, AppCompatDelegate.MODE_NIGHT_YES); // euoffice: dark unless chosen"),
+        # 5e · share a PDF in one step (docs/EUOFFICE.md §6.4; research item 17): after Export as › PDF
+        #      is written where the person chose, a bar says so with "Share" (the system's share
+        #      sheet, the person's choice of app). Both of upstream's export paths.
+        ("share the PDF: Export as (downloadas)",
+         "                        outputStream.flush();\n                        _tempFile = tempFile;\n",
+         "                        outputStream.flush();\n                        _tempFile = tempFile;\n"
+         "                        if (requestCode == REQUEST_SAVEAS_PDF && !requestCopy) // euoffice: offer to share it\n"
+         "                            com.eumeter.euoffice.EuofficeShare.offer(this, intent.getData(), \"application/pdf\");\n"),
+        ("share the PDF: Export as PDF with its options (exportfile)",
+         "                    outputStream.flush();\n"
+         "                } catch (Exception e) {\n"
+         "                    Toast.makeText(this, \"Something went wrong while exporting: \"",
+         "                    outputStream.flush();\n"
+         "                    if (srcFile.getName().toLowerCase(java.util.Locale.ROOT).endsWith(\".pdf\")) // euoffice: offer to share it\n"
+         "                        com.eumeter.euoffice.EuofficeShare.offer(this, intent.getData(), \"application/pdf\");\n"
+         "                } catch (Exception e) {\n"
+         "                    Toast.makeText(this, \"Something went wrong while exporting: \""),
     ])
+    # Excel's Enter keys in a sheet (a hardware keyboard on a tablet or phone)
+    layer.lay_excel_enter(t)
+    # the slide panel: cut/copy/paste of slides, dragging many with smooth scrolling (docs/EUOFFICE.md §18)
+    layer.lay_slide_panel(t)
+    # Office's keys the editor decides: F12 Save As; Ctrl+Shift+N the Normal style in text documents
+    layer.lay_office_keys(t)
+    # the loading spinner in the family's accent (Jim 2026-11-23: "eu theme not collabora")
+    layer.lay_eu_colours(t)
+    # Jim's first real talk with the app (2026-11-24): layer_use.py
+    layer.layer_use.lay(t)
+    layer.layer_use.lay_engine(t)
     # 5c · track changes like Word (Jim 2026-11-21): recording stays on while the markup is shown
     #      or hidden, and hidden ("No Markup") is editable — the engine's own Hide Changes mode. On
     #      a tablet and the desktop it is the Review tab's "View Changes" (Inline / Side by Side /
@@ -322,6 +442,7 @@ def main(src):
     # 7 · "Simple Markup" (Jim 2026-11-21, an engine change): the hidden view of tracked changes
     #     keeps its change bars in the margin, as Word's Simple Markup (docs/EUOFFICE.md §14.1).
     layer.lay_simple_markup(t)
+    layer.lay_pptx_fidelity(t)
     layer.lay_cross_pocheck(t)
     print(f"euoffice Android layer laid ({t.changed} file(s) written).")
 

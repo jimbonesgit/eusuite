@@ -29,9 +29,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
@@ -112,7 +120,7 @@ internal fun TextStyle.scaled(f: Float): TextStyle = if (f == 1f) this else copy
 
 /** What a viewer's find bar holds: open or not, the query, which match is current. */
 @Stable
-internal class FindState {
+class FindState {
     var open by mutableStateOf(false)
     var query by mutableStateOf("")
     var current by mutableIntStateOf(0)
@@ -121,12 +129,28 @@ internal class FindState {
 
 /**
  * The find bar: one quiet line — the field, "3 of 12", previous / next, close.
- * Enter (or the keyboard's search key) goes to the next match.
+ * Enter (or the keyboard's search key) goes to the next match, Shift+Enter
+ * to the one before; F3 and Shift+F3 the same; Escape closes it.
  */
 @Composable
-internal fun FindBar(state: FindState, count: Int, modifier: Modifier = Modifier, onStep: ((Int) -> Unit)? = null) {
+fun FindBar(
+    state: FindState,
+    count: Int,
+    modifier: Modifier = Modifier,
+    onStep: ((Int) -> Unit)? = null,
+    /** Escape and the ✕: a host with a caret to put back does it here. */
+    onClose: () -> Unit = { state.close() },
+    /** A change sends the keyboard here again, the query picked (Ctrl+F while the bar is up). */
+    focusAsks: Int = 0,
+) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // a query already there is picked whole, so typing replaces it
+    var field by remember { mutableStateOf(TextFieldValue(state.query, TextRange(0, state.query.length))) }
+    if (field.text != state.query) field = TextFieldValue(state.query, TextRange(state.query.length))
+    LaunchedEffect(focusAsks) {
+        field = field.copy(selection = TextRange(0, field.text.length))
+        runCatching { focus.requestFocus() }
+    }
     // [onStep]: a host that acts on a step itself (the editor selects the match in its text)
     val next = { if (count > 0) { state.current = TextFind.step(state.current, count, forward = true); onStep?.invoke(state.current) } }
     val prev = { if (count > 0) { state.current = TextFind.step(state.current, count, forward = false); onStep?.invoke(state.current) } }
@@ -145,14 +169,25 @@ internal fun FindBar(state: FindState, count: Int, modifier: Modifier = Modifier
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             BasicTextField(
-                value = state.query,
-                onValueChange = { state.query = it.replace("\n", ""); state.current = 0 },
+                value = field,
+                onValueChange = { next ->
+                    val line = next.text.replace("\n", "")
+                    field = if (line == next.text) next else TextFieldValue(line, TextRange(line.length))
+                    if (line != state.query) { state.query = line; state.current = 0 }
+                },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { next() }, onDone = { next() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
+                    val back = e.isShiftPressed
+                    when (e.key) {
+                        Key.Enter, Key.NumPadEnter, Key.F3 -> { if (e.type == KeyEventType.KeyDown) { if (back) prev() else next() }; true }
+                        Key.Escape -> { if (e.type == KeyEventType.KeyDown) onClose(); true }
+                        else -> false
+                    }
+                },
             )
         }
         Text(
@@ -163,6 +198,6 @@ internal fun FindBar(state: FindState, count: Int, modifier: Modifier = Modifier
         )
         IconButton(onClick = prev, enabled = count > 0) { Icon(EuIcons.Previous, contentDescription = "Previous match") }
         IconButton(onClick = next, enabled = count > 0) { Icon(EuIcons.Next, contentDescription = "Next match") }
-        IconButton(onClick = { state.close() }) { Icon(EuIcons.Close, contentDescription = "Close find") }
+        IconButton(onClick = onClose) { Icon(EuIcons.Close, contentDescription = "Close find") }
     }
 }

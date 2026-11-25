@@ -1,0 +1,105 @@
+package com.eumeter.desk
+
+import com.eumeter.common.EuApps
+import com.eumeter.common.EuLink
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * OPENING A THING IN A FAMILY APP ON THE DESKTOP, the one way (FAM-9; Jim,
+ * 2026-11-23: "Don't like anything ever really opening a new window, we
+ * don't like new windows always prefer new tab").
+ *
+ * A link or a file always goes to the app's window that is already open: as
+ * a new tab where the app has tabs, otherwise that window switches to it and
+ * comes forward. Only when the app is not running does it start, with the
+ * thing open. eufiles' second launch (FIL-5) was the model.
+ *
+ * Two sides:
+ *  - the ASKER ([open]): over the app's family socket when it runs, else its
+ *    program is started with `--link=<link>`;
+ *  - the APP, started a second time with arguments (another app, the
+ *    desktop's `%U` / `%F`, a link clicked elsewhere): [handOver] gives the
+ *    running copy what was asked, as `open {link}` or `open {path, paths}`,
+ *    or `show` when nothing was, and the second copy leaves.
+ *
+ * Arguments read the same in every app ([linkArg], [pathArgs]): `--link=eu://…`,
+ * a bare `eu://…` (how the desktop hands a link to a scheme handler), plain
+ * paths and `file://` URIs.
+ */
+object FamilyOpen {
+    /** The family link a launch names: `--link=eu://…` or a bare `eu://…`. */
+    fun linkArg(args: Array<String>): String? =
+        args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")?.takeIf { it.isNotBlank() }
+            ?: args.firstOrNull { EuLink.looksLike(it) }
+
+    /** The files and folders a launch names, as plain paths (`file://` URIs decoded; options and links left out). */
+    fun pathArgs(args: Array<String>): List<String> = args.filter { !it.startsWith("-") && !EuLink.looksLike(it) && it.isNotBlank() }
+        .map { a -> if (a.startsWith("file://")) runCatching { File(java.net.URI(a)).path }.getOrDefault(a.removePrefix("file://")) else a }
+        // absolute: the running copy stands in another folder than this launch did
+        .map { File(it).absolutePath }
+
+    /**
+     * What a second launch asks the running copy: `open {link}`, else
+     * `open {path, paths}` (the first path, and all of them), else `show`.
+     */
+    fun request(args: Array<String>): JSONObject {
+        linkArg(args)?.let { return JSONObject().put("op", "open").put("link", it) }
+        val paths = pathArgs(args)
+        if (paths.isNotEmpty()) return JSONObject().put("op", "open").put("path", paths.first()).put("paths", JSONArray(paths))
+        return JSONObject().put("op", "show")
+    }
+
+    /**
+     * A second launch of [app]: hands what [args] ask to the running copy.
+     * True when it took it (this copy should leave); false when nobody
+     * answered, or it didn't know the ask, after a plain `show` was tried.
+     */
+    fun handOver(app: String, args: Array<String>, timeoutMs: Long = 4_000): Boolean {
+        val req = request(args)
+        if (FamilySocket.ask(XdgPaths.socket(app), req, timeoutMs) != null) return true
+        // an older copy that doesn't know "open" still comes forward
+        return req.optString("op") != "show" && FamilySocket.ask(XdgPaths.socket(app), JSONObject().put("op", "show"), timeoutMs) != null
+    }
+
+    /** Where a family program is installed on this computer, or null. */
+    fun program(name: String): File? = listOf(
+        File("/opt/$name/bin/$name"),
+        File(System.getProperty("user.home"), ".local/bin/$name"),
+    ).firstOrNull { it.canExecute() }
+
+    /**
+     * Opens [link] in its app: the running one takes it (a new tab, or its
+     * window switches to it) and comes forward; a closed one is started with
+     * it. False when the app is neither running nor installed here. Blocking
+     * (a socket ask): call it off the UI thread.
+     */
+    fun open(link: EuLink, timeoutMs: Long = FamilySocket.DEFAULT_TIMEOUT_MS): Boolean {
+        val app = link.target ?: return false
+        if (FamilySocket.ask(app, JSONObject().put("op", "open").put("link", link.format()), timeoutMs) != null) return true
+        val bin = app.desktopProgram?.let(::program) ?: return false
+        return runCatching {
+            ProcessBuilder(bin.absolutePath, "--link=" + link.format())
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            true
+        }.getOrDefault(false)
+    }
+
+    /** [open] on its own thread; [failed] is told (on that thread) when it couldn't. */
+    fun openAsync(link: EuLink, failed: () -> Unit = {}) {
+        Thread({ if (!open(link)) failed() }, "eu-open-${link.app}").apply { isDaemon = true }.start()
+    }
+
+    /**
+     * THE DESKTOP'S `eu://` HANDLER: a launch of [self] that names another
+     * app's link hands it on ([open]) and should leave. True when it did
+     * (or tried: the link was not this app's).
+     */
+    fun dispatch(self: EuApps.App, args: Array<String>): Boolean {
+        val link = EuLink.parse(linkArg(args) ?: return false) ?: return false
+        if (link.app == self.name) return false
+        open(link)
+        return true
+    }
+}

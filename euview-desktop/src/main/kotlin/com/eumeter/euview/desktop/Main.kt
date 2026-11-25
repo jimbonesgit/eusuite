@@ -1,11 +1,14 @@
 package com.eumeter.euview.desktop
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -25,23 +28,32 @@ import androidx.compose.ui.window.rememberWindowState
 import com.eumeter.desk.FamilySocket
 import com.eumeter.desk.SelfWindow
 import com.eumeter.desk.XdgPaths
+import com.eumeter.look.desk.tabDragOut
+import com.eumeter.look.desk.tabDropTarget
 import com.eumeter.ui.files.FileCommands
 import kotlinx.coroutines.launch
 
 /**
- * euview on the desktop: `euview <file>…` opens each file in a window; with
+ * euview on the desktop: `euview <file>…` opens each file in a tab of its one window; with
  * no file, the start screen (recents, "Open a file…", drop). The viewers and
  * the editor are the phone's (ui-core/files, shared).
  *
  * euview's family socket (eu-desk): `show`, and `open {files, edit}` — a
  * second launch hands its files to the running euview and leaves, so
- * "Open with euview" from a file manager never starts a second program.
+ * "Open with euview" from a file manager never starts a second program, and
+ * each file comes up as a new tab of the window already open (FAM-9).
  */
-private val door = FamilySocket("euview", offers = listOf(OpenArgs.OP_OPEN)) { op, req ->
+private val door = FamilySocket("euview", offers = listOf(OpenArgs.OP_OPEN, com.eumeter.desk.TabWire.OP) + com.eumeter.desk.DeskSwitches.OPS) { op, req ->
+    // eumeter's "What is recorded": "Remember the files I open" (DeskSwitchOffers)
+    com.eumeter.desk.DeskSwitches.answer(op, req, DeskSwitchOffers.offers())?.let { return@FamilySocket it }
     when (op) {
         "show" -> { onUi { Session.open(OpenAsk(emptyList(), emptyList(), false)); SelfWindow.raise() }; FamilySocket.ok() }
+        // this app's tabs shown in another family app's strip (docs/SHARED_TABS.md)
+        com.eumeter.desk.TabWire.OP -> if (Lending.ready) Lending.lender.answer(req) else FamilySocket.err("starting")
         OpenArgs.OP_OPEN -> {
             val ask = OpenArgs.handed(req)
+            // asked for by another family app, as a tab there: opened without this window coming forward
+            if (req.has("into")) return@FamilySocket if (Lending.ready) Lending.openFor(ask) else FamilySocket.err("starting")
             onUi { Session.open(ask); SelfWindow.raise() }
             FamilySocket.ok()
         }
@@ -62,15 +74,18 @@ fun main(args: Array<String>) {
     }
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euview") { com.eumeter.look.EuTide.enabled = it }
+    // this program's theme: dark unless the person chose light or the computer's (eu-look EuTheme, eu-desk ThemePref)
+    com.eumeter.look.EuTheme.keptIn(com.eumeter.desk.ThemePref.get("euview")) { com.eumeter.desk.ThemePref.set("euview", it) }
     // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
     com.eumeter.desk.DeskClock.follow()
     // THE LAST MOMENT THAT IS SURE TO RUN (logout, a kill from the install script): what is typed and unsaved is
     // parked now. It is parked a beat after every key anyway; this covers the beat.
     Runtime.getRuntime().addShutdownHook(Thread({ runCatching { Session.drafts.flush() } }, "euview-park"))
-    run(ask)
+    run(ask, com.eumeter.look.desk.HostTabs.WAIT in args)
 }
 
-private fun run(ask: OpenAsk) = application {
+private fun run(ask: OpenAsk, waits: Boolean) = application {
+    val asked = remember { booleanArrayOf(false) }
     // X11 WM_CLASS pinned to "euview" so the dock matches the desktop entry —
     // the family's reflection fix, and like theirs it MUST run inside
     // application{} (early AWT init freezes display-scale detection).
@@ -82,20 +97,26 @@ private fun run(ask: OpenAsk) = application {
             field.set(toolkit, "euview")
         }
         Session.load()
-        Session.open(ask)
+        Lending.load()
+        if (!waits) Session.open(ask)
     }
-    // the last window closed is the program closed (nothing of euview lingers in a tray)
-    LaunchedEffect(Session.windows.size) { if (Session.windows.isEmpty()) exitApplication() }
-    for (win in Session.windows.toList()) key(win.id) { EuviewWindow(win) }
+    // the last tab closed is the program closed (nothing of euview lingers in a tray)
+    LaunchedEffect(Session.windows.size) { if (Session.windows.isEmpty()) { if (waits && !asked[0]) kotlinx.coroutines.delay(20_000); exitApplication() } else asked[0] = true }
+    val win = Session.front()
+    if (win != null) EuviewWindow(win)
+    // a tab lent to another family app: its page in a window of its own, laid over that app's
+    for (w in Session.windows.toList()) if (w.away) key(w.id) { LentPage(w) }
 }
 
+/**
+ * THE ONE WINDOW, its tabs on the family's strip (eu-look EuTabStrip) once
+ * there are two. Every tab stays composed, so a file's unsaved typing, its
+ * page and its Back live on while another tab is up; only the tab on screen
+ * is placed (drawn, clicked, sized to the window).
+ */
 @Composable
 private fun EuviewWindow(win: Win) {
-    // each new window a step down and right of the last, so a second file never hides the first exactly
-    val state = rememberWindowState(
-        size = DpSize(1000.dp, 780.dp),
-        position = if (win.id == 1) WindowPosition.PlatformDefault else WindowPosition((60 + (win.id % 8) * 36).dp, (40 + (win.id % 8) * 36).dp),
-    )
+    val state = rememberWindowState(size = DpSize(1000.dp, 780.dp), position = WindowPosition.PlatformDefault)
     // full screen and back to how the window was (floating or maximised)
     val before = remember { arrayOf(WindowPlacement.Floating) }
     LaunchedEffect(win.full) {
@@ -103,8 +124,11 @@ private fun EuviewWindow(win: Win) {
         else if (state.placement == WindowPlacement.Fullscreen) state.placement = before[0]
     }
     val name = win.source?.name
+    // a tab came back because euview was quit while it was lent: its window, minimised (TabLender.OnQuit)
+    LaunchedEffect(Session.startMinimised) { if (Session.startMinimised) { Session.startMinimised = false; state.isMinimized = true } }
     Window(
-        onCloseRequest = { Session.requestClose(win) },
+        // closing the window closes every tab; each with unsaved changes asks for itself
+        onCloseRequest = { Session.quit() },
         // (a dot before the name while there are unsaved changes, as editors on this desktop do)
         title = (if (win.unsaved) "• " else "") + (if (name != null) "$name — euview" else "euview"),
         icon = painterResource("euview-icon.png"),
@@ -112,18 +136,57 @@ private fun EuviewWindow(win: Win) {
         onPreviewKeyEvent = { e -> Keys.first(win, e) },
         onKeyEvent = { e -> Keys.unclaimed(win, e) },
     ) {
+        // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
+        DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "euview"); onDispose { m.close() } }
+        // every tab's window is this one
+        androidx.compose.runtime.SideEffect { Session.window = window; Session.windows.forEach { if (!it.away) it.awt = window } }
         DisposableEffect(window) {
-            win.awt = window
             // THE WINDOW STOPS BEING THE ONE IN USE (another app, another window): the phone's onStop. Unsaved
             // typing is parked now, whatever happens to this program while the person is elsewhere.
             val l = object : java.awt.event.WindowAdapter() {
                 override fun windowDeactivated(e: java.awt.event.WindowEvent?) { runCatching { Session.drafts.flush() } }
             }
             window.addWindowListener(l)
-            onDispose { window.removeWindowListener(l); if (win.awt === window) win.awt = null }
+            onDispose { window.removeWindowListener(l); if (Session.window === window) Session.window = null }
         }
         // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
-        com.eumeter.look.EuFamily(isSystemInDarkTheme()) { com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { WinContent(win) } }
+        com.eumeter.look.EuFamily(com.eumeter.look.euDark()) { com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) {
+            // a tab of euview's own dropped back on its window comes home
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().tabDropTarget { Lending.dropped(it) }) { Tabs(win) }
+        } }
+    }
+}
+
+/** The strip (two tabs or more) over the tabs, each kept composed; only [shown] is placed. */
+@Composable
+private fun Tabs(shown: Win) {
+    val tabs = Session.windows
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    // a tab switch takes the caret out of the tab left, so its keys can't reach a tab nobody sees
+    LaunchedEffect(shown.id) { runCatching { focus.clearFocus() } }
+    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
+        val extras = remember { com.eumeter.look.StripExtras().also { extras ->
+            extras.ownDrag = { i -> tabs.getOrNull(i)?.let { t -> androidx.compose.ui.Modifier.tabDragOut(t.id, { Lending.drag(t) }) { extras.dragsEnded++ } } ?: androidx.compose.ui.Modifier }
+            extras.ownMenu = { i -> tabs.getOrNull(i)?.let { Lending.menu(it) }.orEmpty() }
+        } }
+        if (tabs.size >= 2) androidx.compose.runtime.CompositionLocalProvider(com.eumeter.look.LocalStripExtras provides extras) { com.eumeter.look.FamilyTabs(
+            tabs = tabs.map { t -> com.eumeter.look.TabItem("win${t.id}", (if (t.unsaved) "• " else "") + (t.source?.name ?: "euview") + (t.lentTo?.let { " · in $it" } ?: "")) },
+            selected = tabs.indexOf(shown),
+            // pressing a tab that is in another app brings it home
+            onSelect = { i -> tabs.getOrNull(i)?.let { if (it.lentTo != null) Lending.bringHome(it) else Session.current = it } },
+            onClose = { i -> tabs.getOrNull(i)?.let { Session.requestClose(it) } },
+            onNew = { Session.newTab() },
+            onMove = { from, to -> Session.move(from, to) },
+        ) }
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()) {
+            for (t in tabs.toList()) if (!t.away) key(t.id) {
+                val on = t === shown
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().layout { m, c ->
+                    val p = m.measure(c)
+                    layout(p.width, p.height) { if (on) p.place(0, 0) }
+                }) { t.page() }
+            }
+        }
     }
 }
 
@@ -138,7 +201,7 @@ private fun EuviewWindow(win: Win) {
  * What a key does to the open file is asked of the shared viewers by name
  * (FileCommands): the key does exactly what the button on screen does.
  */
-private object Keys {
+internal object Keys {
     fun first(win: Win, e: KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown) return false
         if (e.key == Key.F11) { if (!win.modal) win.toggleFull(); return true }
@@ -160,6 +223,9 @@ private object Keys {
             else -> {}
         }
         return when (e.key) {
+            // tabs (FAM-9): a new one on the start screen, the next / previous
+            Key.T -> { Session.newTab(); true }
+            Key.Tab -> { Session.cycle(if (e.isShiftPressed) -1 else 1); true }
             Key.O -> { win.pickAndOpen(); true }
             Key.W -> { Session.requestClose(win); true }
             Key.Q -> { Session.quit(); true }
@@ -194,7 +260,7 @@ private object Keys {
 
     /** Ctrl + / −: a picture is looked at closer; anything else has its text made larger (kept for next time). */
     private fun zoom(win: Win, factor: Float) {
-        if (win.isPicture) win.picture.zoomBy(factor)
+        if (win.isPicture) win.picture.zoomToward(factor)
         else if (win.source != null) Session.changeTextScale(Session.textScale * if (factor > 1f) Win.TEXT_STEP else 1 / Win.TEXT_STEP)
     }
 

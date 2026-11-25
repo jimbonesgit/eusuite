@@ -863,13 +863,13 @@ private fun MiniContentTile(metric: PanelMetric?, child: PanelWithContent?, lit:
     val masked = host?.iconsMasked == true
     val make = LocalArgbImage.current
     val cached = remember(spec, iconMode, bg) {
-        spec?.let { host?.cachedIconFor(it) }?.let { styledIconCached(it, iconMode, bg, tileInk, euFam, masked) }
+        spec?.takeIf { !it.keepsOwnFace }?.let { host?.cachedIconFor(it) }?.let { styledIconCached(it, iconMode, bg, tileInk, euFam, masked) }
     }
     // Keyed to the item: produceState would carry the previous item's icon
     // into this slot when the drawer's contents shift.
     val iconState = remember(spec, iconMode, bg) { mutableStateOf(cached) }
     androidx.compose.runtime.LaunchedEffect(spec, iconMode, bg) {
-        if (iconState.value == null && spec != null && host != null)
+        if (iconState.value == null && spec != null && host != null && !spec.keepsOwnFace)
             iconState.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 runCatching { host.iconFor(spec)?.let { styledIconCaching(it, iconMode, bg, tileInk, euFam, make, masked) } }.getOrNull()
             }

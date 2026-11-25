@@ -279,7 +279,7 @@ fun MetricDataScreen(
     val loaded  = rows
     val entries = loaded?.entries.orEmpty()
 
-    val dateFmt     = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
+    val dateFmt     = remember { SimpleDateFormat(com.eumeter.common.EuDate.PATTERN, Locale.getDefault()) }
     val clockHidden = com.eumeter.look.EuClock.hidden
     val dateTimeFmt = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "MMM d" else "MMM d, HH:mm", Locale.getDefault()) }
     val inputType   = m?.inputType

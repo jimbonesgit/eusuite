@@ -29,7 +29,9 @@ import org.json.JSONObject
  *  - `inbox`    → `unread`: Int, `json`: threads (below). arg = how many;
  *                 extras `only` = ArrayList of "<account id>/<folder id>" (absent = every account's Inbox).
  *  - `search`   → `json`: threads. arg = the words.
- * A thread: {"id","account","folder","subject","from","address","preview","time","unread","count"}.
+ * A thread: {"id","account","folder","subject","from","address","preview","time","unread","count"},
+ * and "received" (when the mail arrived, by the server) where eumail gives it: "time" is the date
+ * the mail carries, which its sender wrote, and is believed only when it could be true ([MailTime]).
  * Opening, replying and writing are LINKS into eumail (an activity is
  * started from the foreground app, never from a background seam call):
  *  eu://eumail/thread/<id>, eu://eumail/reply/<id>, eu://eumail/compose?to=…
@@ -113,16 +115,21 @@ object MailView {
         }
     }.getOrDefault(emptyList())
 
-    fun threads(json: String?): List<Thread> = runCatching {
+    /**
+     * eumail's threads as it sent them. A thread's time is read by [MailTime]: the date the mail carries
+     * ("time") when it could be true, else when it arrived ("received", where eumail gives it), else none;
+     * so the list is put in order again here (eumail ordered it by the carried date).
+     */
+    fun threads(json: String?, now: Long = System.currentTimeMillis()): List<Thread> = runCatching {
         val a = JSONArray(json ?: return emptyList())
-        (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let(::thread) }
+        (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { thread(it, now) } }.sortedWith(MailTime.order(ascending = false) { it.time })
     }.getOrDefault(emptyList())
 
-    private fun thread(o: JSONObject): Thread? {
+    private fun thread(o: JSONObject, now: Long): Thread? {
         val id = o.optString("id").takeIf { it.isNotEmpty() } ?: return null
         return Thread(
             id, o.optString("account"), o.optString("folder"), o.optString("subject"), o.optString("from"), o.optString("address"),
-            o.optString("preview"), o.optLong("time"), o.optInt("unread"), o.optInt("count", 1).coerceAtLeast(1),
+            o.optString("preview"), MailTime.shown(o.optLong("time"), o.optLong("received"), now), o.optInt("unread"), o.optInt("count", 1).coerceAtLeast(1),
         )
     }
 
@@ -150,10 +157,12 @@ object MailView {
      * ONE PLACE: conversations and eumail's threads together, newest first;
      * pinned conversations stay on top as they do in the list.
      */
-    fun <C> mix(convs: List<C>, threads: List<Thread>, time: (C) -> Long, pinned: (C) -> Boolean): List<Row<C>> {
-        val top = convs.filter(pinned).map { Row.Conv(it, time(it)) }
-        val rest = convs.filterNot(pinned).map { Row.Conv(it, time(it)) } + threads.map { Row.Mail(it) }
-        return top + rest.sortedByDescending { it.time }
+    fun <C> mix(convs: List<C>, threads: List<Thread>, time: (C) -> Long, pinned: (C) -> Boolean, now: Long = System.currentTimeMillis()): List<Row<C>> {
+        // a time that cannot be (kept from before MailTime, ahead of now) never puts a row first
+        fun row(c: C) = Row.Conv(c, MailTime.kept(time(c), now))
+        val top = convs.filter(pinned).map(::row)
+        val rest: List<Row<C>> = convs.filterNot(pinned).map(::row) + threads.map { Row.Mail(it) }
+        return top + rest.sortedWith(MailTime.order(ascending = false) { it.time })
     }
 
     // ── both switches on: one mail, one row ─────────────────────────────────

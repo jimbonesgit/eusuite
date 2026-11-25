@@ -53,7 +53,9 @@ internal fun pageOf(link: String?): String? =
  * Carrying for eusync needs no op here: eusync desktop picks up the carry
  * folder itself (DeskStore). `hello` and `tones` are answered by the socket.
  */
-private val door = FamilySocket("euweather", offers = listOf("open", DeskUse.OP, DeskBackup.BACKUP, DeskBackup.RESTORE)) { op, req ->
+private val door = FamilySocket("euweather", offers = listOf("open", DeskUse.OP, DeskBackup.BACKUP, DeskBackup.RESTORE) + com.eumeter.desk.DeskSwitches.OPS) { op, req ->
+    // eumeter's "What is recorded": the very switches of Settings (WeatherSwitches), on the one store the window draws from
+    com.eumeter.desk.DeskSwitches.answer(op, req, com.eumeter.euweather.WeatherSwitches.offers(deskStore, phone = false))?.let { return@FamilySocket it }
     when (op) {
         "show" -> { raiseCount.value++; SelfWindow.raise(); FamilySocket.ok() }
         "open" -> {
@@ -81,10 +83,11 @@ internal fun writeBackup(out: java.io.OutputStream) {
 }
 
 fun main(args: Array<String>) {
-    val link = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
+    // `--link=eu://euweather/place/…` or a bare link (eu-desk FamilyOpen): the window already open switches to that
+    // place and comes forward; never a second window
+    val link = com.eumeter.desk.FamilyOpen.linkArg(args)
     if (!door.start() && !SelfWindow.secondCopyAllowed) {
-        val req = if (link != null) org.json.JSONObject().put("op", "open").put("link", link) else org.json.JSONObject().put("op", "show")
-        FamilySocket.ask(EuApps.EUWEATHER, req)
+        com.eumeter.desk.FamilyOpen.handOver(EuApps.EUWEATHER.name, args)
         return
     }
     // a backup handed back by eusafe is put in place now, before the store is read (this copy holds the socket: no other runs)
@@ -117,7 +120,7 @@ private fun run() = application {
         onCloseRequest = ::exitApplication,
         title = "euweather",
         icon = painterResource("euweather-icon.png"),
-        state = rememberWindowState(size = DpSize(600.dp, 900.dp)),
+        state = rememberWindowState(size = DpSize(600.dp, 800.dp)),
         // Escape is Back; Ctrl+PageUp / Ctrl+PageDown turn the pages (there is no swipe with a mouse)
         onKeyEvent = { e ->
             if (e.type != KeyEventType.KeyDown) false
@@ -129,6 +132,8 @@ private fun run() = application {
             }
         },
     ) {
+        // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
+        androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "euweather"); onDispose { m.close() } }
         val store = deskStore
         val host = remember { DeskHost(back, store) }
         // "Coming back to the app" (the phone's onResume): the window gaining focus, or another family program asking for it

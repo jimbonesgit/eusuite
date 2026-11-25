@@ -5,7 +5,6 @@ import com.eumeter.ui.DismissHandler
 import com.eumeter.ui.LocalDismissHandler
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -123,7 +122,8 @@ internal fun accentRoles(s: ColorScheme, dark: Boolean): ColorScheme {
 
 @Composable
 fun EumeterTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    /** Every caller passes the stored choice (Settings › Appearance, dark unless changed); unpassed = dark (FAMILY_UI §19). */
+    darkTheme: Boolean = true,
     /** The chosen theme colour (Settings › Appearance); null = the standard amber. */
     accentHex: String? = null,
     content: @Composable () -> Unit,

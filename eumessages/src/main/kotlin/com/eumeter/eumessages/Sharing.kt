@@ -161,9 +161,8 @@ fun ImportScreen(store: Store, shared: Shared.Export, done: (Long?) -> Unit) {
         EuTopBar("Import a chat", onBack = { if (!working) cancel() })
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
             item {
-                val fmt = DateFormat.getMediumDateFormat(context)
                 Text(
-                    "${export.messages.size} messages, ${fmt.format(Date(export.messages.first().time))} to ${fmt.format(Date(export.messages.last().time))}" +
+                    "${export.messages.size} messages, ${com.eumeter.common.EuDate.date(export.messages.first().time)} to ${com.eumeter.common.EuDate.date(export.messages.last().time)}" +
                         if (shared.pictures.isNotEmpty()) ", ${shared.pictures.size} pictures." else ".",
                     style = MaterialTheme.typography.bodyMedium, color = muted,
                 )

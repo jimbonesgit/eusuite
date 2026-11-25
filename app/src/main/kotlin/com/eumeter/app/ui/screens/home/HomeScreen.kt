@@ -222,6 +222,8 @@ fun HomeScreen(
     onNavigateToSurveys: () -> Unit = {},
     onNavigateToTags: () -> Unit = {},
     onNavigateToRoutines: () -> Unit = {},
+    /** Settings › What is recorded, from a search hit. */
+    onNavigateToTracked: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState     by viewModel.uiState.collectAsStateWithLifecycle()
@@ -474,6 +476,8 @@ fun HomeScreen(
                     if (viewModel.sessionGateOk()) { viewModel.markCabinetOpened(item.key); onOpenNote(it) }
                 }
             DrawerListItem.Kind.PANEL -> when {
+                // the "What is recorded" page, found by search (docs/TRACKED.md)
+                item.key == com.eumeter.ui.tracked.Tracked.SEARCH_KEY -> onNavigateToTracked()
                 item.key.startsWith("room:") ->
                     item.key.removePrefix("room:").toLongOrNull()?.let { viewModel.enterRoomView(it) }
                 // A housed metric (search) or a metric panel (list): its data view.

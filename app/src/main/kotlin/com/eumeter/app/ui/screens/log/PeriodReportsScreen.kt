@@ -182,7 +182,7 @@ fun PeriodReportsScreen(
                 ) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(
-                            text  = formatAtRecordedOffset(report.timestamp, report.tzOffsetMin, "EEE d MMM yyyy")
+                            text  = formatAtRecordedOffset(report.timestamp, report.tzOffsetMin, com.eumeter.common.EuDate.WITH_DAY)
                                 .substringBeforeLast(' '),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -208,7 +208,7 @@ fun PeriodReportsScreen(
             onDismissRequest = { openReport = null },
             title            = {
                 Text(
-                    formatAtRecordedOffset(report.timestamp, report.tzOffsetMin, "EEE d MMM yyyy")
+                    formatAtRecordedOffset(report.timestamp, report.tzOffsetMin, com.eumeter.common.EuDate.WITH_DAY)
                         .substringBeforeLast(' '),
                 )
             },

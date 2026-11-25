@@ -146,10 +146,11 @@ class MainActivity : ComponentActivity() {
         }
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
+        // this app's theme: dark unless the person chose light or the phone's (eu-look EuTheme, eu-seam ThemePref)
+        com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         setContent {
-            // The family's theme (docs/FAMILY_UI.md), from eu-look — following the
-            // phone's light or dark as the rest of the family does (it was always dark).
-            val dark = androidx.compose.foundation.isSystemInDarkTheme()
+            // The family's theme (docs/FAMILY_UI.md), from eu-look — dark by default (§19).
+            val dark = com.eumeter.look.euDark()
             LaunchedEffect(dark) {
                 val style = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
@@ -793,6 +794,7 @@ class MainActivity : ComponentActivity() {
                     // out here (Bell.kt) — no switch: the room's own is the consent.
                     Sect("look") {
                         EuSection("Appearance")
+                        com.eumeter.look.EuThemeRow(device = "phone")
                         com.eumeter.look.EuTonesRow()
                     }
                     // room for the words at the foot (EuChipHost) over the last row

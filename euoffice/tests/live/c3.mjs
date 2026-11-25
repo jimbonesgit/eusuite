@@ -1,0 +1,13 @@
+import {page} from './cdp2.mjs';const sleep=ms=>new Promise(r=>setTimeout(r,ms));const U=f=>`window.postMobileMessage('opendoc file='+encodeURIComponent('file:///home/jim/Documents/GitHub/euoffice-collabora/perf/${f}'))`;
+let m=await page('deck.pptx');await m.ev(U('deckB.pptx'));await sleep(22000);const b=await page('deckB.pptx');m=await page('deck.pptx');await b.ev(U('deck.pptx'));await sleep(3500);
+const thumb=async(p,i,mod=0)=>{const [x,y]=JSON.parse(await p.ev(`(()=>{const e=[...document.querySelectorAll('.preview-img')][${i}];e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return JSON.stringify([r.x+r.width/2,r.y+r.height/2])})()`));await sleep(500);const [x2,y2]=JSON.parse(await p.ev(`(()=>{const r=[...document.querySelectorAll('.preview-img')][${i}].getBoundingClientRect();return JSON.stringify([r.x+r.width/2,r.y+r.height/2])})()`));await p.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:x2,y:y2});for(const t of ['mousePressed','mouseReleased'])await p.send('Input.dispatchMouseEvent',{type:t,x:x2,y:y2,button:'left',clickCount:1,modifiers:mod});await sleep(1800)};
+const key=async(p,k,vk,mod)=>{for(const t of ['rawKeyDown','keyUp'])await p.send('Input.dispatchKeyEvent',{type:t,key:k,code:'Key'+k.toUpperCase(),windowsVirtualKeyCode:vk,modifiers:mod});await sleep(4500)};
+const title=async p=>{await sleep(300);return JSON.parse(await p.ev(`JSON.stringify(app.impress.partList.map(q=>q.name||''))`))};
+console.log('thumbs',await m.ev(`[...document.querySelectorAll('.preview-img')].length`));
+// 1: one slide by click, Ctrl+C, paste in B after slide 2
+await thumb(m,4);console.log('A on',await m.ev('app.map.getCurrentPartNumber()+1'),'sel',await m.ev('app.impress.getSelectedSlidesCount()'));await key(m,'c',67,2);await m.ev(U('deckB.pptx'));await sleep(3000);await thumb(b,1);await key(b,'v',86,2);console.log('B parts',await b.ev('app.map._docLayer._parts'));
+// 2: click 5, ctrl+click 8
+await b.ev(U('deck.pptx'));await sleep(3000);await thumb(m,4);await thumb(m,7,2);console.log('sel',await m.ev('app.impress.getSelectedSlidesCount()'));await key(m,'c',67,2);await m.ev(U('deckB.pptx'));await sleep(3000);await thumb(b,5);await key(b,'v',86,2);console.log('B parts',await b.ev('app.map._docLayer._parts'));
+// 3: shift range 10..12
+await b.ev(U('deck.pptx'));await sleep(3000);await thumb(m,9);await thumb(m,11,8);console.log('sel',await m.ev('app.impress.getSelectedSlidesCount()'));await key(m,'c',67,2);await m.ev(U('deckB.pptx'));await sleep(3000);await thumb(b,9);await key(b,'v',86,2);console.log('B parts',await b.ev('app.map._docLayer._parts'));
+await b.ev('app.map.save(false,false)');await sleep(10000);process.exit(0)

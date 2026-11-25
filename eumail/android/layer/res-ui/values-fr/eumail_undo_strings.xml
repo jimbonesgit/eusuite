@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: undo, send later (fr). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_deleted_one">Supprimé</string>
+    <plurals name="eumail_deleted_many">
+        <item quantity="one">%d supprimé</item>
+        <item quantity="many">%d supprimés</item>
+        <item quantity="other">%d supprimés</item>
+    </plurals>
+    <string name="eumail_undo">Annuler</string>
+    <string name="eumail_sending_one">Envoi en cours</string>
+    <plurals name="eumail_sending_many">
+        <item quantity="one">Envoi de %d message</item>
+        <item quantity="many">Envoi de %d messages</item>
+        <item quantity="other">Envoi de %d messages</item>
+    </plurals>
+    <string name="eumail_send_kept_in_outbox">Non envoyé. Le message n’a pas pu redevenir un brouillon ; il reste dans la boîte d’envoi, sans être envoyé.</string>
+    <string name="eumail_send_later">Envoyer plus tard</string>
+    <string name="eumail_send_later_tomorrow_morning">Demain matin · %1$s</string>
+    <string name="eumail_send_later_tomorrow_afternoon">Demain après-midi · %1$s</string>
+    <string name="eumail_send_later_monday_morning">Lundi matin · %1$s</string>
+    <string name="eumail_send_later_pick">Choisir la date et l’heure</string>
+    <string name="eumail_send_later_past">Cette heure est passée. Choisissez-en une plus tardive.</string>
+    <string name="eumail_send_later_done">Envoi prévu : %1$s</string>
+    <string name="eumail_send_later_done_late">Envoi prévu : %1$s, peut-être avec quelques minutes de retard : « Alarmes et rappels » est désactivé pour eumail</string>
+    <string name="eumail_scheduled">Planifiés</string>
+    <string name="eumail_scheduled_row">%1$s · %2$s · à %3$s</string>
+    <string name="eumail_scheduled_send_now">Envoyer maintenant</string>
+    <string name="eumail_scheduled_to_drafts">Remettre en brouillon</string>
+    <string name="eumail_no_subject">(sans objet)</string>
+    <string name="eumail_close">Fermer</string>
+</resources>

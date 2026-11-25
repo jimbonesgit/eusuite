@@ -11,8 +11,8 @@ import java.io.File
  * use the app (sleek until asked).
  */
 data class Look(
-    /** 0 = follow the phone, 1 = dark, 2 = light. */
-    val mode: Int = 0,
+    /** 0 = follow the phone, 1 = dark (the default: docs/FAMILY_UI.md §19), 2 = light. */
+    val mode: Int = 1,
     /** The theme colour as #RRGGBB; null = the family's orange → amber. */
     val accent: String? = null,
     /** Text size against the standard: 0.9, 1, 1.15, 1.3. */
@@ -43,7 +43,7 @@ data class Look(
             if (loaded) return
             val p = context.getSharedPreferences("look", Context.MODE_PRIVATE)
             flow.value = Look(
-                mode = p.getInt("mode", 0), accent = p.getString("accent", null), textScale = p.getFloat("textScale", 1f),
+                mode = p.getInt("mode", 1), accent = p.getString("accent", null), textScale = p.getFloat("textScale", 1f),
                 compact = p.getBoolean("compact", false), bubbles = p.getInt("bubbles", 0), wallpaperAt = p.getLong("wallpaperAt", 0),
                 wallpaperDim = p.getFloat("wallpaperDim", 0.72f), home = p.getInt("home", 0), holdSeconds = p.getInt("holdSeconds", 0),
                 motion = p.getBoolean("motion", true),

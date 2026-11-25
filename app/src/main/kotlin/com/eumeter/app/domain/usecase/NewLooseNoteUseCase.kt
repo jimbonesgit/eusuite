@@ -183,7 +183,9 @@ class NewLooseNoteUseCase @Inject constructor(
             rename(metric, deduped)
             return
         }
-        if (text.isBlank()) {
+        if (text.isBlank() && title == null) {
+            // EMPTY means no words AND no title: a titled note with no body yet
+            // is a note (2026-11-23, desktop lost one this way).
             // Only the editor's own leave deletes an empty untitled note;
             // the sweep below must never take one someone is still writing.
             if (!deleteEmpty) return

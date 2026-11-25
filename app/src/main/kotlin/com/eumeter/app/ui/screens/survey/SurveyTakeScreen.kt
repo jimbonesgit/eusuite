@@ -361,6 +361,6 @@ private fun TimeInput(
 
 // The material3 date picker reports UTC-midnight millis, so format in UTC.
 private fun formatUtcDate(millis: Long): String =
-    SimpleDateFormat("EEE, MMM d yyyy", Locale.getDefault())
+    SimpleDateFormat(com.eumeter.common.EuDate.WITH_DAY, Locale.getDefault())
         .apply { timeZone = TimeZone.getTimeZone("UTC") }
         .format(Date(millis))

@@ -347,7 +347,7 @@ fun humanListSize(bytes: Long): String = when {
     else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
-/** Compact file-manager dates: "14:02" today, "Yesterday", "3 Sep", "3 Sep 2025". */
+/** Compact file-manager dates: "14:02" today, "Yesterday", "3 Sep", "2025/09/03". */
 fun formatListDate(at: Long?, now: Long = System.currentTimeMillis()): String {
     if (at == null || at <= 0L) return "—"
     val cal = Calendar.getInstance().apply { timeInMillis = at }
@@ -359,7 +359,7 @@ fun formatListDate(at: Long?, now: Long = System.currentTimeMillis()): String {
     if (cal.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) &&
         cal.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR)
     ) return "Yesterday"
-    val pattern = if (cal.get(Calendar.YEAR) == today.get(Calendar.YEAR)) "d MMM" else "d MMM yyyy"
+    val pattern = if (cal.get(Calendar.YEAR) == today.get(Calendar.YEAR)) "d MMM" else com.eumeter.common.EuDate.PATTERN
     return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(at))
 }
 

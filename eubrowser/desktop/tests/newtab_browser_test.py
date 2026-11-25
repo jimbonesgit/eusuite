@@ -114,6 +114,7 @@ def main():
         check(r.get("on") is True and r.get("onIsDefault") is True, "eubrowser's own new tab is on by default")
         check(r.get("newTabURL") == PAGE and r.get("windowNewTabURL") == PAGE, "the new tab is the layer's page (%s)" % r.get("newTabURL"))
         check(r.get("loaded") == PAGE, "a new tab loads it (%s)" % r.get("loaded"))
+        check(r.get("preloaded") == PAGE and r.get("preloadUsed") is True, "it was loaded and ready before the tab was opened, as Firefox keeps its own (%s)" % r.get("preloaded"))
         check((r.get("remoteType") or "").startswith("web"), "in a web page process (%r)" % r.get("remoteType"))
         check(r.get("principal") == "resource://eubrowser-newtab", "as an ordinary page of its own site (%s)" % r.get("principal"))
         check(r.get("urlbarValue") == "", "the address bar is empty (%r)" % r.get("urlbarValue"))
@@ -189,6 +190,7 @@ def main():
         r = run(engine, work, "firefox", [("eubrowser.newtab.grid", "false")])
         if "error" in r: print(r["error"]); raise SystemExit(1)
         check(r.get("newTabURL") == "about:newtab" and r.get("loaded") == "about:newtab", "the new tab is Firefox's own (%s)" % r.get("loaded"))
+        check(r.get("preloaded") != PAGE, "and our page is not the one kept ready (%s)" % r.get("preloaded"))
         check(r.get("homeDefault") == "about:home", "so is the home page (%s)" % r.get("homeDefault"))
         # The control for the focus check above: the same steps on Firefox's own page.
         check(r.get("urlbarHoldsFocus") is True, "typing goes to the address bar there too (focus is on %s)" % r.get("focusedTag"))

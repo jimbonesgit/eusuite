@@ -11,8 +11,8 @@ in a layer.
 | Tier | From zoom | A phone shows about | Places | Names of places | A tap | Fetching |
 |---|---|---|---|---|---|---|
 | **street** | 15 | under 1 km | every result a dot, full size from 17 | every result, where its name has room | opens the place | yes |
-| **district** | 12 | 1–5 km | every result a dot, smaller | 12 (`LABEL_TOP_N`), open ones first, and the numbers 1–10 | opens the place | yes — places are looked for from here in |
-| **city** | 10 | 5–20 km | small quiet points, fading towards zoom 10: where places gather, not which they are | 3 (`CITY_LABEL_N`), open ones first; no numbers | opens the place (a smaller target) | **no** |
+| **district** | 12 | 1–5 km | every result a dot, smaller | 12 (`LABEL_TOP_N`), open ones first | opens the place | yes — places are looked for from here in |
+| **city** | 10 | 5–20 km | small quiet points, fading towards zoom 10: where places gather, not which they are | 3 (`CITY_LABEL_N`), open ones first | opens the place (a smaller target) | **no** |
 | **country** (region, country) | 5 | 20–600 km | **none** | **none** | a city, region or country name: goes there | **no** |
 | **world** (continent, world) | below 5 | more | **none** | **none** | the same | **no** |
 
@@ -20,9 +20,9 @@ in a layer.
 
 ## Country and world: nothing local
 
-Below zoom 10 every layer of places has stopped (`minzoom` on the target, the dots, the glow, the
-numbers, all four name layers): nothing local is drawn, named or under the finger — not a shop's
-name, not a dot, not the number of a list row. The map is geography: what the base style draws there
+Below zoom 10 every layer of places has stopped (`minzoom` on the target, the dots, the glow,
+all four name layers): nothing local is drawn, named or under the finger — not a shop's
+name, not a dot. The map is geography: what the base style draws there
 (countries, regions, cities, borders, water), made legible and filled in (› Geography).
 
 What stays is only what is the person's own:
@@ -52,6 +52,25 @@ Everything comes from the vector tiles already on the screen (OpenMapTiles layer
 `water_name`, `waterway`, `mountain_peak`, `park`, `aerodrome_label`): the name in the phone's language where
 the tile carries it, the local name beside it. No server is asked, and no bounds are known — which
 is why a country goes to a fixed zoom and not to "fit this country".
+
+## Finding by name
+
+A name typed in the search box is looked for on the device, nothing sent (main.js `placeNameHits`, names.js), in
+four lists: the baked gazetteer (towns, streets, stations of the baked regions), every country
+(`country_points.json`), the **world list** — 7,291 cities and towns and 4,634 provinces, states and regions of the
+world, from Natural Earth (`web/data/world_places.json`, `bake/bake_world_places.py`; Jim, 2026-11-23: "ship with
+a world list of cities so names work offline") — and the names the map's loaded tiles carry. "Paris" typed in
+Leipzig is a row "Paris · City · Île-de-France, France", in the reader's language (パリ · Île-de-France, フランス on a
+Japanese phone); a place found in two lists is one row; rows go by how well the name fits, then how big the place
+is (a town of 25,000 under the city of ten million of the same name) — never alphabetically.
+
+- **a city** goes to zoom 12 (a town to 13), where its places begin, and is searched there — one look, from the
+  tap (as a city tapped on the map, › Exploring);
+- **a province, state or region** is fitted whole to its bounds (its mainland: Tokyo without the Ogasawara islands),
+  as a country is; the words are cleared and nothing is looked for (no place is drawn out there).
+
+Natural Earth's own first level is used, except in France, Italy and Spain, where it lists départements and
+provinces: there the regions above them are added (Île-de-France, Campania, Andalucía) and a place says its region.
 
 ## Fetching
 
@@ -112,10 +131,14 @@ and a river's name, which is written along its line and so is taken where the fi
 
 One button on the map (`#layers-btn`, with the other tools) opens the Layers sheet — a door, not a chip
 (DECISIONS 2026-11-22). The choice is kept on the device with the other preferences (`mapStyle`, `mapOverlays`,
-`mapGlobe`); with nothing chosen the map is exactly what it was: Dark, no overlay, flat.
+`mapGlobe`). With nothing chosen (Jim, 2026-11-23: "default when zoomed out: relief shown, borders shown, and
+globe mode"): Dark, with **Borders** and **Relief far out** on, as a **globe** far out (`DEFAULT_LAYERS`). A device
+that kept the old defaults is given these once (`layerDefaultsOnce`, `mapLayersV`); after that every switch is the
+person's.
 
 - **Base map**: Dark · Standard · Light · Bright — the four looks eumaps already had (OpenFreeMap's `dark`,
-  `liberty`, `positron`, `bright`), named plainly; the gear's menu and Settings say the same names.
+  `liberty`, `positron`, `bright`), named plainly; the gear's menu and Settings say the same names — and
+  **Satellite** (› Satellite).
   Standard carries shaded relief of its own below zoom 7 (Natural Earth pictures from the same server).
 - **Shown on the map** (`OVERLAYS`): Public transport (railways from zoom 6, tram and metro from 10, stops from
   13, their names from 15) · Cycling (cycle paths, from 11) · Paths and peaks (footpaths, tracks, steps from 12;
@@ -124,10 +147,28 @@ One button on the map (`#layers-btn`, with the other tools) opens the Layers she
   eumaps' dots, drawn from the tiles already loaded: **switching one on asks nobody for anything**.
 - **Relief far out**: the one switch that asks for more, and it says so — the same Natural Earth pictures
   Standard uses, from the same server (`reliefTiles`: only ever `tiles.openfreemap.org`), below zoom 7 only, about
-  a screenful of 256 px pictures per view and never more than the 5,461 that exist. Off by default; on Standard it
-  is shown as part of the base map.
+  a screenful of 256 px pictures per view and never more than the 5,461 that exist. On by default (2026-11-23);
+  on Standard it is shown as part of the base map; over Satellite it is not laid (the land is there to see).
 - **Globe when zoomed far out**: MapLibre's globe projection (the library in use, 5.6.0, has it; it turns flat
-  again by itself around zoom 12). Off by default.
+  again by itself around zoom 12). On by default (2026-11-23).
+
+### Satellite
+
+Photographs from space under Dark's names, roads, railways and borders (`SATELLITE`, `satellitePlan` in
+layers.js; Jim, 2026-11-23, after ROUND_2026-11-23 §12.1). The style's own ground (land use, woods, water,
+buildings, river lines) is switched off, read by what each layer draws; geography paints no sea or rivers over
+the pictures. Two open sources, one per view, never both:
+
+- **far out (below zoom 6)**: NASA GIBS, Blue Marble shaded relief and bathymetry, Web Mercator, to zoom 8 —
+  public domain, no key; NASA's acknowledgement in the credits.
+- **from zoom 6 in**: EOX Sentinel-2 cloudless, the **2016** edition (CC BY 4.0 — the later editions are
+  non-commercial), 10 m a pixel, pictures to zoom 14: a town is sharp, a street a blur. EOX's attribution, word
+  for word, in the credits.
+
+While Satellite is shown a short credit stays on the map (`#imagery-credit`); the whole credits, with links, open
+from the © button. Choosing Satellite asks two more servers (its note in the sheet says so); nothing else does.
+The addresses were read from the services' documentation only, never tried from the dev machine: the GIBS layer
+and tile-set names are the first thing to check if the far-out pictures stay empty.
 
 What the tiles do NOT carry, so no switch offers it: bus, tram and cycle ROUTES as lines of their own (only the
 tracks and paths they run on), hiking-route networks, contour lines, mountain ranges as names.
@@ -137,6 +178,7 @@ tracks and paths they run on), hiking-route networks, contour lines, mountain ra
 - **Real terrain** (hillshade that stays as you zoom in, 3D ground). The library can draw it (hillshade and 3D
   terrain from an elevation source), but OpenFreeMap has no elevation tiles: it needs a second host. Not built;
   the options are in DECISIONS 2026-11-22 › Layers.
-- **Clusters with a count** ("23 places") in the city tier were not built: the tier shows density
-  as points. The "little number 2" was never a cluster — it was the list's row number 2, the one
-  number left showing when ten numbered dots lay on each other; numbers now stop at zoom 12.
+- **Clusters with a count** ("23 places") are not built and not wanted (Jim, 2026-11-22: "small
+  points is better"): the city tier shows density as points; no source is clustered.
+- **No numbers** on the dots or on the list's rows (Jim, 2026-11-23: "don't put numbers on,
+  that's a hallucinated feature"). They were the list's row numbers 1–10, never counts; removed.

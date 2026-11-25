@@ -85,7 +85,8 @@ class VersionSidesTest {
         assertEquals("yesterday 23:59", VersionSides.whenWords(at("2026-11-21T23:59:00"), now, berlin))
         assertEquals("Tue 07:30", VersionSides.whenWords(at("2026-11-17T07:30:00"), now, berlin))
         assertEquals("3 Nov, 07:30", VersionSides.whenWords(at("2026-11-03T07:30:00"), now, berlin))
-        assertEquals("3 Nov 2025, 07:30", VersionSides.whenWords(at("2025-11-03T07:30:00"), now, berlin))
+        // another year: the full date, as the family writes one (eu-common EuDate)
+        assertEquals("2025/11/03 07:30", VersionSides.whenWords(at("2025-11-03T07:30:00"), now, berlin))
     }
 
     @Test fun deltaSaysWhatEachSideChanged() {

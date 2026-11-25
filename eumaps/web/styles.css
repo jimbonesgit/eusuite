@@ -196,6 +196,11 @@ a { color: var(--gold); }
 .map-credit-btn { width: 28px; height: 28px; font-size: 13px; font-weight: 600; color: var(--muted); background: rgba(20, 17, 14, 0.7); border: 0; }
 .map-credit { position: absolute; right: 52px; top: 0; width: max-content; max-width: min(320px, calc(100vw - 90px)); padding: 6px 10px; border-radius: var(--r-md); background: rgba(20, 17, 14, 0.9); color: var(--muted); font-size: 11px; line-height: 1.4; user-select: text; }
 .map-credit a { color: var(--muted); }
+/* The Satellite base map's credit: on show for as long as the pictures are (the whole credit opens from the © button). */
+.imagery-credit { position: absolute; right: 8px; bottom: 4px; z-index: 2; max-width: calc(100% - 16px); padding: 1px 6px; border-radius: 6px; background: rgba(20, 17, 14, 0.7); color: var(--muted); font-size: 10px; line-height: 1.4; user-select: text; }
+.imagery-credit[hidden] { display: none; }
+.map-wrap:has(.route-pill:not([hidden])) .imagery-credit { bottom: 56px; }
+.map-wrap.is-collapsed .imagery-credit { display: none; }
 .map-tools-foot { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* A short window onto the map: the zoom buttons and the scale give way first, then the legend. */
 @container mapwin (max-height: 300px) { .map-tools .maplibregl-ctrl-group, .map-tools .maplibregl-ctrl-scale { display: none; } }
@@ -590,8 +595,6 @@ table.compare thead th .btn { padding: 0; font-weight: 600; text-align: left; }
 .chip-weight.is-graph { border-style: dashed; color: var(--amber-dim); }
 .chip-weight.is-removed, .chip-weight:disabled { opacity: 0.45; }
 .chip-weight.is-empty { opacity: 0.45; }
-/* The first rows' numbers (the same number is on the dot). */
-.row[data-num] .name::before { content: attr(data-num); display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 6px; padding: 0 4px; border-radius: 9px; background: #F3E9DC; color: #14110E; font-size: 11px; font-weight: 600; vertical-align: 1px; }
 /* The card: today's hours on its head (the line is always there, so every card is one height); Call · Website · Save lead the details, right under the strip. */
 .card-today { color: var(--muted); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
 .card-today { min-height: 18px; }

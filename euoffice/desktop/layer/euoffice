@@ -15,4 +15,10 @@ fi
 # (files a later launch hands over the session bus open the same way). `--readonly` still wins.
 EDIT=--edit
 for a in "$@"; do [ "$a" = "--readonly" ] && EDIT=; done
+# No save the person did not ask for (Jim 2026-11-24): upstream saved over the open file 30 s after
+# the last edit and every 5 minutes, freezing the editor while it did (14 s for a deck with videos).
+# Closing with unsaved changes asks (layer_use.py).
+export COOL_NO_AUTOSAVE=1
+# The engine's internal warnings are not printed (each costs time; hundreds per slide).
+export SAL_LOG="${SAL_LOG:--INFO-WARN}"
 exec "$HERE/coda-qt" ${EDIT:+"$EDIT"} "$@"

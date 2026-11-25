@@ -1,0 +1,8 @@
+<!-- eumail's brand names for Thunderbird's older texts (EumailUi.sys.mjs puts this in front
+     of chrome://branding/locale/brand.dtd). -->
+<!ENTITY  brandShortName        "eumail">
+<!ENTITY  brandShorterName      "eumail">
+<!ENTITY  brandFullName         "eumail">
+<!ENTITY  brandProductName      "eumail">
+<!ENTITY  vendorShortName       "Mozilla">
+<!ENTITY  trademarkInfo.part1   "eumail is Mozilla Thunderbird, unchanged, with the eu family's layer over it. Mozilla Thunderbird and the Thunderbird logos are trademarks of the Mozilla Foundation.">

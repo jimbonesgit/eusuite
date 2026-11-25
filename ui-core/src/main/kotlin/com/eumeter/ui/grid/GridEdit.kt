@@ -309,15 +309,54 @@ object GridEdit {
 
     /**
      * For a panel resized to (finCs, finRs) at (pcol, prow): every panel
-     * that must move to make room, each with its landing cell — the phone's
-     * resize-push rules verbatim (and a move's, since 2026-10-29).
+     * that must move to make room, each with its landing cell.
+     *
+     * A RESIZE PUSHES DOWN (Jim, 2026-11-23: "give the lines their figures
+     * an extra row of grid and shift everything else down no other change";
+     * "eubrowser tiles work responsively and nicely"). Until then a covered
+     * panel went to the NEAREST free cell, as after a move — on a page of
+     * full-width tiles that is the foot of the page, so one row more for a
+     * tile threw its neighbour to the bottom. Now it is [settleDown],
+     * eubrowser's rule: nothing changes column or order.
      */
     fun resizePushesFor(
         resizeId: Long,
         pcol: Int, prow: Int,
         finCs: Int, finRs: Int,
         boxes: List<Box>,
-    ): List<Triple<Long, Int, Int>> = pushesFor(resizeId, pcol, prow, finCs, finRs, boxes)
+    ): List<Triple<Long, Int, Int>> = settleDown(resizeId, pcol, prow, finCs, finRs, boxes)
+
+    /**
+     * [leadId] stands at ([col], [row]) with the given span and stays there;
+     * every other panel keeps its place when it can and otherwise goes
+     * STRAIGHT DOWN, top ones first, each only as far as it must — and what
+     * it then covers goes down in turn (eubrowser's `settle`, grid.mjs).
+     * Returns the panels that move, each with its new cell (its column is
+     * its own). Asked again with a smaller span it returns fewer: a drag
+     * that comes back puts the neighbours back.
+     */
+    fun settleDown(
+        leadId: Long,
+        col: Int, row: Int, colSpan: Int, rowSpan: Int,
+        boxes: List<Box>,
+    ): List<Triple<Long, Int, Int>> {
+        // col, row, colSpan, rowSpan of what is settled so far
+        val placed = ArrayList<IntArray>(boxes.size + 1)
+        placed += intArrayOf(col, row, colSpan, rowSpan)
+        val out = ArrayList<Triple<Long, Int, Int>>()
+        for (b in boxes.filter { it.id != leadId }.sortedWith(compareBy({ it.row }, { it.col }))) {
+            var r = b.row
+            while (true) {
+                val hit = placed.firstOrNull { p ->
+                    b.col < p[0] + p[2] && p[0] < b.col + b.colSpan && r < p[1] + p[3] && p[1] < r + b.rowSpan
+                } ?: break
+                r = hit[1] + hit[3]
+            }
+            placed += intArrayOf(b.col, r, b.colSpan, b.rowSpan)
+            if (r != b.row) out += Triple(b.id, b.col, r)
+        }
+        return out
+    }
 
     /**
      * The first free colSpan×rowSpan slot in reading order — left to right,
@@ -376,4 +415,91 @@ object GridEdit {
         val row = (worldY / rowStride).roundToInt().coerceAtLeast(0)
         return col to row
     }
+}
+
+/**
+ * WHERE THE ROWS OF AN EDIT GRID STAND, in pixels.
+ *
+ * eumeter's rows are even ([tops] null): row r begins at r × [stride] and a
+ * tile of n rows is n cells and n − 1 gaps tall — the arithmetic the edit
+ * grid always had. A PAGE OF CONTENT (docs/GRID_PRINCIPLE.md) has rows as
+ * tall as what stands on them: [tops] then gives where each row begins (as
+ * [contentRowTops] works it out from the tiles' own heights), so the tiles
+ * are arranged at the very size and place they have when looked at. Past
+ * the last given row the rows are even again (room to drop a tile under
+ * the page).
+ *
+ * Every placement QUESTION stays [GridEdit]'s, asked on even rows: [even]
+ * carries a point of the real grid onto them.
+ */
+class GridRows(private val tops: List<Float>?, val stride: Float, val cellHeight: Float, val gap: Float) {
+    val isEven: Boolean get() = tops.isNullOrEmpty()
+
+    /** Where row [row] begins. */
+    fun top(row: Int): Float = when {
+        tops.isNullOrEmpty() || row < 0 -> row * stride
+        row < tops.size -> tops[row]
+        else -> tops.last() + (row - (tops.size - 1)) * stride
+    }
+
+    /** How tall a tile of [span] rows from [row] stands. */
+    fun height(row: Int, span: Int): Float =
+        if (tops.isNullOrEmpty()) span * cellHeight + (span - 1) * gap
+        else (top(row + span) - top(row) - gap).coerceAtLeast(0f)
+
+    /** The height [y] of the real grid, as the same point of a grid of even rows. */
+    fun even(y: Float): Float {
+        if (tops.isNullOrEmpty() || y <= tops[0]) return y
+        var r = 0
+        while (r + 1 < tops.size && tops[r + 1] <= y) r++
+        if (r == tops.size - 1) return r * stride + (y - tops[r])
+        val h = tops[r + 1] - tops[r]
+        return (r + (if (h > 0f) (y - tops[r]) / h else 0f)) * stride
+    }
+}
+
+/**
+ * Where each grid row begins on a page whose tiles are as tall as what they
+ * say (PanelGridLayout's content rows; the edit grid's [GridRows]): row r
+ * begins at the lowest bottom of the tiles ending at or above it, so tiles
+ * that do not share a cell never share a pixel. Tile i stands on rows
+ * [rowOf]`[i]` until [rowOf]`[i]` + [spanOf]`[i]` and is [heightOf]`[i]` tall;
+ * [gap] is left under each. Returns the top of every row from 0 to the last
+ * row's end (one more than the rows there are).
+ */
+fun contentRowTops(rowOf: IntArray, spanOf: IntArray, heightOf: IntArray, gap: Int): IntArray {
+    var rows = 0
+    for (i in rowOf.indices) rows = maxOf(rows, rowOf[i] + spanOf[i])
+    val top = IntArray(rows + 1)
+    for (r in 0..rows) {
+        if (r > 0) top[r] = maxOf(top[r], top[r - 1])
+        for (i in rowOf.indices) if (rowOf[i] == r) {
+            val end = r + spanOf[i]
+            top[end] = maxOf(top[end], top[r] + heightOf[i] + gap)
+        }
+    }
+    return top
+}
+
+/**
+ * [tops] (from [contentRowTops]) with the rows INSIDE tiles spread evenly: a
+ * row no tile begins or ends at has no height of its own there (it begins
+ * where the row above does), which is right for drawing and useless for a
+ * finger looking for "one row lower". Between two rows that tiles do begin
+ * or end at, the rows are shared out equally.
+ */
+fun spreadRowTops(tops: IntArray, rowOf: IntArray, spanOf: IntArray): List<Float> {
+    val edge = BooleanArray(tops.size)
+    if (edge.isNotEmpty()) { edge[0] = true; edge[edge.size - 1] = true }
+    for (i in rowOf.indices) {
+        if (rowOf[i] in edge.indices) edge[rowOf[i]] = true
+        if (rowOf[i] + spanOf[i] in edge.indices) edge[rowOf[i] + spanOf[i]] = true
+    }
+    val out = FloatArray(tops.size) { tops[it].toFloat() }
+    var a = 0
+    for (b in 1 until tops.size) if (edge[b]) {
+        for (r in a + 1 until b) out[r] = tops[a] + (tops[b] - tops[a]) * (r - a).toFloat() / (b - a)
+        a = b
+    }
+    return out.toList()
 }

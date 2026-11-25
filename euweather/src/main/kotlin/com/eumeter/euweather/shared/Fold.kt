@@ -42,6 +42,9 @@ import com.eumeter.euweather.core.GlyphIcon
  * [key] names it for remembering open/closed across rotation and leaving
  * and returning; it defaults to the title, so give one where titles change.
  */
+/** The title of the fold a settings search landed on (MoreScreen); that fold opens itself. */
+val LocalFoldReveal = androidx.compose.runtime.compositionLocalOf<String?> { null }
+
 @Composable
 fun Fold(
     title: String,
@@ -52,6 +55,9 @@ fun Fold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var open by rememberSaveable(key) { mutableStateOf(initiallyOpen) }
+    // a settings search that landed on this fold opens it (MoreScreen provides the title it landed on)
+    val reveal = LocalFoldReveal.current
+    androidx.compose.runtime.LaunchedEffect(reveal) { if (reveal != null && reveal == title) open = true }
     val box = if (boxed) Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)) else Modifier
     Column(Modifier.fillMaxWidth().then(box)) {
         Row(

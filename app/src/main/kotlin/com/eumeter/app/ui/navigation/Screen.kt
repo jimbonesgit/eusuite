@@ -67,6 +67,9 @@ sealed class Screen(val route: String) {
     /** Power-user docs: exactly how each metric type records its rows. */
     data object DataDocs : Screen("settings/how-data-is-recorded")
 
+    /** Settings › What is recorded (docs/TRACKED.md): every kind of data the family keeps or sends, with its switch. */
+    data object Tracked : Screen("settings/what-is-recorded")
+
     /** First-launch tour; replayable from Settings. */
     data object Tutorial : Screen("tutorial")
 

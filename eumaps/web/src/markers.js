@@ -9,7 +9,7 @@ import { AREA_PAD, MIN_HALF_SPAN_M } from './area.js';
  * ZOOM IS A DIMENSION (Jim, 2026-11-22; docs/ZOOM.md). What the map is FOR changes with how far
  * out it is, in five tiers — each the zoom it starts at:
  *   street   ≥ 15  every place a dot, every name where it has room
- *   district ≥ 12  every place a dot; the LABEL_TOP_N leaders named and numbered; places are FETCHED from here in
+ *   district ≥ 12  every place a dot; the LABEL_TOP_N leaders named; places are FETCHED from here in
  *   city     ≥ 10  places are small quiet points (where they gather, not which they are); only the
  *                  CITY_LABEL_N leaders are named; nothing is fetched, the list does not follow the map
  *   country  ≥ 5   NO place is drawn, named or tappable: the map is geography (cities, regions, borders, water)
@@ -96,6 +96,17 @@ export function geoFromLabel(f, { lang = 'en', zoom = 0, imperial = false, at = 
   const target = f.sourceLayer === 'place' ? GEO_ZOOM[cls] ?? null : null;
   // Each tap goes further in: never out, and at least one zoom level when it moves at all.
   return { name, local: local && local !== name ? local : '', what, cls, lat, lon, zoom: target == null ? null : Math.max(target, Math.min(zoom + 1, FETCH_MIN_ZOOM)) };
+}
+
+/**
+ * WHERE YOU ARE shrinks as the map goes out (Jim, 2026-11-23): full size from zoom 13, where a
+ * street is a street; smaller through the city tier; small over a country or a continent, where
+ * a full-size orb would cover a whole region. [zoom, × the orb's size] stops.
+ */
+export const ME_SCALE = [[3, 0.3], [TIERS.country, 0.4], [PLACES_MIN_ZOOM, 0.65], [13, 1]];
+/** A MapLibre expression: the orb's size by zoom. */
+export function meSize(stops = ME_SCALE) {
+  return ['interpolate', ['linear'], ['zoom'], ...stops.flat()];
 }
 
 /** Radius in px, colour and opacity per rank. */

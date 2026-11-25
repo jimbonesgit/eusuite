@@ -21,6 +21,9 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - the family seam provider com.eumeter.eumail.family (accounts, inbox,
     search; read / unread through Thunderbird's own controller, v2) and the
     eu://eumail links (thread, reply, compose)
+  - sign-in with Google / Microsoft / Yahoo… through eumail's OWN OAuth clients
+    (oauth-clients.properties; MAIL-1): a provider with none is left out, so setup asks
+    for a password instead of failing at the provider with redirect_uri_mismatch
   - the mark (M12, Jim 2026-11-20) wherever the app shows a logo through
     an Android resource: the launcher (adaptive + the PNGs older phones
     use), About and the home-screen shortcut (ic_app_logo), the small icon
@@ -31,12 +34,27 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - app id com.eumeter.eumail, name "eumail" (system and every text shown)
   - the client name sent to mail servers (IMAP ID): "eumail"
   - the Compose screens' colours (Thunderbird's Bolt theme colour values)
-  - the app module's manifest: the provider, the link activity, the seam permission
+  - the app module's manifest: the provider, the link activity, the seam permission,
+    the return address of each eumail OAuth client whose scheme is not the app id
+  - the app's Koin module: its OAuth list goes through EumailOAuthConfigurationFactory
+  - a gear at the top right of the mail list that opens Settings (MAIL-13; the
+    family's apps keep theirs there; Thunderbird's own stays at the drawer's foot)
   - the app module's dependencies: the five modules the provider reads through
+  - defaults (one value each, all still settings): dark theme, usage data off, swipe right archives
   - release signing: left to build.sh (the family's key), never Thunderbird's
   - the Compose screens' logo (welcome, account setup's header): the one
     art file bolt_thunderbird_logo.xml is replaced whole by the mark
     (Compose resources are not Android resources: no overlay can win)
+  - every delete can be undone (EumailDeleteUndo / EumailDeleteSnackbar, layer files in legacy/core and
+    legacy/ui/legacy): MessagingController hands its two background deletes to the undo (2 x 7 lines),
+    MessageHomeActivity attaches "Deleted · Undo" (1 line)
+  - undo send and send later (same hold, EumailSendLater + its alarm receiver, compose's "Send later" menu,
+    the mail list's "Scheduled" menu; layer files): MessagingController 3 small edits (pause the Outbox while a
+    mail is written, hold/schedule it, the send pass skips held/scheduled mails), MessageCompose 3 lines, the
+    manifest's receiver; the layer's texts in en, de, fr, ja
+  - push (new mail at once) on for a new IMAP account's Inbox (1 line); push's notification channel at its
+    quietest (1 line); the drawer's line "how new mail arrives" + its choices (EumailCheckLine, layer file;
+    1 line in DrawerContent)
 """
 import os, re, shutil, subprocess, sys
 
@@ -78,7 +96,7 @@ BOLT_NAME = {"SurfaceInverse": "inverseSurface", "OnSurfaceInverse": "inverseOnS
 # services, its donation pages, its desktop program). Grown as releases need.
 KEEP_THUNDERBIRD = {
     "about_app_authors_thunderbird",          # "Thunderbird Mobile Team": who wrote it
-    "settings_ui_telemetry_description",      # Mozilla's data collection is about Thunderbird (to be OFF by default in eumail: stage M1 of docs/EUMAIL.md, NOT DONE YET: until it is, this build still has it on)
+    "settings_ui_telemetry_description",      # Mozilla's data collection is about Thunderbird (off by default in eumail since 2026-11-23: "usage data off by default")
     "onboarding_welcome_developed_by",        # "Developed by … MZLA Technologies …": who made it
     "migration_qrcode_scanning_instructions", # the QR code comes from Thunderbird Desktop, truly
 }
@@ -95,7 +113,7 @@ def main(src):
         sys.exit(f"no Thunderbird for Android source at {src} (see eumail/CLAUDE.md)")
     # 1 · back to exactly what upstream shipped, for everything the layer touches
     subprocess.run(["git", "-C", src, "checkout", "--", "."], check=True)
-    subprocess.run(["git", "-C", src, "clean", "-fdq", "--", f"{APP}/src"], check=True)
+    subprocess.run(["git", "-C", src, "clean", "-fdq", "--", f"{APP}/src", *LAID_ELSEWHERE], check=True)
 
     def edit(rel, name, old, new, count=1):
         path = os.path.join(src, rel)
@@ -134,8 +152,16 @@ def main(src):
 
     # 3 · the family seam and links (layer-only files + the manifest entries that name them)
     kt = f"{APP}/src/main/kotlin/net/thunderbird/android/eumail"
-    for f in ("EumailFamilyProvider.kt", "EumailLinkActivity.kt"):
+    for f in ("EumailFamilyProvider.kt", "EumailLinkActivity.kt", "EumailOAuthConfigurationFactory.kt"):
         overlay(f"{kt}/{f}", source=os.path.join(layer, "kotlin", f))
+    clients = oauth_clients()
+    overlay(f"{kt}/EumailOAuthClients.kt", oauth_clients_kt(clients))
+    edit(f"{APP}/src/main/kotlin/net/thunderbird/android/ThunderbirdKoinModule.kt", "eumail's own OAuth clients",
+         "    single<OAuthConfigurationFactory> { TbOAuthConfigurationFactory() }\n",
+         "    // eumail: its own OAuth clients (layer/kotlin/EumailOAuthConfigurationFactory.kt)\n"
+         "    single<OAuthConfigurationFactory> {\n"
+         "        net.thunderbird.android.eumail.EumailOAuthConfigurationFactory(TbOAuthConfigurationFactory())\n"
+         "    }\n")
     manifest = f"{APP}/src/main/AndroidManifest.xml"
     edit(manifest, "the family's permission and its siblings",
          '    android:installLocation="auto"\n    >\n',
@@ -164,7 +190,195 @@ def main(src):
          "                <data android:scheme=\"eu\" android:host=\"eumail\" />\n"
          "            </intent-filter>\n"
          "        </activity>\n"
+         "        <!-- eumail: send later's alarm, and setting it again after the phone restarts (EumailSendLater) -->\n"
+         "        <receiver\n"
+         "            android:name=\"com.fsck.k9.controller.EumailSendLaterReceiver\"\n"
+         "            android:exported=\"false\">\n"
+         "            <intent-filter>\n"
+         "                <action android:name=\"android.intent.action.BOOT_COMPLETED\" />\n"
+         "                <action android:name=\"android.intent.action.MY_PACKAGE_REPLACED\" />\n"
+         "            </intent-filter>\n"
+         "        </receiver>\n"
+         + redirect_filters(clients) +
          "    </application>")
+
+    # 3b · the gear at the top right (MAIL-13): one menu item the main screen adds, opening Settings
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/MessageHomeActivity.kt", "the gear at the top right",
+         "        initializeActionBar()\n"
+         "        initializeDrawer()\n",
+         "        initializeActionBar()\n"
+         "        initializeDrawer()\n"
+         "        // eumail: a gear at the top right, as in the family's other apps (opens Settings)\n"
+         "        addMenuProvider(\n"
+         "            object : androidx.core.view.MenuProvider {\n"
+         "                override fun onCreateMenu(menu: android.view.Menu, menuInflater: android.view.MenuInflater) {\n"
+         "                    menu.add(android.view.Menu.NONE, 0x0E0E0001, 1000, R.string.prefs_title)\n"
+         "                        .setIcon(Icons.Outlined.Settings)\n"
+         "                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)\n"
+         "                }\n"
+         "                override fun onMenuItemSelected(menuItem: MenuItem): Boolean {\n"
+         "                    if (menuItem.itemId != 0x0E0E0001) return false\n"
+         "                    SettingsActivity.launch(this@MessageHomeActivity)\n"
+         "                    return true\n"
+         "                }\n"
+         "            },\n"
+         "        )\n")
+
+    # 3c · defaults most people want (Jim, 2026-11-23; docs/EUMAIL.md §10.18). One value each;
+    #      every one stays a setting the person can change.
+    # Dark by default ("always dark… light only as a choice"): Settings › Display › Theme still
+    # offers Light and "Follow system". A mail keeps its own colours (fixed message theme, upstream's).
+    edit("core/preference/api/src/commonMain/kotlin/net/thunderbird/core/preference/display/coreSettings/DisplayCoreSettings.kt",
+         "dark by default",
+         "val DISPLAY_SETTINGS_DEFAULT_APP_THEME = AppTheme.FOLLOW_SYSTEM",
+         "val DISPLAY_SETTINGS_DEFAULT_APP_THEME = AppTheme.DARK // eumail: dark by default")
+    # Nothing is reported to Thunderbird's makers unless the person turns it on (stage M1;
+    # upstream asks nothing at first run and starts with it on: issue #8199).
+    edit("legacy/core/src/main/java/com/fsck/k9/K9.kt", "usage data off by default",
+         'isTelemetryEnabled = storage.getBoolean("enableTelemetry", true)',
+         'isTelemetryEnabled = storage.getBoolean("enableTelemetry", false) // eumail: off unless turned on')
+    # Swiping a mail to the right archives it, as in the Gmail app (upstream: select it). A POP3
+    # account or one with no archive folder gets upstream's own "set up an archive folder" in its place.
+    edit("core/preference/api/src/commonMain/kotlin/net/thunderbird/core/preference/interaction/InteractionSettings.kt",
+         "swipe right archives",
+         "    rightAction = SwipeAction.ToggleSelection,\n",
+         "    rightAction = SwipeAction.Archive, // eumail: as in the Gmail app\n")
+
+    # 3d · every delete can be undone (Jim, 2026-11-23: "delete should absolutely have an undo"; docs/EUMAIL.md §10.21).
+    #      Upstream hides a deleted mail at once and does the real delete in the background; the patch hands that
+    #      background step to EumailDeleteUndo (layer file), which runs it after 10 s, when the mail screen goes
+    #      away, or when the next delete starts. Undo = show the mails again: nothing was changed yet.
+    #      Covers the list's Delete, multi-select Delete, a swipe set to Delete, and the message view's Delete
+    #      (all of them end in these two methods). With no mail screen open (a notification's Delete) it is upstream's.
+    for f in ("EumailDeleteUndo.kt",):
+        overlay(f"legacy/core/src/main/java/com/fsck/k9/controller/{f}", source=os.path.join(layer, "kotlin", f))
+    overlay("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailDeleteSnackbar.kt",
+            source=os.path.join(layer, "kotlin", "EumailDeleteSnackbar.kt"))
+    for values in LAYER_VALUES:  # English + the family's languages (de, fr, ja)
+        overlay(f"legacy/ui/legacy/src/main/res/{values}/eumail_undo_strings.xml",
+                source=os.path.join(layer, "res-ui", values, "eumail_undo_strings.xml"))
+    mc = "legacy/core/src/main/java/com/fsck/k9/controller/MessagingController.java"
+    for kind, call in (("Threads", "deleteThreadsSynchronous(account, messageFolder.getDatabaseId(), accountMessages, false)"),
+                       ("Messages", "deleteMessagesSynchronous(account, messageFolder.getDatabaseId(), accountMessages, skipTrashFolder)")):
+        edit(mc, f"delete{kind} waits for its undo",
+             "            suppressMessages(account, accountMessages);\n"
+             f"            putBackground(\"delete{kind}\", null, () ->\n"
+             f"                {call}\n"
+             "            );\n",
+             "            suppressMessages(account, accountMessages);\n"
+             "            // eumail: the real delete waits for its undo (EumailDeleteUndo); Undo shows the mails again\n"
+             "            EumailDeleteUndo.hold(account.getUuid(), accountMessages.size(),\n"
+             f"                () -> putBackground(\"delete{kind}\", null, () ->\n"
+             f"                    {call}\n"
+             "                ),\n"
+             "                () -> unsuppressMessages(account, accountMessages)\n"
+             "            );\n")
+    # Undo send (§10.21): the same hold around the Outbox send. The mail is written to the Outbox first (upstream),
+    # only the sending waits; Undo moves it to Drafts (upstream's own "Move to Drafts") and reopens it in compose.
+    edit(mc, "a sent mail waits for its undo",
+         "            outboxStateRepository.initializeOutboxState(messageId);\n\n"
+         "            sendPendingMessages(account, listener);\n",
+         "            outboxStateRepository.initializeOutboxState(messageId);\n\n"
+         "            // eumail: the mail stays in the Outbox for its undo (EumailDeleteUndo.holdSend), then is sent\n"
+         "            if (!EumailDeleteUndo.holdSend(this, account, outboxFolderId, messageId, message, listener)) {\n"
+         "                sendPendingMessages(account, listener);\n"
+         "            }\n")
+    edit(mc, "the Outbox waits while a mail is written",
+         "            message.setFlag(Flag.SEEN, true);\n\n"
+         "            MessageStore messageStore = messageStoreManager.getMessageStore(account);\n"
+         "            SaveMessageData messageData",
+         "            message.setFlag(Flag.SEEN, true);\n"
+         "            EumailDeleteUndo.pauseOutbox(account.getUuid()); // eumail: until its hold is registered (max 5 s)\n\n"
+         "            MessageStore messageStore = messageStoreManager.getMessageStore(account);\n"
+         "            SaveMessageData messageData")
+    edit(mc, "the send pass skips a held mail",
+         "                    long messageId = message.getDatabaseId();\n"
+         "                    OutboxState outboxState = outboxStateRepository.getOutboxState(messageId);\n",
+         "                    long messageId = message.getDatabaseId();\n"
+         "                    // eumail: a mail waiting for its undo or its send-later time is not sent yet\n"
+         "                    if (EumailDeleteUndo.isSendHeld(account.getUuid(), messageId)\n"
+         "                        || EumailSendLater.isScheduled(account.getUuid(), message.getUid())) continue;\n"
+         "                    OutboxState outboxState = outboxStateRepository.getOutboxState(messageId);\n")
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/MessageHomeActivity.kt", "the mail screen shows the undo",
+         "        super.onCreate(savedInstanceState)\n\n"
+         "        featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG)\n",
+         "        super.onCreate(savedInstanceState)\n"
+         "        EumailDeleteSnackbar.attach(this) // eumail: \"Deleted · Undo\" (layer file)\n\n"
+         "        featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG)\n")
+
+    # Send later (§10.21): compose's menu "Send later" (EumailComposeSendLater), the time kept beside the Outbox
+    # mail (EumailSendLater) and an alarm (EumailSendLaterReceiver, in the manifest edit above), the list in the
+    # mail list's menu "Scheduled" (EumailScheduledMenu, attached with the undo bar).
+    overlay("legacy/core/src/main/java/com/fsck/k9/controller/EumailSendLater.kt",
+            source=os.path.join(layer, "kotlin", "EumailSendLater.kt"))
+    for f in ("EumailComposeSendLater.kt", "EumailScheduledMenu.kt"):
+        overlay(f"legacy/ui/legacy/src/main/java/com/fsck/k9/activity/{f}", source=os.path.join(layer, "kotlin", f))
+    compose = "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/MessageCompose.java"
+    edit(compose, "compose offers Send later",
+         "        super.onCreate(savedInstanceState);\n"
+         "        cameraCaptureHandler.restoreInstanceState(savedInstanceState);\n",
+         "        super.onCreate(savedInstanceState);\n"
+         "        EumailComposeSendLater.attach(this); // eumail: \"Send later\" in the menu (layer file)\n"
+         "        cameraCaptureHandler.restoreInstanceState(savedInstanceState);\n")
+    edit(compose, "the checks passed",
+         "            sendMessageHasBeenTriggered = true;\n",
+         "            sendMessageHasBeenTriggered = true;\n"
+         "            com.fsck.k9.controller.EumailSendLater.confirm(this); // eumail: send later\n")
+    edit(compose, "a built mail carries its time",
+         "            currentMessageBuilder = null;\n"
+         "            new SendMessageTask(",
+         "            currentMessageBuilder = null;\n"
+         "            com.fsck.k9.controller.EumailSendLater.stamp(this, message); // eumail: send later\n"
+         "            new SendMessageTask(")
+
+    # 3e · new mail at once, as in the Gmail app (Jim, 2026-11-23: "push mail like gmail style"; §10.21).
+    #      Thunderbird for Android has push (IMAP IDLE: one open connection per account, renewed every 24 min) but
+    #      leaves every folder's push switch off. A new IMAP account (Gmail too) now gets push on for its Inbox,
+    #      next to the sync and notification switches upstream already turns on there; the 15-minute check stays
+    #      as the fallback. Existing accounts are left as they are. POP3 has no push and is unaffected.
+    edit("legacy/core/src/main/java/com/fsck/k9/mailstore/DefaultSpecialFolderUpdater.kt", "push on for a new account's Inbox",
+         "                syncEnabled = true,\n"
+         "                notificationsEnabled = true,\n"
+         "            )\n",
+         "                syncEnabled = true,\n"
+         "                notificationsEnabled = true,\n"
+         "                isPushEnabled = true, // eumail: new mail at once (push), as the Gmail app\n"
+         "            )\n")
+    #      Android requires a notification while push keeps its connection: upstream's is already silent; its
+    #      channel goes from "low" to "minimum" (no status-bar icon, folded at the foot of the shade). Settings ›
+    #      Notifications still lets the person change it. Only a new install's channel; Android keeps an old one.
+    edit("legacy/core/src/main/java/com/fsck/k9/notification/NotificationChannelManager.kt", "push's notification at its quietest",
+         "        val channelDescription = resourceProvider.pushChannelDescription\n"
+         "        val importance = NotificationManager.IMPORTANCE_LOW\n",
+         "        val channelDescription = resourceProvider.pushChannelDescription\n"
+         "        val importance = NotificationManager.IMPORTANCE_MIN // eumail: quietest (push is on by default)\n")
+    #      The line under the account in the folder drawer saying how new mail arrives (§10.12), and its two choices.
+    drawer = "feature/navigation/drawer/dropdown/src/main"
+    overlay(f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/EumailCheckLine.kt",
+            source=os.path.join(layer, "kotlin", "EumailCheckLine.kt"))
+    for values in LAYER_VALUES:
+        overlay(f"{drawer}/res/{values}/eumail_check_strings.xml",
+                source=os.path.join(layer, "res-drawer", values, "eumail_check_strings.xml"))
+    edit(f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/DrawerContent.kt", "how new mail arrives, under the account",
+         "                    isShowAnimations = areAnimationsEnabled,\n"
+         "                )\n\n"
+         "                DividerHorizontal()\n",
+         "                    isShowAnimations = areAnimationsEnabled,\n"
+         "                )\n"
+         "                EumailCheckLine(accountId = selectedAccount.id) // eumail: how new mail arrives (layer file)\n\n"
+         "                DividerHorizontal()\n")
+    # The line opens Thunderbird's "Fetching mail" screen by name (the drawer module cannot see the launcher's classes):
+    # fail here, loudly, if a release renamed either.
+    for rel, text in (("feature/launcher/src/main/kotlin/app/k9mail/feature/launcher/FeatureLauncherActivity.kt",
+                       "class FeatureLauncherActivity"),
+                      ("feature/account/settings/api/src/main/kotlin/net/thunderbird/feature/account/settings/api/AccountSettingsRoute.kt",
+                       'const val ACCOUNT_SETTINGS_BASE_PATH = "app://account/settings"')):
+        if text not in open(os.path.join(src, rel), encoding="utf-8").read():
+            sys.exit(f"edit 'how new mail arrives': '{text}' is gone from {rel}. Upstream moved it; mend EumailCheckLine.kt.")
+    if 'BASE_PATH = "$ACCOUNT_SETTINGS_BASE_PATH/fetching_mail"' not in open(os.path.join(src,
+            "feature/account/settings/api/src/main/kotlin/net/thunderbird/feature/account/settings/api/AccountSettingsRoute.kt"),
+            encoding="utf-8").read():
+        sys.exit("edit 'how new mail arrives': the Fetching mail route moved in AccountSettingsRoute.kt; mend EumailCheckLine.kt.")
 
     # 4 · the family's colours: XML screens (overlay) and Compose screens (patch)
     overlay(f"{APP}/src/main/res/values/eu_colors.xml", colours_xml())
@@ -176,7 +390,8 @@ def main(src):
             f'    <color name="eu_launcher_ground">{GROUND}</color>\n</resources>\n')
     overlay(f"{APP}/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", source=os.path.join(layer, "res", "mipmap-anydpi-v26", "ic_launcher.xml"))
     # …and everywhere else Thunderbird's own logo was still shown (Jim, 2026-11-22: "still use old logos heavily").
-    # Before Android 8 the launcher takes these PNGs (drawn from the same mark by eubrowser/art/build_icon.py's tile):
+    # Before Android 8 the launcher takes these PNGs (drawn from the same mark to the family's icon standard:
+    # python3 scripts/family_icons.py mipmaps eumail eumail/android/layer/res):
     for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
         overlay(f"{APP}/src/main/res/mipmap-{d}/ic_launcher.png", source=os.path.join(layer, "res", f"mipmap-{d}", "ic_launcher.png"))
     # LAYER-ONLY: the theme library's logo drawables, overridden by name from the app module (as eu_colors.xml does
@@ -193,11 +408,83 @@ def main(src):
     print("eumail layer laid.")
 
 
+# The layer's own texts: English, and the family's languages (euoffice's UI languages: de, fr, ja).
+LAYER_VALUES = ("values", "values-de", "values-fr", "values-ja")
+
+# Layer files laid outside the app module (their modules' own code calls them); removed before each lay.
+LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
+    ("legacy/ui/legacy/src/main/res", "eumail_undo_strings.xml"),
+    ("feature/navigation/drawer/dropdown/src/main/res", "eumail_check_strings.xml"))) + (
+    "legacy/core/src/main/java/com/fsck/k9/controller/EumailDeleteUndo.kt",
+    "legacy/core/src/main/java/com/fsck/k9/controller/EumailSendLater.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailComposeSendLater.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailScheduledMenu.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailDeleteSnackbar.kt",
+    "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/EumailCheckLine.kt",
+)
+
+PROVIDERS = ("google", "microsoft", "yahoo", "aol", "fastmail", "thundermail")
+
+
+def oauth_clients():
+    """eumail's own OAuth clients from oauth-clients.properties: {provider: (client id, redirect uri)}."""
+    vals = {}
+    path = os.path.join(here, "oauth-clients.properties")
+    for line in open(path, encoding="utf-8"):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1); vals[k.strip()] = v.strip()
+    out = {}
+    for p in PROVIDERS:
+        cid, uri = vals.get(f"{p}.client_id", ""), vals.get(f"{p}.redirect_uri", "")
+        if bool(cid) != bool(uri): sys.exit(f"oauth-clients.properties: {p} needs both client_id and redirect_uri (or neither)")
+        if uri and not re.match(r"^[a-z][a-z0-9+.-]*:", uri): sys.exit(f"oauth-clients.properties: {p}.redirect_uri is not an address: {uri}")
+        if cid: out[p] = (cid, uri)
+    print("OAuth sign-in through eumail's own clients: " + (", ".join(out) or "none yet (setup asks for passwords)"))
+    return out
+
+
+def oauth_clients_kt(clients):
+    kq = lambda t: '"' + t.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$") + '"'
+    rows = "".join(f"        {kq(p)} to ({kq(c)} to {kq(u)}),\n" for p, (c, u) in clients.items())
+    return ("// Written by eumail/android/apply.py from oauth-clients.properties: do not edit.\n"
+            "package net.thunderbird.android.eumail\n\n"
+            "/** eumail's own OAuth clients: provider to (client id, return address). Empty until Jim registers them. */\n"
+            "internal object EumailOAuthClients {\n"
+            "    val ALL: Map<String, Pair<String, String>> = mapOf(\n" + rows + "    )\n}\n")
+
+
+def redirect_filters(clients):
+    """The return addresses Thunderbird's manifest does not already answer (it answers <app id>: and msauth://<app id>)."""
+    schemes = []
+    for _, uri in clients.values():
+        scheme = uri.split(":", 1)[0]
+        if scheme not in (APP_ID, "msauth") and scheme not in schemes: schemes.append(scheme)
+    if not schemes: return ""
+    return ("        <!-- eumail: return addresses of its own OAuth clients (oauth-clients.properties) -->\n"
+            "        <activity android:name=\"net.openid.appauth.RedirectUriReceiverActivity\" android:exported=\"true\">\n"
+            + "".join("            <intent-filter>\n"
+                      "                <action android:name=\"android.intent.action.VIEW\" />\n"
+                      "                <category android:name=\"android.intent.category.DEFAULT\" />\n"
+                      "                <category android:name=\"android.intent.category.BROWSABLE\" />\n"
+                      f"                <data android:scheme=\"{s}\" />\n"
+                      "            </intent-filter>\n" for s in schemes) +
+            "        </activity>\n")
+
+
 FAMILY = ["com.eumeter.app", "com.eumeter.eumessages", "com.eumeter.euview", "com.eumeter.eufiles", "com.eumeter.keys", "com.eumeter.eulock"]
 
 
-# The mark's own box inside the launcher's 108-unit space (its outline runs 30…78 across), with a little air.
+# The mark's own box inside the launcher's 108-unit space (its outline runs 30…78 across), with a little air,
+# measured on the drawing as made; mark_box() carries it through the mark file's eu_standard group (the mark's
+# size to the family standard, scripts/family_icons.py), so the logos below keep filling their box.
 MARK_BOX = (27.0, 27.0, 54.0)
+
+
+def mark_box():
+    sys.path.insert(0, os.path.join(here, "..", "..", "scripts"))
+    import family_icons as F
+    return F.standard_square(os.path.join(layer, "res", "drawable", "eu_mark_placeholder.xml"), *MARK_BOX)
 
 
 def mark_close(mark, dp, white=False):
@@ -212,7 +499,7 @@ def mark_close(mark, dp, white=False):
         paths = re.sub(r' android:fillColor="[^"]*"', "", paths)
         paths, n = re.subn(r"<path ", '<path android:fillColor="#FFFFFF" ', paths)
         if "gradient" in paths or n == 0: sys.exit("the mark could not be made one colour (its file changed shape)")
-    x, y, side = MARK_BOX
+    x, y, side = mark_box()
     return ('<?xml version="1.0" encoding="utf-8"?>\n'
             "<!-- eumail's mark (M12), filling its box. Written by eumail/android/apply.py from the layer's mark: do not edit. -->\n"
             '<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" '

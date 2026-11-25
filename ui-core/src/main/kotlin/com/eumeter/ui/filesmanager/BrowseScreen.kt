@@ -5,9 +5,14 @@ import com.eumeter.look.EuDeleteIcon
 import com.eumeter.look.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +44,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
@@ -160,11 +167,16 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                           /** The pane Back speaks to (the other half of a split leaves it alone). */
                           active: Boolean = true,
                           /** Opens the places drawer (narrow windows): the hamburger is in every folder's bar, not only on Home (U120). */
-                          onMenu: (() -> Unit)? = null) {
+                          onMenu: (() -> Unit)? = null,
+                          /** The window's way of putting things somewhere (paste, paste into, drops), with its asks and Undo. */
+                          paster: Paster? = null) {
     // eumeter's places sort by HOME'S ORDER unless the person chose otherwise (FileSort.currentFor)
     val sortNow = FileSort.currentFor(prefs, loc)
-    val sort = sortNow.key
-    val descending = !sortNow.ascending
+    // CUSTOM (2026-11-23): the person's arrangement is the order shown; what it doesn't place flows in the folder's sort
+    val custom = sortNow.key == SortBy.CUSTOM
+    val flow = if (custom) FileSort.flowFor(prefs, loc) else sortNow
+    val sort = flow.key
+    val descending = !flow.ascending
     val showHidden = prefs.showHidden
     // WHAT THE PERSON WAS IN THE MIDDLE OF is kept when the system ends eufiles in the background (rememberSaveable;
     // rotation no longer rebuilds the window at all): the selection, the search, an open ask and the name typed in it.
@@ -172,11 +184,16 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     // SELECTING, entered by its own visible door ("Select" on the strip, a row's ⋮) as well as by a long press (U64)
     var selectMode by rememberSaveable(loc) { mutableStateOf(false) }
     val selecting = selected.isNotEmpty() || selectMode
-    fun leaveSelection() { selected = emptySet(); selectMode = false }
+    // ONE THING SELECTED BY A PLAIN CLICK (a computer where opening takes two): it is only "the one", not several being picked
+    var plain by remember(loc) { mutableStateOf(false) }
+    val picking = selecting && !plain
+    fun leaveSelection() { selected = emptySet(); selectMode = false; plain = false }
+    val computer = lib.deviceNoun != "phone"
     var anchor by remember(loc) { mutableStateOf<String?>(null) }
     var cursor by remember(loc) { mutableIntStateOf(-1) }
     var kbd by remember { mutableStateOf(false) }
     var ctx by remember { mutableStateOf<Ctx?>(null) }
+    val ctxGone = remember { LongArray(1) }
     var pressAt by remember { mutableStateOf(Offset.Zero) }
     val mods = remember { BooleanArray(2) }     // ctrl, shift — at the last press
     var sortMenu by remember { mutableStateOf(false) }
@@ -187,9 +204,15 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     var query by rememberSaveable(loc) { mutableStateOf("") }
     // a search looks in the subfolders too unless told not to (U63: "this folder only" hid most finds behind a chip)
     var deep by rememberSaveable(loc) { mutableStateOf(!loc.root.startsWith("cat:")) }
-    // a paste waiting on the person's answer about names already taken here (U117)
-    var clash by remember { mutableStateOf<Pair<Clip, CollisionAsk>?>(null) }
-    var clashAll by remember { mutableStateOf(false) }
+    // the window's paster (one per window); a screen shown on its own makes its own
+    val ownScope = rememberCoroutineScope()
+    val put = paster ?: remember(lib) { Paster(lib, prefs, ownScope) }.also { it.onClip = onClip }
+    // RUBBER BAND (RubberBand): where each thing is drawn, the box being drawn, and the selection it started from
+    val thingAt = remember(loc) { HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>() }
+    val boxRef = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    var band by remember { mutableStateOf<RubberBand.Box?>(null) }
+    // DRAG AND DROP: the folder (its key) a drag is over, lit up; "" = this folder's own space
+    var dropOver by remember { mutableStateOf<String?>(null) }
     var editingPath by remember(loc) { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     var typed by remember { mutableStateOf("") }
@@ -206,6 +229,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     // LIST OR GRID, PER FOLDER (2026-11-18), and the grid's arrangement: stored only once someone changes them
     val gridOn = prefs.gridFor(loc)
     var arranging by remember(loc) { mutableStateOf(false) }
+    // ZOOM, one for the list and one for the grid (Zoom): the grid's tile size, the list's picture size
+    val zoom = prefs.zoom(gridOn)
+    val (zoomSpan, zoomRows) = Zoom.GRID[prefs.zoom(true)]
+    val listThumb = Zoom.LIST[prefs.zoom(false)].dp
+    fun zoomBy(step: Int) { if (step == 0) prefs.chooseZoom(gridOn, Zoom.usual(gridOn)) else prefs.chooseZoom(gridOn, Zoom.stepped(zoom, gridOn, step)) }
 
     // the listing — reloads keep the old one on screen until the new one is in
     var listing by remember(loc, showHidden) { mutableStateOf<Result<List<Item>>?>(null) }
@@ -260,21 +288,15 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             else -> {}
         }
     }
-    val items = remember(listing, sort, descending) {
+    val arranged = remember(loc, prefs.folderVersion) { prefs.arrangementOf(loc) }
+    val items = remember(listing, sort, descending, custom, gridOn, arranged) {
         val l = listing?.getOrNull().orEmpty()
-        val by: Comparator<Item> = when (sort) {
-            SortBy.NAME -> compareBy { it.name.lowercase() }
-            SortBy.DATE -> compareBy { it.modified }
-            // a folder has no size of its own here: under "Size" folders go by how much is in them, then by name,
-            // instead of staying in whatever order the disk listed them (U119)
-            SortBy.SIZE -> compareBy({ if (it.isDir) (it.children ?: 0).toLong() else it.size }, { it.name.lowercase() })
-            SortBy.KIND -> compareBy({ FileKinds.of(it.name, it.mime).ordinal }, { it.name.lowercase() })
-            SortBy.HOME -> compareBy { 0 }
-        }
-        // HOME'S ORDER is the listing's own (Virtual.homeOrder): things, cabinets and rooms mixed as home mixes them
-        if (sort == SortBy.HOME) (if (descending) l.reversed() else l)
-        // folders always first; the chosen order within each
-        else l.sortedWith(compareBy<Item> { !it.isDir }.then(if (descending) by.reversed() else by))
+        // folders first, the chosen order within each; HOME'S ORDER is the listing's own (ListColumns.ordered)
+        val sorted = ListColumns.ordered(l, sort, descending)
+        // CUSTOM AS A LIST: the arrangement read as a page is read — page, row, column (the grid places its own tiles)
+        if (custom && !gridOn) FolderLayout.place(sorted.map { it.name }, arranged).let { cells ->
+            sorted.sortedWith(compareBy({ cells[it.name]?.page ?: Int.MAX_VALUE }, { cells[it.name]?.row ?: 0 }, { cells[it.name]?.col ?: 0 }))
+        } else sorted
     }
 
     // SEARCH: this folder as you type; with "Include subfolders", everything below it
@@ -282,15 +304,22 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     var deepHits by remember(loc) { mutableStateOf<List<Item>>(emptyList()) }
     var deepNote by remember(loc) { mutableStateOf<String?>(null) }
     var deepRunning by remember(loc) { mutableStateOf(false) }
-    val deepOn = searching && deep && q.length >= 2
-    LaunchedEffect(q, deepOn, showHidden) {
+    // SEARCH INSIDE FILES (GNOME's full-text search), with its own switch; it walks off the main thread like the search below
+    var inside by rememberSaveable(loc) { mutableStateOf(false) }
+    val insideOn = inside && lib.canReadText && !Virtual.isVirtual(loc)
+    val deepOn = searching && (deep || insideOn) && q.length >= 2
+    LaunchedEffect(q, deepOn, showHidden, insideOn, deep) {
         deepHits = emptyList(); deepNote = null; deepRunning = deepOn
         if (!deepOn) return@LaunchedEffect
         delay(250)
         // what is in this folder shows at once; the folders below arrive as they are read
         deepNote = "Looking…"
         withContext(Dispatchers.IO) {
-            val end = NameSearch.run(listOf(loc), q, list = { listAny(lib, it, showHidden) }, skip = { lib.searchSkips(it) }, maxFolders = 20_000) { st ->
+            val contents: (suspend (Item, List<String>) -> Boolean)? = if (!insideOn) null else { i, terms ->
+                ContentSearch.readable(i.name, i.mime, i.size) && (lib.readText(i, ContentSearch.MAX_BYTES)?.let { ContentSearch.matches(it, terms) } ?: false)
+            }
+            val end = NameSearch.run(listOf(loc), q, list = { listAny(lib, it, showHidden) }, skip = { lib.searchSkips(it) }, maxFolders = 20_000,
+                below = deep, contents = contents) { st ->
                 deepHits = st.hits; if (!st.done) deepNote = st.note()
             }
             deepHits = end.hits; deepNote = end.note(); deepRunning = false
@@ -306,9 +335,12 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     // THE ARRANGEMENT (FolderLayout): arranged tiles at their cells, the rest flowing in the sort order. A search
     // (or a collection, or a search below) shows only some things, so it flows plainly and can't be arranged.
     val canArrange = gridOn && !searching && !collection
-    val arranged = remember(loc, prefs.folderVersion) { prefs.arrangementOf(loc) }
-    val placed = remember(shown, arranged, canArrange) { FolderLayout.place(shown.map { it.name }, if (canArrange) arranged else emptyMap()) }
+    // (only the grid is placed: a list of thousands used to be laid out as tiles as well, for nothing)
+    val placed = remember(shown, arranged, canArrange, custom, zoomSpan, zoomRows, gridOn) {
+        if (!gridOn) emptyMap() else FolderLayout.place(shown.map { it.name }, if (canArrange && custom) arranged else emptyMap(), zoomSpan, zoomRows) }
     if (!canArrange && arranging) arranging = false
+    /** Into eumeter's edit mode. Arranging is always of the Custom order: a folder showing a sort goes back to its arrangement first. */
+    fun startArranging() { if (!canArrange) return; leaveSelection(); prefs.showCustom(loc, true); arranging = true }
 
     // EUMETER'S PARTS (RecordRoles, docs/EUFILES_RECORD_OPS.md): inside eumeter's folder, or its own view of cabinets and
     // rooms, each thing's role — what eumeter knows it as, and so what eufiles may do to it or ask eumeter to do.
@@ -352,43 +384,41 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         lib.canOpenArchive(i) && !i.name.endsWith(".epub", ignoreCase = true) -> onArchive(i)
         else -> lib.openItem(i)
     }
-    fun ask(what: String, t: List<Item>) { if (t.isNotEmpty() || what == "new" || what == "newfile" || what == "delete-here") { targets = t; asking = what } }
-    fun pasteBlock(c: Clip): String? = when {
-        c.items.any { it.isDir && (loc == it.loc || loc.root == it.loc.root && loc.path.startsWith(it.loc.path + "/")) } -> "Not into itself"
-        c.move && c.items.all { parentOf(it.loc) == loc } -> "Already here"
-        else -> null
-    }
-    /** The Undo for a paste, made from what actually landed (never from what was asked for). */
-    fun pasted(c: Clip, d: PasteDone) {
-        // nothing known, nothing landed, or something already here was replaced (an Undo could not bring that back in place): no Undo
-        if (!d.known || d.landed.isEmpty() || d.replaced > 0) return
-        val what = if (d.landed.size == 1) "“${d.landed[0].first.name}”" else counted(d.landed.size, "item")
-        if (c.move) prefs.did("Moved $what") {
-            // back where each came from, under the name it had there
-            d.landed.groupBy({ parentOf(it.first.loc) }, { it.second }).forEach { (from, l) -> if (from != null) lib.paste(l, from, true) }
-        }
-        // undoing a copy deletes the copies: offered only where a trash keeps them, so Undo can't lose anything for good
-        else if (lib.trashKeeps(loc)) prefs.did("Copied $what") { lib.trashItems(d.landed.map { it.second }) }
-    }
-    fun pasteWith(c: Clip, answers: Map<String, Collide>) {
-        // pasted = done with: the bar goes for a copy as for a move (the Undo bar is the answer; a stale "Copying…" bar read as unfinished)
-        onClip(null)
-        lib.paste(c.items, loc, c.move, answers) { d -> pasted(c, d) }
-    }
+    fun ask(what: String, t: List<Item>) { if (t.isNotEmpty() || what == "new" || what == "newfile" || what == "delete-here" || what == "match" || what == "templates") { targets = t; asking = what } }
+    fun pasteBlock(c: Clip): String? = put.block(c, loc)
+    /** Ctrl+V, the bar's Paste here: the clipboard into this folder (its names already here are asked about, U117). */
     fun pasteHere() {
         val c = clip ?: return; if (fixed || pasteBlock(c) != null) return
-        // A NAME ALREADY HERE IS ASKED ABOUT (U117), not silently turned into "name (2)". A copy made beside its
-        // original (same folder) can only be kept both, so that is never a question.
-        val names = CollisionAsk.clashes(c.items.map { it.name }, items.map { it.name },
-            sameFolder = c.items.filter { parentOf(it.loc) == loc }.map { it.name }.toSet(), ignoreCase = lib.deviceNoun == "phone")
-        if (names.isEmpty()) pasteWith(c, emptyMap()) else { clashAll = false; clash = c to CollisionAsk(names) }
+        put.paste(c, loc, here = items.map { it.name })
     }
-    fun trashWithUndo(t: List<Item>) {
+    /** A folder that takes nothing (eumeter's parts, a collection, what is shown read-only). */
+    fun closed(dir: Loc) = Virtual.isVirtual(dir) || dir.root.startsWith("cat:") || RecordRoles.closedFolder(lib, dir)
+    /** A folder's ⋮ › Paste into folder: the clipboard into [dir]. */
+    fun pasteInto(dir: Loc) { val c = clip ?: return; if (!closed(dir)) put.paste(c, dir) }
+    /**
+     * A DROP (DropRules): things dragged onto [dir] — this folder's space, a folder's tile or row, a crumb. From eufiles,
+     * moved on the same drive and copied to another (Ctrl copies, Shift moves); from another app, copied.
+     */
+    fun dropped(d: Dropped, dir: Loc): Boolean {
+        dropOver = null
+        if (closed(dir)) { lib.lastNote = "Nothing can be put there"; return false }
+        val act = DropRules.decide(d.items, dir, d.fromEufiles, d.keys, d.items.all { lib.sameDrive(it.loc, dir) })
+        // a thing dropped back on itself (a drag that went nowhere) says nothing
+        act.refused?.let { if (d.items.none { it.loc == dir }) lib.lastNote = it; return false }
+        if (act.move && !cutOk(d.items)) return false
+        put.paste(Clip(d.items, act.move), dir, here = if (dir == loc) items.map { it.name } else null, fromClipboard = false)
+        return true
+    }
+    /** This place as somewhere to drop: lit while a drag is over it ([key]: what is lit). */
+    @Composable fun Modifier.dropInto(dir: Loc, key: String): Modifier =
+        if (closed(dir)) this else this.then(lib.dropTarget(dir, onHover = { on -> dropOver = if (on) key else if (dropOver == key) null else dropOver }) { d -> dropped(d, dir) })
+    fun trashWithUndo(t: List<Item>, fromRedo: Boolean = false) {
         val bin = lib.trash
         // the Undo is for what really went (a delete that failed half-way offers back only the half that left)
         lib.trashItems(t) { gone ->
             if (bin != null && gone.isNotEmpty() && gone.all { lib.pathOf(it.loc) != null && lib.trashKeeps(it.loc) })
-                prefs.did("Deleted " + if (gone.size == 1) "“${gone[0].name}”" else counted(gone.size, "item")) {
+                prefs.did("Deleted " + if (gone.size == 1) "“${gone[0].name}”" else counted(gone.size, "item"),
+                    redo = { trashWithUndo(gone, fromRedo = true) }, reRegisters = true, fromRedo = fromRedo) {
                     kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
                         val l = runCatching { bin.list() }.getOrElse { lib.problem = "Couldn't read the trash to put it back: ${it.message ?: "it can't be read"}."; emptyList() }
                         gone.forEach { i -> l.filter { it.originalPath == i.loc.path }.maxByOrNull { it.deletedAt }?.let { lib.restoreFromTrash(it.id) } }
@@ -396,19 +426,81 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 }
         }
     }
+    /** A new folder or empty file; the Undo once the host says it MADE it, only where undoing (which deletes) keeps it in a trash. */
+    fun makeNew(n: String, file: Boolean, fromRedo: Boolean = false) {
+        // A dot-name may be hidden from this listing, so its being new can't be known: no Undo for it.
+        val made: (Boolean) -> Unit = { ok ->
+            if (ok && !n.startsWith(".") && lib.trashKeeps(loc)) prefs.did("Made “$n”", redo = { makeNew(n, file, fromRedo = true) }, reRegisters = true, fromRedo = fromRedo) {
+                lib.trashItems(listOf(Item(childLoc(loc, n), n, !file))) }
+        }
+        if (file) lib.newFile(loc, n, made) else lib.newFolder(loc, n, made)
+    }
+    /** A rename; the Undo only once it has happened (a refused one would "undo" onto whatever holds that name). */
+    fun renameWithUndo(it0: Item, n: String, fromRedo: Boolean = false) {
+        lib.renameItem(it0, n) { ok ->
+            if (ok) prefs.did("Renamed to “$n”", redo = { renameWithUndo(it0, n, fromRedo = true) }, reRegisters = true, fromRedo = fromRedo) {
+                lib.renameItem(it0.copy(loc = childLoc(parentOf(it0.loc) ?: loc, n), name = n), it0.name) }
+        }
+    }
+    /** Several renames (BatchRename): one Undo for the lot, made of the renames that really happened, once the last has answered. */
+    fun renameManyWithUndo(pairs: List<Pair<Item, String>>, fromRedo: Boolean = false) {
+        val done = java.util.Collections.synchronizedList(ArrayList<Pair<Item, String>>())
+        val left = java.util.concurrent.atomic.AtomicInteger(pairs.size)
+        pairs.forEach { (it0, n) ->
+            lib.renameItem(it0, n) { ok ->
+                if (ok) done += it0 to n
+                if (left.decrementAndGet() == 0 && done.isNotEmpty()) {
+                    val l = done.toList()
+                    prefs.did("Renamed " + counted(l.size, "item"), redo = { renameManyWithUndo(l, fromRedo = true) }, reRegisters = true, fromRedo = fromRedo) {
+                        l.forEach { (o, to) -> lib.renameItem(o.copy(loc = childLoc(parentOf(o.loc) ?: loc, to), name = to), o.name) }
+                    }
+                }
+            }
+        }
+    }
+    /** GONE AT ONCE (Shift+Delete): asked first; nothing to undo, and the ask says so. */
+    fun deleteForever(t: List<Item>) {
+        lib.deleteForever(t) { gone -> if (gone.isNotEmpty()) lib.lastNote = "Deleted " + (if (gone.size == 1) "“${gone[0].name}”" else counted(gone.size, "item")) + " for good" }
+    }
+    /** A LINK to [target] here (Ctrl+M, GNOME's "Make link"): "Link to name"; its Undo removes the link (never what it points to). */
+    fun makeLink(target: Item, fromRedo: Boolean = false) {
+        if (!lib.canLink || fixed) return
+        val name = CollisionAsk.freeName("Link to " + target.name, items.map { it.name })
+        lib.makeLink(target, loc, name) { made ->
+            if (made != null) prefs.did("Made a link to “${target.name}”", redo = { makeLink(target, fromRedo = true) }, reRegisters = true, fromRedo = fromRedo) {
+                lib.deleteForever(listOf(made)) {} }
+        }
+    }
+    /** A file from the templates folder, copied here and then named (GNOME's "New Document"). */
+    fun fromTemplate(t: Item) {
+        if (fixed) return
+        put.paste(Clip(listOf(t), move = false), loc, here = items.map { it.name }, fromClipboard = false) { d ->
+            d.landed.singleOrNull()?.second?.let { landed -> targets = listOf(landed); asking = "rename" }
+        }
+    }
+    fun rename(t: List<Item>) { if (t.isNotEmpty() && cutOk(t)) ask(if (t.size == 1) "rename" else "rename-many", t) }
     fun copyPaths(t: List<Item>) { t.mapNotNull { lib.pathOf(it.loc) }.takeIf { it.isNotEmpty() }?.let { clipboard.setText(AnnotatedString(it.joinToString("\n"))); lib.lastNote = if (it.size == 1) "Path copied" else counted(it.size, "path") + " copied" } }
-    fun toggle(i: Item) { val k = keyOf(i); selected = if (k in selected) selected - k else selected + k; anchor = k }
+    fun toggle(i: Item) { val k = keyOf(i); plain = false; selected = if (k in selected) selected - k else selected + k; anchor = k }
     fun click(i: Item) {
         cursor = shown.indexOf(i)
         val (ctrl, shift) = mods[0] to mods[1]
         when {
             ctrl -> toggle(i)
-            shift && anchor != null -> {
+            shift && (anchor != null || cursor >= 0) -> {
                 val a = shown.indexOfFirst { keyOf(it) == anchor }.takeIf { it >= 0 } ?: cursor
+                if (anchor == null) anchor = keyOf(i)
+                plain = false
                 selected = selected + shown.subList(minOf(a, cursor), maxOf(a, cursor) + 1).map(::keyOf)
             }
             // another app wants several: a tap on a file adds it to what is sent back (folders are still entered)
             lib.picking && lib.pickMultiple && !i.isDir && !readOnly -> if (lib.pickAccepts(i)) toggle(i) else pickOrSay(lib, i)
+            // A COMPUTER'S CLICKS (ClickRules): one opens or two do, as chosen; a double click always opens, and only once
+            computer && !lib.picking -> when (prefs.clicks.click(keyOf(i), i.isDir, if (i.isDir) prefs.twoForFolders else prefs.twoForFiles, picking, System.currentTimeMillis())) {
+                ClickRules.Act.OPEN -> { if (picking && !selectMode) leaveSelection(); openIt(i) }
+                ClickRules.Act.CHOOSE -> { selected = setOf(keyOf(i)); anchor = keyOf(i); plain = true }
+                ClickRules.Act.TOGGLE -> toggle(i)
+                ClickRules.Act.NOTHING -> {}
+            }
             selecting -> toggle(i)
             else -> openIt(i)
         }
@@ -422,7 +514,17 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             if (top < sc.value || bottom > sc.value + sc.viewportSize) sc.scrollTo(maxOf(0, top - stride.toInt())) } }
         else { val v = listState.layoutInfo.visibleItemsInfo; if (v.size < 3 || i <= v.first().index || i >= v.last().index) listState.scrollToItem(maxOf(0, i - 2)) }
     }
-    fun columns(): Int = if (!gridOn) 1 else FolderLayout.PER_ROW
+    fun columns(): Int = if (!gridOn) 1 else (com.eumeter.ui.grid.GRID_COLUMNS / zoomSpan).coerceAtLeast(1)
+    // what the pointer handlers read now (they are started once, so they read these rather than what was there then)
+    val shownNow by androidx.compose.runtime.rememberUpdatedState(shown)
+    val zoomStep by androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { zoomBy(it) }
+    /** Where each thing in view is drawn, in the contents' own pixels (for the rubber band). */
+    fun measured(box: androidx.compose.ui.layout.LayoutCoordinates): Map<String, RubberBand.Box> {
+        if (!box.isAttached) return emptyMap()
+        val keys = shownNow.mapTo(HashSet(), ::keyOf)
+        return thingAt.filter { (k, c) -> k in keys && c.isAttached }.mapValues { (_, c) ->
+            box.localBoundingBoxOf(c, clipBounds = true).let { r -> RubberBand.Box(r.left, r.top, r.right, r.bottom) } }
+    }
 
     LaunchedEffect(loc, asking, searching, editingPath) { if (asking == null && !searching && !editingPath) runCatching { focus.requestFocus() } }
 
@@ -432,7 +534,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         val cur = shown.getOrNull(cursor)
         val t = if (selected.isNotEmpty()) chosen else listOfNotNull(cur)
         fun move(to: Int) { if (shown.isEmpty()) return; kbd = true; cursor = to.coerceIn(0, shown.lastIndex)
-            if (shift) selected = selected + keyOf(shown[cursor]); bringIntoView(cursor) }
+            if (shift) { plain = false; selected = selected + keyOf(shown[cursor]) }; bringIntoView(cursor) }
         when {
             (alt && e.key == Key.DirectionUp) || (e.key == Key.Backspace && !ctrl) -> { parentOf(loc)?.let { onUp(it) }; parentOf(loc) != null }
             alt -> false
@@ -446,14 +548,29 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             e.key == Key.PageUp -> { move(cursor - 10 * columns()); true }
             e.key == Key.Enter || e.key == Key.NumPadEnter -> { cur?.let(::openIt); cur != null }
             e.key == Key.Spacebar && cur != null && !ctrl -> { toggle(cur); true }
+            e.key == Key.Escape && ctx != null -> { ctx = null; true }
             e.key == Key.Escape -> when { arranging -> { arranging = false; true }; selecting -> { leaveSelection(); true }; searching -> { searching = false; query = ""; true }; else -> false }
-            ctrl && e.key == Key.A -> { selected = shown.map(::keyOf).toSet(); true }
+            ctrl && e.key == Key.A -> { plain = false; selected = shown.map(::keyOf).toSet(); true }
             ctrl && e.key == Key.C && !readOnly -> { if (t.isNotEmpty()) { onClip(Clip(t, false)); lib.lastNote = "Copied — paste where it should go" }; true }
             ctrl && e.key == Key.X && !readOnly -> { if (t.isNotEmpty() && cutOk(t)) { onClip(Clip(t, true)); lib.lastNote = "Cut — paste where it should go" }; true }
             ctrl && e.key == Key.V -> { pasteHere(); true }
+            // SHIFT+DELETE: gone at once, never to the trash — asked first, in words that say so (GNOME's Files)
+            e.key == Key.Delete && shift && !readOnly && lib.canDeleteForever -> { ask("delete-forever", t); true }
             e.key == Key.Delete && (!readOnly || inRecord) -> { ask("delete", t); true }
+            ctrl && e.key == Key.M && !readOnly -> { t.singleOrNull()?.let { makeLink(it) }; true }
+            // ZOOM: Ctrl and + / − / 0, kept for the list and the grid apart (Zoom)
+            ctrl && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) -> { zoomBy(1); true }
+            ctrl && (e.key == Key.Minus || e.key == Key.NumPadSubtract) -> { zoomBy(-1); true }
+            ctrl && (e.key == Key.Zero || e.key == Key.NumPad0) -> { zoomBy(0); true }
             e.key == Key.F3 && split != null -> { split(); true }
-            e.key == Key.F2 && !readOnly -> { t.singleOrNull()?.let { if (eumeters(it)) cutOk(listOf(it)) else ask("rename", listOf(it)) }; true }
+            e.key == Key.F2 && !readOnly -> {
+                // several picked: rename them together (GNOME's F2 on a selection)
+                rename(t)
+                true
+            }
+            // GNOME's Ctrl+S (select what matches a pattern) and Ctrl+Shift+I (the selection turned inside out)
+            ctrl && e.key == Key.S -> { ask("match", emptyList()); true }
+            ctrl && shift && e.key == Key.I -> { selected = shown.map(::keyOf).toSet() - selected; true }
             ctrl && shift && e.key == Key.N && !fixed -> { ask("new", emptyList()); true }
             ctrl && e.key == Key.H -> { prefs.chooseHidden(!showHidden); true }
             ctrl && e.key == Key.F -> { searching = true; true }
@@ -500,6 +617,9 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                         IconButton(enabled = chosen.isNotEmpty(), onClick = { onClip(Clip(chosen, move = false)); leaveSelection() }) { Icon(Icons.Outlined.ContentCopy, "Copy") }
                         IconButton(enabled = chosen.isNotEmpty(), onClick = { if (cutOk(chosen)) { onClip(Clip(chosen, move = true)); leaveSelection() } }) { Icon(Icons.Outlined.ContentCut, "Cut") }
                     }
+                    // RENAME, ONE CLICK (Jim: "my f2 key is used for brightness"): one thing, or several together
+                    if (roomy) com.eumeter.look.EuIconAction(Icons.Outlined.DriveFileRenameOutline, "Rename", enabled = chosen.isNotEmpty(),
+                        tooltip = if (computer) com.eumeter.look.EuMouseTooltip else null, onClick = { rename(chosen) })
                     if (shareable) IconButton(onClick = { lib.shareItems(chosen) }) { Icon(Icons.Outlined.Share, "Share") }
                     IconButton(enabled = chosen.isNotEmpty(), onClick = { ask("delete", chosen) }) { EuDeleteIcon("Delete") }
                 } else if (inRecord && chosen.size == 1 && roles[keyOf(chosen[0])]?.ask?.first in offers) {
@@ -511,7 +631,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                         ItemMenu(lib, prefs, loc, chosen, readOnly, basics = false, spot = spot, roles = roles, offers = offers, close = { moreMenu = false },
                             open = ::openIt, onOpen = onOpen, onArchive = { leaveSelection(); onArchive(it) },
                             ask = { w, t -> ask(w, t) }, clip = { c -> if (!c.move || cutOk(c.items)) { onClip(c); leaveSelection() } }, copyPaths = ::copyPaths,
-                            done = { leaveSelection() }, clipWords = !roomy)
+                            done = { leaveSelection() }, clipWords = !roomy, deleteForever = { x -> ask("delete-forever", x) })
                     }
                 }
                 }
@@ -545,7 +665,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                             select = { selectMode = true },
                             refresh = { tick++ }, typePath = { editingPath = true }, copyPath = { lib.pathOf(loc)?.let { clipboard.setText(AnnotatedString(it)); lib.lastNote = "Path copied" } },
                             split = split, splitOn = splitOn, newTab = onNewTab?.let { f -> { f(loc) } },
-                            arrange = if (canArrange && !arranging) ({ selected = emptySet(); arranging = true }) else null)
+                            arrange = if (canArrange && !arranging) ::startArranging else null, templates = { ask("templates", emptyList()) },
+                            zoomIn = { zoomBy(1) }.takeIf { zoom < Zoom.levels(gridOn) - 1 }, zoomOut = { zoomBy(-1) }.takeIf { zoom > 0 })
                     }
                 }
             }
@@ -568,7 +689,10 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 CrumbRow<Loc>(shownCrumbs, here = loc, onTop = onHome, onMore = { wholePath = true }, onCrumb = { l -> onUp(l) },
-                    modifier = Modifier.weight(1f, fill = false))
+                    modifier = Modifier.weight(1f, fill = false),
+                    // a crumb takes what is dropped on it (DropRules), lit while a drag is over it
+                    crumbModifier = { l -> if (readOnly) Modifier else Modifier.dropInto(l, "crumb:" + keyOf(Item(l, "", true)))
+                        .then(if (dropOver == "crumb:" + keyOf(Item(l, "", true))) Modifier.background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small) else Modifier) })
                 // the empty end of the path is where you click to type one (as the desktop's file managers do)
                 Spacer(Modifier.weight(1f).height(40.dp).then(if (lib.pathOf(loc) != null) Modifier.clickable { editingPath = true } else Modifier))
             }
@@ -582,16 +706,25 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             LaunchedEffect(Unit) { runCatching { sf.requestFocus() } }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text(if (deep) "Search here and below" else "Search this folder") },
+                    placeholder = { Text((if (insideOn) "Names and contents, " else "Search ") + if (deep) "here and below" else "this folder") },
                     modifier = Modifier.weight(1f).focusRequester(sf))
                 Spacer(Modifier.width(8.dp))
                 if (!collection) FilterChip(selected = deep, onClick = { deep = !deep }, label = { EuLabel("Subfolders") })
+                if (lib.canReadText && !readOnly) { Spacer(Modifier.width(8.dp)); FilterChip(selected = inside, onClick = { inside = !inside }, label = { EuLabel("Contents") }) }
             }
             deepNote?.takeIf { deepOn }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
         } else {
             // ── sort and view: one quiet strip — the family's controls (FileSort → eu-look EuListControls) ──
-            com.eumeter.look.EuListBar(sort = sortNow, keys = FileSort.keysFor(loc), onSort = { FileSort.chooseFor(prefs, loc, it) },
+            com.eumeter.look.EuListBar(sort = sortNow,
+                // "Custom" is one of the orders of a folder that can be arranged (the grid) or already is
+                keys = FileSort.keysFor(loc, custom = !collection && (gridOn || arranged.isNotEmpty())),
+                onSort = { s ->
+                    // Custom in a folder nobody arranged yet: it is pinned as it stands (every tile keeps the cell it
+                    // shows in), so from here on nothing moves by itself and it is the person's to drag
+                    if (s.key == SortBy.CUSTOM && arranged.isEmpty()) prefs.arrange(loc, FolderLayout.place(items.map { it.name }, emptyMap(), zoomSpan, zoomRows))
+                    else { FileSort.chooseFor(prefs, loc, s); if (s.key != SortBy.CUSTOM) arranging = false }
+                },
                 modifier = Modifier.padding(horizontal = 8.dp),
                 // list or grid, for THIS folder (the gear on eufiles' home sets what every other folder shows): its icon, never the word
                 listView = !gridOn, onListView = { list -> prefs.chooseGridFor(loc, !list); arranging = false }) {
@@ -603,7 +736,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 if (canArrange && arranging) {
                     if (arranged.isNotEmpty()) TextButton(onClick = {
                         val before = arranged
-                        prefs.arrange(loc, emptyMap()); prefs.did("Put back in order") { prefs.arrange(loc, before) }
+                        prefs.arrange(loc, emptyMap()); prefs.did("Put back in order", redo = { prefs.arrange(loc, emptyMap()) }) { prefs.arrange(loc, before) }
                     }) { EuLabel("Put back in order", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     // eumeter's Done (HomeHeader's, the same component)
                     com.eumeter.ui.grid.EditDoneButton(onDone = { arranging = false })
@@ -639,6 +772,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                         while (true) {
                             val e = awaitPointerEvent(PointerEventPass.Initial)
                             if (e.type == PointerEventType.Press) {
+                                // the click that puts a menu away does nothing to what is under it
+                                if (computer && e.buttons.isPrimaryPressed && (ctx != null || System.currentTimeMillis() - ctxGone[0] < 60)) { e.changes.forEach { it.consume() }; ctx = null }
                                 pressAt = e.changes.first().position
                                 mods[0] = e.keyboardModifiers.isCtrlPressed || e.keyboardModifiers.isMetaPressed
                                 mods[1] = e.keyboardModifiers.isShiftPressed
@@ -658,34 +793,95 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                         }
                     }
                 }
-                .then(if (fixed) Modifier else lib.dropTarget(loc))) {
-
-                @Composable
-                fun Modifier.itemInput(i: Item): Modifier = this
-                    .pointerInput(i.loc) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val e = awaitPointerEvent(PointerEventPass.Initial)
-                                if (e.type == PointerEventType.Press && e.buttons.isTertiaryPressed && i.isDir && onNewTab != null) {
-                                    e.changes.forEach { it.consume() }; onNewTab(i.loc)
-                                } else if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
-                                    e.changes.forEach { it.consume() }
-                                    if (keyOf(i) !in selected) selected = emptySet()
-                                    cursor = shown.indexOf(i)
-                                    ctx = Ctx(i, pressAt)
-                                }
-                            }
+                // ZOOM WITH THE WHEEL: Ctrl and the wheel, a step at a time (a touchpad's many small turns are one step each 150 ms)
+                .pointerInput(Unit) {
+                    var last = 0L
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            if (e.type != PointerEventType.Scroll) continue
+                            val k = e.keyboardModifiers
+                            if (!(k.isCtrlPressed || k.isMetaPressed)) continue
+                            val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: continue
+                            e.changes.forEach { it.consume() }
+                            val now = System.currentTimeMillis()
+                            if (dy != 0f && now - last > 150) { last = now; zoomStep(if (dy < 0) 1 else -1) }
                         }
                     }
-                    .then(if (readOnly) Modifier else lib.dragSource { if (keyOf(i) in selected) chosen else listOf(i) })
-                    .combinedClickable(onClick = { click(i) }, onLongClick = { toggle(i) })
+                }
+                // RUBBER BAND: with the mouse, a drag from empty space draws a box and picks what it touches (Ctrl turns
+                // each over, Shift adds); a click on empty space puts the selection down. A press on a thing is the
+                // thing's (open, drag it); a hold that doesn't move is the grid's (arranging).
+                .pointerInput(loc, arranging) {
+                    if (arranging) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitPointerEvent(PointerEventPass.Initial)
+                            if (down.type != PointerEventType.Press || !down.buttons.isPrimaryPressed) continue
+                            val ch = down.changes.firstOrNull() ?: continue
+                            if (ch.type != androidx.compose.ui.input.pointer.PointerType.Mouse) continue
+                            val box = boxRef[0] ?: continue
+                            val start = ch.position
+                            if (RubberBand.onThing(start.x, start.y, measured(box))) continue
+                            val k = down.keyboardModifiers
+                            val c = k.isCtrlPressed || k.isMetaPressed; val sh = k.isShiftPressed
+                            val before = selected
+                            var going = false
+                            while (true) {
+                                val e = awaitPointerEvent(PointerEventPass.Initial)
+                                val p = e.changes.firstOrNull { it.id == ch.id } ?: break
+                                if (!p.pressed) {
+                                    if (!going && !c && !sh && selected.isNotEmpty() && !selectMode) leaveSelection()
+                                    break
+                                }
+                                if (!going && RubberBand.started(p.position.x - start.x, p.position.y - start.y, viewConfiguration.touchSlop)) going = true
+                                if (going) {
+                                    plain = false
+                                    p.consume()
+                                    val b = RubberBand.box(start.x, start.y, p.position.x, p.position.y)
+                                    band = b
+                                    selected = RubberBand.selection(before, RubberBand.hits(b, measured(box)), c, sh)
+                                }
+                            }
+                            band = null
+                        }
+                    }
+                }
+                .onGloballyPositioned { boxRef[0] = it }
+                // a drop on the folder's own space lands here; lit while a drag is over it
+                .dropInto(loc, "")
+                .then(if (dropOver == "") Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium) else Modifier)) {
+
+                // what a row or tile does, in one holder that is the same for all of them: a row is drawn again only when
+                // something of its own changed, not whenever anything on the screen did
+                val acts = remember { RowActs() }
+                acts.thingAt = thingAt
+                acts.click = ::click
+                acts.toggle = ::toggle
+                acts.menu = { i, at ->
+                    if (keyOf(i) !in selected) { if (computer && (if (i.isDir) prefs.twoForFolders else prefs.twoForFiles)) { selected = setOf(keyOf(i)); anchor = keyOf(i); plain = true } else selected = emptySet() }
+                    cursor = shown.indexOf(i)
+                    ctx = Ctx(i, at ?: pressAt)
+                }
+                acts.newTab = onNewTab
+                acts.dragged = { i -> if (keyOf(i) in selected) chosen else listOf(i) }
+                acts.hover = { k, on -> dropOver = if (on) k else if (dropOver == k) null else dropOver }
+                acts.drop = ::dropped
+                acts.closed = ::closed
+                acts.rename = { i -> cursor = shown.indexOf(i); rename(listOf(i)) }
+                acts.unstar = { i -> prefs.toggleStar(i) }
+                acts.editNote = ::editInEumeter
+                @Composable
+                fun Modifier.itemInput(i: Item): Modifier = itemInput(lib, acts, i, readOnly)
+                val starredNow = prefs.starred
+                val starredKeys = remember(starredNow) { starredNow.mapTo(HashSet()) { it.loc } }
 
                 val where: (Item) -> String? = { i -> when {
                     collection -> parentOf(i.loc)?.let { lib.label(it) }
                     !deepOn -> null
                     else -> parentOf(i.loc)?.let { p -> p.path.removePrefix(loc.path).trim('/').replace("/", " › ").ifEmpty { null } }
                 } }
-                if (shown.isEmpty() && searching && q.isNotEmpty() && !(deepOn && deepRunning)) Quiet("Nothing called that " + if (deepOn) "here or below." else "in this folder.")
+                if (shown.isEmpty() && searching && q.isNotEmpty() && !(deepOn && deepRunning)) Quiet((if (insideOn) "Nothing with that in its name or text " else "Nothing called that ") + if (deep && deepOn) "here or below." else "in this folder.")
                 // AN EMPTY FOLDER SAYS SO, with what can be done next — it used to be a blank screen
                 if (shown.isEmpty() && !searching) Column(Modifier.padding(bottom = 8.dp)) {
                     Quiet(when {
@@ -702,7 +898,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     ArrangedGrid(shown, ::keyOf, nameOf = { it.name }, placed = placed, arranging = arranging,
                         scrolls = gridScrolls, page = gridPage, onPage = { gridPage = it }, undo = gridUndo,
                         onPhone = lib.deviceNoun == "phone",
-                        onArrange = { if (canArrange) { selected = emptySet(); arranging = true } },
+                        onArrange = { startArranging() },
                         onDone = { arranging = false },
                         onTileMenu = { i -> selected = emptySet(); cursor = shown.indexOf(i); ctx = Ctx(i, pressAt) },
                         onChange = { now, what, undoLabel ->
@@ -711,7 +907,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                             // dropped back where it stood, the stored map may differ (the folder pinned as it stands) but
                             // nothing on screen does — then nothing is written and nothing is said.
                             if (FolderLayout.changes(shown.map { it.name }, before, now)) {
-                                prefs.arrange(loc, now); prefs.did(what) { prefs.arrange(loc, before) }
+                                prefs.arrange(loc, now); prefs.did(what, redo = { prefs.arrange(loc, now) }) { prefs.arrange(loc, before) }
                                 // the same undo on eumeter's chip while arranging: it takes this change back, once
                                 val mine = prefs.undos.lastOrNull()
                                 gridUndo.offer(undoLabel) { if (mine != null && prefs.undos.lastOrNull() === mine) prefs.undoLast() }
@@ -721,7 +917,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                         val sel = keyOf(i) in selected
                         // a tile, as eumeter's: its own rounded ground on the grid
                         BoxWithConstraints(Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium)
-                            .background(when { sel -> MaterialTheme.colorScheme.secondaryContainer; kbd && idx == cursor -> MaterialTheme.colorScheme.surfaceVariant; else -> MaterialTheme.colorScheme.surfaceContainerHigh })
+                            .background(when { dropOver == keyOf(i) -> MaterialTheme.colorScheme.primaryContainer; sel -> MaterialTheme.colorScheme.secondaryContainer; kbd && idx == cursor -> MaterialTheme.colorScheme.surfaceVariant; else -> MaterialTheme.colorScheme.surfaceContainerHigh })
                             .then(if (arranging) Modifier else Modifier.itemInput(i)).padding(6.dp), contentAlignment = Alignment.Center) {
                             val small = maxHeight < 72.dp
                             val thumb = (if (small) minOf(maxHeight, maxWidth) else minOf(maxHeight - 34.dp, maxWidth)).coerceIn(16.dp, 96.dp)
@@ -736,62 +932,68 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                                 Text(i.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                                 where(i)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             }
+                            // starred: the mark in the tile's corner, as the list's rows carry it
+                            if (i.loc in starredKeys) Icon(Icons.Outlined.Star, "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).size(14.dp))
+                            if (i.link != null) LinkMark(Modifier.align(Alignment.TopStart))
                         }
                     }
-                } else LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    itemsIndexed(shown, key = { _, i -> keyOf(i) }) { idx, i ->
-                        val sel = keyOf(i) in selected
-                        val e = entryOf(i)
-                        Row(Modifier.fillMaxWidth()
-                            .background(when { sel -> MaterialTheme.colorScheme.secondaryContainer; kbd && idx == cursor -> MaterialTheme.colorScheme.surfaceVariant; else -> MaterialTheme.colorScheme.background })
-                            .itemInput(i).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            ItemThumb(lib, i, 40.dp, sel)
-                            Spacer(Modifier.width(16.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(i.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(
-                                    where(i),
-                                    if (i.isDir) i.children?.let { counted(it, "item") } else humanSize(i.size),
-                                    i.modified.takeIf { it > 0 }?.let { date(it) },
-                                ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (prefs.isStarred(i.loc)) Icon(Icons.Outlined.Star, "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp).size(16.dp))
-                            // while another app is choosing, a file of a kind it didn't ask for says so instead of looking pickable
-                            if (lib.picking && !i.isDir && !lib.pickAccepts(i)) Text("not asked for", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
-                            // a note's copy: straight to the note, in eumeter
-                            roles[keyOf(i)]?.note?.takeIf { lib.canOpenInEumeter }?.let { n ->
-                                IconButton(onClick = { editInEumeter(n) }) { Icon(Icons.Outlined.Edit, "Edit in eumeter", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            }
-                            if (e != null && inv != null && !e.isDir) FileMarks(lib.catalog.locations(inv, e), inv.source)
-                            // THE ROW'S ⋮ (docs/FAMILY_UI.md §11; U64): everything a long press or a right click reaches, behind
-                            // a door that can be seen — Open with…, Rename, Share, Details, Copy, Move, Delete
-                            if (!selecting && !lib.picking) IconButton(onClick = { cursor = idx; ctx = Ctx(i, pressAt) }, modifier = Modifier.padding(start = 4.dp).size(40.dp)) {
-                                Icon(Icons.Outlined.MoreVert, "More for ${i.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                } else BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // THE LIST WITH COLUMNS on a wide window (GNOME's list view: Name, Size, Type, Modified, each heading
+                    // sorts, each edge drags); the two-line rows on a phone or a narrow window
+                    val cols = maxWidth >= 640.dp && lib.deviceNoun != "phone"
+                    val wholeWidth = maxWidth.value.toInt()
+                    val lead = 16.dp + listThumb + 12.dp
+                    // while a column's edge is dragged the rows follow it; the widths are kept once it is let go
+                    var dragged by remember { mutableStateOf<Map<ListColumns.Col, Int>?>(null) }
+                    val widths = dragged ?: prefs.columnWidths
+                    Column(Modifier.fillMaxSize()) {
+                    if (cols) ColumnHeads(sortNow, widths, wholeWidth, lead,
+                        onSort = { c -> FileSort.chooseFor(prefs, loc, ListColumns.clicked(sortNow, c)); arranging = false },
+                        onLive = { dragged = it }, cursor = lib.widthCursor,
+                        onWidths = { prefs.chooseColumnWidths(it) })
+                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    itemsIndexed(shown, key = { _, i -> keyOf(i) }, contentType = { _, _ -> 0 }) { idx, i ->
+                        val k = keyOf(i)
+                        BrowseRow(lib, acts, i, inv, entryOf(i), sel = k in selected, lit = kbd && idx == cursor, dropLit = dropOver == k, cols = cols,
+                            wSize = widths[ListColumns.Col.SIZE] ?: ListColumns.Col.SIZE.defaultWidth, wKind = widths[ListColumns.Col.KIND] ?: ListColumns.Col.KIND.defaultWidth,
+                            wDate = widths[ListColumns.Col.DATE] ?: ListColumns.Col.DATE.defaultWidth,
+                            thumb = listThumb, starred = i.loc in starredKeys, where = where(i), note = roles[k]?.note?.takeIf { lib.canOpenInEumeter },
+                            picking = picking, readOnly = readOnly)
                     }
                     item { Spacer(Modifier.height(48.dp)) }
+                    }
+                    }
                 }
 
+                // the rubber band's box, while it is drawn
+                band?.let { b ->
+                    val tint = MaterialTheme.colorScheme.primary
+                    Box(Modifier.offset { IntOffset(b.left.toInt(), b.top.toInt()) }
+                        .size(with(density) { (b.right - b.left).toDp() }, with(density) { (b.bottom - b.top).toDp() })
+                        .background(tint.copy(alpha = 0.12f)).border(1.dp, tint.copy(alpha = 0.6f)))
+                }
                 // the right-click menu, where the pointer was
                 ctx?.let { c ->
                     Box(Modifier.offset { IntOffset(c.at.x.toInt(), c.at.y.toInt()) }) {
-                        DropdownMenu(expanded = true, onDismissRequest = { ctx = null }) {
+                        // on a computer it doesn't take the pointer: a right click elsewhere moves it there (as every file manager's
+                        // does; it only went away), and a left click anywhere else only puts it away
+                        DropdownMenu(expanded = true, onDismissRequest = { ctx = null; ctxGone[0] = System.currentTimeMillis() },
+                            properties = androidx.compose.ui.window.PopupProperties(focusable = !computer)) {
                             if (c.item == null) FolderMenu(lib, prefs, loc, fixed, spot, clip, ::pasteBlock, close = { ctx = null },
                                 eumeterAsk = folderRole?.ask?.takeIf { it.first in offers }?.let { { ask("delete-here", emptyList()) } },
                                 ask = { w -> ask(w, emptyList()) }, paste = ::pasteHere, selectAll = { selected = shown.map(::keyOf).toSet() },
                                 select = { selectMode = true },
                                 refresh = { tick++ }, typePath = { editingPath = true },
                                 copyPath = { lib.pathOf(loc)?.let { clipboard.setText(AnnotatedString(it)); lib.lastNote = "Path copied" } },
-                                arrange = if (canArrange && !arranging) ({ selected = emptySet(); arranging = true }) else null)
+                                arrange = if (canArrange && !arranging) ::startArranging else null, templates = { ask("templates", emptyList()) },
+                            zoomIn = { zoomBy(1) }.takeIf { zoom < Zoom.levels(gridOn) - 1 }, zoomOut = { zoomBy(-1) }.takeIf { zoom > 0 })
                             else ItemMenu(lib, prefs, loc, if (keyOf(c.item) in selected) chosen else listOf(c.item), readOnly, basics = true, spot = spot,
                                 roles = roles, offers = offers,
                                 close = { ctx = null }, open = ::openIt, onOpen = onOpen, onArchive = onArchive, ask = { w, t -> ask(w, t) },
                                 clip = { cl -> if (!cl.move || cutOk(cl.items)) { onClip(cl); leaveSelection() } }, copyPaths = ::copyPaths, done = { leaveSelection() }, onNewTab = onNewTab,
-                                select = { x -> selectMode = true; selected = selected + keyOf(x); anchor = keyOf(x) })
+                                select = { x -> selectMode = true; plain = false; selected = selected + keyOf(x); anchor = keyOf(x) },
+                                pasteInto = if (clip != null) ::pasteInto else null, pasteIntoBlock = { d -> clip?.let { put.block(it, d) } ?: if (closed(d)) "Nothing can go there" else null },
+                                makeLink = { x -> makeLink(x) }, deleteForever = { x -> ask("delete-forever", x) })
                         }
                     }
                 }
@@ -815,10 +1017,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     // The Undo is registered when the host says it MADE it (not when it was asked to), and only where
                     // undoing — which deletes — keeps the thing in a trash: by then the folder may hold something.
                     // A dot-name may be hidden from this listing, so its being new can't be known: no Undo for it.
-                    val made: (Boolean) -> Unit = { ok ->
-                        if (ok && !n.startsWith(".") && lib.trashKeeps(loc)) prefs.did("Made “$n”") { lib.trashItems(listOf(Item(childLoc(loc, n), n, !file))) }
-                    }
-                    if (file) lib.newFile(loc, n, made) else lib.newFolder(loc, n, made)
+                    makeNew(n, file)
                 }
             }
         }
@@ -833,11 +1032,24 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 val taken = listing?.getOrNull().orEmpty().firstOrNull { it.loc != it0.loc && it.name.equals(n, ignoreCase = true) }
                 if (taken != null) lib.problem = "“${taken.name}” is already here."
                 // the Undo only once the rename has happened (a refused one would "undo" onto whatever holds that name)
-                else lib.renameItem(it0, n) { ok ->
-                    if (ok) prefs.did("Renamed to “$n”") { lib.renameItem(it0.copy(loc = childLoc(parentOf(it0.loc) ?: loc, n), name = n), it0.name) }
-                }
+                else renameWithUndo(it0, n)
             }
         } ?: run { asking = null }
+        // SEVERAL AT ONCE (BatchRename): find and replace, or one name and a number each
+        "rename-many" -> RenameManyDialog(targets, others = listing?.getOrNull().orEmpty().filter { o -> targets.none { it.loc == o.loc } }.map { it.name },
+            ignoreCase = lib.deviceNoun == "phone", onDismiss = { asking = null }) { pairs ->
+            asking = null; leaveSelection()
+            renameManyWithUndo(pairs)
+        }
+        // SELECT WHAT MATCHES ("*.png"): added to what is already picked
+        "match" -> {
+            var pattern by rememberSaveable(asking, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+            val hits = shown.filter { NamePattern.matches(pattern.text, it.name) }
+            NameDialog("Select matching", pattern, { pattern = it }, if (pattern.text.isBlank()) "Select" else "Select ${hits.size}", ok = hits.isNotEmpty(),
+                onDismiss = { asking = null }, hint = "*.png, or part of a name") {
+                asking = null; selected = selected + hits.map(::keyOf)
+            }
+        }
         "delete" -> {
             // EUMETER'S THINGS ARE NEVER DELETED AS FILES (docs/EUFILES_RECORD_OPS.md): a note, a cabinet, a room is
             // asked of eumeter; its machinery stays, and the dialog says why. The person's own files go as files.
@@ -866,6 +1078,49 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     dismissButton = { TextButton(onClick = { asking = null }) { EuLabel(if (own.isEmpty()) "OK" else "Cancel") } })
             }
         }
+        // SHIFT+DELETE: gone at once — the ask says so plainly, and the button is the filled one (FAMILY_UI §10: irreversible)
+        "delete-forever" -> {
+            val theirs = targets.filter { eumeters(it) }
+            val what = if (targets.size == 1) "“${targets[0].name}”" else counted(targets.size, "item")
+            if (theirs.isNotEmpty()) AlertDialog(onDismissRequest = { asking = null },
+                title = { Text(if (theirs.size == 1) "“${theirs[0].name}” is eumeter's" else counted(theirs.size, "item") + " are eumeter's") },
+                text = { Text("eumeter keeps " + (if (theirs.size == 1) "it" else "them") + " in its record, so eufiles never deletes " + (if (theirs.size == 1) "it" else "them") +
+                    " as files. Choose only your own files, or delete it in eumeter.") },
+                confirmButton = { TextButton(onClick = { asking = null }) { EuLabel("OK") } })
+            else AlertDialog(onDismissRequest = { asking = null }, title = { Text("Delete $what for good?") },
+                text = { Text((if (targets.size == 1) "It doesn't go to the trash: it is gone at once" else "They don't go to the trash: they are gone at once") +
+                    ", and there is no Undo." + (if (targets.any { it.isDir }) " A folder goes with everything in it." else "")) },
+                confirmButton = { androidx.compose.material3.Button(onClick = { asking = null; val c = targets; leaveSelection(); deleteForever(c) },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) {
+                    EuLabel("Delete for good") } },
+                dismissButton = { TextButton(onClick = { asking = null }) { EuLabel("Cancel") } })
+        }
+        // NEW FROM A TEMPLATE (GNOME's "New Document"): the templates folder's files; the one chosen is copied here and named
+        "templates" -> {
+            val tl = lib.templatesLoc
+            val list by produceState<List<Item>?>(null, tl) {
+                value = if (tl == null) emptyList() else withContext(Dispatchers.IO) {
+                    runCatching { listAny(lib, tl, false).filter { !it.isDir }.sortedBy { it.name.lowercase() } }.getOrDefault(emptyList()) }
+            }
+            AlertDialog(onDismissRequest = { asking = null }, title = { Text("New from a template") }, text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    val l = list
+                    when {
+                        l == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        l.isEmpty() -> SelectionContainer { Text("Files put in " + (tl?.let { lib.pathOf(it) ?: lib.label(it) } ?: "the templates folder") +
+                            " are offered here: each new one starts as a copy of it.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        else -> l.forEach { t ->
+                            Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { asking = null; fromTemplate(t) }.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                ItemThumb(lib, t, 32.dp); Spacer(Modifier.width(12.dp))
+                                Text(t.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }, confirmButton = { if (tl != null && list?.isEmpty() == true) TextButton(onClick = { asking = null; onOpen(tl) }) { EuLabel("Open the templates folder") } },
+                dismissButton = { TextButton(onClick = { asking = null }) { EuLabel("Cancel") } })
+        }
         // this folder itself (a room's, a cabinet's): eumeter is asked
         "delete-here" -> EumeterDeleteDialog(lib, Item(loc, if (readOnly) Virtual.label(lib, loc) else lib.label(loc), true), folderRole, offers, scope,
             onDone = { asking = null })
@@ -893,12 +1148,14 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 }
             }
             AlertDialog(onDismissRequest = { asking = null }, title = { Text(i.name) }, text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(path ?: lib.crumbs(i.loc).joinToString(" › ") { it.first }.ifEmpty { lib.label(i.loc) })
+                        i.link?.let { Text("Link to $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Text(listOfNotNull(if (i.isDir) "Folder" else FileKinds.of(i.name, i.mime).label,
                             if (i.isDir) inside?.let { (n, b) -> counted(n, "file") + " · " + humanSize(b) } ?: "counting…" else humanSize(i.size),
-                            i.modified.takeIf { it > 0 }?.let { "changed " + date(it) }).joinToString(" · "),
+                            i.modified.takeIf { it > 0 }?.let { "changed " + dateTime(it) }).joinToString(" · "),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         i.mime?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (e != null && inv != null && !e.isDir) {
@@ -913,39 +1170,16 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                // WHO MAY DO WHAT (GNOME's Properties › Permissions), where the host has them (a computer)
+                if (!readOnly) PermsBlock(lib, prefs, i)
+                }
             }, confirmButton = { TextButton(onClick = { asking = null }) { EuLabel("Done") } },
                 dismissButton = { if (path != null) TextButton(onClick = { copyPaths(listOf(i)) }) { EuLabel("Copy path") } })
         } ?: run { asking = null }
     }
 
-    // ── a name already taken where the paste lands (U117) ──
-    clash?.let { (c, a) ->
-        val name = a.current
-        if (name == null) { clash = null; pasteWith(c, a.answers) }
-        else {
-            val keeps = lib.trashKeeps(loc)
-            fun say(choice: Collide) { val next = a.answer(choice, clashAll); if (next.done) { clash = null; pasteWith(c, next.answers) } else clash = c to next }
-            AlertDialog(onDismissRequest = { clash = null },
-                title = { Text("“$name” is already here") },
-                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text((if (c.move) "Moving" else "Copying") + " it here: replace the one that's here, keep both (the new one becomes “" +
-                        name.let { n -> val dot = n.lastIndexOf('.').takeIf { it > 0 } ?: n.length; n.substring(0, dot) + " (2)" + n.substring(dot) } + "”), or skip it?")
-                    Text(if (keeps) "Replace sends the one that's here to the trash." else "Replace removes the one that's here forever — there is no trash for this folder.",
-                        style = MaterialTheme.typography.bodySmall, color = if (keeps) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
-                    if (a.others > 0) Row(Modifier.fillMaxWidth().clickable { clashAll = !clashAll }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = clashAll, onCheckedChange = { clashAll = it })
-                        Text("Do the same for the other " + counted(a.others, "name") + " already here")
-                    }
-                } },
-                // three choices and a way out; they wrap onto a second line on a narrow phone (the dialog's own flow)
-                confirmButton = { TextButton(onClick = { say(Collide.KEEP_BOTH) }) { EuLabel("Keep both") } },
-                dismissButton = {
-                    TextButton(onClick = { clash = null; lib.lastNote = "Nothing pasted — it is still waiting"; onClip(c) }) { EuLabel("Cancel") }
-                    TextButton(onClick = { say(Collide.SKIP) }) { EuLabel("Skip") }
-                    TextButton(onClick = { say(Collide.REPLACE) }) { EuLabel("Replace", color = MaterialTheme.colorScheme.error) }
-                })
-        }
-    }
+    // (a name already taken where a paste lands is asked by the window's paster: PasteAsks)
+    if (paster == null) PasteAsks(put)
 }
 
 /** While another app is choosing: hand [i] back when it is of a kind that app asked for, else say why it can't be chosen. */
@@ -1003,15 +1237,173 @@ private fun EumeterDeleteDialog(lib: FilesHost, item: Item, role: RecordRole?, o
 }
 
 @Composable
-private fun NameDialog(title: String, value: TextFieldValue, onValue: (TextFieldValue) -> Unit, verb: String, ok: Boolean, onDismiss: () -> Unit, onOk: () -> Unit) {
+private fun NameDialog(title: String, value: TextFieldValue, onValue: (TextFieldValue) -> Unit, verb: String, ok: Boolean, onDismiss: () -> Unit,
+                       hint: String = "Name", onOk: () -> Unit) {
     val f = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
-        text = { OutlinedTextField(value = value, onValueChange = onValue, singleLine = true, placeholder = { Text("Name") },
+        text = { OutlinedTextField(value = value, onValueChange = onValue, singleLine = true, placeholder = { Text(hint) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (ok) onOk() }),
             modifier = Modifier.focusRequester(f).onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && ok) { onOk(); true } else false }) },
         confirmButton = { TextButton(enabled = ok, onClick = onOk) { EuLabel(verb) } },
         dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } })
+}
+
+/**
+ * RENAME SEVERAL (GNOME's Files: F2 on a selection): find a piece of text in every name and replace it, or give
+ * them one name and a number each. What each will be called is shown before anything is done, and a set of names
+ * that can't be used says why ([BatchRename.problem]). [onRename]: the ones that change, with their new names.
+ */
+@Composable
+private fun RenameManyDialog(items: List<Item>, others: List<String>, ignoreCase: Boolean, onDismiss: () -> Unit, onRename: (List<Pair<Item, String>>) -> Unit) {
+    var numbering by rememberSaveable { mutableStateOf(false) }
+    var find by rememberSaveable { mutableStateOf("") }
+    var with by rememberSaveable { mutableStateOf("") }
+    var base by rememberSaveable { mutableStateOf("") }
+    val old = items.map { it.name }
+    val new = if (numbering) (if (base.isBlank()) old else BatchRename.numbered(old, items.map { it.isDir }, base)) else BatchRename.replaced(old, find, with)
+    val changing = items.zip(new).filter { it.first.name != it.second }
+    val problem = if (changing.isEmpty()) null else BatchRename.problem(old, new, others, ignoreCase)
+    val f = remember { FocusRequester() }
+    LaunchedEffect(numbering) { runCatching { f.requestFocus() } }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Rename " + counted(items.size, "item")) },
+        text = {
+            // the names can be many: the dialog's body scrolls
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !numbering, onClick = { numbering = false }, label = { EuLabel("Find and replace") })
+                    FilterChip(selected = numbering, onClick = { numbering = true }, label = { EuLabel("Name and number") })
+                }
+                if (numbering) OutlinedTextField(value = base, onValueChange = { base = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth().focusRequester(f))
+                else {
+                    OutlinedTextField(value = find, onValueChange = { find = it }, singleLine = true, label = { Text("Find") }, modifier = Modifier.fillMaxWidth().focusRequester(f))
+                    OutlinedTextField(value = with, onValueChange = { with = it }, singleLine = true, label = { Text("Replace with") }, modifier = Modifier.fillMaxWidth())
+                }
+                if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                else if (changing.isEmpty()) Text(if (numbering) "Type the name they share: each gets it and a number." else "Type what to find in the names.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SelectionContainer { Column {
+                    changing.take(50).forEach { (i, n) -> Text(i.name + "  →  " + n, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (changing.size > 50) Text("… and %,d more".format(changing.size - 50), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } }
+            }
+        },
+        confirmButton = { TextButton(enabled = changing.isNotEmpty() && problem == null, onClick = { onRename(changing) }) {
+            EuLabel(if (changing.isEmpty()) "Rename" else "Rename ${changing.size}") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } })
+}
+
+/** What a row or a tile of a folder does. One for the whole folder, filled afresh as the screen is drawn; only read when something happens. */
+@androidx.compose.runtime.Stable
+private class RowActs {
+    var thingAt: HashMap<String, androidx.compose.ui.layout.LayoutCoordinates> = HashMap()
+    var click: (Item) -> Unit = {}
+    var toggle: (Item) -> Unit = {}
+    /** Its menu, where the pointer is (null: where it was last pressed). */
+    var menu: (Item, Offset?) -> Unit = { _, _ -> }
+    var newTab: ((Loc) -> Unit)? = null
+    var dragged: (Item) -> List<Item> = { listOf(it) }
+    var hover: (String, Boolean) -> Unit = { _, _ -> }
+    var drop: (Dropped, Loc) -> Boolean = { _, _ -> false }
+    var closed: (Loc) -> Boolean = { true }
+    var rename: (Item) -> Unit = {}
+    var unstar: (Item) -> Unit = {}
+    var editNote: (com.eumeter.ui.files.core.RecordRefs.NoteRef) -> Unit = {}
+}
+
+/** A thing's clicks, menu, dragging and dropping: the same for a row and a tile. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.itemInput(lib: FilesHost, acts: RowActs, i: Item, readOnly: Boolean): Modifier {
+    val k = keyOf(i)
+    // (what is dragged is asked when a drag starts, so it is the selection as it is then)
+    val now by androidx.compose.runtime.rememberUpdatedState(i)
+    return this
+        .pointerInput(i.loc) {
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    if (e.type == PointerEventType.Press && e.buttons.isTertiaryPressed && now.isDir && acts.newTab != null) {
+                        e.changes.forEach { it.consume() }; acts.newTab?.invoke(now.loc)
+                    } else if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                        e.changes.forEach { it.consume() }
+                        acts.menu(now, null)
+                    }
+                }
+            }
+        }
+        .onGloballyPositioned { acts.thingAt[k] = it }
+        .then(if (readOnly) Modifier else lib.dragSource { acts.dragged(now) })
+        // a folder takes what is dropped on it (DropRules)
+        .then(if (i.isDir && !readOnly && !acts.closed(i.loc)) lib.dropTarget(i.loc, onHover = { on -> acts.hover(k, on) }) { d -> acts.drop(d, i.loc) } else Modifier)
+        .combinedClickable(onClick = { acts.click(now) }, onLongClick = { acts.toggle(now) })
+}
+
+/** ONE ROW of a folder's list: in columns on a wide window, in two lines on a phone or a narrow one. */
+@Composable
+private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.ui.files.core.Inventory?, e: com.eumeter.ui.files.core.InvEntry?,
+                      sel: Boolean, lit: Boolean, dropLit: Boolean, cols: Boolean, wSize: Int, wKind: Int, wDate: Int, thumb: androidx.compose.ui.unit.Dp,
+                      starred: Boolean, where: String?, note: com.eumeter.ui.files.core.RecordRefs.NoteRef?, picking: Boolean, readOnly: Boolean) {
+    val pad = if (thumb <= 32.dp) 4.dp else 8.dp
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val ground = when { dropLit -> MaterialTheme.colorScheme.primaryContainer; sel -> MaterialTheme.colorScheme.secondaryContainer; lit -> MaterialTheme.colorScheme.surfaceVariant; else -> MaterialTheme.colorScheme.background }
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val over by source.collectIsHoveredAsState()
+    val turnedDown = lib.picking && !i.isDir && !lib.pickAccepts(i)
+    Row(Modifier.fillMaxWidth().background(ground).then(if (cols) Modifier.hoverable(source) else Modifier)
+        .itemInput(lib, acts, i, readOnly).padding(start = 16.dp, end = 4.dp, top = pad, bottom = pad),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box { ItemThumb(lib, i, thumb, sel); if (i.link != null) LinkMark(Modifier.align(Alignment.BottomEnd)) }
+        Spacer(Modifier.width(if (cols) 12.dp else 16.dp))
+        if (cols) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(i.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    listOfNotNull(where, i.link?.let { "→ $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                note?.let { n -> IconButton(onClick = { acts.editNote(n) }) { Icon(Icons.Outlined.Edit, "Edit in eumeter", tint = muted) } }
+                if (e != null && inv != null && !e.isDir) FileMarks(lib.catalog.locations(inv, e), inv.source)
+                if (turnedDown) Text("not asked for", style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.padding(start = 8.dp))
+            }
+            @Composable fun cell(t: String, width: Int, end: Boolean = false) = Text(t, style = MaterialTheme.typography.bodySmall, color = muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (end) TextAlign.End else TextAlign.Start,
+                modifier = Modifier.width(width.dp).padding(horizontal = 8.dp))
+            cell(if (i.isDir) i.children?.let { counted(it, "item") }.orEmpty() else humanSize(i.size), wSize, end = true)
+            cell(if (i.isDir) "Folder" else FileKinds.of(i.name, i.mime).label, wKind)
+            cell(i.modified.takeIf { it > 0 }?.let { dateTime(it) }.orEmpty(), wDate)
+            // RENAME, ONE CLICK, on the row under the pointer (its place is kept, so nothing moves as the pointer passes)
+            Box(Modifier.width(36.dp)) {
+                if (over && !picking && !readOnly && !lib.picking) IconButton(onClick = { acts.rename(i) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Outlined.DriveFileRenameOutline, "Rename ${i.name}", tint = muted, modifier = Modifier.size(20.dp)) }
+            }
+        } else Column(Modifier.weight(1f)) {
+            Text(i.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(
+                where,
+                i.link?.let { "→ $it" },
+                if (i.isDir) i.children?.let { counted(it, "item") } else humanSize(i.size),
+                i.modified.takeIf { it > 0 }?.let { if (lib.deviceNoun == "phone") date(it) else dateTime(it) },
+            ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // the star is its own switch: a tap takes it off again (GNOME's star column); with columns its place is kept
+        if (starred) Icon(Icons.Outlined.Star, "Starred — tap to unstar", tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp).size(28.dp).clip(RoundedCornerShape(50)).clickable { acts.unstar(i) }.padding(6.dp))
+        else if (cols) Spacer(Modifier.width(32.dp))
+        if (!cols) {
+            // while another app is choosing, a file of a kind it didn't ask for says so instead of looking pickable
+            if (turnedDown) Text("not asked for", style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.padding(start = 8.dp))
+            // a note's copy: straight to the note, in eumeter
+            note?.let { n -> IconButton(onClick = { acts.editNote(n) }) { Icon(Icons.Outlined.Edit, "Edit in eumeter", tint = muted) } }
+            if (e != null && inv != null && !e.isDir) FileMarks(lib.catalog.locations(inv, e), inv.source)
+        }
+        // THE ROW'S ⋮ (docs/FAMILY_UI.md §11; U64): everything a long press or a right click reaches, behind
+        // a door that can be seen — Open with…, Rename, Share, Details, Copy, Move, Delete
+        if (!picking && !lib.picking) IconButton(onClick = { acts.menu(i, null) }, modifier = Modifier.padding(start = 4.dp).size(40.dp)) {
+            Icon(Icons.Outlined.MoreVert, "More for ${i.name}", tint = muted)
+        }
+        else if (cols) Spacer(Modifier.width(44.dp))
+    }
 }
 
 /** What can be done to [t] — the right-click menu, and the selection bar's ⋮ (where [basics] already sit as icons). */
@@ -1024,9 +1416,19 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
                      /** The selection bar on a narrow screen: Copy and Move as words (its icons are Select all, Share, Delete). */
                      clipWords: Boolean = false,
                      /** A row's own menu: start selecting with this one (the visible door beside the long press). */
-                     select: ((Item) -> Unit)? = null) {
+                     select: ((Item) -> Unit)? = null,
+                     /** The clipboard into a folder (GNOME's "Paste Into Folder"), and why it can't go there (null = it can). */
+                     pasteInto: ((Loc) -> Unit)? = null, pasteIntoBlock: (Loc) -> String? = { null },
+                     /** A link to the one thing, here (Ctrl+M). */
+                     makeLink: ((Item) -> Unit)? = null,
+                     /** Gone at once (Shift+Delete), asked first. */
+                     deleteForever: ((List<Item>) -> Unit)? = null) {
+    // A COMPUTER'S MENU IS SHORT (Jim, 2026-11-24: "buggy and weird"): rows for a pointer, what is reached for often, and
+    // the rest behind one "More…" — it was twenty-five thumb-high rows, taller than the window. A phone's stays as it was.
+    val tight = lib.deviceNoun != "phone"
+    var more by remember { mutableStateOf(false) }
     @Composable fun entry(label: String, danger: Boolean = false, run: () -> Unit) = DropdownMenuItem(
-        text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }, onClick = { close(); run() })
+        text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }, onClick = { close(); run() }, modifier = tightRow(tight))
     val one = t.singleOrNull()
     // eumeter's own (its record, a note's copy, a room's folder): never renamed, moved or deleted as a file
     val eumeters = t.any { RecordRoles.eumeters(lib, it) }
@@ -1046,6 +1448,8 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
     if (one != null && !one.isDir && !readOnly && lib.canOpenWith) entry("Open with…") { lib.openItemWith(one) }
     if (one != null && one.isDir && lib.canTerminal && !readOnly) entry("Open in terminal") { lib.openTerminal(one.loc) }
     if (one != null) parentOf(one.loc)?.takeIf { it != loc }?.let { p -> entry("Show in its folder") { onOpen(p) } }
+    // the link's own target, where it points (GNOME's "Open Item Location" for a link)
+    if (one?.link != null) parentOf(Loc(one.loc.root, one.link))?.let { p -> entry("Show what it links to") { onOpen(p) } }
     if (one != null && !readOnly && lib.canOpenArchive(one)) {
         entry("Look inside") { onArchive(one) }
         entry("Extract here") { done(); lib.extract(one, parentOf(one.loc) ?: loc) }
@@ -1055,34 +1459,67 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
         if (!eumeters) entry(moveWord) { clip(Clip(t, move = true)) }
         entry(copyWord) { clip(Clip(t, move = false)) }
         if (lib.canShare && t.none { it.isDir }) entry("Share") { lib.shareItems(t); done() }
-        if (select != null && one != null) entry("Select") { select(one) }
+        if (select != null && one != null && !tight) entry("Select") { select(one) }
+        if (pasteInto != null && one != null && one.isDir) {
+            val why = pasteIntoBlock(one.loc)
+            DropdownMenuItem(text = { Text(why ?: "Paste into folder") }, enabled = why == null, onClick = { close(); pasteInto(one.loc) }, modifier = tightRow(tight))
+        }
     }
     if (!readOnly) {
         if (one != null && !eumeters) entry("Rename…") { ask("rename", t) }
-        if (lib.canCompress(t)) entry("Compress into a .zip…") { ask("zip", t) }
+        else if (t.size > 1 && !eumeters) entry("Rename ${t.size}…") { ask("rename-many", t) }
+        if (!tight && lib.canCompress(t)) entry("Compress into a .zip…") { ask("zip", t) }
+        if (!tight && one != null && makeLink != null && lib.canLink) entry("Make a link") { makeLink(one) }
     }
     if (t.any { lib.pathOf(it.loc) != null }) entry(if (t.size == 1) "Copy path" else "Copy paths") { copyPaths(t) }
-    if (one != null && !Virtual.isVirtual(one.loc)) entry(if (prefs.isStarred(one.loc)) "Unstar" else "Star") { prefs.toggleStar(one) }
-    if (one != null && one.isDir) entry(if (prefs.isBookmarked(one.loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(one.loc, one.name) }
-    if (one != null && one.isDir) for (way in lib.homeWays) entry(way) { lib.putOnHome(one.loc, one.name, way) }
-    if (one != null && one.isDir && lib.canTrack && !readOnly && lib.trackedSpot(one.loc) == null) entry("Keep track of this folder") { lib.track(one.loc); done() }
-    // BACKUP CHOICE, per file or folder, inside a tracked folder that's backed up
-    val spotSel = spot?.let { (uid, rel) -> uid to t.map { c -> if (rel.isEmpty()) c.name else "$rel/${c.name}" } }
-    val folderSel = spotSel?.let { (uid, _) -> lib.folders.firstOrNull { it.uid == uid } }
-    if (spotSel != null && folderSel != null && folderSel.backup && t.all { parentOf(it.loc) == loc }) {
-        val allOut = spotSel.second.all { it in folderSel.excluded }
-        entry(if (allOut) "Back these up again" else "Don't back these up") {
-            spotSel.second.filter { (it in folderSel.excluded) == allOut }.forEach { lib.toggleExcluded(spotSel.first, it) }; done()
+    // STAR: one or several at once (GNOME's Files); they wait under Starred in the side list
+    t.filter { !Virtual.isVirtual(it.loc) }.takeIf { it.isNotEmpty() }?.let { s ->
+        val all = s.all { prefs.isStarred(it.loc) }
+        entry(if (all) "Unstar" else "Star") { s.filter { prefs.isStarred(it.loc) == all }.forEach { prefs.toggleStar(it) } }
+    }
+    @Composable fun rest() {
+        if (one != null && one.isDir) entry(if (prefs.isBookmarked(one.loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(one.loc, one.name) }
+        // A TILE ON EUFILES' OWN HOME for this folder or file (2026-11-23, HomeLayout): it lands at the foot, to be moved from there
+        if (one != null && !Virtual.isVirtual(one.loc)) entry(if (prefs.isOnHome(one.loc)) "Take off eufiles' home" else "Put on eufiles' home") {
+            val before = prefs.homeKept
+            val on = prefs.toggleHomePin(one.loc, one.name, one.isDir)
+            val after = prefs.homeKept
+            prefs.did(if (on) "Put “${one.name}” on eufiles' home" else "Took “${one.name}” off eufiles' home", redo = { prefs.restoreHome(after) }) { prefs.restoreHome(before) }
+        }
+        if (one != null && one.isDir) for (way in lib.homeWays) entry(way) { lib.putOnHome(one.loc, one.name, way) }
+        if (one != null && one.isDir && lib.canTrack && !readOnly && lib.trackedSpot(one.loc) == null) entry("Keep track of this folder") { lib.track(one.loc); done() }
+        // BACKUP CHOICE, per file or folder, inside a tracked folder that's backed up
+        val spotSel = spot?.let { (uid, rel) -> uid to t.map { c -> if (rel.isEmpty()) c.name else "$rel/${c.name}" } }
+        val folderSel = spotSel?.let { (uid, _) -> lib.folders.firstOrNull { it.uid == uid } }
+        if (spotSel != null && folderSel != null && folderSel.backup && t.all { parentOf(it.loc) == loc }) {
+            val allOut = spotSel.second.all { it in folderSel.excluded }
+            entry(if (allOut) "Back these up again" else "Don't back these up") {
+                spotSel.second.filter { (it in folderSel.excluded) == allOut }.forEach { lib.toggleExcluded(spotSel.first, it) }; done()
+            }
         }
     }
+    if (!tight) rest()
     if (one != null) entry("Details") { ask("details", t) }
+    if (tight) {
+        if (!more) DropdownMenuItem(text = { Text("More…") }, onClick = { more = true }, modifier = tightRow(true))
+        else {
+            if (basics && !readOnly && select != null && one != null) entry("Select") { select(one) }
+            if (!readOnly && lib.canCompress(t)) entry("Compress into a .zip…") { ask("zip", t) }
+            if (!readOnly && one != null && makeLink != null && lib.canLink) entry("Make a link") { makeLink(one) }
+            rest()
+        }
+    }
     // eumeter's thing: eumeter is asked, confirms in its own window, and does it properly; eumeter's machinery: the
     // confirmation says why it stays and where it is done instead (the action is never hidden)
     if (basics && (!readOnly || role?.ask != null)) {
         HorizontalDivider()
         entry(if (role?.ask?.first in offers) "Delete in eumeter…" else "Delete…", danger = true) { ask("delete", t) }
+        if (deleteForever != null && !readOnly && lib.canDeleteForever && !eumeters) entry("Delete for good…", danger = true) { deleteForever(t) }
     }
 }
+
+/** A menu's row as a pointer needs it (a computer), or Material's own height (a thumb's). */
+private fun tightRow(on: Boolean): Modifier = if (on) Modifier.height(34.dp) else Modifier
 
 /** What can be done here — the ⋮ in the bar, and a right-click on the empty space. */
 @Composable
@@ -1095,30 +1532,84 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
                        /** Into eumeter's edit mode for this folder's grid (eumeter's gear › Arrange tiles). */
                        arrange: (() -> Unit)? = null,
                        /** Start selecting (taps then tick things). */
-                       select: (() -> Unit)? = null) {
+                       select: (() -> Unit)? = null,
+                       /** New from a template (GNOME's "New Document"). */
+                       templates: (() -> Unit)? = null,
+                       /** Bigger / smaller (Ctrl + / −): null at that end, or where there is no zoom. */
+                       zoomIn: (() -> Unit)? = null, zoomOut: (() -> Unit)? = null) {
+    val tight = lib.deviceNoun != "phone"
+    var more by remember { mutableStateOf(false) }
     @Composable fun entry(label: String, enabled: Boolean = true, trailing: (@Composable () -> Unit)? = null, run: () -> Unit) =
-        DropdownMenuItem(text = { Text(label) }, enabled = enabled, trailingIcon = trailing, onClick = { close(); run() })
+        DropdownMenuItem(text = { Text(label) }, enabled = enabled, trailingIcon = trailing, onClick = { close(); run() }, modifier = tightRow(tight))
     if (!readOnly) {
         entry("New folder") { ask("new") }
         if (lib.canNewFile) entry("New file") { ask("newfile") }
+        if (templates != null && lib.templatesLoc != null) entry("New from a template…", run = templates)
         if (clip != null) entry(if (clip.move) "Move here" else "Paste here", enabled = pasteBlock(clip) == null) { paste() }
         HorizontalDivider()
     }
-    if (arrange != null) entry("Arrange tiles", run = arrange)
-    if (newTab != null) entry("Open in new tab", run = newTab)
-    if (split != null) entry(if (splitOn) "Close split view" else "Split view", run = split)
-    if (select != null) entry("Select", run = select)
-    entry("Select all", run = selectAll)
-    entry("Show hidden files", trailing = { Checkbox(checked = prefs.showHidden, onCheckedChange = null) }) { prefs.chooseHidden(!prefs.showHidden) }
-    entry("Look again", run = refresh)
-    if (!readOnly && lib.pathOf(loc) != null) {
-        entry("Go to a path…", run = typePath)
-        entry("Copy this folder's path", run = copyPath)
+    if (!tight) {
+        if (arrange != null) entry("Arrange tiles", run = arrange)
+        if (newTab != null) entry("Open in new tab", run = newTab)
+        if (split != null) entry(if (splitOn) "Close split view" else "Split view", run = split)
+        if (select != null) entry("Select", run = select)
+        entry("Select all", run = selectAll)
+        entry("Select matching…") { ask("match") }
+        entry("Show hidden files", trailing = { Checkbox(checked = prefs.showHidden, onCheckedChange = null) }) { prefs.chooseHidden(!prefs.showHidden) }
+        if (zoomIn != null || zoomOut != null) {
+            entry("Bigger", enabled = zoomIn != null) { zoomIn?.invoke() }
+            entry("Smaller", enabled = zoomOut != null) { zoomOut?.invoke() }
+        }
+        entry("Look again", run = refresh)
+        if (!readOnly && lib.pathOf(loc) != null) {
+            entry("Go to a path…", run = typePath)
+            entry("Copy this folder's path", run = copyPath)
+        }
+        if (!readOnly && lib.canTerminal) entry("Open in terminal") { lib.openTerminal(loc) }
+        entry(if (prefs.isBookmarked(loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc)) }
+        if (!Virtual.isVirtual(loc)) entry(if (prefs.isStarred(loc)) "Unstar this folder" else "Star this folder") { prefs.toggleStar(Item(loc, lib.label(loc), true)) }
+        if (!Virtual.isVirtual(loc)) entry(if (prefs.isOnHome(loc)) "Take off eufiles' home" else "Put on eufiles' home") {
+            val before = prefs.homeKept
+            val on = prefs.toggleHomePin(loc, lib.label(loc), true)
+            val after = prefs.homeKept
+            prefs.did(if (on) "Put “${lib.label(loc)}” on eufiles' home" else "Took “${lib.label(loc)}” off eufiles' home", redo = { prefs.restoreHome(after) }) { prefs.restoreHome(before) }
+        }
+        for (way in lib.homeWays) entry(way) { lib.putOnHome(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc), way) }
+        if (lib.canTrack && spot == null && !readOnly) entry("Keep track of this folder") { lib.track(loc) }
+    } else {
+        // a computer's: the few reached for often, the rest behind "More…"
+        entry("Select all", run = selectAll)
+        if (!readOnly && lib.canTerminal) entry("Open in terminal") { lib.openTerminal(loc) }
+        entry("Show hidden files", trailing = { Checkbox(checked = prefs.showHidden, onCheckedChange = null) }) { prefs.chooseHidden(!prefs.showHidden) }
+        HorizontalDivider()
+        if (!more) DropdownMenuItem(text = { Text("More…") }, onClick = { more = true }, modifier = tightRow(true))
+        else {
+            if (arrange != null) entry("Arrange tiles", run = arrange)
+            if (newTab != null) entry("Open in new tab", run = newTab)
+            if (split != null) entry(if (splitOn) "Close split view" else "Split view", run = split)
+            if (select != null) entry("Select", run = select)
+            entry("Select matching…") { ask("match") }
+            if (zoomIn != null || zoomOut != null) {
+                entry("Bigger", enabled = zoomIn != null) { zoomIn?.invoke() }
+                entry("Smaller", enabled = zoomOut != null) { zoomOut?.invoke() }
+            }
+            entry("Look again", run = refresh)
+            if (!readOnly && lib.pathOf(loc) != null) {
+                entry("Go to a path…", run = typePath)
+                entry("Copy this folder's path", run = copyPath)
+            }
+            entry(if (prefs.isBookmarked(loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc)) }
+            if (!Virtual.isVirtual(loc)) entry(if (prefs.isStarred(loc)) "Unstar this folder" else "Star this folder") { prefs.toggleStar(Item(loc, lib.label(loc), true)) }
+            if (!Virtual.isVirtual(loc)) entry(if (prefs.isOnHome(loc)) "Take off eufiles' home" else "Put on eufiles' home") {
+                val before = prefs.homeKept
+                val on = prefs.toggleHomePin(loc, lib.label(loc), true)
+                val after = prefs.homeKept
+                prefs.did(if (on) "Put “${lib.label(loc)}” on eufiles' home" else "Took “${lib.label(loc)}” off eufiles' home", redo = { prefs.restoreHome(after) }) { prefs.restoreHome(before) }
+            }
+            for (way in lib.homeWays) entry(way) { lib.putOnHome(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc), way) }
+            if (lib.canTrack && spot == null && !readOnly) entry("Keep track of this folder") { lib.track(loc) }
+        }
     }
-    if (!readOnly && lib.canTerminal) entry("Open in terminal") { lib.openTerminal(loc) }
-    entry(if (prefs.isBookmarked(loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc)) }
-    for (way in lib.homeWays) entry(way) { lib.putOnHome(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc), way) }
-    if (lib.canTrack && spot == null && !readOnly) entry("Keep track of this folder") { lib.track(loc) }
     if (eumeterAsk != null) { HorizontalDivider(); DropdownMenuItem(text = { Text("Delete in eumeter…", color = MaterialTheme.colorScheme.error) }, onClick = { close(); eumeterAsk() }) }
 }
 
@@ -1126,8 +1617,11 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
 
 /** A row's ⋮ outside a folder listing (Recent, Starred): the few things that can be done to a file from there, as words. */
 @Composable
-private fun LooseMenu(lib: FilesHost, i: Item, onFolder: (Loc) -> Unit, extra: @Composable (close: () -> Unit) -> Unit = {}) {
-    var open by remember { mutableStateOf(false) }
+private fun LooseMenu(lib: FilesHost, i: Item, onFolder: (Loc) -> Unit,
+                      /** Its being open, where the row's right click opens it too. */
+                      state: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) },
+                      extra: @Composable (close: () -> Unit) -> Unit = {}) {
+    var open by state
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, "More for ${i.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -1140,13 +1634,40 @@ private fun LooseMenu(lib: FilesHost, i: Item, onFolder: (Loc) -> Unit, extra: @
     }
 }
 
+/** A click on a file or folder outside a folder listing, by the same rules ([ClickRules]): one opens or two do, as chosen. */
+private fun looseClick(lib: FilesHost, prefs: UiPrefs, i: Item, choose: () -> Unit, open: () -> Unit) {
+    if (lib.deviceNoun == "phone" || lib.picking) open()
+    else when (prefs.clicks.click(keyOf(i), i.isDir, if (i.isDir) prefs.twoForFolders else prefs.twoForFiles, false, System.currentTimeMillis())) {
+        ClickRules.Act.OPEN -> open()
+        ClickRules.Act.CHOOSE -> choose()
+        else -> {}
+    }
+}
+
+/** A right click nothing inside took. */
+@Composable
+internal fun Modifier.onRightClick(run: (Offset) -> Unit): Modifier {
+    val now by androidx.compose.runtime.rememberUpdatedState(run)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Main)
+                if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed && e.changes.none { it.isConsumed }) {
+                    e.changes.forEach { it.consume() }; now(e.changes.first().position)
+                }
+            }
+        }
+    }
+}
+
 /** Files touched lately, newest first (the desktop's recent list; on the phone, its media index). */
 @Composable
-internal fun RecentScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc) -> Unit, onMenu: (() -> Unit)? = null) {
+internal fun RecentScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, onFolder: (Loc) -> Unit, onMenu: (() -> Unit)? = null) {
     // a failure to read is said (it used to read as "Nothing touched lately")
     val items by produceState<Result<List<Item>>?>(null, lib.browseVersion, lib.fullAccess) {
         value = withContext(Dispatchers.IO) { runCatching { lib.recent(200) } }
     }
+    var chosen by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Recent", null, onBack = onBack) { MenuDoor(onMenu) } }
         val r = items
@@ -1163,7 +1684,10 @@ internal fun RecentScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc) ->
         else itemsIndexed(l, key = { _, i -> keyOf(i) }) { _, i ->
             val ok = !lib.picking || lib.pickAccepts(i)
             // while another app is choosing, a tap hands the file back (U67): it used to open it instead
-            Row(Modifier.fillMaxWidth().clickable { openOrPick(lib, i) }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val menu = remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().then(if (keyOf(i) == chosen) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+                .onRightClick { menu.value = true }
+                .clickable { looseClick(lib, prefs, i, { chosen = keyOf(i) }) { openOrPick(lib, i) } }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ItemThumb(lib, i, 40.dp)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
@@ -1172,7 +1696,7 @@ internal fun RecentScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc) ->
                     Text(listOfNotNull(parentOf(i.loc)?.let { lib.label(it) }, humanSize(i.size), i.modified.takeIf { it > 0 }?.let { ago(it) }).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                LooseMenu(lib, i, onFolder)
+                LooseMenu(lib, i, onFolder, menu)
             }
         }
         item { Spacer(Modifier.height(32.dp)) }
@@ -1190,13 +1714,16 @@ internal fun MenuDoor(onMenu: (() -> Unit)?) {
 /** Files and folders starred anywhere, in the order they were starred. */
 @Composable
 internal fun StarredScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, onFolder: (Loc) -> Unit, onMenu: (() -> Unit)? = null) {
+    var chosen by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Starred", null, onBack = onBack) { MenuDoor(onMenu) } }
         if (prefs.starred.isEmpty()) item { Quiet("Nothing starred. A file's or folder's ⋮ › Star keeps it here, one tap away.") }
         itemsIndexed(prefs.starred.reversed(), key = { _, b -> b.loc.root + "|" + b.loc.path }) { _, b ->
             val i = Item(b.loc, b.label, b.isDir, mime = if (b.isDir) null else java.net.URLConnection.guessContentTypeFromName(b.label))
-            Row(Modifier.fillMaxWidth().clickable {
-                if (b.isDir) onFolder(b.loc) else openOrPick(lib, i)
+            val menu = remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().then(if (keyOf(i) == chosen) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+                .onRightClick { menu.value = true }.clickable {
+                looseClick(lib, prefs, i, { chosen = keyOf(i) }) { if (b.isDir) onFolder(b.loc) else openOrPick(lib, i) }
             }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ItemThumb(lib, i, 40.dp)
                 Spacer(Modifier.width(16.dp))
@@ -1206,7 +1733,7 @@ internal fun StarredScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
                 IconButton(onClick = { prefs.toggleStar(i) }) { Icon(Icons.Outlined.Star, "Unstar", tint = MaterialTheme.colorScheme.primary) }
-                LooseMenu(lib, i, onFolder) { close -> DropdownMenuItem(text = { Text("Unstar") }, onClick = { close(); prefs.toggleStar(i) }) }
+                LooseMenu(lib, i, onFolder, menu) { close -> DropdownMenuItem(text = { Text("Unstar") }, onClick = { close(); prefs.toggleStar(i) }) }
             }
         }
         item { Spacer(Modifier.height(32.dp)) }

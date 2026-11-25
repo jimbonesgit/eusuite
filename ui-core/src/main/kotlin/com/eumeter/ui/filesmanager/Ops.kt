@@ -50,6 +50,14 @@ data class CollisionAsk(val waiting: List<String>, val answers: Map<String, Coll
         else CollisionAsk(waiting.drop(1), answers + (waiting.first() to choice))
 
     companion object {
+        /** [name], or "name (2).ext", "name (3).ext"… — the first not in [here] (a link's name, as a kept-both copy's). */
+        fun freeName(name: String, here: Collection<String>): String {
+            if (name !in here) return name
+            val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+            var n = 2
+            while (true) { val c = name.substring(0, dot) + " ($n)" + name.substring(dot); if (c !in here) return c; n++ }
+        }
+
         /**
          * Which of [pasting]'s names are taken in the folder holding [here]. [sameFolder]: names being copied
          * within their own folder (a duplicate) — those are never a question, they can only be kept both.
@@ -118,6 +126,10 @@ object NameSearch {
                     /** Folders not to go into, files not to show (apps' private stores, the trash). */
                     skip: (Item) -> Boolean = { false },
                     maxFolders: Int = 50_000, maxHits: Int = 500,
+                    /** False: this folder only, none below (a content search with Subfolders off). */
+                    below: Boolean = true,
+                    /** SEARCH INSIDE FILES (ContentSearch): a file whose name doesn't match is found when this says its contents do. */
+                    contents: (suspend (Item, List<String>) -> Boolean)? = null,
                     onProgress: (State) -> Unit = {}): State {
         val terms = Match.terms(query)
         if (terms.isEmpty()) return State(emptyList(), 0, 0, done = true, cut = false)
@@ -131,8 +143,8 @@ object NameSearch {
             val kids = try { list(d) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { unreadable++; emptyList() }
             for (k in kids) {
                 if (skip(k)) continue
-                if (Match.containsAll(k.name.lowercase(), terms) && found.size < maxHits) found += k
-                if (k.isDir && seen.add(k.loc)) queue += k.loc
+                if (found.size < maxHits && (Match.containsAll(k.name.lowercase(), terms) || (!k.isDir && contents != null && contents(k, terms)))) found += k
+                if (below && k.isDir && seen.add(k.loc)) queue += k.loc
             }
             // each new find shows at once; otherwise a word every so often that it is still going
             if (found.size != told || folders % 25 == 0) { told = found.size; onProgress(State(found.toList(), folders, unreadable, done = false, cut = false)) }
@@ -160,9 +172,9 @@ internal object Kept {
     fun loc(o: JSONObject): Loc = Loc(o.getString("r"), o.getString("p"))
 
     fun item(i: Item): JSONObject = loc(i.loc).put("n", i.name).put("d", i.isDir).put("s", i.size).put("m", i.modified)
-        .apply { i.mime?.let { put("t", it) }; i.children?.let { put("c", it) } }
+        .apply { i.mime?.let { put("t", it) }; i.children?.let { put("c", it) }; i.link?.let { put("l", it) } }
     fun item(o: JSONObject): Item = Item(loc(o), o.getString("n"), o.optBoolean("d"), o.optLong("s"), o.optLong("m"),
-        o.optString("t").ifEmpty { null }, if (o.has("c")) o.optInt("c") else null)
+        o.optString("t").ifEmpty { null }, if (o.has("c")) o.optInt("c") else null, o.optString("l").ifEmpty { null })
 
     fun items(l: List<Item>): String = JSONArray().apply { l.forEach { put(item(it)) } }.toString()
     fun items(s: String?): List<Item> = runCatching { JSONArray(s ?: "[]").let { a -> (0 until a.length()).map { item(a.getJSONObject(it)) } } }.getOrDefault(emptyList())

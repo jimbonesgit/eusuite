@@ -69,6 +69,65 @@
       <prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>0</value></prop>
     </node>
   </node>
+  <!-- Text compares without regard to case, as in Excel (="a"="A" is TRUE; VLOOKUP, COUNTIF, MATCH).
+       An .xlsx already says so when it opens (the import sets it, "always in Excel"), and new sheets
+       are copies of the blank .xlsx; this covers what starts without one: a .csv, a sheet made by
+       the engine itself. An .ods keeps its own setting. (research item 9, 2026-11-23) -->
+  <node oor:name="Calculate">
+    <node oor:name="Other">
+      <prop oor:name="CaseSensitive" oor:op="fuse"><value>false</value></prop>
+    </node>
+  </node>
+</oor:component-data>
+
+<!-- New charts in Office's colours (2026-11-23, research item 7): the six accents of Office's
+     theme of 2013–2022 (the theme of Calibri, the blanks' font: docs/EUOFFICE.md §16), then the
+     same six darker, the order Excel gives series 7 to 12. A chart in a file keeps its own colours. -->
+<oor:component-data oor:package="org.openoffice.Office" oor:name="Chart">
+  <node oor:name="DefaultColor">
+    <!-- 4472C4 ED7D31 A5A5A5 FFC000 5B9BD5 70AD47 264478 9E480E 636363 997300 255E91 43682B -->
+    <prop oor:name="Series" oor:op="fuse"><value>4485828 15564081 10855845 16760832 6003669 7384391 2507896 10373134 6513507 10056448 2449041 4417579</value></prop>
+  </node>
+</oor:component-data>
+
+<!-- Keys as in Microsoft Office, BESIDE the engine's own (2026-11-23, research items 11 and 13). The
+     apps' engine reads this table per view language (sfx2 ExecKey_Impl); a key with only an en-US
+     command is used in every language that has none of its own.
+     - Writer: Ctrl+Alt+1 / 2 / 3 apply Heading 1 / 2 / 3, Word's keys; Ctrl+1 … 5 stay.
+     - Calc: Backspace on a cell that is not being edited empties it AND starts editing it, as Excel
+       (Escape gives the old content back; Enter leaves it empty; with several cells selected only
+       the active one). Upstream's key table sends Backspace to the "Delete Contents" window; with
+       its row taken away the key reaches the cell's own input, which does exactly Excel's thing
+       (sc ScTabViewShell::TabKeyInput → ScInputHandler::KeyInput: a text-changing key starts the
+       edit on an emptied cell). No engine change. Delete still clears the selection at once.
+       Ctrl+R fills right, as Excel.
+     F12 = Save As, Ctrl+Shift+N = Normal style in Writer and Excel's Alt+Enter / Ctrl+Enter are the
+     editor's (layer.py lay_office_keys, lay_excel_enter): the engine's table cannot reach them. -->
+
+<oor:component-data oor:package="org.openoffice.Office" oor:name="Accelerators">
+  <node oor:name="PrimaryKeys">
+    <node oor:name="Modules">
+      <node oor:name="com.sun.star.text.TextDocument">
+        <node oor:name="1_MOD1_MOD2" oor:op="replace">
+          <prop oor:name="Command"><value xml:lang="en-US">.uno:StyleApply?Style:string=Heading 1&amp;FamilyName:string=ParagraphStyles</value></prop>
+        </node>
+        <node oor:name="2_MOD1_MOD2" oor:op="replace">
+          <prop oor:name="Command"><value xml:lang="en-US">.uno:StyleApply?Style:string=Heading 2&amp;FamilyName:string=ParagraphStyles</value></prop>
+        </node>
+        <node oor:name="3_MOD1_MOD2" oor:op="replace">
+          <prop oor:name="Command"><value xml:lang="en-US">.uno:StyleApply?Style:string=Heading 3&amp;FamilyName:string=ParagraphStyles</value></prop>
+        </node>
+      </node>
+      <node oor:name="com.sun.star.sheet.SpreadsheetDocument">
+        <!-- Backspace: upstream's row (the "Delete Contents" window) taken away; see above -->
+        <node oor:name="BACKSPACE" oor:op="remove"/>
+        <!-- Ctrl+R fills right, as Excel (Ctrl+D already fills down); align right stays on the toolbar -->
+        <node oor:name="R_MOD1" oor:op="replace">
+          <prop oor:name="Command"><value xml:lang="en-US">.uno:FillRight</value></prop>
+        </node>
+      </node>
+    </node>
+  </node>
 </oor:component-data>
 
 <!-- The engine's own fallback table: a backstop, reached only when fontconfig has no answer at all

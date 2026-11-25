@@ -665,8 +665,10 @@ object CabinetOps {
             rename(deduped)
             return
         }
-        if (text.isBlank()) {
-            // Only the editor's own leave deletes an empty untitled note (see settleNames).
+        if (text.isBlank() && title == null) {
+            // EMPTY means no words AND no title: a note with only a title is
+            // a note (2026-11-23: a titled note with no body yet was deleted).
+            // Only really leaving it deletes (App.kt), never a tab switch.
             if (!deleteEmpty) return
             Ops.deleteMetricPermanently(store, metric)
             return

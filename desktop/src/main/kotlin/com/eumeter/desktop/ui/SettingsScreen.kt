@@ -1,6 +1,26 @@
 package com.eumeter.desktop.ui
 
 import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuSetting
+import com.eumeter.look.EuSettingAnchor
+import com.eumeter.look.EuSettingsGroup
+import com.eumeter.look.EuSettingsPages
+import com.eumeter.look.rememberEuSettingsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Today
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -46,7 +66,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
+fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange: ((() -> Unit)?) -> Unit = {}) {
+    // kept above the early returns below, so a group stays open across Routines and What is recorded
+    val pages = rememberEuSettingsState()
     // Settings › Routines (the phone's row): the shared routine screens in place of this page.
     var routinesOpen by remember { mutableStateOf(false) }
     // a routine tile's "Edit the routine" (DesktopRoutineOpen): straight to Routines
@@ -54,14 +76,471 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
     // the gear's "Manage routines" on home: the list
     if (DesktopRoutineOpen.list) { routinesOpen = true; DesktopRoutineOpen.list = false }
     if (routinesOpen) { RoutinesPane(store, onClose = { routinesOpen = false }); return }
+    // Settings › What is recorded (docs/TRACKED.md): the shared page in place of this one
+    var trackedOpen by remember { mutableStateOf(false) }
+    if (DesktopTrackedOpen.open) { trackedOpen = true; DesktopTrackedOpen.open = false }
+    if (trackedOpen) { TrackedPane(store, onClose = { trackedOpen = false }, onOpenSettings = { trackedOpen = false; pages.go("notifications", "Notifications") }); return }
     val scope = rememberCoroutineScope()
-    val scroll = rememberScrollState()
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-        androidx.compose.foundation.VerticalScrollbar(
-            androidx.compose.foundation.rememberScrollbarAdapter(scroll),
-            Modifier.align(androidx.compose.ui.Alignment.CenterEnd),
+    // SETTINGS, ORGANISED (FAM-6, Jim 2026-11-23): the phone's groups, in eu-look EuSettings: "What is
+    // recorded" first, then the groups with their icons and one line each, and a search over every setting.
+    // Every section is the one that stood in the single long column before: none removed, none renamed.
+    // The window's Back and Alt+Left (and Esc) step out of a group first.
+    val settingsRev by store.revision.collectAsState()
+    val captureAllowed by com.eumeter.desktop.store.DesktopCapture.allowed.collectAsState()
+    val browsing = remember(store.roomMode) { !store.roomMode && com.eumeter.desktop.store.BrowserUseFiles.available() }
+    val inside = pages.open != null || pages.query.isNotEmpty()
+    androidx.compose.runtime.DisposableEffect(inside) {
+        onInnerBackChange(if (inside) ({ pages.back(); Unit }) else null)
+        onDispose { onInnerBackChange(null) }
+    }
+    val gap = @Composable { Spacer(Modifier.height(20.dp)) }
+    val groups = listOf(
+        EuSettingsGroup(
+            "days", "Days and recording", "Day change, week start, what is kept of browsing, routines.", Icons.Outlined.Today,
+            listOfNotNull(
+                EuSetting("Day change time", "day starts midnight 04:00 rolls over"),
+                EuSetting("Week starts on", "monday sunday calendar week habit grid"),
+                if (browsing) EuSetting("eubrowser", "browsing sites visits downloads bookmarks addresses titles kept") else null,
+                if (captureAllowed.isNotEmpty()) EuSetting("Family", "apps that add without asking consent") else null,
+                EuSetting("Routines", "at a time record a value ask automation"),
+            ),
+        ) {
+        EuSettingAnchor("Day change time") {
+        // The phone's "Day change time": when the logical day rolls over.
+        // RECORD-WIDE (RecordSettings): set here or on the phone, the same
+        // value everywhere — the calendar is the record's, not the device's.
+        val recordDayChange = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.dayChangeTime(store) }
+        var dayChangeDraft by remember(recordDayChange) { mutableStateOf(recordDayChange) }
+        OutlinedTextField(
+            value = dayChangeDraft,
+            onValueChange = { dayChangeDraft = it },
+            label = { Text("Day change time (HH:mm)") },
+            singleLine = true,
+            supportingText = {
+                Text("When your day rolls over — 04:00 means 4am starts the morning, not ends the night. Shared with your other devices.")
+            },
+            trailingIcon = {
+                val valid = Regex("\\d{1,2}:\\d{2}").matches(dayChangeDraft.trim())
+                if (valid && dayChangeDraft.trim() != recordDayChange) {
+                    TextButton(onClick = {
+                        com.eumeter.desktop.store.RecordSettings.set(
+                            store, com.eumeter.desktop.store.RecordSettings.DAY_CHANGE_TIME, dayChangeDraft.trim(),
+                        )
+                    }) { EuLabel("Save") }
+                }
+            },
         )
-    Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(scroll)) {
+        }
+        gap()
+        EuSettingAnchor("Week starts on") {
+        // The phone's "Week starts on", verbatim — and the same record row.
+        val weekStartDay = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.weekStartDay(store) }
+        Text(
+            text = "Week starts on",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "The calendar week used everywhere weeks are compared — the habit grid and by-week data views. Metrics with their own weekly reset keep their exact anchor in their \"By period\" view.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            com.eumeter.desktop.store.RecordSettings.WEEK_DAYS.forEach { day ->
+                androidx.compose.material3.FilterChip(
+                    selected = weekStartDay == day,
+                    onClick = {
+                        com.eumeter.desktop.store.RecordSettings.set(
+                            store, com.eumeter.desktop.store.RecordSettings.WEEK_START_DAY, day,
+                        )
+                    },
+                    label = { EuLabel(day.lowercase().replaceFirstChar { it.uppercase() }) },
+                    modifier = Modifier.handCursor(),
+                )
+            }
+        }
+        }
+        gap()
+        EuSettingAnchor("eubrowser") {
+        EubrowserDataSection(store)
+        }
+        gap()
+        EuSettingAnchor("Family") {
+        // ── Family: apps that add without asking (shown only when there are any) ──
+        Spacer(Modifier.height(16.dp))
+        FamilyCaptureSettings()
+        }
+        EuSettingAnchor("Routines") {
+        // ── Routines (docs/ROUTINES.md) — the phone's row ────────────────
+        Spacer(Modifier.height(8.dp))
+        com.eumeter.look.EuNavRow("Routines", onClick = { routinesOpen = true },
+            about = "At a time or when an app says so: record a value or ask for one")
+        }
+        },
+        EuSettingsGroup(
+            "appearance", "Appearance", "Theme colour, home picture, tones, layout across devices, widgets.", Icons.Outlined.Palette,
+            listOfNotNull(
+                EuSetting("Theme colour", "accent amber color"),
+                EuSetting("Home background image", "picture wallpaper photo"),
+                EuSetting("Tones follow the day and seasons", "brightness warm cool apply to all family apps"),
+                EuSetting("Sync the home layout across my devices", "arrangement follow layouts"),
+                EuSetting("Show unlinked apps", "other devices apps"),
+                EuSetting("Widgets", "widgets show look defaults"),
+            ),
+        ) {
+        Text("Appearance", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
+        EuSettingAnchor("Theme colour") {
+        // ── Theme colour (Jim, 2026-09-15) — the phone's row, ported.
+        Text("Theme colour", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Standard amber, or your own — home is then treated as a room in that colour is. The top bar stays as it is.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        ColourPickerRow(
+            selectedHex = ThemeAccent.hex,
+            onSelectHex = { hex -> Prefs.setThemeColorHex(hex) },
+        )
+        }
+        EuSettingAnchor("Home background image") {
+        // ── Home background image (Jim, 2026-11-06): the phone's row. A
+        // picture of your own behind the home grid and its cabinets, a file
+        // of the record, carried to every device. Rooms have their own.
+        Spacer(Modifier.height(8.dp))
+        val backgroundFile by store.backgroundFile.collectAsState()
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("Home background image", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (backgroundFile == null) "None — the theme's plain background."
+                    else "A picture of yours, behind home and its cabinets, on every device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (backgroundFile != null) {
+                TextButton(onClick = { com.eumeter.desktop.store.BackgroundFiles.set(store, null) }) { EuLabel("Remove") }
+            }
+            TextButton(onClick = {
+                pickPictureFile()?.let { com.eumeter.desktop.store.BackgroundFiles.set(store, it) }
+            }) { EuLabel(if (backgroundFile == null) "Choose\u2026" else "Change\u2026") }
+        }
+        }
+        EuSettingAnchor("Tones follow the day and seasons") {
+        Spacer(Modifier.height(12.dp))
+        // ── Tones (Jim, 2026-11-18): the phone's row, ported.
+        EuSwitchRow(
+            "Tones follow the day and seasons",
+            com.eumeter.look.EuTide.enabled,
+            onChange = { on -> Prefs.setTonesFollow(on) },
+            modifier = Modifier.handCursor(),
+            about = "The background shades a touch brighter at midday and warmer at night, and drift a little with the seasons, from the clock alone. Your colours and pictures stay as they are.",
+        )
+        // THE MASTER KEY (the phone's, ported): every family app's own switch
+        // set to eumeter's, once — each app's file, and the running ones at
+        // once over the family socket (eu-desk TonesPref). Not a lock.
+        var tonesSaid by remember { mutableStateOf<String?>(null) }
+        var tonesBusy by remember { mutableStateOf(false) }
+        TextButton(
+            enabled = !tonesBusy,
+            modifier = Modifier.handCursor(),
+            onClick = {
+                tonesBusy = true
+                val on = com.eumeter.look.EuTide.enabled
+                scope.launch {
+                    val live = withContext(Dispatchers.IO) { com.eumeter.desk.TonesPref.setAll(on) }
+                    tonesSaid = "Tones ${if (on) "on" else "off"} for every family app" +
+                        (if (live.isEmpty()) "; each takes it when it next starts." else " — now in ${live.joinToString(", ") { it.name }}, the others when they start.")
+                    tonesBusy = false
+                }
+            },
+        ) { EuLabel("Apply to all family apps") }
+        Text(
+            tonesSaid ?: "Sets this switch the same in every family app on this computer. Each app can still change its own.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        }
+        EuSettingAnchor("Sync the home layout across my devices") {
+        var followLayouts by remember { mutableStateOf(Prefs.followLayouts()) }
+        EuSwitchRow(
+            "Sync the home layout across my devices",
+            followLayouts,
+            onChange = { on -> Prefs.setFollowLayouts(on); followLayouts = on },
+            modifier = Modifier.handCursor(),
+            about = "On: the latest arrangement from any of your devices wins everywhere, both ways. " +
+                        "Off: this device keeps its own layout.",
+        )
+        }
+        EuSettingAnchor("Show unlinked apps") {
+        // SHOW UNLINKED APPS — per device, flipped on to link, off again after.
+        EuSwitchRow(
+            "Show unlinked apps",
+            UnlinkedApps.show,
+            onChange = { on -> UnlinkedApps.set(on) },
+            modifier = Modifier.handCursor(),
+            about = "Apps from your other devices that this computer can't open yet. Off hides them; edit mode still shows them.",
+        )
+        }
+        gap()
+        EuSettingAnchor("Widgets") {
+        // The phone's "Widgets", the same record rows.
+        Text("Widgets", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
+        val widgetDefaults = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.widgetDefaults(store) }
+        com.eumeter.ui.widget.WidgetDefaultsSettings(
+            defaults = widgetDefaults,
+            onDisplay = { com.eumeter.desktop.store.RecordSettings.set(store, com.eumeter.ui.widget.WidgetDefaults.KEY_DISPLAY, it.key) },
+            onLook = { com.eumeter.desktop.store.RecordSettings.set(store, com.eumeter.ui.widget.WidgetDefaults.KEY_LOOK, it.key) },
+        )
+        }
+        },
+        EuSettingsGroup(
+            "notifications", "Notifications", "The bell: holding notifications, keeping a copy of what arrives.", Icons.Outlined.Notifications,
+            listOfNotNull(
+                EuSetting("Notifications", "bell hold notifications keep a copy conversations"),
+            ),
+        ) {
+        EuSettingAnchor("Notifications") {
+        Spacer(Modifier.height(16.dp))
+        DesktopNotificationsSettings()
+        }
+        },
+        EuSettingsGroup(
+            "notes", "Notes and imports", "Saving and text size, where new notes go; bringing in notes, Habits, voice notes.", Icons.Outlined.Description,
+            listOfNotNull(
+                EuSetting("Saving a note goes back to where you were", "save return"),
+                EuSetting("Note text size", "font bigger smaller sp editor"),
+                EuSetting("New notes go to", "compose unsorted drawer inbox loose notes"),
+                EuSetting("Import a folder of notes…", "vault markdown obsidian"),
+                EuSetting("Import from Habits…", "loop habit tracker zip"),
+                EuSetting("Import voice notes…", "audio recordings"),
+            ),
+        ) {
+        EuSettingAnchor("Saving a note goes back to where you were") {
+        Text("Notes", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
+        var saveReturns by remember { mutableStateOf(Prefs.saveReturnsBack()) }
+        EuSwitchRow(
+            "Saving a note goes back to where you were",
+            saveReturns,
+            onChange = { on -> Prefs.setSaveReturnsBack(on); saveReturns = on },
+            modifier = Modifier.handCursor(),
+            about = "The phone always does this. Off, Save just saves and you stay in the note.",
+        )
+        }
+        EuSettingAnchor("Note text size") {
+        // ── Text size of the note editor's body.
+        var noteSize by remember { mutableStateOf(Prefs.noteTextSize()) }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Note text size", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "The body text of the standing-note editor, in sp.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.TextButton(
+                enabled = noteSize > 12,
+                onClick = { noteSize -= 1; Prefs.setNoteTextSize(noteSize) },
+            ) { EuLabel("A\u2212") }
+            Text("$noteSize", style = MaterialTheme.typography.bodyMedium)
+            androidx.compose.material3.TextButton(
+                enabled = noteSize < 22,
+                onClick = { noteSize += 1; Prefs.setNoteTextSize(noteSize) },
+            ) { EuLabel("A+") }
+        }
+        }
+        EuSettingAnchor("New notes go to") {
+        // ── New notes go to (FILING_CABINET_SPEC.md §16) — the phone's row.
+        var newNotesKey by remember { mutableStateOf(Prefs.newNotesGoTo()) }
+        var newNotesDests by remember { mutableStateOf<List<com.eumeter.ui.cabinet.WindowDestination>?>(null) }
+        val newNotesLabel = remember(newNotesKey) {
+            // The whole chain ("Work › Inbox"): the tree's labels are bare names.
+            com.eumeter.desktop.store.CabinetOps.fileDestinations(store, current = "").pathLabel(newNotesKey)
+                ?: com.eumeter.app.domain.sync.SyncStamp.UNSORTED_CABINET_NAME
+        }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("New notes go to", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Where a note from the compose button (Ctrl+N) starts until you file it. " +
+                        "Inside a cabinet, a new note is housed there. Home is a choice here, not the default (§17).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.TextButton(onClick = {
+                newNotesDests = com.eumeter.desktop.store.CabinetOps.fileDestinations(store, current = "")
+            }) { Text(newNotesLabel, maxLines = 1) }
+        }
+        newNotesDests?.let { dests ->
+            com.eumeter.ui.cabinet.WindowDestinationDialog(
+                title = "New notes go to",
+                destinations = dests,
+                blurb = "Loose notes start here. You can file each one from its editor.",
+                onPick = { d -> Prefs.setNewNotesGoTo(d.key); newNotesKey = d.key; newNotesDests = null },
+                onDismiss = { newNotesDests = null },
+            )
+        }
+        }
+        gap()
+        EuSettingAnchor("Import a folder of notes…") {
+        // The one-time switch (FILING_CABINET_SPEC.md §5): a folder of
+        // markdown copied in as a new cabinet. It lives here, with the other
+        // record-level moves, rather than on the add menu — importing a
+        // vault is not adding a panel.
+        var importNote by remember { mutableStateOf<String?>(null) }
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.Button(
+            onClick = {
+                scope.launch {
+                    val path = withContext(Dispatchers.IO) { pickFolderNative() } ?: return@launch
+                    importNote = "Importing…"
+                    val r = withContext(Dispatchers.IO) {
+                        runCatching {
+                            com.eumeter.desktop.store.CabinetFiles.importFolder(store, java.io.File(path), null)
+                        }
+                    }
+                    importNote = r.fold(
+                        { "Imported ${it.notes} notes, ${it.drawers} cabinets, ${it.files} other files" +
+                            (if (it.skippedNotes > 0) " · ${it.skippedNotes} already here" else "") },
+                        { "Import failed: ${it.message}" },
+                    )
+                }
+            },
+            modifier = Modifier.handCursor(),
+        ) { EuLabel("Import a folder of notes…") }
+        Text(
+            "Copy a vault or folder of markdown in as a new cabinet — every note filed where its folder was. " +
+                "One-time; the source is never touched.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        importNote?.let { note ->
+            Text(note, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        }
+        EuSettingAnchor("Import from Habits…") {
+        // ── Import from Habits — the phone's, here too ──────────────────
+        // History from the Habits app (Loop Habit Tracker) as data: one
+        // archived metric per habit, one entry per checked day, kept off
+        // home. A plan first; the same export twice adds nothing, and the
+        // phone importing it as well converges on the same rows.
+        var habitsFile by remember { mutableStateOf<java.io.File?>(null) }
+        var habitsPlan by remember { mutableStateOf<com.eumeter.app.domain.sync.HabitsExport.Plan?>(null) }
+        var habitsFailed by remember { mutableStateOf(false) }
+        var habitsDone by remember { mutableStateOf<com.eumeter.ui.importing.HabitsImportProgress?>(null) }
+        Spacer(Modifier.height(12.dp))
+        androidx.compose.material3.FilledTonalButton(
+            onClick = {
+                scope.launch {
+                    val path = withContext(Dispatchers.IO) {
+                        pickFilesNative("Choose a Loop Habit Tracker export", listOf("*.zip"), multiple = false)
+                    }.firstOrNull() ?: return@launch
+                    val f = java.io.File(path)
+                    habitsPlan = null; habitsFailed = false; habitsFile = f
+                    val plan = withContext(Dispatchers.IO) { com.eumeter.desktop.store.ImportOps.habitsPlan(store, f) }
+                    if (plan == null) habitsFailed = true else habitsPlan = plan
+                }
+            },
+            modifier = Modifier.handCursor(),
+        ) { EuLabel("Import from Habits…") }
+        Text(
+            "A Loop Habit Tracker export (.zip): each habit becomes an archived metric, " +
+                "each checked day an entry. Kept off home; the file is never touched.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (habitsFile != null) com.eumeter.ui.importing.HabitsImportDialog(
+            plan = habitsPlan,
+            failed = habitsFailed,
+            onImport = { plan ->
+                habitsFile = null
+                habitsDone = com.eumeter.ui.importing.HabitsImportProgress(0, plan.fresh)
+                scope.launch {
+                    habitsDone = withContext(Dispatchers.IO) {
+                        runCatching { com.eumeter.desktop.store.ImportOps.importHabits(store, plan) }
+                            .getOrElse { e -> com.eumeter.ui.importing.HabitsImportProgress(0, 0, finished = true, error = e.message ?: e.toString()) }
+                    }
+                }
+            },
+            onDismiss = { habitsFile = null },
+        )
+        habitsDone?.let { prog ->
+            com.eumeter.ui.importing.HabitsImportProgressDialog(prog = prog, onClear = { if (prog.finished) habitsDone = null })
+        }
+        }
+        EuSettingAnchor("Import voice notes…") {
+        // ── Import voice notes — the phone's, here too ──────────────────
+        var voicePicked by remember { mutableStateOf<List<com.eumeter.desktop.store.ImportOps.Picked>?>(null) }
+        var voiceNote by remember { mutableStateOf<String?>(null) }
+        Spacer(Modifier.height(12.dp))
+        androidx.compose.material3.FilledTonalButton(
+            onClick = {
+                scope.launch {
+                    val paths = withContext(Dispatchers.IO) {
+                        pickFilesNative("Choose recordings", listOf("*.m4a", "*.mp4", "*.aac", "*.wav", "*.mp3", "*.ogg", "*.opus", "*.flac"), multiple = true)
+                    }
+                    if (paths.isEmpty()) return@launch
+                    voicePicked = withContext(Dispatchers.IO) {
+                        com.eumeter.desktop.store.ImportOps.inspect(paths.map { java.io.File(it) })
+                    }
+                }
+            },
+            modifier = Modifier.handCursor(),
+        ) { EuLabel("Import voice notes…") }
+        Text(
+            "Recordings from another app. Each one is shown with its time and length to " +
+                "confirm or correct, with a note and tags if you like, before it joins the record.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        voiceNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        voicePicked?.let { picked ->
+            VoiceImportDialog(
+                picked = picked,
+                knownTags = remember(store) { store.tags() },
+                onCreateTag = { store.addTag(it) },
+                onStart = { items ->
+                    voicePicked = null
+                    voiceNote = "Importing…"
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) {
+                            runCatching { com.eumeter.desktop.store.ImportOps.importVoice(store, items) }
+                        }
+                        voiceNote = r.fold(
+                            { res ->
+                                "Imported ${res.imported}" +
+                                    (if (res.alreadyHere > 0) " · ${res.alreadyHere} already here" else "") +
+                                    (if (res.notCopied.isNotEmpty()) " · could not copy: ${res.notCopied.joinToString()}" else "")
+                            },
+                            { "Import failed: ${it.message}" },
+                        )
+                    }
+                },
+                onDismiss = { voicePicked = null },
+            )
+        }
+        }
+        },
+        EuSettingsGroup(
+            "folder", "Folder and record", "The folder your record is written to, its counts, this writer.", Icons.Outlined.Folder,
+            listOfNotNull(
+                EuSetting("Folder", "record files location change folder refresh now last read saved"),
+                EuSetting("Record", "counts tables rows"),
+                EuSetting("writer id", "journal stamped edits"),
+            ),
+        ) {
+        EuSettingAnchor("Folder") {
         Text("Folder", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
         Text(store.folder.absolutePath, style = MaterialTheme.typography.bodyMedium)
@@ -139,35 +618,48 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 scope.launch { withContext(Dispatchers.IO) { store.load() } }
             }) { EuLabel("Refresh now") }
         }
-
-        // ── Keyboard shortcuts — findable, not memorised (Jim) ─────────
-        var shortcutsOpen by remember { mutableStateOf(false) }
-        TextButton(
-            onClick = { shortcutsOpen = !shortcutsOpen },
-            modifier = Modifier.handCursor(),
-        ) {
-            EuLabel("Keyboard shortcuts"); Spacer(Modifier.width(6.dp))
-            Icon(if (shortcutsOpen) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
         }
-        if (shortcutsOpen) {
-            ShortcutRow("Ctrl+T / Ctrl+W", "new tab / close tab")
-            ShortcutRow("Ctrl+Tab / Ctrl+Shift+Tab", "next / previous tab")
-            ShortcutRow("Ctrl+1 \u2026 Ctrl+9, Ctrl+0", "jump to a screen, in order")
-            ShortcutRow("Ctrl+PageDown / Ctrl+PageUp", "next / previous screen")
-            ShortcutRow("Alt+\u2190", "back")
-            ShortcutRow("Esc", "close the open dialog / step back")
-            ShortcutRow("F5 or Ctrl+R", "reload the record from the folder")
-            ShortcutRow("\u2191 \u2193", "scroll the home grid")
-            ShortcutRow("PageUp / PageDown", "previous / next home page")
-            ShortcutRow("Home / End", "first / last home page")
-            ShortcutRow("Ctrl+Enter", "capture from a text field")
-            Spacer(Modifier.height(10.dp))
-        }
-        Spacer(Modifier.height(8.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(12.dp))
-
+        EuSettingAnchor("Record") {
         Spacer(Modifier.height(24.dp))
+        Text("Record", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
+        store.counts().filterValues { it > 0 }.forEach { (table, n) ->
+            Text("$table: $n", style = MaterialTheme.typography.bodySmall)
+        }
+        if (store.uidlessRows > 0) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "${store.uidlessRows} rows in the folder predate the sync upgrade and are " +
+                    "hidden here. Run one backup on the phone with the current app — " +
+                    "they gain identities and appear.",
+                style = MaterialTheme.typography.bodySmall,
+                color = WarmError,
+            )
+        }
+        }
+        gap()
+        EuSettingAnchor("writer id") {
+        Text("writer id: ${store.writerId}", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Edits made here are stamped with this id, appended to this device's " +
+                "own journal in journal/, and merged into data.json — the phone " +
+                "pulls them in on its next backup run, and its changes arrive here " +
+                "the same way. Nothing is ever deleted from the folder by this app.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        }
+        },
+        EuSettingsGroup(
+            "computer", "This computer", "This device's names, starting at login, keyboard shortcuts.", Icons.Outlined.Computer,
+            listOfNotNull(
+                EuSetting("This device", "device name your name shown in shared rooms"),
+                EuSetting("Startup", "open eumeter at login start eusync alongside build"),
+                EuSetting("Keyboard shortcuts", "keys hotkeys ctrl"),
+            ),
+        ) {
+        EuSettingAnchor("This device") {
         Text("This device", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
         if (com.eumeter.desktop.store.EusyncIdentity.exists()) {
@@ -222,73 +714,9 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             },
         )
         Spacer(Modifier.height(8.dp))
-        // The phone's "Day change time": when the logical day rolls over.
-        // RECORD-WIDE (RecordSettings): set here or on the phone, the same
-        // value everywhere — the calendar is the record's, not the device's.
-        val settingsRev by store.revision.collectAsState()
-        val recordDayChange = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.dayChangeTime(store) }
-        var dayChangeDraft by remember(recordDayChange) { mutableStateOf(recordDayChange) }
-        OutlinedTextField(
-            value = dayChangeDraft,
-            onValueChange = { dayChangeDraft = it },
-            label = { Text("Day change time (HH:mm)") },
-            singleLine = true,
-            supportingText = {
-                Text("When your day rolls over — 04:00 means 4am starts the morning, not ends the night. Shared with your other devices.")
-            },
-            trailingIcon = {
-                val valid = Regex("\\d{1,2}:\\d{2}").matches(dayChangeDraft.trim())
-                if (valid && dayChangeDraft.trim() != recordDayChange) {
-                    TextButton(onClick = {
-                        com.eumeter.desktop.store.RecordSettings.set(
-                            store, com.eumeter.desktop.store.RecordSettings.DAY_CHANGE_TIME, dayChangeDraft.trim(),
-                        )
-                    }) { EuLabel("Save") }
-                }
-            },
-        )
-        Spacer(Modifier.height(16.dp))
-        // The phone's "Week starts on", verbatim — and the same record row.
-        val weekStartDay = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.weekStartDay(store) }
-        Text(
-            text = "Week starts on",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = "The calendar week used everywhere weeks are compared — the habit grid and by-week data views. Metrics with their own weekly reset keep their exact anchor in their \"By period\" view.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-        ) {
-            com.eumeter.desktop.store.RecordSettings.WEEK_DAYS.forEach { day ->
-                androidx.compose.material3.FilterChip(
-                    selected = weekStartDay == day,
-                    onClick = {
-                        com.eumeter.desktop.store.RecordSettings.set(
-                            store, com.eumeter.desktop.store.RecordSettings.WEEK_START_DAY, day,
-                        )
-                    },
-                    label = { EuLabel(day.lowercase().replaceFirstChar { it.uppercase() }) },
-                    modifier = Modifier.handCursor(),
-                )
-            }
         }
-        Spacer(Modifier.height(16.dp))
-        // The phone's "Widgets", the same record rows.
-        Text("Widgets", style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary)
-        val widgetDefaults = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.widgetDefaults(store) }
-        com.eumeter.ui.widget.WidgetDefaultsSettings(
-            defaults = widgetDefaults,
-            onDisplay = { com.eumeter.desktop.store.RecordSettings.set(store, com.eumeter.ui.widget.WidgetDefaults.KEY_DISPLAY, it.key) },
-            onLook = { com.eumeter.desktop.store.RecordSettings.set(store, com.eumeter.ui.widget.WidgetDefaults.KEY_LOOK, it.key) },
-        )
-        Spacer(Modifier.height(16.dp))
+        gap()
+        EuSettingAnchor("Startup") {
         Text("Startup", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
         var openAtLogin by remember { mutableStateOf(com.eumeter.desktop.EumeterAutostart.isEnabled()) }
@@ -321,332 +749,33 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             Text("eumeter desktop " + BuildStamp.text, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(16.dp))
-        Text("Appearance", style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary)
-        // ── Theme colour (Jim, 2026-09-15) — the phone's row, ported.
-        Text("Theme colour", style = MaterialTheme.typography.bodyMedium)
-        Text(
-            "Standard amber, or your own — home is then treated as a room in that colour is. The top bar stays as it is.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(4.dp))
-        ColourPickerRow(
-            selectedHex = ThemeAccent.hex,
-            onSelectHex = { hex -> Prefs.setThemeColorHex(hex) },
-        )
-        // ── Home background image (Jim, 2026-11-06): the phone's row. A
-        // picture of your own behind the home grid and its cabinets, a file
-        // of the record, carried to every device. Rooms have their own.
-        Spacer(Modifier.height(8.dp))
-        val backgroundFile by store.backgroundFile.collectAsState()
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("Home background image", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    if (backgroundFile == null) "None — the theme's plain background."
-                    else "A picture of yours, behind home and its cabinets, on every device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (backgroundFile != null) {
-                TextButton(onClick = { com.eumeter.desktop.store.BackgroundFiles.set(store, null) }) { EuLabel("Remove") }
-            }
-            TextButton(onClick = {
-                pickPictureFile()?.let { com.eumeter.desktop.store.BackgroundFiles.set(store, it) }
-            }) { EuLabel(if (backgroundFile == null) "Choose\u2026" else "Change\u2026") }
         }
-        Spacer(Modifier.height(12.dp))
-        // ── Tones (Jim, 2026-11-18): the phone's row, ported.
-        EuSwitchRow(
-            "Tones follow the day and seasons",
-            com.eumeter.look.EuTide.enabled,
-            onChange = { on -> Prefs.setTonesFollow(on) },
-            modifier = Modifier.handCursor(),
-            about = "The background shades a touch brighter at midday and warmer at night, and drift a little with the seasons, from the clock alone. Your colours and pictures stay as they are.",
-        )
-        // THE MASTER KEY (the phone's, ported): every family app's own switch
-        // set to eumeter's, once — each app's file, and the running ones at
-        // once over the family socket (eu-desk TonesPref). Not a lock.
-        var tonesSaid by remember { mutableStateOf<String?>(null) }
-        var tonesBusy by remember { mutableStateOf(false) }
+        gap()
+        EuSettingAnchor("Keyboard shortcuts") {
+        // ── Keyboard shortcuts — findable, not memorised (Jim) ─────────
+        var shortcutsOpen by remember { mutableStateOf(false) }
         TextButton(
-            enabled = !tonesBusy,
+            onClick = { shortcutsOpen = !shortcutsOpen },
             modifier = Modifier.handCursor(),
-            onClick = {
-                tonesBusy = true
-                val on = com.eumeter.look.EuTide.enabled
-                scope.launch {
-                    val live = withContext(Dispatchers.IO) { com.eumeter.desk.TonesPref.setAll(on) }
-                    tonesSaid = "Tones ${if (on) "on" else "off"} for every family app" +
-                        (if (live.isEmpty()) "; each takes it when it next starts." else " — now in ${live.joinToString(", ") { it.name }}, the others when they start.")
-                    tonesBusy = false
-                }
-            },
-        ) { EuLabel("Apply to all family apps") }
-        Text(
-            tonesSaid ?: "Sets this switch the same in every family app on this computer. Each app can still change its own.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        var followLayouts by remember { mutableStateOf(Prefs.followLayouts()) }
-        EuSwitchRow(
-            "Sync the home layout across my devices",
-            followLayouts,
-            onChange = { on -> Prefs.setFollowLayouts(on); followLayouts = on },
-            modifier = Modifier.handCursor(),
-            about = "On: the latest arrangement from any of your devices wins everywhere, both ways. " +
-                        "Off: this device keeps its own layout.",
-        )
-        // SHOW UNLINKED APPS — per device, flipped on to link, off again after.
-        EuSwitchRow(
-            "Show unlinked apps",
-            UnlinkedApps.show,
-            onChange = { on -> UnlinkedApps.set(on) },
-            modifier = Modifier.handCursor(),
-            about = "Apps from your other devices that this computer can't open yet. Off hides them; edit mode still shows them.",
-        )
-        Spacer(Modifier.height(16.dp))
-        Text("Notes", style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary)
-        var saveReturns by remember { mutableStateOf(Prefs.saveReturnsBack()) }
-        EuSwitchRow(
-            "Saving a note goes back to where you were",
-            saveReturns,
-            onChange = { on -> Prefs.setSaveReturnsBack(on); saveReturns = on },
-            modifier = Modifier.handCursor(),
-            about = "The phone always does this. Off, Save just saves and you stay in the note.",
-        )
-        // ── Text size of the note editor's body.
-        var noteSize by remember { mutableStateOf(Prefs.noteTextSize()) }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Note text size", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "The body text of the standing-note editor, in sp.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.TextButton(
-                enabled = noteSize > 12,
-                onClick = { noteSize -= 1; Prefs.setNoteTextSize(noteSize) },
-            ) { EuLabel("A\u2212") }
-            Text("$noteSize", style = MaterialTheme.typography.bodyMedium)
-            androidx.compose.material3.TextButton(
-                enabled = noteSize < 22,
-                onClick = { noteSize += 1; Prefs.setNoteTextSize(noteSize) },
-            ) { EuLabel("A+") }
+        ) {
+            EuLabel("Keyboard shortcuts"); Spacer(Modifier.width(6.dp))
+            Icon(if (shortcutsOpen) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
         }
-        // ── New notes go to (FILING_CABINET_SPEC.md §16) — the phone's row.
-        var newNotesKey by remember { mutableStateOf(Prefs.newNotesGoTo()) }
-        var newNotesDests by remember { mutableStateOf<List<com.eumeter.ui.cabinet.WindowDestination>?>(null) }
-        val newNotesLabel = remember(newNotesKey) {
-            // The whole chain ("Work › Inbox"): the tree's labels are bare names.
-            com.eumeter.desktop.store.CabinetOps.fileDestinations(store, current = "").pathLabel(newNotesKey)
-                ?: com.eumeter.app.domain.sync.SyncStamp.UNSORTED_CABINET_NAME
+        if (shortcutsOpen) {
+            ShortcutRow("Ctrl+T / Ctrl+W", "new tab / close tab")
+            ShortcutRow("Ctrl+Tab / Ctrl+Shift+Tab", "next / previous tab")
+            ShortcutRow("Ctrl+1 \u2026 Ctrl+9, Ctrl+0", "jump to a screen, in order")
+            ShortcutRow("Ctrl+PageDown / Ctrl+PageUp", "next / previous screen")
+            ShortcutRow("Alt+\u2190", "back")
+            ShortcutRow("Esc", "close the open dialog / step back")
+            ShortcutRow("Ctrl+F", "find in the open note, or this screen's search (F3: next match)")
+            ShortcutRow("F5 or Ctrl+R", "reload the record from the folder")
+            ShortcutRow("\u2191 \u2193", "scroll the home grid")
+            ShortcutRow("PageUp / PageDown", "previous / next home page")
+            ShortcutRow("Home / End", "first / last home page")
+            ShortcutRow("Ctrl+Enter", "capture from a text field")
+            Spacer(Modifier.height(10.dp))
         }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("New notes go to", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Where a note from the compose button (Ctrl+N) starts until you file it. " +
-                        "Inside a cabinet, a new note is housed there. Home is a choice here, not the default (§17).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.TextButton(onClick = {
-                newNotesDests = com.eumeter.desktop.store.CabinetOps.fileDestinations(store, current = "")
-            }) { Text(newNotesLabel, maxLines = 1) }
-        }
-        newNotesDests?.let { dests ->
-            com.eumeter.ui.cabinet.WindowDestinationDialog(
-                title = "New notes go to",
-                destinations = dests,
-                blurb = "Loose notes start here. You can file each one from its editor.",
-                onPick = { d -> Prefs.setNewNotesGoTo(d.key); newNotesKey = d.key; newNotesDests = null },
-                onDismiss = { newNotesDests = null },
-            )
-        }
-        // ── Notifications: the bell's switches, all of them (DesktopBell) ──
-        Spacer(Modifier.height(16.dp))
-        DesktopNotificationsSettings()
-        // ── Family: apps that add without asking (shown only when there are any) ──
-        Spacer(Modifier.height(16.dp))
-        FamilyCaptureSettings()
-        // ── Routines (docs/ROUTINES.md) — the phone's row ────────────────
-        Spacer(Modifier.height(8.dp))
-        com.eumeter.look.EuNavRow("Routines", onClick = { routinesOpen = true },
-            about = "At a time or when an app says so: record a value or ask for one")
-        Spacer(Modifier.height(16.dp))
-        Text("writer id: ${store.writerId}", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            "Edits made here are stamped with this id, appended to this device's " +
-                "own journal in journal/, and merged into data.json — the phone " +
-                "pulls them in on its next backup run, and its changes arrive here " +
-                "the same way. Nothing is ever deleted from the folder by this app.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        EubrowserDataSection(store)
-
-        Spacer(Modifier.height(24.dp))
-        Text("Record", style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary)
-        store.counts().filterValues { it > 0 }.forEach { (table, n) ->
-            Text("$table: $n", style = MaterialTheme.typography.bodySmall)
-        }
-        // The one-time switch (FILING_CABINET_SPEC.md §5): a folder of
-        // markdown copied in as a new cabinet. It lives here, with the other
-        // record-level moves, rather than on the add menu — importing a
-        // vault is not adding a panel.
-        var importNote by remember { mutableStateOf<String?>(null) }
-        Spacer(Modifier.height(8.dp))
-        androidx.compose.material3.Button(
-            onClick = {
-                scope.launch {
-                    val path = withContext(Dispatchers.IO) { pickFolderNative() } ?: return@launch
-                    importNote = "Importing…"
-                    val r = withContext(Dispatchers.IO) {
-                        runCatching {
-                            com.eumeter.desktop.store.CabinetFiles.importFolder(store, java.io.File(path), null)
-                        }
-                    }
-                    importNote = r.fold(
-                        { "Imported ${it.notes} notes, ${it.drawers} cabinets, ${it.files} other files" +
-                            (if (it.skippedNotes > 0) " · ${it.skippedNotes} already here" else "") },
-                        { "Import failed: ${it.message}" },
-                    )
-                }
-            },
-            modifier = Modifier.handCursor(),
-        ) { EuLabel("Import a folder of notes…") }
-        Text(
-            "Copy a vault or folder of markdown in as a new cabinet — every note filed where its folder was. " +
-                "One-time; the source is never touched.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        importNote?.let { note ->
-            Text(note, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        // ── Import from Habits — the phone's, here too ──────────────────
-        // History from the Habits app (Loop Habit Tracker) as data: one
-        // archived metric per habit, one entry per checked day, kept off
-        // home. A plan first; the same export twice adds nothing, and the
-        // phone importing it as well converges on the same rows.
-        var habitsFile by remember { mutableStateOf<java.io.File?>(null) }
-        var habitsPlan by remember { mutableStateOf<com.eumeter.app.domain.sync.HabitsExport.Plan?>(null) }
-        var habitsFailed by remember { mutableStateOf(false) }
-        var habitsDone by remember { mutableStateOf<com.eumeter.ui.importing.HabitsImportProgress?>(null) }
-        Spacer(Modifier.height(12.dp))
-        androidx.compose.material3.FilledTonalButton(
-            onClick = {
-                scope.launch {
-                    val path = withContext(Dispatchers.IO) {
-                        pickFilesNative("Choose a Loop Habit Tracker export", listOf("*.zip"), multiple = false)
-                    }.firstOrNull() ?: return@launch
-                    val f = java.io.File(path)
-                    habitsPlan = null; habitsFailed = false; habitsFile = f
-                    val plan = withContext(Dispatchers.IO) { com.eumeter.desktop.store.ImportOps.habitsPlan(store, f) }
-                    if (plan == null) habitsFailed = true else habitsPlan = plan
-                }
-            },
-            modifier = Modifier.handCursor(),
-        ) { EuLabel("Import from Habits…") }
-        Text(
-            "A Loop Habit Tracker export (.zip): each habit becomes an archived metric, " +
-                "each checked day an entry. Kept off home; the file is never touched.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (habitsFile != null) com.eumeter.ui.importing.HabitsImportDialog(
-            plan = habitsPlan,
-            failed = habitsFailed,
-            onImport = { plan ->
-                habitsFile = null
-                habitsDone = com.eumeter.ui.importing.HabitsImportProgress(0, plan.fresh)
-                scope.launch {
-                    habitsDone = withContext(Dispatchers.IO) {
-                        runCatching { com.eumeter.desktop.store.ImportOps.importHabits(store, plan) }
-                            .getOrElse { e -> com.eumeter.ui.importing.HabitsImportProgress(0, 0, finished = true, error = e.message ?: e.toString()) }
-                    }
-                }
-            },
-            onDismiss = { habitsFile = null },
-        )
-        habitsDone?.let { prog ->
-            com.eumeter.ui.importing.HabitsImportProgressDialog(prog = prog, onClear = { if (prog.finished) habitsDone = null })
-        }
-
-        // ── Import voice notes — the phone's, here too ──────────────────
-        var voicePicked by remember { mutableStateOf<List<com.eumeter.desktop.store.ImportOps.Picked>?>(null) }
-        var voiceNote by remember { mutableStateOf<String?>(null) }
-        Spacer(Modifier.height(12.dp))
-        androidx.compose.material3.FilledTonalButton(
-            onClick = {
-                scope.launch {
-                    val paths = withContext(Dispatchers.IO) {
-                        pickFilesNative("Choose recordings", listOf("*.m4a", "*.mp4", "*.aac", "*.wav", "*.mp3", "*.ogg", "*.opus", "*.flac"), multiple = true)
-                    }
-                    if (paths.isEmpty()) return@launch
-                    voicePicked = withContext(Dispatchers.IO) {
-                        com.eumeter.desktop.store.ImportOps.inspect(paths.map { java.io.File(it) })
-                    }
-                }
-            },
-            modifier = Modifier.handCursor(),
-        ) { EuLabel("Import voice notes…") }
-        Text(
-            "Recordings from another app. Each one is shown with its time and length to " +
-                "confirm or correct, with a note and tags if you like, before it joins the record.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        voiceNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        voicePicked?.let { picked ->
-            VoiceImportDialog(
-                picked = picked,
-                knownTags = remember(store) { store.tags() },
-                onCreateTag = { store.addTag(it) },
-                onStart = { items ->
-                    voicePicked = null
-                    voiceNote = "Importing…"
-                    scope.launch {
-                        val r = withContext(Dispatchers.IO) {
-                            runCatching { com.eumeter.desktop.store.ImportOps.importVoice(store, items) }
-                        }
-                        voiceNote = r.fold(
-                            { res ->
-                                "Imported ${res.imported}" +
-                                    (if (res.alreadyHere > 0) " · ${res.alreadyHere} already here" else "") +
-                                    (if (res.notCopied.isNotEmpty()) " · could not copy: ${res.notCopied.joinToString()}" else "")
-                            },
-                            { "Import failed: ${it.message}" },
-                        )
-                    }
-                },
-                onDismiss = { voicePicked = null },
-            )
-        }
-        if (store.uidlessRows > 0) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "${store.uidlessRows} rows in the folder predate the sync upgrade and are " +
-                    "hidden here. Run one backup on the phone with the current app — " +
-                    "they gain identities and appear.",
-                style = MaterialTheme.typography.bodySmall,
-                color = WarmError,
-            )
-        }
-
         Spacer(Modifier.height(24.dp))
         Text("Keyboard shortcuts", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
@@ -665,7 +794,15 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-
+        }
+        },
+        EuSettingsGroup(
+            "sync", "Sync", "eumeter's side of eusync: what the sync button asks for, sync now, open eusync.", Icons.Outlined.Sync,
+            listOfNotNull(
+                EuSetting("Sync", "eusync quick sync full check now open eusync carriers backup"),
+            ),
+        ) {
+        EuSettingAnchor("Sync") {
         // ── eusync LAST (the phone's rule): findable at the bottom of
         // Settings, never pushed — local-only is a first-class way to use it.
         Spacer(Modifier.height(24.dp))
@@ -828,8 +965,22 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-
-    }
+        }
+        },
+    )
+    Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { e -> e.type == KeyEventType.KeyDown && e.key == Key.Escape && pages.back() },
+    ) {
+        Box(Modifier.fillMaxHeight().widthIn(max = 760.dp)) {
+            EuSettingsPages(
+                groups, pages, onBack = null,
+                // ── What is recorded (docs/TRACKED.md; Jim, 2026-11-23): first in
+                // Settings, as on the phone — every kind of data the family keeps or
+                // sends, each with its real switch. It adds no setting of its own.
+                lead = { com.eumeter.look.EuNavRow(com.eumeter.ui.tracked.Tracked.TITLE, onClick = { trackedOpen = true }, about = com.eumeter.ui.tracked.Tracked.ABOUT) },
+                leadWords = com.eumeter.ui.tracked.Tracked.TITLE + " " + com.eumeter.ui.tracked.Tracked.ABOUT + " tracked data privacy",
+            )
+        }
     }
 }
 

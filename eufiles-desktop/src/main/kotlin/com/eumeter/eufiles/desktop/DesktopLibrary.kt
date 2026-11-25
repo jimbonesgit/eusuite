@@ -3,7 +3,9 @@ package com.eumeter.eufiles.desktop
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.draganddrop.dragAndDropSource
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.draganddrop.dragData
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +58,19 @@ data class DeskFolder(
 class DeskConfig(private val file: File = File(System.getProperty("user.home"), ".config/eufiles/desktop.properties")) {
     private val p = Properties().apply { if (file.exists()) file.inputStream().use { load(it) } }
     /** The family's safe write: a crash mid-write must never tear this device's identity and links. */
-    private fun save() = com.eumeter.common.SafeFile.writeProperties(file, p, "eufiles desktop")
+    @Synchronized private fun save() = com.eumeter.common.SafeFile.writeProperties(file, p, "eufiles desktop")
+
+    // A SMALL CHOICE (a column's width, a zoom, the open tabs) is written a moment later, off the screen's thread: the
+    // safe write waits for the disk, and each used to hold the window up for it. What waits is written before eufiles ends.
+    private val later = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eufiles-settings").apply { isDaemon = true } }
+    private val dirty = java.util.concurrent.atomic.AtomicBoolean(false)
+    private fun saveSoon() {
+        if (dirty.getAndSet(true)) return
+        runCatching { later.schedule({ flush() }, 200, java.util.concurrent.TimeUnit.MILLISECONDS) }
+    }
+    /** Whatever is still to be written, now. */
+    fun flush() { if (dirty.getAndSet(false)) runCatching { save() } }
+    init { runCatching { Runtime.getRuntime().addShutdownHook(Thread { flush() }) } }
 
     val deviceId: String = p.getProperty("deviceId") ?: UUID.randomUUID().toString().take(12).also { p.setProperty("deviceId", it); save() }
     var deviceName: String
@@ -84,7 +98,8 @@ class DeskConfig(private val file: File = File(System.getProperty("user.home"), 
         }
 
     fun pref(k: String): String? = p.getProperty("pref.$k")
-    fun setPref(k: String, v: String?) { if (v == null) p.remove("pref.$k") else p.setProperty("pref.$k", v); save() }
+    fun setPref(k: String, v: String?) { if (v == p.getProperty("pref.$k")) return
+        if (v == null) p.remove("pref.$k") else p.setProperty("pref.$k", v); saveSoon() }
 
     /** eumeter desktop's own setting, read the family's one way (eu-desk). */
     private fun eumeterDesktopFolder(): String? = com.eumeter.desk.EumeterDesktop.folder()
@@ -137,12 +152,59 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         "Dropbox" to "kept by Dropbox", "Nextcloud" to "kept by Nextcloud",
     ).map { (n, note) -> UsualPlace(n, File(home, n).absolutePath, note) }.filter { File(it.id).isDirectory }
     override fun isPlaceLinked(place: UsualPlace) = deskFolders.any { it.path == place.id }
-    override val deletesToTrash: Boolean = runCatching { ProcessBuilder("gio", "help").start().waitFor() == 0 }.getOrDefault(false)
+    // (looked for, not run: starting it held the first window up)
+    override val deletesToTrash: Boolean = onPath("gio")
     override val canShare = false
     /** eusync installed (its .deb): only then is "Back up with eusync" offered. */
     override val eusyncHere: Boolean get() = File("/opt/eusync/bin/eusync").exists()
 
-    init { refresh() }
+    init {
+        refresh()
+        // the kinds' tables are read once, ahead of the first listing that needs them
+        scope.launch(Dispatchers.IO) { MimeTable.system }
+        scope.launch(Dispatchers.IO) { followGnome() }
+    }
+
+    private fun onPath(cmd: String) = System.getenv("PATH").orEmpty().split(':').any { it.isNotBlank() && File(it, cmd).canExecute() }
+
+    // ── GNOME's own bookmarks and stars (GnomePlaces), followed while eufiles runs ──
+    override var systemBookmarks by mutableStateOf<List<com.eumeter.ui.filesmanager.Bookmark>>(emptyList()); private set
+    override var systemStarred by mutableStateOf<List<com.eumeter.ui.filesmanager.Bookmark>>(emptyList()); private set
+    private suspend fun followGnome() {
+        val file = GnomePlaces.bookmarksFile(home)
+        val stars = GnomePlaces.starsDir(home)
+        var seenMarks = -1L; var seenStars = -1L; var asked = false; var turn = 0
+        while (true) {
+            val m = file.lastModified() + file.length()
+            // (also looked at now and then: a bookmarked folder may be made or go without the file changing)
+            if (m != seenMarks || turn++ % 5 == 0) { seenMarks = m; readGnomeBookmarks() }
+            val s = listOf("meta.db", "meta.db-wal").sumOf { File(stars, it).let { f -> f.lastModified() + f.length() } }
+            if (!asked || s != seenStars) {
+                GnomePlaces.readStars(stars, File(home, ".cache/eufiles/gnome-stars"))?.let { l ->
+                    val now = l.filter { it.exists() }.map { com.eumeter.ui.filesmanager.Bookmark(Loc("fs", it.absolutePath), it.name, it.isDirectory, system = true) }
+                    if (now != systemStarred) systemStarred = now
+                }
+                asked = true; seenStars = s
+            }
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+    private fun readGnomeBookmarks() {
+        val now = GnomePlaces.bookmarks(runCatching { GnomePlaces.bookmarksFile(home).readText() }.getOrDefault(""))
+        if (now != systemBookmarks) systemBookmarks = now
+    }
+    /** A bookmark of GNOME's removed, renamed or put back here is changed where GNOME keeps it: there is only the one list. */
+    override fun editSystemBookmarks(now: List<com.eumeter.ui.filesmanager.Bookmark>) {
+        systemBookmarks = now
+        scope.launch(Dispatchers.IO) {
+            val f = GnomePlaces.bookmarksFile(home)
+            runCatching {
+                val real = f.canonicalFile   // a bookmarks file kept elsewhere through a link stays a link
+                com.eumeter.common.SafeFile.write(real, GnomePlaces.edited(if (real.isFile) real.readText() else "", now).toByteArray())
+            }.onFailure { problem = "Couldn't change GNOME's bookmarks: ${it.message ?: "the file wasn't written"}." }
+            readGnomeBookmarks()
+        }
+    }
 
     private fun rebuild() { catalog = Catalog(locals.values + remotes) }
 
@@ -198,19 +260,26 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val queue = ArrayDeque<Pair<File, String>>().apply { add(root to "") }
         while (queue.isNotEmpty()) {
             val (dir, rel) = queue.removeFirst()
-            for (ch in dir.listFiles().orEmpty()) {
-                if (IgnoredNames.ignored(ch.name)) continue
-                if (!showHidden && IgnoredNames.hidden(ch.name, atTop = false)) continue
-                if (Files.isSymbolicLink(ch.toPath())) continue
-                val p = if (rel.isEmpty()) ch.name else "$rel/${ch.name}"
-                if (ch.isDirectory) { out += InvEntry(p, true, 0, ch.lastModified()); queue.add(ch to p) }
-                else out += InvEntry(p, false, ch.length(), ch.lastModified(), mimeOf(ch))
+            for (name in dir.list().orEmpty()) {
+                if (IgnoredNames.ignored(name)) continue
+                if (!showHidden && IgnoredNames.hidden(name, atTop = false)) continue
+                val ch = File(dir, name)
+                // one look at each (it used to take five)
+                val a = attrsOf(ch) ?: continue
+                if (a.isSymbolicLink) continue
+                val p = if (rel.isEmpty()) name else "$rel/$name"
+                if (a.isDirectory) { out += InvEntry(p, true, 0, a.lastModifiedTime().toMillis()); queue.add(ch to p) }
+                else out += InvEntry(p, false, a.size(), a.lastModifiedTime().toMillis(), mimeOf(ch))
             }
         }
         return out
     }
 
-    private fun mimeOf(f: File): String? = runCatching { Files.probeContentType(f.toPath()) }.getOrNull()
+    private fun mimeOf(f: File): String? = MimeTable.system.of(f.name)
+    private fun attrsOf(f: File, follow: Boolean = false): java.nio.file.attribute.BasicFileAttributes? = runCatching {
+        if (follow) Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+        else Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+    }.getOrNull()
 
     private fun invDir(rec: File) = File(rec, InventoryCodec.DIR)
 
@@ -352,14 +421,30 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     private fun fileOf(uid: String, e: InvEntry): File? = deskFolders.firstOrNull { it.uid == uid }?.let { File(it.path, e.path) }
 
+    /**
+     * OPENED AT ONCE with the person's own default app: `gio open`, which knows it directly (xdg-open is a script that
+     * works out the desktop first, then runs gio). The chip says so straight away, since a slow app shows nothing for
+     * seconds. When it can't be opened, why is said, and "Open with…" is offered where no app takes the kind.
+     */
     private fun xdgOpen(f: File) {
-        runCatching { ProcessBuilder("xdg-open", f.absolutePath).start() }.onFailure { problem = "Couldn't open ${f.name}." }
+        lastNote = "Opening “${f.name}”…"
+        scope.launch(Dispatchers.IO) {
+            // (what it prints goes nowhere: the app inherits it, and a pipe nobody reads would one day stall it)
+            val ok = runCatching {
+                ProcessBuilder(if (onPath("gio")) listOf("gio", "open", f.absolutePath) else listOf("xdg-open", f.absolutePath))
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0
+            }.getOrDefault(false)
+            if (ok) return@launch
+            if (lastNote?.startsWith("Opening") == true) lastNote = null
+            if (f.isFile && runCatching { openChoice(f).default == null }.getOrDefault(false)) askOpenWith(f)
+            else problem = "The system couldn't open “${f.name}”." + if (f.exists()) "" else " It isn't there any more."
+        }
     }
 
     // a file whose folder is no longer listed used to do nothing on a click; now it says so
     private fun gone(entry: InvEntry): File? { problem = "“${entry.name}” isn't there any more — its folder may have been moved or unlinked."; return null }
     override fun open(uid: String, entry: InvEntry) { (fileOf(uid, entry) ?: gone(entry))?.let(::xdgOpen) }
-    override fun openWith(uid: String, entry: InvEntry) { (fileOf(uid, entry) ?: gone(entry))?.let { askOpenWith(it, entry.mime) } }
+    override fun openWith(uid: String, entry: InvEntry) { (fileOf(uid, entry) ?: gone(entry))?.let { askOpenWith(it) } }
 
     // ── "Open with…" (2026-11-21): a real chooser, the apps this computer has
     // for the file's kind read from its desktop files and mimeapps.list
@@ -372,14 +457,27 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     var openWithAsk by mutableStateOf<OpenWithAsk?>(null)
     private val desktopApps by lazy { com.eumeter.desk.DesktopApps.system() }
     override val canOpenWith: Boolean get() = true
-    override fun openItemWith(item: Item) = askOpenWith(File(item.loc.path), item.mime)
+    override fun openItemWith(item: Item) = askOpenWith(File(item.loc.path))
 
-    private fun askOpenWith(f: File, mime: String?) {
+    /** What the system says [f] is (it looks inside where the name doesn't tell), else by its name. */
+    private fun kindOf(f: File): String = runCatching {
+        val p = ProcessBuilder("gio", "info", "-a", "standard::content-type", f.absolutePath).redirectErrorStream(true).start()
+        val text = p.inputStream.bufferedReader().readText()
+        if (p.waitFor() != 0) null else Regex("""standard::content-type:\s*(\S+)""").find(text)?.groupValues?.get(1)
+    }.getOrNull() ?: mimeOf(f) ?: "application/octet-stream"
+
+    /** The apps for [f], its own kind's first, then those for the kinds it is a kind of (a .kt is text too). */
+    private fun openChoice(f: File): com.eumeter.desk.DesktopApps.Choice {
+        val kind = kindOf(f)
+        return OpenChoice.merged(kind, MimeTable.system.lineage(kind).map { desktopApps.choiceFor(it) })
+    }
+
+    private fun askOpenWith(f: File) {
         val ask = OpenWithAsk(f, null)
         openWithAsk = ask
         scope.launch {
             val choice = withContext(Dispatchers.IO) {
-                runCatching { desktopApps.choiceFor(mime ?: mimeOf(f) ?: "application/octet-stream") }.getOrNull()
+                runCatching { openChoice(f) }.getOrNull()
             }
             if (openWithAsk === ask) openWithAsk = if (choice != null) OpenWithAsk(f, choice) else {
                 problem = "Couldn't read which apps this computer has."; null
@@ -387,11 +485,22 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         }
     }
 
+    /** Opens a file as a euview tab in this window's strip (docs/SHARED_TABS.md): offered in "Open with…" only, beside everything else. */
+    var openInTabHere: ((File) -> Unit)? = null
+    fun openAskedInTabHere() {
+        val f = openWithAsk?.file ?: return
+        openWithAsk = null
+        openInTabHere?.invoke(f)
+    }
+
     /** Open the asked-about file with [app] (the chooser's tap). */
     fun openWithApp(app: com.eumeter.desk.DesktopApps.App) {
         val f = openWithAsk?.file ?: return
         openWithAsk = null
-        desktopApps.launch(app, f).onFailure { problem = "Couldn't open ${f.name} with ${app.name}" + (it.message?.let { m -> ": $m" } ?: ".") }
+        lastNote = "Opening “${f.name}” with ${app.name}…"
+        scope.launch(Dispatchers.IO) {
+            desktopApps.launch(app, f).onFailure { problem = "Couldn't open ${f.name} with ${app.name}" + (it.message?.let { m -> ": $m" } ?: ".") }
+        }
     }
     override fun share(uid: String, entry: InvEntry) {}
     override fun openBackup(deviceId: String, uid: String, entry: InvEntry) {
@@ -509,22 +618,35 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override var browseVersion by mutableStateOf(0); private set
 
     override val browseRoots: List<BrowseRoot> get() = buildList {
-        add(BrowseRoot(Loc("fs", home.absolutePath), "Home", RootKind.HOME, freeBytes = home.usableSpace, totalBytes = home.totalSpace))
+        add(homeRoot)
         addAll(driveRoots)
         add(BrowseRoot(Loc("fs", "/"), "Computer", RootKind.COMPUTER, "everything on this computer"))
     }
 
     /** Drives (mounted or not) and network places, looked at every few seconds so a plugged-in stick appears by itself. */
     private var driveRoots by mutableStateOf<List<BrowseRoot>>(emptyList())
+    /** Home's row: its free space is asked for off the screen's thread (it was asked each time the side list was drawn). */
+    private var homeRoot by mutableStateOf(BrowseRoot(Loc("fs", home.absolutePath), "Home", RootKind.HOME))
     init {
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
+            var seen = ""; var at = 0L
             while (true) {
-                val now = withContext(Dispatchers.IO) { runCatching { readDrives() + readNetwork() }.getOrDefault(emptyList()) }
-                if (now != driveRoots) driveRoots = now
-                kotlinx.coroutines.delay(3000)
+                // what is plugged in or mounted is read from two small kernel files; lsblk runs only when they change (and
+                // every half minute, for the free space), where it used to run every three seconds for as long as eufiles was open
+                val now = drivesStamp()
+                if (now != seen || System.currentTimeMillis() - at > 30_000) {
+                    seen = now; at = System.currentTimeMillis()
+                    val l = runCatching { readDrives() + readNetwork() }.getOrDefault(emptyList())
+                    if (l != driveRoots) driveRoots = l
+                    val h = homeRoot.copy(freeBytes = home.usableSpace, totalBytes = home.totalSpace)
+                    if (h != homeRoot) homeRoot = h
+                }
+                kotlinx.coroutines.delay(2000)
             }
         }
     }
+    private fun drivesStamp(): String = listOf("/proc/partitions", "/proc/self/mounts").joinToString("\n") { runCatching { File(it).readText() }.getOrDefault("") } +
+        File("/run/user").list().orEmpty().joinToString { u -> File("/run/user/$u/gvfs").list().orEmpty().joinToString() }
 
     /** Removable / hot-plugged drives from lsblk, plus anything mounted under /media, /run/media or /mnt. */
     private fun readDrives(): List<BrowseRoot> {
@@ -633,12 +755,25 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     override suspend fun list(loc: Loc, showHidden: Boolean): List<Item> {
         val dir = File(loc.path)
-        val kids = dir.listFiles() ?: error(if (!dir.exists()) "This folder isn't there any more." else "This folder can't be read (no permission).")
-        return kids.filter { showHidden || !it.name.startsWith(".") }.map { f ->
-            Item(Loc("fs", f.absolutePath), f.name, f.isDirectory, if (f.isDirectory) 0 else f.length(), f.lastModified(),
-                if (f.isDirectory) null else mimeOf(f), if (f.isDirectory) f.list()?.size else null)
+        val kids = dir.list() ?: error(if (!dir.exists()) "This folder isn't there any more." else "This folder can't be read (no permission).")
+        val table = MimeTable.system
+        // counting what is in a folder on a server is a round trip for each: there the count is left out
+        val count = !loc.path.contains("/gvfs/")
+        return kids.filter { showHidden || !it.startsWith(".") }.map { name ->
+            val f = File(dir, name)
+            // one look at each file (a link: one more, at what it points to)
+            var a = attrsOf(f)
+            val link = if (a?.isSymbolicLink == true) linkOf(f) else null
+            if (link != null) a = attrsOf(f, follow = true) ?: a
+            val isDir = a?.isDirectory == true
+            Item(Loc("fs", f.absolutePath), name, isDir, if (isDir) 0 else a?.size() ?: 0, a?.lastModifiedTime()?.toMillis() ?: 0,
+                if (isDir) null else table.of(name), if (isDir && count) f.list()?.size else null, link)
         }
     }
+
+    /** Where a symbolic link points, as a whole path (a relative link read from its own folder); null for anything else. */
+    private fun linkOf(f: File): String? = f.toPath().takeIf { Files.isSymbolicLink(it) }?.let { p ->
+        runCatching { p.parent.resolve(Files.readSymbolicLink(p)).normalize().toString() }.getOrNull() }
 
     override fun label(loc: Loc) = when (loc.path) { home.absolutePath -> "Home"; "/" -> "Computer"; else -> File(loc.path).name }
 
@@ -738,6 +873,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun changeStamp(loc: Loc): Long? = if (loc.root == "fs") File(loc.path).lastModified() else null
 
     override val canTerminal = true
+    override val keepsTabs = true
+    override val widthCursor = androidx.compose.ui.input.pointer.PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.E_RESIZE_CURSOR))
 
     /** "Put on home": eumeter's family socket takes it and asks there. Offered while eumeter runs. */
     override val canPutOnHome: Boolean get() = com.eumeter.desk.XdgPaths.socket("eumeter").exists()
@@ -775,8 +912,92 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             val p = ProcessBuilder("gio", "trash", f.absolutePath).redirectErrorStream(true).start()
             val said = p.inputStream.bufferedReader().readText().trim()
             if (p.waitFor() != 0) error("the Trash wouldn't take it" + if (said.isNotEmpty()) " ($said)" else "")
-        } else if (!f.deleteRecursively()) error("it couldn't be deleted")
+        } else deleteTree(f)
     }
+
+    /**
+     * GONE FOR GOOD, never following a link: a link is removed, not what it points to, and a folder's walk doesn't go
+     * through the links inside it (File.deleteRecursively would — it emptied the folder a link pointed at).
+     */
+    internal fun deleteTree(f: File) {
+        val p = f.toPath()
+        if (Files.isSymbolicLink(p) || !Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) { Files.delete(p); return }
+        Files.walkFileTree(p, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+            override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                Files.delete(file); return java.nio.file.FileVisitResult.CONTINUE }
+            override fun postVisitDirectory(dir: java.nio.file.Path, exc: java.io.IOException?): java.nio.file.FileVisitResult {
+                if (exc != null) throw exc; Files.delete(dir); return java.nio.file.FileVisitResult.CONTINUE }
+        })
+    }
+
+    // ── 2026-11-23, GNOME's Files: delete for good, links, searching inside files, templates, permissions ──
+    override val canDeleteForever = true
+    override fun deleteForever(items: List<Item>, then: (List<Item>) -> Unit) = operate("Deleting for good…", touched(*items.map { File(it.loc.path).parent }.toTypedArray())) {
+        val gone = ArrayList<Item>()
+        for (i in items) {
+            try { deleteTree(File(i.loc.path)); gone += i }
+            catch (e: Throwable) { then(gone); error(com.eumeter.ui.files.core.OpWords.partial("Deleted", gone.size, items.size, i.name, e)) }
+        }
+        then(gone)
+        "Deleted " + com.eumeter.ui.files.counted(gone.size, "item") + " for good"
+    }
+
+    override val canLink = true
+    override fun makeLink(target: Item, into: Loc, name: String, then: (Item?) -> Unit) = operate("Making a link…", touched(into.path)) {
+        val link = File(into.path, name)
+        val made = runCatching {
+            if (link.exists() || Files.isSymbolicLink(link.toPath())) error("Something called “$name” is already there.")
+            Files.createSymbolicLink(link.toPath(), File(target.loc.path).absoluteFile.toPath())
+        }
+        if (made.isFailure) { then(null); error("Couldn't make the link: ${made.exceptionOrNull()?.message ?: "the folder didn't allow it"}.") }
+        then(Item(Loc("fs", link.absolutePath), name, target.isDir, link = File(target.loc.path).absolutePath))
+        "Made $name"
+    }
+
+    override val canReadText = true
+    override suspend fun readText(item: Item, maxBytes: Int): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            File(item.loc.path).inputStream().use { i ->
+                val buf = ByteArray(maxBytes); var n = 0
+                while (n < maxBytes) { val r = i.read(buf, n, maxBytes - n); if (r < 0) break; n += r }
+                String(buf, 0, n, Charsets.UTF_8)
+            }
+        }.getOrNull()
+    }
+
+    /** The XDG templates folder (~/.config/user-dirs.dirs, else ~/Templates), when there is one. */
+    override val templatesLoc: Loc? get() {
+        val named = runCatching { File(home, ".config/user-dirs.dirs").readLines() }.getOrDefault(emptyList()).firstNotNullOfOrNull { line ->
+            Regex("""^XDG_TEMPLATES_DIR="(.*)"$""").find(line.trim())?.groupValues?.get(1)?.replace("\$HOME", home.absolutePath) }
+        val dir = File(named ?: File(home, "Templates").absolutePath)
+        return dir.takeIf { it.isDirectory && it.absolutePath != home.absolutePath }?.let { Loc("fs", it.absolutePath) }
+    }
+
+    override fun permissions(item: Item): com.eumeter.ui.filesmanager.Perms? = runCatching {
+        val a = Files.readAttributes(File(item.loc.path).toPath(), java.nio.file.attribute.PosixFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        com.eumeter.ui.filesmanager.Perms(a.owner().name, a.group().name, modeOf(a.permissions()))
+    }.getOrNull()
+
+    override fun setPermissions(item: Item, mode: Int, then: (Boolean) -> Unit) = operate("Changing who may use it…", emptySet()) {
+        val r = runCatching { Files.setPosixFilePermissions(File(item.loc.path).toPath(), permsOf(mode)) }
+        then(r.isSuccess)
+        r.exceptionOrNull()?.let { error("Couldn't change who may use “${item.name}” — " + if (it is java.nio.file.AccessDeniedException || it is SecurityException) "only its owner can." else (it.message ?: "the system said no") + ".") }
+        null
+    }
+
+    private val permBits = listOf(
+        java.nio.file.attribute.PosixFilePermission.OWNER_READ to 256, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE to 128,
+        java.nio.file.attribute.PosixFilePermission.OWNER_EXECUTE to 64, java.nio.file.attribute.PosixFilePermission.GROUP_READ to 32,
+        java.nio.file.attribute.PosixFilePermission.GROUP_WRITE to 16, java.nio.file.attribute.PosixFilePermission.GROUP_EXECUTE to 8,
+        java.nio.file.attribute.PosixFilePermission.OTHERS_READ to 4, java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE to 2,
+        java.nio.file.attribute.PosixFilePermission.OTHERS_EXECUTE to 1)
+    internal fun modeOf(s: Set<java.nio.file.attribute.PosixFilePermission>) = permBits.sumOf { (p, b) -> if (p in s) b else 0 }
+    internal fun permsOf(mode: Int) = permBits.filter { (_, b) -> mode and b != 0 }.map { it.first }.toSet()
+
+    /** Two places are on one drive when the system keeps them in the same file store (a drag between them moves). */
+    override fun sameDrive(a: Loc, b: Loc): Boolean = runCatching {
+        Files.getFileStore(File(a.path).toPath()) == Files.getFileStore(File(b.path).toPath())
+    }.getOrDefault(true)
 
     override fun paste(items: List<Item>, into: Loc, move: Boolean) = paste(items, into, move, emptyMap()) {}
 
@@ -922,17 +1143,34 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val f = deskFolders.firstOrNull { it.uid == place.source.uid }?.let { File(it.path, place.entry.path) } ?: return null
         return Item(Loc("fs", f.absolutePath), f.name, false, place.entry.size, place.entry.modified, place.entry.mime)
     }
-    /** Files dragged in from another app land in this folder — copied, never moved (the other app still has them). */
+    /** What eufiles itself is dragging just now, and since when — to tell its own drops from another app's. */
+    @Volatile private var dragging: Set<String> = emptySet()
+    @Volatile private var draggingAt = 0L
+
+    /**
+     * SOMEWHERE TO DROP (DropRules decides): from eufiles itself or another app. The drop's action tells Ctrl: the
+     * desktop makes a drag a move unless Ctrl turns it into a copy.
+     */
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
-    @Composable override fun dropTarget(into: Loc): androidx.compose.ui.Modifier {
+    @Composable override fun dropTarget(into: Loc, onHover: (Boolean) -> Unit, onDrop: (com.eumeter.ui.filesmanager.Dropped) -> Boolean): androidx.compose.ui.Modifier {
+        val hover = androidx.compose.runtime.rememberUpdatedState(onHover)
+        val drop = androidx.compose.runtime.rememberUpdatedState(onDrop)
         val target = androidx.compose.runtime.remember(into) {
             object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+                override fun onEntered(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { hover.value(true) }
+                override fun onExited(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { hover.value(false) }
+                override fun onEnded(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { hover.value(false) }
                 override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                    hover.value(false)
                     val data = event.dragData() as? androidx.compose.ui.draganddrop.DragData.FilesList ?: return false
-                    val files = data.readFiles().mapNotNull { runCatching { File(java.net.URI(it)) }.getOrNull() }.filter { it.exists() }
+                    val files = data.readFiles().mapNotNull { runCatching { File(java.net.URI(it)) }.getOrNull() }
+                        .filter { it.exists() || Files.isSymbolicLink(it.toPath()) }
                     if (files.isEmpty()) return false
-                    paste(files.map { f -> Item(Loc("fs", f.absolutePath), f.name, f.isDirectory) }, into, move = false)
-                    return true
+                    val paths = files.mapTo(HashSet()) { it.absolutePath }
+                    val ours = paths == dragging && System.currentTimeMillis() - draggingAt < 120_000
+                    val ctrl = event.action == androidx.compose.ui.draganddrop.DragAndDropTransferAction.Copy
+                    val items = files.map { f -> Item(Loc("fs", f.absolutePath), f.name, f.isDirectory, if (f.isDirectory) 0 else f.length(), f.lastModified()) }
+                    return drop.value(com.eumeter.ui.filesmanager.Dropped(items, fromEufiles = ours, keys = com.eumeter.ui.filesmanager.DropRules.Keys(ctrl = ctrl && ours)))
                 }
             }
         }
@@ -940,18 +1178,40 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             shouldStartDragAndDrop = { it.dragData() is androidx.compose.ui.draganddrop.DragData.FilesList }, target = target)
     }
 
-    /** Drag files out to other apps (a file manager, an email, an editor): offered as a plain file list, copied by the receiver. */
+    /**
+     * Drag files: to a folder, tab or place in eufiles, or out to other apps (a file manager, an email, an editor),
+     * offered as a plain file list. Copy or move, as the desktop's drags are (Ctrl copies).
+     */
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
     @Composable override fun dragSource(items: () -> List<Item>): androidx.compose.ui.Modifier =
         androidx.compose.ui.Modifier.dragAndDropSource(drawDragDecoration = {}) {
-            detectDragGestures(onDragStart = {
-                val files = items().map { File(it.loc.path) }.filter { it.exists() }
-                if (files.isNotEmpty()) startTransfer(androidx.compose.ui.draganddrop.DragAndDropTransferData(
-                    transferable = androidx.compose.ui.draganddrop.DragAndDropTransferable(FileListTransfer(files)),
-                    supportedActions = listOf(androidx.compose.ui.draganddrop.DragAndDropTransferAction.Copy),
-                ))
-            }, onDrag = { _, _ -> })
+            // A DRAG STARTS ONCE THE POINTER HAS REALLY MOVED (8 dp). Compose's own drag starts a mouse drag within a pixel, so a
+            // click with the least tremble in it became a drag that went nowhere, and the file was never opened.
+            detectFileDrag {
+                val files = items().map { File(it.loc.path) }.filter { it.exists() || Files.isSymbolicLink(it.toPath()) }
+                if (files.isNotEmpty()) {
+                    dragging = files.mapTo(HashSet()) { it.absolutePath }; draggingAt = System.currentTimeMillis()
+                    startTransfer(androidx.compose.ui.draganddrop.DragAndDropTransferData(
+                        transferable = androidx.compose.ui.draganddrop.DragAndDropTransferable(FileListTransfer(files)),
+                        supportedActions = listOf(androidx.compose.ui.draganddrop.DragAndDropTransferAction.Move,
+                            androidx.compose.ui.draganddrop.DragAndDropTransferAction.Copy),
+                    ))
+                }
+            }
         }
+
+    private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectFileDrag(start: () -> Unit) {
+        val slop = 8 * density
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+            while (true) {
+                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                if (!c.pressed || c.isConsumed) break
+                if ((c.position - down.position).getDistance() > slop) { c.consume(); start(); break }
+            }
+        }
+    }
 
     // ── eumeter's cabinets and rooms (read-only) ──
     override val recordAccess: com.eumeter.ui.files.core.RecordAccess? get() = eumeter?.let { root ->

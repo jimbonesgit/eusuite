@@ -137,9 +137,11 @@ object RecordView {
 
     private fun isNoteFile(c: RecordAccess.Child) = !c.isDir && c.name.endsWith(".md") && !c.name.startsWith(".")
 
-    /** The note copies directly in [dirs] (current first), one per name. */
+    /** The note copies directly in [dirs] (current first), one per name. Each folder's
+     *  notes in name order: a folder listing's own order is the filesystem's (tmpfs gives
+     *  newest first, ext4 its hash order), so it must never decide what is shown first. */
     private fun copiesIn(access: RecordAccess, dirs: List<String>): List<NoteCopy> =
-        dirs.map { d -> access.list(d).orEmpty().filter(::isNoteFile).map { NoteCopy(d, it) } }
+        dirs.map { d -> access.list(d).orEmpty().filter(::isNoteFile).sortedBy { it.name.lowercase() }.map { NoteCopy(d, it) } }
             .fold(emptyList()) { acc, l -> com.eumeter.common.RecordPaths.merged(acc, l) { it.name } }
 
     /** The readable copies of the notes filed at the scope's home: the top of its home/, then any still at the old root. */

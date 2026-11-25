@@ -1,0 +1,5 @@
+import {page} from './cdp2.mjs';const sleep=ms=>new Promise(r=>setTimeout(r,ms));const m=await page('cool-qt.html');
+for(let k=0;k<3;k++){await m.ev('app.map.setPart(2)');await sleep(900);await m.ev(`app.dispatcher.dispatch('presentation-currentslide')`);const p=await page('coda-presentation');await sleep(3000);
+let c=0;while(await m.ev('app.map.slideShowPresenter._slideShowNavigator.currentSlide')===2&&c<15){for(const t of ['mouseMoved','mousePressed','mouseReleased'])await p.send('Input.dispatchMouseEvent',{type:t,x:700,y:700,button:t=='mouseMoved'?'none':'left',clickCount:1});await sleep(700);c++}
+console.log('show',k+1,'mouse clicks to leave slide 3:',c,'now',await m.ev('app.map.slideShowPresenter._slideShowNavigator.currentSlide+1'));for(const t of ['rawKeyDown','keyUp'])await p.send('Input.dispatchKeyEvent',{type:t,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});p.close();await sleep(1800);console.log('after Esc editor on',await m.ev('app.map.getCurrentPartNumber()+1'))}
+process.exit(0)

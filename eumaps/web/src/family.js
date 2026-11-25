@@ -29,3 +29,27 @@ export function tellFamilyPosition(me, prefs) {
   if (typeof b?.position !== 'function' || !prefs?.[ROUTINE_PLACES_PREF] || !me) return;
   try { b.position(me.lat, me.lon, Number.isFinite(me.accuracy) ? me.accuracy : 9999); } catch { /* optional */ }
 }
+
+/**
+ * The switch turned from eumeter's "What is recorded" (the phone side keeps it as pending until
+ * the page takes it: PlaceTriggers.setFromFamily). Taken now and each time the page comes back to
+ * the front, through [apply] — the same path as Settings' own switch. True when it was taken now
+ * (the hand-over then happened through [apply]).
+ */
+export function followFamilyPlaces(getPrefs, apply) {
+  const adopt = () => {
+    const b = bridge();
+    if (typeof b?.familyPlacesPending !== 'function') return false;
+    let p = '';
+    try { p = String(b.familyPlacesPending()); } catch { return false; }
+    if (p !== 'on' && p !== 'off') return false;
+    const on = p === 'on';
+    if (!!getPrefs()?.[ROUTINE_PLACES_PREF] === on) return false; // the same: the next hand-over clears it
+    apply(on);
+    return true;
+  };
+  if (typeof document !== 'undefined' && typeof bridge()?.familyPlacesPending === 'function') {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') adopt(); });
+  }
+  return adopt();
+}

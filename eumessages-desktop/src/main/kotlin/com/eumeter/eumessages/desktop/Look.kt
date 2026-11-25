@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.StateFlow
  * default; nothing here is needed to use the program.
  */
 data class Look(
-    /** 0 = follow the desktop, 1 = dark, 2 = light. */
-    val mode: Int = 0,
+    /** 0 = follow the desktop, 1 = dark (the default: docs/FAMILY_UI.md §19), 2 = light. */
+    val mode: Int = 1,
     /** The theme colour as #RRGGBB; null = the family's orange → amber. */
     val accent: String? = null,
     /** Text size against the standard: 0.9, 1, 1.15, 1.3. */
@@ -26,7 +26,7 @@ data class Look(
 
         fun load(store: Store) {
             flow.value = Look(
-                mode = store.pref("look.mode", "0").toIntOrNull() ?: 0, accent = store.pref("look.accent").ifBlank { null },
+                mode = store.pref("look.mode", "1").toIntOrNull() ?: 1, accent = store.pref("look.accent").ifBlank { null },
                 textScale = store.pref("look.textScale", "1").toFloatOrNull() ?: 1f, compact = store.pref("look.compact") == "1",
                 bubbles = store.pref("look.bubbles", "0").toIntOrNull() ?: 0,
             )

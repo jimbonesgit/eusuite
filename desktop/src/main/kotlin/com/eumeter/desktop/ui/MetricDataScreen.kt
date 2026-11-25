@@ -224,8 +224,8 @@ fun MetricDataScreen(
         }
         entries.takeIf { it.isNotEmpty() }?.let { list ->
             Text(
-                text = showAt(list.last().optLong("timestamp"), null, "MMM d, yyyy") +
-                    "  →  " + showAt(list.first().optLong("timestamp"), null, "MMM d, yyyy"),
+                text = showAt(list.last().optLong("timestamp"), null, com.eumeter.common.EuDate.PATTERN) +
+                    "  →  " + showAt(list.first().optLong("timestamp"), null, com.eumeter.common.EuDate.PATTERN),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 48.dp),

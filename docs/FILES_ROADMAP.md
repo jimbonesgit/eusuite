@@ -945,3 +945,156 @@ Desktop eumeter gets all three at the same time (shared ui-core, as always).
 6. **Rooms with a shared folder** each member syncs: wanted?
 7. **Dropbox:** with device folders, it no longer needs to move to Drive.
    Does an eusync Dropbox connection still matter?
+
+## 9. eufiles beside GNOME's Files (2026-11-23)
+
+Jim, 2026-11-23: "Gnomes file browser is pretty solid on most ways we just
+want our own custom personalized eu-integrated version. Go through gnome files
+app for missing features like this and UX optimisations for prettiness."
+
+Written from the code (ui-core `filesmanager/`, `eufiles-desktop/`) against
+GNOME Files (Nautilus) as documented; eufiles was not run for this. "Built
+2026-11-23" = added in this round.
+
+### 9.1 Have
+
+| GNOME Files | eufiles |
+|---|---|
+| Sidebar: Home, Recent, Starred, the XDG folders, Trash, drives with eject, bookmarks | The same. Home is first; Starred is always there (it used to show only once something was starred); the order is the person's: a hold or right-click on a row › Arrange this list, drag, Back to the suggested order (built 2026-11-23) |
+| Starred files and folders | ⋮ › Star, for one or several; Star this folder; the star shows on list rows (a tap unstars) and on grid tiles (extended 2026-11-23) |
+| Bookmarks (Ctrl+D), removed from the sidebar's own menu | The same (the row's menu: Remove bookmark, built 2026-11-23) |
+| Tabs: Ctrl+T, Ctrl+W, Ctrl+PageUp/PageDown, middle-click a folder, restore closed tab (Ctrl+Shift+T), Alt+1…9 | All of them (the last two built 2026-11-23); a middle click on a sidebar row or a home shortcut opens a tab too |
+| One window: a folder handed in opens as a tab | Yes, and never a second window: a second launch with a folder, a family link, eumeter's file tile (the plain folder argument was dropped until 2026-11-23) |
+| Path bar that becomes a typed path (Ctrl+L, click its empty end) | Yes |
+| Back / forward / up (Alt+Left, Alt+Right, Alt+Up, Backspace, mouse buttons) | Yes |
+| Type-ahead: typing a name jumps to it | Yes |
+| Search this folder and below (Ctrl+F) | Yes, with a Subfolders switch; home searches the whole device |
+| List and grid (Ctrl+1, Ctrl+2), thumbnails | Yes, per folder |
+| Sort by name, modified, size, type; reversed | Yes — and **Custom**: the person's own arrangement of the folder's grid, kept when a sort is chosen and brought back exactly (built 2026-11-23) |
+| Show hidden files (Ctrl+H) | Yes |
+| New folder (Ctrl+Shift+N), rename (F2), delete to Trash (Delete), copy / cut / paste, select all (Ctrl+A) | Yes; a taken name is asked about (replace, keep both, skip) |
+| Batch rename (F2 on a selection): find and replace, or a name and a number | Built 2026-11-23 (`BatchRename`): the new names are shown first, a clash says why, one Undo for the lot |
+| Select items matching (Ctrl+S), invert selection (Ctrl+Shift+I) | Built 2026-11-23 |
+| Undo (Ctrl+Z) of move, copy, rename, delete, new folder | Yes, the last thirty, with a chip for ten seconds — and Redo (Ctrl+Shift+Z), built 2026-11-23 |
+| Trash with Restore and Empty | Yes (the system Trash on the desktop; eufiles' own, 30 days, on the phone) |
+| Properties (Ctrl+I) | "Details": path, kind, size (a folder's is counted), changed, where it is kept |
+| Open with… | Yes: the apps this computer has for the kind, the default marked |
+| Compress, extract, look inside an archive | Yes: zip to make one; zip, tar, tar.gz and .gz to look inside and extract |
+| Open in terminal, copy path | Yes |
+| Drives: mount on a click, eject; network places the system connected | Yes |
+| Drag files in from, and out to, other apps | Yes (desktop) |
+| Refresh (F5, Ctrl+R); follows changes made elsewhere | Yes |
+| Progress with Cancel for long copies | Yes |
+
+Beyond GNOME's: split view (F3); the arranged grid with pages; **home as the
+person's own grid** (tiles for any folder or file, the default parts movable
+and removable, built 2026-11-23); the marks saying where a file is kept;
+duplicates; eumeter's record; "Put on home".
+
+### 9.2 Missing, small — states after the second pass (2026-11-23)
+
+"Built" = compiles on phone and desktop and its plain logic is tested
+(`GnomeFilesTest`, `DesktopGnomeTest`); nothing here has been run on a screen.
+
+- **Redo** (Ctrl+Shift+Z, Ctrl+Y) — *built*. `UndoStack`: every file
+  operation's Undo (move, copy, delete, rename, rename several, new folder or
+  file, link, permissions) has a redo, as have arranging, home's shortcuts and
+  bookmarks; after an Undo the chip offers Redo for ten seconds. A redone copy
+  or move registers a fresh Undo from what really landed. Doing something new
+  forgets what was undone.
+- **Delete for good** (Shift+Delete) — *built*, phone and desktop: its own ask
+  ("gone at once, no Undo"), the filled red button; also on the right-click
+  menu. It never follows a link (the desktop's old no-Trash fallback used
+  `deleteRecursively`, which empties the folder a link points at; replaced).
+  eumeter's things are refused as for Delete.
+- **Paste into this folder** on a folder's menu — *built* (says why when it
+  can't). **Move to… / Copy to…** with a chooser — not done (not in this pass).
+- **Create a link** (Ctrl+M, right-click › Make a link) and a mark on links —
+  *built*, desktop (symbolic links; the phone's storage has none): "Link to
+  name", a chain mark on the picture, "→ target" under the name, "Link to …"
+  in Details, "Show what it links to"; Undo removes the link only.
+- **Rename a bookmark** (its row's menu › Rename…) — *built*, with Undo.
+  **Drag a folder onto the side list** to bookmark it — *built* (desktop):
+  dropped on the list's free space it becomes a bookmark; dropped on a place
+  it goes into that place.
+- **New document from a template** — *built*, desktop: the folder's menu ›
+  New from a template… lists the files in the XDG templates folder
+  (`~/Templates`); the one chosen is copied in and its name asked at once.
+  Shown only where that folder exists (as GNOME does).
+- **Properties: permissions** — *built*, desktop: Details shows owner, group,
+  `rwxr-x---` (750) and nine switches (owner / group / everyone else × read,
+  change, run — "open" for a folder; "run as a program" is the owner's Run),
+  each change with Undo. Only the owner can change them; otherwise it says so.
+- **Open with: make this the default** — not done (a choice for Jim).
+- **Zoom** — *built*: Ctrl + / − / 0, Ctrl+wheel, and Bigger / Smaller on the
+  folder's menu (so the phone has it). One zoom for the list (picture size
+  24–72 dp) and one for the grid (tile size 1×2 … 4×6 of eumeter's cells), as
+  GNOME keeps one per view. A tile resized by hand keeps its size, so a folder
+  shown in its Custom order doesn't change with zoom.
+- **Move a tab** — *built*: dragging was already there (EuTabStrip);
+  Ctrl+Shift+PageUp/PageDown added. A tab dragged out of the strip does
+  nothing (no new windows ever). A tab's own menu — not done.
+- **Remove from Recent**, **a crumb's menu**, **Shift+F10 / the Menu key** —
+  not done (not in this pass).
+
+### 9.3 Missing, large — states after the second pass (2026-11-23)
+
+- **Double click opens, single click selects** — not done: still a decision
+  for Jim.
+- **Rubber-band selection** — *built*, with a mouse: a drag from empty space
+  draws a box and picks what it touches (Ctrl turns each over, Shift adds); a
+  click on empty space puts the selection down. A hold that doesn't move is
+  still the grid's (arranging). In the list the rows fill the width, so the
+  box starts below the last row or between tiles; it picks only what is drawn
+  (no scrolling while drawing).
+- **List view with columns** — *built*, on a wide window (the phone keeps its
+  two-line rows): Name, Size, Type, Modified; a heading's click sorts (again:
+  the other way round, with its arrow); a heading's left edge drags its width
+  (Name takes the rest); widths kept on this device. Switch with the grid as
+  before (Ctrl+1 / Ctrl+2, the strip's icon). The tree that unfolds folders in
+  place — not done.
+- **Drag and drop inside eufiles** — *built*, desktop: drag files onto a
+  folder's tile or row, a crumb, a tab (hover brings the tab forward after a
+  moment; dropped on the tab, they go into its folder), a place in the side
+  list, or the folder's own space. From eufiles it moves on the same drive and
+  copies to another; Ctrl copies. From another app it copies. Never into
+  itself; a move into the folder it is already in does nothing. The same ask
+  for names already there, and the same Undo/Redo, as a paste (`Paster`, one
+  per window). Dragged out to other apps as before, now offering a move as
+  well as a copy (as GNOME's own drags do). Shift to force a move across
+  drives isn't told apart by the desktop's drop (only Ctrl is). The phone:
+  not done (a long press there selects).
+- **Search by content** — *built*, phone and desktop: a "Contents" switch
+  beside "Subfolders" in the search row; text files up to 4 MB are read off
+  the main thread and every word must be in them (names still match too).
+  **By kind and by date** — not done.
+- **Other archive kinds** — tar, tar.gz/tgz and .gz were already read
+  (`Archives`; §9.1 said "zip only", wrongly). 7z, rar, xz, bz2 and
+  password-protected zips need a library the build doesn't have — not done
+  (a question for Jim).
+- **File-conflict dialog that compares** — not done.
+
+### 9.4 Not wanted
+
+- **Another window** (Ctrl+N, "Open in new window"): tabs, always.
+- **Connect to server / Other locations' address field**: eufiles has no
+  network of its own; it shows what the system already connected.
+- **Send to… / e-mail**, **Set as wallpaper**, **Scripts**, extensions.
+- **Format a drive.**
+- GNOME's bookmarks file and its Starred (the desktop indexer's) are not read
+  or written: eufiles keeps its own on the device. (Reading the GTK bookmarks
+  once, to begin with the person's, would be small: a question for Jim.)
+
+### 9.5 The dock (2026-11-23)
+
+"eufiles desktop can't be pinned to dock or moved around? Why?" The window's
+class was never "eufiles". `Main.kt` pins it by reflection on the toolkit's
+`awtAppClassName`, a field a stock JDK 17 keeps closed; eumeter's build opens
+it (`--add-opens java.desktop/sun.awt.X11=ALL-UNNAMED`), eufiles' did not, and
+the failure was swallowed. So the window kept the class
+`com-eumeter-eufiles-desktop-MainKt`, GNOME matched it to no launcher, and
+showed a nameless icon that cannot be pinned. The launcher entry itself
+(`eufiles.desktop`, `StartupWMClass=eufiles`) was right. Fixed in
+`eufiles-desktop/build.gradle.kts`; it takes a reinstall. The same line is
+missing from eusafe, eutime, euweather, eumessages and euview's desktop
+builds, which set the class the same way.

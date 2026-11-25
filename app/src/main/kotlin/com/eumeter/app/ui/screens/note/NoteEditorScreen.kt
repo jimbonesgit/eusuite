@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -1061,6 +1062,14 @@ private fun NoteLiveEditor(
         }
     }
 
+    // FIND IN THE NOTE (the desktop's bar): the page on screen. A match only
+    // ever moves the caret; the text never changes and nothing is saved.
+    val find = com.eumeter.ui.note.rememberNoteFind(Unit, fieldValue.text) { m ->
+        fieldValue = fieldValue.copy(selection = m.caretIn(fieldValue.text))
+    }
+    val findClosed: () -> Unit = { focusRequester.requestFocus(); keyboard?.show() }
+    androidx.activity.compose.BackHandler(enabled = find.isOpen) { find.close(); findClosed() }
+
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
     // A tap whose layout answer is one line too far (caretOffsetForTap):
     // (where the field will put the caret → where it belongs), applied
@@ -1196,10 +1205,13 @@ private fun NoteLiveEditor(
     // selection and text ONLY — never on the layout or the scroll — so a
     // manual scroll to re-read is never fought; the layout for a fresh
     // edit lands a frame later, so it waits two frames before looking.
-    LaunchedEffect(fieldValue.selection, fieldValue.text, imeNowVisible) {
-        if (openPinActive || !imeNowVisible) return@LaunchedEffect
+    LaunchedEffect(fieldValue.selection, fieldValue.text, imeNowVisible, find.jumps) {
+        // (a find goes to its match with the keyboard up or away)
+        if (openPinActive || (!imeNowVisible && !find.isOpen)) return@LaunchedEffect
         withFrameMillis { }
         withFrameMillis { }
+        // a match inside a fold: the fold opens first, and lays out a frame later
+        if (find.isOpen) withFrameMillis { }
         if (openPinActive || editorViewportPx <= 0) return@LaunchedEffect
         val layout = layoutResult ?: return@LaunchedEffect
         // The layout is of the RENDERED text; the selection is an original
@@ -1384,7 +1396,9 @@ private fun NoteLiveEditor(
                     onTextLayout  = { layoutResult = it },
                     textStyle     = editorTextStyle,
                     cursorBrush          = SolidColor(colors.primary),
-                    visualTransformation = transformation,
+                    visualTransformation = com.eumeter.ui.note.rememberFindHighlight(find, transformation) {
+                        renderedRef.value?.links.orEmpty()
+                    },
                     keyboardOptions      = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
                 if (fieldValue.text.isEmpty()) {
@@ -1414,6 +1428,7 @@ private fun NoteLiveEditor(
 
         // ── Formatting toolbar ────────────────────────────────────────────
         HorizontalDivider()
+        com.eumeter.ui.note.NoteFindBar(find, onClose = findClosed)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier          = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -1455,6 +1470,7 @@ private fun NoteLiveEditor(
                 }
             }
             }
+            ToolbarButton(Icons.Outlined.Search, "Find") { openPinActive = false; find.open(fieldValue) }
             ToolbarButton(Icons.Outlined.Add, "Add page") { onAddPage() }
             // Standard undo/redo over the edit history (typing coalesces into
             // pause-sized steps; toolbar ops and checkbox taps are steps too).

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euoffice: the dark twin of EuofficeDialog (values/eu_styles.xml). -->
+<resources>
+    <style name="EuofficeDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/eu_accent</item>
+        <item name="android:colorControlActivated">@color/eu_accent</item>
+        <item name="android:colorBackground">@color/eu_dialog</item>
+        <item name="android:colorBackgroundFloating">@color/eu_dialog</item>
+    </style>
+</resources>

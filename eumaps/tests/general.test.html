@@ -132,7 +132,9 @@
       $('.goto-row').click(); await sleep(500);
       const c = A.map.getCenter();
       ok(Math.abs(c.lat + 13.532) < 0.01 && Math.abs(c.lng + 71.9675) < 0.01, 'Go there: the map is in Xanadu');
-      ok(!$('#search-area').hidden && $('#search-area').textContent === 'Search this area' && sent.length === before && !$('#sheet').hidden && /Xanadu/.test($('#sheet .card-name').textContent), 'its card is up, “Search this area” is offered — and nothing was searched by itself');
+      // (2026-11-23, "new cities don't load": Go there IS the search there — one request, from that tap.)
+      await until(() => sent.length > before);
+      ok(sent.length === before + 1 && !$('#sheet').hidden && /Xanadu/.test($('#sheet .card-name').textContent), `its card is up, and the places around it were asked for: one request from that tap (${sent.length - before})`);
       eq($('#q').value, '', 'a town gone to starts afresh: the name is not a search for the places in it');
       E.openSettings(); await until(() => !$('#settings').hidden);
       ok($('#settings [data-consent="nominatim.openstreetmap.org"]') && /Place names elsewhere.*You have agreed/.test($('#settings .leaves').textContent) && $('#settings [data-pref="nameSearchUrl"]') && $('#settings [data-pref="nameAsk"]').checked, 'Settings: the agreement with Withdraw, the server’s address and switch, and “What leaves this phone” says it');
@@ -174,8 +176,19 @@
       $('#kinds [data-saved] button:last-child').click(); await sleep(120);
       eq(A.saved.length, 0, 'removed again');
       delete w.EumapsAndroid;
+      // ── a country by its name, anywhere: on the device, nothing sent (2026-11-23) ──
+      {
+        const sent0 = sent.length, names0 = names.length;
+        await type('Japan');
+        ok(await until(() => $$('.goto-row').some((r) => /Country/.test(r.textContent))), `“Japan” from Lima: a row that goes there — ${$('.goto-row')?.textContent}`);
+        const row = $$('.goto-row').find((r) => /Country/.test(r.textContent));
+        ok(/日本/.test(row.textContent) && /Japan/.test(row.textContent) && sent.length === sent0 && names.length === names0, 'its own name and the reader’s; nothing was sent');
+        row.click(); await sleep(400);
+        const c = A.map.getCenter(), z = A.map.getZoom();
+        ok(c.lat > 28 && c.lat < 44 && c.lng > 128 && c.lng < 146 && z < 8 && $('#q').value === '' && sent.length === sent0, `Go there: the map shows Japan whole (${c.lat.toFixed(1)}, ${c.lng.toFixed(1)}, zoom ${z.toFixed(1)}), the box is empty, nothing was searched`);
+      }
       const lookups = names.filter((u) => u.includes('/reverse'));
-      eq([names.filter((u) => u.includes('/search?')).length, lookups.length, /\/reverse\?format=jsonv2&zoom=10&addressdetails=1&accept-language=\w+&lat=-12\.\d\d&lon=-77\.\d\d$/.test(lookups[0] || '')], [1, 1, true], `through all of it the place-name server was asked for a name exactly once — and, only after the yes, once which region the searched area is in (its middle to 0.01°): ${lookups[0]}`);
+      eq([names.filter((u) => u.includes('/search?')).length, lookups.length, lookups.every((u) => /\/reverse\?format=jsonv2&zoom=10&addressdetails=1&accept-language=\w+&lat=-1\d\.\d\d&lon=-7\d\.\d\d$/.test(u)) && /lat=-13\.53&lon=-71\.97$/.test(lookups[0] || '') && /lat=-12\.\d\d&lon=-77\.\d\d$/.test(lookups[1] || '')], [1, 2, true], `through all of it the place-name server was asked for a name exactly once — and, only after the yes, once per searched area which region it is in (its middle to 0.01°; Xanadu, searched by Go there, then Lima): ${lookups.join(' ')}`);
       eq([A.area.country, A.area.subdivision, A.area.source], ['PE', 'PE-LMA', 'service'], 'so a regional kitchen can be “local” there');
     }
     main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; }).finally(finish);

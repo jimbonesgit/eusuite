@@ -27,6 +27,8 @@
     "base_liberty_note": "With shaded relief when zoomed far out",
     "base_positron": "Light",
     "base_bright": "Bright",
+    "base_satellite": "Satellite",
+    "base_satellite_note": "Photographs from space, taken 2016: sharp down to a town, a blur at street level. Two more servers are asked for the pictures.",
     "ov_transit": "Public transport",
     "ov_transit_note": "Railways, trams, metro and stops",
     "ov_cycling": "Cycling",

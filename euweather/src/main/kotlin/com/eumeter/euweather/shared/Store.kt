@@ -220,6 +220,24 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
         prefs.getStringSet("models_hidden", emptySet()).orEmpty().mapNotNull { k -> Model.entries.firstOrNull { it.id == k } }.toSet(),
     ); private set
 
+    /**
+     * THE ORDER OF THE CHIPS under the graph (Jim, 2026-11-23: "should be able to customize their order"): the
+     * lines' and the models', each the person's own, on this device (`line_order`, `model_order`; nothing is
+     * kept while it is the app's order). Changed by dragging, in the list the tile's gear opens while arranging.
+     */
+    var lineOrder: List<Line> by mutableStateOf(com.eumeter.euweather.core.orderOf(prefs.getString("line_order", null), Line.entries) { it.key }); private set
+    var modelOrder: List<Model> by mutableStateOf(com.eumeter.euweather.core.orderOf(prefs.getString("model_order", null), Model.entries) { it.id }); private set
+
+    fun moveLine(from: Int, to: Int) {
+        lineOrder = com.eumeter.euweather.core.movedWithin(lineOrder, from, to) { false }
+        prefs.edit().putString("line_order", com.eumeter.euweather.core.keptOrder(lineOrder, Line.entries) { it.key }).apply()
+    }
+
+    fun moveModel(from: Int, to: Int) {
+        modelOrder = com.eumeter.euweather.core.movedWithin(modelOrder, from, to) { false }
+        prefs.edit().putString("model_order", com.eumeter.euweather.core.keptOrder(modelOrder, Model.entries) { it.id }).apply()
+    }
+
     fun hideModel(m: Model, hidden: Boolean) {
         hiddenModels = if (hidden) hiddenModels + m else hiddenModels - m
         prefs.edit().putStringSet("models_hidden", hiddenModels.map { it.id }.toSet()).apply()
@@ -301,6 +319,13 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
      * turns it back on.
      */
     var hereFollows by mutableStateOf(prefs.getBoolean("here_follows", true)); private set
+
+    /**
+     * The same switch turned by itself (eumeter's "What is recorded", docs/TRACKED.md):
+     * off, "here" stays where it last was and stops following, the page kept; on, it
+     * follows again the next time euweather is open.
+     */
+    fun useHereFollows(on: Boolean) { hereFollows = on; prefs.edit().putBoolean("here_follows", on).apply() }
 
     fun remove(p: Place) {
         if (p.here) { hereFollows = false; prefs.edit().putBoolean("here_follows", false).apply() }

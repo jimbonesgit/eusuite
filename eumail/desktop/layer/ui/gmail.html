@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- eumail's "Coming from Gmail" page (docs/research/THUNDERBIRD_VS_GMAIL.md, top 15 item 8).
+     Opened once when a Gmail account is first set up, and from the gear. Nothing fetched,
+     no script; every word selectable. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'">
+<title>Coming from Gmail</title>
+<style>
+  :root { color-scheme: dark light; --ground: #14110E; --text: #E4DACD; --soft: #9A8878; --line: #332C26; --accent: #E09A2B; }
+  @media (prefers-color-scheme: light) { :root { --ground: #EDE5D8; --text: #1A130A; --soft: #5E544A; --line: #D3C8B6; --accent: #8A5500; } }
+  html { background: var(--ground); }
+  body { color: var(--text); font: 15px/1.55 system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 28px 16px 48px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 16px; font-weight: 600; margin: 26px 0 6px; }
+  p, li { margin: 0 0 8px; }
+  ul { padding-left: 20px; margin: 0; }
+  .soft { color: var(--soft); }
+  kbd { font: 13px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  code { font: 13px ui-monospace, monospace; color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; }
+  td { border-top: 1px solid var(--line); padding: 5px 8px 5px 0; vertical-align: top; }
+</style>
+</head>
+<body>
+  <h1>Coming from Gmail</h1>
+  <p class="soft">What is the same, what is different, and what stays in Gmail on the web. Your mail stays on Google's servers; eumail also keeps a copy here, so it reads and searches without a connection.</p>
+
+  <h2>Labels are the folders on the left</h2>
+  <ul>
+    <li>Each Gmail label shows as a folder. A mail with three labels is in three folders.</li>
+    <li>Copying a mail to a folder gives it that label in Gmail. Moving it takes the old label away.</li>
+    <li>Under a mail's header eumail names its labels.</li>
+    <li>Gmail's categories (Promotions, Social…) do not reach mail programs: everything is in the Inbox. To get them back as folders, make a filter in Gmail on the web for <code>category:promotions</code> with "Skip the Inbox" and "Apply the label Promotions"; the same for Social and Updates.</li>
+  </ul>
+
+  <h2>Archive, delete, spam</h2>
+  <ul>
+    <li><kbd>e</kbd> or Archive takes a mail out of the Inbox; it stays in All Mail, as in Gmail.</li>
+    <li><kbd>#</kbd> or Delete moves it to the Bin, which removes every label.</li>
+    <li>Gmail's own spam filter keeps working; eumail's is off for Gmail accounts so the two never disagree. <kbd>!</kbd> moves a mail to Spam.</li>
+    <li>All Mail is not downloaded or indexed a second time here (every mail in it is already in the Inbox or a label). Search still finds archived mail: it asks Gmail.</li>
+  </ul>
+
+  <h2>Your keys</h2>
+  <table>
+    <tr><td><kbd>j</kbd> <kbd>k</kbd></td><td>older / newer mail</td></tr>
+    <tr><td><kbd>e</kbd> <kbd>#</kbd> <kbd>!</kbd></td><td>archive, delete, spam</td></tr>
+    <tr><td><kbd>r</kbd> <kbd>a</kbd> <kbd>f</kbd> <kbd>c</kbd></td><td>reply, reply all, forward, write</td></tr>
+    <tr><td><kbd>s</kbd> <kbd>m</kbd> <kbd>z</kbd></td><td>star, mute, undo</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>i</kbd> <kbd>Shift</kbd>+<kbd>u</kbd></td><td>mark read / unread</td></tr>
+    <tr><td><kbd>o</kbd> <kbd>u</kbd> <kbd>/</kbd></td><td>open, back to the list, search</td></tr>
+  </table>
+  <p class="soft">The gear (top right) turns Gmail's keys off and gives Thunderbird's own back.</p>
+
+  <h2>Search with Gmail's words</h2>
+  <p><code>from:anna</code> <code>to:</code> <code>subject:invoice</code> <code>is:unread</code> <code>is:starred</code> <code>has:attachment</code> <code>label:work</code> <code>in:sent</code> <code>before:2026/01/31</code> <code>after:</code> <code>older_than:2w</code> <code>newer_than:3d</code> work in the search box at the top. The results open as the folder "Search" in Local Folders.</p>
+
+  <h2>Writing</h2>
+  <ul>
+    <li>A reply is written above the quoted mail, as in Gmail.</li>
+    <li>After Send, a mail waits 10 seconds: Undo at the bottom of the window brings it back.</li>
+    <li>Snooze is on a mail's menu (right click): it comes back unread at the time you pick. It comes back only while eumail is open, and in Gmail it shows under the label "Snoozed".</li>
+    <li>Your other Gmail addresses ("send as") are added in the gear › Your other addresses.</li>
+  </ul>
+
+  <h2>What stays in Gmail on the web</h2>
+  <ul>
+    <li>Filters, the vacation reply, Gmail's own settings and confidential mode: set them there; they keep working with eumail.</li>
+    <li>Scheduled send at a time: not yet in eumail.</li>
+  </ul>
+</body>
+</html>

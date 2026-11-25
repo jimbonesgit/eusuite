@@ -1078,8 +1078,15 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         val idx = workspaces.indexOf(id)
         if (idx < 0) return
         workspaces.remove(id)
+        val closedNote = wsNotes[id]
+        val closedInMain = wsRoomKeys[id] == null
         wsTabs.remove(id); wsRoomKeys.remove(id); wsTrails.remove(id); wsTitles.remove(id)
         wsNotes.remove(id); wsTitleTabs.remove(id); wsDeep.remove(id)
+        // Closing the tab is leaving its note: an empty untitled one goes, unless
+        // another tab holds it. Main record only (a room's note settles in its room).
+        if (closedNote != null && closedInMain && closedNote !in wsNotes.values) {
+            runCatching { com.eumeter.desktop.store.CabinetOps.finishUntitled(store, closedNote) }
+        }
         if (id == activeWs) restoreWorkspace(workspaces[(idx - 1).coerceAtLeast(0)])
         else persistWorkspaces()
     }
@@ -1159,6 +1166,16 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             restoreWorkspace(activeId)
         } } finally { wsRestored = true }
     }
+    // A LINK FROM OUTSIDE OPENS A NEW TAB (FAM-9; Jim, 2026-11-23: "we don't like new windows always prefer new
+    // tab"): another family app, a second launch, the desktop's eu:// handler. The new tab lands on the home, whose
+    // grid takes the link (FamilyDoor.handed) and opens it as its own links open. Only once the saved tabs are back,
+    // so the restore can't overwrite it.
+    androidx.compose.runtime.DisposableEffect(wsRestored) {
+        if (!wsRestored) return@DisposableEffect onDispose { }
+        val open: (com.eumeter.common.EuLink) -> Unit = { link -> newWorkspace(); com.eumeter.desktop.FamilyDoor.handed.value = link }
+        com.eumeter.desktop.FamilyDoor.newTab = open
+        onDispose { if (com.eumeter.desktop.FamilyDoor.newTab === open) com.eumeter.desktop.FamilyDoor.newTab = null }
+    }
 
     // THE COMPOSE BUTTON (FILING_CABINET_SPEC.md §16): a standing note
     // without the form — made, filed where loose notes go (the drawer
@@ -1177,6 +1194,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     }
     // ── Keyboard shortcuts ────────────────────────────────────────────────
     // Ctrl+1..9,0 jump to a tab · Ctrl+PageUp/PageDown cycle tabs ·
+    // Ctrl+F find in what is open, F3 the next match ·
     // Ctrl+R / F5 refresh from the folder. Field-level commits (Ctrl+Enter,
     // Ctrl+S) live on their editors.
     androidx.compose.runtime.DisposableEffect(store) {
@@ -1209,11 +1227,15 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             if (e.isAltPressed && e.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
                 goBack(); return@handler true
             }
+            // An open find, from wherever the focus is (FindTargets).
+            if (e.key == androidx.compose.ui.input.key.Key.F3) return@handler FindTargets.step(!e.isShiftPressed)
+            if (e.key == androidx.compose.ui.input.key.Key.Escape) return@handler FindTargets.close()
             if (!e.isCtrlPressed) return@handler false
             val digit = digitKeys.indexOf(e.key)
             when {
                 digit in Tab.entries.indices -> { goTo(Tab.entries[digit]); true }
                 e.key == androidx.compose.ui.input.key.Key.R -> { refresh(); true }
+                e.key == androidx.compose.ui.input.key.Key.F && !e.isAltPressed && !e.isShiftPressed -> FindTargets.open()
                 e.key == androidx.compose.ui.input.key.Key.N -> { newLooseNote(); true }
                 e.key == androidx.compose.ui.input.key.Key.T -> { newWorkspace(); true }
                 e.key == androidx.compose.ui.input.key.Key.W -> { closeWorkspace(activeWs); true }
@@ -2126,7 +2148,14 @@ androidx.compose.material3.Icon(
                             // screen is up — never "the screen went away":
                             // a tab still on its note at exit keeps it.
                             onOpenNoteUidChanged = { uid ->
+                                val left = wsNotes[ownerWs]
                                 if (uid == null) wsNotes.remove(ownerWs) else wsNotes[ownerWs] = uid
+                                // This tab really left [left] (another note, or the list) while
+                                // the screen is up: settle it, an empty one deleted, unless
+                                // another tab still has it open.
+                                if (left != null && left != uid && left !in wsNotes.values) {
+                                    runCatching { com.eumeter.desktop.store.CabinetOps.finishUntitled(contentStore, left) }
+                                }
                                 persistWorkspaces()
                             },
                             // Settings → Notes: Save can also mean "back
@@ -2214,7 +2243,11 @@ androidx.compose.material3.Icon(
                         // tags into a record that cannot hold them.
                         Tab.TAGS -> TagsScreen(store)
                         Tab.ROOMS -> RoomsScreen(store, openRoom?.store?.folder?.absolutePath) { dir, name -> openRoomDir(dir, name) }
-                        Tab.SETTINGS -> SettingsScreen(store, onRelink)
+                        Tab.SETTINGS -> SettingsScreen(store, onRelink, onInnerBackChange = { cb ->
+                            // a group's page or a search: Back steps out of it first (EuSettings)
+                            if (cb != null) innerBack = Tab.SETTINGS to cb
+                            else if (innerBack?.first == Tab.SETTINGS) innerBack = null
+                        })
                     }
                     }
                 }

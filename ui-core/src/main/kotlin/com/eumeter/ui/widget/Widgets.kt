@@ -232,6 +232,15 @@ data class WidgetSpec(
     /** LINK: the family link this tile stands for (null when malformed). */
     val link: com.eumeter.common.EuLink? get() = if (kind == WidgetKind.LINK) com.eumeter.common.EuLink.parse(url) else null
 
+    /**
+     * THE TILE STAYS THE WIDGET: choosing the app a Weather tile opens sets
+     * only what its tap opens; the tile keeps the weather mark (Jim,
+     * 2026-11-24: it "changes icon to app instead of the widget just
+     * added"). The other basics wear the app's icon once one is picked, as
+     * he asked of them on 2026-10-28.
+     */
+    val keepsOwnFace: Boolean get() = kind == WidgetKind.WEATHER
+
     /** The site a link stands for, as eubrowser names it: the host, without "www.". "" if there is none. */
     val site: String get() = siteOf(url.ifBlank { desktopTarget })
 

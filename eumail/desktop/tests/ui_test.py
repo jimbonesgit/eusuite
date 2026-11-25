@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Headless test of eumail desktop's own touches (layer/ui: the name and mark, the first
+window's size, the side bar off, the gear, the ✕ over a mail, empty folders, the start page,
+the tab and conversation defaults) — on a COPY of the engine, a throwaway HOME and profile
+(never your install, your profile or ~/.thunderbird), exactly as family_door_test.py runs.
+
+    python3 eumail/desktop/tests/ui_test.py <thunderbird folder>
+
+It starts eumail twice: the second start shows that the size given to the window in the
+first is the size it opens at.
+"""
+import json, os, signal, socket, socketserver, stat, subprocess, sys, tempfile, threading, time
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import family_door_test as D
+
+
+class Smtp(socketserver.StreamRequestHandler):
+    """A stand-in mail server on 127.0.0.1 (TEST ONLY): takes every mail and writes it to a file."""
+    out = None
+
+    def handle(self):
+        w = lambda line: self.wfile.write((line + "\r\n").encode())
+        w("220 test ESMTP")
+        while True:
+            line = self.rfile.readline()
+            if not line:
+                return
+            cmd = line.decode("utf-8", "replace").strip().upper()
+            if cmd.startswith("EHLO"):
+                self.wfile.write(b"250-test\r\n250-8BITMIME\r\n250 SIZE 10000000\r\n")
+            elif cmd.startswith("HELO") or cmd.startswith("MAIL") or cmd.startswith("RCPT") or cmd.startswith("RSET") or cmd.startswith("NOOP"):
+                w("250 ok")
+            elif cmd == "DATA":
+                w("354 go on")
+                data = b""
+                while not data.endswith(b"\r\n.\r\n"):
+                    chunk = self.rfile.readline()
+                    if not chunk:
+                        return
+                    data += chunk
+                n = len(os.listdir(Smtp.out))
+                with open(os.path.join(Smtp.out, f"{n:02d}.eml"), "wb") as f:
+                    f.write(data[:-5])
+                w("250 queued")
+            elif cmd == "QUIT":
+                w("221 bye")
+                return
+            else:
+                w("250 ok")
+
+
+def fake_eumeter(path, got):
+    """A stand-in for eumeter's family socket (TEST ONLY): notes each question, answers ok."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.chmod(os.path.dirname(path), stat.S_IRWXU)
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(path); srv.listen(4)
+
+    def serve():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            with c:
+                line = c.makefile().readline()
+                try:
+                    got.append(json.loads(line))
+                except ValueError:
+                    got.append(line)
+                c.sendall(b'{"ok": true}\n')
+    threading.Thread(target=serve, daemon=True).start()
+    return srv
+
+
+def main():
+    if len(sys.argv) < 2 or not os.path.isfile(os.path.join(sys.argv[1], "thunderbird")):
+        print(__doc__); sys.exit(2)
+    engine = os.path.abspath(sys.argv[1])
+    root = tempfile.mkdtemp(prefix="eumail-ui-test-")
+    home = os.path.join(root, "home")
+    run = tempfile.mkdtemp(prefix="eu-", dir=os.environ.get("EUMAIL_TEST_RUN", "/tmp"))
+    app = os.path.join(home, ".local/share/eumail")
+    os.makedirs(app)
+    D.copy_engine(engine, os.path.join(app, "thunderbird"))
+    env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=run, EUMAIL_HOME=app,
+               XDG_DATA_HOME=os.path.join(home, ".local/share"), XDG_CONFIG_HOME=os.path.join(home, ".config"),
+               XDG_CACHE_HOME=os.path.join(home, ".cache"), MOZ_CRASHREPORTER_DISABLE="1")
+    env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+    subprocess.run([os.path.join(D.DESKTOP, "install.sh")], env=env, check=True, stdout=subprocess.DEVNULL)
+    with open(os.path.join(app, "layer", "eumail.cfg"), "a") as f:   # TEST ONLY, in the throwaway copy
+        f.write(open(os.path.join(HERE, "ui_selftest.js")).read())
+
+    profile = os.path.join(app, "profile")
+    box = os.path.join(profile, "Mail", "pop.example.invalid")
+    os.makedirs(box, exist_ok=True); os.makedirs(os.path.join(profile, "Mail", "Local Folders"), exist_ok=True)
+    with open(os.path.join(box, "Inbox"), "w") as f:
+        for frm, subj, mid, date in D.MAILS:
+            f.write(f"From - Thu Nov 19 10:00:00 2026\nFrom: {frm}\nTo: me@example.invalid\nSubject: {subj}\n"
+                    f"Date: {date}\nMessage-ID: <{mid}>\nX-Mozilla-Status: 0000\nX-Mozilla-Status2: 00000000\n\nHello.\n\n")
+    open(os.path.join(box, "Receipts"), "w").close()          # a folder with nothing in it
+    with open(os.path.join(box, "Kept"), "w") as f:            # a folder with one mail
+        f.write("From - Thu Nov 19 10:00:00 2026\nFrom: Dora <dora@example.invalid>\nTo: me@example.invalid\nSubject: Kept\n"
+                "Date: Thu, 19 Nov 2026 09:00:00 +0000\nMessage-ID: <kept@example.invalid>\nX-Mozilla-Status: 0001\nX-Mozilla-Status2: 00000000\n\nHello.\n\n")
+    prefs = dict(D.PREFS); prefs.pop("mailnews.start_page.enabled", None)
+    # TEST ONLY: a mail server on this machine for the composer's sends (nothing leaves it)
+    Smtp.out = os.path.join(root, "smtp"); os.makedirs(Smtp.out)
+    smtp = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Smtp); smtp.daemon_threads = True
+    threading.Thread(target=smtp.serve_forever, daemon=True).start()
+    prefs.update({"mail.smtpservers": "smtp1", "mail.smtp.defaultserver": "smtp1", "mail.smtpserver.smtp1.hostname": "127.0.0.1",
+                  "mail.smtpserver.smtp1.port": smtp.server_address[1], "mail.smtpserver.smtp1.authMethod": 1,
+                  "mail.smtpserver.smtp1.try_ssl": 0, "mail.smtpserver.smtp1.username": "", "mail.identity.id1.smtpServer": "smtp1",
+                  "mail.identity.id1.compose_html": True})
+    # TEST ONLY: a stand-in eumeter on the family socket, and a program that says it opens text files
+    asked = []
+    eumeter = fake_eumeter(os.path.join(run, "eu", "eumeter.sock"), asked)
+    marker = os.path.join(root, "opened-with.txt")
+    viewer = os.path.join(root, "test-viewer.sh")
+    with open(viewer, "w") as f:
+        f.write(f"#!/bin/sh\ncp \"$1\" {json.dumps(marker)}\n")
+    os.chmod(viewer, 0o755)
+    apps = os.path.join(home, ".local/share/applications"); os.makedirs(apps, exist_ok=True)
+    with open(os.path.join(apps, "test-viewer.desktop"), "w") as f:
+        f.write(f"[Desktop Entry]\nType=Application\nName=Test viewer\nExec={viewer} %f\nMimeType=text/plain;\n")
+    with open(os.path.join(profile, "user.js"), "w") as f:
+        for k, v in prefs.items():
+            f.write(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n")
+
+    failures = []
+
+    def check(name, ok, got=None):
+        print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"   got: {got}"))
+        if not ok: failures.append(name)
+
+    def start(no):
+        log = open(os.path.join(root, f"thunderbird-{no}.log"), "w")
+        tb = subprocess.Popen([os.path.join(home, ".local/bin/eumail"), "--headless"], env=dict(env, EUMAIL_TEST_RUN_NO=str(no)),
+                              stdout=log, stderr=log, start_new_session=True)
+        path = os.path.join(profile, f"eumail-test-ui-{no}.json")
+        def done():
+            try: return json.load(open(path)).get("stage") == "done"
+            except (OSError, ValueError): return False
+        D.until(done, 90)
+        try:
+            os.kill(tb.pid, signal.SIGTERM); tb.wait(20)
+        except Exception:
+            os.killpg(tb.pid, signal.SIGKILL)
+        log.close()
+        try: return json.load(open(path))
+        except (OSError, ValueError): return {}
+
+    r = start(1)
+    print("     first start:", json.dumps(r, indent=1))
+    check("the self-test ran without an error", bool(r) and not r.get("errors"), r.get("errors"))
+    check("name: the window's title says eumail, not Thunderbird", "eumail" in r.get("title", "") and "Thunderbird" not in r.get("title", ""), r.get("title"))
+    check("name: Thunderbird's older texts", r.get("brandProps") == "eumail", r.get("brandProps"))
+    check("name: Thunderbird's newer texts, and the line that says what eumail is", "eumail is Mozilla Thunderbird" in (r.get("brandFluent") or ""), r.get("brandFluent"))
+    check("name: About's title", "eumail" in (r.get("aboutTitle") or ""), r.get("aboutTitle"))
+    check("mark: the logo asked of Thunderbird is ours", "eumail-ui/brand/icon48.png" in r.get("logo", "") and "eumail-ui/brand/about-logo.svg" in r.get("logoSvg", ""), [r.get("logo"), r.get("logoSvg")])
+    check("first window: an ordinary size, not maximised", r.get("stored", {}).get("sizemode") == "normal" and 0 < int(r.get("stored", {}).get("width") or 0) <= 1180, r.get("stored"))
+    check("side bar hidden at first", r.get("spacesHidden") is True, r.get("spacesHidden"))
+    check("gear at the top right, before Thunderbird's menu button", bool(r.get("gear") and r.get("gearBeforeAppMenu")), r)
+    menu = r.get("gearMenu") or []
+    check("gear: empty folders, conversation, side bar, checking, other addresses, Open settings last",
+          menu[-1:] == ["Open settings"] and "Conversation view" in menu and "Show empty folders" in menu and any(m.startswith("Side bar") for m in menu)
+          and any("Test account: " in m for m in menu) and any(m.startswith("Your other addresses") for m in menu), menu)
+    check("checking said in words", r.get("checked") == ["Test account: only when you ask (Get Messages)"], r.get("checked"))
+    check("start page is eumail's own file", r.get("startPage", "").startswith("file://") and r.get("startPage", "").endswith("/eumail-ui/start.html"), r.get("startPage"))
+    check("tab bar always shown; a mail opens in a tab", r.get("autoHide") is False and r.get("openBehavior") == 2, [r.get("autoHide"), r.get("openBehavior")])
+    check("conversation view on", r.get("conversation") is True, r.get("conversation"))
+    fo = r.get("folders") or {}
+    check("folders: the empty one is left out", bool(fo.get("Receipts", {}).get("hidden")) and fo.get("Receipts", {}).get("display") == "none", fo)
+    check("folders: Inbox, Bin and a folder with mail stay", all(k in fo and not fo[k]["hidden"] for k in ("Inbox", "Kept")) and not any(v["hidden"] for k, v in fo.items() if k in ("Trash", "Sent", "Drafts")), fo)
+    check("folders: Show empty folders shows all", r.get("foldersShownAll") is True, r.get("foldersShownAll"))
+    check("✕: not there with no mail open", r.get("closeBar") is True and r.get("closeBarBefore") == "none", [r.get("closeBar"), r.get("closeBarBefore")])
+    check("✕: there while a mail is shown", r.get("mailShown") is True and (r.get("closeBarWhileShown") == "flex" or r.get("conversationShown")), [r.get("mailShown"), r.get("closeBarWhileShown"), r.get("conversationShown")])
+    ac = r.get("afterClose") or {}
+    check("✕: nothing selected, a plain area", ac.get("selected") == 0 and ac.get("message") and ac.get("multi") and ac.get("web") and ac.get("bar") == "none", ac)
+    ar = r.get("afterResize") or {}
+    check("a size given to the window is written down", str(ar.get("width")) == "940" and str(ar.get("height")) == "640", ar)
+
+    d = r.get("defaults") or {}
+    check("defaults: reply above the quote, signature above it, one archive folder",
+          d.get("replyOnTop") == 1 and d.get("sigBottom") is False and d.get("archive") == 0, d)
+    check("defaults: two-line mail list, three when the gear says so", d.get("rows") == 2 and d.get("rowsOff") == 3, d)
+    check("dark by default (Thunderbird's dark theme; the look is dark)", d.get("theme") == "thunderbird-compact-dark@mozilla.org" and r.get("dark") is True, [d.get("theme"), r.get("dark")])
+    check("no policy (no \"managed by an organization\"); the profile's extensions are looked at, not held",
+          d.get("managed") is False and d.get("scan") == 5 and d.get("autoDisable") == 14, d)
+    check("gear: Dark · Light · As the device, keys, undo send, labels, Coming from Gmail",
+          all(x in menu for x in ("Dark", "Light", "As the device", "Gmail labels under a mail", "Coming from Gmail"))
+          and any(m.startswith("Gmail's keys") for m in menu) and any(m.startswith("Undo send") for m in menu), menu)
+    check("keys: j goes to the next mail and junks nothing", (r.get("keyJ") or {}).get("index") == 1 and (r.get("keyJ") or {}).get("junked") is False
+          and (r.get("keyJ") or {}).get("rows") == (r.get("keyJ") or {}).get("rowsBefore"), r.get("keyJ"))
+    check("keys: k goes back, s stars", r.get("keyK") == 0 and r.get("keyS") is True, [r.get("keyK"), r.get("keyS")])
+    check("keys: turned off, Thunderbird's own keys act (f = next)", r.get("keysOff") == 1, r.get("keysOff"))
+    check("keys: Gmail's map; Shift+letter left to Thunderbird",
+          r.get("keyMap") == ["cmd_nextMsg", "cmd_previousMsg", "cmd_archive", "cmd_delete", "cmd_reply", "cmd_replyall", "cmd_newMessage", "cmd_markAsFlagged", "search", "close"]
+          and r.get("keyShiftLetter") is None, [r.get("keyMap"), r.get("keyShiftLetter")])
+    sa, sb = r.get("snoozeAway") or {}, r.get("snoozeBack") or {}
+    check("snooze: the mail leaves the Inbox for Snoozed", sa.get("inInbox") is False and sa.get("inSnoozed") is True, sa)
+    check("snooze: back in the Inbox, unread, when its time comes", r.get("snoozeWoke") == 1 and sb.get("inInbox") and sb.get("unread") and not sb.get("inSnoozed"), [r.get("snoozeWoke"), sb])
+    check("snooze: Gmail's choices on a Monday morning", len(r.get("snoozeTimes") or []) == 4, r.get("snoozeTimes"))
+    lb = r.get("labels") or {}
+    check("labels: a Gmail mail's labels under its header", lb.get("text") == "Labels: Inbox · Work · Important" and lb.get("hidden") is False, lb)
+    check("labels: names read from Gmail's form", r.get("labelNames") == ["Inbox", "My label", "Starred"], r.get("labelNames"))
+    se = r.get("search") or {}
+    check("search: Gmail's words are told apart from plain words", se.get("words") is True, se)
+    check("search: from:, subject:, a word with from:, has:attachment, in:",
+          se.get("fromAnna") == 1 and se.get("subject") == 1 and se.get("plain") == 1 and se.get("attachment") == 0 and se.get("inKept") == 1 and se.get("folder") == "Search", se)
+    check("search: typed into the search box at the top", se.get("box") is True and se.get("fromBox") == 1, se)
+    un = r.get("undo") or {}
+    check("undo send: the mail waits, the strip says so", un.get("held") is True and "Undo test" in (un.get("bar") or ""), un)
+    check("undo send: Undo brings the window back, nothing sent", (un.get("afterUndo") or {}).get("open") is True and (un.get("afterUndo") or {}).get("bar") is False
+          and (un.get("afterUndo") or {}).get("sending") is False, un)
+    check("the Coming from Gmail page is laid beside the engine", os.path.isfile(os.path.join(app, "thunderbird", "eumail-ui", "gmail.html")))
+
+    cm = r.get("compose") or {}
+    check("compose: Thunderbird's compose kinds come to eumail; the command line too", cm.get("dock") is True and cm.get("routed") is True and bool(cm.get("commandLine")), cm)
+    check("compose: Write opens a pane in the main window, no window", cm.get("opened") is True and cm.get("noWindow") is True and cm.get("parent") == "eumail-compose-dock", cm)
+    co = cm.get("corner") or {}
+    check("compose: at the bottom right, over the mail area", 0 <= co.get("right", -1) <= 40 and 0 <= co.get("gapBottom", -1) <= 40 and co.get("overMail") is True, co)
+    check("compose: typing in it writes, and the mail list does not move (no single keys)", cm.get("typed") == "jk" and cm.get("listStill") is True, cm)
+    check("compose: the bar says “Pane test — to Anna”; folds to a bar", cm.get("title") == "Pane test — to Anna" and cm.get("folded") is True, cm)
+    t = cm.get("tab") or {}
+    check("compose: into a tab (never a window) and back to the corner", t.get("mode") == "eumailCompose" and t.get("title") == "Pane test — to Anna" and t.get("inside") is True
+          and t.get("windows") is True and cm.get("back") is True, [t, cm.get("back")])
+    check("compose: saved in Drafts, saved again = one copy", cm.get("draft1") == 1 and cm.get("draft2") == 1, [cm.get("draft1"), cm.get("draft2")])
+    check("compose: a second pane stands to the left; Discard removes it", cm.get("stacked") is True and cm.get("afterDiscard") == 1, cm)
+    check("compose: Send waits for Undo; Undo brings it back", (cm.get("held") or {}).get("hidden") is True and "Pane test" in ((cm.get("held") or {}).get("bar") or "") and cm.get("undone") is True, cm)
+    se = cm.get("sent") or {}
+    check("compose: sent by Thunderbird, a Sent copy kept, the draft gone", se.get("sentFlag") is True and se.get("sentCopy") == 1 and se.get("drafts") == 0, [se, cm.get("sendNote")])
+    mails = {}
+    for n in sorted(os.listdir(Smtp.out)):
+        raw = open(os.path.join(Smtp.out, n), "rb").read().decode("utf-8", "replace")
+        subj = next((l[9:].strip() for l in raw.split("\r\n") if l.lower().startswith("subject: ")), "")
+        mails[subj] = raw
+    print("     mails the test's server got:", list(mails))
+    pt = mails.get("Pane test", "")
+    check("compose: the mail as sent: from the identity, to Anna, the text, the file", "To: Anna <anna@example.invalid>" in pt and "From: Test Person <me@example.invalid>" in pt
+          and "Hello from the pane." in pt and "notes.txt" in pt, pt[:1500])
+    rp = cm.get("reply") or {}
+    check("reply (Gmail's r): to the sender, Re:, quote folded under the text, in a pane",
+          rp.get("to") == "Carla <carla@example.invalid>" and rp.get("subject") == "Re: The plan for the garden" and rp.get("quote") is True
+          and rp.get("quoteBtn") is True and rp.get("windows") is True, rp)
+    rm = mails.get("Re: The plan for the garden", "")
+    check("reply: In-Reply-To and References name the mail; the quote is in it; the mail is marked replied",
+          "In-Reply-To: <garden@example.invalid>" in rm and "References: <garden@example.invalid>" in rm and "wrote:" in rm and "Sounds good." in rm and rp.get("replied") is True, [rp, rm[:1500]])
+    fw = cm.get("forward") or {}
+    check("forward (Gmail's f): Fwd:, the mail under the text, To empty", fw.get("subject") == "Fwd: The plan for the garden" and fw.get("body") is True and fw.get("to") == "", fw)
+    ro = cm.get("reopened") or {}
+    check("a draft opened from Drafts comes back into a pane; Discard takes it out of Drafts",
+          ro.get("subject") == "Draft again" and "ben@example.invalid" in (ro.get("to") or "") and ro.get("text") is True and ro.get("windows") is True and ro.get("draftsAfterDiscard") == 0, ro)
+    check("mailto: and -compose read", cm.get("mailto") == ["anna@example.invalid", "Hi there", "ben@example.invalid", "Line 1"] and cm.get("composeArg") == ["carla@example.invalid", "Dinner tonight?"], cm)
+    fo = cm.get("fromOutside")
+    check("eumail -compose (eu://eumail/compose) opens a pane, not a window", fo is None or (fo.get("to") == "dora@example.invalid" and fo.get("subject") == "From outside" and fo.get("prevented") is True and fo.get("windows") is True), fo)
+    check("templates: saved from a pane, put into another (subject and text)", cm.get("template") == {"found": True, "subject": "Canned answer", "text": True}, cm.get("template"))
+    check("compose: the gear turns it off; Shift and templates go to Thunderbird's window", cm.get("offTakes") is False and cm.get("takes") == [True, False, False], cm)
+    gm = cm.get("gear") or []
+    check("gear: Write in the main window, replies there too, Send later, Scheduled mails, labels, eumeter, Open with",
+          all(x in gm for x in ("Write in the main window", "Replies and forwards there too", "Send later (beside Send)", "Edit Gmail labels from a mail"))
+          and any(m.startswith("Scheduled mails") for m in gm) and any(m.startswith("eumeter on a mail") for m in gm) and any("Open with" in m for m in gm), gm)
+    sl = r.get("later") or {}
+    check("send later: Gmail's choices (tomorrow morning, afternoon, Monday morning)", sl.get("times") == ["Tomorrow morning 2 8", "Tomorrow afternoon 2 13", "Monday morning 1 8"], sl.get("times"))
+    check("send later: listed, kept in Drafts, the pane closed; nothing sent early", sl.get("listed") == ["Scheduled test"] and sl.get("inDrafts") == 1 and sl.get("paneGone") is True and sl.get("early") == 0, sl)
+    check("send later: sent at its time, off the list, out of Drafts, a Sent copy", sl.get("sent") == 1 and sl.get("after") == 0 and sl.get("draftsAfter") == 0 and sl.get("sentCopy") == 1 and "Scheduled test" in mails, [sl, list(mails)])
+    check("send later: cancelled = not sent, still in Drafts", sl.get("cancelled") == {"sent": 0, "list": 0, "drafts": 1} and "Cancelled test" not in mails, sl.get("cancelled"))
+    le = r.get("labelEdit") or {}
+    check("labels: the choices are Inbox and the person's folders, not the Bin", (le.get("choices") or [])[:1] == ["Inbox"] and "Receipts" in (le.get("choices") or []) and "Trash" not in (le.get("choices") or []), le)
+    check("labels: adding copies the mail into the label; removing takes only that copy", (le.get("added") or {}).get("inReceipts") is True and (le.get("added") or {}).get("inInbox") is True
+          and '"Receipts"' in ((le.get("added") or {}).get("labels") or "") and (le.get("removed") or {}).get("inReceipts") is False and (le.get("removed") or {}).get("inInbox") is True
+          and "Receipts" not in ((le.get("removed") or {}).get("labels") or ""), le)
+    check("labels: Thunderbird's copy of the labels written back", le.get("withLabel") == ['"\\\\Inbox"', '"\\\\Inbox" "My label"', '"\\\\Inbox"'], le.get("withLabel"))
+    fm = r.get("family") or {}
+    check("eumeter: the mail's link", fm.get("link") == "eu://eumail/thread/lunch1%40example.invalid", fm)
+    cap = next((a for a in asked if isinstance(a, dict) and a.get("op") == "capture"), None)
+    check("eumeter: Remind me sends eumeter's capture (reminder, text, time, link) and says it was taken",
+          bool(cap) and cap.get("app") == "eumail" and cap.get("kind") == "reminder" and cap.get("text", "") == "Lunch on Friday? — Anna"
+          and cap.get("link") == "eu://eumail/thread/lunch1%40example.invalid" and isinstance(cap.get("at"), int) and "eumeter has the reminder" in (fm.get("reply") or ""), [asked, fm])
+    check("eumeter / labels: on a mail's menu", fm.get("menu") == [True, True, True, True], fm.get("menu"))
+    ow = r.get("openWith") or {}
+    check("open with: the programs that open the kind are listed", "Test viewer" in (ow.get("apps") or []) and ow.get("menu") is True, ow)
+    D.until(lambda: os.path.exists(marker), 15)
+    check("open with: the attachment opened with the program chosen", ow.get("attachment") == "notes.txt" and os.path.exists(marker) and open(marker).read() == "eumail notes\n", ow)
+
+    r2 = start(2)
+    print("     second start:", json.dumps(r2))
+    check("second start: opens at the size it was given", r2.get("outer") == [940, 640] and r2.get("stored", {}).get("width") == "940", r2)
+    check("second start: the first-run size is not applied again", r2.get("stored", {}).get("sizemode") in ("normal", ""), r2.get("stored"))
+    check("nothing under ~/.thunderbird", not os.path.exists(os.path.join(home, ".thunderbird")), "~/.thunderbird was made")
+    smtp.shutdown(); eumeter.close()
+    print("     logs:", root)
+    print("PASSED" if not failures else f"FAILED: {failures}")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

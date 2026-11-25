@@ -344,7 +344,7 @@ fun buildLogState(
         is MetricScope.All -> source.metrics
     }.filter { it.id !in roomOwnedMetricIds }
 
-    val dayFmt = SimpleDateFormat("EEEE d MMMM yyyy", Locale.getDefault())
+    val dayFmt = SimpleDateFormat(com.eumeter.common.EuDate.WITH_LONG_DAY, Locale.getDefault())
     val zone = java.util.TimeZone.getDefault()
     val days = filtered
         .sortedByDescending { it.timestamp }

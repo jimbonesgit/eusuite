@@ -647,7 +647,7 @@ private fun RunFacts(run: RunRow, large: Boolean) {
         Column {
             if (large) Text(TimeText.watch(run.elapsedMs), style = Tabular, fontSize = 56.sp, fontWeight = FontWeight.Light)
             else Text(TimeText.watch(run.elapsedMs), style = Tabular.merge(MaterialTheme.typography.headlineSmall))
-            Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(run.started)) + com.eumeter.look.EuClock.phrase(" · ${clockTime(run.started)}–${clockTime(run.ended)}") +
+            Text(com.eumeter.common.EuDate.date(run.started) + com.eumeter.look.EuClock.phrase(" · ${clockTime(run.started)}–${clockTime(run.ended)}") +
                 (if (run.pausedMs >= 1000) " · paused ${TimeText.length(run.pausedMs)}" else ""),
                 style = if (large) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             if (run.tags.isNotEmpty()) Text(run.tags.joinToString(", "), style = if (large) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = c.primary)
@@ -894,7 +894,7 @@ private fun dayName(day: Long): String {
     return when (day) {
         today -> "Today"
         yesterday -> "Yesterday"
-        else -> DateFormat.getDateInstance(DateFormat.FULL).format(Date(day))
+        else -> java.text.SimpleDateFormat(com.eumeter.common.EuDate.WITH_LONG_DAY).format(Date(day))
     }
 }
 

@@ -29,20 +29,36 @@ if [ ! -x "$TB/thunderbird" ]; then
 fi
 
 # Lay the layer. cmp first: an unchanged file is not rewritten, so a
-# running copy never sees its files swapped under it.
+# running copy never sees its files swapped under it. A changed file is
+# written beside and renamed over, never written into: the old file is
+# replaced whole, and a file shared by a hard link (the tests' copy of an
+# engine) is never changed for the other names it has.
 lay() { # lay <from> <to>
   [ -f "$1" ] || return 0
   mkdir -p "$(dirname "$2")"
-  cmp -s "$1" "$2" || cp "$1" "$2"
+  cmp -s "$1" "$2" || { cp "$1" "$2.eumail-new" && mv -f "$2.eumail-new" "$2"; }
 }
 lay_text() { # lay_text <text> <to>
   mkdir -p "$(dirname "$2")"
-  [ -f "$2" ] && [ "$(cat "$2")" = "$1" ] || printf '%s\n' "$1" > "$2"
+  [ -f "$2" ] && [ "$(cat "$2")" = "$1" ] || { printf '%s\n' "$1" > "$2.eumail-new" && mv -f "$2.eumail-new" "$2"; }
 }
 lay "$LAYER/autoconfig.js" "$TB/defaults/pref/autoconfig.js"
 lay "$LAYER/eumail.cfg"    "$TB/eumail.cfg"
-# policies.json installs the family door (the MailExtension) from eumail's own folder.
-lay_text "$(sed "s#@XPI@#$XPI#g" "$LAYER/policies.json")" "$TB/distribution/policies.json"
+# eumail's own module, pages and brand files (layer/ui): beside the engine,
+# where eumail.cfg looks for them. File by file, so a running copy never
+# sees an unchanged file rewritten.
+if [ -d "$LAYER/ui" ]; then
+  (cd "$LAYER/ui" && find . -type f) | while IFS= read -r f; do lay "$LAYER/ui/$f" "$TB/eumail-ui/$f"; done
+fi
+# The family door (the MailExtension) goes into the profile's own extensions folder, where
+# Thunderbird finds it at start (eumail.cfg: extensions.startupScanScopes / autoDisableScopes)
+# and takes a changed copy as an update. Until 2026-11-23 a policies.json in the engine
+# installed it, and any policy makes Settings say "managed by an organization": the one eumail
+# laid is taken away (only ours: a file naming the door's extension; never anyone else's).
+lay "$XPI" "$PROFILE/extensions/family@eumail.eumeter.com.xpi"
+if [ -f "$TB/distribution/policies.json" ] && grep -q 'family@eumail.eumeter.com' "$TB/distribution/policies.json"; then
+  rm -f "$TB/distribution/policies.json"
+fi
 
 # The family door's native-messaging manifest: tells Thunderbird which
 # program the door's extension may start, and that only that extension may.
@@ -62,6 +78,7 @@ lay_text "{
 # belong to the PERSON. eumail's rules live in their own two files; the
 # person's files only gain one @import line at the top.
 mkdir -p "$PROFILE/chrome"
+lay "$LAYER/chrome/eumail-tokens.css"  "$PROFILE/chrome/eumail-tokens.css"
 lay "$LAYER/chrome/eumail-chrome.css"  "$PROFILE/chrome/eumail-chrome.css"
 lay "$LAYER/chrome/eumail-content.css" "$PROFILE/chrome/eumail-content.css"
 pull_in() { # pull_in <person's file> <eumail's file>

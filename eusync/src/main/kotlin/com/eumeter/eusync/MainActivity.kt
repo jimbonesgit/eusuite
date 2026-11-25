@@ -7,6 +7,16 @@ import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuSection
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuTopBar
+import com.eumeter.look.EuSetting
+import com.eumeter.look.EuSettingAnchor
+import com.eumeter.look.EuSettingsGroup
+import com.eumeter.look.EuSettingsPages
+import com.eumeter.look.rememberEuSettingsState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Refresh
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -2800,59 +2810,106 @@ private fun HomeScreen(
             },
         )
     }
-    // ── Settings: full control, on one page ──────────────────────────────
+    // ── Settings: full control ───────────────────────────────────────────
     // Everything here already existed on home (the switch in the record's
     // card, the links at the foot); this gathers it where the gear's "Open
     // settings" leads, in the family's settings rows. Home keeps its own.
+    // SETTINGS, ORGANISED (FAM-6, 2026-11-23): the family's settings pages
+    // (eu-look EuSettings): a few groups with an icon and one line of what is
+    // inside, a search over every setting, a page per group. Every row is the
+    // one that stood in the single column before: none removed, none renamed.
+    // Appearance (one row) shares a page with the checks.
     if (showSettings) {
-        BackHandler { showSettings = false }
-        Surface(Modifier.fillMaxSize(), color = EuColors.BackgroundDeep) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                EuTopBar("Settings", onBack = { showSettings = false })
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                ) {
-                    if (mainEntry != null) {
-                        EuSection("Your record")
-                        EuSwitchRow(
-                            "Runs on its own", !paused, { onSetPaused(!it) },
-                            about = if (paused) "Paused: nothing runs on its own until this is back on. Quick sync and Full check still work."
-                            else "Every 15 minutes for recent changes; a proper check overnight.",
-                        )
-                        val wifiCtx = LocalContext.current
-                        var wifiOnly by remember { mutableStateOf(EusyncStore.get(wifiCtx).wifiOnlyFullCheck) }
-                        EuSwitchRow(
-                            "Full check on Wi-Fi only", wifiOnly,
-                            { wifiOnly = it; EusyncStore.get(wifiCtx).wifiOnlyFullCheck = it },
-                            about = if (wifiOnly) "The overnight check waits for Wi-Fi. Quick syncs still use mobile data; a Full check pressed here always runs."
-                            else "The overnight check may use mobile data.",
-                        )
-                        EuNavRow("Quick sync", onClick = { showSettings = false; onQuickSync() }, about = "Exchanges what changed recently — a few seconds.")
-                        EuNavRow("Full check", onClick = { showSettings = false; onSyncRecord() }, about = "Compares every file here and in the folder.")
-                        Spacer(Modifier.height(20.dp))
-                    }
-                    EuSection("What has happened")
-                    EuNavRow("Sync history", onClick = { showSyncLog = true })
+        val pages = rememberEuSettingsState()
+        BackHandler { if (!pages.back()) showSettings = false }
+        val gap = @Composable { Spacer(Modifier.height(20.dp)) }
+        val trackedCtx = LocalContext.current
+        val eumeterHere = com.eumeter.seam.EuSeam.installed(trackedCtx, com.eumeter.common.EuApps.EUMETER)
+        val groups: List<EuSettingsGroup> = listOfNotNull(
+            if (mainEntry == null) null else EuSettingsGroup(
+                "record", "Your record", "Runs on its own, Wi-Fi only, Quick sync, Full check.", Icons.Outlined.Refresh,
+                listOf(
+                    EuSetting("Runs on its own", "pause paused automatic every 15 minutes overnight"),
+                    EuSetting("Full check on Wi-Fi only", "mobile data overnight"),
+                    EuSetting("Quick sync", "sync now recent changes"), EuSetting("Full check", "compare every file"),
+                ),
+            ) {
+                EuSection("Your record")
+                EuSettingAnchor("Runs on its own") {
+                    EuSwitchRow(
+                        "Runs on its own", !paused, { onSetPaused(!it) },
+                        about = if (paused) "Paused: nothing runs on its own until this is back on. Quick sync and Full check still work."
+                        else "Every 15 minutes for recent changes; a proper check overnight.",
+                    )
+                }
+                EuSettingAnchor("Full check on Wi-Fi only") {
+                    val wifiCtx = LocalContext.current
+                    var wifiOnly by remember { mutableStateOf(EusyncStore.get(wifiCtx).wifiOnlyFullCheck) }
+                    EuSwitchRow(
+                        "Full check on Wi-Fi only", wifiOnly,
+                        { wifiOnly = it; EusyncStore.get(wifiCtx).wifiOnlyFullCheck = it },
+                        about = if (wifiOnly) "The overnight check waits for Wi-Fi. Quick syncs still use mobile data; a Full check pressed here always runs."
+                        else "The overnight check may use mobile data.",
+                    )
+                }
+                EuSettingAnchor("Quick sync") { EuNavRow("Quick sync", onClick = { showSettings = false; onQuickSync() }, about = "Exchanges what changed recently — a few seconds.") }
+                EuSettingAnchor("Full check") { EuNavRow("Full check", onClick = { showSettings = false; onSyncRecord() }, about = "Compares every file here and in the folder.") }
+            },
+            EuSettingsGroup(
+                "happened", "What has happened", "Sync history, conflicts, devices" + (if (eumeterHere) ", what is recorded." else "."), Icons.AutoMirrored.Outlined.List,
+                listOf(
+                    EuSetting("Sync history", "log runs carried"), EuSetting("Conflicts", "two versions"), EuSetting("Devices", "phones computers revoke"),
+                ) + (if (eumeterHere) listOf(EuSetting("What is recorded", "tracked data kinds switches eumeter")) else emptyList()),
+            ) {
+                EuSection("What has happened")
+                EuSettingAnchor("Sync history") { EuNavRow("Sync history", onClick = { showSyncLog = true }) }
+                EuSettingAnchor("Conflicts") {
                     EuNavRow(
                         "Conflicts" + (if (conflictsWaiting > 0) " ($conflictsWaiting)" else ""), onClick = onOpenConflicts,
                         about = "Files that ended up with two versions; nothing is deleted.",
                     )
-                    EuNavRow("Devices" + (if (deviceCount > 0) " ($deviceCount)" else ""), onClick = onOpenDevices)
-                    Spacer(Modifier.height(20.dp))
-                    EuSection("Names and places")
-                    EuNavRow("Names & identity", onClick = { showIdentity = true }, about = "Your name in rooms, and this device's name.")
-                    EuNavRow("Change eumeter folder", onClick = { showSettings = false; onChangeBaseFolder() })
-                    EuNavRow("Switch Google account", onClick = { showSettings = false; onSwitchAccount() }, about = accountName?.let { "Signed in: $it" })
-                    Spacer(Modifier.height(20.dp))
+                }
+                EuSettingAnchor("Devices") { EuNavRow("Devices" + (if (deviceCount > 0) " ($deviceCount)" else ""), onClick = onOpenDevices) }
+                // eumeter's "What is recorded" (docs/TRACKED.md): every kind of data the eu apps keep or send, with its switch
+                if (eumeterHere) EuSettingAnchor("What is recorded") {
+                    EuNavRow(
+                        "What is recorded",
+                        onClick = { com.eumeter.seam.EuSeam.open(trackedCtx, com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUMETER.name, "page", "tracked")) },
+                        about = "In eumeter: every kind of data the eu apps keep or send, each with its switch.",
+                    )
+                }
+            },
+            EuSettingsGroup(
+                "names", "Names and places", "Your name and this device's, the eumeter folder, the Google account.", Icons.Outlined.Person,
+                listOf(
+                    EuSetting("Names & identity", "your name rooms device name"), EuSetting("Change eumeter folder", "base folder location"),
+                    EuSetting("Switch Google account", "Drive sign in signed"),
+                ),
+            ) {
+                EuSection("Names and places")
+                EuSettingAnchor("Names & identity") { EuNavRow("Names & identity", onClick = { showIdentity = true }, about = "Your name in rooms, and this device's name.") }
+                EuSettingAnchor("Change eumeter folder") { EuNavRow("Change eumeter folder", onClick = { showSettings = false; onChangeBaseFolder() }) }
+                EuSettingAnchor("Switch Google account") { EuNavRow("Switch Google account", onClick = { showSettings = false; onSwitchAccount() }, about = accountName?.let { "Signed in: $it" }) }
+            },
+            EuSettingsGroup(
+                "more", "Appearance and checks", "Colour tones, the connection check, diagnostics.", Icons.Outlined.Build,
+                listOf(
+                    EuSetting("Appearance", "colour tones theme"), EuSetting("Connection check", "network internet reach Drive"),
+                    EuSetting("Diagnostics", "Drive sharing test build time developer"),
+                ),
+            ) {
+                EuSettingAnchor("Appearance") {
                     EuSection("Appearance")
                     com.eumeter.look.EuTonesRow()
-                    Spacer(Modifier.height(20.dp))
-                    EuSection("Checks")
-                    // What these find is said on home (its status lines), so they go back there.
-                    EuNavRow("Connection check", onClick = { showSettings = false; onConnCheck() })
-                    // DEVELOPER LEFTOVERS, FOLDED: the Drive sharing experiment
-                    // and the build time are for someone diagnosing eusync,
-                    // never in front of everyone (walkthrough 2026-11-21).
+                }
+                gap()
+                EuSection("Checks")
+                // What these find is said on home (its status lines), so they go back there.
+                EuSettingAnchor("Connection check") { EuNavRow("Connection check", onClick = { showSettings = false; onConnCheck() }) }
+                // DEVELOPER LEFTOVERS, FOLDED: the Drive sharing experiment
+                // and the build time are for someone diagnosing eusync,
+                // never in front of everyone (walkthrough 2026-11-21).
+                EuSettingAnchor("Diagnostics") {
                     var diagnosticsOpen by remember { mutableStateOf(false) }
                     Spacer(Modifier.height(12.dp))
                     com.eumeter.look.EuFoldHeader("Diagnostics", count = 2, isOpen = diagnosticsOpen) {
@@ -2866,8 +2923,12 @@ private fun HomeScreen(
                             color = EuColors.OnSurfaceMuted,
                         )
                     }
-                    Spacer(Modifier.height(24.dp))
                 }
+            },
+        )
+        Surface(Modifier.fillMaxSize(), color = EuColors.BackgroundDeep) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                EuSettingsPages(groups, pages, onBack = { showSettings = false })
             }
         }
     }

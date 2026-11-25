@@ -55,8 +55,8 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             fi
             f="${'$'}lib/eumessages.desktop"
             if [ -f "${'$'}lib/eumessages.png" ]; then
-                cp "${'$'}lib/eumessages.png" "${'$'}lib/eumessages-mark-0.1.png"
-                sed -i 's|^Icon=.*|Icon=/opt/eumessages/lib/eumessages-mark-0.1.png|' "${'$'}f"
+                cp "${'$'}lib/eumessages.png" "${'$'}lib/eumessages-mark-2.png"
+                sed -i 's|^Icon=.*|Icon=/opt/eumessages/lib/eumessages-mark-2.png|' "${'$'}f"
             fi
             sed -i '/^StartupWMClass=/d' "${'$'}f"
             echo 'StartupWMClass=eumessages' >> "${'$'}f"

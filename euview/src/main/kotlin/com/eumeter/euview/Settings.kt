@@ -41,7 +41,8 @@ import com.eumeter.ui.files.FileViewerPrefs
  * SharedPreferences on this device only. The viewer-facing part reaches the
  * shared viewers as [FileViewerPrefs]; theme and accent colour euview itself.
  */
-enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+// Dark first and the default (docs/FAMILY_UI.md §19); kept by name, so the order is free.
+enum class ThemeMode(val label: String) { DARK("Dark"), LIGHT("Light"), SYSTEM("As the phone") }
 
 /** An accent: its tone on the dark ground and on the light one. */
 enum class Accent(val label: String, val dark: Color, val light: Color) {
@@ -61,7 +62,7 @@ enum class TextSize(val label: String, val scale: Float) { SMALL("Small", 0.88f)
 enum class ReadingWidth(val label: String, val width: Dp) { NARROW("Narrow", 560.dp), NORMAL("Normal", 720.dp), WIDE("Wide", 960.dp) }
 
 data class EuviewSettings(
-    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val theme: ThemeMode = ThemeMode.DARK,
     val accent: Accent = Accent.EUMETER,
     val textSize: TextSize = TextSize.NORMAL,
     val wrapCode: Boolean = false,

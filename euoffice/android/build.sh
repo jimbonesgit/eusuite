@@ -46,6 +46,10 @@ esac
 val() { python3 -I -c "import sys; sys.path.insert(0, '$EU'); import layer; print(layer.$1)"; }
 NAME="$(val NAME)"; APP_ID="$(val APP_ID)"; VENDOR="$(val VENDOR)"; INFO_URL="$(val INFO_URL)"; BRANDING="$(val BRANDING)"
 JOBS="${EUOFFICE_JOBS:-$(nproc)}"
+# NODE (2026-11-23): the release wants Node 20 or newer. Where the system has none (Ubuntu 26.04
+# as installed here) the official Node 22 the build root downloaded is used, unpacked beside the
+# source by the lead (../euoffice-collabora/hostnode; checked against its SHASUMS256).
+if ! command -v node >/dev/null && [ -x "$ROOT/hostnode/bin/node" ]; then export PATH="$ROOT/hostnode/bin:$PATH"; fi
 words() { python3 -I -c "import sys; sys.path.insert(0, '$EU'); import layer; print(' '.join(layer.$1))"; }
 LANGS="$(words LANGS)"
 
@@ -80,7 +84,16 @@ want="$(cat <<EOF
 --with-parallelism=$JOBS
 EOF
 )"
-if [ ! -f autogen.input ] || [ "$(cat autogen.input)" != "$want" ] || [ ! -f config_host.mk ]; then
+# CONFIGURE UNDER BASH (2026-11-24, Ubuntu 26.04): autogen.sh runs configure under dash when
+# dash knows `set -o pipefail`, which Ubuntu 26.04's dash does (24.04's did not, so bash ran).
+# The cross configure reads the build machine's settings with `. ./bin/get_config_variables CC
+# OS …`, and dash drops the arguments of `.`: every *_FOR_BUILD came out empty, WORKDIR_FOR_BUILD
+# fell back to workdir/, the build-side tools (concat-deps, svidl, …) were never built and the
+# engine stopped at "concat-deps: not found". autogen.sh keeps a CONFIG_SHELL already set.
+export CONFIG_SHELL="${CONFIG_SHELL:-$(command -v bash)}"
+# A configuration made that way (empty OS_FOR_BUILD in a cross build) is redone.
+stale_cross() { grep -q '^export CROSS_COMPILING=TRUE' config_host.mk && grep -q '^export OS_FOR_BUILD=$' config_host.mk; }
+if [ ! -f autogen.input ] || [ "$(cat autogen.input)" != "$want" ] || [ ! -f config_host.mk ] || stale_cross; then
   printf '%s\n' "$want" > autogen.input
   ./autogen.sh
 fi
@@ -90,6 +103,14 @@ lay_engine "$TREE/engine/instdir"
 # 3 · the app's native part and the editor (browser/), configured with upstream's branding switches.
 cd "$TREE"
 [ -x configure ] || ./autogen.sh
+# AUTOTOOLS AFTER A SYSTEM UPGRADE (2026-11-23, Ubuntu 26.04): autogen.sh links helper scripts
+# (missing, install-sh, …) from the automake of the day; a newer automake removes the old
+# folder and leaves the links dangling ("missing: No such file or directory"). Then regenerate
+# and configure again (the app only: minutes; the engine is not touched).
+if [ -L missing ] && [ ! -e missing ]; then
+  ./autogen.sh
+  rm -f .euoffice-configured
+fi
 STAMP="$NAME|$APP_ID|$VENDOR|$INFO_URL|$BRANDING|$ABI"
 if [ ! -f config.status ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "$STAMP" ]; then
   ./configure --enable-androidapp \

@@ -3,6 +3,19 @@ package com.eumeter.app.ui.screens.settings
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuNavRow
+import com.eumeter.look.EuSetting
+import com.eumeter.look.EuSettingAnchor
+import com.eumeter.look.EuSettingsGroup
+import com.eumeter.look.EuSettingsPages
+import com.eumeter.look.rememberEuSettingsState
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.ui.text.style.TextOverflow
 import com.eumeter.look.euBarBleed
 import com.eumeter.app.EumeterBackupAgent
@@ -77,6 +90,13 @@ private data class CarryStatus(
     val waiting: Boolean = false,
 )
 
+/** A place in Settings asked for from elsewhere (What is recorded's "Settings" for the bell's copy): taken once when Settings opens. */
+object SettingsAt {
+    private var at: Pair<String, String?>? = null
+    fun open(group: String, setting: String? = null) { at = group to setting }
+    fun take(): Pair<String, String?>? = at.also { at = null }
+}
+
 @Composable
 fun SettingsScreen(
     onBack         : () -> Unit,
@@ -85,6 +105,7 @@ fun SettingsScreen(
     onManageCabinets: () -> Unit = {},
     onRoutines     : () -> Unit = {},
     onHowRecorded  : () -> Unit = {},
+    onTracked      : () -> Unit = {},
     onTutorial     : () -> Unit = {},
     viewModel      : SettingsViewModel = hiltViewModel(),
     backupViewModel: BackupViewModel   = hiltViewModel(),
@@ -186,24 +207,44 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+    // SETTINGS, ORGANISED (FAM-6, Jim 2026-11-23: "overwhelming and hard to navigate"): the family's
+    // settings pages (eu-look EuSettings). "What is recorded" stays the first row; under it the groups,
+    // each with its icon and one line of what is inside, and a search over every setting. Every section
+    // is the one that stood in the single long column before: none removed, none renamed.
+    val phoneUseCtx = context
+    val homeCtx = context
+    var captureAllowed by remember { mutableStateOf(com.eumeter.app.family.CaptureActivity.Consent.allowed(phoneUseCtx)) }
+        // RE-CHECKED while the screen is open. A one-shot remember{} meant
+        // installing eusync from this very screen (the "Get eusync" button
+        // below) left it saying "not there" until Settings was reopened.
+        val eusyncInstalled by produceState(
+            runCatching { context.packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess,
+        ) {
+            while (true) {
+                kotlinx.coroutines.delay(2_000)
+                value = runCatching {
+                    context.packageManager.getPackageInfo("com.eumeter.eusync", 0)
+                }.isSuccess
             }
-            Text("Settings", style = MaterialTheme.typography.titleLarge)
         }
-
-        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
-        Spacer(Modifier.height(16.dp))
-
+    val motionPref by viewModel.motion.collectAsStateWithLifecycle()
+    val pages = rememberEuSettingsState()
+    LaunchedEffect(Unit) { SettingsAt.take()?.let { (g, f) -> pages.go(g, f) } }
+    androidx.activity.compose.BackHandler { if (!pages.back()) onBack() }
+    val gap = @Composable { Spacer(Modifier.height(20.dp)) }
+    val groups = listOf(
+        EuSettingsGroup(
+            "days", "Days and recording", "Day change, week start, phone use, the grace window, edit-lock.", Icons.Outlined.Today,
+            listOfNotNull(
+                EuSetting("Day change time", "day starts midnight 04:00 log grouped previous day"),
+                EuSetting("Week starts on", "monday sunday calendar week habit grid"),
+                EuSetting("Record phone use", "phone use screen unlock apps usage access euhome"),
+                if (captureAllowed.isNotEmpty()) EuSetting("Family", "apps that add reminders entries without asking consent") else null,
+                EuSetting("Pulse grace window", "note minutes edit after logging"),
+                EuSetting("Default metric edit-lock", "grace window always editable new metrics"),
+            ),
+        ) {
+        EuSettingAnchor("Day change time") {
         // ── Day change time ───────────────────────────────────────────────
         Text(
             text  = "Day change time",
@@ -241,7 +282,8 @@ fun SettingsScreen(
                 if (was && !f.isFocused) dayChangeText = dayChangeTime
             },
         )
-
+        }
+        EuSettingAnchor("Week starts on") {
         Spacer(Modifier.height(16.dp))
         val weekStartDay by viewModel.weekStartDay.collectAsStateWithLifecycle()
         Text(
@@ -267,11 +309,9 @@ fun SettingsScreen(
                 )
             }
         }
-
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        gap()
+        EuSettingAnchor("Record phone use") {
         // ── Phone use (opt-in, this phone only) ───────────────────────────
         Text(
             text  = "Phone use",
@@ -286,7 +326,6 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val phoneUseOn by viewModel.phoneUseEnabled.collectAsStateWithLifecycle()
-        val phoneUseCtx = androidx.compose.ui.platform.LocalContext.current
         // Re-checked whenever the screen comes back (from Android's settings).
         var phoneUseAccess by remember { mutableStateOf(viewModel.phoneUseAccess()) }
         val phoneUseLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -323,13 +362,10 @@ fun SettingsScreen(
                 com.eumeter.app.data.launcher.Euhome.open(phoneUseCtx)
             }) { EuLabel("Open euhome") }
         }
-
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        gap()
+        EuSettingAnchor("Family") {
         // ── Family: apps the person let add to eumeter without asking (only when there are any) ──
-        var captureAllowed by remember { mutableStateOf(com.eumeter.app.family.CaptureActivity.Consent.allowed(phoneUseCtx)) }
         if (captureAllowed.isNotEmpty()) {
             Text(
                 text  = "Family",
@@ -345,29 +381,9 @@ fun SettingsScreen(
                 com.eumeter.app.family.CaptureActivity.Consent.revoke(phoneUseCtx, app)
                 captureAllowed = com.eumeter.app.family.CaptureActivity.Consent.allowed(phoneUseCtx)
             })
-            Spacer(Modifier.height(24.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(16.dp))
         }
-
-        // ── Widgets: the record's defaults (synced) ───────────────────────
-        Text(
-            text  = "Widgets",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(6.dp))
-        val widgetDefaults by viewModel.widgetDefaults.collectAsStateWithLifecycle()
-        com.eumeter.ui.widget.WidgetDefaultsSettings(
-            defaults  = widgetDefaults,
-            onDisplay = { viewModel.setWidgetDisplay(it) },
-            onLook = { viewModel.setWidgetLook(it) },
-        )
-
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        EuSettingAnchor("Pulse grace window") {
         // ── Pulse grace window ────────────────────────────────────────────
         Text(
             text  = "Pulse grace window",
@@ -392,11 +408,9 @@ fun SettingsScreen(
             steps         = 58,
             modifier      = Modifier.fillMaxWidth(),
         )
-
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        gap()
+        EuSettingAnchor("Default metric edit-lock") {
         // ── Default edit-lock mode (I8) ───────────────────────────────────
         Text(
             text  = "Default metric edit-lock",
@@ -432,11 +446,20 @@ fun SettingsScreen(
                 )
             }
         }
-
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        },
+        EuSettingsGroup(
+            "appearance", "Appearance", "Dark theme, tones, motion, theme colour, home picture, widgets.", Icons.Outlined.Palette,
+            listOfNotNull(
+                EuSetting("Dark theme", "light night appearance"),
+                EuSetting("Tones follow the day and seasons", "brightness warm cool apply to all family apps"),
+                EuSetting("Classic motion", "animation zoom drawers doors instant"),
+                EuSetting("Theme colour", "accent amber color"),
+                EuSetting("Home background image", "picture wallpaper photo"),
+                EuSetting("Widgets", "widgets show look defaults"),
+            ),
+        ) {
+        EuSettingAnchor("Dark theme") {
         // ── Theme toggle (I9) ─────────────────────────────────────────────
         Text(
             text  = "Appearance",
@@ -451,6 +474,8 @@ fun SettingsScreen(
             isDarkTheme,
             onChange = { viewModel.setIsDarkTheme(it) },
         )
+        }
+        EuSettingAnchor("Tones follow the day and seasons") {
         // ── Tones (Jim, 2026-11-18): the grounds drift with the day and
         // the year — brighter and cooler at midday, dimmer and warmer at
         // night, a little with the seasons. Never the accent, the text or
@@ -494,6 +519,8 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        }
+        EuSettingAnchor("Classic motion") {
         // ── Motion (Jim, 2026-10-30, chosen in the animation playground):
         // apps zoom out of their panel, drawers grow from theirs, rooms open
         // through a door, cabinets pull open — or, classic, none of it.
@@ -504,15 +531,8 @@ fun SettingsScreen(
             onChange = { viewModel.setClassicMotion(it) },
             about = "Instant drawers and plain fades, instead of apps zooming out of their tile, drawers growing, room doors and cabinet drawers opening.",
         )
-        // ── Home key → the running session's room (Jim, 2026-11-18): on by
-        // default, this phone only. Paused sessions and other devices' don't count.
-        var homeToRoom by remember { mutableStateOf(com.eumeter.app.family.OwnSessions.homeToRoom(phoneUseCtx)) }
-        EuSwitchRow(
-            "Home key returns to a session's room",
-            homeToRoom,
-            onChange = { com.eumeter.app.family.OwnSessions.setHomeToRoom(phoneUseCtx, it); homeToRoom = it },
-            about = "While a room's session runs on this phone, the Home key takes you into that room from anywhere. With several running, the one started last.",
-        )
+        }
+        EuSettingAnchor("Theme colour") {
         // ── Theme colour (Jim, 2026-09-15): the app's accent, from the
         // standard amber to any colour — then home is treated exactly as a
         // room in that colour is, except the top bar. Device-local.
@@ -529,6 +549,8 @@ fun SettingsScreen(
             selectedHex = themeColorHex,
             onSelectHex = { hex -> viewModel.setThemeColorHex(hex) },
         )
+        }
+        EuSettingAnchor("Home background image") {
         // ── Home background image (Jim, 2026-10-25; synced 2026-11-06): a
         // picture of your own behind the home grid and its cabinets, carried
         // with the record to every device. Rooms have their own, in their
@@ -564,11 +586,40 @@ fun SettingsScreen(
                 )
             }) { EuLabel(if (homeBackgroundPath == null) "Choose\u2026" else "Change\u2026") }
         }
+        }
+        gap()
+        EuSettingAnchor("Widgets") {
+        // ── Widgets: the record's defaults (synced) ───────────────────────
+        Text(
+            text  = "Widgets",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(6.dp))
+        val widgetDefaults by viewModel.widgetDefaults.collectAsStateWithLifecycle()
+        com.eumeter.ui.widget.WidgetDefaultsSettings(
+            defaults  = widgetDefaults,
+            onDisplay = { viewModel.setWidgetDisplay(it) },
+            onLook = { viewModel.setWidgetLook(it) },
+        )
+        }
+        },
+        EuSettingsGroup(
+            "home", "Home screen", "eumeter as the home screen, its gestures, dots, layout across devices.", Icons.Outlined.Home,
+            listOfNotNull(
+                EuSetting("Use eumeter as a home screen", "launcher home app"),
+                EuSetting("Home key returns to a session's room", "rooms sessions"),
+                EuSetting("Swipe down on home opens notifications", "shade pull down euhome gesture"),
+                EuSetting("Show unlinked apps", "other devices apps"),
+                if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) EuSetting("Notification dots on app tiles", "badge euhome") else null,
+                EuSetting("Sync the home layout across my devices", "arrangement follow layouts"),
+            ),
+        ) {
+        EuSettingAnchor("Use eumeter as a home screen") {
         // ── eumeter as a home screen (Jim, 2026-10-26): off until asked.
         // Switching it on lists eumeter among Android's home apps and opens
         // the chooser; the other launcher stays installed and untouched.
         Spacer(Modifier.height(8.dp))
-        val homeCtx = LocalContext.current
         val homeAlias = remember { android.content.ComponentName(homeCtx, "com.eumeter.app.HomeLauncher") }
         var homeOffered by remember {
             mutableStateOf(
@@ -596,6 +647,19 @@ fun SettingsScreen(
             about = if (homeOffered) "Android lists eumeter among your home apps. Pick it in the system's Home app settings; an App drawer widget opens everything else. With euhome installed, double-tap empty space on home to lock the screen."
                     else "When on, Android can make eumeter your home screen. Your other launcher stays as it is.",
         )
+        }
+        EuSettingAnchor("Home key returns to a session's room") {
+        // ── Home key → the running session's room (Jim, 2026-11-18): on by
+        // default, this phone only. Paused sessions and other devices' don't count.
+        var homeToRoom by remember { mutableStateOf(com.eumeter.app.family.OwnSessions.homeToRoom(phoneUseCtx)) }
+        EuSwitchRow(
+            "Home key returns to a session's room",
+            homeToRoom,
+            onChange = { com.eumeter.app.family.OwnSessions.setHomeToRoom(phoneUseCtx, it); homeToRoom = it },
+            about = "While a room's session runs on this phone, the Home key takes you into that room from anywhere. With several running, the one started last.",
+        )
+        }
+        EuSettingAnchor("Swipe down on home opens notifications") {
         // SWIPE DOWN FOR NOTIFICATIONS — a launcher's gesture, through euhome
         // (Jim, 2026-10-28). Off until asked for; needs euhome on.
         val swipeDown by viewModel.homeSwipeDownNotifications.collectAsStateWithLifecycle()
@@ -612,6 +676,8 @@ fun SettingsScreen(
             about = if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) "At the top of the home screen, pulling down opens the shade — through euhome."
                     else "Needs euhome, the small separate app that can do this; it isn't installed.",
         )
+        }
+        EuSettingAnchor("Show unlinked apps") {
         // SHOW UNLINKED APPS — per device, flipped on to link, off again after.
         val showUnlinked by viewModel.showUnlinkedApps.collectAsStateWithLifecycle()
         EuSwitchRow(
@@ -621,6 +687,8 @@ fun SettingsScreen(
             modifier = Modifier.padding(top = 4.dp),
             about = "Apps from your other devices that this phone can't open. Off hides them; edit mode still shows them.",
         )
+        }
+        EuSettingAnchor("Notification dots on app tiles") {
         // NOTIFICATION DOTS — presence only, through euhome (Jim,
         // 2026-10-29). Nothing to switch here: euhome's access IS the switch.
         if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) {
@@ -647,6 +715,8 @@ fun SettingsScreen(
                 TextButton(onClick = { com.eumeter.app.data.launcher.Euhome.open(homeCtx) }) { EuLabel(if (notifsOn) "euhome" else "Allow") }
             }
         }
+        }
+        EuSettingAnchor("Sync the home layout across my devices") {
         Spacer(Modifier.height(8.dp))
         EuSwitchRow(
             "Sync the home layout across my devices",
@@ -655,18 +725,31 @@ fun SettingsScreen(
             about = "On: the latest arrangement from any of your devices wins everywhere, both ways. " +
                         "Off: this device keeps its own layout.",
         )
-
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        },
+        EuSettingsGroup(
+            "notifications", "Notifications", "The bell: holding notifications, keeping a copy of what arrives.", Icons.Outlined.Notifications,
+            listOfNotNull(
+                EuSetting("Notifications", "bell hold notifications in the bell also keep a copy conversations emails do not disturb"),
+            ),
+        ) {
+        EuSettingAnchor("Notifications") {
         // ── Notifications: every switch of the bell (Jim, 2026-11-20) ───
         com.eumeter.app.family.NotificationsSettings()
-
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        },
+        EuSettingsGroup(
+            "manage", "Tags, surveys and more", "Tags, surveys, cabinets, routines; how data is recorded; the tour.", Icons.Outlined.Category,
+            listOfNotNull(
+                EuSetting("Manage tags", "labels"),
+                EuSetting("Manage surveys", "questions"),
+                EuSetting("Manage cabinets", "drawers rename delete"),
+                EuSetting("Routines", "alarm record a value ask automation"),
+                EuSetting("How data is recorded", "fields rows transparency docs"),
+                EuSetting("Tutorial", "tour gestures help"),
+            ),
+        ) {
+        EuSettingAnchor("Manage tags", "Manage surveys", "Manage cabinets", "Routines", "How data is recorded", "Tutorial") {
         // ── Tag management ────────────────────────────────────
         EuNavRow("Manage tags", onClick = onManageTags)
 
@@ -684,11 +767,18 @@ fun SettingsScreen(
 
         // ── Tutorial (replayable any time) ────────────────────────────────
         EuNavRow("Tutorial", onClick = onTutorial, about = "The two-minute tour — tiles, gestures, metric types")
-
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        },
+        EuSettingsGroup(
+            "notes", "Notes and imports", "Where new notes go; bringing in notes, Habits, voice notes.", Icons.Outlined.Description,
+            listOfNotNull(
+                EuSetting("New notes go to", "compose unsorted drawer inbox loose notes"),
+                EuSetting("Import a folder of notes…", "vault markdown obsidian"),
+                EuSetting("Import from Habits…", "loop habit tracker zip"),
+                EuSetting("Import voice notes…", "audio recordings"),
+            ),
+        ) {
+        EuSettingAnchor("New notes go to", "Import a folder of notes…") {
         // ── Import a folder of notes ──────────────────────────────────────
         // The one-time switch: a vault or folder of markdown copied in as a
         // new cabinet (or a new room). Record-level, so it lives here.
@@ -758,7 +848,9 @@ fun SettingsScreen(
         importProgress?.let { prog ->
             VaultImportProgressDialog(prog = prog, onClear = { viewModel.importer.clear() })
         }
-
+        }
+        gap()
+        EuSettingAnchor("Import from Habits…") {
         // ── Import from Habits ────────────────────────────────────────────
         // History from the Habits app (Loop Habit Tracker), as data: one
         // archived metric per habit, one entry per day it was checked — in
@@ -801,7 +893,9 @@ fun SettingsScreen(
         habitsProgress?.let { prog ->
             com.eumeter.ui.importing.HabitsImportProgressDialog(prog = prog, onClear = { viewModel.habitsImporter.clear() })
         }
-
+        }
+        gap()
+        EuSettingAnchor("Import voice notes…") {
         // ── Import voice notes ────────────────────────────────────────────
         // Recordings made elsewhere, each confirmed — when, a note, tags —
         // before it is registered as one of the record's own (Jim,
@@ -836,10 +930,17 @@ fun SettingsScreen(
         voiceProgress?.let { prog ->
             VoiceImportProgressDialog(prog = prog, onClear = { viewModel.voiceImporter.clear() })
         }
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        },
+        EuSettingsGroup(
+            "storage", "Storage", "The folder your record writes to, Android backup, diagnostics.", Icons.Outlined.Folder,
+            listOfNotNull(
+                EuSetting("Storage folder", "record files location choose folder"),
+                EuSetting("Include in Android backup", "google cloud device backup"),
+                EuSetting("Diagnostics", "freeze log alarm log animation playground build"),
+            ),
+        ) {
+        EuSettingAnchor("Storage folder", "Include in Android backup") {
         // ── Storage folder ────────────────────────────────────────────────
         Text(
             text  = "Storage folder",
@@ -905,7 +1006,9 @@ fun SettingsScreen(
                         "account's device backup. Off: it leaves this phone " +
                         "only through eusync.",
         )
-
+        }
+        gap()
+        EuSettingAnchor("Diagnostics") {
         // ── Diagnostics: the logs and the playground, folded (Jim: sleek
         // until asked). Above eusync, which stays the LAST thing in Settings
         // — findable at the bottom, never pushed.
@@ -975,11 +1078,17 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
-
-        Spacer(Modifier.height(24.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-
+        }
+        },
+        EuSettingsGroup(
+            "eusync", "eusync — backup & sync", "eumeter's side of eusync: the sync button, back up now, the last carry.", Icons.Outlined.Sync,
+            listOfNotNull(
+                EuSetting("eusync — backup & sync", "carry drive server device name your name"),
+                EuSetting("The sync button", "quick sync full check now"),
+                EuSetting("Back up now", "backup write record last backup carried"),
+            ),
+        ) {
+        EuSettingAnchor("eusync — backup & sync") {
         // ── Backups & sync — one story (Jim): eumeter WRITES the record
         // to the storage folder; eusync CARRIES it onward. Every backup run
         // ends by handing off to eusync automatically, so this area stays
@@ -998,19 +1107,6 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(6.dp))
-        // RE-CHECKED while the screen is open. A one-shot remember{} meant
-        // installing eusync from this very screen (the "Get eusync" button
-        // below) left it saying "not there" until Settings was reopened.
-        val eusyncInstalled by produceState(
-            runCatching { context.packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess,
-        ) {
-            while (true) {
-                kotlinx.coroutines.delay(2_000)
-                value = runCatching {
-                    context.packageManager.getPackageInfo("com.eumeter.eusync", 0)
-                }.isSuccess
-            }
-        }
         run {
             // Say what IS true for THIS setup — never imply a carrier that
             // isn't there. One story on every device (Jim): eumeter records,
@@ -1136,6 +1232,8 @@ fun SettingsScreen(
         )
         Spacer(Modifier.height(8.dp))
 
+        }
+        EuSettingAnchor("The sync button") {
         // ── What the sync button does ────────────────────────────────────
         // NO SCHEDULE HERE, deliberately. WHEN syncing happens is eusync's
         // job through and through (Jim) — it runs its own timer, and it is
@@ -1204,6 +1302,8 @@ fun SettingsScreen(
                 EuLabel("Full check now")
             }
         }
+        }
+        EuSettingAnchor("Back up now") {
         Spacer(Modifier.height(12.dp))
         // IS EUSYNC ACTUALLY CARRYING? Say so plainly.
         //
@@ -1425,14 +1525,28 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text     = "eumeter · know thyself",
-            style    = MaterialTheme.typography.labelSmall,
-            color    = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        )
-        Spacer(Modifier.height(96.dp))
-    }
+        }
+        },
+    )
+    EuSettingsPages(
+        groups, pages, onBack,
+        modifier = Modifier.statusBarsPadding().navigationBarsPadding(),
+        motion = motionPref != "classic",
+        // ── What is recorded (docs/TRACKED.md; Jim, 2026-11-23): one step
+        // from the top of Settings — every kind of data the family keeps or
+        // sends, each with its real switch. It adds no setting of its own.
+        lead = { EuNavRow(com.eumeter.ui.tracked.Tracked.TITLE, onClick = onTracked, about = com.eumeter.ui.tracked.Tracked.ABOUT) },
+        leadWords = com.eumeter.ui.tracked.Tracked.TITLE + " " + com.eumeter.ui.tracked.Tracked.ABOUT + " tracked data privacy",
+        foot = {
+            Column(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text     = "eumeter · know thyself",
+                style    = MaterialTheme.typography.labelSmall,
+                color    = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            }
+        },
+    )
 }

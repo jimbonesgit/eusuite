@@ -7,4 +7,14 @@
     <style name="EuofficePreferences" parent="PreferenceThemeOverlay">
         <item name="preferenceCategoryTitleTextColor">?android:attr/textColorPrimary</item>
     </style>
+
+    <!-- euoffice: the platform dialogs of the editor (loading, "Your name", save questions) on the family's
+         dialog ground with the accent on their progress bars and buttons; the dark twin is in values-night.
+         Named by LibreOfficeTheme.Base's android:alertDialogTheme (euoffice/android/apply.py). -->
+    <style name="EuofficeDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/eu_accent</item>
+        <item name="android:colorControlActivated">@color/eu_accent</item>
+        <item name="android:colorBackground">@color/eu_dialog</item>
+        <item name="android:colorBackgroundFloating">@color/eu_dialog</item>
+    </style>
 </resources>

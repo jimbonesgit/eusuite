@@ -138,4 +138,4 @@ private fun formatAnswer(question: SurveyQuestion, answer: SurveyAnswer): String
     }
 
 private fun formatCompletedAt(millis: Long): String =
-    SimpleDateFormat(com.eumeter.look.EuClock.pattern("EEE, MMM d yyyy · HH:mm", "EEE, MMM d yyyy"), Locale.getDefault()).format(Date(millis))
+    SimpleDateFormat(com.eumeter.look.EuClock.pattern(com.eumeter.common.EuDate.WITH_DAY + " · HH:mm", com.eumeter.common.EuDate.WITH_DAY), Locale.getDefault()).format(Date(millis))

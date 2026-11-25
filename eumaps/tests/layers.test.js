@@ -2,7 +2,7 @@
 // overlay adds to a style, and the wide-zoom label rule — read from the PLAN layers.js makes for a style,
 // on two fixture styles abridged from the map's own (tests/fixtures/styles/). No map, no network.
 
-import { BASE_MAPS, OVERLAYS, LAYER_STRINGS, DEFAULT_LAYERS, WIDE_ZOOM, SMALL_TEXT, WIDE_LABELS, INK, readLayers, withOverlay, parseColor, contrast, passes, placeKind, styleInfo, geographyPlan, overlayPlan, overlayState, overlayOfLayer, reliefTiles, RELIEF_SRC, nameExpr } from '../web/src/layers.js';
+import { BASE_MAPS, OVERLAYS, LAYER_STRINGS, DEFAULT_LAYERS, LAYER_DEFAULTS_V, layerDefaultsOnce, baseStyle, isImagery, satellitePlan, SATELLITE, WIDE_ZOOM, SMALL_TEXT, WIDE_LABELS, INK, readLayers, withOverlay, parseColor, contrast, passes, placeKind, styleInfo, geographyPlan, overlayPlan, overlayState, overlayOfLayer, reliefTiles, RELIEF_SRC, nameExpr } from '../web/src/layers.js';
 import { TIERS, geoFromLabel, GEO_LAYERS } from '../web/src/markers.js';
 import { renderLayersSheet, MAP_STYLES } from '../web/src/ui.js';
 
@@ -12,15 +12,20 @@ export async function layersTests({ ok, eq, section }) {
   const blank = { version: 8, sources: {}, layers: [{ id: 'eumaps-ground', type: 'background', paint: { 'background-color': '#1C1815' } }] };
 
   section('layers: the store and its defaults');
-  eq(readLayers({}), { base: 'dark', overlays: [], globe: false }, 'nothing chosen: today’s map — dark, no overlay, flat');
+  eq(readLayers({}), { base: 'dark', overlays: ['borders', 'relief'], globe: true }, 'nothing chosen (2026-11-23): Dark, with borders and relief far out, as a globe when zoomed far out');
+  eq(readLayers({ mapOverlays: [], mapGlobe: false }), { base: 'dark', overlays: [], globe: false }, 'switched off by the person: off');
+  eq(layerDefaultsOnce({ mapStyle: 'dark', mapOverlays: [], mapGlobe: false }), { mapOverlays: ['borders', 'relief'], mapGlobe: true, mapLayersV: LAYER_DEFAULTS_V }, 'preferences kept before the new defaults are given them once');
+  eq(layerDefaultsOnce({ mapOverlays: ['water', 'transit'] }).mapOverlays, ['transit', 'water', 'borders', 'relief'], 'what was on stays on');
+  eq([layerDefaultsOnce({ mapOverlays: [], mapGlobe: false, mapLayersV: LAYER_DEFAULTS_V }), layerDefaultsOnce({ mapLayersV: LAYER_DEFAULTS_V + 1 })], [null, null], 'and never again: after that every switch is the person’s');
   eq(readLayers(undefined), DEFAULT_LAYERS, 'no preferences at all: the same');
   eq(readLayers({ mapStyle: 'positron', mapOverlays: ['borders', 'transit', 'nonsense', 'transit'], mapGlobe: true }), { base: 'positron', overlays: ['transit', 'borders'], globe: true }, 'a stored choice is read back; unknown overlays fall away, order is the sheet’s');
   eq(readLayers({ mapStyle: 'gone', mapOverlays: 'water', mapGlobe: 'yes' }), DEFAULT_LAYERS, 'anything unreadable is today’s map');
   eq(withOverlay([], 'water', true), ['water'], 'an overlay switched on');
   eq(withOverlay(['water', 'transit'], 'water', false), ['transit'], 'and off');
   eq(withOverlay(['water'], 'water', true), ['water'], 'never doubled');
-  eq(BASE_MAPS.map((b) => b.id), ['dark', 'liberty', 'positron', 'bright'], 'the base maps are the four looks eumaps had, today’s default first');
-  eq(MAP_STYLES.map(([, l]) => l), ['Dark', 'Standard', 'Light', 'Bright'], 'named plainly, and the gear’s menu says the same names');
+  eq(BASE_MAPS.map((b) => b.id), ['dark', 'liberty', 'positron', 'bright', 'satellite'], 'the base maps: the four looks eumaps had, today’s default first, then Satellite');
+  eq(MAP_STYLES.map(([, l]) => l), ['Dark', 'Standard', 'Light', 'Bright', 'Satellite'], 'named plainly, and the gear’s menu says the same names');
+  eq([baseStyle('satellite'), baseStyle('liberty'), isImagery('satellite'), isImagery('dark')], ['dark', 'liberty', true, false], 'Satellite is drawn with Dark’s names and lines; the others with their own style');
   ok(OVERLAYS.length >= 5 && OVERLAYS.length <= 8 && new Set(OVERLAYS.map((o) => o.id)).size === OVERLAYS.length, `a short first set of overlays (${OVERLAYS.map((o) => o.id).join(', ')})`);
   eq(OVERLAYS.filter((o) => o.asks).map((o) => o.id), ['relief'], 'only relief asks the map’s server for anything more — and its note says so');
   ok(/server/.test(OVERLAYS.find((o) => o.id === 'relief').note), 'relief’s note names the server');
@@ -117,6 +122,27 @@ export async function layersTests({ ok, eq, section }) {
   eq(ids(ov('relief', liberty)), [], 'on Standard the relief overlay adds nothing (the base map has it)');
   { const elsewhere = JSON.parse(JSON.stringify(dark)); elsewhere.sources.openmaptiles.url = 'https://tiles.example.org/planet'; eq([overlayState('relief', styleInfo(elsewhere)), ids(ov('relief', elsewhere))], ['no', []], 'tiles from another server: no relief'); }
 
+  section('layers: satellite (photographs under the Dark map’s names)');
+  {
+    eq(satellitePlan(dark, { hint: 'dark' }), { sources: {}, add: [], hide: [], ground: null }, 'any other base map: nothing is added, nothing switched off');
+    const p = satellitePlan(dark, { hint: 'satellite' });
+    const byId = new Map(dark.layers.map((l) => [l.id, l]));
+    ok(p.hide.length > 0 && p.hide.every((id) => { const l = byId.get(id); return l.type !== 'symbol' && l.type !== 'background' && !(l.type === 'line' && ['transportation', 'boundary'].includes(l['source-layer'])); }), `the style’s ground is switched off (${p.hide.length} layers): land use, water, buildings`);
+    const kept = dark.layers.filter((l) => !p.hide.includes(l.id));
+    ok(kept.every((l) => l.type === 'background' || l.type === 'symbol' || (l.type === 'line' && ['transportation', 'boundary'].includes(l['source-layer']))) && kept.some((l) => l.type === 'symbol') && kept.some((l) => l['source-layer'] === 'boundary'), 'names, roads and borders stay over the pictures');
+    eq([p.add.map((a) => [a.layer.id, a.layer.type, a.layer.minzoom ?? 0, a.layer.maxzoom ?? 24, a.before])], [[['eumaps-sat-far', 'raster', 0, SATELLITE.switchZoom, 'water'], ['eumaps-sat-near', 'raster', SATELLITE.switchZoom, 24, 'water']]], 'two picture layers just over the ground: one far out, one from there in — never both at one zoom');
+    const src = p.sources;
+    ok(/^https:\/\/tiles\.maps\.eox\.at\/wmts\/1\.0\.0\/s2cloudless-2016_3857\/default\/g\/\{z\}\/\{y\}\/\{x\}\.jpg$/.test(src['eumaps-sat-near'].tiles[0]) && src['eumaps-sat-near'].maxzoom === 14 && src['eumaps-sat-near'].tileSize === 256, 'near: EOX Sentinel-2 cloudless, the 2016 edition (the CC BY one), row before column, to zoom 14');
+    ok(/^https:\/\/gibs\.earthdata\.nasa\.gov\/wmts\/epsg3857\/best\/[A-Za-z_]+\/default\/default\/[A-Za-z0-9_]+\/\{z\}\/\{y\}\/\{x\}\.jpe?g$/.test(src['eumaps-sat-far'].tiles[0]) && src['eumaps-sat-far'].maxzoom <= 8, 'far: NASA GIBS, Web Mercator, the documented `default` time, row before column');
+    ok(!/20(1[89]|2\d)/.test(src['eumaps-sat-near'].tiles[0]), 'never a later edition (those are non-commercial)');
+    ok(/EOxCloudless https:\/\/cloudless\.eox\.at<\/a> by EOX IT Services GmbH \(Contains modified Copernicus Sentinel data 2016 &amp; 2017\)/.test(src['eumaps-sat-near'].attribution) && /href="https:\/\/cloudless\.eox\.at"/.test(src['eumaps-sat-near'].attribution), 'EOX’s credit, word for word, with its link');
+    ok(/imagery provided by services from .*NASA’s Global Imagery Browse Services \(GIBS\)<\/a>, part of NASA’s Earth Science Data and Information System \(ESDIS\)/.test(src['eumaps-sat-far'].attribution), 'NASA’s acknowledgement as it asks for it');
+    ok(/EOxCloudless/.test(SATELLITE.short) && /Sentinel-2/.test(SATELLITE.short) && /NASA GIBS/.test(SATELLITE.short), 'the short credit kept on show names both');
+    const g = geographyPlan(dark, { hint: 'satellite' }), gd = geographyPlan(dark, { hint: 'dark' });
+    ok(gd.add.some((a) => a.layer.id === 'eumaps-geo-sea') && !g.add.some((a) => ['eumaps-geo-sea', 'eumaps-geo-rivers'].includes(a.layer.id)) && g.add.some((a) => a.layer.id === 'eumaps-geo-border-country'), 'over photographs geography paints no sea and no rivers; borders and names stay');
+    eq([overlayState('relief', styleInfo(dark, 'satellite')), overlayPlan('relief', dark, { hint: 'satellite' }).add.length], ['base', 0], 'relief is not laid over photographs (the land is there to see)');
+  }
+
   section('layers: the sheet');
   if (typeof document !== 'undefined') {
     const box = document.createElement('div');
@@ -125,9 +151,10 @@ export async function layersTests({ ok, eq, section }) {
     const draw = (layers, states = {}) => renderLayersSheet(box, { layers, states, onBase: (id) => calls.push(['base', id]), onOverlay: (id, on) => calls.push(['overlay', id, on]), onGlobe: (on) => calls.push(['globe', on]), onClose() {} });
     draw(DEFAULT_LAYERS);
     eq([...box.querySelectorAll('h3')].map((h) => h.textContent), ['Base map', 'Shown on the map', 'Far out'], 'three groups: base map, shown on the map, far out');
-    eq([...box.querySelectorAll('[data-base]')].map((i) => [i.dataset.base, i.checked]), [['dark', true], ['liberty', false], ['positron', false], ['bright', false]], 'default: Dark chosen');
-    ok([...box.querySelectorAll('[data-overlay]')].every((i) => !i.checked) && !box.querySelector('[data-layer="globe"]').checked, 'default: no overlay on, no globe — exactly today’s map');
-    eq([...box.querySelectorAll('.layer-name')].map((n) => n.textContent), ['Dark', 'Standard', 'Light', 'Bright', ...OVERLAYS.map((o) => o.label), 'Globe when zoomed far out'], 'the rows, in the sheet’s order');
+    eq([...box.querySelectorAll('[data-base]')].map((i) => [i.dataset.base, i.checked]), [['dark', true], ['liberty', false], ['positron', false], ['bright', false], ['satellite', false]], 'default: Dark chosen');
+    eq([[...box.querySelectorAll('[data-overlay]')].filter((i) => i.checked).map((i) => i.dataset.overlay), box.querySelector('[data-layer="globe"]').checked], [['borders', 'relief'], true], 'default: borders, relief far out and the globe are on');
+    draw({ base: 'dark', overlays: [], globe: false });
+    eq([...box.querySelectorAll('.layer-name')].map((n) => n.textContent), ['Dark', 'Standard', 'Light', 'Bright', 'Satellite', ...OVERLAYS.map((o) => o.label), 'Globe when zoomed far out'], 'the rows, in the sheet’s order');
     box.querySelector('[data-base="positron"]').click(); box.querySelector('[data-overlay="transit"]').click(); box.querySelector('[data-layer="globe"]').click();
     eq(calls, [['base', 'positron'], ['overlay', 'transit', true], ['globe', true]], 'a tap changes that one thing');
     draw({ base: 'liberty', overlays: ['water'], globe: true }, { relief: 'base' });

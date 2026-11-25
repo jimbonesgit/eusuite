@@ -83,8 +83,8 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             # Cache-proof icon: GNOME caches absolute-path icons stubbornly —
             # a version-stamped filename guarantees a fresh cache key.
             if [ -f "${'$'}lib/eusync.png" ]; then
-                cp "${'$'}lib/eusync.png" "${'$'}lib/eusync-mark-1.10.png"
-                sed -i 's|^Icon=.*|Icon=/opt/eusync/lib/eusync-mark-1.10.png|' "${'$'}f"
+                cp "${'$'}lib/eusync.png" "${'$'}lib/eusync-mark-3.png"
+                sed -i 's|^Icon=.*|Icon=/opt/eusync/lib/eusync-mark-3.png|' "${'$'}f"
             fi
             sed -i '/^StartupWMClass=/d' "${'$'}f"
             echo 'StartupWMClass=eusync' >> "${'$'}f"
@@ -170,7 +170,7 @@ compose.desktop {
             packageVersion = "1.16.12"
             description = "eusync — keeps eumeter in sync"
             linux {
-                iconFile.set(project.file("src/main/resources/eusync-icon.png"))
+                iconFile.set(project.file("src/main/resources/eusync-tile.png"))
             }
         }
     }

@@ -1,0 +1,257 @@
+/* eumail — the family's colours for Thunderbird's own tokens (docs/FAMILY_UI.md §1), shared by
+   the windows (eumail-chrome.css) and Settings and the other about: pages (eumail-content.css).
+   Only Thunderbird's own documents; a mail is never touched (last block of eumail-content.css
+   gives a mail that sets no colours of its own the warm dark page instead of the cold one).
+
+   Tokens checked in Thunderbird 160: messenger/colors.css, layout.css, shared/variables.css,
+   about3Pane.css, folderColors.css. One Thunderbird renames is ignored. The grey, ink and blue
+   ramps are moved whole, because every pane that has no token of its own draws from them.
+   Dark: page #14110E, around it the deepest ground #0D0A08 (the marks'), surfaces
+   #1C1815 / #262119 / #2E2820. Light, when the person chooses it: the family's light roles.
+   Contrast, worst pairs: #9A8878 on #262119 4.7:1, #D4860A on #14110E 6.5:1, #8A5500 on
+   #EDE5D8 5.0:1, #5E544A on #E6DCCB 5.4:1, #F0C27A on #3A2A10 8.4:1. */
+@-moz-document url-prefix("chrome:"), url-prefix("about:"), url-prefix("moz-extension:") {
+  @media not (prefers-contrast) {
+    :root, :host {
+      --color-gray-05: #FBF7F0 !important;
+      --color-gray-10: #F5EFE6 !important;
+      --color-gray-20: #EDE5D8 !important;
+      --color-gray-30: #E0D5C3 !important;
+      --color-gray-40: #B8A88F !important;
+      --color-gray-50: #8A7D6E !important;
+      --color-gray-60: #463C33 !important;
+      --color-gray-70: #2E2820 !important;
+      --color-gray-80: #1C1815 !important;
+      --color-gray-90: #14110E !important;
+      --color-ink-10: #F5EFE6 !important;
+      --color-ink-20: #EDE5D8 !important;
+      --color-ink-30: #E0D5C3 !important;
+      --color-ink-40: #B8A88F !important;
+      --color-ink-50: #8A7D6E !important;
+      --color-ink-60: #6B5F52 !important;
+      --color-ink-70: #463C33 !important;
+      --color-ink-80: #2E2820 !important;
+      --color-ink-90: #1C1815 !important;
+      --color-blue-10: #F5E9D3 !important;
+      --color-blue-20: #EFD9AE !important;
+      --color-blue-30: #EBAF55 !important;
+      --color-blue-40: #E09A2B !important;
+      --color-blue-50: #D4860A !important;
+      --color-blue-60: #8A5500 !important;
+      --color-blue-70: #744700 !important;
+      --color-blue-80: #5E3A00 !important;
+      --color-blue-90: #3A2A10 !important;
+      --color-neutral-200: light-dark(#D8CCB8, #332C26) !important;
+
+      /* the accent (Bolt "primary") */
+      --color-primary-default-light: #8A5500 !important;
+      --color-primary-hover-light: #744700 !important;
+      --color-primary-pressed-light: #5E3A00 !important;
+      --color-primary-soft-light: #F5E9D3 !important;
+      --color-primary-default-dark: #D4860A !important;
+      --color-primary-hover-dark: #E09A2B !important;
+      --color-primary-pressed-dark: #EBAF55 !important;
+      --color-primary-soft-dark: #3A2A10 !important;
+      --color-secondary-default-light: #8A5500 !important;
+      --color-secondary-hover-light: #744700 !important;
+      --color-secondary-pressed-light: #5E3A00 !important;
+      --color-secondary-soft-light: #F5E9D3 !important;
+      --color-secondary-default-dark: #EBAF55 !important;
+      --color-secondary-hover-dark: #F0C27A !important;
+      --color-secondary-pressed-dark: #E0B87A !important;
+      --color-secondary-soft-dark: #3A2A10 !important;
+      --color-text-highlight-light: #8A5500 !important;
+      --color-text-highlight-dark: #E09A2B !important;
+      --color-text-brand-light: #8A5500 !important;
+      --color-text-brand-dark: #E09A2B !important;
+      --focus-outline-color: light-dark(#8A5500, #D4860A) !important;
+      --color-accent-primary: light-dark(#8A5500, #D4860A) !important;
+      --color-accent-primary-hover: light-dark(#744700, #E09A2B) !important;
+      --color-accent-primary-active: light-dark(#5E3A00, #EBAF55) !important;
+      --new-folder-color: light-dark(#8A5500, #D4860A) !important;
+      --button-link-text-color: light-dark(#8A5500, #E09A2B) !important;
+      --button-link-active-text-color: light-dark(#5E3A00, #EBAF55) !important;
+      --link-color: light-dark(#8A5500, #E09A2B) !important;
+      --text-color-link: light-dark(#8A5500, #E09A2B) !important;
+      --lwt-tab-line-color: light-dark(#8A5500, #D4860A) !important;
+
+      /* the warm grounds and text */
+      --color-surface-lower-light: #EDE5D8 !important;
+      --color-surface-base-light: #F5EFE6 !important;
+      --color-surface-subtle-light: #EDE5D8 !important;
+      --color-surface-raised-light: #FBF7F0 !important;
+      --color-surface-deep-light: #E6DCCB !important;
+      --color-surface-border-light: #D8CCB8 !important;
+      --color-surface-border-intense-light: #8A7D6E !important;
+      --color-text-base-light: #1A130A !important;
+      --color-text-secondary-light: #4A4138 !important;
+      --color-text-muted-light: #5E544A !important;
+      --color-surface-lower-dark: #0D0A08 !important;
+      --color-surface-base-dark: #14110E !important;
+      --color-surface-subtle-dark: #1C1815 !important;
+      --color-surface-raised-dark: #262119 !important;
+      --color-surface-deep-dark: #2E2820 !important;
+      --color-surface-border-dark: #332C26 !important;
+      --color-surface-border-intense-dark: #5A4E44 !important;
+      --color-text-base-dark: #E4DACD !important;
+      --color-text-base-inverted-dark: #14110E !important;
+      --color-text-secondary-dark: #CBBFB1 !important;
+      --color-text-muted-dark: #9A8878 !important;
+      --color-text-disabled-dark: #7A6C5E !important;
+
+      --layout-background-0: light-dark(#FBF7F0, #14110E) !important;
+      --layout-background-1: light-dark(#F5EFE6, #1C1815) !important;
+      --layout-background-2: light-dark(#EDE5D8, #211C17) !important;
+      --layout-background-3: light-dark(#E6DCCB, #262119) !important;
+      --layout-background-4: light-dark(#DCD0BB, #2E2820) !important;
+      --layout-color-0: light-dark(#1A130A, #F2EADF) !important;
+      --layout-color-1: light-dark(#1A130A, #E4DACD) !important;
+      --layout-color-2: light-dark(#5E544A, #9A8878) !important;
+      --layout-color-3: light-dark(#6B5F52, #8A7D6E) !important;
+      --layout-border-0: light-dark(#D8CCB8, #332C26) !important;
+      --layout-border-1: light-dark(#C9BBA3, #3D352D) !important;
+      --layout-border-2: light-dark(#8A7D6E, #5A4E44) !important;
+
+      /* folders: the family's few colours, not a rainbow; the Bin's and Junk's stay quiet */
+      --folder-color-inbox: light-dark(#8A5500, #D4860A) !important;
+      --folder-color-draft: light-dark(#5E544A, #CBBFB1) !important;
+      --folder-color-sent: light-dark(#5E544A, #CBBFB1) !important;
+      --folder-color-archive: light-dark(#5E544A, #CBBFB1) !important;
+      --folder-color-spam: light-dark(#5E544A, #9A8878) !important;
+      --folder-color-outbox: light-dark(#8A5500, #D4860A) !important;
+      --folder-color-folder: light-dark(#8A7D6E, #9A8878) !important;
+      --folder-color-folder-filter: light-dark(#8A7D6E, #9A8878) !important;
+      --folderpane-unread-count-background: light-dark(#8A5500, #D4860A) !important;
+      --folderpane-unread-count-text: light-dark(#FFFFFF, #14110E) !important;
+      --folderpane-unread-new-count-background: light-dark(#8A5500, #D4860A) !important;
+      --new-subject-color: light-dark(#8A5500, #E09A2B) !important;
+      --new-color: light-dark(#8A5500, #E09A2B) !important;
+      --unread-color: light-dark(#8A5500, #E09A2B) !important;
+      --thread-pane-unread-fill: light-dark(#8A5500, #D4860A) !important;
+      --thread-pane-unread-stroke: light-dark(#8A5500, #D4860A) !important;
+
+      /* shapes (docs/FAMILY_UI.md §2) */
+      --button-border-radius: 8px !important;
+      --input-text-border-radius: 8px !important;
+      --search-bar-border-color: light-dark(#C9BBA3, #332C26) !important;
+      --search-bar-background: light-dark(#FBF7F0, #1C1815) !important;
+      --search-bar-focus-background: light-dark(#FBF7F0, #1C1815) !important;
+      --button-border-color: light-dark(#C9BBA3, #3D352D) !important;
+
+      /* the theme's own bars (Thunderbird's dark and light themes only: see eumail-chrome.css) */
+      --toolbox-background-color: light-dark(#EDE5D8, #0D0A08) !important;
+      --toolbox-text-color: light-dark(#1A130A, #E4DACD) !important;
+
+      /* about: pages drawn with Firefox's tokens (Settings, Add-ons, the Config Editor) */
+      --in-content-page-background: light-dark(#F5EFE6, #14110E) !important;
+      --in-content-page-color: light-dark(#1A130A, #E4DACD) !important;
+      --in-content-box-background: light-dark(#FBF7F0, #1C1815) !important;
+      --in-content-box-info-background: light-dark(#EDE5D8, #262119) !important;
+      --in-content-categories-background: light-dark(#EDE5D8, #0D0A08) !important;
+      --in-content-border-color: light-dark(#D8CCB8, #332C26) !important;
+      --in-content-box-border-color: light-dark(#D8CCB8, #332C26) !important;
+      --in-content-accent-color: light-dark(#8A5500, #D4860A) !important;
+      --in-content-primary-button-background: light-dark(#EBDDC3, #3A2A10) !important;
+      --in-content-primary-button-background-hover: light-dark(#E2CFA9, #4A3714) !important;
+      --in-content-primary-button-background-active: light-dark(#D9C290, #5A4418) !important;
+      --in-content-primary-button-text-color: light-dark(#5E3A00, #F0C27A) !important;
+      --in-content-primary-button-text-color-hover: light-dark(#5E3A00, #F0C27A) !important;
+      --in-content-button-background: light-dark(#E6DCCB, #262119) !important;
+      --in-content-button-background-hover: light-dark(#DCD0BB, #2E2820) !important;
+      --in-content-button-background-active: light-dark(#D0C2A8, #332C26) !important;
+      --in-content-button-text-color: light-dark(#1A130A, #E4DACD) !important;
+      --in-content-item-selected: light-dark(#8A5500, #D4860A) !important;
+      --in-content-item-selected-text: light-dark(#FFFFFF, #14110E) !important;
+      --in-content-item-hover: light-dark(#E6DCCB, #262119) !important;
+      --in-content-deemphasized-text: light-dark(#5E544A, #9A8878) !important;
+      --in-content-link-color: light-dark(#8A5500, #E09A2B) !important;
+      --background-color-canvas: light-dark(#F5EFE6, #14110E) !important;
+      --background-color-box: light-dark(#FBF7F0, #1C1815) !important;
+      --text-color: light-dark(#1A130A, #E4DACD) !important;
+      --text-color-deemphasized: light-dark(#5E544A, #9A8878) !important;
+      --border-color: light-dark(#D8CCB8, #332C26) !important;
+      --input-background-color: light-dark(#FBF7F0, #1C1815) !important;
+      --input-bgcolor: light-dark(#FBF7F0, #1C1815) !important;
+      --color-yellow-30: #E0A94A !important;
+      --color-yellow-40: #D4860A !important;
+      --color-yellow-50: #D4860A !important;
+      --sidebar-background-color: light-dark(#EDE5D8, #0D0A08) !important;
+      --sidebar-text-color: light-dark(#1A130A, #E4DACD) !important;
+      --sidebar-border-color: light-dark(#D8CCB8, #332C26) !important;
+      --button-destructive-background-color: light-dark(#F3DAD4, #3B1A14) !important;
+      --button-destructive-hover-background-color: light-dark(#EBC7BE, #4C211A) !important;
+      --button-destructive-active-background-color: light-dark(#E2B2A7, #5C2920) !important;
+      --button-destructive-text-color: light-dark(#8F2A1B, #F0907F) !important;
+      --button-destructive-border-color: transparent !important;
+      --button-primary-background-color: light-dark(#EBDDC3, #3A2A10) !important;
+      --button-primary-hover-background-color: light-dark(#E2CFA9, #4A3714) !important;
+      --button-primary-active-background-color: light-dark(#D9C290, #5A4418) !important;
+      --button-primary-text-color: light-dark(#5E3A00, #F0C27A) !important;
+      --button-primary-border-color: transparent !important;
+      --button-primary-shadow: none !important;
+
+      /* dialogs (filters, properties, the event window) */
+      --box-text-color: light-dark(#1A130A, #E4DACD) !important;
+      --box-background-color: light-dark(#FBF7F0, #1C1815) !important;
+      --box-border-color: light-dark(#C9BBA3, #3D352D) !important;
+      --field-text-color: light-dark(#1A130A, #E4DACD) !important;
+      --field-background-color: light-dark(#FBF7F0, #1C1815) !important;
+      --field-border-color: light-dark(#C9BBA3, #3D352D) !important;
+      --field-border-hover-color: light-dark(#8A7D6E, #5A4E44) !important;
+      --richlist-button-background: light-dark(#E6DCCB, #262119) !important;
+
+      /* calendar */
+      --mmMainBackground: light-dark(#FBF7F0, #1C1815) !important;
+      --mmMainColor: light-dark(#1A130A, #E4DACD) !important;
+      --mmMainBorderColor: light-dark(#D8CCB8, #332C26) !important;
+      --mmHighlightBackground: light-dark(#E6DCCB, #262119) !important;
+      --mmHighlightColor: light-dark(#1A130A, #E4DACD) !important;
+      --mmHighlightBorderColor: light-dark(#D8CCB8, #332C26) !important;
+      --mmBoxBackground: transparent !important;
+      --mmBoxItemColor: light-dark(#1A130A, #E4DACD) !important;
+
+      scrollbar-color: light-dark(#B8A88F, #5A4E44) light-dark(#F5EFE6, #14110E) !important;
+      --background-color-warning: light-dark(#F5E9D3, #3A2A10) !important;
+      --message-bar-background-color: light-dark(#F5E9D3, #3A2A10) !important;
+      --infobar-background-color: light-dark(#F5E9D3, #3A2A10) !important;
+    }
+    /* the system's cold field and list colours, wherever Thunderbird uses them directly */
+    input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], [type="button"], [type="submit"], [type="image"]),
+    textarea, search-textbox, tree, richlistbox:not(.folder-menu, #categories, [is="autocomplete-richlistbox"]), listbox {
+      background-color: light-dark(#FBF7F0, #1C1815) !important;
+      color: light-dark(#1A130A, #E4DACD) !important;
+    }
+    #deleteAccount, button.destructive, .destructive-button {
+      background-color: light-dark(#F3DAD4, #3B1A14) !important;
+      color: light-dark(#8F2A1B, #F0907F) !important;
+      border-color: transparent !important;
+    }
+    notification-message[type="warning"] {
+      --message-bar-background-color: light-dark(#F5E9D3, #3A2A10) !important;
+      --message-bar-text-color: light-dark(#1A130A, #F2EADF) !important;
+    }
+    .minimonth-nav-section { background-color: transparent !important; }
+    tree, richlistbox:not(.folder-menu, #categories, [is="autocomplete-richlistbox"]), listbox { appearance: none !important; border: 1px solid light-dark(#D8CCB8, #332C26); border-radius: 8px; }
+    tree, treechildren { background-color: light-dark(#FBF7F0, #1C1815) !important; color: light-dark(#1A130A, #E4DACD) !important; }
+    #cards { background-color: light-dark(#F5EFE6, #14110E) !important; }
+    .minimonth-header { background-color: transparent !important; color: inherit !important; }
+    .minimonth, #calMinimonth, calendar-minimonth { background-color: light-dark(#FBF7F0, #1C1815) !important; border-color: light-dark(#D8CCB8, #332C26) !important; border-radius: 12px !important; }
+    treecol, treecolpicker { background-color: light-dark(#EDE5D8, #262119) !important; color: light-dark(#5E544A, #CBBFB1) !important; border-color: light-dark(#D8CCB8, #332C26) !important; }
+    /* The selection: amber while Thunderbird's own accent setting is at its default. */
+    @media -moz-pref("mail.appearance.accentColor", "accent-color") {
+      :root, :host {
+        --selected-item-color: light-dark(#8A5500, #D4860A) !important;
+        --selected-item-text-color: light-dark(#FFFFFF, #14110E) !important;
+        accent-color: light-dark(#8A5500, #D4860A) !important;
+      }
+    }
+  }
+}
+
+/* every window of its own (filters, properties, questions): the page's ground */
+@-moz-document url-prefix("chrome://messenger/content/"), url-prefix("chrome://openpgp/content/"), url-prefix("chrome://calendar/content/"), url-prefix("chrome://global/content/commonDialog") {
+  @media not (prefers-contrast) {
+    :root, :root[lwtheme] { background-color: light-dark(#F5EFE6, #14110E) !important; color: light-dark(#1A130A, #E4DACD) !important; }
+    :root[lwtheme] dialog { background-color: transparent !important; color: inherit !important; }
+  }
+}

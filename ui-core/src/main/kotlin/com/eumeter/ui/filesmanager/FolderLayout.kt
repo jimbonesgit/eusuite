@@ -58,7 +58,10 @@ object FolderLayout {
      * Duplicate names (possible in eumeter's cabinet views) keep the first's
      * cell; later twins flow.
      */
-    fun place(order: List<String>, arranged: Map<String, Cell>): Map<String, Cell> {
+    fun place(order: List<String>, arranged: Map<String, Cell>,
+              /** The size the flowing tiles take (the grid's zoom, [Zoom.GRID]): columns, rows. */
+              span: Int = SPAN, rows: Int = ROWS): Map<String, Cell> {
+        val w = span.coerceIn(1, GRID_COLUMNS); val h = rows.coerceIn(1, 16)
         val out = LinkedHashMap<String, Cell>(order.size * 2)
         val byPage = HashMap<Int, HashSet<Pair<Int, Int>>>()
         fun occupiedOn(page: Int) = byPage.getOrPut(page) { HashSet() }
@@ -83,9 +86,9 @@ object FolderLayout {
         var row = 0; var col = 0
         for (name in order) {
             if (name in out) continue
-            while (!free(Cell(col, row))) { col += SPAN; if (col > GRID_COLUMNS - SPAN) { col = 0; row++ } }
-            take(name, Cell(col, row))
-            col += SPAN; if (col > GRID_COLUMNS - SPAN) { col = 0; row++ }
+            while (!free(Cell(col, row, w, h))) { col += w; if (col > GRID_COLUMNS - w) { col = 0; row++ } }
+            take(name, Cell(col, row, w, h))
+            col += w; if (col > GRID_COLUMNS - w) { col = 0; row++ }
         }
         return out
     }

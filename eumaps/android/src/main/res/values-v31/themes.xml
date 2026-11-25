@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ draws its own start screen. Left alone, it takes the launcher icon through the system's
+         icon factory: a bitmap made at launcher-icon size, then shown several times larger (soft around
+         the edges; Jim, 2026-11-22 and 2026-11-23). Named here, the mark is drawn from its vector at the
+         size it is shown, on the ground the icon has. The launcher icon itself is unchanged. The rest of
+         this style is values/themes.xml's, item for item (a style here replaces that one whole). -->
+    <style name="Eumaps" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+        <item name="android:windowSplashScreenBackground">@color/ground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

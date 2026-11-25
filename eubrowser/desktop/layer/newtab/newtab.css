@@ -162,6 +162,8 @@ body.arranging #chip { bottom: 88px; }
 
 /* ── arranging ────────────────────────────────────────────────────────── */
 body.arranging #arrange { display: none; }
+/* Until the first drawing (newtab.js): only the ground. */
+body.waiting #arrange { visibility: hidden; }
 body.arranging { user-select: none; }
 body.arranging #grid { background-image: linear-gradient(color-mix(in srgb, var(--line) 60%, transparent) 1px, transparent 1px); background-size: 100% calc(var(--row) + var(--gap)); background-position: 0 calc(var(--gap) / -2); }
 body.arranging .tile { background: var(--ground); outline: 1px dashed var(--line); outline-offset: 2px; cursor: grab; touch-action: none; transition: outline-color 0.1s; }

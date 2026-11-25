@@ -1,0 +1,8 @@
+import {page} from './cdp2.mjs';const sleep=ms=>new Promise(r=>setTimeout(r,ms));const m=await page('cool-qt.html');
+await m.ev(`window.__err=[];window.addEventListener('error',e=>__err.push(e.message));window.addEventListener('unhandledrejection',e=>__err.push('rej '+e.reason));app.map.setPart(0)`);await sleep(1500);
+await m.ev(`app.dispatcher.dispatch('presentation-currentslide')`);const p=await page('coda-presentation');await sleep(3500);
+const st=()=>m.ev('JSON.stringify([app.map.slideShowPresenter._slideShowNavigator.currentSlide+1,app.map.slideShowPresenter._slideShowNavigator.isSlideLoading])');
+const lat=[];const vid=[];let last=1,t=0,clicks=0;const T0=Date.now();
+while(last<39&&Date.now()-T0<230000){const c=Date.now();await m.ev('app.map.slideShowPresenter._slideShowNavigator.dispatchEffect()');clicks++;await sleep(60);let s=JSON.parse(await st());while(s[1]){await sleep(25);s=JSON.parse(await st())}
+ if(s[0]!==last){lat.push([s[0],Date.now()-c]);last=s[0];await sleep(1100);const v=await m.ev(`JSON.stringify((app.map.slideShowPresenter._slideCompositor.layerDrawing.videoRenderers.get(app.map.slideShowPresenter._metaPresentation.getSlideHash(${s[0]-1}))||[]).map(v=>v.video||v.videoElement||v._video).filter(Boolean).map(v=>[Math.round(v.currentTime*10)/10,v.paused,v.error&&v.error.code]))`);if(v&&v!=='[]')vid.push([s[0],v])}else await sleep(420)}
+console.log('clicks',clicks,'reached',last,'slow changes (>400ms):',JSON.stringify(lat.filter(x=>x[1]>400)),'median',lat.map(x=>x[1]).sort((a,b)=>a-b)[lat.length>>1],'max',Math.max(...lat.map(x=>x[1])));console.log('videos',JSON.stringify(vid));console.log('errors',await m.ev('JSON.stringify(__err.slice(0,6))'));process.exit(0);

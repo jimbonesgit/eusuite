@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -72,6 +71,17 @@ import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuTopBar
+import com.eumeter.look.EuSetting
+import com.eumeter.look.EuSettingAnchor
+import com.eumeter.look.EuSettingsGroup
+import com.eumeter.look.EuSettingsPages
+import com.eumeter.look.rememberEuSettingsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Palette
 import com.eumeter.look.euBarBleed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +110,37 @@ internal fun Section(title: String) {
 @Composable
 internal fun ChipRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+}
+
+/**
+ * CHIPS ON AS MANY LINES AS THEIR TILE HAS ROOM FOR (Jim, 2026-11-23: "go
+ * onto multiple lines if box for them is big enough"). One line is
+ * [ChipRow], as it always was. Given more ([lines]: one per row the person
+ * made the tile taller), the chips fill the first line, then the next
+ * (core's `chipLines`); the strip is always that many lines tall — the room
+ * the person gave it — and scrolls sideways only if the chips still do not
+ * fit. [gap] between chips and between lines.
+ */
+@Composable
+internal fun ChipLines(lines: Int, modifier: Modifier = Modifier, gap: androidx.compose.ui.unit.Dp = 8.dp, lineGap: androidx.compose.ui.unit.Dp = 0.dp, content: @Composable () -> Unit) {
+    if (lines <= 1) { ChipRow(modifier) { content() }; return }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+        val avail = (constraints.maxWidth - with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }).coerceAtLeast(0)
+        androidx.compose.ui.layout.Layout(content, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) { measurables, _ ->
+            val placeables = measurables.map { it.measure(androidx.compose.ui.unit.Constraints()) }
+            val (width, lineOf) = com.eumeter.euweather.core.chipLines(placeables.map { it.width }, gap.roundToPx(), avail, lines)
+            val lineH = placeables.maxOfOrNull { it.height } ?: 0
+            layout(width, lines * lineH + (lines - 1) * lineGap.roundToPx()) {
+                var x = 0
+                var line = 0
+                placeables.forEachIndexed { i, p ->
+                    if (lineOf[i] != line) { line = lineOf[i]; x = 0 }
+                    p.placeRelative(x, line * (lineH + lineGap.roundToPx()) + (lineH - p.height) / 2)
+                    x += p.width + gap.roundToPx()
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -309,188 +350,239 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
         return
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Header("Settings", onDone)
-
-        Fold("Lines on the graph", store.lines.sortedBy { it.ordinal }.joinToString(", ") { it.title }.ifBlank { "Temperature and rain only" }, key = "more-lines") {
-            ChipRow {
-                for (l in Line.entries) FilterChip(selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) }, label = { EuLabel(l.title) })
-            }
-            // Which of the other models are drawn over the forecast — the same switches as the chips under the graph.
-            Note("The other models' lines:")
-            ChipRow {
-                for (m in Model.entries) FilterChip(selected = m !in store.hiddenModels, onClick = { store.hideModel(m, m !in store.hiddenModels) }, label = { EuLabel(m.title) })
-            }
-            Note(
-                "A model's line can also be picked out or put away by its chip under the graph. " +
-                    "“Likely range” draws where ECMWF's 51 ensemble runs lie around the forecast: the middle half, and nine in ten. " +
-                    "“Air quality” is the European index from the Copernicus atmosphere models. Each is one more request beside the forecast, only while it is on.",
-            )
+    // SETTINGS, ORGANISED (Jim, 2026-11-23, FAM-6; eu-look EuSettings): the folds that stood in one long column,
+    // each unchanged, in four groups with a search over them all. A search that lands on a fold opens it.
+    val pages = rememberEuSettingsState()
+    BackHandler(enabled = pages.open != null || pages.query.isNotEmpty()) { pages.back() }
+    // CARRIED BY EUSYNC (stage 8): the saved places on every device the person carries
+    // only once eusync says it carries the family's folders (its "carrier" offer) — never a switch that does nothing
+    val carrier by androidx.compose.runtime.produceState(store.carrying) {
+        value = value || kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            host.carrierPresent()
         }
-
-        // WHOSE forecast this is — said plainly, and the person's to choose.
-        Fold("Forecast from", store.source?.title ?: com.eumeter.euweather.core.BEST_MATCH_LONG, key = "more-source") {
-            ChipRow {
-                FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { EuLabel(com.eumeter.euweather.core.BEST_MATCH) })
-                for (m in Model.entries) FilterChip(selected = store.source == m, onClick = { store.useSource(m) }, label = { EuLabel(m.title) })
-            }
-            Note(store.source?.about ?: BEST_MATCH_ABOUT)
-            Note("Which has been closest at your place is measured under “Which model does best here” on the weather screen.")
-        }
-
-        Fold("Weather to look out for", store.conditions.joinToString(", ") { it.name }.ifBlank { "Say what you want (a run: 8–18°, dry) and see when it holds" }, key = "more-conditions") {
-            for (c in store.conditions) Row(Modifier.fillMaxWidth().clickable { editingJson = c.toJson().toString() }.heightIn(min = 52.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(c.name, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        c.summary(store.units) + if (c.notify) " · notifies you" else "",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    }
+    val leaves = "What leaves this ${host.device}"
+    val groups = listOf(
+        EuSettingsGroup(
+            "forecast", "The forecast", "Lines on the graph, whose forecast it is, the chance of rain.", Icons.AutoMirrored.Outlined.ShowChart,
+            listOf(
+                EuSetting("Lines on the graph", "lines models chips likely range ensemble air quality"),
+                EuSetting("Forecast from", "model source best match"),
+                EuSetting("Chance of rain", "precipitation probability day rows"),
+            ),
+        ) {
+            EuSettingAnchor("Lines on the graph") {
+                Fold("Lines on the graph", store.lines.sortedBy { it.ordinal }.joinToString(", ") { it.title }.ifBlank { "Temperature and rain only" }, key = "more-lines") {
+                    ChipRow {
+                        for (l in store.lineOrder) FilterChip(selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) }, label = { EuLabel(l.title) })
+                    }
+                    // Which of the other models are drawn over the forecast — the same switches as the chips under the graph.
+                    Note("The other models' lines:")
+                    ChipRow {
+                        for (m in store.modelOrder) FilterChip(selected = m !in store.hiddenModels, onClick = { store.hideModel(m, m !in store.hiddenModels) }, label = { EuLabel(m.title) })
+                    }
+                    Note(
+                        "A model's line can also be picked out or put away by its chip under the graph. " +
+                            "“Likely range” draws where ECMWF's 51 ensemble runs lie around the forecast: the middle half, and nine in ten. " +
+                            "“Air quality” is the European index from the Copernicus atmosphere models. Each is one more request beside the forecast, only while it is on.",
                     )
                 }
-                TextButton(onClick = { removing = c }) { EuLabel("Remove", color = MaterialTheme.colorScheme.error) }
             }
-            FilledTonalButton(onClick = { editingJson = Condition(java.util.UUID.randomUUID().toString(), "").toJson().toString() }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("New…") }
-            if (store.conditions.isEmpty()) Note("Say, a run: 8–18°, dry, wind under 20. Give it a name; the graph then marks the hours it holds, the days name when it begins and ends, and it can notify you.")
-        }
-
-        val telling = listOfNotNull(if (store.tellRain) "rain within two hours" else null, if (store.tellFrost) "frost tonight" else null) + store.conditions.filter { it.notify }.map { it.name }
-        Fold("Notify me", telling.joinToString(", ").replaceFirstChar { it.uppercase() }.ifBlank { "Nothing" }, key = "more-tell") {
-            store.home?.let { Note("About ${if (it.here) "Here" else it.name}, your home place (Places chooses it). Worked out on this ${host.device} from the forecast it already has." +
-                if (host.background) "" else " Notified while euweather is open, which renews the forecast about hourly.") }
-            SwitchRow("Rain within two hours", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
-            SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
-            val blocked = remember(asked, store.anyTelling) { store.anyTelling && host.notificationsBlocked() }
-            if (blocked) Text("Notifications are off for euweather in the ${host.device}'s settings, so nothing can be shown yet. Allow them there, then come back.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            Note("Weather you look out for (the fold above) can notify you when it begins — switch that on in the one you made.")
-        }
-
-        // CARRIED BY EUSYNC (stage 8): the saved places on every device the person carries
-        // only once eusync says it carries the family's folders (its "carrier" offer) — never a switch that does nothing
-        val carrier by androidx.compose.runtime.produceState(store.carrying) {
-            value = value || kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                host.carrierPresent()
+            EuSettingAnchor("Forecast from") {
+                // WHOSE forecast this is — said plainly, and the person's to choose.
+                Fold("Forecast from", store.source?.title ?: com.eumeter.euweather.core.BEST_MATCH_LONG, key = "more-source") {
+                    ChipRow {
+                        FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { EuLabel(com.eumeter.euweather.core.BEST_MATCH) })
+                        for (m in Model.entries) FilterChip(selected = store.source == m, onClick = { store.useSource(m) }, label = { EuLabel(m.title) })
+                    }
+                    Note(store.source?.about ?: BEST_MATCH_ABOUT)
+                    Note("Which has been closest at your place is measured under “Which model does best here” on the weather screen.")
+                }
             }
-        }
-        if (carrier) {
-            var carrying by remember { mutableStateOf(store.carrying) }
-            Fold("Your other devices", if (carrying) "Places carried" else "Off", key = "more-carry") {
-                SwitchRow("Carry places with eusync", carrying) { store.useCarrying(it); carrying = it }
-                Note("Your saved places (not \"here\") kept also in a folder eusync carries, so a place added, renamed or removed on one device shows on the others. Nothing else of euweather goes; eusync decides where it is carried.")
+            EuSettingAnchor("Chance of rain") {
+                // The day rows' chance of rain: from what chance it is shown (2026-11-21, Jim: "in settings or somewhere not too obtrusive").
+                val from = store.dayChanceFrom
+                Fold("Chance of rain", if (from <= 0) "Always shown" else "Shown from $from%", key = "more-chance") {
+                    Note("Show chance of rain from")
+                    ChipRow {
+                        for (c in com.eumeter.euweather.core.DAY_CHANCE_CHOICES) FilterChip(selected = from == c, onClick = { store.useDayChanceFrom(c) },
+                            label = { EuLabel(com.eumeter.euweather.core.dayChanceChoice(c)) })
+                    }
+                    Note("On each day's row, before its rain amount: the day's highest hourly chance of at least 0.1 mm, " +
+                        "Open-Meteo's precipitation_probability_max, worked out from ensemble models. Below the chosen figure the row shows " +
+                        "the amount only. A day the service gives no chance for shows none, whatever is chosen.")
+                }
             }
-        }
-
-        // ── THE WEATHER YOU LIVED THROUGH (core/History.kt): euweather's own page
-        // of it, and the same rows offered to eumeter — each its own switch, off until turned on.
-        val keeping = store.keepingHistory
-        val lived by androidx.compose.runtime.produceState(emptyList<com.eumeter.euweather.core.History.DayLived>(), keeping) {
-            value = if (!keeping) emptyList() else withContext(Dispatchers.IO) {
-                com.eumeter.euweather.core.History.days(store.history(System.currentTimeMillis() - 31 * 86_400_000L, Long.MAX_VALUE))
+        },
+        EuSettingsGroup(
+            "lookout", "Look out for", "Weather you wait for, and what notifies you.", Icons.Outlined.NotificationsActive,
+            listOf(
+                EuSetting("Weather to look out for", "conditions run dry wind daylight"),
+                EuSetting("Notify me", "notifications rain within two hours frost tonight tell"),
+            ),
+        ) {
+            EuSettingAnchor("Weather to look out for") {
+                Fold("Weather to look out for", store.conditions.joinToString(", ") { it.name }.ifBlank { "Say what you want (a run: 8–18°, dry) and see when it holds" }, key = "more-conditions") {
+                    for (c in store.conditions) Row(Modifier.fillMaxWidth().clickable { editingJson = c.toJson().toString() }.heightIn(min = 52.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                c.summary(store.units) + if (c.notify) " · notifies you" else "",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { removing = c }) { EuLabel("Remove", color = MaterialTheme.colorScheme.error) }
+                    }
+                    FilledTonalButton(onClick = { editingJson = Condition(java.util.UUID.randomUUID().toString(), "").toJson().toString() }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("New…") }
+                    if (store.conditions.isEmpty()) Note("Say, a run: 8–18°, dry, wind under 20. Give it a name; the graph then marks the hours it holds, the days name when it begins and ends, and it can notify you.")
+                }
             }
-        }
-        Fold("Weather history", if (!keeping) "Off" else if (lived.isEmpty()) "Kept from now on" else "${lived.size} days kept", key = "more-history") {
-            SwitchRow("Keep the weather you lived through", keeping) { store.useKeepingHistory(it) }
-            val forHere = store.historyPlace?.here == true
-            Note("euweather keeps the weather of each hour that has passed, one line an hour, " +
-                "for " + (store.historyPlace?.let { if (it.here) "Here" else it.name } ?: "your first place") + ". " +
-                "It is the forecast model's own reading of that hour, for a grid point about a kilometre across — an estimate, not a weather station's measurement. " +
-                (if (host.background) "While this is on, euweather records in the background about every six hours, whether or not you open it. "
-                else "While this is on, euweather records while it is open, and from what it fetches. ") +
-                "Days it missed are filled in from the service's recent past when it can, up to about three months back. " +
-                "Those are for the spot " + (if (forHere) "Here" else "the place") + " is at now. A later reading of the same hour replaces it. " +
-                "Kept on this ${host.device} only; no coordinates are written to the history.")
-            // The one switch that reads the location with the app closed (the phone only).
-            if (keeping && forHere && store.hereFollows) host.HistoryFollow(store)
-            if (keeping) {
-                val eumeter = remember { host.eumeterPresent() }
-                if (eumeter) SwitchRow("Let eumeter record these", store.offeringHistory) { store.useOfferingHistory(it) }
-                if (eumeter) Note("eumeter keeps the same hours as its own data (temperature, rain, cloud, wind, pressure, humidity), " +
-                    "to lay beside what you record there. Only the weather crosses, never where you were.")
-                if (lived.isNotEmpty()) SelectionContainer {
-                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                        for (d in lived.take(31)) Text(
-                            "${d.date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} ${d.date.dayOfMonth} · " +
-                                "${store.units.temp(d.min)} – ${store.units.temp(d.max)} · ${store.units.rainTotal(d.rain)}" +
-                                (if (!d.cloud.isNaN()) " · cloud ${d.cloud.roundToInt()}%" else "") +
-                                (if (d.hours < 24) " · ${d.hours} of 24 hours" else ""),
-                            style = MaterialTheme.typography.bodySmall,
+            EuSettingAnchor("Notify me") {
+                val telling = listOfNotNull(if (store.tellRain) "rain within two hours" else null, if (store.tellFrost) "frost tonight" else null) + store.conditions.filter { it.notify }.map { it.name }
+                Fold("Notify me", telling.joinToString(", ").replaceFirstChar { it.uppercase() }.ifBlank { "Nothing" }, key = "more-tell") {
+                    store.home?.let { Note("About ${if (it.here) "Here" else it.name}, your home place (Places chooses it). Worked out on this ${host.device} from the forecast it already has." +
+                        if (host.background) "" else " Notified while euweather is open, which renews the forecast about hourly.") }
+                    SwitchRow("Rain within two hours", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
+                    SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
+                    val blocked = remember(asked, store.anyTelling) { store.anyTelling && host.notificationsBlocked() }
+                    if (blocked) Text("Notifications are off for euweather in the ${host.device}'s settings, so nothing can be shown yet. Allow them there, then come back.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Note("Weather you look out for (the fold above) can notify you when it begins — switch that on in the one you made.")
+                }
+            }
+        },
+        EuSettingsGroup(
+            "show", "Units and appearance", "Units and clock, dark or light" + (if (host.hasWidgets) ", widgets." else "."), Icons.Outlined.Palette,
+            listOf(
+                EuSetting("Units and clock", "temperature celsius fahrenheit wind rain mm inches 24-hour 12-hour"),
+                EuSetting("Appearance", "theme dark light tones colours"),
+            ) + (if (host.hasWidgets) listOf(EuSetting("Widgets", "home screen weather now graph")) else emptyList()),
+        ) {
+            EuSettingAnchor("Units and clock") {
+                val u = store.units
+                Fold("Units and clock", "${u.temp.label} · ${u.wind.label} · ${u.rain.label} · " + when (store.clock) { ClockMode.SYSTEM -> "clock as the ${host.device}"; ClockMode.H24 -> "24-hour clock"; ClockMode.H12 -> "12-hour clock" }, key = "more-units") {
+                    ChipRow {
+                        for (t in TempUnit.entries) FilterChip(selected = u.temp == t, onClick = { store.useUnits(u.copy(temp = t)) }, label = { EuLabel(t.label) })
+                    }
+                    ChipRow {
+                        for (w in WindUnit.entries) FilterChip(selected = u.wind == w, onClick = { store.useUnits(u.copy(wind = w)) }, label = { EuLabel(w.label) })
+                    }
+                    ChipRow {
+                        for (r in RainUnit.entries) FilterChip(selected = u.rain == r, onClick = { store.useUnits(u.copy(rain = r)) }, label = { EuLabel(r.label) })
+                    }
+                    // 14:05 or 2:05 pm: the device's own way until chosen otherwise — everywhere a time is written, the widgets and notices too.
+                    ChipRow {
+                        for (c in ClockMode.entries) FilterChip(selected = store.clock == c, onClick = { store.useClock(c) }, label = { EuLabel(c.label(host.device)) })
+                    }
+                }
+            }
+            EuSettingAnchor("Appearance") {
+                Fold("Appearance", store.theme.label(host.device), key = "more-theme") {
+                    ChipRow {
+                        for (t in ThemeMode.entries) FilterChip(selected = store.theme == t, onClick = { store.useTheme(t) }, label = { EuLabel(t.label(host.device)) })
+                    }
+                    com.eumeter.look.EuTonesRow(Modifier.padding(horizontal = 8.dp))
+                }
+            }
+            EuSettingAnchor("Widgets") {
+                // The home-screen widgets, offered from here (the phone's launcher's own "add" sheet does the placing).
+                host.WidgetsFold()
+            }
+        },
+        EuSettingsGroup(
+            "kept", "What is kept", "Weather history, your other devices, what leaves this ${host.device}.", Icons.Outlined.Inventory2,
+            listOf(
+                EuSetting("Weather history", "lived through record eumeter forget hours"),
+            ) + (if (carrier) listOf(EuSetting("Your other devices", "carry places eusync")) else emptyList()) + listOf(
+                EuSetting(leaves, "privacy coordinates location Open-Meteo RainViewer network data"),
+            ),
+        ) {
+            EuSettingAnchor("Weather history") {
+                // ── THE WEATHER YOU LIVED THROUGH (core/History.kt): euweather's own page
+                // of it, and the same rows offered to eumeter — each its own switch, off until turned on.
+                val keeping = store.keepingHistory
+                val lived by androidx.compose.runtime.produceState(emptyList<com.eumeter.euweather.core.History.DayLived>(), keeping) {
+                    value = if (!keeping) emptyList() else withContext(Dispatchers.IO) {
+                        com.eumeter.euweather.core.History.days(store.history(System.currentTimeMillis() - 31 * 86_400_000L, Long.MAX_VALUE))
+                    }
+                }
+                Fold("Weather history", if (!keeping) "Off" else if (lived.isEmpty()) "Kept from now on" else "${lived.size} days kept", key = "more-history") {
+                    SwitchRow("Keep the weather you lived through", keeping) { store.useKeepingHistory(it) }
+                    val forHere = store.historyPlace?.here == true
+                    Note("euweather keeps the weather of each hour that has passed, one line an hour, " +
+                        "for " + (store.historyPlace?.let { if (it.here) "Here" else it.name } ?: "your first place") + ". " +
+                        "It is the forecast model's own reading of that hour, for a grid point about a kilometre across — an estimate, not a weather station's measurement. " +
+                        (if (host.background) "While this is on, euweather records in the background about every six hours, whether or not you open it. "
+                        else "While this is on, euweather records while it is open, and from what it fetches. ") +
+                        "Days it missed are filled in from the service's recent past when it can, up to about three months back. " +
+                        "Those are for the spot " + (if (forHere) "Here" else "the place") + " is at now. A later reading of the same hour replaces it. " +
+                        "Kept on this ${host.device} only; no coordinates are written to the history.")
+                    // The one switch that reads the location with the app closed (the phone only).
+                    if (keeping && forHere && store.hereFollows) host.HistoryFollow(store)
+                    if (keeping) {
+                        val eumeter = remember { host.eumeterPresent() }
+                        if (eumeter) SwitchRow("Let eumeter record these", store.offeringHistory) { store.useOfferingHistory(it) }
+                        if (eumeter) Note("eumeter keeps the same hours as its own data (temperature, rain, cloud, wind, pressure, humidity), " +
+                            "to lay beside what you record there. Only the weather crosses, never where you were.")
+                        if (lived.isNotEmpty()) SelectionContainer {
+                            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                for (d in lived.take(31)) Text(
+                                    "${d.date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} ${d.date.dayOfMonth} · " +
+                                        "${store.units.temp(d.min)} – ${store.units.temp(d.max)} · ${store.units.rainTotal(d.rain)}" +
+                                        (if (!d.cloud.isNaN()) " · cloud ${d.cloud.roundToInt()}%" else "") +
+                                        (if (d.hours < 24) " · ${d.hours} of 24 hours" else ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                        // forgetting can't be undone: a second tap, saying so, does it
+                        var forgetting by remember { mutableStateOf(false) }
+                        if (!forgetting) TextButton(onClick = { forgetting = true }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Forget it all") }
+                        else Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Forget every kept hour?", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { forgetting = false }) { EuLabel("Keep") }
+                            // what loses data is a red text button, never a tonal one (docs/FAMILY_UI.md §10)
+                            TextButton(onClick = { store.clearHistory(); store.useKeepingHistory(false); forgetting = false }) {
+                                EuLabel("Forget", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+            EuSettingAnchor("Your other devices") {
+                if (carrier) {
+                    var carrying by remember { mutableStateOf(store.carrying) }
+                    Fold("Your other devices", if (carrying) "Places carried" else "Off", key = "more-carry") {
+                        SwitchRow("Carry places with eusync", carrying) { store.useCarrying(it); carrying = it }
+                        Note("Your saved places (not \"here\") kept also in a folder eusync carries, so a place added, renamed or removed on one device shows on the others. Nothing else of euweather goes; eusync decides where it is carried.")
+                    }
+                }
+            }
+            EuSettingAnchor(leaves) {
+                Fold("What leaves this ${host.device}", "Only the shown place's coordinates, rounded to about a kilometre", key = "more-data") {
+                    SelectionContainer {
+                        Text(
+                            "The forecast comes from Open-Meteo (open-meteo.com), which serves the open weather models of national " +
+                                "weather services, under CC BY 4.0. There is no account and no key.\n\n" +
+                                "euweather sends it one thing: the coordinates of the place shown, rounded to two decimals. " +
+                                (if (host.canLocate) "Your location is read only once you have tapped Use my location and allowed it; from then on it is read when euweather " +
+                                    "is opened, so that “Here” is where the phone is. What you ask to be told is worked out on this " +
+                                    "phone; with nothing to tell and no widget placed, euweather fetches only while it is open. "
+                                else "This ${host.device}'s location is never read: places are found by name. What you ask to be told is worked out on this " +
+                                    "${host.device}, and euweather fetches only while it is open. ") +
+                                "Radar (a place's Radar fold, or the ${if (host.hasMap) "map" else "Radar page"}) asks RainViewer for the radar tiles round the place: each tile is about 200 km across, so it learns no finer position than that. " +
+                                (if (host.hasMap) "The map asks its tile services for the tiles in view, as any map does. " else "") +
+                                "Measuring the models against a thermometer " +
+                                "— only if you ask for it — sends aviationweather.gov a box about 150 km across around the place.\n\n" +
+                                "Where each figure comes from is under Source, on every view.",
+                            Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                // forgetting can't be undone: a second tap, saying so, does it
-                var forgetting by remember { mutableStateOf(false) }
-                if (!forgetting) TextButton(onClick = { forgetting = true }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Forget it all") }
-                else Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Forget every kept hour?", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { forgetting = false }) { EuLabel("Keep") }
-                    // what loses data is a red text button, never a tonal one (docs/FAMILY_UI.md §10)
-                    TextButton(onClick = { store.clearHistory(); store.useKeepingHistory(false); forgetting = false }) {
-                        EuLabel("Forget", color = MaterialTheme.colorScheme.error)
-                    }
-                }
             }
-        }
-
-        val u = store.units
-        Fold("Units and clock", "${u.temp.label} · ${u.wind.label} · ${u.rain.label} · " + when (store.clock) { ClockMode.SYSTEM -> "clock as the ${host.device}"; ClockMode.H24 -> "24-hour clock"; ClockMode.H12 -> "12-hour clock" }, key = "more-units") {
-            ChipRow {
-                for (t in TempUnit.entries) FilterChip(selected = u.temp == t, onClick = { store.useUnits(u.copy(temp = t)) }, label = { EuLabel(t.label) })
-            }
-            ChipRow {
-                for (w in WindUnit.entries) FilterChip(selected = u.wind == w, onClick = { store.useUnits(u.copy(wind = w)) }, label = { EuLabel(w.label) })
-            }
-            ChipRow {
-                for (r in RainUnit.entries) FilterChip(selected = u.rain == r, onClick = { store.useUnits(u.copy(rain = r)) }, label = { EuLabel(r.label) })
-            }
-            // 14:05 or 2:05 pm: the device's own way until chosen otherwise — everywhere a time is written, the widgets and notices too.
-            ChipRow {
-                for (c in ClockMode.entries) FilterChip(selected = store.clock == c, onClick = { store.useClock(c) }, label = { EuLabel(c.label(host.device)) })
-            }
-        }
-
-        // The day rows' chance of rain: from what chance it is shown (2026-11-21, Jim: "in settings or somewhere not too obtrusive").
-        val from = store.dayChanceFrom
-        Fold("Chance of rain", if (from <= 0) "Always shown" else "Shown from $from%", key = "more-chance") {
-            Note("Show chance of rain from")
-            ChipRow {
-                for (c in com.eumeter.euweather.core.DAY_CHANCE_CHOICES) FilterChip(selected = from == c, onClick = { store.useDayChanceFrom(c) },
-                    label = { EuLabel(com.eumeter.euweather.core.dayChanceChoice(c)) })
-            }
-            Note("On each day's row, before its rain amount: the day's highest hourly chance of at least 0.1 mm, " +
-                "Open-Meteo's precipitation_probability_max, worked out from ensemble models. Below the chosen figure the row shows " +
-                "the amount only. A day the service gives no chance for shows none, whatever is chosen.")
-        }
-
-        // The home-screen widgets, offered from here (the phone's launcher's own "add" sheet does the placing).
-        host.WidgetsFold()
-
-        Fold("Appearance", store.theme.label(host.device), key = "more-theme") {
-            ChipRow {
-                for (t in ThemeMode.entries) FilterChip(selected = store.theme == t, onClick = { store.useTheme(t) }, label = { EuLabel(t.label(host.device)) })
-            }
-            com.eumeter.look.EuTonesRow(Modifier.padding(horizontal = 8.dp))
-        }
-
-        Fold("What leaves this ${host.device}", "Only the shown place's coordinates, rounded to about a kilometre", key = "more-data") {
-            SelectionContainer {
-                Text(
-                    "The forecast comes from Open-Meteo (open-meteo.com), which serves the open weather models of national " +
-                        "weather services, under CC BY 4.0. There is no account and no key.\n\n" +
-                        "euweather sends it one thing: the coordinates of the place shown, rounded to two decimals. " +
-                        (if (host.canLocate) "Your location is read only once you have tapped Use my location and allowed it; from then on it is read when euweather " +
-                            "is opened, so that “Here” is where the phone is. What you ask to be told is worked out on this " +
-                            "phone; with nothing to tell and no widget placed, euweather fetches only while it is open. "
-                        else "This ${host.device}'s location is never read: places are found by name. What you ask to be told is worked out on this " +
-                            "${host.device}, and euweather fetches only while it is open. ") +
-                        "Radar (a place's Radar fold, or the ${if (host.hasMap) "map" else "Radar page"}) asks RainViewer for the radar tiles round the place: each tile is about 200 km across, so it learns no finer position than that. " +
-                        (if (host.hasMap) "The map asks its tile services for the tiles in view, as any map does. " else "") +
-                        "Measuring the models against a thermometer " +
-                        "— only if you ask for it — sends aviationweather.gov a box about 150 km across around the place.\n\n" +
-                        "Where each figure comes from is under Source, on every view.",
-                    Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.height(24.dp))
+        },
+    )
+    CompositionLocalProvider(LocalFoldReveal provides pages.focus) {
+        EuSettingsPages(groups, pages, onDone)
     }
 
     // A condition is something the person wrote: it never goes without an ask.

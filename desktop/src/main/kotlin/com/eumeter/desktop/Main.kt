@@ -8,7 +8,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.eumeter.desktop.ui.EumeterTheme
@@ -41,7 +40,11 @@ object EumeterAutostart {
 fun main(args: Array<String>) {
     // The grounds follow the day and seasons unless this computer said not.
     com.eumeter.look.EuTide.enabled = com.eumeter.desktop.store.Prefs.tonesFollow()
-    // `--link=eu://eumeter/…`: open that once up (or hand it to the running one).
+    // THE DESKTOP'S eu:// HANDLER (its desktop entry claims x-scheme-handler/eu): a link to another family app
+    // is handed to that app (a new tab in its open window, else it starts with it; eu-desk FamilyOpen) and this
+    // launch leaves without a window.
+    if (com.eumeter.desk.FamilyOpen.dispatch(com.eumeter.common.EuApps.EUMETER, args)) return
+    // `--link=eu://eumeter/…` or a bare link: open that once up as a new tab (or hand it to the running one).
     FamilyDoor.openAtStart(args)
     // ONE EUMETER PER PERSON (the family socket, eu-desk): a second launch
     // brings the running one forward and leaves, instead of a second eumeter
@@ -99,64 +102,29 @@ fun main(args: Array<String>) {
         // Maximised is remembered as a STATE, not as a size (see Prefs).
         val savedPos = com.eumeter.desktop.store.Prefs.windowPosition()
         val windowState = rememberWindowState(
-            placement = if (com.eumeter.desktop.store.Prefs.windowMaximized()) {
-                WindowPlacement.Maximized
-            } else {
-                WindowPlacement.Floating
-            },
             width = com.eumeter.desktop.store.Prefs.windowWidth().dp,
             height = com.eumeter.desktop.store.Prefs.windowHeight().dp,
             position = savedPos?.let { (x, y) ->
                 androidx.compose.ui.window.WindowPosition(x.dp, y.dp)
             } ?: androidx.compose.ui.window.WindowPosition.PlatformDefault,
         )
-        // SIZE AND POSITION ARE SAVED AND RESTORED THROUGH THE SAME DOOR
-        // (Jim, 2026-09-24: "sizing changed after close/reinstall"). They
-        // used to be saved from Compose's WindowState as it changed —
-        // INCLUDING the first moments after launch — and handed back to
-        // rememberWindowState, which applies them before the window is on
-        // screen. On X11 the title bar's size is unknown until the window
-        // manager frames the window, so the restore counted it one way and
-        // the save another; the adjusted geometry was saved straight back
-        // and the window reopened a little different every time. Now: the
-        // window opens at the saved values as a first guess, then once it
-        // is shown and framed the AWT bounds are set exactly, and only
-        // AFTER that is anything saved — from the same AWT bounds the
-        // restore used. See the ComponentListener in the Window below.
-        val geometryRestored = androidx.compose.runtime.remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-        androidx.compose.runtime.LaunchedEffect(windowState) {
-            androidx.compose.runtime.snapshotFlow { windowState.placement }
-                .collect { placement ->
-                    // Fullscreen is a moment, not a way of leaving the app.
-                    if (placement == WindowPlacement.Fullscreen) return@collect
-                    com.eumeter.desktop.store.Prefs.setWindowMaximized(
-                        placement == WindowPlacement.Maximized,
-                    )
-                }
-        }
+        // Size, place and maximised are kept by the family's one door (eu-desk WindowMemory), followed in the
+        // Window below; the values above, from before it, are only the first guess until it has its own.
         Window(
             // The phone saves on ON_PAUSE; closing the window is the
             // desktop's pause. Flush every open editor BEFORE exiting —
             // exitApplication() does not promise the composition a dispose.
             onCloseRequest = {
                 com.eumeter.desktop.ui.EditorFlush.all()
-                // The window as it stands at close is the one to reopen.
-                if (geometryRestored.get() && windowState.placement == WindowPlacement.Floating) {
-                    runCatching {
-                        val b = java.awt.Window.getWindows().firstOrNull { it.isShowing && it is java.awt.Frame }?.bounds
-                        if (b != null) {
-                            com.eumeter.desktop.store.Prefs.setWindowSize(b.width, b.height)
-                            com.eumeter.desktop.store.Prefs.setWindowPosition(b.x, b.y)
-                        }
-                    }
-                }
                 // Preferences are written a beat after they change (off the
                 // UI thread); closing must not lose that beat.
                 com.eumeter.desktop.store.Prefs.flush()
                 exitApplication()
             },
             title = "eumeter",
-            icon = painterResource("eumeter-icon.png"),
+            // the window's and the launcher's icon is the mark on the family's rounded dark tile, as every
+            // family app's is (2026-11-23); the mark alone (eumeter-icon.png) is what the app draws inside itself
+            icon = painterResource("eumeter-tile.png"),
             state = windowState,
             onPreviewKeyEvent = { event ->
                 // Escape first: it belongs to whatever overlay is open, and
@@ -168,43 +136,20 @@ fun main(args: Array<String>) {
             },
         ) {
             val awt = window
+            // the family's dark ground until Compose paints, never Swing's pale grey (eu-desk WindowGround)
+            androidx.compose.runtime.remember(awt) { com.eumeter.desk.WindowGround.lay(awt) }
             androidx.compose.runtime.DisposableEffect(awt) {
-                fun saveBounds() {
-                    if (!geometryRestored.get()) return
-                    if (windowState.placement != WindowPlacement.Floating) return
-                    if (awt.extendedState != java.awt.Frame.NORMAL || !awt.isShowing) return
-                    val b = awt.bounds
-                    com.eumeter.desktop.store.Prefs.setWindowSize(b.width, b.height)
-                    com.eumeter.desktop.store.Prefs.setWindowPosition(b.x, b.y)
-                }
-                val listener = object : java.awt.event.ComponentAdapter() {
-                    override fun componentResized(e: java.awt.event.ComponentEvent?) = saveBounds()
-                    override fun componentMoved(e: java.awt.event.ComponentEvent?) = saveBounds()
-                }
-                awt.addComponentListener(listener)
-                onDispose { awt.removeComponentListener(listener) }
-            }
-            androidx.compose.runtime.LaunchedEffect(awt) {
-                // Wait until the window manager has framed the window (its
-                // insets are known), then place it exactly where it was left.
-                var waited = 0
-                while ((!awt.isShowing || awt.insets.top == 0) && waited < 40) {
-                    kotlinx.coroutines.delay(50); waited++
-                }
-                kotlinx.coroutines.delay(150)
-                if (windowState.placement == WindowPlacement.Floating) {
-                    val pos = com.eumeter.desktop.store.Prefs.windowPosition()
-                    val w = com.eumeter.desktop.store.Prefs.windowWidth()
-                    val h = com.eumeter.desktop.store.Prefs.windowHeight()
-                    val screens = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
-                        .map { it.defaultConfiguration.bounds }
-                    // Only where some screen can still show it — a monitor
-                    // unplugged since must not strand the window off-screen.
-                    val onScreen = pos != null && screens.any { it.intersects(java.awt.Rectangle(pos.first, pos.second, w, h)) }
-                    if (onScreen) awt.setBounds(pos!!.first, pos.second, w, h) else awt.setSize(w, h)
-                    kotlinx.coroutines.delay(200)
-                }
-                geometryRestored.set(true)
+                val prefs = com.eumeter.desktop.store.Prefs
+                val memory = com.eumeter.desk.WindowMemory.follow(
+                    awt,
+                    "eumeter",
+                    first = prefs.windowPosition().let { pos ->
+                        com.eumeter.desk.WindowMemory.Saved(
+                            pos?.first, pos?.second, prefs.windowWidth(), prefs.windowHeight(), prefs.windowMaximized(),
+                        )
+                    },
+                )
+                onDispose { memory.close() }
             }
             EumeterTheme { Root() }
         }

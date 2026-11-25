@@ -25,6 +25,11 @@ class ProtectWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     }
 
     companion object {
+        /** Once, soon: an app just switched on from eumeter's "What is recorded" gets its first backup (runDue). */
+        fun soon(ctx: Context) = runCatching {
+            WorkManager.getInstance(ctx).enqueueUniqueWork("eulock-protect-soon", androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<ProtectWorker>().build())
+        }
         /** Asked once per start of eusafe; KEEP leaves a scheduled job as it is. */
         fun schedule(ctx: Context) = runCatching {
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("eulock-protect", ExistingPeriodicWorkPolicy.KEEP,

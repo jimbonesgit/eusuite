@@ -185,7 +185,7 @@ fun WidgetPanelContent(
         // 4 s stall): what is already in memory shows on the first frame;
         // anything else loads off the main thread, the slot empty meanwhile
         // (not the kind's glyph, which would flash and change).
-        val wantIcon = !custom.hasGlyph && spec != null && host != null
+        val wantIcon = !custom.hasGlyph && spec != null && host != null && !spec.keepsOwnFace
         val euFam = spec?.euFamily == true
         val make = LocalArgbImage.current
         val masked = host?.iconsMasked == true

@@ -15,6 +15,8 @@ class App : Application() {
         letTheOldBellGo()
         // a Mark all read whose Undo time passed while eumessages was gone goes now (HeldRead)
         HeldRead.resume(this)
+        // the person's own WhatsApp backup, looked for every few hours while that switch is on (wabackup/WaBackup)
+        runCatching { com.eumeter.eumessages.wabackup.WaBackup.schedule(this) }
     }
 
     /**

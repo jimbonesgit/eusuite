@@ -10,4 +10,9 @@
     <string name="eu_use_format">Utiliser le format %1$s</string>
     <!-- The start screen's gear: its last item (the app module reads it from here; docs/FAMILY_UI.md §6) -->
     <string name="eu_open_settings">Ouvrir les paramètres</string>
+    <!-- After Export as › PDF: the bar and its button (EuofficeShare.java) -->
+    <string name="eu_pdf_saved">PDF enregistré</string>
+    <string name="eu_share">Partager</string>
+    <!-- Settings › Theme: the family's three words, Dark · Light · As the phone (eu-look EuTheme); the app module reads it -->
+    <string name="eu_theme_as_phone">Comme le téléphone</string>
 </resources>

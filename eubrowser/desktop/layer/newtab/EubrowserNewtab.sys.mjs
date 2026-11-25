@@ -13,6 +13,8 @@
  *     door for that, AboutNewTab.newTabURL — the one an extension's new tab
  *     uses, so the address bar stays empty and focused exactly as before, and
  *     an extension that sets its own new tab still wins;
+ *   - a new tab is kept loaded and ready in each window before it is asked
+ *     for, as Firefox keeps its own (see preload() below);
  *   - a private window keeps Firefox's private-browsing page;
  *   - the home page changes only as a DEFAULT: a home page the person chose
  *     in Settings is theirs and stays.
@@ -40,6 +42,7 @@ import { pinAt, unpinned, merged, isSite } from "./grid.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   AboutNewTab: "resource:///modules/AboutNewTab.sys.mjs",
+  NewTabPagePreloading: "moz-src:///browser/components/tabbrowser/NewTabPagePreloading.sys.mjs",
   NewTabUtils: "resource://gre/modules/NewTabUtils.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -93,6 +96,7 @@ export function init() {
   // Pinned or dismissed anywhere (here, Firefox's own page, another window): every open page follows.
   Services.prefs.addObserver(PREF_PINNED, () => pushSites());
   Services.prefs.addObserver(PREF_BLOCKED, () => pushSites());
+  Services.obs.addObserver(preloadFirst, "browser-delayed-startup-finished");
   try {
     apply();
   } catch (e) {
@@ -125,6 +129,53 @@ function apply() {
       stockHome = null;
     }
   }
+  preload();
+}
+
+// ── a new tab ready before it is asked for ────────────────────────────────
+/* Firefox keeps one new tab loaded, unseen, in each window, and a new tab
+ * just shows it (NewTabPagePreloading). It does that only for its own page:
+ * its `enabled` says no as soon as another page is the new tab (as for an
+ * extension's). So each of our new tabs was loaded from nothing when it was
+ * opened. Here the same rule also says yes for our page, so Firefox keeps
+ * ours ready exactly as it keeps its own; "browser.newtab.preload" false
+ * still stops it, and an extension's new tab is still never kept ready. */
+let preloadDone = false;
+function preload() {
+  const P = lazy.NewTabPagePreloading;
+  if (!preloadDone) {
+    preloadDone = true;
+    const stock = Object.getOwnPropertyDescriptor(P, "enabled");
+    if (stock?.get && stock.configurable) {
+      Object.defineProperty(P, "enabled", {
+        configurable: true,
+        enumerable: stock.enumerable,
+        get() {
+          return stock.get.call(this) ||
+            (this.prefEnabled && this.newTabEnabled && isOn() && lazy.AboutNewTab.newTabURL === PAGE);
+        },
+      });
+    }
+  }
+  // When the new tab changes while windows are open, a tab kept ready with the old page is let go.
+  for (const win of Services.wm.getEnumerator("navigator:browser")) {
+    const b = win.gBrowser?.preloadedBrowser;
+    if (b && b.currentURI?.spec !== win.BROWSER_NEW_TAB_URL) P.removePreloadedBrowser(win);
+  }
+}
+
+/* Firefox makes its first ready tab only after a tab has been opened, so the
+ * first new tab in each window was still loaded from nothing; this readies
+ * one as each window finishes starting, once the window is idle. */
+function preloadFirst(win) {
+  if (!isOn() || !win?.requestIdleCallback) return;
+  win.requestIdleCallback(() => {
+    try {
+      if (!win.closed && win.gBrowser) lazy.NewTabPagePreloading.maybeCreatePreloadedBrowser(win);
+    } catch (e) {
+      console.error("eubrowser new tab:", e);
+    }
+  }, { timeout: 3000 });
 }
 
 // ── what the page may ask ─────────────────────────────────────────────────
@@ -144,19 +195,25 @@ function mine(actor) {
 
 export async function onLoad(actor, data) {
   if (!mine(actor)) return null;
-  const want = Array.isArray(data?.kinds) ? KINDS.filter(k => data.kinds.includes(k)) : [];
   const out = { layout: storedLayout(), privateWindows: !!lazy.PrivateBrowsingUtils.enabled };
+  // What the page asked for, and what the person's own arrangement shows: the
+  // page asks before it knows that arrangement, and a second round would hold
+  // its first drawing back.
+  const shows = new Set((out.layout?.tiles || []).map(t => t.id));
+  const asked = Array.isArray(data?.kinds) ? data.kinds : [];
+  const want = KINDS.filter(k => asked.includes(k) || shows.has(k));
   // The icons of the sites placed as tiles of their own (the arrangement keeps only address and name).
   out.icons = {};
-  for (const t of out.layout?.tiles || []) if (t.url) out.icons[t.url] = await icon(t.url);
-  for (const k of want) {
+  const placedIcons = (out.layout?.tiles || []).filter(t => t.url).map(async t => { out.icons[t.url] = await icon(t.url); });
+  // All at once, not one after another: the page draws when the slowest is in.
+  await Promise.all([...placedIcons, ...want.map(async k => {
     try {
       out[k] = await LISTS[k]();
     } catch (e) {
       console.error("eubrowser new tab:", k, e);
       out[k] = k === "bookmarks" ? null : [];
     }
-  }
+  })]);
   return out;
 }
 
@@ -316,12 +373,11 @@ const LISTS = {
       `SELECT url, title FROM moz_places
        WHERE last_visit_date NOT NULL AND hidden = 0 AND url LIKE 'http%'
        ORDER BY last_visit_date DESC LIMIT :n`, { n: LIST_MAX });
-    const out = [];
-    for (const r of rows) {
-      const url = r.getResultByName("url");
-      if (web(url)) out.push({ url, title: r.getResultByName("title") || host(url), icon: await icon(url, 32) });
-    }
-    return out;
+    const out = rows
+      .map(r => ({ url: r.getResultByName("url"), title: r.getResultByName("title") }))
+      .filter(r => web(r.url))
+      .map(async ({ url, title }) => ({ url, title: title || host(url), icon: await icon(url, 32) }));
+    return Promise.all(out);
   },
 };
 

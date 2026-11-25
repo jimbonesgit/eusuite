@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -219,6 +220,12 @@ internal fun TodoEditorPane(
 
     val rows = TodoDoc.rows(lines)
     val listState = rememberLazyListState()
+    // FIND (Ctrl+F): the lines as shown; a match brings its line into view.
+    val findLines = remember(rows) { com.eumeter.ui.note.LinesFind(rows.map { it.shownText }) }
+    val find = com.eumeter.ui.note.rememberNoteFind(metric.rowUid, findLines.text) { m ->
+        listState.scrollToItem(findLines.lineOf(m), -80)
+    }
+    NoteFindTarget(find, onClosed = {}) { find.open(androidx.compose.ui.text.input.TextFieldValue("")) }
     val scope = rememberCoroutineScope()
     var draggingLine by remember(metric.rowUid) { mutableStateOf<Int?>(null) }
 
@@ -311,14 +318,14 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                     )
                 },
         ) {
-            items(rows, key = { it.lineIndex }) { row ->
+            itemsIndexed(rows, key = { _, it -> it.lineIndex }) { rowIndex, row ->
                 when (row) {
                     is TodoDoc.HeadingRow -> {
                         if (editIndex == row.lineIndex) {
                             InlineLineEditor(editText, { editText = it }) { commitEdit() }
                         } else {
                             Text(
-                                text = row.text,
+                                text = com.eumeter.ui.note.findLitLine(findLines, rowIndex, find),
                                 style = when (row.level) {
                                     1 -> MaterialTheme.typography.titleMedium
                                     2 -> MaterialTheme.typography.titleSmall
@@ -345,7 +352,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                             InlineLineEditor(editText, { editText = it }) { commitEdit() }
                         } else {
                             Text(
-                                text = row.text,
+                                text = com.eumeter.ui.note.findLitLine(findLines, rowIndex, find),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
@@ -395,7 +402,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                             )
                         } else {
                             Text(
-                                text = row.label,
+                                text = com.eumeter.ui.note.findLitLine(findLines, rowIndex, find),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (row.checked) MaterialTheme.colorScheme.onSurfaceVariant
                                 else MaterialTheme.colorScheme.onSurface,
@@ -427,6 +434,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
             }
         }
 
+        com.eumeter.ui.note.NoteFindBar(find, onClose = {})
         TextButton(onClick = { commitEdit(); onEditAsText() }, modifier = Modifier.handCursor()) {
             Text(
                 "Edit as text — full markdown, everything",

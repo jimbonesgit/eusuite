@@ -8,6 +8,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+<!-- eu_standard: the mark sized and centred to the family standard by scripts/family_icons.py (docs/LAUNCHER_AND_ICONS.md §7); after changing the drawing, run: python3 scripts/family_icons.py phone, with write eusync. -->
+<group android:name="eu_standard" android:pivotX="49.5" android:pivotY="55.1" android:scaleX="1.1673" android:scaleY="1.1673" android:translateX="4.5" android:translateY="-1.1">
     <path android:pathData="M46.8,64.96 L73.67,44.57 L40.38,39.18 L42.88,49.21 L65.07,46.72 L44.3,54.94 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -30,4 +32,6 @@
     <path
         android:fillColor="#FD5F3A"
         android:pathData="M25.49,69.16 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" />
+</group>
+<!-- /eu_standard -->
 </vector>

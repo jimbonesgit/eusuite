@@ -45,9 +45,11 @@ fun CabinetSearchField(
     onClose: () -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    /** A change sends the keyboard here again (Ctrl+F while the search is up). */
+    focusAsks: Int = 0,
 ) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(focusAsks) { focus.requestFocus() }
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,

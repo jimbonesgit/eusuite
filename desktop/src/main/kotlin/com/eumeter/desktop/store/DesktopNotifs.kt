@@ -53,10 +53,14 @@ object DesktopNotifs {
     }
 
     /** Posts a notification — through the helper when it runs, one-shot otherwise. */
-    fun post(title: String, body: String, icon: String) {
+    fun post(title: String, body: String, @Suppress("UNUSED_PARAMETER") icon: String) {
         val tag = pendingTag.getAndSet(null) ?: ""
-        val id = Bus.notify(title, body, icon)
-        if (id == null) { oneShot(title, body, icon); return }
+        // THE GLOWING ORB, as every family app's notification carries (eu-desk
+        // FamilyNotify; Jim, 2026-11-23), in place of the system's stock
+        // pictures ("appointment-soon", "alarm-symbolic") callers used to name.
+        val orb = com.eumeter.desk.FamilyNotify.orb
+        val id = Bus.notify(title, body, orb)
+        if (id == null) { com.eumeter.desk.FamilyNotify.post("eumeter", title, body, urgent = quietHeld()); return }
         idFor(tag, id)
     }
 
@@ -129,33 +133,6 @@ object DesktopNotifs {
     private fun quietHeld(): Boolean = runCatching {
         java.io.File(com.eumeter.desk.XdgPaths.familyRuntime(), com.eumeter.common.DeskBell.DND_HELD_FILE).exists()
     }.getOrDefault(false)
-
-    private fun oneShot(title: String, body: String, icon: String) {
-        val direct = runCatching {
-            ProcessBuilder(
-                "gdbus", "call", "--session",
-                "--dest", "org.freedesktop.Notifications",
-                "--object-path", "/org/freedesktop/Notifications",
-                "--method", "org.freedesktop.Notifications.Notify",
-                "eumeter", "0", icon, title, body, "[]",
-                if (quietHeld()) "{'desktop-entry': <'eumeter'>, 'urgency': <byte 2>}" else "{'desktop-entry': <'eumeter'>}", "-1",
-            )
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start().waitFor() == 0
-        }.getOrDefault(false)
-        if (direct) return
-        runCatching {
-            ProcessBuilder(
-                "notify-send", "--app-name=eumeter",
-                "--hint=string:desktop-entry:eumeter",
-                "--icon=$icon", title, body,
-            )
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
-        }
-    }
 
     private const val NAME = "org.freedesktop.Notifications"
     private const val PATH = "/org/freedesktop/Notifications"

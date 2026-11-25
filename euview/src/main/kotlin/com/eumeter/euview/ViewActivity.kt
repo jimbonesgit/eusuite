@@ -144,6 +144,7 @@ class ViewActivity : ComponentActivity() {
         drafts = EuviewDrafts(this)
         Thread { drafts.store.prune() }.start()
         library = Library(this)
+        FamilyOffers.shown = java.lang.ref.WeakReference(library)   // eumeter's switch turns this very library
         val lists = getSharedPreferences("eu_lists", MODE_PRIVATE)
         listMemory = com.eumeter.look.EuListMemory.of({ lists.getString(it, null) }, { k, v -> lists.edit().putString(k, v).apply() })
         playerHost.pipAvailable = android.os.Build.VERSION.SDK_INT >= 26 &&

@@ -84,3 +84,19 @@ object TimerShelf {
     fun handOver(d: TimerDef): FamilyClock.Edit =
         FamilyClock.Edit(kind = FamilyClock.Kind.TIMER, name = d.name.ifBlank { null }, timerSecs = d.secs, sound = d.sound.ifBlank { null })
 }
+
+/**
+ * THE LENGTHS OFFERED FOR A ONE-TAP TIMER until the person changes the list
+ * (seconds; the phone's and the desktop's settings both start from this).
+ * 30 min and 2 h were missing (Jim, 2026-11-23: "no 30m quick timer
+ * option? Or multi hours?"); any other length is typed ("Other…").
+ */
+object TimerPresets {
+    val DEFAULT = listOf(1L, 3, 5, 10, 15, 25, 30, 45, 60, 120).map { it * 60 }
+    /** What was added on 2026-11-23. */
+    val ADDED = listOf(30 * 60L, 120 * 60L)
+    /** The settings key that says a list kept before then has been given them, once. */
+    const val TOPPED_UP = "presets30m2h"
+    /** A list the person had changed before [ADDED] were offered, with them put in at their places. */
+    fun topUp(kept: List<Long>): List<Long> = if (kept.containsAll(ADDED)) kept else (kept + ADDED).distinct().sorted()
+}

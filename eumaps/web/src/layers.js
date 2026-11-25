@@ -27,7 +27,13 @@ export const BASE_MAPS = [
   { id: 'liberty', label: 'Standard', ui: 'base_liberty', note: 'With shaded relief when zoomed far out', noteUi: 'base_liberty_note', relief: true },
   { id: 'positron', label: 'Light', ui: 'base_positron' },
   { id: 'bright', label: 'Bright', ui: 'base_bright' },
+  // Photographs from space under the Dark map's names, roads and borders (SATELLITE below). `style`: whose style it is drawn with.
+  { id: 'satellite', label: 'Satellite', ui: 'base_satellite', note: 'Photographs from space, taken 2016: sharp down to a town, a blur at street level. Two more servers are asked for the pictures.', noteUi: 'base_satellite_note', style: 'dark', imagery: true },
 ];
+/** Which of the map server's styles a base map is drawn with (Satellite: Dark's names and lines over the pictures). */
+export const baseStyle = (id) => BASE_MAPS.find((b) => b.id === id)?.style || id;
+/** Is this base map photographs (the ground is not the style's own)? */
+export const isImagery = (id) => !!BASE_MAPS.find((b) => b.id === id)?.imagery;
 
 /**
  * What can be shown on the map, in the order shown (how often people ask, never the alphabet).
@@ -50,14 +56,32 @@ export const LAYER_STRINGS = {
   ...Object.fromEntries([...BASE_MAPS, ...OVERLAYS].flatMap((x) => [[x.ui, x.label], ...(x.noteUi ? [[x.noteUi, x.note]] : [])])),
 };
 
-/** The map as it was before there were layers: exactly this. */
-export const DEFAULT_LAYERS = { base: 'dark', overlays: [], globe: false };
+/**
+ * With nothing chosen (Jim, 2026-11-23: "default when zoomed out: relief shown, borders shown, and
+ * globe mode"): the Dark map, with Borders and Relief far out on, as a globe when zoomed far out.
+ */
+export const DEFAULT_LAYERS = { base: 'dark', overlays: ['borders', 'relief'], globe: true };
+/** The defaults' number: a device whose preferences were kept under an older one is given the new defaults once (layerDefaultsOnce). */
+export const LAYER_DEFAULTS_V = 2;
 
 /** The person's choice, read from the preferences kept on this device (prefs.mapStyle, .mapOverlays, .mapGlobe); anything unknown falls away. */
 export function readLayers(prefs = {}) {
   const base = BASE_MAPS.some((b) => b.id === prefs.mapStyle) ? prefs.mapStyle : DEFAULT_LAYERS.base;
-  const on = new Set(Array.isArray(prefs.mapOverlays) ? prefs.mapOverlays : []);
-  return { base, overlays: OVERLAYS.filter((o) => on.has(o.id)).map((o) => o.id), globe: prefs.mapGlobe === true };
+  const on = new Set(Array.isArray(prefs.mapOverlays) ? prefs.mapOverlays : DEFAULT_LAYERS.overlays);
+  return { base, overlays: OVERLAYS.filter((o) => on.has(o.id)).map((o) => o.id), globe: typeof prefs.mapGlobe === 'boolean' ? prefs.mapGlobe : DEFAULT_LAYERS.globe };
+}
+
+/**
+ * Preferences kept before these defaults hold "no overlay, flat" whether or not anyone chose that
+ * (the whole set is written at once). Once per device they are brought to the defaults: what is on
+ * stays on, the defaults are added. → the changes to make, or null when this device has had them.
+ * After that every switch is the person's.
+ */
+export function layerDefaultsOnce(prefs = {}) {
+  if (prefs.mapLayersV >= LAYER_DEFAULTS_V) return null;
+  let overlays = Array.isArray(prefs.mapOverlays) ? prefs.mapOverlays : [];
+  for (const id of DEFAULT_LAYERS.overlays) overlays = withOverlay(overlays, id, true);
+  return { mapOverlays: overlays, mapGlobe: DEFAULT_LAYERS.globe, mapLayersV: LAYER_DEFAULTS_V };
 }
 
 /** The overlays list with one switched on or off (kept in OVERLAYS' order, never doubled). */
@@ -190,8 +214,9 @@ export function styleInfo(style, hint = '') {
   let host = '';
   try { const src = style.sources?.[source]; host = new URL(src?.url || src?.tiles?.[0] || '').host; } catch { /* a source with no address of its own */ }
   const hasRelief = layers.some((l) => (l.type === 'raster' || l.type === 'hillshade') && l.layout?.visibility !== 'none');
+  const imagery = isImagery(hint); // photographs are the ground: nothing of ours may be painted over the land or the sea
   return {
-    source, dark, bg, water, host, hasRelief, firstSymbol, afterGround,
+    source, dark, bg, water, host, hasRelief, firstSymbol, afterGround, imagery,
     glyphs: !!style?.glyphs, font: fontLayer ? fontLayer.layout['text-font'] : ['Noto Sans Regular'],
     lowWater: !!(bg && water && contrast(bg, water) < 1.3), // water that can hardly be told from land (the dark map)
   };
@@ -294,7 +319,7 @@ export function geographyPlan(style, { lang = 'en', imperial = false, hint = '' 
   }
   const under = info.firstSymbol; // lines and fills lie under the map's names
   // Seas and lakes, and the great rivers, where the style's water can hardly be told from its land (the dark map).
-  if (info.lowWater) {
+  if (info.lowWater && !info.imagery) {
     plan.add.push({ before: under, layer: { id: 'eumaps-geo-sea', type: 'fill', source: src, 'source-layer': 'water', maxzoom: WIDE_ZOOM, filter: ['!=', ['get', 'brunnel'], 'tunnel'], paint: { 'fill-color': ink.sea, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], WIDE_ZOOM - 2, 1, WIDE_ZOOM, 0] } } });
     plan.add.push({ before: under, layer: { id: 'eumaps-geo-rivers', type: 'line', source: src, 'source-layer': 'waterway', maxzoom: WIDE_ZOOM, filter: ['all', lineGeom, ['==', ['get', 'class'], 'river'], ['!=', ['get', 'brunnel'], 'tunnel']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ink.river, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 9, 1.6], 'line-opacity': ['interpolate', ['linear'], ['zoom'], WIDE_ZOOM - 1, 0.9, WIDE_ZOOM, 0] } } });
   }
@@ -328,7 +353,7 @@ export const RELIEF_MAX_ZOOM = 7;
 
 /** Can this overlay be drawn on this style? 'yes' | 'base' (the base map already has it) | 'no' (no vector tiles: the plain ground). */
 export function overlayState(id, info) {
-  if (id === 'relief') return info.hasRelief ? 'base' : info.source && reliefTiles(info.host) ? 'yes' : 'no';
+  if (id === 'relief') return info.hasRelief || info.imagery ? 'base' : info.source && reliefTiles(info.host) ? 'yes' : 'no';
   return info.source ? 'yes' : 'no';
 }
 
@@ -382,6 +407,72 @@ export function overlayPlan(id, style, { lang = 'en', imperial = false, hint = '
     out.add.push({ before: info.afterGround, layer: { id: `eumaps-ov-${id}-shade`, type: 'raster', source: RELIEF_SRC, maxzoom: RELIEF_MAX_ZOOM,
       paint: { 'raster-opacity': z(0, info.dark ? 0.55 : 0.6, RELIEF_MAX_ZOOM - 1, info.dark ? 0.4 : 0.45, RELIEF_MAX_ZOOM, 0), ...(info.dark ? { 'raster-brightness-max': 0.42, 'raster-saturation': -0.45, 'raster-contrast': 0.25 } : { 'raster-saturation': -0.2 }) } } });
   }
+  return out;
+}
+
+// ── satellite ──────────────────────────────────────────────────────────────
+/**
+ * THE SATELLITE BASE MAP (Jim, 2026-11-23; docs/ZOOM.md › Satellite). Open photographs from space, two sources:
+ *   far out (below `switchZoom`): NASA's Blue Marble through GIBS — the whole Earth, about 500 m a pixel;
+ *   from there in: EOX's Sentinel-2 cloudless, the 2016 edition (CC BY 4.0; the later editions are
+ *   non-commercial) — 10 m a pixel, pictures to zoom 14: a town is sharp, a street is a blur.
+ * Read from their documentation on 2026-11-23, never tried against the servers from the dev machine:
+ *   EOX   cloudless.eox.at/license-non-commercial ("For the year 2016, EOxCloudless is licensed under the Creative
+ *         Commons Attribution 4.0 International License"; the attribution below, word for word; "Feel free to use
+ *         the provided service endpoints (WMTS or WMS) directly in your application" — the free endpoint is for
+ *         non-commercial use, rate limited, its bandwidth shared). The tile address is the WMTS REST form the
+ *         OpenStreetMap wiki gives for the 2024 layer, with the 2016 layer's name.
+ *   GIBS  nasa-gibs.github.io/gibs-api-docs/access-basics (the REST form …/wmts/epsg3857/best/{layer}/default/{time}/{set}/{z}/{y}/{x};
+ *         the time is always in a REST address, and "the special `default` value … results in the same response as
+ *         though the date were omitted" — so `default/default/`). Zoom 0 is "not currently supported" in Web Mercator
+ *         (earthdata.nasa.gov, Web Mercator announcement): 256 px tiles on this map are never asked below zoom 1.
+ *         The acknowledgement is NASA's own sentence (earthdata.nasa.gov/gibs), asked of every client that uses GIBS.
+ *         The layer and tile-set NAMES could not be read from a documentation page (the catalogue did not load):
+ *         TO CHECK on the first run — if the far-out pictures stay empty, these two words are the place to look.
+ * Everything about the two servers is here and nowhere else.
+ */
+export const SATELLITE = {
+  switchZoom: 6, // Blue Marble below, Sentinel-2 from here in
+  far: {
+    id: 'eumaps-sat-far', host: 'gibs.earthdata.nasa.gov', maxzoom: 8,
+    tiles: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg',
+    attribution: 'Far out: we acknowledge the use of imagery provided by services from <a href="https://www.earthdata.nasa.gov/gibs">NASA’s Global Imagery Browse Services (GIBS)</a>, part of NASA’s Earth Science Data and Information System (ESDIS)',
+  },
+  near: {
+    id: 'eumaps-sat-near', host: 'tiles.maps.eox.at', maxzoom: 14,
+    tiles: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2016_3857/default/g/{z}/{y}/{x}.jpg',
+    attribution: '<a href="https://cloudless.eox.at">EOxCloudless https://cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017)',
+  },
+  /** Always on show while the pictures are (the whole credit, with its links, opens from the © beside it). */
+  short: 'Imagery: EOxCloudless (Sentinel-2, 2016–17) · NASA GIBS',
+};
+
+// What of a style stays over the photographs: its names, its roads and railways, its borders. Everything
+// that paints ground — land use, woods, water, buildings, the lines of rivers — is switched off, read by
+// what each layer draws (type, source-layer), never by its ID.
+const OVER_IMAGERY_LINES = new Set(['transportation', 'boundary']);
+/**
+ * The Satellite base map on a style: { sources, add: [{ layer, before }], hide: [layer id], ground: id | null }.
+ * `hide` = the style's own layers to switch off; `ground` = its background layer (kept: the colour between
+ * pictures still loading). The pictures lie just over the ground, under everything that stays.
+ */
+export function satellitePlan(style, { hint = '' } = {}) {
+  const out = { sources: {}, add: [], hide: [], ground: null };
+  if (!isImagery(hint)) return out;
+  const info = styleInfo(style, hint);
+  const own = ownLayers(style);
+  out.ground = own.find((l) => l.type === 'background')?.id || null;
+  for (const l of own) {
+    if (l.type === 'background' || l.type === 'symbol') continue;
+    if (l.type === 'line' && OVER_IMAGERY_LINES.has(l['source-layer'])) continue;
+    out.hide.push(l.id);
+  }
+  const S = SATELLITE;
+  out.sources[S.far.id] = { type: 'raster', tiles: [S.far.tiles], tileSize: 256, maxzoom: S.far.maxzoom, attribution: S.far.attribution };
+  out.sources[S.near.id] = { type: 'raster', tiles: [S.near.tiles], tileSize: 256, maxzoom: S.near.maxzoom, attribution: S.near.attribution };
+  // One or the other, never both: a view asks one server only.
+  out.add.push({ before: info.afterGround, layer: { id: S.far.id, type: 'raster', source: S.far.id, maxzoom: S.switchZoom } });
+  out.add.push({ before: info.afterGround, layer: { id: S.near.id, type: 'raster', source: S.near.id, minzoom: S.switchZoom } });
   return out;
 }
 

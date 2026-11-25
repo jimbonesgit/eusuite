@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: how new mail arrives, under the account in the folder drawer (layer/kotlin/EumailCheckLine.kt;
+     docs/EUMAIL.md §10.12). Laid by eumail/android/apply.py. %1$s is "every 15 minutes", "every hour", "every 2 hours". -->
+<resources>
+    <string name="navigation_drawer_dropdown_eumail_line_push">New mail arrives at once · also checks %1$s</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_only">New mail arrives at once</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting">Push waits for a permission · checks %1$s</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting_only">Push waits for a permission</string>
+    <string name="navigation_drawer_dropdown_eumail_line_timer">Checks %1$s</string>
+    <string name="navigation_drawer_dropdown_eumail_line_timer_push_off">Checks %1$s · push off</string>
+    <string name="navigation_drawer_dropdown_eumail_line_manual">Checks only when you pull down</string>
+    <string name="navigation_drawer_dropdown_eumail_line_manual_push_off">Checks only when you pull down · push off</string>
+    <plurals name="navigation_drawer_dropdown_eumail_every_minutes">
+        <item quantity="one">every minute</item>
+        <item quantity="other">every %d minutes</item>
+    </plurals>
+    <plurals name="navigation_drawer_dropdown_eumail_every_hours">
+        <item quantity="one">every hour</item>
+        <item quantity="other">every %d hours</item>
+    </plurals>
+    <string name="navigation_drawer_dropdown_eumail_how_title">How new mail arrives</string>
+    <string name="navigation_drawer_dropdown_eumail_push_label">At once (push)</string>
+    <string name="navigation_drawer_dropdown_eumail_push_note">eumail keeps a connection to the mail server open, which uses a little battery. Android asks for a notification while it does: eumail\'s is silent, and Android lets you hide it.</string>
+    <string name="navigation_drawer_dropdown_eumail_alarm_needed">Push needs Android\'s permission “Alarms &amp; reminders” to keep the connection alive.</string>
+    <string name="navigation_drawer_dropdown_eumail_alarm_allow">Allow</string>
+    <string name="navigation_drawer_dropdown_eumail_push_impossible">This account\'s server cannot push new mail; it is checked on the timer.</string>
+    <string name="navigation_drawer_dropdown_eumail_timer_manual">No timed checks</string>
+    <string name="navigation_drawer_dropdown_eumail_change">Change</string>
+    <string name="navigation_drawer_dropdown_eumail_done">Done</string>
+</resources>

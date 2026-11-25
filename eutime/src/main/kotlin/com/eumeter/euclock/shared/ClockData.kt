@@ -136,7 +136,7 @@ fun ColumnScope.ClockDataPage(
                     Spacer(Modifier.height(20.dp))
                     EuSection("Laps per run")
                     for ((start, n) in s.lapsPerRun.filter { it.second > 0 }.takeLast(12).reversed()) Text(
-                        (if (com.eumeter.look.EuClock.hidden) DateFormat.getDateInstance(DateFormat.MEDIUM) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)).format(Date(start)) + " — $n ${if (n == 1) "lap" else "laps"}",
+                        com.eumeter.look.EuClock.fullDate(start, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(start))) + " — $n ${if (n == 1) "lap" else "laps"}",
                         style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(20.dp))

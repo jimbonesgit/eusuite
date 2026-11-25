@@ -248,6 +248,15 @@
       }
     },
     {
+      "key": "stock-autofill",
+      "area": "Forms",
+      "title": "Firefox's own form filling",
+      "says": "Back to Firefox's way of filling addresses and cards: no choice of how much, no undo, and on some sites it replaces what you typed.",
+      "prefs": {
+        "eubrowser.autofill.gentle": false
+      }
+    },
+    {
       "key": "eulock-fill",
       "area": "Passwords",
       "title": "Fill logins from eusafe",

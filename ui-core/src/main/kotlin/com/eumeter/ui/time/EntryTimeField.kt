@@ -215,7 +215,7 @@ fun EntryTimeField(
         // line says "yesterday, 09:00". It is what stands between a stray
         // scroll and an entry quietly filed days from where it was meant.
         val fmt = remember(zone) {
-            java.text.SimpleDateFormat("EEE d MMM yyyy, HH:mm:ss").apply { timeZone = zone }
+            java.text.SimpleDateFormat(com.eumeter.common.EuDate.withTime("HH:mm:ss", com.eumeter.common.EuDate.WITH_DAY)).apply { timeZone = zone }
         }
         val drift = original?.let { current - it }
         Text(

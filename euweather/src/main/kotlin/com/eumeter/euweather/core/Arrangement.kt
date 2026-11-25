@@ -44,6 +44,14 @@ private const val GRAPH_ROWS_MIN = 3
 private const val GRAPH_ROWS_MAX = 10
 
 /**
+ * How many rows taller than suggested a tile may be made (Jim, 2026-11-23:
+ * "give the lines their figures an extra row of grid and shift everything
+ * else down"). The room is the tile's to use: a tile of chips sets them on
+ * that many more lines ([chipLines]); any other tile stands that much taller.
+ */
+const val EXTRA_ROWS_MAX = 6
+
+/**
  * THE PAGE'S ARRANGEMENT: which tiles are on it and where, in the cells of
  * eumeter's home grid (8 columns; ui-core's [GridEdit] answers every placement
  * question and [FolderLayout] keeps it, as for eufiles' folders and eutime's
@@ -64,8 +72,17 @@ object Arrangement {
         PageTile.entries.associateTo(LinkedHashMap()) { t -> (t.key to Cell(0, row, GRID_COLUMNS, t.rows)).also { row += t.rows } }
     }
 
-    /** How tall [t] may stand on the arranging grid: the graph within its limits, everything else as tall as it is. */
-    fun rowsFor(t: PageTile, asked: Int): Int = if (t == PageTile.GRAPH) asked.coerceIn(GRAPH_ROWS_MIN, GRAPH_ROWS_MAX) else t.rows
+    /**
+     * How tall [t] may stand on the arranging grid: the graph within its limits (its plot grows and shrinks with
+     * it); every other tile never lower than it is suggested (it is as tall as what it says) and up to
+     * [EXTRA_ROWS_MAX] rows taller.
+     */
+    fun rowsFor(t: PageTile, asked: Int): Int =
+        if (t == PageTile.GRAPH) asked.coerceIn(GRAPH_ROWS_MIN, GRAPH_ROWS_MAX) else asked.coerceIn(t.rows, t.rows + EXTRA_ROWS_MAX)
+
+    /** The rows the person has given [t] beyond the suggested ones (none for the graph: its rows are its plot's height). */
+    fun extraRows(cells: Map<String, Cell>, t: PageTile): Int =
+        if (t == PageTile.GRAPH) 0 else ((cells[t.key]?.rowSpan ?: t.rows) - t.rows).coerceIn(0, EXTRA_ROWS_MAX)
 
     /** The fewest columns [t] may take on a grid [widthDp] wide: never narrower than it can be read. */
     fun minCols(t: PageTile, widthDp: Float): Int =
@@ -161,3 +178,52 @@ object Arrangement {
         return out
     }
 }
+
+/**
+ * CHIPS ON SEVERAL LINES (Jim, 2026-11-23: the chips "should … go onto
+ * multiple lines if box for them is big enough"). Chips [widths] wide with
+ * [gap] between them are set on at most [lines] lines, each line filled
+ * before the next is begun, in a strip [avail] wide — or, when they do not
+ * fit in that, in the narrowest strip wider than it in which they do (the
+ * strip then scrolls sideways: a chip is never squeezed and never lost).
+ * Returns the strip's width and, for each chip, the line it stands on.
+ */
+fun chipLines(widths: List<Int>, gap: Int, avail: Int, lines: Int): Pair<Int, List<Int>> {
+    fun wrap(w: Int): List<Int> {
+        val out = ArrayList<Int>(widths.size)
+        var line = 0
+        var x = 0
+        for (cw in widths) {
+            if (x > 0 && x + gap + cw > w) { line++; x = 0 }
+            x += (if (x > 0) gap else 0) + cw
+            out += line
+        }
+        return out
+    }
+    if (widths.isEmpty()) return avail.coerceAtLeast(0) to emptyList()
+    val n = lines.coerceAtLeast(1)
+    var lo = maxOf(avail, widths.max())
+    if ((wrap(lo).last() + 1) <= n) return lo to wrap(lo)
+    var hi = widths.sum() + gap * (widths.size - 1)     // everything on one line
+    while (lo + 1 < hi) {
+        val mid = (lo + hi) / 2
+        if (wrap(mid).last() + 1 <= n) hi = mid else lo = mid
+    }
+    return hi to wrap(hi)
+}
+
+/**
+ * THE PERSON'S ORDER OF A SET OF CHIPS, as kept ([kept]: their keys, comma
+ * separated): those named, in that order, then any the list does not name
+ * (a line added to the app since) in the app's own order. Nothing kept is
+ * the app's order.
+ */
+fun <T> orderOf(kept: String?, all: List<T>, key: (T) -> String): List<T> {
+    if (kept.isNullOrBlank()) return all
+    val named = kept.split(',').mapNotNull { k -> all.firstOrNull { key(it) == k } }.distinct()
+    return named + all.filter { it !in named }
+}
+
+/** [order] as it is kept: nothing at all while it is the app's own order ([all]). */
+fun <T> keptOrder(order: List<T>, all: List<T>, key: (T) -> String): String? =
+    if (order == all) null else order.joinToString(",") { key(it) }

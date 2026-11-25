@@ -55,13 +55,16 @@ fun rememberBumpSlide(
     bump: GridBump?,
     col: Int, row: Int,
     colStride: Float, rowStride: Float,
+    /** Where a row begins when rows are not even (a page of content, [GridRows]); null = row × [rowStride]. */
+    rowTop: ((Int) -> Float)? = null,
 ): () -> IntOffset {
     val mine = bump?.takeIf { it.id == panelId }
     // The difference of the two cells' OWN rounded positions, so the slid
     // tile rests on exactly the pixels the stored one will.
     val target = if (mine == null) IntOffset.Zero else IntOffset(
         (mine.col * colStride).roundToInt() - (col * colStride).roundToInt(),
-        (mine.row * rowStride).roundToInt() - (row * rowStride).roundToInt(),
+        if (rowTop != null) rowTop(mine.row).roundToInt() - rowTop(row).roundToInt()
+        else (mine.row * rowStride).roundToInt() - (row * rowStride).roundToInt(),
     )
     val landed = mine != null && target == IntOffset.Zero
     val slide = remember(panelId) { Animatable(IntOffset.Zero, IntOffset.VectorConverter) }

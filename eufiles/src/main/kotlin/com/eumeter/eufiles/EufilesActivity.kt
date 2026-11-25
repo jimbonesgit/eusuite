@@ -10,7 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -80,8 +79,10 @@ class EufilesActivity : ComponentActivity() {
         openPlacedFile(intent, start)
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
+        // this app's theme: dark unless the person chose light or the phone's (eu-look EuTheme, eu-seam ThemePref)
+        com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         setContent {
-            com.eumeter.look.EuFamily(isSystemInDarkTheme()) {
+            com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
                     com.eumeter.look.EuClockBar(window) {
@@ -513,6 +514,31 @@ class EufilesActivity : ComponentActivity() {
                 if (toTrash) "Moved ${counted(items.size, "item")} to the trash" else "Deleted ${counted(items.size, "item")} forever"
             }.let {}
         override fun trashKeeps(loc: com.eumeter.ui.filesmanager.Loc) = storage.trashKeeps(loc, full)
+        // GONE FOR GOOD (Shift+Delete with a keyboard; GNOME's Files): never to eufiles' trash, asked first by the screen
+        override val canDeleteForever = true
+        override fun deleteForever(items: List<com.eumeter.ui.filesmanager.Item>, then: (List<com.eumeter.ui.filesmanager.Item>) -> Unit) =
+            lib.operate("Deleting for good…", touched(*items.map { parent(it.loc) }.toTypedArray())) {
+                val gone = ArrayList<com.eumeter.ui.filesmanager.Item>()
+                for (i in items) {
+                    try { storage.deleteForever(i); gone += i }
+                    catch (e: Throwable) { then(gone); throw IllegalStateException(com.eumeter.ui.files.core.OpWords.partial("Deleted", gone.size, items.size, i.name, e)) }
+                }
+                then(gone)
+                "Deleted ${counted(gone.size, "item")} for good"
+            }.let {}
+        // SEARCHING INSIDE FILES: the start of a text file, read through its path or its folder's app
+        override val canReadText = true
+        override suspend fun readText(item: com.eumeter.ui.filesmanager.Item, maxBytes: Int): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val input = if (item.loc.root == "fs") java.io.File(item.loc.path).inputStream()
+                    else storage.safDoc(item.loc)?.let { (t, id) -> contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(t, id)) }
+                input?.use { i ->
+                    val buf = ByteArray(maxBytes); var n = 0
+                    while (n < maxBytes) { val r = i.read(buf, n, maxBytes - n); if (r < 0) break; n += r }
+                    String(buf, 0, n, Charsets.UTF_8)
+                }
+            }.getOrNull()
+        }
         override val canCancelBusy: Boolean get() = lib.cancellable
         override fun cancelBusy() = lib.cancelOp()
         override val searchRoots get() = storage.searchRoots(full)

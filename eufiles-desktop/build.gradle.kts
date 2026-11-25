@@ -11,7 +11,11 @@ plugins {
     alias(libs.plugins.jetbrains.compose)
 }
 
-kotlin { jvmToolchain(17) }
+kotlin {
+    jvmToolchain(17)
+    // what the family look has only on a computer: the window's own bar, tabs shared between the apps (eu-look/desktop)
+    sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
+}
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
@@ -47,8 +51,8 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             # Cache-proof icon: GNOME caches absolute-path icons stubbornly —
             # a version-stamped filename guarantees a fresh cache key.
             if [ -f "${'$'}lib/eufiles.png" ]; then
-                cp "${'$'}lib/eufiles.png" "${'$'}lib/eufiles-mark-0.1.png"
-                sed -i 's|^Icon=.*|Icon=/opt/eufiles/lib/eufiles-mark-0.1.png|' "${'$'}f"
+                cp "${'$'}lib/eufiles.png" "${'$'}lib/eufiles-mark-2.png"
+                sed -i 's|^Icon=.*|Icon=/opt/eufiles/lib/eufiles-mark-2.png|' "${'$'}f"
             fi
             sed -i '/^StartupWMClass=/d' "${'$'}f"
             echo 'StartupWMClass=eufiles' >> "${'$'}f"
@@ -86,7 +90,17 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
 compose.desktop {
     application {
         mainClass = "com.eumeter.eufiles.desktop.MainKt"
-        jvmArgs += listOf("-Dawt.application.name=eufiles")
+        // THE DOCK (Jim, 2026-11-23: "can't be pinned to dock"): Main.kt pins the
+        // window's class to "eufiles" by reflection, and on a stock JDK 17 that
+        // field is closed without this --add-opens. It was missing here (eumeter
+        // has it), so the reflection failed silently, the window kept the class
+        // "com-eumeter-eufiles-desktop-MainKt", and GNOME matched it to no
+        // launcher: a nameless gear with no "Pin to Dash". (awt.application.name
+        // alone only works on JetBrains Runtime.)
+        jvmArgs += listOf(
+            "-Dawt.application.name=eufiles",
+            "--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED",
+        )
         // Memory budget 768m (docs/DESKTOP_INSTALL.md, "Memory budgets").
         @Suppress("UNCHECKED_CAST")
         jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("768m")

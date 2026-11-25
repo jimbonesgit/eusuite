@@ -26,6 +26,8 @@
     "base_liberty_note": "Avec relief ombré en vue éloignée",
     "base_positron": "Clair",
     "base_bright": "Vif",
+    "base_satellite": "Satellite",
+    "base_satellite_note": "Photos prises de l’espace en 2016 : nettes jusqu’à l’échelle d’une ville, floues au niveau de la rue. Les images sont demandées à deux autres serveurs.",
     "ov_transit": "Transports en commun",
     "ov_transit_note": "Trains, tramways, métro et arrêts",
     "ov_cycling": "Vélo",

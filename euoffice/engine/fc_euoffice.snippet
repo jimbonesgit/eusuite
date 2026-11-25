@@ -107,3 +107,418 @@
 	  <family>Gelasio</family>
 	  </accept>
 	</alias>
+
+<!--
+  2026-11-23 (docs/EUOFFICE.md §17, the PPTX fidelity harness). Found there: a font
+  named in a deck with no alias here fell to whatever fontconfig found first,
+  on a machine without the Office fonts often a SERIF (Linux Libertine) for a
+  sans font: Verdana, Tahoma, Helvetica, Century Gothic, Trebuchet MS … Now each
+  common Office and Mac font has its closest free twin, placed after it (an
+  installed font still wins), and the document keeps the font's name.
+
+  Metric twins (same widths): Century Gothic = ITC Avant Garde's widths ->
+  TeX Gyre Adventor (carried) / URW Gothic (most Linux desktops); Book Antiqua
+  and Palatino Linotype = Palatino's -> TeX Gyre Pagella / P052; Bookman Old
+  Style -> TeX Gyre Bonum / URW Bookman; Century Schoolbook -> TeX Gyre Schola /
+  C059; Monotype Corsiva -> TeX Gyre Chorus / Z003; Helvetica -> Liberation Sans
+  (Arial's widths are Helvetica's: +0.4 % measured against Nimbus Sans).
+  TeX Gyre: GUST Font License (LPPL 1.3c), fetched by fonts/fetch_fonts.sh.
+  Measured 2026-11-23 (text widths of a mixed sample; the TeX Gyre fonts
+  against the URW fonts they derive from): Adventor 0.0 %, Pagella +0.7 %,
+  Bonum -0.2 %, Schola 0.0 %.
+
+  Nearest, not metric (measured against the person's own Verdana / Trebuchet MS
+  on this machine): Verdana -> DejaVu Sans -2.0 % (Liberation Sans -13 %);
+  Trebuchet MS -> Liberation Sans -0.1 %; Tahoma, Segoe Print … -> the nearest
+  sans; Consolas, Lucida Console -> Liberation Mono; Garamond, Constantia ->
+  Gelasio / Liberation Serif; Helvetica Neue, SF Pro, Avenir (Keynote's) ->
+  Liberation Sans. (DejaVu is not on the phone: there, Liberation is next.)
+
+  Symbol fonts (last block): Wingdings, Wingdings 2/3, Webdings, Monotype Sorts,
+  MT Extra -> OpenSymbol, which the engine recodes to (Wingdings text drawn as
+  symbols, not as the letters u-umlaut, u-circumflex ...). They need the engine
+  patch "symbol font cache" (layer.lay_pptx_fidelity, docs/EUOFFICE.md §17.5
+  item 1): without it the engine's font cache handed Wingdings' recoding to
+  Symbol text of the same size (Greek drawn as zodiac signs; seen, deck 28).
+  Laid together 2026-11-23: an engine built before that day must not get them.
+-->
+
+	<alias binding="same">
+	  <family>Century Gothic</family>
+	  <accept>
+	  <family>TeX Gyre Adventor</family>
+	  <family>URW Gothic</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Avant Garde</family>
+	  <accept>
+	  <family>TeX Gyre Adventor</family>
+	  <family>URW Gothic</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>ITC Avant Garde Gothic</family>
+	  <accept>
+	  <family>TeX Gyre Adventor</family>
+	  <family>URW Gothic</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Book Antiqua</family>
+	  <accept>
+	  <family>TeX Gyre Pagella</family>
+	  <family>P052</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Palatino Linotype</family>
+	  <accept>
+	  <family>TeX Gyre Pagella</family>
+	  <family>P052</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Palatino</family>
+	  <accept>
+	  <family>TeX Gyre Pagella</family>
+	  <family>P052</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Bookman Old Style</family>
+	  <accept>
+	  <family>TeX Gyre Bonum</family>
+	  <family>URW Bookman</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Bookman</family>
+	  <accept>
+	  <family>TeX Gyre Bonum</family>
+	  <family>URW Bookman</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Century Schoolbook</family>
+	  <accept>
+	  <family>TeX Gyre Schola</family>
+	  <family>C059</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>New Century Schoolbook</family>
+	  <accept>
+	  <family>TeX Gyre Schola</family>
+	  <family>C059</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Monotype Corsiva</family>
+	  <accept>
+	  <family>TeX Gyre Chorus</family>
+	  <family>Z003</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Helvetica</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Helvetica Neue</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Arial Unicode MS</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  <family>DejaVu Sans</family>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Verdana</family>
+	  <accept>
+	  <family>DejaVu Sans</family>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Tahoma</family>
+	  <accept>
+	  <family>DejaVu Sans</family>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Segoe Print</family>
+	  <accept>
+	  <family>DejaVu Sans</family>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Trebuchet MS</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Franklin Gothic Book</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Franklin Gothic Medium</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Gill Sans MT</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Gill Sans</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Corbel</family>
+	  <accept>
+	  <family>Carlito</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Candara</family>
+	  <accept>
+	  <family>Carlito</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Lucida Sans</family>
+	  <accept>
+	  <family>DejaVu Sans</family>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Lucida Sans Unicode</family>
+	  <accept>
+	  <family>DejaVu Sans</family>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Lucida Grande</family>
+	  <accept>
+	  <family>DejaVu Sans</family>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Avenir</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Avenir Next</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>SF Pro</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>SF Pro Display</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>SF Pro Text</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Open Sans</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Roboto</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Montserrat</family>
+	  <accept>
+	  <family>Liberation Sans</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Lato</family>
+	  <accept>
+	  <family>Carlito</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Consolas</family>
+	  <accept>
+	  <family>Liberation Mono</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Lucida Console</family>
+	  <accept>
+	  <family>Liberation Mono</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Menlo</family>
+	  <accept>
+	  <family>DejaVu Sans Mono</family>
+	  <family>Liberation Mono</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Monaco</family>
+	  <accept>
+	  <family>DejaVu Sans Mono</family>
+	  <family>Liberation Mono</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Courier</family>
+	  <accept>
+	  <family>Liberation Mono</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Times</family>
+	  <accept>
+	  <family>Liberation Serif</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Garamond</family>
+	  <accept>
+	  <family>Gelasio</family>
+	  <family>Liberation Serif</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Constantia</family>
+	  <accept>
+	  <family>Gelasio</family>
+	  <family>Liberation Serif</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Baskerville Old Face</family>
+	  <accept>
+	  <family>Liberation Serif</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Wingdings</family>
+	  <accept>
+	  <family>OpenSymbol</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Wingdings 2</family>
+	  <accept>
+	  <family>OpenSymbol</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Wingdings 3</family>
+	  <accept>
+	  <family>OpenSymbol</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Webdings</family>
+	  <accept>
+	  <family>OpenSymbol</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Monotype Sorts</family>
+	  <accept>
+	  <family>OpenSymbol</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>MT Extra</family>
+	  <accept>
+	  <family>OpenSymbol</family>
+	  </accept>
+	</alias>

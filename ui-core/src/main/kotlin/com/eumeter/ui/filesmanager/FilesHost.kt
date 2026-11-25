@@ -160,10 +160,32 @@ interface FilesHost {
     suspend fun duplicates(onProgress: (String) -> Unit): List<com.eumeter.ui.files.core.Duplicates.Group> = emptyList()
     /** The browsable item for a file in a tracked folder (to open or delete a duplicate). */
     fun itemOf(place: com.eumeter.ui.files.core.Catalog.Place): Item? = null
-    /** Files dragged in from other apps land in [into] (desktop); a plain Modifier where there's no such thing. */
-    @Composable fun dropTarget(into: Loc): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
-    /** Dragging these out to other apps (desktop); a plain Modifier where there's no such thing. */
+    /**
+     * DRAG AND DROP (desktop; 2026-11-23, GNOME's Files): things dragged onto [into] — from eufiles itself (a tile,
+     * a row) or from another app. [onHover] says while a drag is over it (to light it up); [onDrop] hears what was
+     * dropped and decides what happens ([DropRules]): true when it took it. A plain Modifier where there's no such thing.
+     */
+    @Composable fun dropTarget(into: Loc, onHover: (Boolean) -> Unit, onDrop: (Dropped) -> Boolean): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
+    /** Dragging these, to a folder in eufiles or out to other apps (desktop); a plain Modifier where there's no such thing. */
     @Composable fun dragSource(items: () -> List<Item>): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
+    /** [a] and [b] are on the same drive, so a drag between them moves rather than copies. */
+    fun sameDrive(a: Loc, b: Loc): Boolean = true
+
+    // ── more of GNOME's Files (2026-11-23): delete for good, links, searching inside files, templates, permissions ──
+    /** Shift+Delete: gone at once, never to a trash (asked first, in words that say so). */
+    val canDeleteForever: Boolean get() = false
+    fun deleteForever(items: List<Item>, then: (gone: List<Item>) -> Unit) { then(emptyList()) }
+    /** A link to a file or folder (Ctrl+M): [then] hears the link made, or null. */
+    val canLink: Boolean get() = false
+    fun makeLink(target: Item, into: Loc, name: String, then: (made: Item?) -> Unit) { then(null) }
+    /** The start of a file's text, up to [maxBytes], for a search inside files; null when it can't be read. Called off the main thread. */
+    val canReadText: Boolean get() = false
+    suspend fun readText(item: Item, maxBytes: Int): String? = null
+    /** The templates folder (~/Templates on a computer), where "New from a template" takes its files; null where there is none. */
+    val templatesLoc: Loc? get() = null
+    /** Who may read, change and run [item] (a computer's permissions); null where there are none to show. Called off the main thread. */
+    fun permissions(item: Item): Perms? = null
+    fun setPermissions(item: Item, mode: Int, then: (ok: Boolean) -> Unit) { then(false) }
 
     // ── eumeter's cabinets and rooms, read-only ──
     /** The eumeter folder, readable (cabinets, rooms, notes' readable copies); null when not connected. */
@@ -197,6 +219,18 @@ interface FilesHost {
 
     // ── what every file manager has (2026-11-15 pass against Nautilus/Dolphin
     // and Files by Google/Material Files). Defaults keep a host that lacks one working.
+
+    // ── a computer's (2026-11-24): GNOME's own bookmarks and stars, the open tabs kept, the column edge's pointer ──
+    /** The desktop's own bookmarks (GNOME's), as Compose state, in its order; [Bookmark.system]. */
+    val systemBookmarks: List<Bookmark> get() = emptyList()
+    /** The desktop's own bookmarks become exactly [now] (one was removed, renamed, put back). */
+    fun editSystemBookmarks(now: List<Bookmark>) {}
+    /** What is starred in the desktop's own file manager. */
+    val systemStarred: List<Bookmark> get() = emptyList()
+    /** The open tabs are kept and reopened, and the strip always shows (a computer). */
+    val keepsTabs: Boolean get() = false
+    /** The pointer over an edge that drags sideways; null where there is none. */
+    val widthCursor: androidx.compose.ui.input.pointer.PointerIcon? get() = null
 
     /** Small remembered choices (sort, view, bookmarks), device-local. */
     fun pref(key: String): String? = null
@@ -277,6 +311,9 @@ interface FilesHost {
     fun searchSkips(item: Item): Boolean = false
 }
 
+/** What a drop brought: the things, whether from eufiles itself, and the keys held. */
+class Dropped(val items: List<Item>, val fromEufiles: Boolean, val keys: DropRules.Keys = DropRules.Keys())
+
 /** A browsable place, as its host understands it: [root] names the kind ("fs", "link:<uid>"), [path] is inside it. */
 data class Loc(val root: String, val path: String)
 
@@ -290,6 +327,8 @@ data class Item(
     val mime: String? = null,
     /** For folders, how many things are inside (when cheap to know). */
     val children: Int? = null,
+    /** A link (a symbolic link on a computer): where it points, as a path. */
+    val link: String? = null,
 )
 
 enum class RootKind { STORAGE, CARD, HOME, COMPUTER, DRIVE, LINKED, DESKTOP, DOCUMENTS, DOWNLOADS, PICTURES, CAMERA, MUSIC, VIDEOS, NETWORK, APPS }

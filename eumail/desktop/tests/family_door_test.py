@@ -73,6 +73,10 @@ PARSE_INBOX = """
     var out = {};
     for (var v of ["--selected-item-color", "--color-primary-default", "--layout-background-0", "--color-surface-base"])
       out[v] = cs.getPropertyValue(v).trim();
+    // no policy at all (Settings would say "managed by an organization"), and the dark look
+    out.managed = Services.policies.status == Services.policies.ACTIVE;
+    out.theme = Services.prefs.getCharPref("extensions.activeThemeID", "");
+    out.dark = win.matchMedia("(prefers-color-scheme: dark)").matches;
     var f = Services.dirsvc.get("ProfD", Ci.nsIFile); f.append("eumail-test-colours.json");
     var s = Cc["@mozilla.org/network/file-output-stream;1"].createInstance(Ci.nsIFileOutputStream);
     s.init(f, 0x02 | 0x08 | 0x20, 0o644, 0); var t = JSON.stringify(out); s.write(t, t.length); s.close();
@@ -102,6 +106,30 @@ def until(fn, seconds, step=0.5):
     return None
 
 
+# What the launcher lays INTO the engine folder. In the hard-link copy these are unlinked first,
+# so a file laid there can never be one that is also the real engine's (2026-11-23: an older
+# launcher wrote into such a file, and the real install got the test's eumail.cfg).
+LAID_IN_ENGINE = ["defaults/pref/autoconfig.js", "eumail.cfg", "distribution/policies.json", "eumail-ui", "updates"]
+
+
+def copy_engine(engine, to):
+    """A FULL copy of the engine, sharing no file with it (2026-11-23: a test once wrote into the
+    installed engine through a hard link; never again), with the files the layer lays removed.
+    Refuses to go on if any file of the copy is the same file (inode) as one of the engine's."""
+    subprocess.run(["cp", "-a", "--no-preserve=links", engine, to], check=True)
+    for rel in LAID_IN_ENGINE:
+        subprocess.run(["rm", "-rf", os.path.join(to, rel)], check=True)
+    theirs = set()
+    for dp, _, files in os.walk(engine):
+        for n in files:
+            st = os.lstat(os.path.join(dp, n)); theirs.add((st.st_dev, st.st_ino))
+    for dp, _, files in os.walk(to):
+        for n in files:
+            st = os.lstat(os.path.join(dp, n))
+            if (st.st_dev, st.st_ino) in theirs:
+                sys.exit(f"the test's engine copy shares a file with {engine}: {os.path.join(dp, n)} — stopped")
+
+
 def main():
     if len(sys.argv) < 2 or not os.path.isfile(os.path.join(sys.argv[1], "thunderbird")):
         print(__doc__); sys.exit(2)
@@ -112,7 +140,7 @@ def main():
     run = tempfile.mkdtemp(prefix="eu-", dir=os.environ.get("EUMAIL_TEST_RUN", "/tmp"))
     app = os.path.join(home, ".local/share/eumail")
     os.makedirs(app)
-    subprocess.run(["cp", "-al", engine, os.path.join(app, "thunderbird")], check=True)
+    copy_engine(engine, os.path.join(app, "thunderbird"))
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=run, EUMAIL_HOME=app,
                XDG_DATA_HOME=os.path.join(home, ".local/share"), XDG_CONFIG_HOME=os.path.join(home, ".config"),
                XDG_CACHE_HOME=os.path.join(home, ".cache"), MOZ_CRASHREPORTER_DISABLE="1")
@@ -122,10 +150,7 @@ def main():
     # TEST ONLY, in this throwaway install's own layer copy: a made-up Inbox
     # file has no summary yet, and Thunderbird builds one only when the folder
     # is opened, which a headless run never does. So the test's copy of
-    # eumail.cfg asks for it once at start (privileged config, as eubrowser's
-    # own layer runs). The real layer stays sandboxed and never does this.
-    with open(os.path.join(app, "layer", "autoconfig.js"), "a") as f:
-        f.write('pref("general.config.sandbox_enabled", false);\n')
+    # eumail.cfg asks for it once at start. The real layer never does this.
     with open(os.path.join(app, "layer", "eumail.cfg"), "a") as f:
         f.write(PARSE_INBOX)
 
@@ -156,7 +181,8 @@ def main():
         check("door answers hello", bool(hello and hello.get("ok") and hello.get("app") == "eumail"), hello)
         if not hello:
             raise SystemExit
-        accts = until(lambda: (lambda r: r if r and r.get("ok") and json.loads(r["json"]) else None)(ask(sock, {"op": "accounts"})), 30)
+        # an account is listed a moment before its folders are known: wait for its Inbox
+        accts = until(lambda: (lambda r: r if r and r.get("ok") and any(x["folders"] for x in json.loads(r["json"])) else None)(ask(sock, {"op": "accounts"})), 30)
         a = json.loads(accts["json"]) if accts else []
         check("accounts: the POP3 account with its Inbox",
               any(x.get("address") == "me@example.invalid" and any(f.get("inbox") for f in x.get("folders", [])) for x in a), accts)
@@ -184,6 +210,10 @@ def main():
             r = ask(sock, {"op": "open", "link": "eu://eumail/reply/" + lunch["id"].replace("@", "%40")})
             check("open eu://eumail/reply/<id>", bool(r and r.get("ok")), r)
         check("hello offers read and unread", bool(hello and {"read", "unread"} <= set(hello.get("offers", []))), hello)
+        if lunch:
+            # opening the thread above showed its newest mail, which Thunderbird marks read: count afresh
+            now = ask(sock, {"op": "inbox", "max": 60})
+            lunch = next((t for t in json.loads(now["json"]) if t["id"] == lunch["id"]), lunch) if now else lunch
         if lunch and lunch.get("unread"):
             r = ask(sock, {"op": "read", "ids": [lunch["id"]]})
             changed = (r or {}).get("changed") or []
@@ -205,6 +235,10 @@ def main():
         check("family accent in the interface", amber(c.get("--color-primary-default", "")), c)
         check("family accent as the selection", amber(c.get("--selected-item-color", "")), c)
         check("warm dark ground", "#14110e" in c.get("--layout-background-0", "").lower(), c)
+        check("no policy: Settings does not say \"managed by an organization\"", c.get("managed") is False
+              and not os.path.exists(os.path.join(app, "thunderbird", "distribution", "policies.json")), c)
+        check("the door's extension is laid in the profile", os.path.isfile(os.path.join(profile, "extensions", "family@eumail.eumeter.com.xpi")))
+        check("dark by default", c.get("theme") == "thunderbird-compact-dark@mozilla.org" and c.get("dark") is True, c)
         r = ask(sock, {"op": "nonsense"})
         check("an unknown op answers unknown", bool(r and r.get("error") == "unknown"), r)
     finally:

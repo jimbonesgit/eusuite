@@ -293,6 +293,11 @@ open class MainActivity : ComponentActivity() {
                     pendingRoute.value = com.eumeter.app.ui.navigation.Screen.CreateMetric.baseRoute
                     return@let
                 }
+                // "What is recorded" (eu://eumeter/page/tracked — eusync's line to it): a page, nothing is changed by opening it
+                if (link.kind == com.eumeter.ui.tracked.Tracked.LINK_KIND && link.id == com.eumeter.ui.tracked.Tracked.LINK_ID) {
+                    pendingRoute.value = com.eumeter.app.ui.navigation.Screen.Tracked.route
+                    return@let
+                }
                 lifecycleScope.launch(Dispatchers.IO) {
                     val m = runCatching { metricDaoForLinks.getAllLiveSuspend() }.getOrDefault(emptyList())
                         .firstOrNull { it.uid == link.id } ?: return@launch

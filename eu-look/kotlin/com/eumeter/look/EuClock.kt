@@ -36,6 +36,16 @@ object EuClock {
     fun dateTime(date: String, time: String, sep: String = ", "): String { tick; return HiddenClock.dateTime(date, time, sep) }
     fun pattern(withTime: String, dateOnly: String): String = if (hidden) dateOnly else withTime
     fun ago(text: String, coarse: Boolean = false, instead: String = ""): String { tick; return HiddenClock.ago(text, coarse, instead) }
+
+    /**
+     * A FULL DATE as the family writes it ("2026/11/23", eu-common EuDate),
+     * with its [time] after it when one is given ("2026/11/23 14:05"); the
+     * date alone while the clock is hidden.
+     */
+    fun fullDate(epochMs: Long, time: String? = null): String {
+        tick
+        return if (time == null) com.eumeter.common.EuDate.date(epochMs) else com.eumeter.common.EuDate.dateTime(epochMs, time)
+    }
 }
 
 /**

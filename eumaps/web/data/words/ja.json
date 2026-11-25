@@ -26,6 +26,8 @@
     "base_liberty_note": "広域では陰影起伏つき",
     "base_positron": "ライト",
     "base_bright": "ブライト",
+    "base_satellite": "衛星写真",
+    "base_satellite_note": "2016年撮影の宇宙からの写真。町の規模までは鮮明で、通りの規模ではぼやけます。画像は別の2つのサーバーから取得します。",
     "ov_transit": "公共交通",
     "ov_transit_note": "鉄道、路面電車、地下鉄、駅・停留所",
     "ov_cycling": "自転車",

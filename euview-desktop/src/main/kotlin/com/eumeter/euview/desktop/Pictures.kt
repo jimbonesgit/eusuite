@@ -29,6 +29,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -129,7 +130,7 @@ class PictureCtl {
     }
 
     /** A picture just opened: fitted, or at its own size when it is smaller than the window. */
-    fun reset() = settle(least, 0f, 0f)
+    fun reset() { gliding = false; settle(least, 0f, 0f) }
 
     private fun settle(s: Float, x: Float, y: Float) {
         scale = s.coerceIn(least, most)
@@ -145,8 +146,39 @@ class PictureCtl {
     }
 
     fun pan(dx: Float, dy: Float) = settle(scale, ox + dx, oy + dy)
-    fun fit() = settle(1f, 0f, 0f)
-    fun actual(fx: Float = 0f, fy: Float = 0f) = zoomBy(natural / scale, fx, fy)
+    fun fit() { gliding = false; settle(1f, 0f, 0f) }
+    fun actual(fx: Float = 0f, fy: Float = 0f) { gliding = false; zoomBy(natural / scale, fx, fy) }
+
+    // ── gliding (Jim, 2026-11-23: zoom is continuous, not steps) ──────────
+    // A notch of the wheel or a press of Ctrl + used to jump the picture a whole step. Now each only moves
+    // where the zoom is HEADING ([zoomToward]); the picture glides there over a few frames ([glide]), through
+    // every size between, about the pointer. A touchpad's two fingers send many small pushes: any size at all.
+    /** True while the picture is on its way to a size: the view runs [glide] each frame. */
+    var gliding by mutableStateOf(false)
+        private set
+    private var goal = 1f; private var gx = 0f; private var gy = 0f
+    /** Where the glide set out from: each frame is reckoned from here, so the point under the pointer holds though the edges clamp on the way. */
+    private var s0 = 1f; private var x0 = 0f; private var y0 = 0f
+
+    /** Heads for [factor] times the size it is (or is already heading for), about a point from the view's centre. */
+    fun zoomToward(factor: Float, fx: Float = 0f, fy: Float = 0f) {
+        if (!factor.isFinite() || factor <= 0f) return
+        goal = ((if (gliding) goal else scale) * factor).coerceIn(least, most)
+        gx = fx; gy = fy
+        s0 = scale; x0 = ox; y0 = oy
+        gliding = goal != scale
+    }
+
+    /** One frame, [ms] after the last: most of the way that is left each [GLIDE_MS]; arrives exactly. Returns [gliding]. */
+    fun glide(ms: Float): Boolean {
+        if (!gliding) return false
+        val left = goal / scale
+        val next = if (Math.abs(Math.log(left.toDouble())) < 0.004) goal
+            else scale * left.pow(1f - Math.exp(-(ms.coerceIn(1f, 64f) / GLIDE_MS).toDouble()).toFloat())
+        settle(next, ZoomMath.zoomAbout(x0, gx, next / s0), ZoomMath.zoomAbout(y0, gy, next / s0))
+        if (next == goal || scale == least && goal <= least || scale == most && goal >= most) gliding = false
+        return gliding
+    }
     /** "100%", "37%": the picture's own pixels against the screen's. */
     val percent: Int get() = if (natural > 0f) Math.round(scale / natural * 100f) else 100
     val atFit: Boolean get() = scale == 1f
@@ -200,6 +232,12 @@ fun DeskPicture(win: Win, source: FileSource, modifier: Modifier = Modifier) {
                     SideEffect { ctl.measured(fw, fh, vw, vh, pic.fullWidth) }
                     // each picture opens fitted (a small one at its own size); a window resized keeps the zoom
                     LaunchedEffect(pic) { ctl.measured(fw, fh, vw, vh, pic.fullWidth); ctl.reset() }
+                    // on its way to a size (wheel, keys, the bar's Smaller / Larger): a little further every frame
+                    LaunchedEffect(ctl.gliding) {
+                        if (!ctl.gliding) return@LaunchedEffect
+                        var last = androidx.compose.runtime.withFrameNanos { it }
+                        while (ctl.gliding) { val t = androidx.compose.runtime.withFrameNanos { it }; ctl.glide((t - last) / 1_000_000f); last = t }
+                    }
                     Image(
                         bmp, contentDescription = null, contentScale = ContentScale.FillBounds,
                         // past its own pixels a picture shows them as they are (a pixel is a square, not a smear)
@@ -212,7 +250,8 @@ fun DeskPicture(win: Win, source: FileSource, modifier: Modifier = Modifier) {
                             .onPointerEvent(PointerEventType.Scroll) { e ->
                                 val c = e.changes.firstOrNull() ?: return@onPointerEvent
                                 val dy = c.scrollDelta.y
-                                if (dy != 0f) { ctl.zoomBy(WHEEL_STEP.pow(-dy), c.position.x - vw / 2f, c.position.y - vh / 2f); c.consume() }
+                                // the wheel, Ctrl+wheel and a touchpad's two fingers alike: the zoom heads there and glides (PictureCtl.glide)
+                                if (dy != 0f) { ctl.zoomToward(WHEEL_STEP.pow(-dy), c.position.x - vw / 2f, c.position.y - vh / 2f); c.consume() }
                             }
                             .pointerInput(Unit) { detectDragGestures { change, drag -> change.consume(); ctl.pan(drag.x, drag.y) } }
                             .pointerInput(vw, vh) {
@@ -247,10 +286,10 @@ private fun PictureBar(win: Win, own: Boolean, shown: Boolean) {
         }
         Tool("Fit", "Fit the window (Ctrl+0)", enabled = shown && !ctl.atFit) { ctl.fit() }
         Tool("100%", "The picture's own pixels (Ctrl+1)", enabled = shown && !ctl.atActual) { ctl.actual() }
-        Tool("Smaller", "Zoom out (Ctrl+−, or the wheel)", enabled = shown) { ctl.zoomBy(1 / KEY_STEP) }
+        Tool("Smaller", "Zoom out (Ctrl+−, or the wheel)", enabled = shown) { ctl.zoomToward(1 / KEY_STEP) }
         Text(if (shown) "${ctl.percent}%" else "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 52.dp))
-        Tool("Larger", "Zoom in (Ctrl++, or the wheel)", enabled = shown) { ctl.zoomBy(KEY_STEP) }
+        Tool("Larger", "Zoom in (Ctrl++, or the wheel)", enabled = shown) { ctl.zoomToward(KEY_STEP) }
         Box(Modifier.padding(horizontal = 8.dp))
         Tool("Full screen", "Fill the screen (F11 or F)", enabled = shown) { win.toggleFull() }
     }
@@ -264,6 +303,8 @@ internal fun Tool(label: String, hint: String, enabled: Boolean = true, onClick:
 
 /** The most of a picture file read into memory (the program runs in 768 MB). */
 private const val MAX_PICTURE_BYTES = 96 * 1024 * 1024
+/** How long the glide takes to cover most (63%) of what is left, in ms. */
+private const val GLIDE_MS = 55f
 /** One notch of the wheel. */
 private const val WHEEL_STEP = 1.15f
 /** One press of Ctrl + or Ctrl −. */

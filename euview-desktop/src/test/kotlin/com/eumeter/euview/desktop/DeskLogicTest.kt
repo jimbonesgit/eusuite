@@ -33,6 +33,14 @@ class DeskLogicTest {
         assertNull(OpenArgs.fileOf("eu://eufiles/folder/x", tmp))
     }
 
+    @Test fun aFamilyLinkNamesAFile() {
+        val link = com.eumeter.common.EuLink("euview", "file", "/home/x/my notes.md").format()
+        assertEquals(listOf("/home/x/my notes.md"), OpenArgs.parse(arrayOf("--link=$link"), cwd = tmp).files.map { it.path })
+        assertEquals(listOf("/home/x/my notes.md"), OpenArgs.parse(arrayOf(link), cwd = tmp).files.map { it.path })
+        assertEquals(listOf("/home/x/my notes.md"), OpenArgs.handed(org.json.JSONObject().put("op", "open").put("link", link)).files.map { it.path })
+        assertNull(OpenArgs.linkedFile("eu://eufiles/folder/x"))
+    }
+
     @Test fun aSecondLaunchHandsItsFilesOver() {
         val none = OpenArgs.handOver(OpenAsk(emptyList(), emptyList(), false))
         assertEquals("show", none.single().getString("op"))
@@ -86,7 +94,7 @@ class DeskLogicTest {
         val h = 3600_000L
         assertEquals("Today 14:00", RecentRules.whenLabel(now - h, now, zone))
         assertEquals("Yesterday 23:00", RecentRules.whenLabel(now - 16 * h, now, zone))
-        assertEquals("12 Nov 2026", RecentRules.whenLabel(now - 10 * 24 * h, now, zone))
+        assertEquals("2026/11/12", RecentRules.whenLabel(now - 10 * 24 * h, now, zone))
     }
 
     // ── the folder's pictures ───────────────────────────────────────────────

@@ -237,7 +237,7 @@ fun SessionDetailScreen(
 
         // ── Header facts ─────────────────────────────────────────────────
         // the clock hidden (EuClock): the day and the length, not the times
-        val started = com.eumeter.app.domain.showAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, "yyyy-MM-dd HH:mm")
+        val started = com.eumeter.app.domain.showAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, com.eumeter.common.EuDate.withTime())
             .substringBeforeLast(' ')
         val ended = sess.endedAt?.takeIf { !com.eumeter.look.EuClock.hidden }?.let {
             formatAtRecordedOffset(it, sess.tzOffsetMin, "HH:mm").substringBeforeLast(' ')

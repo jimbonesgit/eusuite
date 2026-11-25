@@ -1,82 +1,220 @@
-/* eumail — Thunderbird's own interface (folder pane, message list, tabs,
-   menus, Settings). Pulled in by one @import line at the top of the
-   person's own chrome/userChrome.css (the launcher adds it), so their rules
-   still apply after ours.
+/* eumail — Thunderbird's own interface (folder pane, message list, tabs, menus, compose,
+   dialogs). Pulled in by one @import line at the top of the person's own
+   chrome/userChrome.css (the launcher adds it), so their rules still apply after ours.
 
-   COLOURS ONLY, the way eubrowser does it: Thunderbird draws its interface
-   from a handful of colour tokens (the "Bolt" tokens in
-   messenger/colors.css and the layout tokens in messenger/layout.css,
-   checked in Thunderbird 160, 2026-11-20). eumail sets those to the
-   family's values (docs/FAMILY_UI.md §1) and touches nothing else: no
-   selectors a Thunderbird redesign can break, no layout, no shapes. A token
-   Thunderbird renames is simply ignored, so the worst a release can do is
-   bring back its own colour.
-
-   - The accent is the family's ONE interactive colour: amber #D4860A on the
-     dark interface, #8A5500 on the light one. The logo's orange → amber
-     belongs to the mark only.
-   - The dark interface takes the family's warm grounds and text instead of
-     Thunderbird's cold greys. The light interface keeps Thunderbird's own
-     grounds (eubrowser leaves Firefox's light side alone the same way).
-   - Light or dark is the person's (Thunderbird's Appearance / the system's).
-   - The selection colour is amber only while Thunderbird's own "accent
-     colour" setting is at its default (the system's): a colour the person
-     picks in Settings › Appearance takes the accent's place. */
+   The colours are tokens, in eumail-tokens.css (shared with Settings and the other about:
+   pages). Here: the few things tokens cannot say — the family's flat bars, cards, tonal
+   buttons and amber marks (docs/FAMILY_UI.md §1, §2, §5, §10; Jim, 2026-11-24: "more
+   eu-themed overall"). Every rule only sets colours, corners and gaps on Thunderbird's own
+   elements, so the worst a release that renames one can do is bring back its own look.
+   `prefers-contrast` (a high-contrast desktop) turns all of it off. */
+@import url("eumail-tokens.css");
 
 @media not (prefers-contrast) {
-  :root, :host {
-    /* the accent (Bolt "primary") */
-    --color-primary-default-light: #8A5500 !important;
-    --color-primary-hover-light: #744700 !important;
-    --color-primary-pressed-light: #5E3A00 !important;
-    --color-primary-soft-light: #F5E9D3 !important;
-    --color-primary-default-dark: #D4860A !important;
-    --color-primary-hover-dark: #E09A2B !important;
-    --color-primary-pressed-dark: #EBAF55 !important;
-    --color-primary-soft-dark: #3A2A10 !important;
-    --color-text-highlight-light: #8A5500 !important;
-    --color-text-highlight-dark: #E09A2B !important;
-    --color-text-brand-light: #8A5500 !important;
-    --color-text-brand-dark: #E09A2B !important;
-    --focus-outline-color: light-dark(#8A5500, #D4860A) !important;
-    --color-accent-primary: light-dark(#8A5500, #D4860A) !important;
-    --color-accent-primary-hover: light-dark(#744700, #E09A2B) !important;
-    --color-accent-primary-active: light-dark(#5E3A00, #EBAF55) !important;
-    --new-folder-color: light-dark(#8A5500, #D4860A) !important;
-
-    /* the warm dark grounds (Bolt "surface" + the layout tokens), dark side only */
-    --color-surface-lower-dark: #0D0A08 !important;
-    --color-surface-base-dark: #14110E !important;
-    --color-surface-subtle-dark: #1C1815 !important;
-    --color-surface-raised-dark: #262119 !important;
-    --color-surface-deep-dark: #2E2820 !important;
-    --color-surface-border-dark: #332C26 !important;
-    --color-surface-border-intense-dark: #5A4E44 !important;
-    --color-text-base-dark: #E4DACD !important;
-    --color-text-base-inverted-dark: #14110E !important;
-    --color-text-secondary-dark: #CBBFB1 !important;
-    --color-text-muted-dark: #9A8878 !important;
-
-    --layout-background-0: light-dark(var(--color-white), #14110E) !important;
-    --layout-background-1: light-dark(var(--color-gray-05), #1C1815) !important;
-    --layout-background-2: light-dark(var(--color-gray-10), #211C17) !important;
-    --layout-background-3: light-dark(var(--color-gray-20), #262119) !important;
-    --layout-background-4: light-dark(var(--color-gray-30), #2E2820) !important;
-    --layout-color-0: light-dark(var(--color-black), #F2EADF) !important;
-    --layout-color-1: light-dark(var(--color-gray-90), #E4DACD) !important;
-    --layout-color-2: light-dark(var(--color-gray-70), #9A8878) !important;
-    --layout-border-0: light-dark(#d9d9de, #332C26) !important;
-    --layout-border-1: light-dark(var(--color-gray-40), #3D352D) !important;
-  }
-}
-
-/* The selection: amber while Thunderbird's accent setting is the default. */
-@media not (prefers-contrast) {
-  @media -moz-pref("mail.appearance.accentColor", "accent-color") {
-    :root, :host {
-      --selected-item-color: light-dark(#8A5500, #D4860A) !important;
-      --selected-item-text-color: light-dark(#FFFFFF, #14110E) !important;
-      accent-color: light-dark(#8A5500, #D4860A) !important;
+  /* a theme of the person's own (Add-ons and Themes) keeps its own bars */
+  :root:is([theme-effective-id^="thunderbird-compact"], [theme-effective-id^="default-theme"], :not([theme-effective-id])) {
+    & :is(#navigation-toolbox, #compose-toolbox, #status-bar) {
+      background: light-dark(#EDE5D8, #0D0A08) !important;
+      color: light-dark(#1A130A, #E4DACD) !important;
     }
+    & :is(#tabs-toolbar, #tabmail-tabs, unified-toolbar, #unifiedToolbarContainer, #titlebar) {
+      background: transparent !important;
+      box-shadow: none !important;
+      border-color: light-dark(#D8CCB8, #332C26) !important;
+    }
+    & #navigation-toolbox { border-bottom: 1px solid light-dark(#D8CCB8, #332C26) !important; }
+    & #status-bar { border-block-start: 1px solid light-dark(#D8CCB8, #332C26) !important; }
+    & unified-toolbar { min-height: 44px !important; }
+    & #tabpanelcontainer { background-color: light-dark(#F5EFE6, #14110E) !important; }
+    & :is(.spaces-toolbar, #spacesToolbar) { background-color: light-dark(#EDE5D8, #0D0A08) !important; color: light-dark(#1A130A, #E4DACD) !important; }
+
+    /* tabs: the family strip — flat, the one open marked by an amber line under it */
+    & .tab-background { background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; }
+    & .tabmail-tab[selected] .tab-background { background: light-dark(#F5EFE6, #14110E) !important; box-shadow: inset 0 -2px light-dark(#8A5500, #D4860A) !important; }
+    & .tabmail-tab:not([selected]):hover .tab-background { background: color-mix(in srgb, currentColor 8%, transparent) !important; }
+    & .tab-line { background-color: transparent !important; }
+    & .tabmail-tab { color: light-dark(#5E544A, #9A8878) !important; }
+    & .tabmail-tab[selected] { color: light-dark(#1A130A, #E4DACD) !important; }
   }
+
+  /* scrollbars in the family's browns */
+  :root { scrollbar-color: light-dark(#B8A88F, #5A4E44) transparent !important; }
+
+  /* the folder list: a quiet pane; what is chosen is a soft amber row */
+  #folderPane, #folderPaneHeaderBar { background-color: light-dark(#EDE5D8, #0D0A08) !important; }
+  #folderTree li > .container { border-radius: 8px !important; }
+  #folderTree li.selected > .container {
+    background-color: light-dark(#E9D6B0, #3A2A10) !important;
+    color: light-dark(#1A130A, #F2EADF) !important;
+    border-color: transparent !important;
+  }
+  #folderTree :is(.unread-count, .total-count) { border-radius: 999px !important; }
+  #folderTree .unread > .container > .unread-count, #folderTree .unread-count {
+    background-color: light-dark(#8A5500, #D4860A) !important;
+    color: light-dark(#FFFFFF, #14110E) !important;
+    font-variant-numeric: tabular-nums;
+  }
+  /* the main button: tonal (docs/FAMILY_UI.md §10), the one amber thing in the pane */
+  #folderPaneWriteMessage {
+    background: light-dark(#EBDDC3, #3A2A10) !important;
+    color: light-dark(#5E3A00, #F0C27A) !important;
+    border: none !important;
+    border-radius: 999px !important;
+    box-shadow: none !important;
+    padding-inline: 18px !important;
+    min-height: 36px !important;
+  }
+  #folderPaneWriteMessage:hover { background: light-dark(#E2CFA9, #4A3714) !important; }
+
+  /* the mail list: cards on the dark ground, no hard outlines */
+  #threadPane, #threadTree, #threadPaneNotificationBox { background-color: light-dark(#F5EFE6, #14110E) !important; }
+  #threadPaneHeaderBar { background-color: light-dark(#F5EFE6, #14110E) !important; border-block-end: 1px solid light-dark(#D8CCB8, #332C26) !important; }
+  #threadPaneHeaderBar #threadPaneFolderName { font-weight: 500 !important; }
+  #quick-filter-bar, #quickFilterBarContainer { background-color: light-dark(#F5EFE6, #14110E) !important; }
+  #threadTree .card-container {
+    background-color: light-dark(#FBF7F0, #1C1815) !important;
+    border: 1px solid transparent !important;
+    border-radius: 12px !important;
+  }
+  #threadTree tr:hover .card-container { background-color: light-dark(#F0E6D5, #262119) !important; }
+  #threadTree tr.selected .card-container {
+    background-color: light-dark(#E9D6B0, #3A2A10) !important;
+    border-color: light-dark(#8A5500, #D4860A) !important;
+  }
+  #threadTree tr.selected .card-container :is(.sender, .subject, .date) { color: light-dark(#1A130A, #F2EADF) !important; }
+  #threadTree .card-container .date { font-variant-numeric: tabular-nums; }
+  #threadTree .card-container :is(.subject, .thread-replies) { color: light-dark(#3A3026, #CBBFB1); }
+  #threadTree .card-layout[data-properties~="unread"] .card-container :is(.sender, .subject) { color: light-dark(#1A130A, #F2EADF) !important; }
+  #threadTree .card-layout { --read-status-fill: light-dark(#8A5500, #D4860A) !important; --read-status-stroke: light-dark(#8A5500, #D4860A) !important; }
+  #threadTree .card-layout:not([data-properties~="unread"]) { --read-status-fill: transparent !important; --read-status-stroke: transparent !important; }
+  #threadTree .card-layout[data-properties~="hasUnread"] button.twisty::before { fill: light-dark(#8A5500, #D4860A) !important; stroke: light-dark(#8A5500, #D4860A) !important; }
+  #threadTree .card-layout button.twisty { border-color: transparent !important; background: transparent !important; }
+
+  /* the message pane and Thunderbird's mail header: a flat page */
+  #messagePane { background-color: light-dark(#F5EFE6, #14110E) !important; }
+  #messageHeader, #singleMessage { background-color: light-dark(#F5EFE6, #14110E) !important; }
+  #attachmentView { background-color: light-dark(#EDE5D8, #1C1815) !important; }
+
+  /* menus, panels, dialogs: one surface, 12 px corners */
+  menupopup, panel {
+    --panel-background: light-dark(#FBF7F0, #262119) !important;
+    --panel-background-color: light-dark(#FBF7F0, #262119) !important;
+    --panel-text-color: light-dark(#1A130A, #E4DACD) !important;
+    --panel-color: light-dark(#1A130A, #E4DACD) !important;
+    --panel-border-color: light-dark(#D8CCB8, #332C26) !important;
+    --panel-border-radius: 12px !important;
+  }
+  dialog, .dialog-container { border-radius: 20px !important; }
+
+  /* a primary button elsewhere: tonal too; the plain ones round */
+  button.primary:not(.ec-send), .button-primary, button[is="button-link"].primary {
+    background-color: light-dark(#EBDDC3, #3A2A10) !important;
+    color: light-dark(#5E3A00, #F0C27A) !important;
+    border-color: transparent !important;
+  }
+  button.primary:not(.ec-send):hover, .button-primary:hover { background-color: light-dark(#E2CFA9, #4A3714) !important; }
+
+  /* the address book's list and the calendar's panes: the same grounds */
+  #cardsPane, #cards, #booksPane, #detailsPaneBackdrop { --panel-background: transparent !important; }
+  #booksPane { background-color: light-dark(#EDE5D8, #0D0A08) !important; }
+  #sidePanelNewEvent, .new-contact, #booksPaneCreateContact, #addAccountButton {
+    background: light-dark(#EBDDC3, #3A2A10) !important;
+    color: light-dark(#5E3A00, #F0C27A) !important;
+    border: none !important;
+    border-radius: 999px !important;
+    box-shadow: none !important;
+  }
+  .notificationbox-stack notification-message, notification-message[type="warning"] { background-color: light-dark(#F5E9D3, #3A2A10) !important; color: light-dark(#1A130A, #F2EADF) !important; }
+
+  /* the splitters: a line, amber while it is dragged or pointed at */
+  hr[is="pane-splitter"] { border-color: light-dark(#D8CCB8, #332C26) !important; }
+  hr[is="pane-splitter"]:hover { border-color: light-dark(#8A5500, #D4860A) !important; }
 }
+
+/* ── eumail's own few controls (layer/ui/EumailUi.sys.mjs, 2026-11-23) ──────
+   These rules name only elements eumail itself adds (ids and classes that
+   start "eumail"), never Thunderbird's. */
+
+/* The gear, top right, beside Thunderbird's own menu button. */
+#eumail-gear {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  margin-inline: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#eumail-gear::before {
+  content: var(--icon-settings);
+  -moz-context-properties: fill, stroke;
+  fill: color-mix(in srgb, currentColor 20%, transparent);
+  stroke: currentColor;
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+#eumail-gear:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+#eumail-gear:focus-visible { outline: 2px solid light-dark(#8A5500, #D4860A); outline-offset: -2px; }
+
+/* The ✕ over the open mail: a thin strip, there only while a mail is shown. */
+#eumailCloseBar {
+  display: none;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  padding: 2px 6px;
+  background-color: var(--layout-background-1);
+}
+#messagePane:has(#messageBrowser:not([hidden]), #multiMessageBrowser:not([hidden]), conversation-view:not([hidden])) > #eumailCloseBar {
+  display: flex;
+}
+#eumailCloseMail {
+  appearance: none;
+  min-width: 24px;
+  height: 22px;
+  margin: 0;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--layout-color-2);
+  font-size: 13px;
+  line-height: 1;
+}
+#eumailCloseMail:hover { background: color-mix(in srgb, currentColor 14%, transparent); color: var(--layout-color-0); }
+#eumailCloseMail:focus-visible { outline: 2px solid light-dark(#8A5500, #D4860A); outline-offset: -2px; }
+
+/* Folders with no mail in them (the gear's "Show empty folders" brings them back). */
+li.eumail-empty { display: none !important; }
+
+/* About: the release's codename picture is Thunderbird's art; eumail's About shows the mark
+   (brand files, EumailUi.sys.mjs) and the version, and says plainly it is Thunderbird. */
+#aboutDialogContainer #codenameLogo { display: none !important; }
+
+/* Undo send: the strip at the bottom of the main window while a mail waits to leave. */
+.eumail-undo-send {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background-color: var(--layout-background-2);
+  color: var(--layout-color-1);
+  border-top: 1px solid var(--layout-border-0);
+}
+.eumail-undo-text { flex: 1 1 auto; user-select: text; }
+.eumail-undo-send > button { margin: 0; }
+
+/* A Gmail mail's labels, a quiet line under its header (read-only, selectable). */
+.eumail-labels {
+  padding: 2px 12px 6px;
+  color: var(--layout-color-2);
+  font-size: 0.9em;
+  user-select: text;
+}
+.eumail-labels[hidden] { display: none; }

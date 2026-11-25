@@ -104,6 +104,8 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
         "../ui-core/src/main/kotlin/com/eumeter/ui/grid/TilePages.kt",
         "../ui-core/src/main/kotlin/com/eumeter/ui/gesture/GestureSpec.kt",
         "../ui-core/src/main/kotlin/com/eumeter/ui/model/PanelModels.kt",
+        // the family's one zoom arithmetic (euview's pictures, video and PDF pages): the picture viewer here zooms by it
+        "../ui-core/src/main/kotlin/com/eumeter/ui/files/ZoomMath.kt",
     )
 }
 
@@ -133,4 +135,7 @@ dependencies {
     testImplementation(libs.org.json)
     // libsignal on the JVM with its Linux native library, for the offline protocol tests (signal/SignalCoreTest)
     testImplementation("org.signal:libsignal-client:0.108.3")
+    // SQLite on the JVM, for the WhatsApp backup tests (wabackup/): a synthetic database built, encrypted, opened and read
+    // by the same code the phone uses (the version the desktop already uses)
+    testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
 }

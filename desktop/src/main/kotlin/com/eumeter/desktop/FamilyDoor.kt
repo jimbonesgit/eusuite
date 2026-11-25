@@ -12,7 +12,7 @@ import org.json.JSONObject
  *
  *  - `hello`, `status` — reveal nothing but that eumeter runs;
  *  - `show` — the window comes forward;
- *  - `open {link}` — an `eu://eumeter/…` link (a note, a metric) opens here;
+ *  - `open {link}` — an `eu://eumeter/…` link (a note, a metric) opens here, as a new tab (FAM-9);
  *  - `pin {link, label}` — another family app asks to put one of its things
  *    on the home; eumeter asks the person first (the app never places it);
  *  - `delete-note`, `delete-room`, `delete-cabinet` — eufiles asks eumeter
@@ -41,16 +41,36 @@ import org.json.JSONObject
  * `-Deu.secondCopy=true` lets a development run sit beside the installed one.
  */
 object FamilyDoor {
-    /** Set by the UI once it is up: opens an eumeter link; false when it can't.
-     *  A link given at start-up ([openAtStart]) opens the moment it is set. */
+    /** Set by the home grid while it stands: opens an eumeter link IN THE TAB IT IS IN (eumeter's own link
+     *  tiles); false when it can't. Links from outside go through [newTab]. */
     @Volatile var onOpen: ((EuLink) -> Boolean)? = null
+
+    /**
+     * Set by the window once its saved tabs are back: opens a NEW TAB (on the
+     * home of the main record) and hands it [handed]. Every link from outside
+     * eumeter (another app, a second launch, the desktop's `eu://` handler)
+     * opens this way, never in a new window and never over the tab in use
+     * (FAM-9, Jim 2026-11-23). A link given at start-up opens the moment it
+     * is set.
+     */
+    @Volatile var newTab: ((EuLink) -> Unit)? = null
         set(v) {
             field = v
-            if (v != null) startLink?.let { startLink = null; runCatching { v(it) } }
+            if (v != null) startLink?.let { startLink = null; java.awt.EventQueue.invokeLater { runCatching { v(it) } } }
         }
 
-    /** `--link=eu://eumeter/…` given at start-up, waiting for the UI. */
+    /** The link a new tab was opened for, taken by the home grid that tab shows ([onOpen]). */
+    val handed = androidx.compose.runtime.mutableStateOf<EuLink?>(null)
+
+    /** `--link=eu://eumeter/…` given at start-up (or asked before the window was up), waiting for it. */
     @Volatile private var startLink: EuLink? = null
+
+    /** [link] in a new tab, now (on the window's thread) or once the window is up. */
+    private fun openInNewTab(link: EuLink) {
+        val t = newTab
+        if (t == null) { startLink = link; return }
+        java.awt.EventQueue.invokeLater { runCatching { t(link) } }
+    }
 
     /**
      * A delete ask: shows eumeter's own confirmation and returns null, or
@@ -133,7 +153,9 @@ object FamilyDoor {
                 val link = EuLink.parse(req.optString("link"))?.takeIf { it.app == EuApps.EUMETER.name }
                     ?: return@FamilySocket FamilySocket.err("not-a-link")
                 SelfWindow.raise()
-                if (onOpen?.invoke(link) == true) FamilySocket.ok() else FamilySocket.err("not-found")
+                // a new tab in this window, never the tab in use (FAM-9)
+                openInNewTab(link)
+                FamilySocket.ok()
             }
             "pin" -> {
                 val link = EuLink.parse(req.optString("link")) ?: return@FamilySocket FamilySocket.err("not-a-link")
@@ -225,7 +247,7 @@ object FamilyDoor {
      * ask to delete comes over the socket, never at start-up.
      */
     fun openAtStart(args: Array<String>) {
-        val text = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=") ?: return
+        val text = com.eumeter.desk.FamilyOpen.linkArg(args) ?: return
         val link = EuLink.parse(text)?.takeIf { it.app == EuApps.EUMETER.name && it.id.isNotBlank() } ?: return
         if (com.eumeter.ui.files.core.FamilyDeleteAsk.request(link) != null) return
         startLink = link

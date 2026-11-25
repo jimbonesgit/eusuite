@@ -1,6 +1,6 @@
 // Service worker: the app shell and knowledge files work offline; map tiles,
 // Overpass and the proxy always go to the network. Bump VERSION when files change.
-const VERSION = 'eumaps-v24';
+const VERSION = 'eumaps-v26';
 // City timetables a person downloaded (src/transit/shelf.js) live in their own cache: never swept here.
 const KEEP = new Set([VERSION, 'eumaps-timetables']);
 const SHELL = [
@@ -9,7 +9,7 @@ const SHELL = [
   './src/search.js', './src/state.js', './src/google.js', './src/db.js', './src/ui.js', './src/kinds.js', './src/foodlayer.js', './src/area.js', './src/markers.js', './src/keep.js', './src/route.js', './src/graph.js', './src/routeworker.js', './src/travel.js', './src/names.js', './src/region.js', './src/family.js', './src/record.js', './src/nav.js', './src/plain.js', './src/layers.js',
   './src/transit/timetable.js', './src/transit/raptor.js', './src/transit/engine.js', './src/transit/worker.js', './src/transit/live.js', './src/transit/view.js', './src/transit/shelf.js', './src/transit/gtfsrt.js', './src/transit/rtlive.js', './src/transit/realtime.js',
   './data/index.json', './data/timezones.json', './data/cuisines.json', './data/vibes.json', './data/name_lexicon.json',
-  './data/kinds.json', './data/things.json', './data/inferences.json', './data/countries.json', './data/country_grid.bin',
+  './data/kinds.json', './data/things.json', './data/inferences.json', './data/countries.json', './data/country_grid.bin', './data/country_points.json', './data/world_places.json',
   // Words: English always; every other language file (index.json `languages`) is kept the first time the app
   // reads it — the phone's languages, the map country's, the rest when a word finds nothing. (The Android app
   // carries them all in its assets.)

@@ -61,10 +61,12 @@ fun OpenWithDialog(lib: DesktopLibrary) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(8.dp),
                 )
-                Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState())) {
                     mine.forEach { a ->
-                        FoldRow(a.name, detail = if (a.id == c.default?.id) "Your default for this kind" else a.comment.orEmpty(),
+                        FoldRow(a.name, detail = if (a.id == c.default?.id) "Default" else a.comment.orEmpty(),
                             onClick = { lib.openWithApp(a) })
+                        // the same app, its tab in this window (docs/SHARED_TABS.md)
+                        if (a.id == "euview.desktop" && lib.openInTabHere != null) FoldRow("${a.name}, in a tab here", detail = "", onClick = { lib.openAskedInTabHere() })
                     }
                 }
                 if (c.others.isNotEmpty()) FoldedGroups(

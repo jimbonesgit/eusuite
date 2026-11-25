@@ -28,7 +28,9 @@ import com.eumeter.look.EuLabel
  * view. The same row in folders and in eumeter's record.
  */
 @Composable
-internal fun <T> CrumbRow(crumbs: List<Crumb<T>>, here: T, onTop: () -> Unit, onMore: () -> Unit, onCrumb: (T) -> Unit, modifier: Modifier = Modifier) {
+internal fun <T> CrumbRow(crumbs: List<Crumb<T>>, here: T, onTop: () -> Unit, onMore: () -> Unit, onCrumb: (T) -> Unit, modifier: Modifier = Modifier,
+                         /** A crumb as somewhere to drop things (eufiles' folders: DropRules); plain by default. */
+                         crumbModifier: @Composable (T) -> Modifier = { Modifier }) {
     val scroll = rememberScrollState()
     LaunchedEffect(crumbs.size, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -41,7 +43,7 @@ internal fun <T> CrumbRow(crumbs: List<Crumb<T>>, here: T, onTop: () -> Unit, on
                 is Crumb.At -> if (c.place == here && i == crumbs.lastIndex)
                     Text(c.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         modifier = Modifier.padding(horizontal = 12.dp))
-                else TextButton(onClick = { onCrumb(c.place) }) { EuLabel(c.name) }
+                else TextButton(onClick = { onCrumb(c.place) }, modifier = crumbModifier(c.place)) { EuLabel(c.name) }
             }
         }
     }

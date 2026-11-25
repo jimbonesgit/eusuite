@@ -24,6 +24,9 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.Euview">
 
+        <!-- what euview offers the family over its door (eu-seam): FamilyOffers.kt — its switch for eumeter's "What is recorded" -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value="com.eumeter.euview.FamilyOffers" />
+
         <!-- Playing on when euview is left (only after the person said yes): the lock screen's controls. -->
         <service
             android:name=".PlaybackService"

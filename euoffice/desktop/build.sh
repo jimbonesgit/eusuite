@@ -29,6 +29,10 @@ TREE="${EUOFFICE_DESKTOP_TREE:-$ROOT/src}"
 val() { python3 -I -c "import sys; sys.path.insert(0, '$EU'); import layer; print(layer.$1)"; }
 NAME="$(val NAME)"; VENDOR="$(val VENDOR)"; INFO_URL="$(val INFO_URL)"; BRANDING="$(val BRANDING)"
 JOBS="${EUOFFICE_JOBS:-$(nproc)}"
+# NODE (2026-11-23): the release wants Node 20 or newer. Where the system has none (Ubuntu 26.04
+# as installed here) the official Node 22 the build root downloaded is used, unpacked beside the
+# source by the lead (../euoffice-collabora/hostnode; checked against its SHASUMS256).
+if ! command -v node >/dev/null && [ -x "$ROOT/hostnode/bin/node" ]; then export PATH="$ROOT/hostnode/bin:$PATH"; fi
 words() { python3 -I -c "import sys; sys.path.insert(0, '$EU'); import layer; print(' '.join(layer.$1))"; }
 LANGS="$(words LANGS)"
 
@@ -62,7 +66,16 @@ if [ ! -f config_host.mk ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "${
   ./autogen.sh "${ENGINE_ARGS[@]}"
   printf '%s' "${ENGINE_ARGS[*]}" > .euoffice-configured
 fi
-make
+# THE LINKER (2026-11-23): configure picked gold when it was installed, and wrote it into
+# config_host.mk. binutils 2.46 (the system upgrade of 2026-11-23) no longer ships gold, so the
+# final link failed ("cannot find 'ld'"). Where gold is gone, the plain GNU linker is named on
+# make's command line: it overrides config_host.mk without reconfiguring (a reconfigure would
+# rebuild the whole engine).
+LINKER=()
+if grep -q -- '-fuse-ld=gold' config_host.mk && ! command -v ld.gold >/dev/null; then
+  LINKER=(USE_LD=-fuse-ld=bfd)
+fi
+make "${LINKER[@]}"
 lay_engine "$TREE/engine/instdir"
 
 # 3 · the Qt app and the editor (browser/), with upstream's branding switches; no server built.
@@ -79,9 +92,22 @@ if ! pkg-config --exists 'Qt6Core >= 6.6' Qt6WebEngineWidgets 2>/dev/null; then
   export PATH="$QT_CARRIED/bin:$PATH"
   export LDFLAGS="${LDFLAGS:-} -Wl,-rpath,$PREFIX/lib/qt/lib"
   echo "euoffice: the system's Qt is older than 6.6; building with and carrying $QT_CARRIED"
+  # The Qt Company's binaries are built WITHOUT H.264/AAC (their build summary: "Proprietary
+  # Codecs ... no"): a slideshow then cannot play the MP4 videos PowerPoint embeds (WebM plays).
+  # Ubuntu's own qt6-webengine (26.04: 6.10) is built with them: install the Qt packages listed
+  # above and the system's Qt is used instead (docs/EUOFFICE.md §17.8).
+  echo "euoffice: WARNING: the carried Qt plays no H.264/AAC video (PowerPoint's MP4s stay still in a slideshow)" >&2
 fi
 cd "$TREE"
 [ -x configure ] || ./autogen.sh
+# AUTOTOOLS AFTER A SYSTEM UPGRADE (2026-11-23, Ubuntu 26.04): autogen.sh links helper scripts
+# (missing, install-sh, …) from the automake of the day; a newer automake removes the old
+# folder and leaves the links dangling ("missing: No such file or directory"). Then regenerate
+# and configure again (the app only: minutes; the engine is not touched).
+if [ -L missing ] && [ ! -e missing ]; then
+  ./autogen.sh
+  rm -f .euoffice-configured
+fi
 STAMP="$NAME|$VENDOR|$INFO_URL|$BRANDING|$PREFIX|$QT_CARRIED"
 if [ ! -f config.status ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "$STAMP" ]; then
   ./configure --prefix="$PREFIX" --enable-qtapp --disable-server \
@@ -103,6 +129,14 @@ rm -f "$STAGE$PREFIX"/share/applications/com.collaboraoffice.* "$STAGE$PREFIX"/s
 find "$STAGE$PREFIX/share/icons" -name 'com.collaboraoffice.*' -delete 2>/dev/null || true
 mkdir -p "$STAGE$ENGINE_AT"
 cp -a "$TREE/engine/instdir/." "$STAGE$ENGINE_AT/"
+# The engine's start picture and logos are Collabora Office's (never shown by the app, but carried):
+# euoffice's mark in their place (art/lay_mark.py writes them; Jim 2026-11-23, OFF-1).
+for f in intro.png intro-highres.png; do
+  install -m644 "$BRANDING/engine/$f" "$STAGE$ENGINE_AT/program/$f"
+done
+for f in about.svg logo.svg logo_inverted.svg logo-sc.svg logo-sc_inverted.svg; do
+  install -m644 "$BRANDING/engine/$f" "$STAGE$ENGINE_AT/program/shell/$f"
+done
 
 # 4b · the template gallery in Office formats too (docs/EUOFFICE.md §6.3; Jim: "all microsoft
 #      compatibility to start"). Needs the engine just built, so it runs here, after the engine:
@@ -196,6 +230,7 @@ done
 mkdir -p "$STAGE/usr/bin"; ln -sf "$PREFIX/bin/euoffice" "$STAGE/usr/bin/euoffice"
 install -Dm644 "$ROOT/fonts/Gelasio-OFL.txt" "$STAGE/usr/share/doc/euoffice/fonts/Gelasio-OFL.txt"
 install -Dm644 "$ROOT/fonts/Selawik-LICENSE.txt" "$STAGE/usr/share/doc/euoffice/fonts/Selawik-LICENSE.txt"
+install -Dm644 "$ROOT/fonts/TeXGyre-GUST-FONT-LICENSE.txt" "$STAGE/usr/share/doc/euoffice/fonts/TeXGyre-GUST-FONT-LICENSE.txt"
 
 TAG="$(git -C "$TREE" describe --tags --exact-match 2>/dev/null || git -C "$TREE" rev-parse --short HEAD)"
 VER="$(printf '%s' "$TAG" | sed 's/^coda-//; s/[^0-9A-Za-z.+~-]/./g')+eu1"

@@ -11,17 +11,21 @@ import com.eumeter.seam.EuOffers
  *  - `use` — the weather lived through (core/History.kt) as weather-use rows,
  *    for eumeter to keep as its own data; only while More › Weather history
  *    keeps it AND "Let eumeter record these" is on. arg = "from..to" (epoch ms);
- *  - `backup` / `restore` for eusafe's sealed backups (EuBackup).
+ *  - `backup` / `restore` for eusafe's sealed backups (EuBackup);
+ *  - `switches` / `switch` — its switches for eumeter's "What is recorded"
+ *    (WeatherSwitches; eumeter alone, EuSwitches checks the caller).
  */
 class FamilyOffers : EuOffers {
     override fun offers(ctx: Context): List<String> {
         val s = Store(ctx)
-        return EuCarry.offers(ctx) + if (s.keepingHistory && s.offeringHistory) listOf("use") else emptyList()
+        return EuCarry.offers(ctx) + com.eumeter.seam.EuSwitches.OPS + if (s.keepingHistory && s.offeringHistory) listOf("use") else emptyList()
     }
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
+        if (method in com.eumeter.seam.EuSwitches.OPS)
+            return com.eumeter.seam.EuSwitches.answer(method, arg, caller, WeatherSwitches.offers(liveStore(ctx), phone = true))
         if (method != "use") return EuCarry.answer(ctx, method, arg, extras, caller)
         val s = Store(ctx)
         if (!s.keepingHistory || !s.offeringHistory) return null
@@ -30,6 +34,12 @@ class FamilyOffers : EuOffers {
         val to = arg?.substringAfter("..", "")?.toLongOrNull() ?: now
         val rows = com.eumeter.euweather.core.History.rows(s.history(from, to))
         return Bundle().apply { putString("rows", com.eumeter.common.UseRows.file(rows)) }
+    }
+
+    companion object {
+        /** The store the open screen draws from (MainActivity), so a switch turned from eumeter shows at once there. */
+        @Volatile var shown: java.lang.ref.WeakReference<Store>? = null
+        private fun liveStore(ctx: Context): Store = shown?.get() ?: Store(ctx)
     }
 
     /**

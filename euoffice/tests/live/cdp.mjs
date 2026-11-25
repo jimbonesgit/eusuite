@@ -1,0 +1,21 @@
+import fs from 'fs';
+const list=await (await fetch('http://localhost:9333/json')).json();
+export const pages=list;
+const want=process.env.PAGE||'cool-qt.html';
+const t=list.find(p=>p.url.includes(want)); 
+const ws=new WebSocket(t.webSocketDebuggerUrl); await new Promise(r=>ws.onopen=r);
+let id=0;const w=new Map();export const events=[];
+ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id){w.get(d.id)(d);w.delete(d.id)}else events.push(d)};
+export const send=(method,params={})=>new Promise(r=>{w.set(++id,r);ws.send(JSON.stringify({id,method,params}))});
+export const ev=async e=>{const r=await send('Runtime.evaluate',{expression:e,returnByValue:true,awaitPromise:true});return r.result?.exceptionDetails?('EXC '+JSON.stringify(r.result.exceptionDetails.exception?.description||r.result.exceptionDetails)):r.result?.result?.value};
+export const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+export const shot=async f=>{const r=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(f,Buffer.from(r.result.data,'base64'))};
+export const click=async(x,y,n=1)=>{await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});await send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:n});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:n})};
+export const key=async(k,code,vk,mod=0,text)=>{await send('Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',key:k,code,windowsVirtualKeyCode:vk,modifiers:mod,text});await send('Input.dispatchKeyEvent',{type:'keyUp',key:k,code,windowsVirtualKeyCode:vk,modifiers:mod})};
+export const profile=async(fn)=>{await send('Profiler.enable');await send('Profiler.setSamplingInterval',{interval:500});await send('Profiler.start');const t0=Date.now();await fn();const dt=Date.now()-t0;const p=(await send('Profiler.stop')).result.profile;
+ const by=new Map(p.nodes.map(n=>[n.id,n]));const self=new Map();p.samples.forEach((s,i)=>self.set(s,(self.get(s)||0)+(p.timeDeltas[i]||0)));
+ const par=new Map();p.nodes.forEach(n=>(n.children||[]).forEach(c=>par.set(c,n.id)));
+ const S={},T={};for(const[idn,us]of self){const nm=n=>n.callFrame.functionName+' '+n.callFrame.url.split('/').pop()+':'+n.callFrame.lineNumber;S[nm(by.get(idn))]=(S[nm(by.get(idn))]||0)+us;const seen=new Set();for(let x=idn;x;x=par.get(x)){const k=nm(by.get(x));if(!seen.has(k)){seen.add(k);T[k]=(T[k]||0)+us}}}
+ const top=(o,n)=>Object.entries(o).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([k,v])=>(v/1000).toFixed(0)+'ms '+k).join('\n');
+ console.log('wall',dt,'\nSELF\n'+top(S,18)+'\nTOTAL\n'+top(T,30))};
+export const done=()=>ws.close();

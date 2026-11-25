@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: "Deleted · Undo" after every delete, "Sending · Undo" after every send, send later (layer/kotlin/EumailDeleteSnackbar.kt). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_deleted_one">Deleted</string>
+    <plurals name="eumail_deleted_many">
+        <item quantity="one">%d deleted</item>
+        <item quantity="other">%d deleted</item>
+    </plurals>
+    <string name="eumail_undo">Undo</string>
+    <string name="eumail_sending_one">Sending</string>
+    <plurals name="eumail_sending_many">
+        <item quantity="one">Sending %d</item>
+        <item quantity="other">Sending %d</item>
+    </plurals>
+    <string name="eumail_send_kept_in_outbox">Not sent. The mail could not be made a draft again, so it is kept in the Outbox, unsent.</string>
+    <string name="eumail_send_later">Send later</string>
+    <string name="eumail_send_later_tomorrow_morning">Tomorrow morning · %1$s</string>
+    <string name="eumail_send_later_tomorrow_afternoon">Tomorrow afternoon · %1$s</string>
+    <string name="eumail_send_later_monday_morning">Monday morning · %1$s</string>
+    <string name="eumail_send_later_pick">Pick date and time</string>
+    <string name="eumail_send_later_past">That time has passed. Pick a later one.</string>
+    <string name="eumail_send_later_done">Will be sent %1$s</string>
+    <string name="eumail_send_later_done_late">Will be sent %1$s, perhaps a few minutes late: Android\'s “Alarms &amp; reminders” is off for eumail</string>
+    <string name="eumail_scheduled">Scheduled</string>
+    <string name="eumail_scheduled_row">%1$s · %2$s · to %3$s</string>
+    <string name="eumail_scheduled_send_now">Send now</string>
+    <string name="eumail_scheduled_to_drafts">Back to Drafts</string>
+    <string name="eumail_no_subject">(no subject)</string>
+    <string name="eumail_close">Close</string>
+</resources>

@@ -1,0 +1,4 @@
+import {page} from './cdp2.mjs';const sleep=ms=>new Promise(r=>setTimeout(r,ms));const m=await page('cool-qt.html');
+const key=async(k,vk)=>{await m.send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:k,code:k,windowsVirtualKeyCode:vk});await m.send('Input.dispatchKeyEvent',{type:'keyUp',key:k,code:k,windowsVirtualKeyCode:vk});await sleep(700)};
+const st=()=>m.ev(`(()=>{const l=app.activeDocument.activeLayout;return JSON.stringify([app.map.getCurrentPartNumber()+1,app.map.getZoom(),l.constructor.name,Math.round(l.scrollProperties.viewX),Math.round(l.scrollProperties.viewY),Math.round(l.viewSize.pY),l.getDocumentAnchorSection?.().size])})()`);
+await m.ev('app.map.setPart(9)');await sleep(1500);console.log(await st());for(let i=0;i<6;i++){await m.ev("app.dispatcher.dispatch('zoomin')");await sleep(500)};await sleep(3500);console.log('zoomed',await st());for(let i=0;i<22;i++){await key('ArrowDown',40);console.log(await st())}process.exit(0)

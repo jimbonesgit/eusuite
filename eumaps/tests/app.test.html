@@ -332,6 +332,33 @@
         A.map.jumpTo({ center: [c0.lng, c0.lat], zoom: z0 }); await sleep(400);
         ok(A.session.searches === s0 && A.results.length === n0, 'back in: the same results');
       }
+      // ── a double tap is not a tap (2026-11-23): the real map, real mouse events on its canvas ──
+      {
+        for (let i = 0; i < 4 && A.openKey; i++) { w.__eumaps.backOnce(); await sleep(60); }
+        const canvas = A.map.getCanvas();
+        const first = A.results[0]?.place;
+        if (first) { A.selfMove = true; A.map.jumpTo({ center: [first.lon, first.lat], zoom: 16 }); await sleep(500); }
+        const rect = canvas.getBoundingClientRect();
+        const hit = (r) => { const p = A.map.project([r.place.lon, r.place.lat]); return p.x > 30 && p.y > 30 && p.x < rect.width - 30 && p.y < rect.height - 30 && A.map.queryRenderedFeatures(p, { layers: ['eumaps-places-hit'] }).length ? p : null; };
+        const r = A.results.find(hit), p = r && hit(r);
+        ok(!!p && !A.openKey, `a dot to tap, and no card open (${A.results.length} results)`);
+        if (p) {
+          const ev = (type, n) => canvas.dispatchEvent(new w.MouseEvent(type, { bubbles: true, cancelable: true, clientX: rect.left + p.x, clientY: rect.top + p.y, button: 0, detail: n, view: w }));
+          const click = (n) => { ev('mousedown', n); ev('mouseup', n); ev('click', n); };
+          A.map.doubleClickZoom.disable(); // the zoom itself is the map library's; here only what eumaps does with the two taps
+          const n0 = A.results.length;
+          click(1); await sleep(90); click(2); ev('dblclick', 2);
+          await sleep(900);
+          ok(!A.openKey && A.results.length === n0, 'a double tap on a dot opens nothing and changes nothing');
+          A.map.doubleClickZoom.enable();
+          await sleep(300);
+          click(1); await sleep(40);
+          ok(!A.openKey, 'a single tap waits a moment (it may be the first of two)…');
+          for (let i = 0; i < 40 && !A.openKey; i++) await sleep(50);
+          ok(!!A.openKey, `…then opens the place under it`);
+          w.__eumaps.backOnce(); await sleep(60);
+        }
+      }
       // The label layers need a style with fonts. (This machine has none to draw with — the test only
       // checks that, given such a style, the three layers are accepted by the map as written.)
       {
@@ -346,7 +373,8 @@
         ok(A.map.getLayer('eumaps-places-label').minzoom === 15 && A.map.getLayoutProperty('eumaps-places-label-active', 'text-allow-overlap') === true && !A.map.getLayoutProperty('eumaps-places-label-lead', 'text-allow-overlap'), 'all names from zoom 15; only the open place may overlap');
         // ZOOM TIERS (docs/ZOOM.md): the leaders from the district tier, three in the city tier, and NOTHING of a place further out.
         const L = (id) => A.map.getLayer(id);
-        ok(L('eumaps-places-label-lead').minzoom === 12 && L('eumaps-places-num').minzoom === 12 && L('eumaps-places-label-city').minzoom === 10 && L('eumaps-places-label-city').maxzoom === 12 && L('eumaps-places-label-active').minzoom === 10, 'leaders and numbers from zoom 12; three names between 10 and 12; none further out — not even the open place’s');
+        ok(L('eumaps-places-label-lead').minzoom === 12 && !L('eumaps-places-num') && L('eumaps-places-label-city').minzoom === 10 && L('eumaps-places-label-city').maxzoom === 12 && L('eumaps-places-label-active').minzoom === 10, 'leaders from zoom 12, no numbers on the dots (2026-11-23); three names between 10 and 12; none further out — not even the open place’s');
+        ok(A.placeFeatures.every((f) => !('num' in f.properties)) && !document.querySelector('#list .row[data-num]'), 'no dot and no row carries a number');
         ok(['eumaps-places-hit', 'eumaps-places-dot'].every((id) => L(id).minzoom === 10) && L('eumaps-places-open-far').maxzoom === 10 && L('eumaps-saved') && !L('eumaps-saved').minzoom, 'dots and their targets from zoom 10; further out only the open card’s mark and the saved stars');
         A.map.off('error', onErr);
       }
@@ -418,6 +446,7 @@
         ok(/OpenStreetMap/.test(tools.querySelector('.map-credit').textContent) && !tools.querySelector('.map-credit').hidden, `the credits open on a tap: ${tools.querySelector('.map-credit').textContent}`);
         tools.querySelector('.map-credit-btn').click();
         ok(A.map.getLayer('eumaps-me')?.type === 'symbol' && A.map.hasImage('eumaps-orb') && !A.map.getLayer('eumaps-me-halo'), 'where you are is drawn as eumeter\'s orb');
+        { const sz = A.map.getLayoutProperty('eumaps-me', 'icon-size'); const at = (z) => { const s = sz.slice(3); for (let i = 0; i < s.length; i += 2) if (s[i] >= z) return s[i + 1]; return s[s.length - 1]; }; ok(Array.isArray(sz) && sz[0] === 'interpolate' && at(3) < at(10) && at(10) < at(13) && at(13) === 1 && at(3) <= 0.4, `the orb is smaller the further out: ${JSON.stringify(sz.slice(3))}`); }
       }
       // ── open for a while yet ─────────────────────────────────────────────
       {
@@ -498,6 +527,34 @@
         q.value = ''; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450);
         E.searchHere('around'); await sleep(300);
       }
+      // ── the world's cities and provinces by name, on the device (2026-11-23: "ship with a world list of cities") ──
+      {
+        const c = A.map.getCenter();
+        for (let i = 0; i < 100 && !A.worldPlaces; i++) await sleep(50);
+        ok(!!A.worldPlaces, 'the world list is on the device (data/world_places.json)');
+        const foreign = () => w.performance.getEntriesByType('resource').filter((e) => { try { return new URL(e.name).hostname !== '127.0.0.1'; } catch { return false; } }).length;
+        const away0 = foreign(), loads0 = loads;
+        const t0 = w.performance.now();
+        q.value = 'Paris'; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450);
+        const row = [...d.querySelectorAll('#list .goto-row')].find((r) => r.dataset.goto === 'Paris');
+        ok(!!row && /City · Île-de-France, France/.test(row.querySelector('.meta')?.textContent || ''), `“Paris” in Leipzig: a row to go there — “${row?.querySelector('.meta')?.textContent}” (${Math.round(w.performance.now() - t0)} ms with typing)`);
+        eq([foreign() - away0, loads - loads0], [0, 0], 'typing it sent nothing and looked for no places');
+        row?.click(); await sleep(250);
+        const at = A.map.getCenter();
+        ok(Math.abs(at.lat - 48.87) < 0.05 && Math.abs(at.lng - 2.33) < 0.05 && A.map.getZoom() >= 12, `“Go there”: the map is in Paris where its places begin (zoom ${A.map.getZoom().toFixed(1)})`);
+        ok(loads === loads0 + 1 && A.session.area && A.session.area.south < 48.87 && A.session.area.north > 48.87, 'and the places there are searched for — one look, from the tap');
+        q.value = 'Saxony'; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450);
+        const sx = [...d.querySelectorAll('#list .goto-row')].find((r) => r.dataset.goto === 'Sachsen');
+        ok(!!sx && /Region · Germany/.test(sx.querySelector('.meta')?.textContent || ''), `“Saxony”: Sachsen — “${sx?.querySelector('.meta')?.textContent}”`);
+        const l0 = loads;
+        sx?.click(); await sleep(250);
+        const b = A.map.getBounds();
+        ok(b.getWest() < 12.0 && b.getEast() > 15.0 && b.getSouth() < 50.3 && b.getNorth() > 51.6 && b.getEast() - b.getWest() < 12 && loads === l0, `a province is fitted whole (${b.getWest().toFixed(1)}…${b.getEast().toFixed(1)}, ${b.getSouth().toFixed(1)}…${b.getNorth().toFixed(1)}), nothing looked for`);
+        ok(A.state.query === '', 'and the words are cleared, as for a country');
+        A.map.jumpTo({ center: [c.lng, c.lat], zoom: 15.5 });
+        q.value = ''; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450);
+        w.__eumaps.searchHere('around'); await sleep(300);
+      }
       // ── two places side by side (2026-11-21, minimal) ──
       {
         const rows = [...d.querySelectorAll('#list .row')];
@@ -542,10 +599,11 @@
       {
         const btn = d.querySelector('#layers-btn'), sheet = d.querySelector('#layers');
         ok(btn && btn.closest('#map-tools') && btn.nextElementSibling?.id === 'legend-btn', 'Layers is one button on the map, with the other tools');
-        eq([A.prefs.mapStyle, A.prefs.mapOverlays, A.prefs.mapGlobe], ['dark', [], false], 'nothing chosen: today’s map');
+        eq([A.prefs.mapStyle, A.prefs.mapOverlays, A.prefs.mapGlobe, A.prefs.mapLayersV], ['dark', ['borders', 'relief'], true, 2], 'nothing chosen (2026-11-23): Dark, borders and relief far out on, the globe on');
+        ok(A.map.getProjection()?.type === 'globe', `and the map is a globe when zoomed far out (${JSON.stringify(A.map.getProjection())})`);
         btn.click(); await sleep(40);
         ok(!sheet.hidden && sheet.querySelector('h2').textContent === 'Map layers' && btn.getAttribute('aria-expanded') === 'true' && !d.querySelector('#scrim').hidden, 'a tap opens the Layers sheet');
-        ok([...sheet.querySelectorAll('[data-overlay]')].every((i) => !i.checked && i.closest('label').classList.contains('is-ghost')), 'on the plain ground (no map tiles) every overlay is off and ghosted, none hidden');
+        ok([...sheet.querySelectorAll('[data-overlay]')].every((i) => i.checked === ['borders', 'relief'].includes(i.dataset.overlay) && i.closest('label').classList.contains('is-ghost')), 'on the plain ground (no map tiles) every overlay is ghosted, none hidden; only the defaults are ticked');
         w.__eumaps.backOnce(); await sleep(30);
         ok(sheet.hidden && btn.getAttribute('aria-expanded') === 'false', 'Back closes it');
         const errors = []; const onErr = (e) => errors.push(String(e?.error?.message || e)); A.map.on('error', onErr);
@@ -573,6 +631,12 @@
         btn.click(); await sleep(40);
         const sw = (id) => sheet.querySelector(`[data-overlay="${id}"]`);
         const mine = (id) => order().filter((x) => x.startsWith(`eumaps-ov-${id}-`));
+        // The defaults first: borders are on the map by themselves (relief only from the documented server: not this test's).
+        ok(mine('borders').length === 3 && sw('borders').checked && !A.map.getSource('eumaps-relief'), 'by default the borders overlay is on the map');
+        for (const id of ['borders', 'relief']) { sw(id).click(); for (let i = 0; i < 40 && A.prefs.mapOverlays.includes(id); i++) await sleep(50); }
+        sheet.querySelector('[data-layer="globe"]').click();
+        for (let i = 0; i < 60 && (mine('borders').length || A.map.getProjection()?.type !== 'mercator'); i++) await sleep(50); // each choice is written to the device first, then drawn
+        ok(A.prefs.mapOverlays.length === 0 && !mine('borders').length && A.prefs.mapGlobe === false && A.map.getProjection()?.type === 'mercator', 'each default can be switched off, and stays off');
         const expect = { transit: 4, cycling: 1, walking: 2, water: 4, nature: 4, borders: 3 };
         ok(Object.keys(expect).every((id) => !sw(id).disabled && !sw(id).closest('label').classList.contains('is-ghost')), 'with map tiles, the overlays can be switched');
         for (const [id, n] of Object.entries(expect)) {
@@ -595,6 +659,26 @@
         ok(sw('relief').checked && sw('relief').disabled, 'on a base map with relief of its own the sheet says so (shown on, ghosted)');
         for (const id of Object.keys(expect)) { sw(id).click(); for (let i = 0; i < 40 && mine(id).length; i++) await sleep(50); }
         ok(order().every((x) => !x.startsWith('eumaps-ov-')) && A.prefs.mapOverlays.length === 0, 'switched off: every overlay layer is gone, the choice is empty again');
+        // Satellite: photographs under the Dark map's names (the pictures' servers are never reached from here).
+        {
+          A.prefs.mapStyle = 'satellite';
+          await load('dark');
+          const vis = (id) => A.map.getLayoutProperty(id, 'visibility');
+          ok(L('eumaps-sat-far')?.type === 'raster' && L('eumaps-sat-near')?.type === 'raster' && L('eumaps-sat-far').maxzoom === L('eumaps-sat-near').minzoom, 'Satellite: two picture layers, one far out and one from there in');
+          ok(vis('water') === 'none' && vis('place_city_large') !== 'none' && !L('eumaps-geo-sea') && L('eumaps-geo-border-country'), 'the style’s own ground is off; names and borders stay; no sea is painted over the pictures');
+          { const o = order(); ok(o.indexOf('eumaps-sat-near') < o.indexOf('water_name') && o.indexOf('eumaps-sat-near') < o.indexOf('eumaps-route-edge'), 'the pictures lie under the names and under eumaps’ own dots'); }
+          const note = d.querySelector('#imagery-credit');
+          ok(note && !note.hidden && /EOxCloudless/.test(note.textContent) && /NASA GIBS/.test(note.textContent), `their credit is on show with them: ${note?.textContent}`);
+          const tools = d.querySelector('#map-tools');
+          tools.querySelector('.map-credit-btn').click(); await sleep(20);
+          const full = tools.querySelector('.map-credit').textContent;
+          ok(/EOxCloudless https:\/\/cloudless\.eox\.at by EOX IT Services GmbH \(Contains modified Copernicus Sentinel data 2016 & 2017\)/.test(full) && /Global Imagery Browse Services \(GIBS\)/.test(full) && !!tools.querySelector('.map-credit a[href="https://cloudless.eox.at"]'), `and the whole credit, with its links, opens from the © button: ${full}`);
+          tools.querySelector('.map-credit-btn').click();
+          eq(bad(), [], 'the map accepts the picture layers as written');
+          A.prefs.mapStyle = 'dark';
+          await load('dark');
+          ok(!L('eumaps-sat-near') && note.hidden && vis('water') !== 'none' && L('eumaps-geo-sea'), 'back on Dark: the pictures and their credit are gone, the map is itself again');
+        }
         // The globe.
         const globe = sheet.querySelector('[data-layer="globe"]');
         ok(!!globe && !globe.checked, 'the map library has a globe: offered, off');

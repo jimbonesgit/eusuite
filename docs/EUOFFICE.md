@@ -648,6 +648,10 @@ sign-off. The rest stay proposals.
 6. ~~Word's "Simple Markup"~~ — decided 2026-11-21: yes, try it. Laid as
    a small engine patch: View Changes › Hidden keeps its change bars (§14.1).
    Needs an engine build to be seen.
+7. **From the 2026-11-23 round (§15.5):** (font and paper decided, §16.3); two small engine patches for new slides in decks that come from
+   PowerPoint; whether the gallery's presentation templates go.
+8. **From the research items (§16.5):** phone dictionaries' size, Ctrl+Enter in
+   sheets, F12, PDFs on the phone, your LC_PAPER, desktop autosave.
 
 ## 11. The everyday flows, walked through in the source (2026-11-20)
 
@@ -971,3 +975,720 @@ file left with the markup hidden opens hidden in Word too, and back.
   over a default (`savedUIState`), so View › Sidebar — or a button that
   needs a deck (styles, slide transitions, animation) — opens it, and it
   stays open next time; closing it keeps it closed. No upstream code edited.
+
+## 15. The 2026-11-23 round (OFF-1 to OFF-4)
+
+Laid on both trees (second run writes nothing). **Nothing here is built**:
+the installed euoffice is still the build of 2026-11-22. `desktop/build.sh`
+and `android/build.sh` carry all of it; the engine is not rebuilt by any of
+it (the Qt program, the editor's JavaScript, the blanks and the package are).
+
+### 15.1 euoffice and Collabora Office side by side (OFF-4, and most of OFF-1)
+
+**What was wrong, on the desktop under X11** (Jim's session). A window
+tells the desktop who it is with two words, (instance, class). Qt takes the
+instance from the program file's name, so euoffice's window said
+("coda-qt", "euoffice"). The installed Collabora Office (Flatpak) has
+`StartupWMClass=coda-qt` in its menu entry, and the desktop matches the
+instance first. So euoffice's window was filed under Collabora's entry: it
+showed **Collabora's icon and name in the dock**, and Collabora's dock icon
+raised euoffice instead of starting Collabora ("can't open both"). Read in
+both menu entries and in the built program; not seen on screen by me.
+
+**Laid:** two lines in `qt/coda-qt.cpp` (`desktop/apply.py`, "own X11
+instance name"): the instance is `euoffice`, set for this program alone and
+taken away once the first window exists, so nothing euoffice starts inherits
+it. Under Wayland the desktop file name already did this.
+
+**Everything else was already euoffice's own** (checked 2026-11-23):
+
+| What | euoffice | Collabora Office |
+|---|---|---|
+| Session-bus name (the single-instance hand-off) | `com.eumeter.euoffice` (in the built program; no `com.collaboraoffice` string left in it) | `com.collaboraoffice.Office` |
+| Settings, recent list, the engine's profile, the browser profile | `~/.config/euoffice` (upstream puts the engine's profile under the app's own config folder) | its own, inside the Flatpak |
+| Engine single-instance pipe | none: the apps run the engine in-process, no pipe is made | the same |
+| Listening ports, lock files, shared memory | none in the Qt app | none |
+| Program | `/opt/euoffice/bin/coda-qt`, started by `/usr/bin/euoffice` | `coda-qt` inside the Flatpak |
+| Menu entry, icon name | `euoffice.desktop`, `euoffice` | `com.collaboraoffice.Office.desktop`, `com.collaboraoffice.Office.startcenter` |
+| File types | both list the office types; neither sets itself default | |
+| Phone: app id | `com.eumeter.euoffice` | `com.collabora.libreoffice` |
+| Phone: providers | `com.eumeter.euoffice.fileprovider`, `.clipboard`, `.family`, `.androidx-startup` (read from the built APK) | under its own id |
+| Phone: shared user id | none | none |
+
+One true thing both share: a document open in one shows as locked in the
+other (the lock file beside it). That is the lock working.
+
+### 15.2 The marks (OFF-1)
+
+- **Dock and window under X11:** §15.1. This is what "still like collabora"
+  was.
+- **The start screen's header** drew Collabora Office's white logo before the
+  title. `branding.css` already swaps it for the mark (2026-11-22), but that
+  line is newer than the installed build: it shows after the next
+  `desktop/build.sh`.
+- **Menu entry and its three "New …" actions, window icon, About:** the
+  mark already (`Icon=euoffice`, hicolor 16 to 512 and scalable,
+  `QIcon::fromTheme("euoffice")`, `#product-logo`). No Collabora menu entry,
+  metainfo or icon is in the package.
+- **Per-kind icons, file-type icons, a splash:** upstream's Qt app has none
+  (one icon, no splash), so there is nothing of Collabora's to replace. The
+  kinds are told by upstream's tints inside the app (§3).
+- **Collabora's logos still carried, never shown (now replaced):** the
+  editor's `images/collabora-office-white.svg` (the start header's logo,
+  already covered by `branding.css`; both packages) and, in the desktop
+  package only, the engine's start picture and logos
+  (`program/intro.png`, `intro-highres.png`, `program/shell/about.svg`,
+  `logo*.svg`: "Collabora Office" in purple; the app has no engine splash or
+  engine About, so they never showed). `art/lay_mark.py` now writes
+  euoffice's versions (`branding/images/collabora-office-white.svg`, which
+  upstream's branding hook copies over theirs; `branding/engine/*`, which
+  `desktop/build.sh` step 4 puts in place in the package). No engine
+  rebuild; the engine's own `--with-branding` switch was not used because a
+  changed configure line rebuilds the whole engine.
+- **One edge of the X11 fix:** Qt reads the instance name when the first
+  window is made, and the program takes it away before its event loop. When
+  a start opens no window at all (every file named fails to open), a window
+  made later in that run is named `coda-qt` again. Not mended: rare, and the
+  next start is right.
+- **Ground:** the family's one way, settled this round: the mark on the
+  rounded `#0D0A08` tile. euoffice's icons were already drawn so and are
+  unchanged. `art/lay_mark.py E3 bare` lays the other way if ever wanted.
+- `install-desktop.sh`'s euoffice part installs the package as built;
+  nothing to change there.
+
+### 15.3 Microsoft formats first when saving (OFF-3)
+
+The engine's defaults were already Office's (§5.1). What still put ODF first
+was the editor's own lists, which never ask the engine:
+
+- **The desktop's Save As window** proposed `<name>.odt` with the ODF type
+  chosen, for every document, a .docx included (its list starts with ODF and
+  the first entry is the proposal). **Laid:** the lists start with Word /
+  Excel / PowerPoint, and the document's **own** format is proposed first
+  when it is in the list: a .docx as .docx, an .odt still as .odt
+  (`qt/DocumentOperations.cpp`, lines moved; `qt/Bridge.cpp`, 12 lines).
+- **Save as / Export as menus** (toolbar, menu bar, the phone's menu): Word /
+  Excel / PowerPoint first, ODF kept (`layer.lay_office_first`, both trees;
+  lines moved in three files, none changed, so translations hold).
+- An ODF file opens and saves as ODF, as before. Nothing was removed.
+
+### 15.4 New documents: our own blanks (OFF-2)
+
+A new document is a copy of a blank file the app carries, so the defaults
+are that file. Upstream's were LibreOffice's look saved under Office names.
+Now made by `euoffice/templates/blank_office.py` and laid by both apply
+scripts (`layer.lay_blank_office`): the desktop's `browser/templates/*`, and
+in place of upstream's `android/templates/untitled.*` on the phone.
+
+**Presentation** (ours, whole). 16:9 at 13.333 x 7.5 in; white ground, dark
+text; the layouts Title Slide, Title and Content, Section Header, Two
+Content, Title Only, Blank; fonts named Aptos Display / Aptos; text shrinks
+on overflow. Tried with the engine built 2026-11-22, driven headless (open
+the blank, add slides with the app's own "new slide" command):
+
+| | New slide's text box | Bullets |
+|---|---|---|
+| upstream's blank | 25.2 x 1.4 cm, mid-slide | none on the first level |
+| ours | 29.2 x 12.1 cm under a title at the top | "•", 28 pt, then 24 / 20 / 18 |
+
+Two things in the engine shaped the file (both read in the source, both
+seen in that run):
+
+1. Every layout of a PowerPoint deck is a master page here, and a new slide
+   keeps the master of the slide before it and puts its boxes where that
+   master's title and subtitle are. After PowerPoint's own title layout the
+   text lands in the small subtitle box. So our "Title Slide" layout holds
+   its title at the top and its subtitle over the text area, and the first
+   slide's two boxes are moved to a cover's places on the slide itself. The
+   cover is left-aligned, 44 pt over 24 pt: its look is the layout's, so it
+   holds whatever is typed. In PowerPoint the deck opens the same; only that
+   layout's thumbnail looks unlike Office's.
+2. The engine reads PowerPoint's layout type `obj` ("Title and Content") as
+   its old "Title, Object" and gives the next slide an empty object frame.
+   Our layout says `tx`, which it reads as title and text; the box stays a
+   content placeholder, so PowerPoint still offers table, chart, picture.
+
+Not right yet: the second level's bullet is the engine's "–", not "•". New
+slides sit on the master named "Title Slide" (point 1). Sizes, bullet and
+box places are PowerPoint's as remembered, not checked against a file made
+by PowerPoint; the colours are ours and plain, not Office's palette.
+
+**Document** (upstream's blank, named edits). Aptos 12 pt; 1 inch margins;
+tab stops every half inch; no automatic hyphenation (upstream's had it on);
+no fixed language (it was en-US: text now takes the language euoffice runs
+in); Heading 1 to 4 at Word's sizes (20, 16, 14, 12 italic), Title,
+Subtitle. Line spacing 1.15 with 8 pt after, and the headings' spacing, are
+**not checked** against a file made by Word; heading colours left as text.
+Paper stays US Letter, as upstream's. (Later the same day the document and
+the sheet became Calibri, Word's and Excel's of 2013–2022, on the locale's
+paper: §16.3.)
+
+**Spreadsheet** (upstream's blank, named edits). Aptos Narrow 11 pt, rows
+15 pt, columns 8.43 characters. To check in Excel: the column width.
+
+**Fonts.** Aptos is named, never carried: the person's own Aptos is used
+when installed, else Selawik / Liberation Sans Narrow (§5.3). No free font
+has Aptos's widths. The engine also warned, on this machine, that the
+system's Carlito 1.104 is not metric-compatible with Calibri (it wants
+1.103): worth knowing if Calibri is chosen instead.
+
+**Not touched:** the gallery of 23 presentation templates (Jim chooses);
+no template-selection dialog exists in the apps, so none is in the way.
+
+### 15.5 Questions for Jim
+
+1. ~~The blanks' font~~ — decided by fidelity first: Calibri for the document
+   and the sheet (§16.3); the deck is the fidelity helper's.
+2. ~~Paper of a new document~~ — decided: the locale's (A4 blanks, Letter
+   twins picked by the locale; §16.3).
+3. **Engine patch, one line, not applied:** in
+   `sd/source/ui/view/viewshe3.cxx`, where a new slide after a title slide
+   becomes "Title and Content", treat the old "Title, Object" the same. It
+   would give decks made in PowerPoint a bulleted text box on new slides
+   after a "Title and Content" slide, instead of an empty object frame.
+4. **Engine patch, about 10 lines, not written:** same place; after a title
+   slide in a deck from PowerPoint, the new slide takes the layout that
+   follows the title's, as PowerPoint does. With it our blank could carry
+   Office's own centred title slide, and other people's decks would behave.
+5. **The gallery's presentation templates:** keep, trim, or replace.
+6. A cover centred like PowerPoint's, or left-aligned as laid.
+
+### 15.6 docs/research/COLLABORA_COMPLAINTS.md: what this round covers
+
+| Its item (§6) | State |
+|---|---|
+| 1 our own blank presentation | laid (§15.4); its palette and exact Microsoft numbers unverified |
+| 2 new slide after "Title and Content" | not applied: question 3. Our own blank avoids it (`tx`) |
+| 3 our own blank document | laid; paper by locale and Word's exact spacing open |
+| 4 our own blank workbook | laid; column width to check in Excel |
+| 20 every blank opened once in real Word, Excel, PowerPoint | not done: needs Office |
+| §0.1's cause of "no big text box" | confirmed with the built engine, and a second cause found (point 1 above) |
+
+## 16. Research items, 2026-11-23 (Writer, Calc, general; dark by default)
+
+Jim, 2026-11-23: the research's complaints "overlap with mine heavily… can be
+worked on immediately"; they are the top priority ("everything people normally
+want in their apps … and customizable"). And: *"always always dark is
+prioritized here. users get freedom for light but defaults for everything
+always is in the dark mode style."* Defaults are what most people expect from
+Office; the alternative stays reachable. Fonts, font tables and Impress/PPTX
+are the fidelity helper's (not here). Item numbers are
+`docs/research/COLLABORA_COMPLAINTS.md` §6.
+
+**State of all of it: laid, not built.** Both apply scripts ran twice (second
+run writes nothing); `py_compile` of every script; `euoffice.xcd` parses.
+Checked with the engine built 2026-11-22 (a hard-linked copy of the desktop
+stage with the new `euoffice.xcd`, driven headless over UNO): the engine reads
+every new key (case, chart colours, the key table: Ctrl+Alt+1 and 3 →
+Heading 1 and 3, Calc Backspace → clear, since made Excel's clear-and-edit: §16.6, Ctrl+R → fill right), and a new sheet
+it makes itself is case-insensitive. The new blanks open in that engine as
+designed (A4 / Letter, Calibri 11, 1.08 lines, headings). The patched
+JavaScript passes `node --check`; `EuofficeShare.java` compiles against
+android.jar + Material 1.13; the patched upstream Java and the Qt C++ were not
+compiled (the C++ paper test was compiled alone and run: Letter under
+`LC_PAPER=en_US`/`en_CA`, A4 under `en_GB` and `C`).
+
+### 16.1 Dark by default
+
+| Where | Upstream | Now | How |
+|---|---|---|---|
+| Desktop: documents, start screen, tab strip, documents from a server | the saved View › Dark Mode choice, else the system's light/dark (portal) | the saved choice, else **dark** | `desktop/apply.py`: `qt/WebView.cpp` (2 edits), `qt/TabManager.cpp` (1): `getDarkMode().value_or(true)` |
+| Phone: start screen, Settings, editor | Settings › Theme "System default" | **Dark**; Light and "As the phone" stay in the list and are remembered | `android/apply.py` 3d, 5d: the stored choice's default `MODE_NIGHT_YES` in `LibreOfficeUIActivity` and in `LOActivity` (the editor also sets the app's night mode itself, so a document opened straight from another app is dark too, status bar included) |
+| Phone: the theme list's words | Dark · Light · System default | Dark · Light · **As the phone** (the family's three, eu-look `EuTheme`; mirrored, not depended on) | 3e: `theme_selection.xml`, `SettingsActivity` summary; `eu_theme_as_phone` en/fr/ja/de in `lib-res` |
+
+- **The document page:** Collabora's dark mode **darkens the page by design**
+  (`uno:InvertBackground`: the page drawn dark, "automatic" text turned light;
+  display only, the file and printing are unchanged). It is kept: it is the
+  dark style. **View › Invert Background** (shown only in dark mode, per
+  document kind, remembered) gives the white page back. Not changed.
+- Native windows of the desktop app (Qt's own dialogs) stay the system's
+  (native chrome stays native).
+
+### 16.2 Writer, Calc and general items
+
+| # | Complaint | State | Mechanism |
+|---|---|---|---|
+| 7 | Charts in LibreOffice's colours | **fixed** (laid) | `euoffice.xcd` `Chart/DefaultColor/Series`: Office 2013–2022 accents, then Excel's darker six for series 7–12. New charts only; a file's charts keep theirs. Also the blanks' theme colours are Office's (the colour picker matches Office) |
+| 9 | `="a"="A"` false; case-sensitive lookups | **fixed** | an .xlsx is already case-insensitive (the import sets it, read in `sc/source/filter/oox/workbooksettings.cxx`), so every new sheet (a copy of the blank .xlsx) already was; `euoffice.xcd` `Calc/Calculate/Other/CaseSensitive` = false covers .csv and engine-made sheets (checked in the engine). .ods keeps its own |
+| 10 | Spelling missing on the phone (#16306) | **fixed** (cause found) | the APK built 2026-11-22 carried **no dictionary at all**: the engine installs them in `share/dictionaries/dict-*` (its registry points there), upstream's Gradle list still copies `share/extensions/dict-*`. The list now names `layer.LANGS`' own (`dict-en`, `dict-fr`, `dict-de`: spelling, hyphenation, thesaurus; Japanese has none) — `android/apply.py` 4. Cost: about 26 MB more APK, about 118 MB unpacked on the phone at first start (thesauri: de 63 MB, en 22 MB raw). Desktop: the package already carries all 65 bundled dictionaries plus the system's. Blanks carry no fixed language (spelling follows the interface) |
+| 11 | Backspace opens "Delete Contents" | **fixed, as Excel** (second pass, §16.6) | Backspace on a cell empties it **and starts editing it**: Escape gives the old content back, Enter leaves it empty, with several cells selected only the active one is touched. `euoffice.xcd` takes upstream's Calc `BACKSPACE` row away (`oor:op="remove"`); the key then reaches the cell's own input, which already behaves so. No engine change. Seen in the engine of 2026-11-22 (keys typed into the grid). Delete still clears the selection at once |
+| 12 | Alt+Enter (new line in a cell) | **fixed** | hard-coded in the engine (`ScInputHandler::KeyInput`: Ctrl+Enter = new line, Alt+Enter = fill selection), so the editor swaps the two modifiers for sheets before the key reaches the engine: Alt+Enter = new line, **Ctrl+Enter = fill the selection, as Excel** (`layer.lay_excel_enter`, both trees, `Map.Keyboard.js`) |
+| 13 | Word's keys | **fixed** (the ones listed) | Ctrl+Alt+1/2/3 → Heading 1/2/3 beside Ctrl+1…5 (`euoffice.xcd`); **F12 = Save As** in Writer, Calc, Impress, every language (`layer.lay_office_keys`, `Map.KeyboardShortcuts.ts`; upstream had it for German only); numbering stays on Ctrl+Shift+7, Calc's Group in the Data menu. Calc **Ctrl+R = fill right** (Ctrl+D already fills down; align right stays on the toolbar). **Ctrl+Shift+N = Normal style** in text documents (second pass, §16.6) |
+| 14 | First letter capitalised | **partly** | cells: already off in this release (`sc/source/ui/app/inputhdl.cxx`: `SetCapitalizeSentenceStart(false)`, Collabora's own change). Slides: kept on — PowerPoint does the same, and the only switch (`Common/AutoCorrect/CapitalAtStartSentence`) would also turn it off in Writer, unlike Word. Left so on purpose (2026-11-23, second pass). Designed if ever wanted: one line in `sd` setting `SetCapitalizeSentenceStart(false)` on the outliner (engine rebuild) |
+| 16 | Recalculate on load: per device | **left as is** (always, both) | `OOXMLRecalcMode` 0 stays on both; needs one timing test on a phone with a large workbook (§12) before choosing "prompt" there |
+| 17 | Share as PDF in one step on the phone | **fixed** (laid) | after Export as › PDF (both of upstream's paths: `downloadas` and the PDF options' `exportfile`), a bar "PDF saved" with **Share** opens the system share sheet for the saved file (the person's choice of app). Layer-only `EuofficeShare.java` + 4 lines in `LOActivity`; texts en/fr/ja/de |
+| 18 | PDFs opening as drawings | **already right** (desktop) | the desktop menu entry lists no PDF type. The phone app's manifest does offer PDF (upstream's); left: question below |
+| §2.6 | Word's Compatibility Mode | already right | the blanks keep `compatibilityMode` 15 |
+| §2.7 | Word completion, list/bullet autoformat, URL detection | already right | completion off upstream; the others are Word's own defaults |
+| §2.4 | Track changes look | already right | insert underline, delete strike-through, by author, bar in the margin (registry defaults) + the Simple Markup patch (§14.1) |
+| §3.1 | Formula syntax, separators, wildcards | already right | laid earlier / upstream (Excel A1; `,` or `;` by locale as Excel; wildcards on) |
+| §3.2, §3.6 | Text turning into dates | already right (CSV and typed) | CSV: `DetectSpecialNumbers` false upstream. Typed: measured in the second pass (§16.6): gene names and part numbers stay text; only the locale's own date patterns become dates |
+| §3.7 | Column widths shift | fixed for new sheets | the blank's default font (Calibri 11) and widths are Excel's |
+| §4.1 | Autosave / recovery | **sane, unchanged** | the apps run the server's save loop in-process: a changed document is saved into its own file 30 s after the last change, and every 5 minutes while typing goes on (`per_document.idlesave_duration_secs` 30, `autosave_duration_secs` 300, `wsd/DocumentBroker.cpp`, not guarded for the apps); the engine's AutoRecovery is not used. Desktop: that is the real file (with `--edit`, edits are written without Save, as the tour says); phone: the working copy, put back on Save and on closing a changed document. Phone rotation/backgrounding (§4.4) is a test for the first run |
+| §4.2 | Dark mode | done | §16.1 |
+| §4.3 | Document language fixed to en-US | fixed | the blanks carry no language (§15.4) |
+
+**Found on the way, fixed:** the desktop build would not have carried the new
+blanks of §15.4 at all: the editor's build copies `browser/templates` into its
+`dist` only when `templates.js` changes (and the `dist` of 2026-11-22 still held
+upstream's). `desktop/apply.py` now makes that copy follow the blank files too
+(`browser/Makefile.am`, one rule). The phone copies its templates on every build.
+
+### 16.3 Jim's §15.5 questions 1 and 2, decided by "fidelity first"
+
+1. **The blanks' font: Calibri** (document and sheet). Why: a document made in
+   euoffice must look the same when opened in Microsoft Office. Calibri is in
+   every Office, and euoffice draws it everywhere — the phone included — with
+   Carlito, which has Calibri's widths exactly: lines and pages break the same
+   on both sides. Aptos is exact only where Aptos is installed (never on a
+   phone, nor for most people); drawn with Selawik, an euoffice document's
+   lines move when Word opens it. So the document and sheet are Word's and
+   Excel's of 2013–2022 as a whole: Calibri 11, lines 1.08 with 8 pt after,
+   1 inch margins, Calibri Light headings 16 / 13 / 12 / 11 italic in the theme's
+   blue, Title 28, Office 2013–2022 theme colours; the sheet Calibri 11, rows
+   15 pt, columns 8.43. Numbers as remembered, not read from a file made by
+   Office (research §5.5 says which file settles them). Documents keep the font
+   they name, so an Aptos document stays Aptos. **The deck** is the fidelity
+   helper's: the same reasoning points to Calibri Light / Calibri there.
+   (The engine warned on this machine that the *system's* Carlito 1.104 is not
+   Calibri-compatible; the engine carries its own Carlito — for the fidelity
+   helper to confirm which one it draws.)
+2. **Paper: the locale's.** The engine itself follows the locale only for
+   documents made without a file; a blank .docx/.xlsx holds its own size (and a
+   .docx with none reads as Letter). So the blanks are **A4**, with **Letter
+   twins** beside them (`TextDocument-Letter.docx`, `Spreadsheet-Letter.xlsx`;
+   phone `untitled-letter.*`), and the app picks: desktop by `LC_PAPER`, as the
+   engine's own `PaperInfo` reads it (Letter where it is 216 mm wide;
+   `qt/WebView.cpp`, a 10-line test); phone by the region of the phone's
+   language, in the countries the engine gives Letter (US, PR, CA, VE, CL, MX,
+   CO, PH, BZ, CR, GT, NI, PA, SV; `LibreOfficeUIActivity`). Presentations
+   have a slide size, not a paper.
+
+### 16.4 Only engine work closes these (designed, sized)
+
+| Complaint | Design | Size |
+|---|---|---|
+| Capital letters in slides, without touching Writer | `sd`: the outliner's EditEngine `SetCapitalizeSentenceStart(false)`, as Calc does; or a new registry switch read there | 1–10 lines + engine rebuild. **Not laid, on purpose**: PowerPoint capitalises too |
+| ~~Backspace in Excel also starts editing the emptied cell~~ | **done without engine work** (§16.6): the engine already does it once the key table lets the key through | 0 lines of C++; one registry row removed |
+| ~~Typed text turning into dates (gene names)~~ | **not needed** (§16.6): measured, Calc keeps SEPT2, MARCH1, DEC1, 1-2, 12-5, 2-Sep, 4/2023 as text, where Excel makes dates of all of them. What Calc still converts is what Excel converts by default too (leading zeros, 16+ digits, `1e5`); Excel's 2023 switches to stop those would be an option read in `ScColumn::ParseString` plus a place in the settings | ~40 lines + a settings entry, only if Jim wants the switches |
+| ~~Line height / page count against Word~~ | **measured, small** (§16.6): the engine's line pitch is Word's within 0.2 % for the fonts euoffice draws Office documents with; page-count drift comes from missing fonts and from layout rules, not from the leading formula | nothing safe to lay |
+| Slicers, LAMBDA, spill, newer charts, threaded comments, SmartArt | engine features | large |
+
+### 16.5 Questions for Jim
+
+1. **Dictionaries on the phone:** keep the thesauri (about 118 MB unpacked on the
+   phone with them, about 25 MB without), or spelling and hyphenation only?
+2. **Ctrl+Enter in sheets** now fills the selection (Excel); Calc's own habit
+   (Ctrl+Enter = new line) is gone. Keep Excel's?
+3. **F12 = Save As** everywhere (Writer's numbering key and Calc's Group key give way). Keep?
+4. **PDFs on the phone:** upstream's editor offers itself for PDFs ("Open with":
+   they open as drawings). Remove it there, as on the desktop (euview views PDFs)?
+5. Your desktop session says `LC_PAPER=en_US.UTF-8`, so euoffice will make
+   **Letter** documents for you; `LC_PAPER=en_GB.UTF-8` (or fr/de) in the session gives A4.
+6. **Desktop autosave into the file itself** (upstream's, 30 s after a change)
+   with documents opening ready to edit: keep, or save only on Save/close?
+
+
+### 16.6 Second pass on the complaints (2026-11-23, Jim: the common complaints are "crucial"; engine patches approved)
+
+**No engine C++ was needed.** Every engine item of §16.4 either closed without one or
+turned out, when measured, not to need one, so there is no `layer.lay_complaint_patches`
+(nothing to put in it; the fidelity patches stay in `lay_pptx_fidelity`). What was laid:
+
+| Complaint (research) | State | Mechanism | Size |
+|---|---|---|---|
+| §3.8 / item 11: Backspace on a cell | **fixed, Excel's behaviour** | `engine/euoffice.xcd`: upstream's Calc `BACKSPACE` row removed (`oor:op="remove"`), so the key goes to the cell's input (`ScTabViewShell::TabKeyInput` → `ScInputHandler::KeyInput`), which starts the edit on an emptied cell | 1 registry row (replaces the first pass's `ClearContents` row) |
+| §2.8 / item 13: Ctrl+Shift+N = Normal style (Word) | **fixed** | `layer.lay_office_keys` (was `lay_f12_save_as`; both trees, `Map.KeyboardShortcuts.ts`): upstream's row that swallows Ctrl+Shift+N gets a condition "not a text document", and a text-document row sends `.uno:StyleApply` Standard (a .docx's Normal is read as Standard). Two rows may never match one key (the table throws), hence the condition | 2 edits, 5 lines |
+| §4.4: the editor reloads the document when a keyboard is attached or the window changes (upstream #7306 "app exits when a Bluetooth keyboard connects") | **fixed** (phone) | `android/apply.py`, the manifest: `smallestScreenSize` and `navigation` added to `LOActivity`'s `configChanges`. Upstream already handles the keyboard in `onConfigurationChanged`, but a keyboard with arrow keys also changes `navigation`, and a resized split screen, a fold or a desktop window (DeX, Chromebook) changes `smallestScreenSize`; with either unlisted Android rebuilt the editor and reopened the document | 1 line |
+
+**Checked with the engine built 2026-11-22** (a copy of `instdir` in the scratch folder,
+sharing no file with the build or the installed package, with this `euoffice.xcd`; headless):
+
+*Backspace*, keys typed into the sheet's window (`uitest`), A1 and B1 holding "hello", both selected:
+
+| Keys | First pass (`ClearContents`) | Now | Excel |
+|---|---|---|---|
+| Backspace, Escape | "", "" | **"hello", "hello"** | "hello", "hello" |
+| Backspace, Enter | "", "" | **"", "hello"** | "", "hello" |
+| Delete | "", "" | "", "" | "", "" |
+| (A1 alone) Backspace, x, Enter | "x" | "x" | "x" |
+
+The phone's on-screen Backspace reaches the same place (the editor turns it into the engine's
+Backspace key, `desktop/source/lib/init.cxx` `removeTextContext`).
+
+*Typed text* (`.uno:EnterString`, the typed-input path; T = stays text, else what it became):
+
+| Typed | en-US | fr | de | Excel (en-US, its defaults; its known behaviour, not run here) |
+|---|---|---|---|---|
+| SEPT2, MARCH1, DEC1, OCT4, MAR1 | T | T | T | dates (the famous gene-name case) |
+| 1-2, 12-5, 2-Sep, 4/2023, 1-2023, AB-12 | T | T | T | dates for all but AB-12 |
+| 1/2 | 01/02 (Jan 2) | 01/02 (1 Feb) | T | date |
+| 3.4.5 | T | 03/04/05 | 03.04.05 | — |
+| Sep-2, Jan 5 | date | T | Sep 2002, Jan 2005 | date |
+| 2-1-3 | 2002-01-03 | 02/01/03 | 2002-01-03 | 2/1/2003 (another date) |
+| 2024-03-01, 10/11/12, 1:30 | date / time | date / time | ISO date, T, time | date / time |
+| 00123, 123456789012345678, 1e5 | 123, 1.23E+17, 1E+05 | same | same | same (Excel's 2023 switches can stop each) |
+
+So Calc already recognises only the locale's own date patterns (its date acceptance patterns),
+ISO dates and month names, and is stricter than Excel. Nothing laid.
+
+*Line pitch* in Writer, single spacing, measured from the engine's own layout against Word's
+formula (the font's win ascent + descent, plus the hhea line gap beyond that, per em):
+
+| Font (drawn as) | 11 pt: engine | Word | 12 pt: engine | Word |
+|---|---|---|---|---|
+| Calibri (Carlito) | 13.450 | 13.428 | 14.649 | 14.648 |
+| Arial (Liberation Sans) | 12.651 | 12.649 | 13.799 | 13.799 |
+| Times New Roman (Liberation Serif) | 12.651 | 12.649 | 13.799 | 13.799 |
+| Cambria (Caladea) | 12.900 | ≈12.89 (remembered, not computed) | 14.051 | ≈14.06 |
+
+The formula is the same (the engine prefers the win metrics where their total equals hhea's,
+and a .docx sets "add external leading" from Word's own setting); the difference is the engine
+rounding each line to a twip, at most 0.2 % (Calibri 11: one line in about 600). A Word page of
+48 lines is 48 lines here too. So "a different number of pages" is not the leading formula: it
+is a font that is missing (drawn wider or narrower: the fidelity work, §17.3) or a layout rule.
+Nothing in the formula is worth an engine patch; summing the line heights before rounding would
+touch every document, ODF included, for under a point per page. Not laid.
+
+**Phone, touch and the web interface (research §4).** Read in this release's source; none of it
+seen on a phone.
+
+| Complaint | State | Where / what it would take |
+|---|---|---|
+| Keyboard covers the place being edited; search box under the keyboard (#12111) | already handled upstream (Android 11+) | the editor's web view gives up the keyboard's height (`LOActivity` insets: system bars + `ime()`), and on that shrink the editor scrolls the caret, or in a sheet the cell, back into view (`CanvasTileLayer._nonDesktopChecksAfterResizeEvent`). First-run check on a phone |
+| Phone: cannot see the full page width at the default zoom (#13126) | already right | text documents open fitted to the width ("smart zoom", on unless turned off in the editor's settings: `setInitialZoom`, `_fitWidthZoom`); slides fit the slide |
+| Last-used zoom as everyone's default (#14938) | designed, not laid | text documents and slides fit the window, which is better than a remembered number; for sheets (always 100 %) the editor could keep the last zoom per device in its own preferences (`window.prefs`) and apply it at open: ~15 lines of the editor's JavaScript. Jim's call |
+| Reflowable zoom on small screens (#13476) | not a layer matter | an engine view mode that wraps text to the screen: large |
+| Dragging a selection handle pans instead of selecting; selecting cells in a Writer table (#2321, #2629) | not a layer matter | the editor's touch handling against the engine's selection: large, and only fixable while watching it on a tablet |
+| Slow, choppy scrolling; laggy drawing (#11614) | not a layer matter | upstream performance work (25.04 claims a large gain on Android) |
+| Reload on rotation, keyboard attach | **fixed** (above); rotation was already handled | |
+| Reload "without saving" after backgrounding | first-run test | Android may end a backgrounded app; the editor saves its working copy 30 s after the last change (§16.2 §4.1), so at most the last 30 s are at risk. A test with a large document on the phone, not a change |
+| Toolbars on small screens: the phone bar | already ours | the phone's own bar (`Control.MobileTopBar`), family layout by CSS (euoffice/CLAUDE.md, the phone's look, 2026-11-22) |
+| Tabbed toolbar folds badly in narrow windows; the tab row collapses after compact view and never comes back (#16314, #16309) | upstream, open | desktop windows only; not reproduced here; would be a CSS/JS fix in `Control.Notebookbar*` once seen. Watch on the first desktop run |
+| Opening speed | known costs | the phone opens read-only first (Jim's choice, §6.1); first start after an install unpacks the engine's files, now with the dictionaries (§16.5 q1: about 118 MB with thesauri, 25 MB without) |
+| Saving and sharing | already right / laid | phone: the system's own save and open windows (Storage Access Framework), Share from the start screen's list, Share after Export › PDF (§16.2 item 17); desktop: Save As proposes the document's own format, Office's first (§15.3) |
+| New document: cannot choose its name and format (#13598, desktop) | designed, not laid | today a new document is made at once as `~/Documents/Untitled N.docx` and saved there every 30 s; renaming is Save As, which leaves the Untitled file behind. Word's way: the first Save of a never-named new document opens Save As, and the Untitled file is removed when it was never saved elsewhere. In the Qt app (`qt/Bridge.cpp`, `qt/WebView.cpp`), not the engine: ~40 lines. Changes how saving feels: Jim's call (question 7) |
+| File picker | already right | phone: the system's document picker; desktop: the system's file window (native chrome stays native) |
+| Enter does not move to the next cell on Android (#3058) | first-run test | old report (2021); not traced to a cause in this release |
+
+**Questions for Jim (add to §16.5):**
+
+7. **A new document's name** (desktop): keep upstream's "Untitled N.docx in Documents, saved as
+   you go", or Word's "the first Save asks for the name and place"?
+8. **Sheets' zoom**: remember the last zoom per device for spreadsheets (text documents and
+   slides keep fitting the window)?
+9. **Excel's automatic-conversion switches** (keep leading zeros, keep long digit strings, no
+   `1e5` as a number): Calc already never turns gene names into dates; want the three switches
+   anyway (an engine option + a settings entry)?
+
+**Awaits the build** (`desktop/build.sh`, `android/build.sh`; no engine rebuild is needed for any
+of it): the `.xcd` row (laid by both build.sh into `share/registry`), the editor's
+JavaScript, the phone manifest.
+
+## 17. Fidelity: PowerPoint decks as authored, and back (2026-11-23)
+
+Jim, 2026-11-23: *"if euoffice could open slideshows made in other places as they
+should originally be viewed not transforming them, thats an incredible plus over every
+other software. similarly for slides made in euoffice being compatible elsewhere."*
+Engine patches aimed at this: approved.
+
+### 17.1 The harness (`euoffice/tests/fidelity/`)
+
+| File | What |
+|---|---|
+| `corpus.py` | Writes 35 small decks as plain OOXML (nothing downloaded, no python-pptx), one per thing that breaks most (research §1.7): theme fonts and colours, placeholders and layout inheritance, master text styles (03: master boxes empty, as generators write them; 03b: with PowerPoint's own prompt text, "Click to edit Master text styles", which the engine reads by another path), bullets/numbering, autofit (fontScale, lnSpcReduction, spAutoFit), insets and anchoring, vertical text, columns, line spacing, tables (banded style, merges), groups/rotation/flips, custom geometry, fills, effects, charts, SmartArt (with its saved drawing), an embedded font (EOT), 4:3 / Google 16:9 / Keynote 1920 / A4 sizes, footers and fields, notes, transitions (incl. 2010+ and Morph), animations, hyperlinks, cropped pictures, sound, character formatting, a Google Slides-style and a Keynote-style deck, the Aptos theme, 24 Office/Mac fonts, Wingdings/Symbol, all layout types, backgrounds, lines. Beside them `expect.json`: 425 checks of what each deck's XML says (positions, sizes, fonts, colours…). |
+| `probe.py` | Runs under the engine's own python: opens each deck headless in the engine built on this machine, dumps the engine's model (shapes, text, pages; and, for three decks, what the app's own "new slide" gives), draws it to PDF, saves it as PPTX, reopens and dumps/draws that. One soffice, one document at a time. |
+| `report.py` | Judges: **opens right?** (the model and drawing against the XML; no PowerPoint here, so "right" = "as the OOXML specifies"), **survives save?** (same checks after the round trip + XML features still in the saved file), **how far off**, and per deck the pixel change of the round trip and what the saved XML lost. |
+| `run.sh` | All three. `./run.sh` (engine's own fonts only: the phone / a fresh desktop, reproducible), `./run.sh --fonts layer` (plus the fonts and aliases in the repo NOW: a font change measured before any build), `--fonts system` (this machine's fonts). `EUFID_EMULATE=obj_as_content,next_master,master_styles` does the laid "new slide" patches through the API (items 4, 2, 3 and the `obj` line), to measure them before a build; the export patches cannot be emulated. About 80 s. Output beside the source: `../euoffice-collabora/fidelity/<mode>/report.md`. |
+| `results/` | `before.md`, `after.md` (the tables below in full) and a few renders. |
+
+### 17.2 Results
+
+Totals (first pass, 34 decks): **before** (engine of 2026-11-22, its own fonts) opens right 380/425,
+survives save 390/436; after the fonts and the viewshe3 patch 401/425 and 409/436. **Second pass**
+(35 decks, 2026-11-23, after the reboot; the first-pass numbers reproduced exactly first):
+before 390/460 and 400/471; **now** (fonts and aliases incl. Wingdings; items 4, 2, 3 emulated)
+456/460 and 438/471; **expected after the next engine build** about 457/460 and 467/471 (§17.4).
+Rows that were not all right before (first-pass table; second pass in `results/`):
+
+| Feature | Opens right? before → after | Survives save? | How far off / what is left |
+|---|---|---|---|
+| Office fonts with a metric twin (Calibri, Cambria, Arial, Times, Courier, Arial Narrow, Georgia, Segoe UI, Helvetica, Century Gothic, Book Antiqua, Palatino, Bookman, Century Schoolbook) | 10/16 → **16/16** | 11/16 → 16/16 | before: Helvetica, Century Gothic, Book Antiqua, Palatino, Bookman, Schoolbook drawn in a **serif** (Linux Libertine) where the font is missing |
+| Office fonts without a twin (Aptos, Aptos Narrow, Verdana, Tahoma, Consolas, Trebuchet, Garamond, Franklin Gothic, Helvetica Neue) | 2/9 → **9/9** (nearest family) | 2/9 → 9/9 | widths: Verdana→DejaVu Sans −2 %, Trebuchet→Liberation Sans −0.1 %, Aptos→Selawik +2.9 % |
+| New slide after a "Title and Content" slide: a text box | 1/2 → **2/2** (patch laid, emulated) | 1/2 → 2/2 | before: an empty object frame |
+| New slide: text styles of the deck | 0/25 → 7/25 | 6/25 | bullets are the engine's (● 45 %, – 75 %), spacing the engine's, level sizes 28/20/18/18/20 instead of 28/24/20/18/18: §17.5 items 2–3 |
+| New slide after a title slide | 1/3 | 1/3 | stays on the "Title Slide" master, text in the subtitle box: §17.5 item 4 |
+| Wingdings text (not bullets) | 0/1 | 0/1 | drawn as letters (ü û Ø): §17.5 item 5 |
+| Symbol text | 1/1 (drawn as Greek; the PDF's text layer says "abg") | 1/1 | — |
+| Text box when the file names no font at all (generators; PowerPoint files name +mn-lt) | 0/1 | 1/1 | the model says Carlito, not the theme font; drawn the same |
+| Embedded font | 0/1 → 1/1 (the corpus had a bug) | 1/1 | the save also embeds "Calibri Light" (the engine's Carlito under Office's name) |
+| Footers: date shown flag | 9/11 | 9/11 | a fixed date is drawn, the page's "date visible" flag is off (harmless) |
+| Media | 1/1 | 1/2 | the sound survives; its shape name is lost on save (names matter to Morph and animations) |
+| Font names on save | 24/24 | 23/24 | **Helvetica is written as Arial** (export's GetSubsFontName): question 3 |
+| Lines | 6/6 | 6/7 | double (compound) lines saved as single: the model has no compound lines |
+| Round trip, bullets (decks 04, 24) | — | 1.1 % / 7.2 % pixels changed | **bullets shrink after a save**: export omits buSzPct at 100 % and the saved master says 45 %; spcBef 0 omitted (Google decks gain space): §17.5 item 6 |
+| Saved master text styles | — | — | the saved master has no bullets, no spacing, and wrong level sizes: new slides added in PowerPoint to a deck saved by euoffice look wrong (§17.5 item 7) |
+
+All right before and after (both columns): theme colours with lumMod/lumOff, placeholder
+positions and text styles from layout and master, layouts kept by name, bullets/numbering
+levels and starts, line spacing, autofit (fontScale 62.5 %, lnSpcReduction 20 % kept), spAutoFit,
+insets/anchoring/vertical text/columns, tables (banded style colours, sizes; merged cells),
+groups/rotation/flips, custom geometry and adjust values, fills, shadows/glow/soft edges,
+charts, SmartArt from its drawing, slide sizes (4:3, Google, Keynote 1920, A4), notes,
+transitions incl. Morph kept in the file, animations, hyperlinks, crops, backgrounds.
+Kept visually but lost as structure on save: tableStyleId (cells written directly), theme
+links of some colours (schemeClr → RGB), groups' rotation (moved into the children).
+
+### 17.3 Fonts (laid; measured with `--fonts layer`)
+
+- **The engine uses its own Carlito 1.103** (Calibri's widths): it skips a system Carlito
+  1.104 and Caladea 1.001 by version (`vcl/unx/generic/fontmanager/fontconfig.cxx`
+  `warnIfKnownBadFont`, `continue`), so the "not metrically compatible" line is only a
+  warning. Nothing to ship.
+- **Added**: TeX Gyre Adventor, Pagella, Bonum, Schola (4 styles each) and Chorus, GUST
+  Font License (LPPL 1.3c, free to carry unchanged), about 2.9 MB, pinned + sha256 in
+  `fonts/fetch_fonts.sh`, laid by both build.sh (`layer.FONT_FILES`), carried by the APK
+  (`texgyre*.otf` in `android/apply.py`), licence in the .deb.
+- **Aliases** (`engine/fc_euoffice.snippet`, appended block, binding "same" + accept, so
+  an installed font always wins): Century Gothic → TeX Gyre Adventor / URW Gothic, Book
+  Antiqua / Palatino (Linotype) → Pagella / P052, Bookman (Old Style) → Bonum / URW Bookman,
+  Century Schoolbook → Schola / C059, Monotype Corsiva → Chorus / Z003, Helvetica (+ Neue)
+  → Liberation Sans, Verdana / Tahoma / Lucida → DejaVu Sans then Liberation Sans, Trebuchet
+  / Franklin Gothic / Gill Sans / Avenir / SF Pro / Open Sans / Roboto / Montserrat →
+  Liberation Sans, Corbel / Candara / Lato → Carlito, Consolas / Lucida Console / Courier
+  → Liberation Mono, Menlo / Monaco → DejaVu Sans Mono, Garamond / Constantia → Gelasio.
+  Measured widths in the snippet's comment. Wingdings, Wingdings 2/3, Webdings, Monotype Sorts,
+  MT Extra → OpenSymbol: back in since item 1 is laid (2026-11-23); they must ship with an engine
+  that has item 1 (both come with the next build.sh).
+- No replacement-table (VCL.xcu) rows: §5.3 still holds (only "Always" rows apply and the
+  apps never read the table).
+
+### 17.4 Engine patches laid (both trees; apply.py twice: second run writes nothing)
+
+All in `layer.lay_pptx_fidelity`, one `t.patch` per file, each edit named after its item. Syntax
+checked file by file with the engine's headers (`g++ -fsyntax-only` inside the build root, no object
+written: `../euoffice-collabora/fidelity/syntax/check.sh`); **not compiled or linked**: the next engine
+build does that.
+
+| Item | Where | Size | What it does | Harness rows that should change after the build |
+|---|---|---|---|---|
+| `obj` layout (first pass) | `sd/.../view/viewshe3.cxx` | 1 line | New slide after "Title and Content": title + bulleted box, not an empty object frame | new slide after a content slide: box 2/2 (emulated) |
+| 1 symbol font cache | `vcl/source/font/fontcache.cxx` `IFSD_Equal` | 1 condition + 2 comment lines | Two requests that both end on OpenSymbol (Wingdings, Symbol) no longer share one cached font and its recoding table | Wingdings/Symbol text drawn 1/2 → **2/2** both columns (now, with the aliases back, Symbol text fails — the harness's canary for this bug) |
+| 2 master body levels | `oox/source/ppt/slidepersist.cxx` | 2 lines changed + 6 lines | Level N of the master's bodyStyle goes to outline style N+1 (was N), all nine levels; the levels' space before/after reach the styles too (they never did on this path) | new slide text styles (deck 03, generator-style masters): sizes and spacing (emulated: 25/25 with item 3) |
+| 3 master bullets | `oox/inc/drawingml/textliststyle.hxx`, `.../textliststyle.cxx`, `oox/source/ppt/pptshape.cxx`, `slidepersist.cxx` | ~30 lines (opt-in parameter; text boxes untouched) | Each level's bullet (character, font, colour, size; 100 % when none named) goes into outline1's numbering rules, on both import paths (prompt text or empty master boxes) | new slide text styles, both rows: bullets "•" 100 % (emulated: 25/25 and 25/25; was 7/25 and 17/25) |
+| 4 next layout after a title slide | `viewshe3.cxx` | ~50 lines | After a PowerPoint title slide the new slide takes the first "Title and Content" master after the title's (by the master's `SlideLayout`, which the import sets and the export keeps), before the next title layout; otherwise unchanged | new slide after a title slide 1/3 → **3/3** both columns (emulated) |
+| 6 export: bullet size and zero spacing | `oox/source/export/drawingml.cxx` | 3 conditions + 12 lines | `buSzPct` written at 100 % too; a space before/after of 0 set on the paragraph written | per deck: 04 round trip 1.1 % → about 0, 24 0.8 % → about 0 and "lost spcAft" gone (buSzPts stays written as buSzPct: same look) |
+| 7 export: master text styles | `sd/source/filter/eppt/pptx-epptooxml.cxx` `WriteTextStyles`, `include/oox/export/drawingml.hxx` (2 writers exported from the oox library) | ~30 lines | `p:titleStyle`/`p:bodyStyle` levels get line spacing, space before/after and the bullet (title: `buNone`); sizes right with item 2 | new slide text styles, **survives save** column: 6/25 → 25/25 and 17/25 → 25/25 (a slide added in PowerPoint to a deck saved by euoffice) |
+| decision (c) font names kept | `drawingml.cxx` | 10 lines + 2 conditions | On save a font keeps the deck's name (Helvetica, Times, Courier stay); only the free twins the engine carries (Liberation*, Carlito, Caladea, Arimo, Cousine, Tinos) are written as their Office font | fonts: the name is kept, survives 23/24 → **24/24** |
+
+The fonts, aliases and blank deck need no engine rebuild, only the next `build.sh`.
+
+### 17.5 Designed, not laid
+
+- Item 5 (Wingdings text) is items 1 + the aliases: laid. Item 9 is decision (c): laid.
+- **8. Shape names kept for media and footer placeholders on save** (small, export): media row
+  1/2 after save, footers "missing (by name)" in deck 17. Not laid this round.
+- Left as they are (no fidelity loss a person sees): the text box with no font named reports
+  Carlito in the model (drawn the same); the footer's "date visible" flag (a fixed date is drawn);
+  double lines saved single (the model has no compound lines: an engine feature, not a patch);
+  tableStyleId and theme links of some colours written as direct values (look the same).
+
+### 17.6 Open questions, decided by the lead, for fidelity (2026-11-23; Jim left judgement to us)
+
+1. **The blank deck's fonts: Calibri Light titles over Calibri** (`templates/blank_office.py`
+   `FONT`/`FONT_TITLES`), as the document and the sheet already were: exact everywhere through
+   Carlito (16/16 metric in the harness), where Aptos is only nearest (+2.9 % with Selawik).
+   Decided by the lead, for fidelity. Laid on both trees (the blank's theme now names them).
+2. **Item 4 (new slide after a title slide takes the deck's "Title and Content" layout): yes.**
+   Decided by the lead, for fidelity. Chosen by layout type, not plain order (safer than the
+   designed "next master"). Laid.
+3. **On save, keep the font name the deck had** (Helvetica stays Helvetica; upstream wrote Arial).
+   The export path made it a small patch (drawingml.cxx, above); the free twins still go out as
+   the Office font they stand in for, so a deck made in euoffice with Carlito opens in PowerPoint
+   as Calibri. Decided by the lead, for fidelity. Laid.
+
+### 17.6a The research's PowerPoint complaints (docs/research/COLLABORA_COMPLAINTS.md §1), where they stand
+
+| Complaint (research §) | State |
+|---|---|
+| New slide in a PowerPoint deck has no bulleted box (§1.1, the top one) | Laid: `obj` line + item 4; with items 2–3 the box has the deck's bullets, sizes, spacing. Emulated right; needs the build |
+| New slides' odd bullets / sizes (§1.2) | Our blank deck (§15.4, now Calibri) + items 2, 3 for PowerPoint decks |
+| Missing fonts make text overflow (§1.4) | Metric twins and nearest aliases (§17.3): 26/26 font rows; Wingdings/Symbol text with item 1 |
+| PPTX round trip breaks (§1.7) | Items 6, 7 and (c): bullets keep their size, Google decks keep zero spacing, the saved master carries the deck's text styles, font names kept. Layouts still written as the engine's own after a save (no engine work; unchanged) |
+| Layouts become masters, no custom layouts (§1.1), autofit differences (§1.2), Morph/transitions, video, speed (§1.5), SmartArt editing (§1.7) | Unchanged: engine features, not patches |
+| Presenter view, templates (§1.6, §1.3) | No layer change needed (first-run checklist; the blank deck) |
+
+### 17.7 Fidelity: where it stands (2026-11-23, second pass done; waiting for an engine build)
+
+- **Done**: the harness (35 decks; 03b added: a master with PowerPoint's prompt text, which showed
+  real PowerPoint decks already get sizes and spacing right on new slides and lose only the
+  bullets of levels 2–5); fonts; Wingdings aliases back; every designed patch laid (items 1, 2, 3,
+  4, 6, 7 and decision (c)) on both trees, apply twice with "0 written", syntax-checked; the three
+  open questions decided (§17.6); measured now: 456/460 opens right, 438/471 survives save.
+- **Not built.** Nothing in §17.4 is compiled yet; the packages carry none of it.
+- **Next**: the lead schedules an engine build (both trees; the oox and sd libraries and vcl
+  rebuild, plus everything that includes `include/oox/export/drawingml.hxx`). Then
+  `cd euoffice/tests/fidelity && ./run.sh && ./run.sh --fonts layer` with NO emulation and compare
+  with `results/after.md`: expected opens about 457/460, survives about 467/471, rows as in §17.4.
+  If the Symbol row still fails, item 1 did not take: take the six symbol aliases out again.
+- **Left**: item 8 (shape names on save), the items listed under §17.5 as left as they are.
+
+### 17.8 Slideshows: videos and pictures as authored (2026-11-23, night)
+
+Jim, on the installed package (2026-11-22): *"videos didnt work when i went slideshow and some
+images werent shown in animations and on screen … it was fairly bad the amount of missing stuff
+and unplayed video."* Measured on his conference deck (64 slides, 567 MB; a copy outside the repo,
+deleted after) and on the corpus's new deck 32. Nothing of his deck is in the repo.
+
+**How the desktop slideshow works**: Collabora's JS presenter in Qt WebEngine. For each slide it asks
+the engine for layers (background, master, slide; one bitmap layer per animated shape:
+`sd/source/ui/tools/SlideshowLayerRenderer.cxx`); videos are `<video>` elements fed through the app's
+`cool:` media handler (`qt/CoolUrlSchemeHandler.cpp`) from the address the engine names
+(`unomodel.cxx` "videos": the media's temporary copy). In the Qt app videos start on slide entry
+(`LayerDrawing.ts`); the presenter has no media commands ("Command not implemented"), so PowerPoint's
+"play on click" is not followed, and sounds in animations ("Audio not implemented") never play.
+
+Causes (proven = reproduced headless on this machine; suspected = from the source only):
+
+| # | Cause | Proven? | His deck | Remedy |
+|---|---|---|---|---|
+| A | **The carried Qt 6.11.3 (The Qt Company's binaries, `desktop/fetch_qt.sh`) is built without proprietary codecs**: `config_qtwebengine.summary` "Proprietary Codecs … no"; in a headless WebEngine run `canPlayType` is "" for `avc1`/`mp4a`, an H.264 MP4 fails (`DEMUXER_ERROR_NO_SUPPORTED_STREAMS`), a WebM plays. | proven | 6 embedded MP4s (H.264 High + AAC-LC), slides 22–25, 27, 52: never play. The one WebM (slide 35) plays. | Ubuntu 26.04's own `qt6-webengine` 6.10.2 is built with `FEATURE_webengine_proprietary_codecs=ON` (its Debian rules, read 2026-11-23; not run here). `build.sh` already uses the system's Qt when it is ≥ 6.6: install the Qt packages `build.sh` lists (`qt6-base-dev qt6-webengine-dev qt6-websockets-dev qt6-tools-dev qt6-tools-dev-tools`), and the package stops carrying Qt and depends on Ubuntu's. Codec patents are then Ubuntu's distribution, not ours. **For Jim.** |
+| B | **"Set Transparent Color" (`a:clrChange`) on a picture with an alpha channel**: `vcl/source/graphic/UnoGraphic.cxx` compared each pixel's *alpha* with the colour's blue byte. White chosen → every opaque pixel made transparent: the picture vanishes on screen, in PDF and in the slideshow (its animated layer is empty). Black chosen → nothing keyed. | proven (deck 32, his deck) | 11 pictures (RGBA PNGs, white keyed): animated on slides 4 (2), 8, 17, 20, 32, 33 — 7 of 278 animated layers empty; not animated on 5, 41 (2); slide 7's black frame not keyed | **item 10**, laid (UnoGraphic.cxx, ~20 lines): the pixels of the colour take the new alpha |
+| C | **Embedded videos whose `a:videoFile` links to an external "NULL"** (PowerPoint writes this after re-inserting/compressing; the file is in `p14:media r:embed`). The import read only `a:videoFile`: the video became a link to a file named NULL — never plays anywhere, and a save drops the video. | proven (deck 32; his deck's engine model: "linked to NULL") | slides 23, 25, 27 (embedded MP4s), 26 (its linked file); the save kept 3 of 6 MP4s | **item 11**, laid (`oox/source/drawingml/graphicshapecontext.cxx`, ~27 lines): `p14:media` used when `a:videoFile` gave no file |
+| D | **Linked videos are handed to the slideshow with an empty address** (only embedded media have a temporary copy) | from the source; the empty address measured on his deck | 7 linked MP4s (slides 26, 46–51), and **none of those files is on this machine** (not beside the deck, not elsewhere in his Dropbox): they cannot play in any program | **item 12**, laid (`unomodel.cxx`, ~9 lines): the linked file's path. His files: put them beside the deck, or embed them (PowerPoint: File › Info › Embed media) |
+| E | Media commands and sounds in animations: the engine exported them as bare nodes (no target, no command) and the JS presenter dropped them ("not implemented"), which also emptied the video's click step; the Qt app started every video on slide entry | proven: the exported tree has no target (harness: 0/2 video starts seen in deck 32) | all 14 of his videos start "on click" (a `playFrom` step, then `togglePause`) | **item 13**, laid (Jim approved, 2026-11-23): the engine exports each command (`play`/`playFrom` with `mediaTime`/`togglePause`/`stop`) and each sound whose source is a media shape, with the shape's hash, and gives every video the same hash (`unomodel.cxx`, ~50 lines); the presenter runs them on the slide's video (`MediaCommandNode`, appended to `AnimationSetNode.ts`; `SlideAnimations.ts`, `SlideShowPresenter.ts`), and on slide entry starts only videos no animation starts (`LayerDrawing.ts`); ~110 lines of TS. Left: a non-zero `playFrom` time starts from 0; a sound from a file (an effect's sound, a transition sound) is still not played (needs the media handler to serve it: designed, not laid) |
+| F | Poster frame drawn a few pixels inset in the slideshow layer (the screen draws it full size); the video itself is drawn over the full box once it plays | proven (deck 32 slide 3, his video slides ~10 % blocks off) | cosmetic, before a video starts | left |
+| G | Phone: Android WebView plays H.264/AAC (the platform's codecs); the phone's media handler (`COWebViewClient.java`) answers without byte ranges and without a type, and the phone waits for a click to start a video | suspected (never on a phone) | items 10–12 apply to the phone's engine too | watch on first run |
+
+Also seen: a linked *picture* beside the deck is not drawn (deck 32 slide 2; his deck has none):
+not looked into further. His deck: no EMF/WMF, one SVG (slide 1, drawn), no audio.
+
+**Harness additions** (`tests/fidelity/`): deck 32 (pictures with appear/fade/exit animations, a
+group, crops, RGB/RGBA PNGs keyed white and black, SVG with a PNG stand-in, WMF, EMF, a linked
+picture, a placeholder picture, the master's own picture, two videos with posters, one with the
+"NULL" link); `probe.py` reports `media_kind`; **`slideshow.py` + `slidelayers.cxx`**: a slideshow
+mode, run by `run.sh` after the report — builds a small client against the engine's headers (g++,
+seconds; no engine build), asks the built engine for every slide's slideshow layers through COKit
+(`createSlideRenderer`/`renderNextSlideLayer`, what the app asks), and reports empty animated layers
+(off-slide shapes excepted), the layers together against the engine's PDF drawing, and videos handed
+no address (`slideshow/slideshow.md`; `results/slideshow-before.md`).
+
+Numbers (engine built on this machine, `--fonts layer`): corpus opens right 476/485, survives save
+482/497 (deck 32: 21/25 and 21/26; fails: the RGBA keyed picture gone, the black frame not keyed, the
+linked picture, the "NULL" video); slideshow layers 8/9 (deck 32's keyed picture). His deck: 271/278
+animated layers drawn, 10 of 14 videos handed no address, 6 of the 7 embedded videos in a codec this
+Qt cannot play. **Expected after the next build**: deck 32 opens 24/25 (the linked picture left),
+slideshow 9/9; his deck 278/278 animated layers and every picture drawn; videos with no address
+10 → 0 (items 11, 12; the 7 linked ones then point at files not on this machine), and a save keeps
+all six MP4s. Video
+playback in the desktop slideshow additionally needs remedy A.
+
+Item 13's check: `slideshow.py` reads the slide's exported animations and counts the videos whose
+starting step the slideshow can see (command matched to the video by shape hash); deck 32's videos
+now have PowerPoint's "play on click". Now 0/2 (expected 2/2 after the build); his deck 0/14 → 14/14.
+Corpus now: opens 476/485, survives 483/498 (the play step survives a save), slideshow layers 10/11.
+
+Laid on both trees by `layer.lay_slideshow_media` (called from `lay_pptx_fidelity`): apply twice,
+second run "0 written"; the engine files pass a syntax-only compile with the engine's headers; the
+TypeScript passes each tree's own `tsc` (whole project, `--noEmit --allowJs`, 0 errors), `prettier
+--check` and `eslint` (the checks the browser build runs). **Not built.**
+
+### 17.9 What opening and saving lost, and slow saves (2026-11-24; `layer.lay_save_losses`)
+
+- **Item 15 (`textbody.cxx`)**: a slide-number field with no cached text (`a:fld` without `a:t`, as
+  WPS writes it) was read as an empty text and dropped on opening, so it was not shown and the save
+  wrote an empty placeholder. A field with a type is no longer empty. Corpus deck 17b, 2/2 and 2/2.
+  A deck already saved without its fields needs them put back.
+- **Item 16 (`xmlfilterbase.cxx`)**: JPEG, PNG, GIF, WebP, video and MP3/M4A parts are stored in the
+  zip, not deflated again. A 567 MB deck saves in 7.5 s (was 14.1), again in 4.1 s (was 9.8).
+- After both, his deck's round trip keeps every text, field, animation effect, media file, note and
+  hyperlink; the drawing of every slide matches to anti-aliasing. Left: each save trims shapes' sizes
+  by 0.01 mm; notes' slide numbers are cached as "<number>"; empty `p:transition` and empty timing
+  nodes are not written; pictures whose file is 0 bytes (broken before euoffice) are dropped.
+- Harness: opens right 481/487, survives save 487/500, slideshow 11/11 and 2/2 (`--fonts bare`).
+
+## 18. The slide panel: cut, copy, paste, and dragging many slides (2026-11-24)
+
+Jim, on the installed desktop package (Impress, a long deck): *"cut/paste slides doesnt work, and
+dragging slides around when many are selected doesnt like scroll continually while mouse is low
+just jumpy janky."* Laid by `layer.lay_slide_panel` (both trees; the keys ride with the other
+`Map.Keyboard.js` edits in `lay_excel_enter`). Upstream's text stays upstream's: named edits of
+`browser/src/control/Control.PartsPreview.js`, `browser/src/map/Clipboard.js`,
+`browser/src/map/handler/Map.Keyboard.js`; and one engine edit, item 14 (§18.2, the coordinator's
+go-ahead of 2026-11-24: a fidelity fix).
+
+### 18.1 Causes (proven = reproduced on this machine; read = from the source)
+
+| # | What Jim saw | Cause | Proven? |
+|---|---|---|---|
+| 1 | Cut does nothing | The panel had no Cut in its menu; Ctrl+X on the panel was turned into a copy (`Clipboard._doCopyCut`: any cut with slides selected became `.uno:CopySlide`); the engine's own `.uno:Cut` acts on the slide's objects and leaves selected slides alone | the engine's side proven (`slideclip`: `.uno:Cut` with two slides selected changes nothing) |
+| 2 | Ctrl+V pastes nothing (desktop) | In the desktop app the engine owns the clipboard (`qt/QtClipboard.cpp`) and a copy of slides offers only the engine's own formats (embed source, drawing, metafile, PNG), none of which the page's paste event can read; the editor then gave up ("Nothing we can paste on the clipboard") and never asked the engine | read (the formats in `sdxfer.cxx`, the paste path in `Clipboard.js`); the engine pastes slides fine when asked (proven) |
+| 3 | Paste lands in odd places | The engine pastes after the last *selected* slide; the panel only switched the current slide | proven |
+| 4 | Dragging many selected slides does not scroll while the mouse is low | While slides are dragged, the space of all but one moves to the end of the panel as padding. The panel is at most 95 % of its column and that limit leaves padding out, so with several slides the panel grew past the column's bottom: its bottom edge, where the drag scrolls, was out of sight. One slide: no padding, so it scrolled | proven (`dragsim.py`, upstream's file: one slide scrolls, three do not; with the fix both do) |
+| 5 | Jumpy | The scroll moved a fixed 14 px per animation frame (faster on a faster screen) and stopped the moment the pointer left the panel past its end; where frames are held back during a native drag it moved only when the mouse did | proven for leaving past the end and for no frames (`dragsim.py`); whether the desktop app holds frames back during a drag is not known |
+| 6 | (would have) moved the wrong slides | The engine always counts the current slide as selected; after a Ctrl+click that unselects it, a drag, copy or cut took it along | proven (`slideclip`) |
+| 7 | Phone: a long press dragged one slide, with no scrolling | Upstream's touch drag selected the pressed slide alone and had no scroll | read |
+
+### 18.2 What is laid
+
+- **Cut**: in the slide menu (as in PowerPoint; not offered when every slide is selected: a
+  presentation keeps one; read-only keeps Copy alone) and Ctrl+X on the panel = copy the selected
+  slides, then delete them (`.uno:CopySlide`, `.uno:DeletePage`, in that order; the engine's copy of
+  slides is a copy of their own, so they paste after the delete, here or in another deck; one undo
+  brings them back). Proven headless: cut + paste in the same deck and into another deck put the very
+  same slides (same ids) where pasted.
+- **Paste after the current slide**: the panel's Paste and Ctrl+V let the other selected slides go
+  first. Ctrl+V on the panel asks the engine directly in the desktop and phone apps. In the desktop
+  apps, any paste the page cannot read (slides or shapes copied in another tab) now goes to the engine.
+  The frame menu's Paste is offered in the desktop apps too.
+- **Copy**: unchanged, except that the engine's selection is made the same as the panel's first.
+- **The drag**: the dragged slides' space kept inside the panel (`box-sizing: border-box` during the
+  drag); the scroll per second, rising with the square of the closeness to the end (64 px zone, up to
+  1200 px/s at the end, up to 2400 px/s one zone past it), fractions carried; each tick on the next
+  animation frame or a 24 ms timer, whichever comes first, so holding still keeps it scrolling; past
+  the panel's top or bottom (in line with it) the drag keeps scrolling, the gap stays and a drop there
+  drops at the gap; off to the side the gap closes as before. The insertion point is judged where the
+  slides would be without the gap (the gap is an animated margin), so it cannot hop back and forth
+  while the panel scrolls. Previews in view are looked for at most every 120 ms during a drag.
+- **Many slides moved together, in order**: upstream already did (one `moveselectedclientparts`);
+  proven. Before a drag of several selected slides the engine's selection is made the same as the
+  panel's (point 6).
+- **Phone**: a long press drags the way the mouse does (every selected slide when the pressed one is
+  selected, the same gap, scrolling and drop).
+- **Item 14, engine (`sd/source/ui/slidesorter/controller/SlsClipboard.cxx`, ~25 lines): copying
+  slides never renames the originals.** Upstream renamed a copied slide "Name_clipboard0" when its
+  name was also a master's name (so it could be found by name), and the new name stayed and was saved
+  with the deck; the engine names imported PowerPoint slides after their layout, which are its masters'
+  names, so most copies did it. A copy for the clipboard holds its pages in its own document as soon as
+  it is made, so the originals get their names back right then, and so do the copies: pasted into
+  another deck a copy keeps the name; pasted beside its original it is left unnamed (shown as "Slide
+  N", as the engine does for any pasted slide whose name is taken). A drag inside the engine's own
+  slide sorter still uses the unique names (the editor does not drag that way: it moves slides).
+
+### 18.3 Checks (`euoffice/tests/slidepanel/run.sh`, about ten seconds, no build)
+
+- `autoscroll.test.js` (the tree's own mocha, on the laid file of each tree): 11/11.
+- `slideclip.py` + `slideclip.cxx` (a client built against the engine's headers, the engine of
+  2026-11-22, run the way the kit runs it, with a clipboard shared by every document as in the desktop
+  app): 9/9 — copy/paste in a deck, `.uno:Cut` refusing, cut/paste in a deck and to another deck,
+  cutting the last slides, moving three non-adjacent slides in order, the current-slide fact and its
+  remedy. Plus item 14's case (the originals keep their names, no two slides share one): it shows
+  "WAITS (the engine build)" today (the engine of 2026-11-22 renames the originals); after the engine
+  build run `EUOFFICE_ENGINE_BUILT=1 ./run.sh`, which counts it.
+- Item 14: syntax-only compile of `SlsClipboard.cxx` with the engine's headers (`g++ -fsyntax-only`,
+  `../euoffice-collabora/fidelity/syntax/check.sh`): clean; the file is the same in both trees.
+- `dragsim.py` (headless Chrome on the laid file with the tree's CSS; transitions off, a 60 Hz frame
+  clock standing in for the screen): laid 5/5, upstream 2/5 (fails: three slides dragged low, leaving
+  past the bottom, no frames).
+- Each tree: `tsc` (whole project, `--noEmit --allowJs`, 0 errors) and `eslint` on the three files;
+  `prettier` passes but skips them (upstream lists them in `.beforeprettier`). apply.py twice on both
+  trees: second run "0 written".
+
+**Not built**; never run in the app. The editor's part needs only the next package build; item 14
+needs the engine build (the sd library).
+
+### 18.4 Questions for Jim
+
+1. Cut with every slide selected copies only (a presentation keeps one slide). PowerPoint lets the
+   deck go empty. Keep?
+2. (Decided by the coordinator, 2026-11-24: mend it. Laid as item 14.)

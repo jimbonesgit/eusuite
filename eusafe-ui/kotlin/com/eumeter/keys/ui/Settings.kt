@@ -67,6 +67,7 @@ fun SettingsScreen(model: LockModel, back: () -> Unit, go: (Route) -> Unit = {})
             if (model.protect != null) NavRow("Protect", "Backups of eumeter, eumessages and euweather that only your 24 words open") { go(Route.Protect) }
         }
         HorizontalDivider()
+        com.eumeter.look.EuThemeRow(device = p.deviceWord)
         com.eumeter.look.EuTonesRow()
         HorizontalDivider()
         Fold("About this vault") {

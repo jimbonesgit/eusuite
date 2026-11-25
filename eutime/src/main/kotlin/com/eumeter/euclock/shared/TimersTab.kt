@@ -198,6 +198,8 @@ fun ColumnScope.TimersTab(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             EuLabel("Start once", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
             for (s in TimerRecent.offered(recent, presets)) SuggestionChip(onClick = { startOnce(s) }, label = { EuLabel(presetWords(s)) })
+            // ANY LENGTH, hours too (Jim, 2026-11-23): the sheet where a length is typed, one tap from the row
+            SuggestionChip(onClick = { onAdding(true) }, label = { EuLabel("Other…") })
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
         ClockGrid(
@@ -330,7 +332,7 @@ private fun NewTimerDialog(
                         label = { EuLabel(presetWords(p)) })
                 }
                 OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Length") },
-                    supportingText = { Text(secs?.let { TimeText.length(it * 1000) } ?: "Minutes, or m:ss, or h:mm:ss") }, modifier = Modifier.fillMaxWidth())
+                    supportingText = { Text(secs?.let { TimeText.length(it * 1000) } ?: "Minutes, or 1h 30m, or h:mm:ss") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (optional)") },
                     placeholder = { Text("Pasta") }, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

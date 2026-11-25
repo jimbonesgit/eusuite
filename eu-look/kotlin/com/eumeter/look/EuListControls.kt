@@ -66,8 +66,12 @@ import androidx.compose.ui.unit.dp
  * [rememberEuListView] over the app's [EuListMemory]).
  */
 
-/** One key a list can be sorted by. [startsAscending]: the way a first pick of it goes (names true, dates and sizes false). */
-data class EuSortKey<K>(val key: K, val label: String, val startsAscending: Boolean = true)
+/**
+ * One key a list can be sorted by. [startsAscending]: the way a first pick of it goes (names true, dates and sizes false).
+ * [directed] false = an order with no direction (eufiles' "Custom": the person's own arrangement): no arrow is drawn
+ * for it and picking it again changes nothing. Every key is directed unless it says otherwise.
+ */
+data class EuSortKey<K>(val key: K, val label: String, val startsAscending: Boolean = true, val directed: Boolean = true)
 
 /** The order a list stands in. */
 data class EuSort<K>(val key: K, val ascending: Boolean)
@@ -76,7 +80,7 @@ data class EuSort<K>(val key: K, val ascending: Boolean)
 object EuSorts {
     /** Picking [option]: the current key flips; another starts its own way. */
     fun <K> pick(current: EuSort<K>, option: EuSortKey<K>): EuSort<K> =
-        if (option.key == current.key) current.copy(ascending = !current.ascending)
+        if (option.key == current.key && option.directed) current.copy(ascending = !current.ascending)
         else EuSort(option.key, option.startsAscending)
 
     /**
@@ -201,8 +205,9 @@ fun <K> EuSortButton(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box(modifier) {
         TextButton(onClick = { if (keys.size == 1) onSort(EuSorts.pick(sort, keys[0])) else open = true }) {
-            EuLabel(keys.firstOrNull { it.key == sort.key }?.label.orEmpty(), style = MaterialTheme.typography.labelLarge, color = muted)
-            EuSortArrow(sort.ascending, tint = muted)
+            val now = keys.firstOrNull { it.key == sort.key }
+            EuLabel(now?.label.orEmpty(), style = MaterialTheme.typography.labelLarge, color = muted)
+            if (now?.directed != false) EuSortArrow(sort.ascending, tint = muted)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             keys.forEach { k ->
@@ -210,7 +215,7 @@ fun <K> EuSortButton(
                 DropdownMenuItem(
                     text = { EuLabel(k.label, color = if (on) MaterialTheme.colorScheme.primary else Color.Unspecified) },
                     onClick = { open = false; onSort(EuSorts.pick(sort, k)) },
-                    trailingIcon = if (on) { { EuSortArrow(sort.ascending, tint = MaterialTheme.colorScheme.primary) } } else null,
+                    trailingIcon = if (on && k.directed) { { EuSortArrow(sort.ascending, tint = MaterialTheme.colorScheme.primary) } } else null,
                 )
             }
         }

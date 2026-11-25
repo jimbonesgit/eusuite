@@ -8,7 +8,7 @@ import { Knowledge, tagMatch, STRENGTHS } from '../web/src/knowledge.js';
 import { placeFromOsm, setGeneralKinds, placeFromTile, placeFromLabel, KINDS } from '../web/src/places.js';
 import { parseQuery, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER } from '../web/src/search.js';
 import { OverpassClient, buildQuery, buildFoodQuery, kindStatements, nameStatement, generalKey, tilesForBounds, tileBounds, lonToX, latToY, planRequest, LIVE } from '../web/src/overpass.js';
-import { Gazetteer, fold, nameTokens } from '../web/src/names.js';
+import { Gazetteer, fold, nameTokens, matchNames, countryEntries, worldEntries, samePlace } from '../web/src/names.js';
 import { ROUTE, RouteServices, RouteError, serviceOn, serviceUrl, hasConsent, consentText, nameSearchUrl, parseNameSearch } from '../web/src/route.js';
 import { rankOf, legendLines, DOT } from '../web/src/markers.js';
 import { renderRow, renderPlaceCard, evidenceBadge, whatLeaves, renderQuickKinds, renderKindsSheet, kindWords } from '../web/src/ui.js';
@@ -321,6 +321,81 @@ export async function generalTests({ ok, eq, section, K, foodPlaces, WED_NOON })
     eq((await g.streets('Hauptstraße Markkleeberg'))[0].name, 'Hauptstraße, Markkleeberg', 'the same street name elsewhere is its own row');
     ok(shardReads >= 2 && shardReads <= 5, 'only the shards the words need are read');
     eq(g.nearest(51.321, 12.376)?.name, 'Südvorstadt', '“what is here”: the nearest suburb, from the device');
+  }
+
+  section('beyond food: countries, regions and cities by name where no gazetteer is baked (2026-11-23)');
+  {
+    const points = (await (await fetch(new URL('../web/data/country_points.json', import.meta.url))).json()).countries;
+    const near = (a, lat, lon, d = 4) => !!a && Math.abs(a.lat - lat) < d && Math.abs(a.lon - lon) < d;
+    eq([points.FR.length, near({ lat: points.FR[0], lon: points.FR[1] }, 46.6, 2.4, 2), near({ lat: points.JP[0], lon: points.JP[1] }, 36.5, 138, 3), near({ lat: points.US[0], lon: points.US[1] }, 39.5, -98.5, 4)], [6, true, true, true], 'country_points: a point inside each country, its mainland (France in France, the United States in Kansas)');
+    const en = countryEntries(points, { langs: ['en'], localLangs: (c) => K.countries?.[c] || [] });
+    const look = (q, opts = {}) => matchNames(q, en, { filler: K.filler, abbr: K, named: true, ...opts });
+    const fr = look('France')[0], de = look('Germany')[0];
+    eq([fr?.what, fr?.name, fr?.names?.en, fr?.geo, fr?.bbox?.length], ['Country', 'France', undefined, true, 4], 'France: a country, found on the device, to fit the map to');
+    eq([de?.name, de?.names?.en], ['Deutschland', 'Germany'], 'listed under its own name, the reader’s beside it');
+    eq([look('Deutschland')[0]?.names?.en, look('Japan')[0]?.name], ['Germany', K.countries?.JP?.[0] === 'ja' ? '日本' : 'Japan'], 'its own name finds it, and so does the reader’s');
+    eq(matchNames('italy', en, { filler: K.filler, abbr: K, named: false }).map((h) => h.what), ['Country'], 'a word eumaps also knows: only the whole name counts');
+    eq(matchNames('ita', en, { filler: K.filler, abbr: K, named: false }), [], '…not the start of one');
+    const ja = countryEntries(points, { langs: ['ja'], localLangs: (c) => K.countries?.[c] || [] });
+    ok(matchNames('フランス', ja, { filler: K.filler, abbr: K })[0]?.lat === points.FR[0], 'a Japanese phone finds France as フランス');
+    // The map's own names (as main.js mapNameEntries hands them over): a province, a city, a town.
+    const map = [
+      { name: 'Île-de-France', alt: ['Ile-de-France'], what: 'Region', lat: 48.7, lon: 2.5, zoom: 7, rank: 0.45, geo: true },
+      { name: 'Paris', alt: ['Parigi', 'パリ'], what: 'City', lat: 48.857, lon: 2.352, zoom: 12, rank: 0.5 },
+      { name: 'Ontario', alt: [], what: 'Region', lat: 50, lon: -86, zoom: 7, rank: 0.45, geo: true },
+    ];
+    const paris = matchNames('paris', map, { filler: K.filler, abbr: K })[0];
+    eq([paris?.name, paris?.zoom, !!paris?.geo, matchNames('ile de france', map, { filler: K.filler, abbr: K })[0]?.geo, matchNames('ontario', map, { filler: K.filler, abbr: K })[0]?.what], ['Paris', 12, false, true, 'Region'], 'a city goes to where its places begin; a region or a province is shown whole');
+    eq(matchNames('パリ', map, { filler: K.filler, abbr: K })[0]?.name, 'Paris', 'by any name the map carries for it');
+  }
+
+  section('beyond food: the world list of cities, towns and provinces, on the device (2026-11-23)');
+  {
+    // Jim, 2026-11-23: "eumaps yes ship with a world list of cities so names work offline." (data/world_places.json, Natural Earth)
+    const doc = await (await fetch(new URL('../web/data/world_places.json', import.meta.url))).json();
+    const leipzig = { lat: 51.34, lon: 12.37 };
+    const realFetch = globalThis.fetch;
+    let sent = 0;
+    globalThis.fetch = async (...a) => { sent++; return realFetch(...a); };
+    let en, fr, ja;
+    try {
+      en = worldEntries(doc, { langs: ['en'] });
+      fr = worldEntries(doc, { langs: ['fr'] });
+      ja = worldEntries(doc, { langs: ['ja'] });
+      const look = (q, list) => matchNames(q, list, { filler: K.filler, abbr: K, named: true, center: leipzig, limit: 8 });
+      const p = look('Paris', en)[0];
+      eq([p?.name, p?.what, p?.where, p?.zoom, !!p?.geo, Math.round(p?.m / 1000)], ['Paris', 'City', 'Île-de-France, France', 12, false, 766], '“Paris” from Leipzig, English phone: the city, where it is, to where its places begin — on the device');
+      const pf = look('Paris', fr)[0];
+      eq([pf?.name, pf?.where], ['Paris', 'Île-de-France, France'], '…on a French phone');
+      const pj = look('パリ', ja)[0];
+      eq([pj?.name, pj?.names?.ja, pj?.where], ['Paris', 'パリ', 'Île-de-France, フランス'], '…on a Japanese phone, typed パリ: its local name, the reader’s beside it, where it is in Japanese');
+      eq(look('Paris', ja)[0]?.names?.ja, 'パリ', '…and typed in Latin letters there too');
+      const mu = look('Munich', en)[0], mn = look('München', ja)[0];
+      eq([mu?.name, mu?.names?.en, mu?.where, mn?.names?.ja], ['München', 'Munich', 'Bavaria, Germany', 'ミュンヘン'], 'a city under its local name (the sign language’s), found by the reader’s; its region in the reader’s language');
+      eq(look('東京都', en)[0]?.name, '東京都', 'Tokyo by its own name');
+      eq([look('東京', en)[0]?.name, look('大阪', en)[0]?.name, look('ソウル', en)[0]?.name, look('서울', en)[0]?.name], ['東京都', '大阪市', '서울특별시', '서울특별시'], 'two signs of Han, Kana or Hangul start a name: 東京 → Tokyo, 大阪 → Osaka, ソウル / 서울 → Seoul');
+      const whole = (q) => look(q, en).filter((h) => !h.keys.some((k) => k.split(' ').includes(q))).map((h) => h.name);
+      eq([whole('pa'), whole('to'), whole('東')], [[], [], []], 'two Latin letters, or one sign, still start nothing: only a place called just that is found');
+      eq([look('Tokio', en)[0]?.names?.en, look('Lima', en)[0]?.where, look('Bangkok', en)[0]?.what], ['Tokyo', 'Lima, Peru', 'City'], 'any of its names finds it (Tokio is German); where it is: the first level below its country, and the country');
+      // A province is shown whole: the map fits its bounds.
+      const sx = look('Saxony', en)[0];
+      const inBox = (b, x) => b && x.lat >= b[1] && x.lat <= b[3] && x.lon >= b[0] && x.lon <= b[2];
+      eq([sx?.name, sx?.what, sx?.where, !!sx?.geo, inBox(sx?.bbox, leipzig), inBox(sx?.bbox, { lat: 51.05, lon: 13.74 }), sx && sx.bbox[2] - sx.bbox[0] < 5 && sx.bbox[3] - sx.bbox[1] < 3], ['Sachsen', 'Region', 'Germany', true, true, true, true], 'a province (Saxony): shown whole — its bounds hold Leipzig and Dresden and little more');
+      const idf = look('Île-de-France', en)[0], cam = look('Napoli', en).find((h) => h.what === 'Region');
+      eq([idf?.geo, inBox(idf?.bbox, { lat: 48.86, lon: 2.35 }), cam?.where], [true, true, 'Campania, Italy'], 'France’s and Italy’s regions are there, and a province says the region it lies in');
+      eq(look('Tokyo', en).find((h) => h.what === 'Region')?.bbox?.[3] < 36.5, true, 'Tokyo’s prefecture is fitted without its islands 1000 km south');
+      // Size: a small town of a name is listed after a big city of the same name, however near.
+      const two = worldEntries({ langs: ['en', 'de', 'fr', 'ja'], regions: [], places: [['Paris', 33.66, -95.55, 'US', -1, 25, 0], ['Paris||||パリ', 48.87, 2.33, 'FR', -1, 9904, 2]] }, { langs: ['en'] });
+      const both = matchNames('Paris', two, { filler: K.filler, abbr: K, center: { lat: 33.6, lon: -95.5 } });
+      eq(both.map((h) => `${h.name}, ${h.where}`), ['Paris, France', 'Paris, United States'], 'a town of 25,000 (in Texas, and near) below the city of ten million');
+      const sp = look('Springfield', en);
+      ok(sp.length > 1 && sp.every((h, i) => !i || h.score <= sp[i - 1].score), `several of one name: by fit, then size — ${sp.map((h) => h.where).join(' / ')}`);
+      // The same place in two lists is one row: the gazetteer's town and the world list's, the map's city and the world list's.
+      const gz = { name: 'Leipzig', what: 'City', lat: 51.3406, lon: 12.3747 };
+      const wl = look('Leipzig', en)[0];
+      eq([samePlace(gz, wl), samePlace(p, both[1]), samePlace(sx, { name: 'Sachsen', what: 'Region', lat: 51.2, lon: 13.2, geo: true }), samePlace(sx, wl)], [true, false, true, false], 'one place in two lists is one row; two places of one name are two; a province is not its city');
+    } finally { globalThis.fetch = realFetch; }
+    eq(sent, 0, 'nothing is sent: building the list and searching it asked for nothing');
   }
 
   section('beyond food: the place-name server is asked only after the ask');

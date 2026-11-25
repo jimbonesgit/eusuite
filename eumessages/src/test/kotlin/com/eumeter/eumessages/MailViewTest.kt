@@ -24,7 +24,8 @@ class MailViewTest {
     }
 
     @Test fun onePlaceMixesNewestFirstPinnedOnTop() {
-        val rows = MailView.mix(listOf(conv(1, 100), conv(2, 300), conv(3, 50, pinned = true)), listOf(thread("m1", 200), thread("m2", 400)))
+        val t = System.currentTimeMillis() - 1_000_000   // real times: one that cannot be counts as undated (MailTimeTest)
+        val rows = MailView.mix(listOf(conv(1, t + 100), conv(2, t + 300), conv(3, t + 50, pinned = true)), listOf(thread("m1", t + 200), thread("m2", t + 400)))
         val order = rows.map { if (it is MailView.Row.Conv) "c" + it.item.conv.id else "m" + (it as MailView.Row.Mail).thread.id }
         assertEquals(listOf("c3", "mm2", "c2", "mm1", "c1"), order)
     }
