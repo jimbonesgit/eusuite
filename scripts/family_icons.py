@@ -35,6 +35,12 @@ Commands:
 
 The renderer for paths is eumaps/art/build_icon.py's (the family's one).
 """
+import os as _eu_os, sys as _eu_sys
+# NEVER CHANGE A MARK WITHOUT JIM'S YES (2026-11-26/29): this script re-sizes and re-centres every app's mark; the
+# 2026-11-23 run changed euweather's mark size without his approval and it was reverted. It refuses to write unless
+# EU_ICONS_APPROVED names the approval (who and when), e.g. EU_ICONS_APPROVED="Jim 2026-12-01 euweather".
+if 'write' in _eu_sys.argv and not _eu_os.environ.get('EU_ICONS_APPROVED'):
+    _eu_sys.exit("family_icons.py: writing marks needs Jim's explicit approval (set EU_ICONS_APPROVED). Nothing written.")
 import argparse
 import math
 import os
@@ -74,6 +80,8 @@ MARKS = {
     "eubrowser": "eubrowser/art/mark.xml",
     "eumail": "eumail/android/layer/res/drawable/eu_mark_placeholder.xml",   # M12 (eumail/art/mark-M12.xml) as the phone takes it
     "euoffice": "euoffice/branding/android/drawable/eu_mark.xml",
+    "eubooks": "eubooks/src/main/res/drawable/ic_launcher_foreground.xml",   # B3a (Jim, 2026-11-27)
+    "eustudio": "docs/marks/eustudio/mark-S6.xml",                           # S6 (Jim, 2026-12-04); desktop only so far, no phone vector yet
 }
 
 # Where each desktop app's icon lives in the repo (one 512 px PNG that the
@@ -89,6 +97,8 @@ DESKTOP_PNGS = {
     "eumessages": "eumessages-desktop/src/main/resources/eumessages-icon.png",
     "eutime": "eutime-desktop/src/main/resources/eutime-icon.png",
     "eusafe": "eusafe-desktop/src/main/resources/eusafe-icon.png",
+    "eubooks": "eubooks-desktop/src/main/resources/eubooks-icon.png",
+    "eustudio": "eustudio-desktop/src/main/resources/eustudio-icon.png",
 }
 
 def src(app):

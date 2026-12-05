@@ -83,6 +83,9 @@ import java.text.DateFormat
 import java.util.Date
 
 /** The tabs, in the order of the bar (the phone's). */
+/** The tab bar's height: the phone's NavigationBar is 80 dp for a thumb; under a pointer 60 holds its icon over its word. */
+private val DeskTabBar = 60.dp
+
 private enum class Tab(val key: String, val label: String) { CLOCK("clock", "Clock"), ALARMS("alarms", "Alarms"), TIMERS("timers", "Timers"), STOPWATCH("stopwatch", "Stopwatch"), METRONOME("metronome", "Metronome");
     companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } }
 }
@@ -118,9 +121,13 @@ private fun handLink(link: String?): Boolean {
     return false
 }
 
+/** Its one page as a tab other family apps can take, and their tabs over it (docs/SHARED_TABS.md §14); closed there, eutime closes as its window would. */
+private val pageTabs = com.eumeter.look.desk.OnePageTabs("eutime", closedThere = { quitNow() })
+@Volatile private var quitNow: () -> Unit = {}
+
 /** eutime's family socket (eu-desk): `show` (a second launch brings this one forward), `open {link}`, `hello`, `tones`. */
 private val door = com.eumeter.desk.FamilySocket("eutime", offers = listOf("open", com.eumeter.common.FamilyTriggers.OP_OFFER,
-    com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE) + com.eumeter.desk.DeskSwitches.OPS) { op, req ->
+    com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE, com.eumeter.desk.TabWire.OP) + com.eumeter.desk.DeskSwitches.OPS) { op, req ->
     // eumeter's "What is recorded": Data › "Let eumeter record these" (DeskSwitchOffers)
     com.eumeter.desk.DeskSwitches.answer(op, req, DeskSwitchOffers.offers())?.let { return@FamilySocket it }
     when (op) {
@@ -130,6 +137,7 @@ private val door = com.eumeter.desk.FamilySocket("eutime", offers = listOf("open
             raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok()
         }
         "status" -> com.eumeter.desk.FamilySocket.ok()
+        com.eumeter.desk.TabWire.OP -> pageTabs.answer(req)
         // eumeter's routines (docs/ROUTINES.md §7): the stopwatch triggers, as on the phone
         com.eumeter.common.FamilyTriggers.OP_OFFER -> com.eumeter.desk.DeskTriggers.offerAnswer(com.eumeter.euclock.core.ClockTriggerOffers.offers("this computer"))
         // eusafe's sealed backups (docs/EUSAFE_PROTECT.md): the stopwatch book and own alarms under "data/",
@@ -190,33 +198,44 @@ private fun run() = application {
             field.set(toolkit, "eutime")
         }
     }
-    Window(
-        onCloseRequest = ::exitApplication,
-        title = "eutime",
-        icon = painterResource("eutime-icon.png"),
-        state = rememberWindowState(size = DpSize(560.dp, 780.dp)),
-    ) {
-        // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
-        androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eutime"); onDispose { m.close() } }
-        val scope = rememberCoroutineScope()
-        val prefs = remember { DeskPrefs() }
-        val clocks = remember { DeskClocks(scope, prefs).also { it.startEngine() } }
-        // a tied stopwatch's runs wait while eumeter isn't running, and go when it is (DeskClocks.refresh)
-        val store = remember {
-            DeskStore(prefs, clocks).also { s ->
-                clocks.onRecords = { s.flushSoon() }
-                // a countdown of eutime's own that ended linked to a metric: by the stopwatches' outbox
-                clocks.onRun = { run, tie -> s.keeper.send(run, tie); s.flushSoon() }
-            }
+    // the clocks and the book live as long as eutime, not as its window: its page may be drawn in another app's strip
+    val scope = rememberCoroutineScope()
+    val prefs = remember { DeskPrefs() }
+    // an alarm that rang or a countdown that ended while eutime's page is lent: the host's tab wears the family's orb (docs/SHARED_TABS.md §16)
+    val clocks = remember { DeskClocks(scope, prefs).also { it.onTold = pageTabs::news; it.startEngine() } }
+    // a tied stopwatch's runs wait while eumeter isn't running, and go when it is (DeskClocks.refresh)
+    val store = remember {
+        DeskStore(prefs, clocks).also { s ->
+            clocks.onRecords = { s.flushSoon() }
+            // a countdown of eutime's own that ended linked to a metric: by the stopwatches' outbox
+            clocks.onRun = { run, tie -> s.keeper.send(run, tie); s.flushSoon() }
         }
-        var theme by remember { mutableStateOf(prefs.theme) }
-        val dark = when (theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
+    }
+    var theme by remember { mutableStateOf(prefs.theme) }
+    val dark = when (theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
+    val quit = { pageTabs.quit { exitApplication() } }
+    quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
+    val page: @Composable () -> Unit = {
         com.eumeter.look.EuFamily(dark) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
                 com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { ClockDesktop(clocks, store, prefs, theme) { theme = it; prefs.theme = it } }
             }
         }
+    }
+    // its page lent to another family app: drawn there, in a window of its own (eu-look/desktop OnePageTabs)
+    com.eumeter.look.desk.OnePageLent(pageTabs, painterResource("eutime-icon.png")) { page() }
+    Window(
+        onCloseRequest = { quit() },
+        visible = !pageTabs.away || pageTabs.extras.guests.isNotEmpty(),
+        title = "eutime",
+        icon = painterResource("eutime-icon.png"),
+        // made where it was left, so its first frame is there (eu-desk WindowMemory.opening)
+        state = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eutime", 560, 780, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp, (o.y ?: 0).dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = DpSize(o.width.dp, o.height.dp)) },
+    ) {
+        // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
+        androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eutime"); onDispose { m.close() } }
+        com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { quit() }) { page() }
     }
 }
 
@@ -326,7 +345,8 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                             adding = newWatch, onAdding = { newWatch = it }, records = records, clocks = clocks)
                         Tab.METRONOME -> MetronomeTab(metronome)
                     }
-                    NavigationBar {
+                    // the phone's bottom bar at a pointer's height: Material's is 80 dp for thumbs (2026-11-28, eu-look EuDesk)
+                    NavigationBar(Modifier.height(DeskTabBar), windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) {
                         for (t in Tab.entries) NavigationBarItem(
                             selected = tab == t, onClick = { tab = t; prefs.tab = t.key; watchGrid.arranging = false; timerGrid.arranging = false },
                             icon = { Icon(when (t) { Tab.CLOCK -> Icons.Outlined.Schedule; Tab.ALARMS -> Icons.Outlined.Alarm; Tab.TIMERS -> Icons.Outlined.HourglassBottom; Tab.STOPWATCH -> Icons.Outlined.Timer; Tab.METRONOME -> Icons.Outlined.MusicNote }, contentDescription = null) },
@@ -336,7 +356,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                 }
             }
         }
-        EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 92.dp))
+        EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = DeskTabBar + 12.dp))
       }
     }
     com.eumeter.euclock.QuickAlarmDial(quick, clocks, chips, onEdit = { page = Page.Edit(it, it.kind) }, onClose = { quick = null })

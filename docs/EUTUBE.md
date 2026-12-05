@@ -1,0 +1,406 @@
+# eutube — notes
+
+Status: **layer built, phone interface stage 1 built, never run**
+(2026-12-04). `eutube/` holds a thin layer over SmartTube 32.87 (their
+source beside this repo, not in it). One debug APK holds both faces:
+SmartTube's TV interface in the family's colours, and a touch interface of
+our own for phones (browse, play, search, no account yet; since the third
+pass also the phone as a TV's remote, and the person's own sources beside
+YouTube). It builds, and its rules pass 240 tests on the JVM (fake data, and for
+our own carrier a real socket on 127.0.0.1).
+**It has not been installed or opened on any device: no screen of it has
+been seen.**
+**Mark: T7 (Jim, 2026-12-04)**, wired in as the launcher icon and on the
+TV banner. Rules for working on it:
+`eutube/CLAUDE.md`; the phone plan: `eutube/docs/phone.md`.
+
+## What it is (Jim, 2026-12-04)
+
+> "basically smarttube beta is absolutely brilliant, we want to clone it to be
+> our own version to play with and customize but their root for sure. stylized
+> to eumeter tones and visuals etc. using a customizable home grid for like
+> recommended, followed creators, so on so forth would be awesome to bring
+> into theme. customizable grids belong everywhere really. modular software
+> usage it all integrates nicely its all tiles you can then store anywhere."
+
+## What that fixes
+
+- **SmartTube is the root.** Our own version built on theirs, to play with
+  and customise; their work stays the base and is credited as such. This is
+  the same shape as eubrowser (Firefox), eumail (Thunderbird) and euoffice
+  (Collabora): upstream source kept outside this repo, a thin layer of ours,
+  its own `eutube/CLAUDE.md`.
+- **The family look**: eumeter's tones and visuals, dark by default.
+- **A home grid the person arranges**: recommended, followed creators and so
+  on as tiles, a suggested arrangement that can be changed
+  (`docs/GRID_PRINCIPLE.md`).
+- **Tiles that can live anywhere.** A eutube tile (a creator, a playlist,
+  what is playing) can be put on eumeter's home or another family grid when
+  the person asks, through the seam, like every other family app.
+- The wider point Jim made: customisable grids belong in every app, and
+  the family is modular, everything a tile that can be stored anywhere.
+
+## What is built (2026-12-04)
+
+Jim said to start. The first pass is identity and look only; the detail,
+edit by edit, is `eutube/docs/layer.md`.
+
+- **SmartTube's source** cloned beside the repo at
+  `~/Documents/GitHub/eutube-smarttube/` (with its submodules
+  MediaServiceCore and SharedModules), pinned to tag **32.87**, commit
+  `81ddec7b24860f1720778c23683c5df1bea47042` (2026-12-01): the newest tag
+  that day, on SmartTube's beta line (their stable line's newest tag was
+  `32.80s`).
+- **`eutube/android/apply.py`**, the layer: resets that tree to the pin,
+  then makes each named edit, stopping by name if SmartTube moved the text.
+  - app id `com.eumeter.eutube`, so it installs beside a real SmartTube;
+  - the name "eutube" everywhere the app shows a name;
+  - the family's colours as one more colour scheme, "eumeter", the default,
+    with the tones read from eu-look's `EuPalette.kt`; SmartTube's own
+    schemes stay selectable;
+  - no self-update (below);
+  - About: "Built on SmartTube", a link to their project, their licence
+    text;
+  - SmartTube's logo replaced everywhere: by eutube's mark (T7, below) as
+    the launcher icon, the TV-channel picture and on the TV banner; the
+    logo in the corner of SmartTube's home screen is empty.
+- **`eutube/android/build.sh`** builds a debug APK of SmartTube's F-Droid
+  flavour under the machine-wide build lock. It built on 2026-12-04:
+  `eutube/android/out/eutube-arm64-v8a.apk`, `-armeabi-v7a`, `-x86`,
+  `-universal` (not in git). Looked at only from outside (package
+  `com.eumeter.eutube`, label "eutube", version 32.87, the eumeter colours
+  and the empty update list are in it, signed with the Android debug key).
+- **Not done**: the home grid (plan in `eutube/docs/home-grid.md`), anything
+  through the family seam, a media session check for eumusic, a release
+  build. **Nothing has been seen running.**
+
+### Jim's answers (2026-12-04) and the second pass
+
+- **Phone**: "eutube would love to make the mobile version 100p amazing if
+  we can get it up to level." A phone (touch) eutube is wanted, to a high
+  standard; the TV side stays as built.
+- **Beta or stable line**: "either way really". The pin stays where it is
+  (32.87, beta line).
+- **TV banner**: plain text "eutube" on the banner until a mark is chosen
+  (family tones, lowercase, no invented symbol). Done:
+  `eutube/android/banner/`, Noto Sans Regular in `#E4DACD` on `#0D0A08`.
+  Mark candidates are drawn separately (`eutube/art/`, `docs/marks/`); none
+  is wired into the build. (Superseded the same day by the mark, next.)
+- **Mark: T7 (Jim, 2026-12-04)**, chosen from the sheet
+  `docs/marks/new-apps-candidates-2026-12-04.png`: the tube set in outline,
+  its aerials in dots, play on the screen. His reason, for every later
+  mark: "all logos use the colour tone but also a balance of the dots and
+  icons. always some icon element, some dots playing a role." Wired in
+  from the one file `eutube/art/mark-T7.xml`: the launcher icon (the
+  family's rounded `#0D0A08` tile as a picture; an adaptive icon from
+  Android 8), the TV-channel picture, and the TV banner with the name
+  beside it. How, file by file: `eutube/docs/layer.md`. Checked in the
+  built APK from outside; not seen in any launcher.
+
+What the second pass built, in full in `eutube/docs/phone.md`:
+
+- **What SmartTube gives a phone, read from its source.** Its data layer
+  (MediaServiceCore) and its whole `common` module (presenters, the chain
+  of player controllers, the ExoPlayer engine, settings) have no leanback
+  in them. What is welded to TV is the screens: every one of them is a
+  leanback fragment moved by a remote. So a phone eutube is new screens
+  over their unchanged data and engine, not a rewrite of the app.
+- **A module of our own, `:eutubephone`** (`eutube/android/layer/eutubephone/`),
+  laid into SmartTube's build by `apply.py` at the cost of five small edits
+  to their files. Plain Android Views in Kotlin, not Compose: SmartTube's
+  build pins AndroidX older than Compose accepts, and lifting those pins
+  would change how their modules build on every release we follow (decided
+  from the build files; a Compose build was not tried).
+- **One app, one icon.** The ordinary launcher opens our phone home; on a
+  TV, or a screen without touch, it hands over at once to SmartTube's
+  interface, which keeps the TV launcher's entry. The app no longer says
+  leanback is required, so a phone is offered it.
+- **Stage 1 screens**: home (sections that need no account as chips: Home,
+  Trending, Music, News, Gaming, Live, Sports; shelves as rows that scroll
+  sideways or one grid of cards), search (suggestions while typing, results
+  as cards), player (SmartTube's engine; upright with the details below,
+  turned or by button full screen; tap for controls, drag the bar, double
+  tap a side to skip ten seconds and taps add up, double tap the middle to
+  pause). In the family's tones from eu-look.
+- **Tests**: the rules behind the three screens are pure Kotlin and run on
+  the JVM with fake data and a fake player: 51 tests (home 18, search 11,
+  player 22), run by `build.sh` before the app is assembled; all pass.
+- **Verified**: it compiles; those tests pass; read from outside, the APK's
+  launcher entry is `PhoneHomeActivity`, its TV launcher entry is
+  SmartTube's `SplashActivity`, and leanback is marked not required.
+- **Not verified, at all**: the adapters onto SmartTube's services and
+  engine (`SmartTubeData`, `PhonePlayback`) and the three screens have only
+  been compiled. Whether home loads, a video plays, a layout looks right,
+  or a TV still opens SmartTube's interface through our entry is unknown
+  until it is run on a phone and a TV.
+- **Left out of stage 1 by name**: channels and playlists (cards that are
+  not a video are not shown yet), anything signed in, SponsorBlock, history
+  and resume, quality and speed, next video, background play, settings on
+  the phone, links from other apps (they still open the TV interface). The
+  stages that bring them, mostly by putting touch faces on SmartTube's own
+  presenters: `eutube/docs/phone.md` §5.
+
+### The third pass: remote control and the person's own sources
+
+Jim, 2026-12-04: "ofc with eutube we also would like to ensure
+cross-device remote control usage is handy. could even consider broadening
+past youtube to any sites users might want to custom-put-in. not endorsing
+or prohibiting any use just opening up its possibility space. but thats
+many big tasks i just said at once so do what you can."
+
+Both have a first stage built and the rest written down:
+`eutube/docs/remote.md`, `eutube/docs/sources.md`.
+
+- **Remote control.** SmartTube is a *receiver* only: it speaks YouTube's
+  "lounge" protocol as a screen (`LoungeService`, `RemoteController`,
+  `DialServer`, Settings › Remote control), so YouTube's phone app can
+  already drive eutube on a TV. It has no sender. Built: the remote's
+  rules (`core/Remote.kt`: linked TVs, linking by the TV's code, "Play on
+  TV" that waits for a link, queue, play/pause/seek/volume/next/stop,
+  position between reports), the lounge spoken from the remote's end
+  (`core/LoungeWire.kt` pure text, `data/LoungeRemote.kt` the asking), a
+  "Play on TV" screen, a button in the player and a hold-menu on every
+  card. **The joining half of the protocol is not in SmartTube's source
+  and is unverified**; the first real try against a TV will show.
+- **Past YouTube.** A source is an address the person puts in; nothing is
+  listed, endorsed or blocked. Built: the list and its store, a feed
+  reader of our own (RSS, Atom, podcasts, PeerTube-shaped feeds, YouTube's
+  own channel feeds), a page's feed found from the page, sources as chips
+  on home after YouTube's, "Your sources" (add, change, order, remove),
+  an entry with a direct media address played by SmartTube's engine, and
+  everything else opened in the person's own browser (no app named). A
+  "Page" source is just a tile that opens there. Extractors per site are
+  not built and not proposed.
+- **Tests**: 107 more, 158 in all (remote 38, lounge text 19, JSON 3,
+  sources 14, feeds 24, source model 9; with home 18, search 11, player
+  22), all on fakes and hand-written fixtures, run by `build.sh`; all
+  pass. No request was made to YouTube or any site from this machine.
+- **Verified**: it compiles against SmartTube's real classes; the tests
+  pass; the built APK names the two new screens. **Not verified at all**:
+  `LoungeRemote`, `WebFetch`, `PhonePlayback.openUrl` and the new screens
+  have only been compiled.
+- **SmartTube's own files**: no new edit. `apply.py` gained checks that
+  the receiver's words the remote relies on, and the engine's
+  `openUrlList`, are still there.
+- **New for the app**: the phone interface itself now makes requests, to
+  `youtube.com`'s lounge while a TV is being linked or controlled, and to
+  addresses the person added when they open or refresh that source.
+  Nothing in the background.
+
+### The fourth pass: our own carrier, the background link, arranging
+
+Jim, 2026-12-04, answering the third pass's questions: "carrier ideally
+can do more than just youtube but be very safe. think for yourself how
+please. background link yes. didnt understnd re pages but think for
+yourself be smart and try your best bet. customizable of course. always eu
+theme grids and customizability. ill be able to do the tv and phone test in
+a week or so, for now develop as far as you can pre-test."
+
+He left the how to us, so **everything below the quote is the lead
+session's choice (and in details the builder's), recorded as defaults he
+may change**, never as his words:
+
+- **A carrier of our own** (`eutube/docs/remote.md` §8): eutube ↔ eutube on
+  the local network, for a YouTube video or any http(s) media address, no
+  server between. Off by default; bound to the local address; paired once
+  with the person at both screens comparing six digits; every message
+  encrypted and authenticated; a closed vocabulary checked field by field
+  on the TV; strangers get nothing; the TV lists its paired phones and can
+  turn any away. The design is the family's device-link crypto
+  (`eu-common` `LinkCrypto`), written again because eutube cannot depend
+  on this repo's modules. The threat model is in remote.md §8. The lounge
+  sender stays for TVs that are not eutubes.
+- **The link in the background** (remote.md §9): a foreground service with
+  a notification (play/pause, next, stop, disconnect) and a media session
+  standing for the linked TV; it says so when the link ends by itself.
+- **Pages** (`eutube/docs/sources.md` §7): a Page source opens inside
+  eutube in a closed-down page view, "Open in browser" always one tap
+  away; per source: in eutube, in my browser, ask each time. Nothing is
+  scraped.
+- **Home is arrangeable** (`eutube/docs/home-grid.md`, last section):
+  YouTube's sections and the person's sources as equal places; move, put
+  first, hide, show, rows or grid; it starts exactly as it was; a way back
+  to the suggested arrangement. Our settings (sources, arrangement) as a
+  file of our own, because SmartTube's backup does not take them; linked
+  TVs are not in it.
+- **Undo** after removing a source or forgetting a TV (both still ask
+  first), and a **first-test checklist** with a debug log that holds no
+  keys, codes, ids or addresses (remote.md §10).
+
+State: 221 JVM tests pass, including the carrier over a real socket on
+127.0.0.1 and the phone's whole remote over it; the APKs build. **Nothing
+has run on a TV or a phone.** The TV's hand-over to SmartTube's player, the
+discovery, the notification and every screen are compiled only (remote.md
+§11 says what is weakest).
+
+### The fifth pass: the gaps closed before the device test
+
+Asked by the lead session, from Jim's "always eu theme grids and
+customizability" and "develop as far as you can pre-test". Built, and
+like everything else never run on a device:
+
+- **Arranging on home itself, as tiles**: hold a place and home becomes a
+  board; tiles are dragged to their place, with put first, hide/show and
+  rows-or-grid on each tile, Done, and the way back to the suggested
+  arrangement with undo. The list screen stays as the route by buttons
+  (`eutube/docs/home-grid.md`, round 5).
+- **The plain player under a TV's remote**: OK, left/right with
+  hold-to-accelerate, media keys, Back to stop, title and bar on the
+  picture (`eutube/docs/remote.md` §15).
+- **A linked TV that changed address is followed** by the id it announces,
+  with the key kept from pairing; what cannot prove the key is refused
+  and said so (§14).
+- **"Ask each time"** is a small chooser.
+- **Notifications**: the APK really targets Android level 34 (an earlier
+  note said 27, wrongly), so eutube now asks itself, once, the first time
+  a TV is linked; what happens on Android 13+ and 14+ is written out from
+  the platform's rules, unverified (§13).
+- **Queued YouTube videos and "next"**: read in SmartTube's source; the
+  queue is what "next" takes (§16). Nothing changed.
+
+240 JVM tests pass; the APKs build.
+
+### The self-updater
+
+SmartTube checks a JSON on its own GitHub releases at every start and offers
+to download and install its APK. eutube is built from SmartTube's F-Droid
+flavour, which has no update address; the layer also hands the updater an
+empty list, ends a check at once, and takes the two update entries out of
+About. eutube is updated by building a newer SmartTube with the layer.
+
+## SmartTube's licence and terms (read 2026-12-04 at the pin)
+
+- **Licence: MIT**, file `LICENSE` at the root of their repository (the same
+  text is in `.reuse/dep5` and in both submodules). In full, the grant and
+  its one condition:
+
+  > "MIT License
+  >
+  > Copyright (c) 2020-present yuliskov
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a
+  > copy of this software and associated documentation files (the
+  > "Software"), to deal in the Software without restriction, including
+  > without limitation the rights to use, copy, modify, merge, publish,
+  > distribute, sublicense, and/or sell copies of the Software, and to permit
+  > persons to whom the Software is furnished to do so, subject to the
+  > following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included
+  > in all copies or substantial portions of the Software."
+
+  A renamed, modified version is allowed. The condition is met by shipping
+  their licence text in the app (Settings › About).
+- **Forks, names, branding**: their README and repository say nothing about
+  forks, about what a derived version may be called, or about their name
+  and logo. There is no trademark notice. The layer still ships neither
+  their name nor their logo as ours, and credits them in About.
+- **Their code expects modified builds**: an app id it does not know gets a
+  short About titled "<name> MOD" (`AboutSimpleSettingsPresenter`).
+- **Where to get it**: "Do not download SmartTube from any app store, APK
+  websites or blogs; these were uploaded by other people and may contain
+  malware or ads. SmartTube is not officially published on any app store."
+  (An F-Droid build exists, linked at the top of the same README.)
+- **Update channel**: "The app has a built-in updater with changelog." No
+  request is made of derived versions about it.
+- **Donations**: "If you want to support my developments you are welcome to
+  buy me a cup of coffee :)" with PayPal, Patreon and coin addresses. Their
+  long About shows these; eutube's short About does not.
+- **Liability**: "We take no responsibility for the use of our tool, or
+  external instances provided by third parties. We strongly recommend you
+  abide by the valid official regulations in your country." The README then
+  quotes a clause numbered "16. Limitation of Liability" in the wording of
+  the GNU GPL, although the licence file is MIT. Read as a disclaimer, not
+  as a second licence; noted because it is odd.
+- **Their security note** (top of the README): "My development environment
+  was infected by unknown malicious software, as a result of which a few
+  builds may have been affected." That is about their released APKs. eutube
+  is built from their source, not from their APKs; the source at the pin
+  has not been audited by us.
+- **Third parties inside it**, each under its own licence, not read in this
+  pass: ExoPlayer (Amazon's port), a patched AndroidX leanback and fragment,
+  ChatKit, J2V8, Cronet, Glide and others; services it talks to besides
+  YouTube: SponsorBlock, DeArrow, Return YouTube Dislike, and a QR-code
+  service (`api.qrserver.com`) for showing links.
+
+## What SmartTube supports (the phone / TV question, answered above)
+
+- Their README: "SmartTube is a free and open-source media client for
+  Android TVs and TV boxes." "Not supported: Smartphones …". "Though this
+  app technically runs on smartphones and tablets, it is not optimized for
+  such and offers no official support!" "**Touch input is not supported.**
+  Mouse/touchpad scrolling neither." "**There will not be a phone
+  version.**"
+- The manifest requires `android.software.leanback` and declares a
+  touchscreen as not required; the launcher entry is for both the TV
+  launcher and an ordinary one. The interface is AndroidX leanback
+  (D-pad focus, rows, a side list).
+- So SmartTube itself is a **TV app** and stays one in eutube. The phone
+  eutube is a touch interface of our own over SmartTube's data layer
+  (MediaServiceCore) and engine: started 2026-12-04, stage 1 of 8
+  (`eutube/docs/phone.md`). (As first written here, before the answer: "a
+  different and much larger piece of work than this layer". It is.)
+
+## Open questions for Jim
+
+Answered 2026-12-04 (above): phone as well as TV; plain-text banner until
+the mark; beta or stable either way.
+
+1. **The mark.** Answered 2026-12-04: T7, wired in (above). Still yours:
+   whether the mark also goes in the corner of SmartTube's home screen
+   (empty today).
+2. **Try it on your phone?** Stage 1 has never been run. Nothing is
+   installed unless you ask; the first run is what turns it from "compiles"
+   into something to mend and build on.
+3. **What comes first after that**: the plan goes player to SmartTube's
+   standard (SponsorBlock, resume, quality, next video), then settings and
+   menus, then sign-in with subscriptions and history, then background play
+   and picture-in-picture, then the home grid of tiles. If signing in or
+   background play matters more to you day to day, say so and it moves up.
+4. **One icon, two faces.** The same app is SmartTube's interface on a TV
+   and ours on a phone, chosen by the device. Should a phone also be able
+   to open the TV interface (for a phone plugged into a television, or a
+   tablet with a remote), from a setting?
+5. **SmartTube's donation addresses**: show them in eutube's About (credit
+   that reaches the author) or leave About as it is?
+6. **"Enable voice search"** in About installs SmartTube's own bridge app
+   from SmartTube's releases. Keep, hide, or decide after it is tried?
+7. **Android 5.0 floor**: the F-Droid flavour was chosen because it has no
+   crash reports and no updater; it needs Android 5.0 or newer (their other
+   flavours go back to 4.2). Any TV in mind older than that?
+8. **Signed in to YouTube under a new app id**: SmartTube signs in as a TV
+   device with a code. Whether Google treats eutube's build, or a phone
+   doing it, any differently is unknown until it is run.
+9. **How it is given out** and under what release key: still open, as below.
+10. **Remote control** (five questions, `eutube/docs/remote.md` §7): is
+    speaking YouTube's lounge as a sender fine as the first carrier; a
+    carrier of our own (an open port on the TV, local network, for your own
+    sources and no server between); the link staying in the background;
+    the computer as a remote; who may link.
+11. **Your own sources** (six questions, `eutube/docs/sources.md` §6):
+    fetch only when opened or also in the background; http as well as
+    https; extractors never or a helper slot; pages in your browser or
+    inside eutube; order against YouTube's sections; a "Follow" button
+    that adds a channel's feed.
+
+12. **Round 4's defaults to confirm or change** (`eutube/docs/remote.md`
+    §12): any http(s) media address over the carrier or YouTube only; the
+    code compared rather than typed; pairing only while the TV's settings
+    screen is open; the TV announcing itself on the network while on;
+    linked TVs left out of the settings file; forget/remove asking AND
+    offering Undo.
+13. **After the first TV + phone test** (remote.md §10): send both logs.
+
+## Still to settle
+
+- **How it is given out.** An app of this kind is installed from a file, not
+  from the Play Store; that is separate from the Play Store plans for the
+  rest of the family (`project_play_store_readiness`). Any public source goes
+  under jimbonesgit, never the private account.
+- **eumusic** controls whatever plays through the system's media controls;
+  eutube should publish a proper media session so its tile there works like
+  any other player's. (SmartTube's TV player builds one, `PlaybackFragment`
+  with `MediaSessionConnector`; the phone player does not yet. eumusic is
+  for the same device; what carries control to another device is
+  `eutube/docs/remote.md` §4.)
+- Mark: T7 (Jim, 2026-12-04), chosen from a candidate sheet beside the family.

@@ -14,18 +14,28 @@ import org.json.JSONObject
  *
  * Pure: the shelf in, the shelf out; the hosts (phone Ringing, desktop
  * DeskClocks) keep it in `own-timers.json`.
+ *
+ * [here]: KEPT HERE BESIDE EUMETER TOO (Jim, 2026-11-26: "I add a timer to
+ * the grid but as soon as I reset it's gone"). A length started with one tap
+ * (the row of lengths, the sheet's Start) is a timer ON THE GRID from then
+ * on: when it ends, rings out or is reset it goes back to rest showing its
+ * length, ready to start again, until the person deletes it. It stays
+ * eutime's own (eumeter there or not), so a tap makes nothing in the
+ * person's record (§11: a "Quick timer" metric was "the same offence"); it is
+ * never handed over.
  */
-data class TimerDef(val id: String, val name: String, val secs: Long, val sound: String = "", val runId: String? = null) {
+data class TimerDef(val id: String, val name: String, val secs: Long, val sound: String = "", val runId: String? = null, val here: Boolean = false) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("secs", secs).apply {
         if (sound.isNotBlank()) put("sound", sound)
         runId?.let { put("run", it) }
+        if (here) put("here", true)
     }
 
     companion object {
         fun from(o: JSONObject): TimerDef? {
             val id = o.optString("id").ifBlank { return null }
             val secs = o.optLong("secs").takeIf { it > 0 } ?: return null
-            return TimerDef(id, o.optString("name"), secs, o.optString("sound", ""), o.optString("run", "").ifBlank { null })
+            return TimerDef(id, o.optString("name"), secs, o.optString("sound", ""), o.optString("run", "").ifBlank { null }, o.optBoolean("here", false))
         }
     }
 }
@@ -44,7 +54,8 @@ object TimerShelf {
      * The shelf as the screens see it, beside the own engine's countdowns: each
      * kept timer an idle or running TIMER item (its run is the engine's, when
      * [runId] still runs there); a countdown that belongs to no kept timer is
-     * a one-off ("Start once"), listed as quick.
+     * a one-off (started from outside the page: the system's "set a timer"),
+     * listed as quick.
      */
     fun listing(defs: List<TimerDef>, own: OwnBook, now: Long): List<FamilyClock.Item> {
         val ringing = own.rings.filter { it.snoozedUntil == null }.map { it.id }.toSet()
@@ -79,6 +90,36 @@ object TimerShelf {
 
     /** What a kept timer's run is, in the own engine (null when it isn't running). */
     fun runOf(defs: List<TimerDef>, uid: String?): String? = defs.firstOrNull { it.id == uid }?.runId
+
+    /**
+     * WHAT GOES TO EUMETER WHEN IT ARRIVES: a kept timer made while eumeter
+     * wasn't there, and not running now ([running] says whether its run is
+     * still in the own engine). One kept [TimerDef.here] never goes: it is
+     * eutime's own by design.
+     */
+    fun toHandOver(defs: List<TimerDef>, running: (String) -> Boolean): List<TimerDef> =
+        defs.filter { !it.here && (it.runId == null || !running(it.runId)) }
+
+    /**
+     * A LENGTH STARTED WITH ONE TAP, KEPT ON THE GRID: a new [TimerDef.here]
+     * timer of [secs] (named [name], or by its length when blank), already
+     * on its run [runId] when it is a running one-off being kept.
+     */
+    fun keptHere(defs: List<TimerDef>, secs: Long, name: String?, id: String, runId: String? = null, sound: String = ""): List<TimerDef> =
+        defs + TimerDef(id, name?.trim().orEmpty(), secs, sound, runId, here = true)
+
+    /**
+     * THE TIMER ON THE GRID A ONE-TAP LENGTH STARTS, before any new one is
+     * made: one at rest (no run) counting down [secs], named [name] (or both
+     * unnamed). Tapping "5 min" again starts the 5-min tile that is there,
+     * so the grid holds what the person built, never one more tile a tap.
+     * Null: none is at rest (all running, or none of that length) — a new
+     * one is kept.
+     */
+    fun resting(timers: List<FamilyClock.Item>, secs: Long, name: String?): FamilyClock.Item? {
+        val n = name?.trim().orEmpty()
+        return timers.firstOrNull { it.kind == FamilyClock.Kind.TIMER && it.run == null && !it.stopwatch && !it.quick && it.timerSecs == secs && it.name.trim() == n }
+    }
 
     /** The edit that makes [d] one of eumeter's TIMER metrics at the hand-over. */
     fun handOver(d: TimerDef): FamilyClock.Edit =

@@ -197,7 +197,7 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
 
     Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
                 label = { Text("Town or city") }, modifier = Modifier.weight(1f).padding(start = 8.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -300,9 +300,9 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         // the phone's home (eumeter, or any launcher): this place's page, one tap away
                         host.PlaceMenuItems(p) { menu = false }
-                        if (p != home) DropdownMenuItem(text = { EuLabel("Make home (for $homeFor)") }, onClick = { menu = false; store.useHome(p) })
+                        if (p != home) com.eumeter.look.EuMenuItem(text = { EuLabel("Make home (for $homeFor)") }, onClick = { menu = false; store.useHome(p) })
                         // A place goes with everything kept for it (its forecasts, its thirty years): asked first, and said in red.
-                        DropdownMenuItem(text = { EuLabel("Remove…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; removing = p })
+                        com.eumeter.look.EuMenuItem(text = { EuLabel("Remove…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; removing = p })
                     }
                 }
             }
@@ -451,11 +451,11 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             }
         },
         EuSettingsGroup(
-            "show", "Units and appearance", "Units and clock, dark or light" + (if (host.hasWidgets) ", widgets." else "."), Icons.Outlined.Palette,
+            "show", "Units and appearance", "Units and clock, dark or light" + (if (host.hasWidgets) ", ${host.widgetsTitle.lowercase()}." else "."), Icons.Outlined.Palette,
             listOf(
                 EuSetting("Units and clock", "temperature celsius fahrenheit wind rain mm inches 24-hour 12-hour"),
                 EuSetting("Appearance", "theme dark light tones colours"),
-            ) + (if (host.hasWidgets) listOf(EuSetting("Widgets", "home screen weather now graph")) else emptyList()),
+            ) + (if (host.hasWidgets) listOf(EuSetting(host.widgetsTitle, host.widgetsWords)) else emptyList()),
         ) {
             EuSettingAnchor("Units and clock") {
                 val u = store.units
@@ -483,8 +483,8 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                     com.eumeter.look.EuTonesRow(Modifier.padding(horizontal = 8.dp))
                 }
             }
-            EuSettingAnchor("Widgets") {
-                // The home-screen widgets, offered from here (the phone's launcher's own "add" sheet does the placing).
+            EuSettingAnchor(host.widgetsTitle) {
+                // The home-screen widgets, offered from here (the phone's launcher's own "add" sheet does the placing); the desktop's tray icon.
                 host.WidgetsFold()
             }
         },
@@ -664,21 +664,21 @@ private fun ConditionEditor(c: Condition, units: Units, isNew: Boolean, onCancel
         // Why Save is greyed, in words: it was a dead button with no reason given.
         if (name.isBlank()) Note("Give it a name to save it (say, “Run”).")
         if (bad.isNotEmpty()) Text("Not a number: ${bad.joinToString(", ")}. Leave a limit empty for none.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        OutlinedTextField(name, { name = it }, field, singleLine = true, label = { EuLabel("Name") })
+        com.eumeter.look.EuOutlinedTextField(name, { name = it }, field, singleLine = true, label = { EuLabel("Name") })
         Row {
             // Plain text keyboards: a number pad has no minus, and frost has.
-            OutlinedTextField(min, { min = it }, Modifier.weight(1f).padding(start = 8.dp, end = 4.dp, top = 4.dp), singleLine = true, label = { Text("From ${units.temp.label}") })
-            OutlinedTextField(max, { max = it }, Modifier.weight(1f).padding(start = 4.dp, end = 8.dp, top = 4.dp), singleLine = true, label = { Text("Up to ${units.temp.label}") })
+            com.eumeter.look.EuOutlinedTextField(min, { min = it }, Modifier.weight(1f).padding(start = 8.dp, end = 4.dp, top = 4.dp), singleLine = true, label = { Text("From ${units.temp.label}") })
+            com.eumeter.look.EuOutlinedTextField(max, { max = it }, Modifier.weight(1f).padding(start = 4.dp, end = 8.dp, top = 4.dp), singleLine = true, label = { Text("Up to ${units.temp.label}") })
         }
         SwitchRow("Dry", dry) { dry = it }
 
         Section("More")
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             wind, { wind = it }, field, singleLine = true, label = { Text("Wind under (${units.wind.label})") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         )
         SwitchRow("Daylight only", daylight) { daylight = it }
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             hours, { hours = it }, field, singleLine = true, label = { Text("Shortest window (hours)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )

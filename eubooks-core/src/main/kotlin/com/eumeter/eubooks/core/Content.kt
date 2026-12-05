@@ -1,0 +1,105 @@
+package com.eumeter.eubooks.core
+
+/**
+ * A BOOK AS THE READER LAYS IT OUT — whatever its format (EPUB now; TXT,
+ * MOBI/AZW3, FB2 to come): chapters in reading order, each a run of blocks.
+ *
+ * Every chapter has one plain [Chapter.text]: its blocks' texts joined with
+ * "\n" (a picture counts as one U+FFFC). That text is what highlights point
+ * into ([Anchor.start]/[Anchor.end]) and what the Kindle placer searches
+ * ([BookText]), so a highlight placed by the import and one made by a finger
+ * are the same kind of thing.
+ */
+class Chapter(
+    /** The chapter's file inside the book (for links and the contents). */
+    val href: String,
+    val blocks: List<Block>,
+    /** Element ids → offset in [text]: where a link "chapter.xhtml#note3" lands. */
+    val ids: Map<String, Int>,
+) {
+    val text: String
+    /** Where each block starts in [text]. */
+    val starts: IntArray
+
+    init {
+        val sb = StringBuilder()
+        starts = IntArray(blocks.size)
+        for ((i, b) in blocks.withIndex()) {
+            if (i > 0) sb.append('\n')
+            starts[i] = sb.length
+            sb.append(b.text)
+        }
+        text = sb.toString()
+    }
+
+    /** The block holding text offset [offset] (the last one starting at or before it). */
+    fun blockAt(offset: Int): Int {
+        var lo = 0; var hi = starts.size - 1
+        if (hi < 0) return -1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (starts[mid] <= offset) lo = mid else hi = mid - 1
+        }
+        return lo
+    }
+}
+
+sealed interface Block {
+    val text: String
+}
+
+/** How a paragraph stands: its role, nesting, alignment. */
+enum class ParaKind { BODY, H1, H2, H3, H4, H5, H6, QUOTE, ITEM, PRE, CAPTION }
+
+/** A styled range of a paragraph's text. */
+data class Style(
+    val start: Int,
+    val end: Int,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val mono: Boolean = false,
+    val sup: Boolean = false,
+    val sub: Boolean = false,
+    val underline: Boolean = false,
+    val strike: Boolean = false,
+    /** A link: "other.xhtml#id" resolved against the book, or an outside "https://…". */
+    val href: String? = null,
+)
+
+data class Para(
+    override val text: String,
+    val styles: List<Style> = emptyList(),
+    val kind: ParaKind = ParaKind.BODY,
+    /** Nesting: list depth, quote depth. */
+    val depth: Int = 0,
+    val center: Boolean = false,
+    /** A list item's marker ("•", "3.") drawn before it; not part of [text]. */
+    val marker: String = "",
+) : Block
+
+/** A picture: [src] is the path inside the book. */
+data class Picture(val src: String, val alt: String = "") : Block {
+    override val text: String get() = "￼"
+}
+
+data object Rule : Block {
+    override val text: String get() = ""
+}
+
+data class TocEntry(val title: String, val chapter: Int, val offset: Int, val depth: Int)
+
+/** What every book format gives the reader. */
+interface Book {
+    val title: String
+    val authors: List<String>
+    val language: String
+    val chapters: List<Chapter>
+    val toc: List<TocEntry>
+    /** The bytes of a picture or other file inside the book, by its path; null when there is none. */
+    fun resource(path: String): ByteArray?
+    /** The cover picture's path, if the book names one. */
+    val cover: String?
+
+    /** The book's words for searching and for placing imported highlights. */
+    fun bookText(): BookText = BookText(chapters.map { it.text })
+}

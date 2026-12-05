@@ -144,7 +144,11 @@ fun StartScreen(win: Win) {
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.foundation.Image(painterResource("euview-icon.png"), contentDescription = null, modifier = Modifier.size(44.dp))
-                    Text("euview", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 12.dp))
+                    // the name, and the family's line for it (eumeter's is "know thyself"; Jim, 2026-11-26)
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text("euview", style = MaterialTheme.typography.headlineSmall)
+                        Text(com.eumeter.common.EuApps.EUVIEW.motto, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     EuTooltipBox("Choose files with the system's dialog (Ctrl+O)", mouse = true) {
@@ -175,7 +179,7 @@ fun StartScreen(win: Win) {
                         }) { EuLabel("Clear recents") }
                     }
                     // (a list short enough to see whole needs no search — but the key must always find its field)
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = query, onValueChange = { query = it }, singleLine = true,
                         placeholder = { Text("Search recent files") },
                         leadingIcon = { Icon(EuIcons.Search, contentDescription = null) },
@@ -229,12 +233,12 @@ private fun RecentRow(win: Win, r: DeskRecent, gone: Boolean, now: Long) {
             IconButton(onClick = { menu = true }) { Icon(EuIcons.More, contentDescription = "More for ${r.name}", tint = muted) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (!gone) {
-                    DropdownMenuItem(text = { EuLabel("Open") }, onClick = { menu = false; open() })
-                    DropdownMenuItem(text = { EuLabel("Open with…") }, onClick = { menu = false; win.askOpenWith(PathSource(f)) })
-                    DropdownMenuItem(text = { EuLabel("Show in folder") }, onClick = { menu = false; win.showInFolder(PathSource(f)) })
+                    com.eumeter.look.EuMenuItem(text = { EuLabel("Open") }, onClick = { menu = false; open() })
+                    com.eumeter.look.EuMenuItem(text = { EuLabel("Open with…") }, onClick = { menu = false; win.askOpenWith(PathSource(f)) })
+                    com.eumeter.look.EuMenuItem(text = { EuLabel("Show in folder") }, onClick = { menu = false; win.showInFolder(PathSource(f)) })
                 }
-                DropdownMenuItem(text = { EuLabel("Copy path") }, onClick = { menu = false; win.copyText(r.path); win.chips.say("Copied: ${r.path}") })
-                DropdownMenuItem(text = { EuLabel("Remove from recents") }, onClick = { menu = false; Session.forget(r.path) })
+                com.eumeter.look.EuMenuItem(text = { EuLabel("Copy path") }, onClick = { menu = false; win.copyText(r.path); win.chips.say("Copied: ${r.path}") })
+                com.eumeter.look.EuMenuItem(text = { EuLabel("Remove from recents") }, onClick = { menu = false; Session.forget(r.path) })
             }
         }
     }

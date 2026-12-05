@@ -364,7 +364,7 @@ fun RoutineEditorScreen(
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = d.name,
                 onValueChange = { draft = d.copy(name = it) },
                 label = { Text("Name") },
@@ -428,19 +428,19 @@ fun RoutineEditorScreen(
                 Box {
                     TextButton(onClick = { alsoMenu = true }) { EuLabel("Also when…") }
                     DropdownMenu(expanded = alsoMenu, onDismissRequest = { alsoMenu = false }) {
-                        DropdownMenuItem(text = { EuLabel("At a time") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Time(17, 0) })
-                        DropdownMenuItem(text = { EuLabel("When an alarm is turned off") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Alarm(null) })
-                        if (familyOffers.isNotEmpty()) DropdownMenuItem(text = { EuLabel("From an app") }, onClick = {
+                        com.eumeter.look.EuMenuItem(text = { EuLabel("At a time") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Time(17, 0) })
+                        com.eumeter.look.EuMenuItem(text = { EuLabel("When an alarm is turned off") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Alarm(null) })
+                        if (familyOffers.isNotEmpty()) com.eumeter.look.EuMenuItem(text = { EuLabel("From an app") }, onClick = {
                             alsoMenu = false
                             familyOffers.firstOrNull { it.triggers.isNotEmpty() }?.let { o ->
                                 editingTrigger = -1 to RoutineTrigger.Family(o.app, o.triggers.first().id, label = o.triggers.first().label)
                             }
                         })
                         if (rooms.any { it.usesSessions }) {
-                            DropdownMenuItem(text = { EuLabel("When a room's session starts") }, onClick = { alsoMenu = false; pickRoomCall = true })
-                            DropdownMenuItem(text = { EuLabel("When a room's session ends") }, onClick = { alsoMenu = false; pickRoomCall = false })
+                            com.eumeter.look.EuMenuItem(text = { EuLabel("When a room's session starts") }, onClick = { alsoMenu = false; pickRoomCall = true })
+                            com.eumeter.look.EuMenuItem(text = { EuLabel("When a room's session ends") }, onClick = { alsoMenu = false; pickRoomCall = false })
                         }
-                        if (routines.any { it.uid != d.uid }) DropdownMenuItem(text = { EuLabel("After another routine") }, onClick = { alsoMenu = false; pickCaller = true })
+                        if (routines.any { it.uid != d.uid }) com.eumeter.look.EuMenuItem(text = { EuLabel("After another routine") }, onClick = { alsoMenu = false; pickCaller = true })
                     }
                 }
                 // ONLY IF (§11.2): one row; the whole condition is its sentence.
@@ -963,7 +963,7 @@ private fun StepDialog(
                         RecordMode.ADD, RecordMode.NUMBER -> {
                             var text by remember(record.id, record.mode) { mutableStateOf(record.number?.let(::num) ?: if (record.mode == RecordMode.ADD) "1" else "") }
                             LaunchedEffect(Unit) { if (record.mode == RecordMode.ADD && record.number == null) s = record.copy(number = 1.0) }
-                            OutlinedTextField(
+                            com.eumeter.look.EuOutlinedTextField(
                                 value = text,
                                 onValueChange = { v -> text = v; s = record.copy(number = v.trim().replace(',', '.').toDoubleOrNull()) },
                                 label = { Text(if (record.mode == RecordMode.ADD) "Add" else "Value") },
@@ -983,7 +983,7 @@ private fun StepDialog(
                                 }
                             }
                             when (record.textMode) {
-                                TextMode.FIXED -> OutlinedTextField(
+                                TextMode.FIXED -> com.eumeter.look.EuOutlinedTextField(
                                     value = record.text,
                                     onValueChange = { s = record.copy(text = it) },
                                     label = { Text("Text") },
@@ -991,7 +991,7 @@ private fun StepDialog(
                                 )
                                 TextMode.CYCLE, TextMode.BY_TIME -> {
                                     var text by remember(record.id, record.textMode) { mutableStateOf(record.list.joinToString("\n")) }
-                                    OutlinedTextField(
+                                    com.eumeter.look.EuOutlinedTextField(
                                         value = text,
                                         onValueChange = { v -> text = v; s = record.copy(list = v.split('\n')) },
                                         label = { Text(if (record.textMode == TextMode.CYCLE) "One per line, in order" else "One per line: HH:mm=value") },
@@ -1221,7 +1221,7 @@ fun RoutineAskScreen(
                 PanelInputType.NUMERIC, PanelInputType.INTEGER -> {
                     var text by remember { mutableStateOf("") }
                     val v = text.trim().replace(',', '.').toDoubleOrNull()
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = text, onValueChange = { text = it },
                         label = { Text("Value" + (m.unit?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")) },
                         singleLine = true,
@@ -1249,7 +1249,7 @@ fun RoutineAskScreen(
                 }
                 PanelInputType.STRING -> {
                     var text by remember { mutableStateOf("") }
-                    OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Text") }, modifier = Modifier.fillMaxWidth())
+                    com.eumeter.look.EuOutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Text") }, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(12.dp))
                     FilledTonalButton(enabled = text.isNotBlank(), onClick = { onAnswer(null, null, null, text.trim()) }) { EuLabel("Save") }
                 }

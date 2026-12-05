@@ -24,13 +24,15 @@ class TabLender(
     private val now: () -> Long = System::currentTimeMillis,
     private val key: () -> String = TabWire::key,
     /** Speaks to [host]; false when it isn't there. */
-    private val tell: (host: String, say: JSONObject) -> Boolean = { host, o -> FamilySocket.ask(XdgPaths.socket(host), o)?.optBoolean("ok") == true },
+    private val tell: (host: String, say: JSONObject) -> Boolean = { host, o -> FamilySocket.ask(TabDoor.socket(host), o)?.optBoolean("ok") == true },
     /** The page of [tab] for its new place: its window's X id, or 0. Null: it cannot be lent now. */
     private val lend: (tab: String, host: String, how: How) -> Long? = { _, _, _ -> 0L },
     /** The host says where the page of [tab] stands. */
     private val place: (tab: String, at: TabWire.Place) -> Unit = { _, _ -> },
     /** [tab] is home again. */
     private val home: (tab: String, why: Why) -> Unit = { _, _ -> },
+    /** The person clicked notification [id] the host showed for [tab] (the host has come forward with it chosen). */
+    private val clicked: (tab: String, id: String) -> Unit = { _, _ -> },
 ) {
     /** [CLOSED_THERE]: the person closed it in the host, so it closes (asking first when it has something unsaved). */
     enum class Why { GIVEN_BACK, CLOSED_THERE, RECALLED, HOST_GONE, QUIT_TO_OTHER_WINDOW, QUIT_TO_OWN_WINDOW }
@@ -76,6 +78,10 @@ class TabLender(
     @Synchronized
     fun cancel(ticket: String) { tickets.remove(ticket) }
 
+    /** The tabs that may be handed over (euhome's list). */
+    @Synchronized
+    fun tabs(): List<Tab> = tabs.values.toList()
+
     /** Where [tab] is: the host's name, or null at home. */
     @Synchronized
     fun hostOf(tab: String): String? = lent[tab]?.host
@@ -114,6 +120,11 @@ class TabLender(
                 pins.values.removeIf { it.first == say.tab && it.second == l.host }
                 if (!say.on) FamilySocket.ok(owner)
                 else key().let { pins[it] = say.tab to l.host; FamilySocket.ok(owner).put("pin", it) }
+            }
+            is Say.Clicked -> {
+                synchronized(this) { held(say.tab, say.lease) } ?: return FamilySocket.err("no lease")
+                clicked(say.tab, say.id)
+                FamilySocket.ok(owner)
             }
             is Say.Back -> {
                 synchronized(this) { held(say.tab, say.lease) ?: return FamilySocket.err("no lease"); lent.remove(say.tab) }
@@ -161,6 +172,27 @@ class TabLender(
         tell(l.host, TabWire.json(Say.Recall(tab, l.lease)))     // a host that isn't there has nothing to take down
         home(tab, Why.RECALLED)
         return true
+    }
+
+    /** Something new in [tab] while it is lent ([on]), or no longer: its host's tab wears the family's orb (TabWire `badge`). */
+    fun badge(tab: String, on: Boolean) {
+        val l = synchronized(this) { lent[tab] } ?: return
+        tell(l.host, TabWire.json(Say.Badge(tab, l.lease, on)))
+    }
+
+    /**
+     * A notification of this app's while [tab] is lent: the host shows it as its own (TabWire `notify`). True when it
+     * did; false when [tab] is not lent or the host did not (an older host, gone): the caller then stays silent.
+     */
+    fun notify(tab: String, id: String, title: String, body: String, urgent: Boolean, sub: String? = null): Boolean {
+        val l = synchronized(this) { lent[tab] } ?: return false
+        return tell(l.host, TabWire.json(Say.Notify(tab, l.lease, id, TabWire.title(title), TabWire.body(body), urgent, sub)))
+    }
+
+    /** That thing was seen here: the host takes its notification down. */
+    fun unnotify(tab: String, id: String) {
+        val l = synchronized(this) { lent[tab] } ?: return
+        tell(l.host, TabWire.json(Say.Unnotify(tab, l.lease, id)))
     }
 
     /** [tab] is closed for good. */

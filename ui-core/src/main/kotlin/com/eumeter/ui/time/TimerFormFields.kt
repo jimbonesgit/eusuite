@@ -59,7 +59,7 @@ fun TimerFormFields(
     // The automatic name is not a name the person gave: the field shows it empty.
     val autoNamed = name.isBlank() || isAutoTimerName(name)
     Spacer(Modifier.height(4.dp))
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value         = if (autoNamed) "" else name,
         onValueChange = onName,
         label         = { Text("Name (optional)") },
@@ -94,7 +94,7 @@ fun TimerFormFields(
             TextButton(onClick = { open = true }) { EuLabel("More") }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 extras.forEach { (label, reveal) ->
-                    DropdownMenuItem(text = { EuLabel(label) }, onClick = { open = false; reveal() })
+                    com.eumeter.look.EuMenuItem(text = { EuLabel(label) }, onClick = { open = false; reveal() })
                 }
             }
         }
@@ -126,7 +126,7 @@ fun TimerLengthField(
     if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
     var focused by remember { mutableStateOf(false) }
     val secs = parseTimerLength(value)
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value           = field,
         onValueChange   = { field = it; if (it.text != value) onValueChange(it.text) },
         label           = { Text("Length") },

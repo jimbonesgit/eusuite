@@ -265,7 +265,7 @@ fun MetricEditorScreen(
             if (form.inputType != PanelInputType.SPACER && form.inputType != PanelInputType.ALARM &&
                 form.inputType != PanelInputType.TIMER && !form.isSingleReminder
             ) {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = form.name,
                     onValueChange = { onFormChange(form.copy(name = it)) },
                     label         = { Text("Name") },
@@ -348,7 +348,7 @@ fun MetricEditorScreen(
                         expanded         = typeSwitchExpanded,
                         onExpandedChange = { typeSwitchExpanded = it },
                     ) {
-                        OutlinedTextField(
+                        com.eumeter.look.EuOutlinedTextField(
                             value          = typeLabel(form.inputType),
                             onValueChange  = {},
                             readOnly       = true,
@@ -362,7 +362,7 @@ fun MetricEditorScreen(
                             onDismissRequest = { typeSwitchExpanded = false },
                         ) {
                             textFamily.forEach { type ->
-                                DropdownMenuItem(
+                                com.eumeter.look.EuMenuItem(
                                     text    = { EuLabel(typeLabel(type)) },
                                     onClick = {
                                         if (form.inputType != type) onFormChange(form.copy(inputType = type).withTypeDefaults())
@@ -373,7 +373,7 @@ fun MetricEditorScreen(
                         }
                     }
                 } else if (hasEntries) {
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value          = typeLabel(form.inputType),
                         onValueChange  = {},
                         readOnly       = true,
@@ -388,7 +388,7 @@ fun MetricEditorScreen(
                         expanded         = typeMenuExpanded,
                         onExpandedChange = { typeMenuExpanded = it },
                     ) {
-                        OutlinedTextField(
+                        com.eumeter.look.EuOutlinedTextField(
                             value         = typeLabel(form.inputType),
                             onValueChange = {},
                             readOnly      = true,
@@ -405,7 +405,7 @@ fun MetricEditorScreen(
                             PanelInputType.entries
                                 .filter { it != PanelInputType.INTEGER && it != PanelInputType.ROOM }
                                 .forEach { type ->
-                                    DropdownMenuItem(
+                                    com.eumeter.look.EuMenuItem(
                                         text    = { EuLabel(typeLabel(type)) },
                                         onClick = {
                                             if (form.inputType != type) onFormChange(form.copy(inputType = type).withTypeDefaults())
@@ -425,6 +425,7 @@ fun MetricEditorScreen(
                 form           = form,
                 on             = onFormChange,
                 onCreateSurvey = if (isNew) onCreateSurvey else null,
+                metricUid      = if (isNew) null else metricUid,
             )
 
             if (attempted || error != null) problem?.let { err ->
@@ -483,6 +484,8 @@ private fun MetricTypeFields(
     form: MetricForm,
     on: (MetricForm) -> Unit,
     onCreateSurvey: (() -> Unit)?,
+    /** Edit: the metric's uid, so its built goal can be judged on its own entries. */
+    metricUid: String? = null,
 ) {
     fun up(block: MetricForm.() -> MetricForm) = on(form.block())
     // The room's colour, for every picker below, when this store IS a room.
@@ -525,7 +528,7 @@ private fun MetricTypeFields(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value         = form.unit,
                 onValueChange = { up { copy(unit = it) } },
                 label         = { Text("Unit (optional, e.g. min, km)") },
@@ -549,7 +552,7 @@ private fun MetricTypeFields(
             )
             Spacer(Modifier.height(4.dp))
             if (form.entryMethod == "tap" && form.accumulate) {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = form.tapIncrement,
                     onValueChange = { up { copy(tapIncrement = it) } },
                     label         = { Text("Tap increment") },
@@ -560,14 +563,14 @@ private fun MetricTypeFields(
             }
             if (form.entryMethod == "slider") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value         = form.sliderMin,
                         onValueChange = { up { copy(sliderMin = it) } },
                         label         = { Text("Slider min") },
                         singleLine    = true,
                         modifier      = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value         = form.sliderMax,
                         onValueChange = { up { copy(sliderMax = it) } },
                         label         = { Text("Slider max") },
@@ -605,11 +608,11 @@ private fun MetricTypeFields(
                             expanded         = sliderScaleMenuOpen,
                             onDismissRequest = { sliderScaleMenuOpen = false },
                         ) {
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text    = { EuLabel("Linear") },
                                 onClick = { up { copy(sliderScale = "linear") }; sliderScaleMenuOpen = false },
                             )
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text    = { EuLabel("Log") },
                                 onClick = { up { copy(sliderScale = "log") }; sliderScaleMenuOpen = false },
                             )
@@ -736,7 +739,9 @@ private fun MetricTypeFields(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            if (form.boolGoalType.isBlank()) {
+            if (form.goalExprJson != null) {
+                // A built goal stands in for these fields (its row is below, with the way back).
+            } else if (form.boolGoalType.isBlank()) {
                 AddGoalButton {
                     up {
                         val first = if (entryBehavior == "timestamped") "count" else "target"
@@ -781,7 +786,7 @@ private fun MetricTypeFields(
             }
             if (form.boolGoalType == "count") {
                 Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = form.boolGoalCount,
                     onValueChange = { up { copy(boolGoalCount = it) } },
                     label         = { Text("Times per period") },
@@ -792,7 +797,7 @@ private fun MetricTypeFields(
             }
             if (form.boolGoalType == "frequency") {
                 Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = form.boolGoalFrequencyCount,
                     onValueChange = { up { copy(boolGoalFrequencyCount = it) } },
                     label         = { Text("Qualifying periods") },
@@ -842,7 +847,7 @@ private fun MetricTypeFields(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = newOption,
                     onValueChange = { newOption = it },
                     label         = { Text("Add option") },
@@ -876,7 +881,9 @@ private fun MetricTypeFields(
             Spacer(Modifier.height(4.dp))
             PeriodResetFields(form = form, on = on, isEvent = form.entryBehavior == "timestamped")
             Spacer(Modifier.height(8.dp))
-            if (form.satisfactionCount.isBlank()) {
+            if (form.goalExprJson != null) {
+                // A built goal stands in for these fields (its row is below, with the way back).
+            } else if (form.satisfactionCount.isBlank()) {
                 AddGoalButton { up { copy(satisfactionCount = "1") } }
             } else {
                 SegmentedSelector(
@@ -888,7 +895,7 @@ private fun MetricTypeFields(
             }
             if (form.satisfactionCount.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = form.satisfactionCount,
                     onValueChange = { up { copy(satisfactionCount = it) } },
                     label         = { Text("Goal: entries in period") },
@@ -908,7 +915,9 @@ private fun MetricTypeFields(
             Spacer(Modifier.height(4.dp))
             PeriodResetFields(form = form, on = on, isEvent = form.entryBehavior == "timestamped")
             Spacer(Modifier.height(8.dp))
-            if (form.satisfactionCount.isBlank()) {
+            if (form.goalExprJson != null) {
+                // A built goal stands in for these fields (its row is below, with the way back).
+            } else if (form.satisfactionCount.isBlank()) {
                 AddGoalButton { up { copy(satisfactionCount = "1") } }
             } else {
                 SegmentedSelector(
@@ -920,7 +929,7 @@ private fun MetricTypeFields(
             }
             if (form.satisfactionCount.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = form.satisfactionCount,
                     onValueChange = { up { copy(satisfactionCount = it) } },
                     label         = { Text("Goal: entries in period") },
@@ -945,7 +954,7 @@ private fun MetricTypeFields(
                     expanded         = surveyMenuExpanded,
                     onExpandedChange = { surveyMenuExpanded = it },
                 ) {
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value         = surveys.firstOrNull { it.first == form.surveyId }?.second ?: "",
                         onValueChange = {},
                         readOnly      = true,
@@ -959,7 +968,7 @@ private fun MetricTypeFields(
                         onDismissRequest = { surveyMenuExpanded = false },
                     ) {
                         surveys.forEach { (id, title) ->
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text    = { EuLabel(title) },
                                 onClick = {
                                     up { copy(surveyId = id, name = name.ifBlank { title }) }
@@ -973,7 +982,7 @@ private fun MetricTypeFields(
             } else {
                 // Edit mode: the questionnaire link is fixed at creation and
                 // edited in the survey builder, not here.
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = surveys.firstOrNull { it.first == form.surveyId }?.second
                         ?: if (form.surveyId > 0) "(deleted survey)" else "",
                     onValueChange = {},
@@ -986,6 +995,8 @@ private fun MetricTypeFields(
             Spacer(Modifier.height(8.dp))
             PeriodResetFields(form = form, on = on, isEvent = false)
             Spacer(Modifier.height(8.dp))
+            // A built goal stands in for these fields (its row is below, with the way back).
+            if (form.goalExprJson == null) {
             SegmentedSelector(
                 label    = "Goal",
                 options  = listOf("" to "None", "count" to "Completions"),
@@ -996,7 +1007,7 @@ private fun MetricTypeFields(
             )
             if (form.satisfactionCount.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = form.satisfactionCount,
                     onValueChange = { up { copy(satisfactionCount = it) } },
                     label         = { Text("Goal: completions in period") },
@@ -1004,6 +1015,7 @@ private fun MetricTypeFields(
                     modifier      = Modifier.fillMaxWidth(),
                 )
             }
+            } // no built goal
         }
         PanelInputType.SPACER -> {
             // Spacer colour is handled in the shared colour section below.
@@ -1163,9 +1175,21 @@ private fun MetricTypeFields(
         PanelInputType.NUMERIC, PanelInputType.INTEGER, PanelInputType.DURATION -> form.accumulate
         else -> form.entryBehavior == "timestamped"
     }
-    if (hasGoal) {
+    if (hasGoal && form.goalExprJson == null) {
         GoalPeriodExpander(form = form, on = on, isEvent = isEvent)
     }
+
+    // ── The built goal (docs/GOAL_LOGIC_SPEC.md Part 10.9) ───────────────────
+    // With one, this row is the goal in a sentence and "Edit goal…", and the
+    // simple fields above step aside; without one it is a quiet "Build a
+    // goal…" under them. Judged on the metric's own entries when it has any.
+    val goalData = remember(metricUid, store) { metricUid?.let { HomeAdapter(store).metricWithEntries(it) } }
+    com.eumeter.ui.goal.MetricGoalField(
+        form     = form,
+        onGoal   = { g -> up { copy(goalExprJson = g) } },
+        metricId = goalData?.first?.id ?: 0L,
+        entries  = goalData?.second,
+    )
 
     Spacer(Modifier.height(12.dp))
 
@@ -1193,7 +1217,7 @@ private fun MetricTypeFields(
     if (!showDisplayName) {
         TextButton(onClick = { showDisplayName = true }) { EuLabel("+ Home screen label") }
     } else {
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value         = form.displayName,
             onValueChange = { up { copy(displayName = it) } },
             label         = { Text("Home screen label") },
@@ -1207,7 +1231,7 @@ private fun MetricTypeFields(
     if (!showDescription) {
         TextButton(onClick = { showDescription = true }) { EuLabel("+ Description") }
     } else {
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value         = form.description,
             onValueChange = { up { copy(description = it) } },
             label         = { Text("Description") },
@@ -1267,6 +1291,19 @@ private fun MetricTypeFields(
         )
         Spacer(Modifier.height(8.dp))
     }
+    // ── Tile look: colour and/or bar, and what each follows ──────────────
+    if (com.eumeter.ui.panel.tileLookApplies(form.inputType)) {
+        com.eumeter.ui.panel.TileLookEditor(
+            channels        = form.tileChannels,
+            onChange        = { ch -> up { copy(tileChannels = ch) } },
+            completeColor   = com.eumeter.ui.util.parseColorOrDefault(form.completeColorHex.ifBlank { null }, com.eumeter.ui.theme.AmberGlow),
+            incompleteColor = com.eumeter.ui.util.parseColorOrDefault(form.incompleteColorHex.ifBlank { null }, com.eumeter.ui.theme.TileGround.unlit),
+            name            = form.displayName.ifBlank { form.name },
+            unit            = form.unit,
+            valueRange      = form.sliderMin.toDoubleOrNull()?.let { lo -> form.sliderMax.toDoubleOrNull()?.let { hi -> lo to hi } },
+            goalOwner       = remember(form) { com.eumeter.ui.goal.goalOwnerOfForm(form, goalData?.first?.id ?: 0L) },
+        )
+    }
     // Standing notes are always editable — the edit-lock choice is hidden.
     if (!form.inputType.isNoteLike) {
         SegmentedSelector(
@@ -1279,7 +1316,7 @@ private fun MetricTypeFields(
             onSelect = { up { copy(editLockMode = it) } },
         )
         if (form.editLockMode == "GRACE_WINDOW") {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value         = form.editGraceMinutes,
                 onValueChange = { up { copy(editGraceMinutes = it) } },
                 label         = { Text("Grace window (minutes)") },
@@ -1336,6 +1373,8 @@ private fun NumericGoalFields(
     valueLabel: String = "Target value",
 ) {
     fun up(block: MetricForm.() -> MetricForm) = on(form.block())
+    // A built goal stands in for these fields (its row is further down, with the way back).
+    if (form.goalExprJson != null) return
     if (form.numericGoalType == "none") {
         AddGoalButton { up { copy(numericGoalType = "threshold") } }
         return
@@ -1369,7 +1408,7 @@ private fun NumericGoalFields(
     }
     if (form.numericGoalType in setOf("count", "threshold")) {
         Spacer(Modifier.height(4.dp))
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value         = form.goalValue,
             onValueChange = { up { copy(goalValue = it) } },
             label         = { Text(if (form.numericGoalType == "count") "Target entries" else valueLabel) },
@@ -1436,7 +1475,7 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
         // reminder name, it's just one"): the words are the message and the
         // panel's name; left empty, it is called after its time. The
         // switch lives on the panel — a tap arms it — not here.
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value         = item.text,
             onValueChange = { v -> updateItem { copy(text = v) } },
             label         = { Text("Reminder") },
@@ -1544,7 +1583,7 @@ private fun AlarmTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
     val autoNamed = form.name.isBlank() ||
         com.eumeter.ui.time.isAutoAlarmNameFor(form.name, com.eumeter.ui.util.firstAlarmTime(form.alarmItems))
     Spacer(Modifier.height(4.dp))
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value         = if (autoNamed) "" else form.name,
         onValueChange = { v -> up { copy(name = v) } },
         label         = { Text("Name (optional)") },
@@ -1562,7 +1601,7 @@ private fun AlarmTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
     if ("message" in revealed) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value         = form.alarmMessage,
                 onValueChange = { v -> up { copy(alarmMessage = v) } },
                 label         = { Text("Message on ring") },
@@ -1623,7 +1662,7 @@ private fun AlarmTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
             )
         }
         if (snoozeOn) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value         = form.alarmSnooze,
                 onValueChange = { v -> up { copy(alarmSnooze = v) } },
                 label         = { Text("Minutes (comma for several)") },
@@ -1708,11 +1747,11 @@ private fun PeriodResetFields(
                             )
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text    = { EuLabel("No (default)") },
                                 onClick = { up { copy(resetValue = "false") }; menuOpen = false },
                             )
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text    = { EuLabel("Yes") },
                                 onClick = { up { copy(resetValue = "true") }; menuOpen = false },
                             )
@@ -1749,7 +1788,7 @@ private fun PeriodResetFields(
 private fun PeriodResetSubFields(form: MetricForm, on: (MetricForm) -> Unit) {
     fun up(block: MetricForm.() -> MetricForm) = on(form.block())
     if (form.resetMode == "rolling") {
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value         = form.periodValue,
             onValueChange = { up { copy(periodValue = it) } },
             label         = { Text("Every") },
@@ -1776,7 +1815,7 @@ private fun PeriodResetSubFields(form: MetricForm, on: (MetricForm) -> Unit) {
             selected = form.fixedPeriodType,
             onSelect = { up { copy(fixedPeriodType = it) } },
         )
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value         = form.fixedPeriodTime,
             onValueChange = { up { copy(fixedPeriodTime = it) } },
             label         = { Text("At time (HH:MM)") },
@@ -1863,7 +1902,7 @@ private fun PeriodGoalFields(form: MetricForm, on: (MetricForm) -> Unit) {
         onSelect = { up { copy(goalPeriodMode = it) } },
     )
     if (form.goalPeriodMode != "fixed") {
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value         = form.goalPeriodValue,
             onValueChange = { up { copy(goalPeriodValue = it) } },
             label         = { Text("Every") },
@@ -1890,7 +1929,7 @@ private fun PeriodGoalFields(form: MetricForm, on: (MetricForm) -> Unit) {
             selected = form.goalPeriodFixedType,
             onSelect = { up { copy(goalPeriodFixedType = it) } },
         )
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value         = form.goalPeriodFixedTime,
             onValueChange = { up { copy(goalPeriodFixedTime = it) } },
             label         = { Text("At time (HH:MM)") },
@@ -2018,7 +2057,7 @@ internal fun HexField(initial: String?, onCommit: (String) -> Unit) {
     var text by remember { mutableStateOf(initial?.removePrefix("#").orEmpty()) }
     var error by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = text,
             onValueChange = { text = it.trim().take(7); error = false },
             singleLine = true,

@@ -83,4 +83,16 @@ class PlainTest {
         // a language without a country says nothing about units: metric
         assertEquals(Units(), unitsFor(Locale.ENGLISH))
     }
+
+    @Test fun unitsFollowThePlacesZone() {
+        assertEquals(Units(), com.eumeter.euweather.core.unitsForZone("Europe/Berlin"))
+        assertEquals(Units(TempUnit.F, WindUnit.MPH, RainUnit.IN), com.eumeter.euweather.core.unitsForZone("America/Indiana/Indianapolis"))
+        assertEquals(Units(TempUnit.F, WindUnit.MPH, RainUnit.IN), com.eumeter.euweather.core.unitsForZone("Pacific/Honolulu"))
+        assertEquals(Units(TempUnit.C, WindUnit.MPH, RainUnit.MM), com.eumeter.euweather.core.unitsForZone("Europe/London"))
+        assertEquals(Units(), com.eumeter.euweather.core.unitsForZone("America/Toronto"))
+        assertEquals(Units(), com.eumeter.euweather.core.unitsForZone("Europe/Dublin"))
+        assertEquals(null, com.eumeter.euweather.core.unitsForZone("UTC"))
+        assertEquals(null, com.eumeter.euweather.core.unitsForZone("Etc/GMT+2"))
+        assertEquals(null, com.eumeter.euweather.core.unitsForZone(null))
+    }
 }

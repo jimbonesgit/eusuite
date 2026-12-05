@@ -51,9 +51,29 @@ object RecordMap {
         val uid: String, val name: String, val type: String, val archived: Boolean, val drawerUid: String?,
         val createdAt: Long, val updatedAt: Long, val entries: Int, val lastEntryAt: Long, val untitled: Boolean,
         val record: String,
+        /** Its entries (a note's versions) per session they were written in: session uid → tally; "" = outside any session. */
+        val bySession: Map<String, RecordScan.Tally> = emptyMap(),
+        /** Its newest row is a blank slate (a reset: a session began or ended, or a period turned): eumeter shows it empty now. */
+        val emptyNow: Boolean = false,
     ) {
         val changed: Long get() = maxOf(updatedAt, lastEntryAt, createdAt)
         val noun: String get() = RecordAsk.noun(type)
+        /** The sessions it has entries in (uids). */
+        val sessionUids: Set<String> get() = bySession.filter { it.key.isNotEmpty() && it.value.count > 0 }.keys
+    }
+
+    /**
+     * A SITTING IN A ROOM (rooms with sessions on): from its start to its end, with pauses. Every entry made while
+     * it ran carries its uid. [endedAt] null = open now. [device]/[person]: who started it, from the writers registry.
+     */
+    data class Session(
+        val uid: String, val roomUid: String, val startedAt: Long, val endedAt: Long?,
+        val pausedMs: Long, val pausedSince: Long?, val writerId: String, val device: String?, val person: String?,
+    ) {
+        val open: Boolean get() = endedAt == null
+        /** Time it ran, pauses left out ([now] for an open one). */
+        fun ranMs(now: Long = System.currentTimeMillis()): Long =
+            ((endedAt ?: now) - startedAt - pausedMs - (if (endedAt == null) pausedSince?.let { now - it } ?: 0L else 0L)).coerceAtLeast(0L)
     }
 
     data class Cabinet(val uid: String, val name: String, val parentUid: String?, val record: String, val updatedAt: Long) {
@@ -68,7 +88,16 @@ object RecordMap {
         /** The room it sits in (a nested room); null = the main record. */
         val parentRoom: String?,
         val updatedAt: Long,
-    )
+        /** Sessions are on in this room (eumeter's `requireSession`; absent = on, as eumeter reads it). */
+        val usesSessions: Boolean = false,
+        /** Each session starts — and its end leaves — a blank slate (`sessionCleanSlate`, default on). */
+        val cleanSlate: Boolean = true,
+        /** Its sessions, newest first; discarded ones left out. */
+        val sessions: List<Session> = emptyList(),
+    ) {
+        /** The sessions open now (several people may sit at once in a shared room). */
+        val openSessions: List<Session> get() = sessions.filter { it.open }
+    }
 
     data class Removed(val uid: String, val name: String, val kind: String, val count: Int, val removedAt: Long, val roomUid: String?)
 
@@ -83,6 +112,10 @@ object RecordMap {
         val layouts: String? = null, val roomLayouts: String? = null, val removedPanels: String? = null,
         /** metricUid → live entry count and newest timestamp. */
         val entries: Map<String, RecordScan.Tally> = emptyMap(),
+        /** The record's session rows (roomSessions), its journals' newer copies applied. */
+        val sessions: List<JSONObject> = emptyList(),
+        /** The record's writers registry (who a writer id is: device name, person). */
+        val writers: List<JSONObject> = emptyList(),
     )
 
     /** A room folder's tables, with where it is. */
@@ -102,6 +135,9 @@ object RecordMap {
         val thingBy = things.associateBy { it.uid }
         val cabinetBy = cabinets.associateBy { it.uid }
         val roomBy = rooms.associateBy { it.uid }
+        val sessionBy: Map<String, Session> = rooms.flatMap { it.sessions }.associateBy { it.uid }
+        /** The room whose sessions [t]'s entries are told by: its record's room, when sessions are on there and have been used. */
+        fun sessionRoom(t: Thing): Room? = t.record.takeIf { it.isNotEmpty() }?.let { roomBy[it] }?.takeIf { it.usesSessions && it.sessions.isNotEmpty() }
         private val kids = cabinets.groupBy { it.parentUid }
 
         fun hasTile(t: Thing) = tiles[t.uid].orEmpty().isNotEmpty()
@@ -227,7 +263,8 @@ object RecordMap {
                 val tally = t.entries[uid]
                 things[uid] = Thing(uid, o.optString("name"), o.optString("inputType"), o.optBoolean("isArchived", false), drawer,
                     o.optLong("createdAt"), o.optLong("updatedAt"), tally?.count ?: 0, tally?.newest ?: 0L,
-                    cfg?.optBoolean("untitled", false) == true, record(o))
+                    cfg?.optBoolean("untitled", false) == true, record(o),
+                    bySession = tally?.groups.orEmpty(), emptyNow = tally?.emptyNow == true)
             }
         }
         fun addCabinets(t: Tables, record: String?) {
@@ -268,6 +305,32 @@ object RecordMap {
                 f.parentFolder?.let { folderUid[it] }, o.stamp())
         }
         val deadFolderRooms = rooms.values.filter { it.deleted }.map { it.uid }.toSet()
+
+        // SESSIONS: each room's own record holds its sessions and its settings (full physical separation);
+        // an older record kept some in the main one. Who started a session: the writers registries.
+        val writerRows = (main.writers + roomFolders.flatMap { it.tables.writers }).associateBy { it.optString("writerId") }
+        val sessionRows = main.sessions.map { it to null as String? } + folderOf.flatMap { (uid, f) -> f.tables.sessions.map { it to uid } }
+        val sessionsOf = HashMap<String, MutableMap<String, Session>>()
+        for ((o, folderRoom) in sessionRows) {
+            if (o.dead()) continue
+            val uid = o.str("uid") ?: continue
+            val room = o.str("roomUid") ?: folderRoom ?: continue
+            val w = writerRows[o.optString("writerId")]
+            val s = Session(uid, room, o.optLong("startedAt"), o.optLong("endedAt", 0L).takeIf { it > 0 && !o.isNull("endedAt") },
+                o.optLong("pausedAccumMs"), o.optLong("pauseStartedAt", 0L).takeIf { it > 0 && !o.isNull("pauseStartedAt") },
+                o.optString("writerId"), w?.str("name"), w?.str("userName"))
+            sessionsOf.getOrPut(room) { LinkedHashMap() }[uid] = s
+        }
+        for ((uid, r) in rooms.toMap()) {
+            val own = folderOf[uid]?.let { f -> objects(f.tables.rooms).firstOrNull { it.str("uid") == uid } }
+            val cfg = (own ?: objects(main.rooms).firstOrNull { it.str("uid") == uid })?.let { configOf(it) }
+            val list = sessionsOf[uid]?.values.orEmpty().sortedByDescending { it.startedAt }
+            rooms[uid] = r.copy(
+                usesSessions = cfg?.optBoolean("requireSession", true) ?: true,
+                cleanSlate = cfg?.optBoolean("sessionCleanSlate", true) ?: true,
+                sessions = list,
+            )
+        }
 
         // MAIN RECORD: cabinets by their top cabinet's roomUid (an in-record room's), things by housing, then by tiles
         addCabinets(main, null)
@@ -310,14 +373,61 @@ object RecordMap {
 
     // ── reading it from the folder ──
 
-    private val MAIN_ARRAYS = setOf("metrics", "drawers", "rooms", "layouts", "roomLayouts", "removedPanels")
-    private val ROOM_ARRAYS = setOf("metrics", "drawers", "rooms", "roomLayouts")
-    private val ENTRIES = mapOf("metricEntries" to RecordScan.TallySpec("metricUid", "timestamp"))
+    private val MAIN_ARRAYS = setOf("metrics", "drawers", "rooms", "layouts", "roomLayouts", "removedPanels", "roomSessions", "writers")
+    private val ROOM_ARRAYS = setOf("metrics", "drawers", "rooms", "roomLayouts", "roomSessions", "writers")
+    private const val ENTRY_TABLE = "metricEntries"
+    /** The few fields of an entry the tally reads — all a journal's entry row is kept as. */
+    private val ENTRY_FIELDS = listOf("uid", "updatedAt", "metricUid", "timestamp", "isReset", "deletedAt", "sessionUid")
+
+    /**
+     * A FOLDER'S JOURNALS (core-sync Journal: one append-only file per writer, `<folder>/journal/<writer>.jsonl`): the newest
+     * copy of each row of [tables] by uid. eumeter writes each change there at once and into data.json later, so a
+     * session started a minute ago — or a note written in it — is only here yet. Read line by line; never written.
+     */
+    fun journalRows(access: RecordAccess, folder: String, tables: Set<String>): Map<String, Map<String, JSONObject>> {
+        val dir = if (folder.isEmpty()) com.eumeter.app.domain.sync.Journal.DIR_NAME else "$folder/${com.eumeter.app.domain.sync.Journal.DIR_NAME}"
+        val out = HashMap<String, HashMap<String, JSONObject>>()
+        for (c in access.list(dir).orEmpty()) {
+            if (c.isDir || !c.name.endsWith(".jsonl") || c.name.startsWith(".")) continue
+            runCatching {
+                access.open("$dir/${c.name}")?.bufferedReader()?.useLines { lines ->
+                    for (l in lines) {
+                        if (!l.contains("\"table\"")) continue
+                        val (table, row) = com.eumeter.app.domain.sync.Journal.parseLine(l) ?: continue
+                        if (table !in tables) continue
+                        val key = com.eumeter.app.domain.sync.MergeCore.uidOf(row)
+                            ?: row.optString("writerId").takeIf { table == "writers" && it.isNotBlank() } ?: continue
+                        val kept = if (table == ENTRY_TABLE) JSONObject().also { o -> ENTRY_FIELDS.forEach { f -> if (row.has(f)) o.put(f, row.opt(f)) } } else row
+                        val m = out.getOrPut(table) { HashMap() }
+                        val cur = m[key]
+                        if (cur == null || com.eumeter.app.domain.sync.MergeCore.stampOf(kept) >= com.eumeter.app.domain.sync.MergeCore.stampOf(cur)) m[key] = kept
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /** [text] (a table's array) with [newer]'s rows applied by uid (writers: by writer id): a newer copy replaces, a new row is added. */
+    private fun applied(text: String?, newer: Map<String, JSONObject>?, byWriter: Boolean = false): List<JSONObject> {
+        val rows = LinkedHashMap<String, JSONObject>()
+        var n = 0
+        for (o in objects(text)) rows[(if (byWriter) o.optString("writerId").ifBlank { null } else o.str("uid")) ?: "#${n++}"] = o
+        newer?.forEach { (k, o) -> val cur = rows[k]; if (cur == null || o.stamp() >= cur.stamp()) rows[k] = o }
+        return rows.values.toList()
+    }
 
     fun tablesOf(access: RecordAccess, rel: String, arrays: Set<String>): Tables? {
-        val res = access.open(rel)?.use { RecordScan.scan(it.bufferedReader(), arrays, ENTRIES) } ?: return null
+        val folder = rel.substringBeforeLast('/', "")
+        val journal = runCatching { journalRows(access, folder, arrays + ENTRY_TABLE) }.getOrDefault(emptyMap())
+        val spec = RecordScan.TallySpec("metricUid", "timestamp", resetField = "isReset", groupField = "sessionUid",
+            overlay = journal[ENTRY_TABLE].orEmpty())
+        val res = access.open(rel)?.use { RecordScan.scan(it.bufferedReader(), arrays, mapOf(ENTRY_TABLE to spec)) } ?: return null
         val a = res.arrays
-        return Tables(a["metrics"], a["drawers"], a["rooms"], a["layouts"], a["roomLayouts"], a["removedPanels"], res.tallies["metricEntries"].orEmpty())
+        fun t(k: String) = if (journal[k].isNullOrEmpty()) a[k] else JSONArray(applied(a[k], journal[k])).toString()
+        return Tables(t("metrics"), t("drawers"), t("rooms"), t("layouts"), t("roomLayouts"), t("removedPanels"), res.tallies[ENTRY_TABLE].orEmpty(),
+            sessions = applied(a["roomSessions"], journal["roomSessions"]),
+            writers = applied(a["writers"], journal["writers"], byWriter = true).sortedBy { it.stamp() })
     }
 
     /** Every room folder, nested ones too (rooms/A/rooms/B), to a depth of 8. */
@@ -335,7 +445,10 @@ object RecordMap {
 
     private fun stampOf(access: RecordAccess, folders: List<Pair<String, String?>>): String =
         (listOf("") + folders.map { it.first }).joinToString("|") { dir ->
-            access.list(dir).orEmpty().firstOrNull { it.name == "data.json" }?.let { "$dir:${it.size}:${it.modified}" } ?: "$dir:-"
+            val data = access.list(dir).orEmpty().firstOrNull { it.name == "data.json" }?.let { "$dir:${it.size}:${it.modified}" } ?: "$dir:-"
+            // the journals too: a change is there first (a session started, a note written)
+            val j = if (dir.isEmpty()) "journal" else "$dir/journal"
+            data + access.list(j).orEmpty().filter { !it.isDir && it.name.endsWith(".jsonl") }.joinToString("") { ";${it.name}:${it.size}:${it.modified}" }
         }
 
     /** The record as it is now (cached until a data.json changes). Reads files: call off the main thread. */

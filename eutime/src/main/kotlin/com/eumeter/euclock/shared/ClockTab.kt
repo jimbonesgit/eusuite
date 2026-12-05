@@ -131,7 +131,7 @@ private fun ZonePicker(onPick: (String) -> Unit, onDismiss: () -> Unit) {
         title = { Text("Add a time zone") },
         text = {
             Column {
-                OutlinedTextField(q, { q = it }, singleLine = true, label = { Text("City or zone") }, modifier = Modifier.fillMaxWidth())
+                com.eumeter.look.EuOutlinedTextField(q, { q = it }, singleLine = true, label = { Text("City or zone") }, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(shown, key = { it }) { id ->
                         Row(Modifier.fillMaxWidth().clickable { onPick(id) }.padding(vertical = 10.dp)) {

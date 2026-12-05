@@ -17,6 +17,8 @@ Not run by itself: android/apply.py and desktop/apply.py import it.
 import os, shutil, subprocess, sys
 
 import layer_use
+import layer_mouse
+import layer_show
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRANDING = os.path.join(HERE, "branding")
@@ -287,7 +289,7 @@ VIEWSHE3_AFTER_TITLE = """    // euoffice (PPTX fidelity, docs/EUOFFICE.md §17.
         && (nSId == SID_INSERTPAGE || nSId == SID_INSERTPAGE_QUICK) && pPage->TRG_HasMasterPage())
     {
         auto lcl_SlideLayout = [](SdPage* pMaster) {
-            sal_Int16 nLayout = -1;
+            sal_Int32 nLayout = -1; // pass 13b: the property is a long; a short took nothing (item 4 never acted)
             cpo::uno::Reference<css::beans::XPropertySet> xMaster(
                 cppu::getXWeak(pMaster->getUnoPage().get()), cpo::uno::UNO_QUERY);
             if (xMaster.is())
@@ -1708,6 +1710,10 @@ class Tree:
         if not os.path.isdir(os.path.join(self.src, ".git")) and not os.path.isfile(os.path.join(self.src, ".git")):
             sys.exit(f"no git tree at {self.src} (run euoffice/fetch.sh)")
         self.changed = 0
+        # Further edits of a file kept in another layer file, appended to that file's one list
+        # (layer_mouse.EDITS: {path: [edits]}); set by the apply script that lays them.
+        self.extra = {}
+        self.patched = set()
 
     def upstream(self, rel):
         r = subprocess.run(["git", "-C", self.src, "show", f"HEAD:{rel}"], capture_output=True)
@@ -1735,7 +1741,8 @@ class Tree:
     def patch(self, rel, edits):
         """edits: [(name, old, new[, count])] applied in order to upstream's text of rel."""
         text = self.upstream(rel)
-        for e in edits:
+        self.patched.add(rel)
+        for e in list(edits) + list(self.extra.get(rel, [])):
             name, old, new = e[:3]
             count = e[3] if len(e) > 3 else 1
             n = text.count(old)

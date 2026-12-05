@@ -92,6 +92,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onTakeSurvey          = { surveyId -> go(Screen.SurveyTake.route(surveyId)) },
                 onNavigateToSurveys   = { go(Screen.Manage.route("surveys")) },
                 onNavigateToTags      = { go(Screen.Manage.route("tags")) },
+                onNavigateToGoals     = { go(Screen.ManageGoals.route) },
                 onNavigateToRoutines  = { go(Screen.Routines.route) },
                 onNavigateToTracked   = { go(Screen.Tracked.route) },
             )
@@ -209,6 +210,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onManageTags    = { navController.navigate(Screen.Manage.route("tags")) },
                 onManageSurveys = { navController.navigate(Screen.Manage.route("surveys")) },
                 onManageCabinets = { navController.navigate(Screen.ManageCabinets.route) },
+                onManageGoals = { navController.navigate(Screen.ManageGoals.route) },
                 onRoutines = { navController.navigate(Screen.Routines.route) },
                 onTracked = { navController.navigate(Screen.Tracked.route) },
             )
@@ -277,6 +279,12 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         }
         composable(Screen.ManageCabinets.route) {
             com.eumeter.app.ui.screens.settings.ManageCabinetsScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Screen.ManageGoals.route) {
+            com.eumeter.app.ui.screens.settings.ManageGoalsScreen(
+                onBack = { navController.popBackStack() },
+                onEditMetric = { id -> navController.navigate(Screen.MetricDetail.route(id)) },
+            )
         }
 
         composable(

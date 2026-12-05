@@ -206,14 +206,14 @@ private fun QuestionField(
                 }
             }
 
-            SurveyQuestion.Type.FREE_RESPONSE -> OutlinedTextField(
+            SurveyQuestion.Type.FREE_RESPONSE -> com.eumeter.look.EuOutlinedTextField(
                 value = draft.text,
                 onValueChange = { v -> onChange { it.copy(text = v) } },
                 modifier = Modifier.fillMaxWidth().widthIn(max = 620.dp),
                 minLines = 2,
             )
 
-            SurveyQuestion.Type.NUMERIC -> OutlinedTextField(
+            SurveyQuestion.Type.NUMERIC -> com.eumeter.look.EuOutlinedTextField(
                 value = draft.numericText,
                 onValueChange = { v -> onChange { it.copy(numericText = v) } },
                 singleLine = true,
@@ -235,7 +235,7 @@ private fun QuestionField(
 private fun DateField(draft: AnswerDraft, onChange: ((AnswerDraft) -> AnswerDraft) -> Unit) {
     var text by remember { mutableStateOf(draft.dateMillis?.let { isoOf(it) } ?: "") }
     val parsed = parseIsoDateUtc(text)
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value = text,
         onValueChange = { v ->
             text = v
@@ -257,7 +257,7 @@ private fun TimeField(draft: AnswerDraft, onChange: ((AnswerDraft) -> AnswerDraf
         )
     }
     val parsed = parseClockTime(text)
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value = text,
         onValueChange = { v ->
             text = v

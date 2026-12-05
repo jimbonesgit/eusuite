@@ -92,7 +92,8 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
         }
     }
 
-    private fun native(kind: WidgetKind) = kind == WidgetKind.FLASHLIGHT || kind == WidgetKind.APPS || kind == WidgetKind.CLOCK
+    private fun native(kind: WidgetKind) = kind == WidgetKind.FLASHLIGHT || kind == WidgetKind.APPS || kind == WidgetKind.CLOCK ||
+        kind == WidgetKind.INFO
 
     override fun available(spec: WidgetSpec): Boolean = when (spec.kind) {
         // A family link works where its app is on this computer; elsewhere ghosted, by its label.
@@ -101,8 +102,21 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
         WidgetKind.SHORTCUT -> false
         // A routine's tile works while its routine is here (record data: every device has it).
         WidgetKind.ROUTINE -> com.eumeter.ui.routine.RoutineTiles.runs(spec.routineUid)
-        else -> native(spec.kind) || spec.desktopTarget.isNotBlank() || spec.url.isNotBlank() ||
+        else -> native(spec.kind) || spec.desktopTarget.isNotBlank() || familyHere(spec) != null || spec.url.isNotBlank() ||
             DesktopCounterparts.of(spec.kind) != null
+    }
+
+    /**
+     * A FAMILY APP'S TILE MADE ON THE PHONE (its Android package, WidgetSpec.familyApp) opens that
+     * app's program on this computer, with nothing linked by hand: the app, when this tile has no
+     * program of its own here and the app is installed or running. Null otherwise.
+     */
+    private fun familyHere(spec: WidgetSpec): com.eumeter.common.EuApps.App? {
+        if (spec.desktopTarget.isNotBlank()) return null
+        val app = spec.familyApp ?: return null
+        if (app == com.eumeter.common.EuApps.EUMETER) return app
+        // cheap file checks only: this is asked while tiles are drawn
+        return app.takeIf { familyProgram(it.desktopProgram ?: it.name) != null || com.eumeter.desk.XdgPaths.socket(it.name).exists() }
     }
 
     /** True when the family app [name] is installed or running on this computer (eumeter always is). */
@@ -170,7 +184,10 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
 
     /** The linked program's own icon, once one is picked (DesktopIcons). */
     override fun iconFor(spec: WidgetSpec): androidx.compose.ui.graphics.ImageBitmap? =
-        spec.desktopTarget.takeIf { it.isNotBlank() }?.let { DesktopApps.byExec(it)?.icon }?.let { DesktopIcons.load(it) }
+        (spec.desktopTarget.takeIf { it.isNotBlank() }?.let { DesktopApps.byExec(it)?.icon }
+            // a family app's tile from the phone wears its program's own icon here (its menu entry's)
+            ?: familyHere(spec)?.let { app -> DesktopApps.cachedList().firstOrNull { it.id == (app.desktopProgram ?: app.name) }?.icon })
+            ?.let { DesktopIcons.load(it) }
 
     // The panels render under the uid-derived id (Rows.renderId), not the
     // row's numeric id — matching the latter found nothing, so a click on a
@@ -182,6 +199,12 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
     override fun configure(metricId: Long, name: String, spec: WidgetSpec) {
         // A routine tile whose routine is gone has nothing to link (its gear removes it).
         if (spec.kind == WidgetKind.ROUTINE) { java.awt.Toolkit.getDefaultToolkit().beep(); return }
+        // A family app's tile whose app isn't on this computer: said plainly (its gear can still link something else).
+        val family = spec.familyApp
+        if (family != null && spec.kind == WidgetKind.APP && spec.desktopTarget.isBlank() && familyHere(spec) == null) {
+            problem = "${family.name} isn't installed on this computer"
+            return
+        }
         linkAskPicking = false
         // Named for the app it is, even when the panel is only called "App".
         linkAsk = Triple(uidOf(metricId) ?: return, com.eumeter.ui.panel.unlinkedAppName(name, spec), spec)
@@ -284,6 +307,8 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
     internal fun runNow(metricId: Long, name: String, spec: WidgetSpec) {
         when {
             spec.desktopTarget.isNotBlank() -> launch(spec.desktopTarget) { problem = it }
+            // the phone's tile for a family app: this computer's copy comes forward, or starts
+            familyHere(spec) != null -> openFamily(familyHere(spec)!!)
             spec.kind == WidgetKind.FLASHLIGHT -> flashlight = true
             spec.kind == WidgetKind.APPS -> drawer = spec
             spec.url.isNotBlank() -> launch(spec.url) { problem = it }
@@ -301,7 +326,19 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
         }
     }
 
+    /** A family app opened from its tile (eu-desk FamilyOpen.show): its running copy comes forward — eumeter's own window too — or it starts. */
+    private fun openFamily(app: com.eumeter.common.EuApps.App) {
+        kotlin.concurrent.thread(isDaemon = true, name = "widget-family") {
+            if (!com.eumeter.desk.FamilyOpen.show(app)) problem = "${app.name} isn't installed on this computer"
+        }
+    }
+
     fun saveById(metricId: Long, spec: WidgetSpec) { uidOf(metricId)?.let { save(it, spec) } }
+
+    /** The whole config, as an information tile's settings wrote it (its look lives beside the widget keys). */
+    fun saveConfigById(metricId: Long, config: String) {
+        uidOf(metricId)?.let { uid -> store.editRow(T.METRICS, uid) { put("config", config) } }
+    }
 
     fun save(uid: String, spec: WidgetSpec) {
         store.editRow(T.METRICS, uid) { put("config", spec.toConfig(optString("config", "{}"))) }
@@ -552,7 +589,7 @@ private fun ComputerLinkSection(spec: WidgetSpec, onChange: (WidgetSpec) -> Unit
             }
             if (picking) ProgramList(onPick = { app -> onChange(spec.copy(desktopTarget = app.exec)); picking = false })
         }
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = spec.desktopTarget, onValueChange = { onChange(spec.copy(desktopTarget = it)) }, singleLine = true,
             label = { Text("Web address or command") },
             placeholder = { Text(if (spec.kind == WidgetKind.WEB) spec.url.ifBlank { "web.whatsapp.com" } else "web.whatsapp.com") },
@@ -593,6 +630,10 @@ fun DesktopWidgetSettings(metricId: Long, config: String?) {
     val host = com.eumeter.ui.widget.LocalWidgetHost.current as? DesktopWidgetHost ?: return
     var spec by remember(config) { mutableStateOf(WidgetSpec.parse(config)) }
     val current = spec ?: return
+    if (current.kind == WidgetKind.INFO) {
+        com.eumeter.ui.panel.InfoTileSettings(config, metricId) { next -> host.saveConfigById(metricId, next) }
+        return
+    }
     com.eumeter.ui.widget.WidgetSettingsSection(
         spec = current,
         linkedHere = host.available(current),
@@ -664,7 +705,7 @@ fun DesktopWidgetDialogs(host: DesktopWidgetHost) {
                 )
                 else Column(Modifier.fillMaxWidth()) {
                     ProgramList(onPick = { app -> host.save(uid, spec.copy(desktopTarget = app.exec)); close() })
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = typed, onValueChange = { typed = it }, singleLine = true,
                         label = { Text("or a web address or command") },
                         placeholder = { Text("web.whatsapp.com") },
@@ -852,21 +893,21 @@ fun DesktopNewWidgetDialog(onCreate: (name: String, spec: WidgetSpec) -> Unit, o
                 // its own app to it from its settings there.
                 kind == WidgetKind.APP -> Column {
                     ProgramList(onPick = { app -> onCreate(app.name, WidgetSpec(WidgetKind.APP, desktopTarget = app.exec)) })
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = text, onValueChange = { text = it }, singleLine = true,
                         label = { Text("or a command") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = label, onValueChange = { label = it }, singleLine = true,
                         label = { Text("Name") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
                 }
                 kind == WidgetKind.WEB -> Column {
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = text, onValueChange = { text = it }, singleLine = true,
                         label = { Text("Address") }, placeholder = { Text("web.whatsapp.com") }, modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = label, onValueChange = { label = it }, singleLine = true,
                         label = { Text("Name") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )

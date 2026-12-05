@@ -1,0 +1,2 @@
+# handles.sh: the screen centre of every handle section, "name X Y"
+node q.mjs "(()=>{const r=document.getElementById('document-canvas').getBoundingClientRect();return app.sectionContainer.sections.filter(s=>s.name.startsWith('shape-handle')&&s.showSection).map(s=>s.name+' '+(r.left+(s.myTopLeft[0]+s.size[0]/2)/app.dpiScale).toFixed(1)+' '+(r.top+${OFF:-69}+(s.myTopLeft[1]+s.size[1]/2)/app.dpiScale).toFixed(1)).join('\n')})()"

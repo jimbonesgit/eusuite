@@ -186,14 +186,14 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     // "Open with…" in words too: the bar's icon alone is not one everyone knows
-                    if (!inside) platform.openWith?.let { open -> DropdownMenuItem(text = { EuLabel("Open with…") }, onClick = { menu = false; open(source) }) }
-                    if (share != null) DropdownMenuItem(text = { EuLabel("Share") }, onClick = { menu = false; share(source) })
+                    if (!inside) platform.openWith?.let { open -> com.eumeter.look.EuMenuItem(text = { EuLabel("Open with…") }, onClick = { menu = false; open(source) }) }
+                    if (share != null) com.eumeter.look.EuMenuItem(text = { EuLabel("Share") }, onClick = { menu = false; share(source) })
                     // the host's own acts on this kind of file (euview: a picture's Info, Rotate, Delete), in words
                     if (menu) more?.invoke(source, kind)?.forEach { (label, act) ->
-                        DropdownMenuItem(text = { EuLabel(label) }, onClick = { menu = false; act() })
+                        com.eumeter.look.EuMenuItem(text = { EuLabel(label) }, onClick = { menu = false; act() })
                     }
-                    if (print != null) DropdownMenuItem(text = { EuLabel("Print") }, onClick = { menu = false; print() })
-                    if (copy != null) DropdownMenuItem(text = { EuLabel("Save a copy…") }, onClick = {
+                    if (print != null) com.eumeter.look.EuMenuItem(text = { EuLabel("Print") }, onClick = { menu = false; print() })
+                    if (copy != null) com.eumeter.look.EuMenuItem(text = { EuLabel("Save a copy…") }, onClick = {
                         menu = false
                         scope.launch {
                             val bytes = withContext(Dispatchers.IO) { runCatching { source.read(FileLimits.DOC_BYTES) }.getOrNull() }
@@ -202,7 +202,7 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
                             else platform.say?.invoke("Couldn't read ${source.name} to save a copy of it.")
                         }
                     })
-                    if (settings != null) DropdownMenuItem(text = { EuLabel("Settings") }, onClick = { menu = false; settings() })
+                    if (settings != null) com.eumeter.look.EuMenuItem(text = { EuLabel("Settings") }, onClick = { menu = false; settings() })
                 }
             }
         }
@@ -333,7 +333,7 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
                     TextButton(onClick = { pick = true }) { EuLabel("Read as ${TextEdit.charsetLabel(loaded.charset)}") }
                     DropdownMenu(expanded = pick, onDismissRequest = { pick = false }) {
                         TextEdit.CHARSETS.forEach { c ->
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text = { EuLabel(TextEdit.charsetLabel(c), color = if (c == loaded.charset) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified) },
                                 onClick = { pick = false; encoding = c },
                             )
@@ -580,7 +580,7 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
             )
             tools()
         }
-        if (filterOpen) androidx.compose.material3.OutlinedTextField(
+        if (filterOpen) com.eumeter.look.EuOutlinedTextField(
             value = filter, onValueChange = { filter = it }, singleLine = true,
             placeholder = { Text("Rows containing…") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),

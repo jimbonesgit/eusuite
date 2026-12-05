@@ -1,7 +1,7 @@
 # eumeter — Goal Logic Specification
 
 
-> **Status:** Parts 1–9 and 11 fully implemented. Part 10 (GoalBuilder UI) not yet implemented — see `GOALBUILDER_SPEC.md` for the implementation brief.
+> **Status:** Parts 1–9 and 11 fully implemented. Part 10 (GoalBuilder UI) built 2026-12-04, shared by phone and desktop in `ui-core/…/goal/` — see the status note at Part 10.
 >
 > **Implementation summary (as of 2026-05-29):**
 > - Parts 1–3 (`GoalExpr` model, `GoalResult`, all atoms, composites, serializer): ✅ `domain/model/GoalExpr.kt`
@@ -11,7 +11,7 @@
 > - Part 7 (backward compat — legacy keys still work, GoalExpr takes precedence): ✅
 > - Part 8 (config JSON schema): ✅ `MetricConfigBridge.kt`
 > - Part 9 (implementation touch points): ✅ all touch points complete
-> - **Part 10 (GoalBuilder UI)**: ❌ **Not implemented.** See `docs/GOALBUILDER_SPEC.md`.
+> - **Part 10 (GoalBuilder UI)**: built 2026-12-04, one shared implementation in `ui-core/…/goal/` (not yet tried on a device). See the status note at Part 10.
 > - Part 11 (goal-expression history tables): ✅ `MetricGoalExprHistoryEntity`, `PanelGoalExprHistoryEntity`, DAO, DB migration
 >
 > Does not supersede existing saturation rules; backward-compatible.
@@ -915,7 +915,15 @@ These extend (not replace) the touch points in `SATURATION_SPEC.md §Implementat
 
 ## Part 10 — Goal Builder UI
 
-> **Status**: ❌ Not yet implemented. Full implementation brief is in `docs/GOALBUILDER_SPEC.md`. The UX design below remains the canonical reference for component behaviour.
+> **Status**: built 2026-12-04 as ONE shared implementation in `ui-core/src/main/kotlin/com/eumeter/ui/goal/` (compiled by phone and desktop), not in `app/` as `GOALBUILDER_SPEC.md` placed it. Drawn and driven off-screen only (`desktop/src/test/…/GoalBuilderPreviewTest.kt`); not yet tried on a device.
+>
+> - **Model, pure and unit-tested** (`ui-core/src/test/…/goal/`): `GoalTree.kt` (the tree edited as the engine's own `GoalExpr`, so everything `fromJson` reads round-trips; a goal with a part this build cannot read is never opened for editing, only kept), `GoalAtoms.kt` (every atom with its words and defaults), `GoalEnglish.kt` (the preview: one sentence to depth 3, an outline beyond), `GoalDrag.kt` (where a carried card lands), `GoalRecord.kt` (simple goal and tile rule in words and as trees, "met right now" through `enrichPanels`, the rows of Manage goals).
+> - **Screens**: `GoalBuilder.kt` (cards, drag and drop with a menu equivalent for every drag, live result), `GoalShelf.kt` (the conditions in folded groups, with search and a sortable list), `GoalParams.kt`, `GoalEntry.kt` (`GoalBuilderDialog`, and the goal row of §10.9 for a metric and for a compound tile), `ManageGoals.kt`.
+> - **Reached from**: the metric editors (desktop `MetricEditorScreen.kt`, phone `ManageScreen.kt`), the compound tile's "Goal state" (desktop `PanelSettingsDialog.kt`, phone `PanelEditSheet.kt`), and **Manage goals** (desktop: the "Goals" rail tab, `GoalsScreen.kt`; phone: Settings and the home gear menu, `ManageGoalsScreen.kt`).
+> - **Differences from the design below**: nothing is withheld by metric type (any atom can go in any metric's goal; the type only decides which shelf group is first); in a compound tile a bare atom arrives as a `RawCheck` on a member; the "+ Add" shelf is always visible under (phone) or beside (desktop) the tree; validation never blocks Done (a card says what it still needs); a compound's "This period" is all time and its default window 24 hours, because that is what the engine computes for a tile (§5.5's period defaults are not what `enrichPanels` does), so a new check there starts as "since 04:00".
+> - A compound tile now DRAWS its built goal: `followingTileGoals()` puts `panelGoalResult` into what the tiles read (it was computed and shown nowhere).
+>
+> The UX design below remains the reference for component behaviour.
 
 The GoalBuilder is a structured composer for GoalExpr trees. It is opened from the "Advanced goal" entry point in the metric config sheet or the compound panel config sheet. It never shows raw JSON to the user.
 

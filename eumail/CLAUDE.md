@@ -53,12 +53,19 @@ change is Jim's call).
   in install.sh (`PINNED`), checked against Mozilla's SHA256SUMS. After
   that **Thunderbird's own updater** keeps it current (Mozilla-signed, in
   the background), as eubrowser leaves Firefox's; the launcher re-lays the
-  layer on every start so an update can never drop it.
+  layer on every start AND into a staged update (`thunderbird/updated`), and
+  exports `MOZ_APP_REMOTINGNAME=eumail`, because Thunderbird restarts itself
+  after swapping an update in without the launcher and without
+  `--name`/`--class` (eubrowser/CLAUDE.md, "How updates work"; proven there
+  2026-11-26).
   `install.sh --engine [version|latest]` fetches afresh. **Channel: Mozilla's
   monthly "release"** (decided 2026-11-23, docs/EUMAIL.md §10.16): install.sh
   refuses an ESR and any engine older than the profile (Thunderbird cannot
   open a profile a newer version used). After an engine update, run both
-  tests on a copy of it.
+  tests on a copy of it. A running eumail is left alone: what changed (layer,
+  family door, an `--engine` fetch) waits in `~/.local/share/eumail/next` and
+  the launcher puts it in place at the next start with nothing of eumail's
+  running (`eumail --apply-pending`; docs/DESKTOP_UPDATES.md).
 - **Own identity, never mixed with a Thunderbird:** profile
   `~/.local/share/eumail/profile` (never `~/.thunderbird` /
   `~/.config/thunderbird`), window class and remoting name `eumail` (a
@@ -102,6 +109,127 @@ change is Jim's call).
   `pin`); on an attachment: "Open with" (the system's programs for the
   kind). Every visible thing has an `eumail.*` pref and a gear entry.
   docs/EUMAIL.md §10.
+- **eumail as a tab of eubrowser** (2026-11-29, docs/SHARED_TABS.md §12): `layer/ui/EumailTabs.sys.mjs`
+  serves `$XDG_RUNTIME_DIR/eu/eumail-tabs.sock`; lent, the main window is laid by eushell over
+  the page area of the eubrowser window its tab is in (its window buttons hidden, `eu-lent` in eumail-chrome.css); given back, it
+  is its own window again. Does nothing until eubrowser asks. The gear: "Back to its own window".
+- **Round of 2026-11-30** (Jim): a tab dragged out of eumail's strip and let go over another
+  family app's window takes eumail there (EumailTabs.sys.mjs `attach`; Thunderbird's tabs live in
+  its one window, so the window moves, with that tab open); eumail's tab in eubrowser dragged out
+  does the same, and eubrowser's tab then goes (`moved`). The junk folder is quiet (not bold, a
+  plain muted count; eumail-chrome.css). Every folder is turned newest-first once, the first time
+  eumail shows it (`newestFirst`, folder property `eumail.newestFirst`); the person's later order
+  stays. The launcher drops the engine's startup cache (`.purgecaches`) whenever a layer file changed.
+- **Round of 2026-12-01** (Jim): the strip is always there (also with one tab, whatever
+  `mail.tabs.autoHide` says) with the family's round + after the last tab (a new folder tab of the folder
+  shown, Thunderbird's own "Open in New Tab"); any tab of it, the first too, drags as eumail, shown as the
+  tab, carrying the family's drag type `application/x-eu-tab`, which eubrowser's strip accepts with its
+  own drop marker, eushell or not (EumailTabs.sys.mjs `attach`, `newTab`; docs/SHARED_TABS.md §15).
+- **Second round of 2026-12-01** (Jim; docs/SHARED_TABS.md §16): lent to a host that asks to `mirror` (eubrowser,
+  the Java hosts), eumail's own strip is hidden (`eu-mirrored`) and each of its tabs is a tab of the host's strip
+  (EumailTabs.sys.mjs `tabs`, `pick`, `shut`, `new`); a new mail while lent puts the family's orb on its tab there
+  (`badge`); its last tab closed in the host quits eumail (`back` with `close`); since §25 so does the host's window closing
+  or the host quitting (eumail says eushell `ending` first, so its window is not seen on the way out); only the host
+  crashing gives its window back. Tab labels in eumeter's type (Noto Sans Medium 12).
+- **How new mail arrives** (Jim 2026-12-01: "transparent and editable, easy to find"): the gear's section of that
+  name shows each account's line in plain words; each line is a submenu that changes it on the spot (push on/off for IMAP,
+  only when asked, or every 1/5/10/15/30/60 minutes) with the account's full server settings one click away
+  (EumailUi.sys.mjs `arrivalChoices`). Same settings as Thunderbird's server page; nothing new stored.
+- **Third round of 2026-12-01** (Jim; docs/SHARED_TABS.md §18): started by eubrowser for its tab (`--eu-tab=eubrowser`,
+  the launcher → `EUMAIL_TAB_FOR`, cleared at once), eumail asks eushell for the page before it has a window (`unseen`):
+  the window is never seen on its own, born lent (`eu-lent`/`eu-mirrored` as its document is made, `Tabs.early`), shown
+  only where it is laid (EumailTabs.sys.mjs UNSEEN). The host's Back/Forward/Reload reach it (`go`, `reload`; its tabs say
+  `nav`). **Conversations in the mail list** (`layer/ui/EumailThreads.sys.mjs`, pref `eumail.threads`, the gear's section of
+  that name): one entry per conversation (default; threaded, folded, the row naming everyone in it latest first, "Ann, Bob,
+  me (4)", the person's replies from Sent counted), opened out, or each mail separately; each folder takes it once
+  (`eumail.threadsMode`), Thunderbird's own View menu stays the person's for that folder after. A single mail whose
+  relatives are in Sent opens as its conversation at once (it showed as the plain mail first). A window kept for another
+  screen opens scaled to this one (`fitScreens`, `eumail.window.screen`).
+- **Its notifications while lent** (2026-12-02, docs/SHARED_TABS.md §19; Jim: "notifs should either come from the app
+  its open in or be silent"): EumailTabs.sys.mjs `routeAlerts` wraps Thunderbird's `MailNotificationManager._showAlert` and
+  `_showCustomizedAlert` (both kinds of new-mail alert) at run time: lent, the alert goes to the holder as `notify` (eubrowser's
+  line, or the family wire), which shows it as its own; the holder's `clicked` opens that mail here
+  (`MailUtils.displayMessageInFolderTab`). A holder that doesn't show it: nothing is shown. Not lent: Thunderbird's own, unchanged.
+  The new-mail sound is the person's setting and stays. A release that renames those two methods leaves alerts as Thunderbird's (logged).
+  Taken back when read (2026-12-03, §28): each alert told keeps its mails; once all are read (opened, marked read, synced) or
+  gone, eumail says `unnotify`, and `badge` off once nothing the orb was for is unread (EumailTabs `told`, `sweep`, `watchRead`).
+- **Any program's window as a tab of eumail** (2026-12-02, docs/SHARED_TABS.md §22; Jim: "no reason only browser"):
+  `layer/ui/EumailWindows.sys.mjs` (loaded by EumailTabs on first use, `attach` per main window): a window of a program that is
+  not the family's, dragged onto eumail's strip by its title bar (eushell 3 `winhover`/`windrop`, an amber line on the tab edge
+  where it goes), picked from "Bring a window in" (a tab's menu, the +'s right click), or handed over from another family
+  strip (`offer` owner `window` on eumail's door), is a Thunderbird "contentTab" (about:blank) wearing the program's title and
+  icon, the window laid by eushell over `#tabpanelcontainer`. Closing that tab closes the window as its own ✕ would (its
+  question over the tab; the tab kept until it has gone); "Give the window back", or its tab dragged out over nothing of the
+  family. **Closing eumail's window closes what is in it** (§25): a `close` listener on the main window and
+  `goQuitApplication` (Thunderbird's questions first) close the held windows one by one and wait (Cancel keeps eumail open
+  with that tab chosen); only a crash gives them back. Each tab is `about:blank?eu-window=…` (Thunderbird switched to an
+  open content tab of the same address, so a second window took the first one's tab). `tabmail.closeTab`,
+  `replaceTabWithWindow`, `setTabTitle` wrapped at run time; EumailTabs' eushell line now hands
+  lines said unasked to `onShell` listeners instead of taking them for answers; its own strip drags leave such tabs alone.
+- **Links in a mail** (2026-12-02, docs/SHARED_TABS.md §23; Jim: "clicking links in eumail also doesnt open in new
+  tab, even when eumail is in the browser itself anyway"): `layer/ui/EumailLinks.sys.mjs` wraps Thunderbird's
+  `LinkClickHandlerParent.receiveMessage` at run time (its word `openLinkExternally` only; message pane, conversation view)
+  and each mail page's own `openLinkExternally` (the menu's "Open Link In Browser"). Lent to eubrowser: the link goes to the
+  holder (`open {url, bg}` on eubrowser's line, answered `opened`; the family's `open {tab, lease, url, bg}`) and becomes a
+  tab of THAT window right after eumail's tab, chosen; a middle click or Ctrl+click (said by our small actor
+  `EumailLinksChild.sys.mjs`) leaves it in the background. Own window, or lent to a Java host: Thunderbird's own
+  `openLinkExternally` (the default browser). Thunderbird's phishing question is asked first as Thunderbird asks it.
+  No answer from the holder within 1.5 s, or `eumail.links.inHolder` false: the default browser. A release whose link actor
+  no longer reads as on 161 is left alone (logged).
+- **Search, and a tab only when asked** (2026-12-02, docs/EUMAIL.md §12; Jim: "every search, every click on a search,
+  new tab new tab new tab … search was surprisingly bad in quality"): `layer/ui/EumailSearch.sys.mjs` + `search.css`.
+  Thunderbird's index (Gloda) asked on its own connection with our own questions (read only): people first (To/Cc/From
+  through its `involves` records — its text column never holds Cc names, and writes "undefined" for addresses without a
+  card), then the words; sender 60, recipient 56, subject +25, text +8, phrase +12, recency up to +40 halving every 90
+  days; grouped into conversations. Under the search box as you type: People (address, how many mails), Mails (sender,
+  subject, the line with the words marked, date), "Search all mail for …"; ↑ ↓ Enter Esc; middle/Ctrl click = new tab.
+  Results are Thunderbird's own mail list in THIS tab (a synthetic view; Best match (default) · Newest, ✕), each row naming who
+  is in it, the words marked, the line they were found in. In place (`eumail.inPlace`): searches, suggestions,
+  Thunderbird's own ways to its results tab (`tabmail.openTab` wrapped for `glodaFacet`/`glodaTableList`, and for a
+  `mail3PaneTab` with a `syntheticView`: "Open message in conversation"), a double click / Enter on a mail
+  (`cmd_openMessage` wrapped: the mail fills the mail area, `eumail-reading`, until Back/Esc/✕). A tab: middle click,
+  Ctrl/⌘ + click or Enter, Alt+Enter in the box, Thunderbird's "Open in New Tab" entries. Back/Forward (each 3-pane's
+  `commandController` wrapped for `cmd_goBack`/`cmd_goForward`, so the holder's buttons too) step through searches and
+  views first, then Thunderbird's own mail history. Gear: "Search: people, suggestions, best results" (`eumail.search`),
+  "Searches and opened mails in the same tab". Measured (made-up 3267 mails): the person's newest mail in the top 3 for
+  13/50 full names in Thunderbird's results, 50/50 with eumail; first names 12/42 → 41/42 (best match), 38/42 (newest).
+  `tests/search_test.py` (+ `search_selftest.js`, `search_corpus.py`).
+- **The composer's keys, To/Cc/Bcc suggestions, From** (2026-12-03, docs/EUMAIL.md §13; Jim: "arrow keys in navigating
+  compose … do not work at all. 'to' and cc/bcc should provide suggestions … and should let you pick sending address as
+  gmail does"). CAUSE of the keys: the text is an editable `<div>` in Thunderbird's main window (a chrome document); there
+  Gecko runs the window's caret-browsing commands for ← → ↑ ↓ Home End PgUp PgDn (Ctrl too), which move the caret and then
+  move the focus "to the caret", landing on the side bar's pinned button: one key worked, the keyboard left the mail, every
+  key after went nowhere (own window and lent alike; any editable div there does it; `<input>`s and Shift+keys were fine).
+  `caretKeys` in EumailCompose.sys.mjs does those collapsing moves with `Selection.modify` on keydown. To/Cc/Bcc suggest
+  the people written with (EumailSearch's `people()`, the search box's own ranking: how much and how recently; Sent counts)
+  then address-book cards; name + address; after every comma; ↑ ↓ Enter Tab Esc, click. From: shown whenever there are two
+  or more addresses across accounts (as before); ⋯ "Send from another address…" opens Thunderbird's own "Manage
+  Identities…" for the account (account settings tab, its identities list opened there); a pane picks up a new address the
+  next time it is used. `tests/compose_test.py` (+ `compose_selftest.js`).
+- **A lent window's size is never its own** (2026-12-02, docs/SHARED_TABS.md §26): while lent, `EumailTabs.keepOwn` takes
+  `screenX screenY width height sizemode` out of the main window's `persist`, so Thunderbird neither saves the tab's size
+  as eumail's own (before: eumail remembering "maximised" was left "normal, 952×652" after one lending) nor, born for a tab
+  (`beforeLayout`, at `document-element-inserted`, before Thunderbird reads its kept state), opens maximised for it. Given
+  back, `persist` is whole again and a window born for a tab takes its kept size, place and maximised (`ownPlace`); one lent
+  while open is put back by eushell. First run: only the account hub (needed) and Thunderbird's "Know your rights" bar
+  (a non-blocking notice) appear on a fresh profile; nothing to turn off was found.
+- **The three panes always fit** (2026-12-04, Jim: "the default width for inbox vs message area was so wide if i didnt
+  have such a big screen i wouldnt have been able to even adjust it"): `layer/ui/EumailPanes.sys.mjs` + `panes.css`, per
+  about:3pane. CAUSE: Thunderbird's first widths are fixed lengths (folders 18em, mail 54em), and once a mail width exists
+  (dragged, or kept in xulstore) its pane-splitter PINS folders and list at their pixels (`width: …px !important`,
+  `resize-with-window`/`resize-lock-ids`) so only the mail follows the window; made narrower (smaller window, other screen,
+  lent into a tab) the mail hits its 300 px least and the grid runs past the right edge — list widened on 1920, then 900:
+  the list/mail splitter beyond the window. Now: no width of the person's → proportions (folders 17 % in 180–260 px, mail
+  50 % in 380–1000 px, list the rest); on load, every size change and every pin, a pinned pane that no longer fits is held by
+  `max-width` (folders leave the list its least, the list leaves the mail its least), the pin itself untouched, so with room
+  again (window wider, tab given back) it is exactly its kept width; Thunderbird's least widths scale down below a 1000 px
+  tab (14 / 30 / 30 %). Nothing written to xulstore (Thunderbird still writes only on a drag). `eumail.panes.fit` false:
+  Thunderbird's own. Measured headless + live at 1900/1240/900/lent 1000 → given back: no overflow, exact restore.
+- **eumail as any family app's tab** (2026-11-29, docs/SHARED_TABS.md §14): the same door speaks the
+  family's tab words (eu-desk TabWire), so the main window can be laid into any family app's strip;
+  the gear's "Move to <app>"; eu-desk TabDoor and eubrowser name `eumail-tabs.sock` as eumail's door for tabs.
+- **The family's tabs** (2026-11-29): Thunderbird's tab strip dressed to docs/FAMILY_UI.md §16 in
+  eumail-chrome.css, on by default (`eumail.familyTabs`, the gear's "The family's tabs").
 - **Colours:** `layer/chrome/eumail-chrome.css` + `eumail-content.css`,
   pulled in by one `@import` line in the person's userChrome/userContent
   (the eubrowser way), which pull in `eumail-tokens.css`. Since 2026-11-24
@@ -136,10 +264,12 @@ change is Jim's call).
   program); compose uses Thunderbird's own `-compose`, the others go over
   the door, starting eumail first when it is closed.
 - **Never forced:** links in mail open in the person's default browser
-  (eubrowser opens them as tabs of its window when it is that default),
+  (eubrowser opens them as tabs of its window when it is that default; lent
+  to eubrowser, they go to that window over the tab wire, below),
   attachments with their default; our "Open with" lists every program the
   system has for the kind, the default first, none first for being ours.
-- **Tests:** `python3 eumail/desktop/tests/ui_test.py <unpacked
+- **Tests:** `python3 eumail/desktop/tests/compose_test.py <unpacked thunderbird>` (the composer's keys, suggestions, From; ~1 min), `python3 eumail/desktop/tests/search_test.py <unpacked thunderbird>` (search ranking against Thunderbird's
+  own, suggestions' speed, in-place opening and Back; ~3 min), `python3 eumail/desktop/tests/ui_test.py <unpacked
   thunderbird>` (the module's touches; two starts) and
   `python3 eumail/desktop/tests/family_door_test.py <unpacked
   thunderbird>` — headless, on a FULL copy of the engine (the tests refuse

@@ -102,7 +102,10 @@ fun MetricsScreen(
     var editingUid by draft.uid
     var editingForm by draft.form
     // All / Active / Archived — the phone's tabs.
-    var selectedTab by remember { mutableStateOf(0) }
+    // SAVEABLE, and each with its OWN scroll (below): a workspace switch came back on All, and one list shared by
+    // the three left each where another had been scrolled (Jim, 2026-11-27: "jumps between scroll levels")
+    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    val tabLists = List(3) { rememberKeptListState("metrics:$it") }
     /** A metric awaiting the phone's permanent-delete confirmation. */
     var pendingDelete by remember { mutableStateOf<JSONObject?>(null) }
     // The uid whose history is open, if any.
@@ -273,7 +276,7 @@ fun MetricsScreen(
         return
     }
 
-    var query by remember { mutableStateOf("") }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     // Finding a metric IS what this screen is for once there are more than a
     // screenful: scrolling a long list to reach one is the slow way to do
     // the common thing.
@@ -346,7 +349,7 @@ fun MetricsScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = query,
             onValueChange = { query = it },
             label = { Text("search metrics") },
@@ -358,7 +361,9 @@ fun MetricsScreen(
             EmptyHint("Nothing matches \"${query.trim()}\".")
             return@Column
         }
-    ScrollableList(Modifier.fillMaxSize()) {
+    // (one list per sub-tab, keyed: swapping the state under one list while a wheel's scroll still ran spun forever)
+    androidx.compose.runtime.key(selectedTab) {
+    ScrollableList(Modifier.fillMaxSize(), state = tabLists[selectedTab.coerceIn(0, tabLists.lastIndex)]) {
         items(shown, key = { it.panel.id }) { pwm ->
             val metric = pwm.metrics.firstOrNull()
             // The ROW carries the name, so the panel repeating it inside
@@ -473,18 +478,18 @@ fun MetricsScreen(
                                 expanded = menu,
                                 onDismissRequest = { menu = false },
                             ) {
-                                androidx.compose.material3.DropdownMenuItem(
+                                com.eumeter.look.EuMenuItem(
                                     text = { EuLabel("Data") },
                                     onClick = {
                                         menu = false
                                         row?.let { dataUid = it.optString("uid") }
                                     },
                                 )
-                                androidx.compose.material3.DropdownMenuItem(
+                                com.eumeter.look.EuMenuItem(
                                     text = { EuLabel("Edit") },
                                     onClick = {
                                         menu = false
-                                        row ?: return@DropdownMenuItem
+                                        row ?: return@EuMenuItem
                                         editingUid = row.optString("uid")
                                         editingForm = com.eumeter.ui.model.metricFormOf(
                                             name = row.optString("name"),
@@ -504,7 +509,7 @@ fun MetricsScreen(
                                         )
                                     },
                                 )
-                                androidx.compose.material3.DropdownMenuItem(
+                                com.eumeter.look.EuMenuItem(
                                     text = { EuLabel(if (archived) "Unarchive" else "Archive") },
                                     onClick = {
                                         menu = false
@@ -516,7 +521,7 @@ fun MetricsScreen(
                                 )
                                 // Permanent delete — archived rows only, as on the phone.
                                 if (archived) {
-                                    androidx.compose.material3.DropdownMenuItem(
+                                    com.eumeter.look.EuMenuItem(
                                         text = { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                         onClick = { menu = false; pendingDelete = row },
                                     )
@@ -527,7 +532,7 @@ fun MetricsScreen(
                 }
             }
         }
-    }
+    } }
     }
 
     // The SAME overlays the home grid opens, reaching the same Ops. A hold

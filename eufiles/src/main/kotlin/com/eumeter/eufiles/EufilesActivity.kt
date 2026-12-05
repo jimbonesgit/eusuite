@@ -56,6 +56,8 @@ class EufilesActivity : ComponentActivity() {
     private var eumeterInstalled by androidx.compose.runtime.mutableStateOf(false)
     /** eusync on this phone: only then is "Back up with eusync" offered. */
     private var eusyncInstalled by androidx.compose.runtime.mutableStateOf(false)
+    /** eusync's Nearby carries files to the computer (asked at every return). */
+    private var nearbyFiles by androidx.compose.runtime.mutableStateOf(false)
     /** With All-files access: the path eumeter named, waiting on the one "Connect". */
     private var askConnectPath by androidx.compose.runtime.mutableStateOf<String?>(null)
     /** A place handed in while eufiles is open (a tile, the widget, "open folder"): a step in the pane in view. */
@@ -63,7 +65,7 @@ class EufilesActivity : ComponentActivity() {
     private lateinit var host: AndroidHost
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        com.eumeter.look.euBarsAtStart(this)
         super.onCreate(savedInstanceState)
         // the app's one Library (Library.of): a running copy and its result outlive this window being rebuilt or left
         lib = Library.of(this)
@@ -82,7 +84,12 @@ class EufilesActivity : ComponentActivity() {
         // this app's theme: dark unless the person chose light or the phone's (eu-look EuTheme, eu-seam ThemePref)
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         setContent {
-            com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
+            val dark = com.eumeter.look.euDark()
+            // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
+            com.eumeter.look.EuBars(this@EufilesActivity, dark)
+            // and the sheets' own windows follow it too, not the phone's mode (eu-look EuBarsFollow)
+            com.eumeter.look.EuBarsFollow(dark) {
+            com.eumeter.look.EuFamily(dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
                     com.eumeter.look.EuClockBar(window) {
@@ -101,6 +108,7 @@ class EufilesActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -166,6 +174,11 @@ class EufilesActivity : ComponentActivity() {
         eusyncInstalled = isEusyncInstalled()
         lib.refresh()
         lifecycleScope.launch(Dispatchers.IO) { storage.purgeOldTrash() }
+        // "Send to computer" while eusync's Nearby carries files (docs/DEVICE_LINK.md L2)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val on = eusyncInstalled && runCatching { com.eumeter.seam.EuNearby.offers(applicationContext, com.eumeter.common.LinkFrames.FILE) }.getOrDefault(false)
+            withContext(Dispatchers.Main) { nearbyFiles = on }
+        }
     }
 
     private fun isEumeterInstalled(): Boolean = runCatching { packageManager.getPackageInfo(EUMETER, 0) }.isSuccess
@@ -440,6 +453,14 @@ class EufilesActivity : ComponentActivity() {
         override val canOpenWith: Boolean get() = true
         override fun openItemWith(item: com.eumeter.ui.filesmanager.Item) {
             uriOfItem(item)?.let { chooserFor(intentFor(Intent.ACTION_VIEW, it, item.mime), "open", item.name) } ?: run { lib.problem = "Can't open ${item.name}." }
+        }
+        override val sendAcrossLabel: String? get() = if (nearbyFiles) "Send to computer" else null
+        override fun sendAcross(items: List<com.eumeter.ui.filesmanager.Item>) {
+            val uris = items.mapNotNull { uriOfItem(it) }
+            if (uris.isEmpty()) { lib.problem = "Can't hand " + (if (items.size == 1) "“${items[0].name}”" else "these") + " to eusync."; return }
+            // eusync's own "Send to computer" takes them (it copies each, up to 50 MB, and says how it went)
+            if (!com.eumeter.seam.EuNearby.sendFiles(this@EufilesActivity, uris, if (items.size == 1) items[0].mime ?: "*/*" else "*/*"))
+                lib.problem = "eusync isn't here to send it."
         }
         override fun shareItems(items: List<com.eumeter.ui.filesmanager.Item>) {
             val uris = ArrayList(items.mapNotNull { uriOfItem(it) })

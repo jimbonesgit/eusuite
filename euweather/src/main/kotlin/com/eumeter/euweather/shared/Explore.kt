@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,6 +26,40 @@ import com.eumeter.euweather.core.Forecast
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
 import com.eumeter.euweather.core.Place
+import com.eumeter.look.EuLabel
+
+/** What the Explore page shows: the map (where it opens), or the past of any places. */
+internal enum class ExploreView { MAP, PAST }
+
+/**
+ * EXPLORE, THE PAGE ONE SWIPE LEFT OF THE PLACES (Jim, 2026-12-03: "swipe
+ * to the left should be the explore window, which can start on the map but
+ * is broader than just map"). It opens on the map ([MapPage]: the real map
+ * on the phone, the radar round any place on the desktop) and holds the rest
+ * of Explore beside it — the past of any places, asked any way
+ * ([ExploreScreen], until then a screen of its own) — one chip apart. The
+ * chip chosen is kept while euweather is open ([view]).
+ */
+@Composable
+internal fun ExplorePage(
+    store: Store, place: Place, forecastOf: (Place) -> Forecast?, live: Boolean,
+    view: ExploreView, onView: (ExploreView) -> Unit, onOpen: (Place) -> Unit, onClimate: () -> Unit, onModels: () -> Unit,
+    onExplore: () -> Unit = { onView(ExploreView.PAST) },
+) {
+    val host = LocalHost.current
+    Column(Modifier.fillMaxSize()) {
+        ChipRow(Modifier.padding(horizontal = 12.dp)) {
+            FilterChip(selected = view == ExploreView.MAP, onClick = { onView(ExploreView.MAP) }, label = { EuLabel(if (host.hasMap) "Map" else "Radar") })
+            FilterChip(selected = view == ExploreView.PAST, onClick = { onView(ExploreView.PAST) }, label = { EuLabel("The past") })
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            when (view) {
+                ExploreView.MAP -> MapPage(store, place, forecastOf, live, onOpen, onExplore = onExplore)
+                ExploreView.PAST -> ExploreScreen(store, place, forecastOf(place)?.zone, onDone = null, onClimate = onClimate, onModels = onModels)
+            }
+        }
+    }
+}
 
 /**
  * THE MAP PAGE, at the far left (redesign of 2026-11-21: Jim, "the map
@@ -32,9 +68,9 @@ import com.eumeter.euweather.core.Place
  * base, radar, the next hour, satellite) with every saved place a tap away
  * and any town found by name; on the desktop, where there is no map, the
  * radar round any saved place or any town ([RadarPage]). Every place's page
- * also has its own radar fold. EXPLORE — the past, asked any way — is its
- * own screen now ([ExploreScreen], the bar's chart icon); AROUND HERE is a
- * fold of each place's page.
+ * also has its own radar fold. It is the first view of the Explore page
+ * ([ExplorePage]), the past of any places the other; AROUND HERE is a fold
+ * of each place's page.
  *
  * Nothing starts until the page is settled on ([live]): a peek mid-swipe
  * shows what the page is and makes no request.

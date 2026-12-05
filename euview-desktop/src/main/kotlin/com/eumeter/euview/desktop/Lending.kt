@@ -211,6 +211,14 @@ object Lending {
 fun LentPage(win: Win) {
     val p = win.place
     val state = rememberWindowState(size = DpSize(800.dp, 600.dp))
+    // over its host's page BEFORE it is shown (the window is shown on the next tick, at what the state says): it was
+    // shown at a default size and place first and only then moved over the page (eu-desk WindowFollow.pageNow)
+    androidx.compose.runtime.remember(p?.window, p?.shown, p?.left, p?.top, p?.right, p?.bottom) {
+        if (p != null && p.shown) WindowFollow.pageNow(p, WindowFollow.awtScale())?.let { r ->
+            state.position = androidx.compose.ui.window.WindowPosition(r.x.dp, r.y.dp)
+            state.size = DpSize(r.width.dp, r.height.dp)
+        }
+    }
     Window(
         onCloseRequest = { Lending.bringHome(win) },
         visible = p?.shown == true,

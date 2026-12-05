@@ -249,7 +249,7 @@ private fun FirstPage(
     Column(Modifier.fillMaxSize()) {
         EuTopBar(title, onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            OutlinedTextField(
+            EuOutlinedTextField(
                 value = state.query, onValueChange = { state.query = it },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("Search settings", maxLines = 1) },

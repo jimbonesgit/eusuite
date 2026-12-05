@@ -439,7 +439,9 @@ private fun ClockFace(color: Color, zone: String = "", modifier: Modifier = Modi
  *  or widget provider ("com.zomato.android" → "Zomato"). */
 fun unlinkedAppName(label: String, spec: WidgetSpec): String {
     if (label.isNotBlank() && label != spec.kind.title) return label
-    val raw = spec.packageName.ifBlank { spec.hostedProvider.substringBefore('/') }
+    // the family's own name, lowercase as it is always written ("com.eumeter.eufiles" is eufiles, not "Eumeter")
+    spec.familyApp?.let { return it.name }
+    val raw =spec.packageName.ifBlank { spec.hostedProvider.substringBefore('/') }
     val fromPackage = raw.split('.').filter { it.isNotBlank() && it !in setOf("com", "org", "net", "android", "app", "apps", "mobile", "io", "co") }
         .firstOrNull()
     val fromProgram = spec.desktopTarget.trim().substringAfterLast('/').substringBefore(' ').substringBeforeLast(".desktop")

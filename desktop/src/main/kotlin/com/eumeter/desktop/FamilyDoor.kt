@@ -89,6 +89,12 @@ object FamilyDoor {
     @Volatile var captureRoom: com.eumeter.desktop.store.DesktopStore? = null
     /** Set by the UI once it is up: asks the person, then places the link. */
     @Volatile var onPin: ((EuLink) -> Boolean)? = null
+    /** Other family apps' tabs in eumeter's strip (docs/SHARED_TABS.md §13): the window's host, once it is up. */
+    @Volatile var tabs: com.eumeter.look.desk.HostTabs? = null
+    /** eumeter's window (the strip's guests are placed over it). */
+    @Volatile var window: java.awt.Frame? = null
+    /** The window's own close (Main.kt): the last tab's ✕ does exactly that (docs/SHARED_TABS.md §16). */
+    @Volatile var closeWindow: () -> Unit = {}
 
     /** Where the person is (stage 6): set by the UI; told on `context` and in context.json. */
     @Volatile var context: com.eumeter.common.FamilyContext = com.eumeter.common.FamilyContext.NONE
@@ -140,11 +146,14 @@ object FamilyDoor {
             com.eumeter.common.FamilyTriggers.OP_WANTED, com.eumeter.common.FamilyTriggers.OP_FIRE,
             *com.eumeter.common.FamilyClock.OPS.toTypedArray(),
             com.eumeter.common.FamilyCapture.OP,
+            com.eumeter.desk.TabWire.OP,
         ),
     ) { op, req ->
         when (op) {
             "show" -> { SelfWindow.raise(); FamilySocket.ok() }
             "status" -> FamilySocket.ok()
+            // another family app's tab let go over eumeter, and the words that keep it here (eumeter hosts; it lends nothing yet)
+            com.eumeter.desk.TabWire.OP -> tabs?.answer(req) ?: FamilySocket.err("not now")
             // where the person is: room uid and name, session, house rules — nothing else of the record
             "context" -> FamilySocket.ok().put("context", context.toJson())
             // "Show the clock" pressed in another desktop family app (eu-desk DeskClock): the same act as the gear's

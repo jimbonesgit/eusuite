@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        com.eumeter.look.euBarsAtStart(this)
         super.onCreate(savedInstanceState)
         val store = ClockStore.get(this)
         val prefs = Prefs(this)
@@ -89,10 +89,8 @@ class MainActivity : ComponentActivity() {
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             val dark = when (theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
-            LaunchedEffect(dark) {
-                val style = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }
+            // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
+            com.eumeter.look.EuBars(this@MainActivity, dark)
             EuFamily(dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                   // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)

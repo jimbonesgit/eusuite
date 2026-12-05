@@ -47,6 +47,24 @@ class WindowFollow(
     override fun close() { closed = true }
 
     companion object {
+        /**
+         * Where the page stands now, in AWT's units (pixels / [scale]); null when the host cannot be asked. Asked
+         * BEFORE the page's window is shown, so that it is shown there: given only a default size, it was shown
+         * at the window manager's place first and then moved over its host (docs/FIRST_FRAME_2026-12.md).
+         */
+        fun pageNow(p: TabWire.Place, scale: Double): Rectangle? {
+            if (!p.shown || p.window == 0L || scale <= 0) return null
+            val w = X11.watch() ?: return null
+            return try {
+                w.inside(p.window)?.let { h -> over(h, p, scale) }?.let { r ->
+                    Rectangle(Math.round(r.x / scale).toInt(), Math.round(r.y / scale).toInt(), Math.max(1, Math.round(r.width / scale).toInt()), Math.max(1, Math.round(r.height / scale).toInt()))
+                }
+            } catch (_: Throwable) { null } finally { w.close() }
+        }
+
+        /** The scale AWT draws the default screen at (1 where it cannot say). */
+        fun awtScale(): Double = runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.defaultTransform.scaleX }.getOrDefault(1.0)
+
         /** The page's rectangle in pixels, [host] being the inside of the host's window. */
         fun over(host: Rectangle, p: TabWire.Place, scale: Double): Rectangle {
             fun px(v: Int) = Math.round(v * scale).toInt()

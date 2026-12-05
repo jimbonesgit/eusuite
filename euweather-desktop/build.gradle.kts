@@ -13,7 +13,9 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 // forecast, the models, climate and search (core/OpenMeteo, the same URLs and
 // User-Agent), a kept answer per place renewed only when older than half an
 // hour, never more than once a minute by hand. No map (the phone's is a
-// WebView), so no tile or radar service is asked from here.
+// WebView): the radar round a place is drawn by euweather itself
+// (shared/RadarView.kt — RainViewer's frame list and nine small tiles a
+// picture, asked only while a radar is open).
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
@@ -24,11 +26,16 @@ kotlin {
     jvmToolchain(17)
     // shared with the phone module as source (see the note at the top)
     sourceSets["main"].kotlin.srcDir("../euweather/src/main/kotlin/com/eumeter/euweather/core")
+    // the family's desktop look: tabs shared between the apps (docs/SHARED_TABS.md §14)
+    sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
     sourceSets["main"].kotlin.srcDir("../euweather/src/main/kotlin/com/eumeter/euweather/shared")
     // the phone's JVM tests run here too (the very same files), against the same captured answers — nothing touches the network
     sourceSets["test"].kotlin.srcDir("../euweather/src/test/kotlin")
 }
 sourceSets["test"].resources.srcDir("../euweather/src/test/resources")
+
+// ONE JNA (eusync-desktop's build says why: two copies turned its tray into a white square).
+configurations.all { exclude(group = "net.java.dev.jna", module = "jna") }
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
@@ -41,6 +48,9 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.coroutines.swing)
+    // THE TRAY (DeskTray): the family's tray icon, eu-desk FamilyTray, over D-Bus (2026-11-27: no tray library)
+    implementation(libs.dbus.java.core)
+    implementation(libs.dbus.java.unixsocket)
     testImplementation(libs.junit)
 }
 
@@ -106,6 +116,9 @@ compose.desktop {
         javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
+            // JNA (eu-desk's X11) needs sun.misc.Unsafe from the jlinked runtime; dbus-java (the tray, eu-desk
+            // FamilyTray) signs in to the session bus with the user's uid (com.sun.security.auth.module.UnixSystem)
+            modules("jdk.unsupported", "jdk.security.auth")
             packageName = "euweather"
             packageVersion = "0.1.0"
             description = "euweather — the forecast as one graph, with its figures and sources"

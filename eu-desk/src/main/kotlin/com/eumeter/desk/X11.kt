@@ -83,6 +83,32 @@ object X11 {
         }
     }
 
+    /**
+     * The part of each screen a window may use — the bar and the dock left out — as the window manager itself
+     * says it, a rectangle per screen in X's pixels (`_GTK_WORKAREAS_D<desktop>`, which mutter keeps). Empty where
+     * the manager does not say (another desktop, no X): Java's own insets are the only word then, and with several
+     * screens they are not to be trusted ([PopPlace]).
+     */
+    fun workAreas(): List<java.awt.Rectangle> = withDisplay(emptyList()) { x, display, root ->
+        val desk = longs(x, display, root, "_NET_CURRENT_DESKTOP").firstOrNull() ?: 0L
+        longs(x, display, root, "_GTK_WORKAREAS_D$desk").chunked(4).filter { it.size == 4 }
+            .map { java.awt.Rectangle(it[0].toInt(), it[1].toInt(), it[2].toInt(), it[3].toInt()) }
+    }
+
+    /** Window [id] see-through ([on]) or as it is, by the window manager's own opacity (`_NET_WM_WINDOW_OPACITY`); false where it cannot be asked. */
+    fun veil(id: Long, on: Boolean): Boolean {
+        return withDisplay(false) { x, d, _ ->
+            val atom = x.XInternAtom(d, "_NET_WM_WINDOW_OPACITY", 0)
+            if (on) {
+                val v = Memory(8).also { it.setLong(0, 0L) }
+                x.XChangeProperty(d, NativeLong(id), atom, NativeLong(XA_CARDINAL), 32, 0, v, 1)
+            } else x.XDeleteProperty(d, NativeLong(id), atom)
+            x.XFlush(d)
+            true
+        }
+    }
+    private const val XA_CARDINAL = 6L
+
     // ── one window of this program's, asked of the window manager ──────────
 
     /** The directions of [moveResize], as EWMH numbers them. */

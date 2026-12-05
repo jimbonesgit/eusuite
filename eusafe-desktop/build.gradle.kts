@@ -80,7 +80,9 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
 compose.desktop {
     application {
         mainClass = "com.eumeter.keys.desktop.MainKt"
-        jvmArgs += listOf("-Dawt.application.name=eusafe")
+        // --add-opens: Main.kt sets the window class ("eusafe", the dock's match) by reflection, and the window opens
+        // where it was left without a wrong first frame (eu-desk WindowMemory.seedInsets); both closed on JDK 17 without it.
+        jvmArgs += listOf("-Dawt.application.name=eusafe", "--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED")
         // Memory budget 384m (docs/DESKTOP_INSTALL.md, "Memory budgets").
         @Suppress("UNCHECKED_CAST")
         jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("384m")

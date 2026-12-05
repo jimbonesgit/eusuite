@@ -110,11 +110,15 @@ open class WeatherWidget : EuWidgetProvider() {
 
         // Rain: bars from the floor, on a scale that never makes a drizzle look like a storm.
         val rain = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(RAIN_BLUE, 0.75f) }
+        val snow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(0xFFC5DCFF.toInt(), 0.9f) }
         val rainMax = max(4f, (now..end).maxOf { if (h.rain[it].isNaN()) 0f else h.rain[it] })
         for (i in now + 1..end) {
             val r = h.rain[i]
             if (r.isNaN() || r <= 0f) continue
             c.drawRect(x(i - 1) + 1f, plotH - r / rainMax * plotH * 0.45f, x(i) - 1f, plotH, rain)
+            // what of it fell as snow, as its water: the bar's top, pale (as the app's graph draws it)
+            val sw = minOf(r, com.eumeter.euweather.core.snowWater(h.snow.getOrElse(i) { Float.NaN }))
+            if (sw >= 0.05f) c.drawRect(x(i - 1) + 1f, plotH - r / rainMax * plotH * 0.45f, x(i) - 1f, plotH - (r - sw) / rainMax * plotH * 0.45f, snow)
         }
         // Temperature: one line in the widget's accent.
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE

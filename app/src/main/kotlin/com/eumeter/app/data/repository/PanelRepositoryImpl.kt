@@ -130,8 +130,30 @@ class PanelRepositoryImpl @Inject constructor(
     override suspend fun insertPanel(panel: Panel, metricIds: List<Long>): Long =
         panelDao.insertPanelWithMetrics(panel.toEntity(), metricIds)
 
-    override suspend fun updatePanel(panel: Panel) =
+    override suspend fun updatePanel(panel: Panel) {
+        // A TILE'S BUILT GOAL KEEPS ITS HISTORY (docs/GOAL_LOGIC_SPEC.md Part 11),
+        // by the metric rule (MetricRepositoryImpl.updateMetric): a row when the
+        // goal is introduced or changed, nothing when it is removed. Only a
+        // config that carries one is even parsed, so a move or a resize pays
+        // nothing for this.
+        if (panel.displayConfig.contains("panelGoalExpr")) {
+            val newExpr = panelGoalJsonFrom(panel.displayConfig)
+            if (newExpr != null && newExpr != panelGoalJsonFrom(panelDao.getPanelById(panel.id)?.displayConfig)) {
+                runCatching {
+                    db.goalExprHistoryDao().insertPanelHistory(
+                        com.eumeter.app.data.local.entity.PanelGoalExprHistoryEntity(
+                            panelId = panel.id, exprJson = newExpr, effectiveFrom = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            }
+        }
         panelDao.updatePanel(panel.toEntity())
+    }
+
+    private fun panelGoalJsonFrom(displayConfig: String?): String? = runCatching {
+        org.json.JSONObject(displayConfig ?: return null).optJSONObject("panelGoalExpr")?.toString()
+    }.getOrNull()
 
     override suspend fun updatePanelMetrics(panelId: Long, metricIds: List<Long>) {
         val joins = metricIds.mapIndexed { index, metricId ->

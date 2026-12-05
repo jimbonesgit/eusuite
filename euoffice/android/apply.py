@@ -121,6 +121,27 @@ def main(src):
          '            android:launchMode="singleTask"\n',
          '            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"\n'
          '            android:launchMode="singleTask"\n'),
+        # OPEN WITH (2026-11-27, "docs had trouble opening"): many apps hand a document over as
+        # application/octet-stream (chat apps, mail, some file managers) or with a macro-enabled
+        # Office type; then euoffice was not among the apps offered at all. Upstream already matches
+        # ODF files by their name for any type (its Chrome OS filter); Office's names join them, and
+        # the macro-enabled types join the type list.
+        ("open with: Office's macro-enabled types",
+         '                <data android:mimeType="application/pdf" />\n',
+         '                <data android:mimeType="application/pdf" />\n'
+         '                <!-- euoffice: Office\'s macro-enabled documents and templates -->\n'
+         + "".join(f'                <data android:mimeType="{m}" />\n' for m in (
+             "application/vnd.ms-word.document.macroenabled.12",
+             "application/vnd.ms-word.template.macroenabled.12",
+             "application/vnd.ms-powerpoint.presentation.macroenabled.12",
+             "application/vnd.ms-powerpoint.slideshow.macroenabled.12",
+             "application/vnd.ms-excel.template.macroenabled.12"))),
+        ("open with: Office documents by their name, whatever type the sending app gives",
+         '                <data android:pathPattern=".*\\\\..*\\\\..*\\\\..*\\\\..*\\\\..*\\\\..*\\\\.odp" />\n',
+         '                <data android:pathPattern=".*\\\\..*\\\\..*\\\\..*\\\\..*\\\\..*\\\\..*\\\\.odp" />\n'
+         '                <!-- euoffice: Office\'s names too (a document sent as application/octet-stream) -->\n'
+         + "".join('                <data android:pathPattern=".*' + "\\\\..*" * k + "\\\\." + e + '" />\n'
+                   for e in ("docx", "doc", "xlsx", "xls", "pptx", "ppt", "rtf") for k in range(5))),
         ("the provider and the link activity",
          "\n    </application>",
          "\n        <!-- euoffice: the family's door (EuofficeFamilyProvider) and links (EuofficeLinkActivity) -->\n"
@@ -281,6 +302,27 @@ def main(src):
          "            return true;\n"
          "        }\n"
          "        if (item.getItemId() == R.id.action_open_file) {\n"),
+        # 3f · opening from the start screen (2026-11-27, with LOActivity's 5f): a document picked where only
+        #      reading is allowed (a read-only provider, some cloud folders) ended the app: the lasting grant was
+        #      asked with writing too (SecurityException), and the editor was started granting a write access
+        #      euoffice did not hold. Now each asks only what was given; the document opens view-only.
+        ("opening: a picked document keeps only the access it was given",
+         "                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);\n"
+         "\n"
+         "                open(uri);\n",
+         "                try { // euoffice: only the access the picker gave (read-only places give no writing)\n"
+         "                    getContentResolver().takePersistableUriPermission(uri, data.getFlags()\n"
+         "                            & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));\n"
+         "                } catch (SecurityException e) {\n"
+         "                    Log.w(LOGTAG, \"no lasting access to \" + uri + \": \" + e.getMessage());\n"
+         "                }\n"
+         "\n"
+         "                open(uri);\n"),
+        ("opening: the editor granted writing only when euoffice holds it",
+         "        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);\n",
+         "        if (!\"content\".equals(uri.getScheme()) || checkCallingOrSelfUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)\n"
+         "                == PackageManager.PERMISSION_GRANTED) // euoffice: never grant what euoffice does not hold\n"
+         "            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);\n"),
     ])
     t.patch(f"{APP}/src/main/res/menu/view_menu.xml", [
         ("start screen: the gear, last at the top right",
@@ -349,7 +391,7 @@ def main(src):
          '            "${rootProject.getRootDir()}/templates/untitled-letter.xlsx"\n'),
     ])
     # 5 · the editor (android/lib's LOActivity): two small patches, their texts and helper layer-only.
-    for f in ("EuofficeAuthorName.java", "EuofficeShare.java"):
+    for f in ("EuofficeAuthorName.java", "EuofficeShare.java", "EuofficeOpen.java"):
         t.overlay(f"{LIB_JAVA}/{f}", os.path.join(HERE, "layer", "lib-java", f))
     for d in ("values", "values-fr", "values-ja", "values-de"):
         t.overlay(f"{LIB_RES}/{d}/eu_strings.xml", os.path.join(HERE, "layer", "lib-res", d, "eu_strings.xml"))
@@ -403,6 +445,48 @@ def main(src):
          "                        com.eumeter.euoffice.EuofficeShare.offer(this, intent.getData(), \"application/pdf\");\n"
          "                } catch (Exception e) {\n"
          "                    Toast.makeText(this, \"Something went wrong while exporting: \""),
+        # 5f · OPENING A DOCUMENT FROM ANOTHER APP (Jim 2026-11-27: "on mobile docs had trouble opening";
+        #      EuofficeOpen.java has the whole why). Upstream copied every content:// document into its cache
+        #      while the main thread waited (a large deck froze the screen, "not responding"), 1 KB at a time,
+        #      crashed the app on a SecurityException (access ended), and never removed a copy (the phone
+        #      filled, the next copy failed). The copy now runs before the editor starts, off the main thread,
+        #      with its progress; copyFileToTemp takes its result.
+        ("opening: the copy's result, kept for copyFileToTemp",
+         "    private File mTempFile = null;\n",
+         "    private File mTempFile = null;\n"
+         "    private com.eumeter.euoffice.EuofficeOpen.Copy mEuCopy = null; // euoffice: the document's copy, made off the main thread\n"),
+        ("opening: the document copied off the main thread, its progress shown",
+         "    private void init() {\n",
+         "    private void init() {\n"
+         "        // euoffice: a document from another app (content://) is copied first, on a thread of its own\n"
+         "        if (mEuCopy == null && com.eumeter.euoffice.EuofficeOpen.needsCopy(getIntent())) {\n"
+         "            mEuCopy = com.eumeter.euoffice.EuofficeOpen.start(this, getIntent(), mProgressDialog, this::init);\n"
+         "            return;\n"
+         "        }\n"),
+        ("opening: copyFileToTemp takes the copy already made",
+         "    private boolean copyFileToTemp() {\n",
+         "    private boolean copyFileToTemp() {\n"
+         "        if (mEuCopy != null) { // euoffice: made in init(), off the main thread\n"
+         "            mTempFile = mEuCopy.file;\n"
+         "            if (mEuCopy.error != null)\n"
+         "                Toast.makeText(this, mEuCopy.error, Toast.LENGTH_LONG).show();\n"
+         "            return mTempFile != null;\n"
+         "        }\n"),
+        # every euoffice build has the same source commit, so an updated APK never unpacked its files again
+        ("opening: the engine's files unpacked again after each update (check)",
+         'sPrefs.getString(ASSETS_EXTRACTED_GIT_COMMIT, "").equals(BuildConfig.GIT_COMMIT)',
+         'sPrefs.getString(ASSETS_EXTRACTED_GIT_COMMIT, "").equals(com.eumeter.euoffice.EuofficeOpen.assetsStamp(this, BuildConfig.GIT_COMMIT))'),
+        ("opening: the engine's files unpacked again after each update (stamp)",
+         "putString(ASSETS_EXTRACTED_GIT_COMMIT, BuildConfig.GIT_COMMIT)",
+         "putString(ASSETS_EXTRACTED_GIT_COMMIT, com.eumeter.euoffice.EuofficeOpen.assetsStamp(LOActivity.this, BuildConfig.GIT_COMMIT))"),
+        # Android 12 and older: a document handed over by another app is already our copy; refusing
+        # the storage permission closed it anyway ("storage permission required")
+        ("opening: no storage permission asked for a document another app handed over",
+         "            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {\n"
+         '                Log.i(TAG, "asking for read storage permission");\n',
+         "            if (mTempFile == null // euoffice: a content:// document is our own copy\n"
+         "                    && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {\n"
+         '                Log.i(TAG, "asking for read storage permission");\n'),
     ])
     # Excel's Enter keys in a sheet (a hardware keyboard on a tablet or phone)
     layer.lay_excel_enter(t)

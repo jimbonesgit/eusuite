@@ -69,5 +69,8 @@ class DeskEnv(home: File = DeskFiles.dir) : StoreEnv {
     private companion object { const val CARRY = "carry_on" }
 }
 
+/** This program's settings and folder: the store's, and the desktop's own few settings beside them (the tray's), in ONE properties object. */
+val deskEnv: DeskEnv by lazy { DeskEnv() }
+
 /** The one store of this program: the window and the family socket read and write the same one. */
-val deskStore: Store by lazy { Store(DeskEnv()) }
+val deskStore: Store by lazy { Store(deskEnv) }

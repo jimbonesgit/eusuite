@@ -521,3 +521,10 @@ for the `org.signal` group only; `-Xskip-metadata-version-check` in
 :eumessages (libsignal's Kotlin is 2.2, the repo's 2.0.21); libsignal's
 desktop native libraries excluded from the APK; ABIs limited to arm64-v8a
 and x86_64.
+
+## Calls (Jim, 2026-11-26)
+
+Calls are routed, never carried: eumessages shows a call (incoming, missed, a Discord voice channel and who is in it) and
+takes the person there at one tap — WhatsApp to start or answer a call, Signal the same, Discord to the channel. No calling
+inside eumessages. A future **euphone** would take calling on if anything ever needs it (a heavy build with its own
+complications).

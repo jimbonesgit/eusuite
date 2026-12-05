@@ -141,8 +141,7 @@ fun StringPanelContent(
         Modifier.combinedClickable(onClick = openInput, onDoubleClick = onViewData, onLongClick = onLongPress)
     }
 
-    Surface(
-        shape    = MaterialTheme.shapes.medium,
+    TileSurface(
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
@@ -177,7 +176,7 @@ fun StringPanelContent(
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .background(surfaceColor.copy(alpha = valueAlpha))
+                        .tileBacking(surfaceColor.copy(alpha = valueAlpha))
                         .padding(horizontal = 4.dp),
                 )
             }
@@ -192,7 +191,7 @@ fun StringPanelContent(
             onDismissRequest = { showInput = false },
             title  = { Text(metric.label()) },
             text   = {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = inputText,
                     onValueChange = { inputText = it },
                     singleLine    = false,

@@ -165,7 +165,7 @@ fun OrganiseSheet(
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
             )
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 placeholder = { Text("Search") },
@@ -319,7 +319,7 @@ fun OrganiseSheet(
             onDismissRequest = { naming = null },
             title = { Text("New drawer") },
             text = {
-                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Name") })
+                com.eumeter.look.EuOutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Name") })
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -347,14 +347,14 @@ private fun TargetButton(
         if (primary) FilledTonalButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1) }
         else TextButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1) }
         if (!folded) DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { EuLabel("Loose on $surfaceName") }, onClick = { open = false; onTarget(OrgTarget.Loose) })
+            com.eumeter.look.EuMenuItem(text = { EuLabel("Loose on $surfaceName") }, onClick = { open = false; onTarget(OrgTarget.Loose) })
             drawers.forEach { d ->
-                DropdownMenuItem(
+                com.eumeter.look.EuMenuItem(
                     text = { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = (d.depth * 14).dp)) },
                     onClick = { open = false; onTarget(OrgTarget.Drawer(d.id)) },
                 )
             }
-            DropdownMenuItem(text = { EuLabel("New drawer…") }, onClick = { open = false; onNewDrawer() })
+            com.eumeter.look.EuMenuItem(text = { EuLabel("New drawer…") }, onClick = { open = false; onNewDrawer() })
         }
     }
     if (folded && open) {

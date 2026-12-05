@@ -237,11 +237,18 @@ class SharedTabsTest {
         assertEquals(1, at.size)
     }
 
-    @Test fun `the host closing sends everything home`() {
+    @Test fun `the host closing closes everything in it`() {
         val l = lender(); l.offer(note); l.offer(note.copy(id = "note:2"))
         val h = guests("eubrowser", { l }); h.take(drag(l)); h.take(TabWire.Drag("eumeter", "note:2", l.ticket("note:2")!!).text())
         h.closing()
-        assertEquals(2, homes.size); assertTrue(h.all.isEmpty())
+        assertEquals(listOf("note:1 CLOSED_THERE", "note:2 CLOSED_THERE"), homes.sorted()); assertTrue(h.all.isEmpty())
+    }
+
+    @Test fun `a window only made again sends everything home`() {
+        val l = lender(); l.offer(note)
+        val h = guests("eufiles", { l }); h.take(drag(l))
+        h.closing(close = false)
+        assertEquals(listOf("note:1 GIVEN_BACK"), homes); assertTrue(h.all.isEmpty())
     }
 
     @Test fun `the best way both can, and always the link`() {

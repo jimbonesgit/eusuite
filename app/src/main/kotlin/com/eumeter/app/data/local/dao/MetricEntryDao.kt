@@ -68,6 +68,11 @@ interface MetricEntryDao {
     @Query("SELECT * FROM metric_entries WHERE deletedAt IS NULL AND metricId = :metricId ORDER BY timestamp DESC")
     fun observeForMetric(metricId: Long): Flow<List<MetricEntryEntity>>
 
+    /** One session's live rows: the session page reads these and nothing
+     *  else, where it used to haul the whole table (docs/MEMORY_2026-12.md). */
+    @Query("SELECT * FROM metric_entries WHERE deletedAt IS NULL AND sessionId = :sessionId ORDER BY timestamp DESC")
+    fun observeForSession(sessionId: Long): Flow<List<MetricEntryEntity>>
+
     /**
      * THE HOME PIPELINE'S VIEW OF THE TABLE. Every live row, but without the
      * writing: a standing note or to-do keeps every version it was ever

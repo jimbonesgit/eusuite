@@ -38,6 +38,10 @@ import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DoorFront
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.HourglassEmpty
@@ -229,8 +233,8 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
     fun RowMenu(r: Row) {
         val sel = r.key in selected
         DropdownMenu(expanded = rowMenu == r.key, onDismissRequest = { rowMenu = null }) {
-            if (r.opens != null) DropdownMenuItem(text = { Text("Open") }, onClick = { rowMenu = null; onGo(r.opens) })
-            DropdownMenuItem(text = { Text(if (sel) "Unselect" else "Select") }, onClick = { rowMenu = null; toggle(r) })
+            if (r.opens != null) com.eumeter.look.EuMenuItem(text = { Text("Open") }, onClick = { rowMenu = null; onGo(r.opens) })
+            com.eumeter.look.EuMenuItem(text = { Text(if (sel) "Unselect" else "Select") }, onClick = { rowMenu = null; toggle(r) })
             HorizontalDivider()
             ActEntries(acts(listOf(r)), close = { rowMenu = null }) { act -> doAct(act, listOf(r), lib, { asking = it }, ::send) }
         }
@@ -243,6 +247,7 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
      */
     @Composable
     fun RecordTile(r: Row, sel: Boolean, all: List<Row>) {
+        if (r.kind == RecordNav.RowKind.STATUS) { StatusLine(r, Modifier.fillMaxSize().padding(horizontal = 4.dp)); return }
         if (r.kind == RecordNav.RowKind.SECTION) {
             com.eumeter.look.EuFoldHeader(r.title, r.facts.firstOrNull()?.toIntOrNull() ?: 0, isOpen = true, folding = false,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {}
@@ -301,7 +306,11 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(RecordNav.title(m, place), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    if (m != null) Text(if (place == RecordNav.TOP) "Your whole record, as eumeter keeps it" else counted(rows.count { it.item != null }, "item"),
+                    if (m != null) Text(when {
+                            place == RecordNav.TOP -> "Your whole record, as eumeter keeps it"
+                            // a room's sessions, one session, one thing's sessions: whose they are
+                            else -> RecordNav.subtitle(m, place) ?: counted(rows.count { it.item != null }, "item")
+                        },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 val tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -313,9 +322,9 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                 Box {
                     IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = tint) }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        DropdownMenuItem(text = { Text("Look again") }, onClick = { more = false; tick++ })
+                        com.eumeter.look.EuMenuItem(text = { Text("Look again") }, onClick = { more = false; tick++ })
                         // THE RAW FILES, one quiet step away: what eumeter's folder holds, as files
-                        if (onFiles != null) DropdownMenuItem(text = { Text("Files") }, leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                        if (onFiles != null) com.eumeter.look.EuMenuItem(text = { Text("Files") }, leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
                             onClick = { more = false; onFiles() })
                     }
                 }
@@ -327,7 +336,7 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
         if (searching) {
             val f = remember { FocusRequester() }
             LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
-            OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Find anything in the record") },
+            com.eumeter.look.EuOutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Find anything in the record") },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(f))
         }
         HorizontalDivider()
@@ -360,6 +369,11 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
             }
             else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 items(shown, key = { it.key }) { r ->
+                    // A LINE ABOUT THE PLACE ITSELF ("No session open now — …"): read, not acted on
+                    if (r.kind == RecordNav.RowKind.STATUS) {
+                        StatusLine(r, Modifier.fillMaxWidth().padding(start = if (r.group != null) 30.dp else 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp))
+                        return@items
+                    }
                     // A KIND'S HEADER (§7.3): the family's header, plain — always open
                     if (r.kind == RecordNav.RowKind.SECTION) {
                         com.eumeter.look.EuFoldHeader(r.title, r.facts.firstOrNull()?.toIntOrNull() ?: 0, isOpen = true, folding = false,
@@ -414,7 +428,7 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                     LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
                     val ok = name.text.isNotBlank() && name.text.trim() != r.title
                     AlertDialog(onDismissRequest = { asking = null }, title = { Text("Rename “${r.title}”") },
-                        text = { OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.focusRequester(f),
+                        text = { com.eumeter.look.EuOutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.focusRequester(f),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { if (ok) { asking = null; send(RecordAsk.RENAME, rs, name.text.trim()) } })) },
                         confirmButton = { TextButton(enabled = ok, onClick = { asking = null; send(RecordAsk.RENAME, rs, name.text.trim()) }) { EuLabel("Rename") } },
@@ -473,7 +487,7 @@ private fun ActEntries(acts: List<Act>, close: () -> Unit, run: (Act) -> Unit) {
             Act.DELETE -> "Delete in eumeter…"
         }
         if (a == Act.DELETE) HorizontalDivider()
-        DropdownMenuItem(text = { Text(label, color = if (a == Act.DELETE) MaterialTheme.colorScheme.error else Color.Unspecified) },
+        com.eumeter.look.EuMenuItem(text = { Text(label, color = if (a == Act.DELETE) MaterialTheme.colorScheme.error else Color.Unspecified) },
             onClick = { close(); run(a) })
     }
 }
@@ -515,6 +529,29 @@ private fun RecordIcon(r: Row, size: androidx.compose.ui.unit.Dp) {
     }
 }
 
+/**
+ * A line about the place itself — whether a session is open now and what that means for what it shows
+ * ("No session open now · its notes and counts are empty until the next one starts"): the kind's icon, the
+ * words, on a quiet ground; nothing to tap. Selectable, as all shown text is.
+ */
+@Composable
+private fun StatusLine(r: Row, modifier: Modifier) {
+    Row(modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(iconOf(r), null, tint = if (r.glyph == RecordNav.Glyph.SESSION_OPEN) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Column {
+                Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val line = lineOf(r)
+                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 /** The older single delete asks (delete-note / delete-room / delete-cabinet), for an eumeter that knows only those. */
 private fun legacyDelete(m: RecordMap.Model?, i: RecordAsk.Item): Pair<String, Map<String, String>>? = when (i.kind) {
     RecordAsk.Kind.THING -> m?.thingBy?.get(i.uid)?.takeIf { it.type.equals("NOTE", true) || it.type.equals("TODO", true) }?.let {
@@ -549,6 +586,10 @@ private fun iconOf(r: Row): ImageVector = when (r.glyph) {
     RecordNav.Glyph.DOORLESS -> Icons.Outlined.DoorFront
     RecordNav.Glyph.EMPTY -> Icons.Outlined.CropSquare
     RecordNav.Glyph.LEFTOVER -> Icons.Outlined.History
+    RecordNav.Glyph.SESSIONS -> Icons.Outlined.Event
+    RecordNav.Glyph.SESSION -> Icons.Outlined.Schedule
+    RecordNav.Glyph.SESSION_OPEN -> Icons.Outlined.PlayCircle
+    RecordNav.Glyph.IDLE -> Icons.Outlined.PauseCircle
     null -> if (r.kind == RecordNav.RowKind.REMOVED) Icons.Outlined.DeleteSweep else when (r.type?.uppercase()) {
         "NOTE" -> Icons.Outlined.Description
         "TODO" -> Icons.Outlined.Checklist
@@ -578,10 +619,12 @@ internal fun recordGridBoxes(rows: List<Row>): List<com.eumeter.ui.grid.GridEdit
     val out = ArrayList<com.eumeter.ui.grid.GridEdit.Box>(rows.size)
     var col = 0; var row = 0
     rows.forEachIndexed { i, r ->
-        if (r.kind == RecordNav.RowKind.GROUP || r.kind == RecordNav.RowKind.SECTION) {
+        if (r.kind == RecordNav.RowKind.GROUP || r.kind == RecordNav.RowKind.SECTION || r.kind == RecordNav.RowKind.STATUS) {
             if (col > 0) { row += TILE_ROWS; col = 0 }
-            out += com.eumeter.ui.grid.GridEdit.Box(i.toLong(), 0, row, cols, 1)
-            row += 1
+            // a status line takes two rows: its words need a second line
+            val h = if (r.kind == RecordNav.RowKind.STATUS) 2 else 1
+            out += com.eumeter.ui.grid.GridEdit.Box(i.toLong(), 0, row, cols, h)
+            row += h
         } else {
             if (col + TILE_SPAN > cols) { row += TILE_ROWS; col = 0 }
             out += com.eumeter.ui.grid.GridEdit.Box(i.toLong(), col, row, TILE_SPAN, TILE_ROWS)

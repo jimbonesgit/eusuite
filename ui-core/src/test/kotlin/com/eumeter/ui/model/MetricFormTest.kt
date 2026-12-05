@@ -378,6 +378,61 @@ class MetricFormTest {
         assertEquals("all", saved.getJSONObject("goalExpr").getString("kind"))
     }
 
+    // ── The built goal (ui/goal GoalBuilder) has a field of its own ─────────
+
+    private val builtGoal = GoalExpr.And(listOf(
+        GoalExpr.NumSum(8000.0, GoalPeriod.Reset),
+        GoalExpr.NumCount(3, GoalPeriod.Rolling(168.0), NumericValueFilter.Over(100.0)),
+    ))
+
+    @Test
+    fun `a built goal is read into its field and written back the same`() {
+        val config = JSONObject().put("accumulate", true).put("goalExpr", builtGoal.toJson()).toString()
+        val form = metricFormOf("Steps", PanelInputType.NUMERIC, config)
+
+        assertEquals(builtGoal, GoalExpr.fromJsonString(form.goalExprJson!!))
+        assertFalse("its own field now: a carried copy would shadow an edit", form.unknownConfigKeys.containsKey("goalExpr"))
+        assertEquals(builtGoal, GoalExpr.fromJson(cfg(form).getJSONObject("goalExpr")))
+    }
+
+    @Test
+    fun `a goal built in the editor is written, and changing it replaces the stored one`() {
+        val first = MetricForm(name = "Steps", inputType = PanelInputType.NUMERIC, goalExprJson = builtGoal.toJson().toString())
+        val reopened = roundTrip(first)
+        val changed = GoalExpr.NumAverage(7.0, "over", GoalPeriod.Fixed("MON 04:00"))
+
+        val saved = cfg(reopened.copy(goalExprJson = changed.toJson().toString()))
+
+        assertEquals(changed, GoalExpr.fromJson(saved.getJSONObject("goalExpr")))
+    }
+
+    @Test
+    fun `use a simple goal instead takes the built goal out and gives the simple one back`() {
+        val form = MetricForm(
+            name = "Steps", inputType = PanelInputType.NUMERIC,
+            numericGoalType = "threshold", goalValue = "10000", goalDirection = "over",
+            goalExprJson = builtGoal.toJson().toString(),
+        )
+        // While a goal is built the simple goal's keys are still written: the
+        // engine ignores them, and they are what comes back when it is cleared.
+        val both = cfg(form)
+        assertTrue(both.has("goalExpr"))
+        assertEquals(10000.0, both.getDouble("goalValue"), 0.0)
+
+        val cleared = cfg(roundTrip(form).copy(goalExprJson = null))
+        assertFalse("clearing must not leave the goal behind as a carried key", cleared.has("goalExpr"))
+        assertEquals(10000.0, cleared.getDouble("goalValue"), 0.0)
+    }
+
+    @Test
+    fun `something else stored under goalExpr is not read as a goal and still rides through`() {
+        val config = JSONObject().put("goalExpr", "not an object").toString()
+        val form = metricFormOf("Water", PanelInputType.NUMERIC, config)
+
+        assertEquals(null, form.goalExprJson)
+        assertEquals("not an object", cfg(form).getString("goalExpr"))
+    }
+
     @Test
     fun `an unknown key from a newer build survives a round trip`() {
         val config = JSONObject().put("somethingFromTheFuture", 42).toString()

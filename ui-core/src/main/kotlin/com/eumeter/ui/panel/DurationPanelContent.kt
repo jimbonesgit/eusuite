@@ -68,8 +68,7 @@ fun DurationPanelContent(
     )
     val contentColor = contrastingContentColor(bgColor)
 
-    Surface(
-        shape    = MaterialTheme.shapes.medium,
+    TileSurface(
         color    = bgColor,
         modifier = modifier
             .fillMaxSize()
@@ -151,7 +150,7 @@ private fun DurationInputDialog(
         title            = { Text(title) },
         text             = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value           = valueText,
                     onValueChange   = { valueText = it },
                     singleLine      = true,

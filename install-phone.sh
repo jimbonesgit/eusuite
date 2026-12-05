@@ -8,7 +8,7 @@
 #   ./install-phone.sh eumeter eusafe     just those, in the order named
 #
 # Apps: eumeter eusync euhome eumaps euweather euview eufiles eumessages
-# eusafe eutime eubrowser eumail euoffice. Naming apps is how a new or risky one goes on by itself
+# eusafe eutime eubooks eubrowser eumail euoffice. Naming apps is how a new or risky one goes on by itself
 # (2026-11-16): only the named apps are built and touched; the rest of the
 # phone stays exactly as it was.
 #
@@ -26,14 +26,14 @@
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
-ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubrowser eumail euoffice)
+ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eubrowser eumail euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
     eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
     euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
-    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubooks|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -116,8 +116,10 @@ for app in "${APPS[@]}"; do
   t=$(task_of "$app"); [ -n "$t" ] && TASKS+=("$t")
 done
 if [ "${#TASKS[@]}" -gt 0 ]; then
+  # packaging works on the real disk: /tmp is in memory and ten apps at once filled it (2026-12-01: truncated .debs)
+  EU_TMP="$HOME/.cache/eu-build-tmp"; mkdir -p "$EU_TMP"; export TMPDIR="$EU_TMP"
   java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-    -Dorg.gradle.java.home="$JBR" "${TASKS[@]}"
+    -Dorg.gradle.java.home="$JBR" -Djava.io.tmpdir="$EU_TMP" -Dorg.gradle.daemon=false -Pkotlin.compiler.execution.strategy=in-process "${TASKS[@]}"  # nothing left in memory after (2026-12-01: idle daemons held 3.5 GB)
 fi
 
 

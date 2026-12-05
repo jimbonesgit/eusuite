@@ -74,6 +74,10 @@ interface WeatherHost {
     /** Does [WidgetsFold] draw anything here (so settings search offers "Widgets" only where there are some)? */
     val hasWidgets: Boolean get() = false
 
+    /** What [WidgetsFold] is called in Settings, and the words that find it: the phone's home-screen widgets; the desktop's tray icon. */
+    val widgetsTitle: String get() = "Widgets"
+    val widgetsWords: String get() = "home screen weather now graph"
+
     /** Is there a real map (the phone's WebView with eumaps' base)? Without one the Map page is the radar round a place ([RadarPage]). */
     val hasMap: Boolean
 

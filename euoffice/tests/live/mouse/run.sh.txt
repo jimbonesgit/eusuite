@@ -1,0 +1,9 @@
+# run.sh <old|new|mine> <file> [wait]: end my instance, start one
+cd ~/Documents/GitHub/euoffice-collabora/perf
+mine(){ for p in $(pgrep -f "bin/coda-qt"); do tr '\0' '\n' </proc/$p/environ 2>/dev/null | grep -qx "HOME=$PWD/home" && echo $p; done; }
+for p in $(mine); do kill $p; done; sleep 4; for p in $(mine); do kill -9 $p; done; sleep 1
+case "$1" in
+ old) (STAGE=/opt/euoffice DIST=/opt/euoffice/share/coolwsd/browser/dist nohup setsid mouse/app.sh $2 > mouse/app.log 2>&1 &);;
+ *) (nohup setsid mouse/app.sh $2 > mouse/app.log 2>&1 &);;
+esac
+sleep ${3-20}

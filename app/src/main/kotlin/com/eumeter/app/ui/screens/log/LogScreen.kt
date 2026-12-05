@@ -67,8 +67,6 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -85,9 +83,6 @@ import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -2560,8 +2555,7 @@ private fun BackfillEntrySheet(
     var dateMs by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
     var hour   by rememberSaveable { mutableStateOf(nowCal.get(java.util.Calendar.HOUR_OF_DAY)) }
     var minute by rememberSaveable { mutableStateOf(nowCal.get(java.util.Calendar.MINUTE)) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
+    var whenPick by remember { mutableStateOf(com.eumeter.ui.time.WhenPick()) }
 
     var numberText by rememberSaveable { mutableStateOf("") }
     var textValue  by rememberSaveable { mutableStateOf("") }
@@ -2663,11 +2657,11 @@ private fun BackfillEntrySheet(
             val timeFmt = remember { SimpleDateFormat("HH:mm", java.util.Locale.getDefault()) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 androidx.compose.material3.OutlinedButton(
-                    onClick  = { showDatePicker = true },
+                    onClick  = { whenPick = whenPick.openDate() },
                     modifier = Modifier.weight(1.5f),
                 ) { EuLabel(dayFmt.format(Date(timestampMs))) }
                 androidx.compose.material3.OutlinedButton(
-                    onClick  = { showTimePicker = true },
+                    onClick  = { whenPick = whenPick.openTime() },
                     modifier = Modifier.weight(1f),
                 ) { EuLabel(timeFmt.format(Date(timestampMs))) }
             }
@@ -2766,53 +2760,21 @@ private fun BackfillEntrySheet(
         }
     }
 
-    if (showDatePicker) {
-        val dpState = rememberDatePickerState(initialSelectedDateMillis = timestampMs)
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton    = {
-                TextButton(onClick = {
-                    dpState.selectedDateMillis?.let { utcMs ->
-                        // DatePicker reports UTC-midnight of the chosen date;
-                        // re-anchor that calendar date in the local timezone.
-                        val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-                            .apply { timeInMillis = utcMs }
-                        dateMs = java.util.Calendar.getInstance().apply {
-                            set(
-                                utc.get(java.util.Calendar.YEAR),
-                                utc.get(java.util.Calendar.MONTH),
-                                utc.get(java.util.Calendar.DAY_OF_MONTH),
-                                12, 0, 0,
-                            )
-                        }.timeInMillis
-                    }
-                    showDatePicker = false
-                }) { EuLabel("OK") }
-            },
-            dismissButton    = {
-                TextButton(onClick = { showDatePicker = false }) { EuLabel("Cancel") }
-            },
-        ) { DatePicker(state = dpState) }
-    }
-
-    if (showTimePicker) {
-        val tpState = rememberTimePickerState(initialHour = hour, initialMinute = minute, is24Hour = true)
-        AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            title            = { Text("Time") },
-            text             = { TimePicker(state = tpState) },
-            confirmButton    = {
-                TextButton(onClick = {
-                    hour   = tpState.hour
-                    minute = tpState.minute
-                    showTimePicker = false
-                }) { EuLabel("OK") }
-            },
-            dismissButton    = {
-                TextButton(onClick = { showTimePicker = false }) { EuLabel("Cancel") }
-            },
-        )
-    }
+    // Day and time as ONE flow: a changed time opens the day at once, a
+    // changed day the time; closing the second keeps the first (WhenPick).
+    com.eumeter.ui.time.WhenPickerDialogs(
+        pick         = whenPick,
+        onPickChange = { whenPick = it },
+        date         = com.eumeter.ui.time.localIsoDate(dateMs),
+        time         = "%02d:%02d".format(hour, minute),
+        onDate       = { iso -> com.eumeter.ui.time.localNoonOf(iso)?.let { dateMs = it } },
+        onTime       = { hm ->
+            hm.split(":").let { p ->
+                hour   = p[0].toInt()
+                minute = p[1].toInt()
+            }
+        },
+    )
 }
 
 /** One stable key per row of a day: kind and record id, made unique within

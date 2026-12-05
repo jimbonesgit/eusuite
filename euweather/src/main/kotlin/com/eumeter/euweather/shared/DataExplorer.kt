@@ -689,7 +689,7 @@ private fun ThresholdField(q: Query, units: Units, onChange: (Query) -> Unit) {
     val unit = units.unitOf(k)
     var text by remember(q.y, q.threshold, units) { mutableStateOf(com.eumeter.euweather.core.axisNumber(units.thresholdShown(k, q.threshold)).replace('−', '-')) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             text, { t -> text = t; t.replace(',', '.').toFloatOrNull()?.let { onChange(q.copy(threshold = units.thresholdKept(k, it))) } },
             Modifier.width(140.dp), singleLine = true, label = { EuLabel("Threshold") }, suffix = { Text(unit) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
@@ -776,7 +776,7 @@ private fun PlacePicker(store: Store, chosen: List<Place>, onPick: (Place) -> Un
         val saved = store.places.filter { p -> chosen.none { it.key == p.key } }
         if (saved.isNotEmpty()) ChipRow { for (p in saved) FilterChip(selected = false, onClick = { onPick(p) }, label = { EuLabel(p.name) }) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true, label = { Text("Any town or city") },
                 modifier = Modifier.weight(1f).padding(start = 8.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
@@ -837,9 +837,9 @@ private fun PeriodEditor(period: Period, first: Int, year: Int, monthShort: (Int
     }
     Note("Or exact dates (yyyy-mm-dd), say a heatwave:")
     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(from, { from = it; commit(it, to) }, Modifier.weight(1f), singleLine = true, label = { Text("From") }, placeholder = { Text("2003-08-01") })
+        com.eumeter.look.EuOutlinedTextField(from, { from = it; commit(it, to) }, Modifier.weight(1f), singleLine = true, label = { Text("From") }, placeholder = { Text("2003-08-01") })
         Spacer(Modifier.width(8.dp))
-        OutlinedTextField(to, { to = it; commit(from, it) }, Modifier.weight(1f), singleLine = true, label = { Text("To") }, placeholder = { Text("2003-08-20") })
+        com.eumeter.look.EuOutlinedTextField(to, { to = it; commit(from, it) }, Modifier.weight(1f), singleLine = true, label = { Text("To") }, placeholder = { Text("2003-08-20") })
         if (period.from != null) IconBtn(com.eumeter.euweather.core.Glyph.BACK, "Back to the years", onClick = { from = ""; to = ""; onChange(period.copy(from = null, to = null)) })
     }
 }

@@ -1,0 +1,53 @@
+// eutube's phone interface (eutube/android/layer/eutubephone in the eu family's repo; laid into
+// SmartTube's tree by apply.py). A module of OUR OWN beside SmartTube's: it uses their data layer
+// (MediaServiceCore) and their player engine (common/exoplayer) and changes neither.
+apply from: gradle.ext.sharedModulesConstants
+apply plugin: 'kotlin-android'
+apply plugin: 'com.android.library'
+
+android {
+    compileSdkVersion project.properties.compileSdkVersion
+    buildToolsVersion project.properties.buildToolsVersion
+
+    defaultConfig {
+        minSdkVersion 21 // the F-Droid flavour's floor; the phone interface is only built into that flavour
+        targetSdkVersion project.properties.targetSdkVersion
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+
+    // The same flavours as SmartTube's own libraries, so theirs resolve.
+    flavorDimensions "default"
+
+    productFlavors {
+        stbeta {}
+        ststable {}
+        stfdroid {}
+    }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:' + kotlinVersion
+    implementation 'androidx.recyclerview:recyclerview:' + recyclerviewXVersion
+    implementation 'com.github.bumptech.glide:glide:' + glideVersion
+
+    // SmartTube's, used as they are.
+    implementation project(':common')
+    implementation project(':sharedutils')
+    implementation project(':mediaserviceinterfaces')
+    implementation project(':youtubeapi')
+    implementation project(':exoplayer-library-core')
+
+    implementation 'io.reactivex.rxjava2:rxandroid:' + rxAndroidVersion
+    implementation 'io.reactivex.rxjava2:rxjava:' + rxJavaVersion
+
+    // core/ has no Android in it: plain JVM tests with a fake of PhoneData and of Engine.
+    testImplementation 'junit:junit:' + junitVersion
+}

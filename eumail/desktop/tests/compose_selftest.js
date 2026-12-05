@@ -1,0 +1,193 @@
+// compose_test.py: appended to the throwaway install's eumail.cfg. Opens eumail's composer pane and tries what
+// Jim found broken (2026-12-03): the arrow keys in every field, To/Cc/Bcc suggestions, the choice of From.
+// Writes <profile>/eumail-test-compose.json.
+(function () {
+  var Cc = Components.classes, Ci = Components.interfaces;
+  var Services = globalThis.Services || ChromeUtils.importESModule("resource://gre/modules/Services.sys.mjs").Services;
+  var { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+  var out = { errors: [] };
+  function save() {
+    var f = Services.dirsvc.get("ProfD", Ci.nsIFile); f.append("eumail-test-compose.json");
+    var t = new (Services.wm.getMostRecentWindow(null) || globalThis).TextEncoder().encode(JSON.stringify(out));
+    var s = Cc["@mozilla.org/network/file-output-stream;1"].createInstance(Ci.nsIFileOutputStream);
+    s.init(f, 0x02 | 0x08 | 0x20, 0o644, 0);
+    var b = Cc["@mozilla.org/binaryoutputstream;1"].createInstance(Ci.nsIBinaryOutputStream);
+    b.setOutputStream(s); b.writeByteArray(t); s.close();
+  }
+  function wait(win, ms) { return new Promise(function (r) { win.setTimeout(r, ms); }); }
+  async function until(win, fn, tries) {
+    for (var i = 0; i < (tries || 60); i++) { try { var v = fn(); if (v) return v; } catch (e) {} await wait(win, 250); }
+    return null;
+  }
+  Services.obs.addObserver(function go() {
+    Services.obs.removeObserver(go, "mail-startup-done");
+    var win = Services.wm.getMostRecentWindow("mail:3pane");
+    (async function () {
+      try {
+        var doc = win.document;
+        // the index: every folder, then wait until it has them all
+        var { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
+        var { GlodaIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaIndexer.sys.mjs");
+        var { GlodaDatastore } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaDatastore.sys.mjs");
+        for (var f0 of MailServices.accounts.allFolders) { try { f0.updateFolder(null); } catch (e) {} }
+        await wait(win, 4000);
+        for (var f of MailServices.accounts.allFolders) { try { GlodaMsgIndexer.indexFolder(f, { force: true }); } catch (e) {} }
+        var count = function () { var st = GlodaDatastore.syncConnection.createStatement("SELECT count(*) AS n FROM messages WHERE folderID IS NOT NULL AND deleted = 0"); st.executeStep(); var n = st.row.n; st.finalize(); return n; };
+        var expected = Services.prefs.getIntPref("eumail.test.count", 0);
+        for (var i = 0; i < 240 && (GlodaIndexer.indexing || count() < expected); i++) await wait(win, 500);
+        out.indexed = count();
+
+        // one address-book card the person never wrote with
+        var dir = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+        var card = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+        card.displayName = "Bob Builder"; card.primaryEmail = "bob@book.invalid";
+        dir.addCard(card);
+        await until(win, function () { return win.eumailCompose; });
+        win.focus();
+        var p = win.eumailCompose.open({ kind: "new" });
+        await wait(win, 800);
+        var tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+        tip.beginInputTransactionForTests(win);
+        var KC = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, Enter: 13, Tab: 9, Escape: 27 };
+        // what happened to each key at the very end of its trip (after every listener, ours and Thunderbird's)
+        var last = {};
+        var seen = function (e) { last = { key: e.key, prevented: e.defaultPrevented, target: (e.target && (e.target.className || e.target.localName)) || "" }; };
+        win.addEventListener("keydown", seen, { mozSystemGroup: true });
+        var press = function (k) {
+          var ev = new win.KeyboardEvent("", k.length == 1 ? { key: k } : { key: k, code: k, keyCode: KC[k] });
+          tip.keydown(ev); tip.keyup(ev);
+          return Object.assign({}, last);
+        };
+        var type = async function (text) { for (var c of text) press(c); await wait(win, 50); };
+        var arrows = async function (input) {
+          input.focus(); await wait(win, 100);
+          input.value = "abcdef"; input.setSelectionRange(6, 6);
+          var r = { focused: doc.activeElement == input };
+          r.left = press("ArrowLeft"); r.afterLeft = input.selectionStart;
+          press("ArrowLeft"); r.afterLeft2 = input.selectionStart;
+          r.right = press("ArrowRight"); r.afterRight = input.selectionStart;
+          press("Home"); r.afterHome = input.selectionStart;
+          press("End"); r.afterEnd = input.selectionStart;
+          input.value = "";
+          return r;
+        };
+        out.keys = {};
+        out.keys.to = await arrows(p.toIn);
+        p.ccBtn.click(); await wait(win, 100);
+        out.keys.cc = await arrows(p.ccIn);
+        out.keys.bcc = await arrows(p.bccIn);
+        out.keys.subject = await arrows(p.subjectIn);
+        // the text: three lines; the caret moved by the arrows (the selection's offset in its line)
+        p.editor.focus(); await wait(win, 100);
+        p.setText("first line\nsecond line\nthird line");
+        var sel = win.getSelection();
+        var lines = p.editor.querySelectorAll("div");
+        sel.collapse(lines[2].firstChild, 5);
+        var where = function () { var n = sel.focusNode; var d = n.nodeType == 3 ? n.parentNode : n; return [[...p.editor.children].indexOf(d), sel.focusOffset]; };
+        var ed = { focused: doc.activeElement == p.editor, start: where() };
+        var still = function () { return doc.activeElement == p.editor; };
+        ed.left = press("ArrowLeft"); ed.afterLeft = where(); ed.focusLeft = still();
+        ed.up = press("ArrowUp"); ed.afterUp = where(); ed.focusUp = still();
+        ed.right = press("ArrowRight"); ed.afterRight = where();
+        ed.down = press("ArrowDown"); ed.afterDown = where();
+        press("Home"); ed.afterHome = where();
+        press("End"); ed.afterEnd = where(); ed.focusEnd = still();
+        tip.keydown(new win.KeyboardEvent("", { key: "Control", code: "ControlLeft", keyCode: 17 }));
+        press("Home"); ed.afterCtrlHome = where();
+        tip.keyup(new win.KeyboardEvent("", { key: "Control", code: "ControlLeft", keyCode: 17 }));
+        // Shift still selects (Gecko's own)
+        tip.keydown(new win.KeyboardEvent("", { key: "Shift", code: "ShiftLeft", keyCode: 16 }));
+        press("End"); ed.shiftEnd = sel.toString();
+        tip.keyup(new win.KeyboardEvent("", { key: "Shift", code: "ShiftLeft", keyCode: 16 }));
+        ed.focusAll = still();
+        // a long text with empty lines, scrolled to its middle: an arrow with the caret in sight never moves the scroll
+        // (an empty line's caret has no box; Jim 2026-12-04), one that takes the caret out of sight follows it
+        var long = []; for (var li = 0; li < 80; li++) long.push(li % 3 == 1 ? "" : "line " + li);
+        p.setText(long.join("\n")); await wait(win, 100);
+        var ls = p.editor.querySelectorAll("div");
+        var sc = ed.scroll = { scrolls: p.editor.scrollHeight > p.editor.clientHeight + 100, moved: [] };
+        var mid = ls[40]; mid.scrollIntoView({ block: "center" }); await wait(win, 50);
+        sel.collapse(mid, 0);   // line 40 is an empty one
+        ["ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowRight", "ArrowUp", "Home", "End"].forEach(function (k) {
+          var before = p.editor.scrollTop; press(k); sc.moved.push(p.editor.scrollTop - before);
+        });
+        var inSight = function () {
+          var n = sel.focusNode, el = n.nodeType == 3 ? n.parentNode : n, r = el.getBoundingClientRect(), b = p.editor.getBoundingClientRect();
+          return r.bottom > b.top && r.top < b.bottom;
+        };
+        for (var d = 0; d < 30; d++) press("ArrowDown");
+        sc.followsDown = inSight(); sc.downScrolled = p.editor.scrollTop;
+        for (var u = 0; u < 60; u++) press("ArrowUp");
+        sc.followsUp = inSight(); sc.upScrolled = p.editor.scrollTop;
+        out.keys.editor = ed;
+
+        // suggestions: the people written with, ranked; name and address; keys
+        var sug = out.suggest = {};
+        var rows = function () { var l = p.toRow.querySelector(".ec-suggest"); return l ? [...l.children].map(function (r) { return { text: r.textContent, on: r.classList.contains("on") }; }) : []; };
+        p.toIn.focus(); p.toIn.value = ""; await wait(win, 100);
+        await type("sa");
+        await until(win, function () { return rows().length; }, 20);
+        sug.sa = rows();
+        press("ArrowDown"); sug.afterDown = rows().findIndex(function (r) { return r.on; });
+        press("ArrowUp"); sug.afterUp = rows().findIndex(function (r) { return r.on; });
+        press("Enter"); await wait(win, 100);
+        sug.picked = p.toIn.value;
+        await type("ann");
+        await until(win, function () { return rows().length; }, 20);
+        sug.afterComma = rows();
+        press("Tab"); await wait(win, 100);
+        sug.picked2 = p.toIn.value;
+        await type("zz");
+        await wait(win, 600);
+        sug.none = rows().length;
+        p.toIn.value = ""; await type("bo");
+        await until(win, function () { return rows().length; }, 20);
+        sug.book = rows();
+        press("Escape"); await wait(win, 50);
+        sug.escClosed = rows().length == 0;
+        // Cc too
+        p.ccIn.focus(); p.ccIn.value = ""; await type("tom");
+        await until(win, function () { var l = p.ccRow.querySelector(".ec-suggest"); return l && l.children.length; }, 20);
+        var lc = p.ccRow.querySelector(".ec-suggest");
+        sug.cc = lc ? [...lc.children].map(function (r) { return r.textContent; }) : [];
+
+        // From: one address → no row, ⋯ offers another; a second one added → the row, both offered
+        var fr = out.from = {};
+        fr.oneHidden = p.fromRow.hidden;
+        var popup = function () { return doc.getElementById("eumail-compose-menu"); };
+        p.moreMenu(); await wait(win, 300);
+        fr.menu = [...popup().children].map(function (m) { return m.getAttribute("label"); });
+        popup().hidePopup();
+        // "Send from another address…": Thunderbird's account settings, its identities list opened there
+        var item = [...popup().children].find(function (m) { return /another address/.test(m.getAttribute("label")); });
+        if (item) item.doCommand();
+        var tabmail = doc.getElementById("tabmail");
+        var settings = await until(win, function () { return tabmail.tabInfo.find(function (t) { return t.browser && t.browser.currentURI && t.browser.currentURI.spec == "about:accountsettings"; }); }, 40);
+        fr.settingsTab = !!settings;
+        var dlg = await until(win, function () {
+          var d = settings.browser.contentWindow.gSubDialog;
+          var top = d && d._topDialog;
+          return top && top._frame && top._frame.contentWindow && /am-identities-list/.test(top._frame.contentWindow.location.href) && top;
+        }, 40);
+        fr.identitiesList = !!dlg;
+        if (dlg) { try { dlg.close(); } catch (e) {} }
+        // a second address, as Thunderbird's identities list would add it
+        var account = MailServices.accounts.defaultAccount;
+        var id2 = MailServices.accounts.createIdentity();
+        id2.fullName = "Robin Hale"; id2.email = "robin.alias@hale.invalid"; id2.valid = true;
+        account.addIdentity(id2);
+        tabmail.switchToTab(0);
+        p.subjectIn.focus(); await wait(win, 200);
+        fr.twoShown = !p.fromRow.hidden;
+        fr.options = [...p.fromSel.options].map(function (o) { return o.textContent; });
+        var p2 = win.eumailCompose.open({ kind: "new" });
+        await wait(win, 500);
+        fr.newPaneShown = !p2.fromRow.hidden;
+        p2.fromSel.value = id2.key; p2.fromSel.dispatchEvent(new win.Event("change"));
+        fr.chosen = p2.identity && p2.identity.email;
+        p2.dirty = false; p2.remove(); p.dirty = false; p.remove();
+      } catch (e) { out.errors.push(String(e) + " @ " + e.stack); }
+      out.stage = "done"; save();
+    })();
+  }, "mail-startup-done");
+})();

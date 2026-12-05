@@ -32,9 +32,10 @@ fun roundCoord(v: Double): Double = (v * 100).roundToInt() / 100.0
 object OpenMeteo {
     private const val HOURLY = "temperature_2m,apparent_temperature,precipitation,precipitation_probability," +
         "weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover,pressure_msl," +
-        "relative_humidity_2m,dew_point_2m,uv_index,is_day"
+        "relative_humidity_2m,dew_point_2m,uv_index,is_day,snowfall"
+    // snowfall (cm): what of the precipitation fell as snow, so snow is said as snow and in its own unit (2026-11-26)
     private const val DAILY = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum," +
-        "precipitation_probability_max,sunrise,sunset,wind_speed_10m_max"
+        "precipitation_probability_max,sunrise,sunset,wind_speed_10m_max,snowfall_sum"
 
     const val ATTRIBUTION = "Weather data by Open-Meteo.com"
 
@@ -65,8 +66,16 @@ object OpenMeteo {
         "https://geocoding-api.open-meteo.com/v1/search?name=" + URLEncoder.encode(name.trim(), "UTF-8") +
             "&count=10&format=json&language=" + URLEncoder.encode(language, "UTF-8")
 
+    /**
+     * THE WAY OUT, for tests: when set, every request of euweather ([get], [getBytes]) is answered by this instead
+     * of the network — a kept answer, or a thrown failure. So a screen can be drawn whole in a test (the radar with
+     * its tiles, a page with its forecast) and nothing asks a public service. Never set by the app itself.
+     */
+    @Volatile var standIn: ((url: String) -> ByteArray)? = null
+
     /** Blocking GET; call off the main thread. Throws on any failure. */
     fun get(url: String): String {
+        standIn?.let { return String(it(url), Charsets.UTF_8) }
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 10_000
@@ -100,6 +109,7 @@ object OpenMeteo {
 
     /** Blocking GET of a picture (a map tile); call off the main thread. Throws on any failure. */
     fun getBytes(url: String): ByteArray {
+        standIn?.let { return it(url) }
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 10_000

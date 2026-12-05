@@ -1,0 +1,17 @@
+# a recent list like Jim's: real documents, two never-saved Untitled, a saved Untitled, a temporary file, one gone
+cd ~/Documents/GitHub/euoffice-collabora/perf
+D=$PWD/home/Documents; mkdir -p $D tmp; rm -f "$D"/Untitled*
+T=$PWD/old/opt/euoffice/share/coolwsd/browser/dist/templates
+cp $T/TextDocument-Letter.docx "$D/Untitled.docx"; cp $T/Presentation.pptx "$D/Untitled (1).pptx"
+cp $T/TextDocument-Letter.docx "$D/Untitled (2).docx"; sleep 4; printf 'x' >> "$D/Untitled (2).docx"   # written later = saved
+cp docs/story.docx tmp/scratch-test.docx
+python3 - <<'P'
+import time,urllib.parse,os
+P=os.getcwd()
+def u(p): return 'file://'+urllib.parse.quote(p)
+L=[P+'/home/Documents/Untitled.docx',P+'/docs/story.docx',P+'/home/Documents/Untitled (1).pptx',P+'/tmp/scratch-test.docx',
+   P+'/docs/gone-away.docx',P+'/home/Documents/Untitled (2).docx',P+'/docs/sheet.xlsx',P+'/docs/slides.pptx']
+now=time.time_ns()
+open('home/.config/euoffice/RecentDocuments.conf','w').write(''.join(f'{u(p)}\n{now-i*60_000_000_000}\n' for i,p in enumerate(L)))
+P
+cat home/.config/euoffice/RecentDocuments.conf | paste - - | cut -f1

@@ -72,7 +72,8 @@ internal open class NavStack<T>(start: List<T>) {
         val i = stack.lastIndexOf(s)
         if (i < 0) { go(s); return }
         if (i == stack.lastIndex) return
-        ahead = stack.subList(i + 1, stack.size).reversed() + ahead
+        // nearest first, as that many Backs would leave them (it was reversed: Forward skipped to the deepest)
+        ahead = stack.subList(i + 1, stack.size).toList() + ahead
         stack = stack.take(i + 1)
     }
 

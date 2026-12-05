@@ -42,6 +42,11 @@
  */
 import * as Compose from "resource://eumail-ui/EumailCompose.sys.mjs";
 import * as Conversation from "resource://eumail-ui/EumailConversation.sys.mjs";
+import * as Tabs from "resource://eumail-ui/EumailTabs.sys.mjs";
+import * as Links from "resource://eumail-ui/EumailLinks.sys.mjs";
+import * as Threads from "resource://eumail-ui/EumailThreads.sys.mjs";
+import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
+import * as Panes from "resource://eumail-ui/EumailPanes.sys.mjs";
 
 const MESSENGER = "chrome://messenger/content/messenger.xhtml";
 const P = {
@@ -62,6 +67,7 @@ const P = {
   family: "eumail.family.menu",
   openWith: "eumail.attachments.open_with",
   conversation: "eumail.conversation",   // false: Thunderbird's plain view of mails
+  familyTabs: "eumail.familyTabs",      // false: the flat tab strip of before (eumail-chrome.css)
 };
 const DARK_THEME = "thunderbird-compact-dark@mozilla.org";
 const LIGHT_THEME = "thunderbird-compact-light@mozilla.org";
@@ -90,9 +96,19 @@ export function init(dir) {
   try { layout(); Services.prefs.addObserver(P.layout, { observe: layout }); } catch (e) { report("layout", e); }
   try { Compose.setup({ el, pref, intPref, report, strip }); } catch (e) { report("compose", e); }
   try { Conversation.setup({ el, pref, report, strip }); } catch (e) { report("conversation", e); }
+  try { Threads.setup({ report }); } catch (e) { report("threads", e); }
+  // search: people, suggestions, results in this tab; mails and searches in place, a tab only when asked (EumailSearch.sys.mjs)
+  try { Search.setup({ el, pref, report }); } catch (e) { report("search", e); }
+  // the folders, the mail list and the mail always fit the window or tab, whatever widths were kept (EumailPanes.sys.mjs)
+  try { Panes.setup({ report }); } catch (e) { report("panes", e); }
+  // eumail as a tab of another family app (EumailTabs.sys.mjs; docs/SHARED_TABS.md §12)
+  try { Tabs.init(); } catch (e) { report("tabs", e); }
+  // links in a mail: a tab of the eubrowser window eumail is lent to, else the default browser (EumailLinks.sys.mjs)
+  try { Links.init(); } catch (e) { report("links", e); }
   const once = () => {
     Services.obs.removeObserver(once, "final-ui-startup");
     try { firstRun(); } catch (e) { report("first run", e); }
+    try { fitScreens(); } catch (e) { report("screens", e); }
     darkOnce().catch(e => report("dark", e));
   };
   Services.obs.addObserver(once, "final-ui-startup");
@@ -105,6 +121,10 @@ export function init(dir) {
   Services.obs.addObserver(doc => {
     try { onDocument(doc); } catch (e) { report("window setup", e); }
   }, "chrome-document-loaded");
+  // before a main window reads its kept size and maximised (EumailTabs, ITS OWN WINDOW STATE IS ITS OWN)
+  Services.obs.addObserver(doc => {
+    try { if ((doc.documentURI || "").startsWith(MESSENGER)) Tabs.beforeLayout(doc); } catch (e) { report("window state", e); }
+  }, "document-element-inserted");
 }
 
 // ── brand ────────────────────────────────────────────────────────────────────────────────
@@ -169,13 +189,57 @@ function firstRun() {
 function keepSize(win) {
   const flush = () => {
     try { Services.xulStore.QueryInterface(Ci.nsIObserver).observe(null, "eumail-keep-size", null); } catch (e) {}
+    try { if (!lent()) noteScreen(win); } catch (e) {}
   };
   let timer = 0;
-  const soon = () => { if (timer) win.clearTimeout(timer); timer = win.setTimeout(() => { timer = 0; flush(); }, 2000); };
+  // shown as a tab of another app (EumailTabs.sys.mjs): that place and size are the other app's, not eumail's own
+  const lent = () => win.document.documentElement.hasAttribute("eu-lent");
+  const soon = () => { if (lent()) return; if (timer) win.clearTimeout(timer); timer = win.setTimeout(() => { timer = 0; flush(); }, 2000); };
   win.addEventListener("resize", soon);
   win.addEventListener("sizemodechange", soon);
   win.addEventListener("deactivate", soon);
   win.addEventListener("unload", flush, { once: true });
+}
+
+// ── fitScreens ───────────────────────────────────────────────────────────────────────────
+// (Jim, 2026-12-01: a window kept on a screen that is no longer there, or the other way round, "lands fully on the
+// current screen, scaled to correspond; same screen setup → exact same size/place".) Thunderbird keeps the main
+// window's size and place (xulstore) but not which screen they were on; with that screen gone it opens the window
+// at those numbers on the screen there is (cut to it at best). keepSize now also notes the screen the window stood
+// on (`eumail.window.screen`, its usable area); at the next start, before the first window opens, a window kept
+// for another screen than the one it will open on is scaled from that screen's area to this one's, place and size,
+// and kept wholly on it. The same screen: nothing is touched. Maximised stays maximised.
+const SCREEN = "eumail.window.screen";
+function availOf(screen) {
+  const x = {}, y = {}, w = {}, h = {};
+  screen.GetAvailRectDisplayPix(x, y, w, h);
+  return [x.value, y.value, w.value, h.value];
+}
+function noteScreen(win) {
+  const sm = Cc["@mozilla.org/gfx/screenmanager;1"].getService(Ci.nsIScreenManager);
+  const s = sm.screenForRect(win.screenX, win.screenY, win.outerWidth, win.outerHeight);
+  if (!s) return;
+  const a = availOf(s).join(",");
+  if (Services.prefs.getCharPref(SCREEN, "") != a) Services.prefs.setCharPref(SCREEN, a);
+}
+export function fitScreens() {
+  const was = Services.prefs.getCharPref(SCREEN, "").split(",").map(Number);
+  if (was.length != 4 || !(was[2] > 0 && was[3] > 0)) return;
+  const xs = Services.xulStore, get = k => Number(xs.getValue(MESSENGER, "messengerWindow", k));
+  let [x, y, w, h] = ["screenX", "screenY", "width", "height"].map(get);
+  if (!(w > 0 && h > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  const sm = Cc["@mozilla.org/gfx/screenmanager;1"].getService(Ci.nsIScreenManager);
+  const s = sm.screenForRect(x, y, w, h) || sm.primaryScreen;
+  if (!s) return;
+  const now = availOf(s);
+  if (now.join(",") == was.join(",")) return;   // the same screen: exactly as kept
+  const fx = now[2] / was[2], fy = now[3] / was[3];
+  w = Math.min(now[2], Math.round(w * fx)); h = Math.min(now[3], Math.round(h * fy));
+  x = Math.round(now[0] + (x - was[0]) * fx); y = Math.round(now[1] + (y - was[1]) * fy);
+  x = Math.max(now[0], Math.min(x, now[0] + now[2] - w)); y = Math.max(now[1], Math.min(y, now[1] + now[3] - h));
+  const set = (k, v) => xs.setValue(MESSENGER, "messengerWindow", k, String(v));
+  set("width", w); set("height", h); set("screenX", x); set("screenY", y);
+  Services.prefs.setCharPref(SCREEN, now.join(","));
 }
 
 // ── every window ─────────────────────────────────────────────────────────────────────────
@@ -185,17 +249,42 @@ function onDocument(doc) {
   if (!win) return;
   const each = (what, fn) => { try { fn(); } catch (e) { report(what, e); } };
   if (url.startsWith(MESSENGER)) {
-    whenReady(win, () => { gear(win); keepSize(win); each("keys", () => keys(win)); each("search", () => searchBox(win)); each("compose", () => Compose.attach(win)); });
+    each("born lent", () => Tabs.early(win));
+    whenReady(win, () => { gear(win); keepSize(win); each("tab strip", () => Tabs.attach(win)); each("keys", () => keys(win)); each("search", () => searchBox(win)); each("search box", () => Search.attachWindow(win)); each("compose", () => Compose.attach(win)); });
   } else if (url.startsWith("chrome://messenger/content/messageWindow.xhtml")) {
     whenReady(win, () => { each("keys", () => keys(win)); each("compose", () => Compose.attachMessageWindow(win)); });
   } else if (url.startsWith("chrome://messenger/content/about3Pane.xhtml") || url == "about:3pane") {
-    whenReady(win, () => { closeMail(win); each("conversation", () => Conversation.attach(win)); folders(win); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); });
+    whenReady(win, () => { each("panes", () => Panes.attach(win)); closeMail(win); each("conversation", () => Conversation.attach(win)); folders(win); each("newest first", () => newestFirst(win)); each("threads", () => Threads.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("search", () => Search.attach3Pane(win)); });
   } else if (url.startsWith("chrome://messenger/content/aboutMessage.xhtml") || url == "about:message") {
-    whenReady(win, () => { each("labels", () => labels(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("open with", () => openWithMenu(win)); });
+    whenReady(win, () => { each("labels", () => labels(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("open with", () => openWithMenu(win)); });
   } else if (url.startsWith("chrome://messenger/content/messengercompose/messengercompose.xhtml")) {
     each("undo send", () => undoSend(win));
     win.addEventListener("load", () => { try { corner(win); } catch (e) { report("compose", e); } }, { once: true });
   }
+}
+
+// ── NEWEST AT THE TOP IN EVERY FOLDER (Jim, 2026-11-30: "weird that spam seems to default newest bottom
+// other mail newest top? newest top is intuitive and more consistent") ──────────────────────────────────
+// Thunderbird's own default is newest first, but a folder keeps the order it had when first shown (a Gmail
+// spam folder came over oldest first). Once per folder, the first time eumail shows it: an oldest-first
+// order by date (or by arrival) is turned round to newest first, and the folder is marked; from then on
+// whatever order the person picks there is theirs and stays.
+function newestFirst(win) {
+  const T = Ci.nsMsgViewSortType, O = Ci.nsMsgViewSortOrder;
+  const check = (tries = 0) => {
+    try {
+      const f = win.gFolder, w = win.gViewWrapper;
+      if (!f) return;
+      // (the folder's own view, once it is loaded: right after a change the wrapper may still be the last folder's)
+      if (!w?.dbView || w.displayedFolder != f || w.isFolderLoading?.()) { if (tries < 30) win.setTimeout(() => check(tries + 1), 100); return; }
+      if (f.getStringProperty("eumail.newestFirst") == "1") return;
+      f.setStringProperty("eumail.newestFirst", "1");
+      const type = w.primarySortType, order = w.primarySortOrder;
+      if (order == O.ascending && [T.byDate, T.byReceived, T.byId, T.byNone].includes(type)) w.sort("dateCol", O.descending);   // (sort() takes the column's id)
+    } catch (e) { report("newest first", e); }
+  };
+  win.addEventListener("folderURIChanged", () => win.setTimeout(check, 0));
+  check();
 }
 
 function whenReady(win, fn) {
@@ -258,12 +347,18 @@ function fillGear(win, popup) {
     item(label, () => setTheme(id).catch(e => report("theme", e)),
       theme == id ? { type: "radio", name: "eumail-look", checked: "true" } : { type: "radio", name: "eumail-look" });
   }
+  check("The family's tabs", pref(P.familyTabs, true), () => Services.prefs.setBoolPref(P.familyTabs, !pref(P.familyTabs, true)));
   check("Two-line mail list", pref(P.layout, true), () => Services.prefs.setBoolPref(P.layout, !pref(P.layout, true)));
   check("Gmail's keys (j k e # r a f c s /)", pref(P.keys, true), () => Services.prefs.setBoolPref(P.keys, !pref(P.keys, true)));
   const undo = intPref(P.undo, 10);
   check(undo > 0 ? `Undo send (${undo} seconds)` : "Undo send", undo > 0, () => Services.prefs.setIntPref(P.undo, undo > 0 ? 0 : 10));
   check("Gmail labels under a mail", pref(P.labels, true), () => Services.prefs.setBoolPref(P.labels, !pref(P.labels, true)));
   item("Coming from Gmail", () => openPage(win, "gmail.html"));
+  // shown as a tab of another family app (eubrowser's "Open eumail in a tab"): its own window again
+  const host = Tabs.lentTo();
+  if (host) item(`Back to its own window (now in ${host})`, () => Tabs.takeBack());
+  // eumail into another family app's strip, as any family app's tab (docs/SHARED_TABS.md §14)
+  for (const h of Tabs.hosts()) item(`Move to ${h}`, () => Tabs.moveTo(h).catch(e => report("move to", e)));
   // writing (§10.6): in the main window, Send later, the mails waiting to be sent
   sep();
   check("Write in the main window", pref(P.pane, true), () => Services.prefs.setBoolPref(P.pane, !pref(P.pane, true)));
@@ -278,14 +373,30 @@ function fillGear(win, popup) {
   check("Edit Gmail labels from a mail", pref(P.labelsEdit, true), () => Services.prefs.setBoolPref(P.labelsEdit, !pref(P.labelsEdit, true)));
   check("eumeter on a mail's menu (link, reminder, home)", pref(P.family, true), () => Services.prefs.setBoolPref(P.family, !pref(P.family, true)));
   check("\"Open with\" on attachments", pref(P.openWith, true), () => Services.prefs.setBoolPref(P.openWith, !pref(P.openWith, true)));
-  // How often mail is checked: said per account, changed in that account's own settings.
+  // search and opening (Jim 2026-12-02; EumailSearch.sys.mjs): eumail's suggestions and results, and everything in the
+  // tab the person is in (a tab only when asked: middle click, Ctrl+click, Alt+Enter, "Open in New Tab")
+  check("Search: people, suggestions, best results", pref(Search.P.on, true), () => Services.prefs.setBoolPref(Search.P.on, !pref(Search.P.on, true)));
+  check("Searches and opened mails in the same tab", pref(Search.P.inPlace, true), () => Services.prefs.setBoolPref(Search.P.inPlace, !pref(Search.P.inPlace, true)));
+  // Conversations in the mail list (Jim 2026-12-01; EumailThreads.sys.mjs): one entry each (Gmail's way, the default),
+  // opened out, or every mail on its own row
+  sep();
+  popup.appendChild(el(doc, "menuitem", { label: "Conversations in the mail list", disabled: "true" }, true));
+  const tm = Threads.mode();
+  for (const [label, m] of [["One entry per conversation, everyone in it named", "conversation"], ["Conversations opened out, a row per mail", "open"], ["Each mail separately, no conversations", "separate"]])
+    item(label, () => Threads.setMode(m), tm == m ? { type: "radio", name: "eumail-threads", checked: "true" } : { type: "radio", name: "eumail-threads" });
+  // How new mail arrives: said per account in plain words, and changed right here (Jim 2026-12-01: "transparent
+  // and editable, easy to find"). The same settings as the account's own server page, which stays one click away.
   const servers = checked();
   if (servers.length) {
     sep();
-    const head = el(doc, "menuitem", { label: "How often mail is checked", disabled: "true" }, true);
+    const head = el(doc, "menuitem", { label: "How new mail arrives", disabled: "true" }, true);
     popup.appendChild(head);
     for (const s of servers) {
-      item(s.name + ": " + s.says + " — change…", () => win.MsgAccountManager("am-server.xhtml", s.server));
+      const menu = el(doc, "menu", { label: s.name + ": " + s.says }, true);
+      const sub = el(doc, "menupopup", {}, true);
+      menu.appendChild(sub);
+      arrivalChoices(doc, sub, s.server, () => win.MsgAccountManager("am-server.xhtml", s.server));
+      popup.appendChild(menu);
     }
     sep();
     item("Your other addresses (send as)…", () => win.MsgAccountManager("am-main.xhtml", servers[0].server));
@@ -293,6 +404,31 @@ function fillGear(win, popup) {
   sep();
   item("Account settings", () => win.MsgAccountManager(null));
   item("Open settings", () => win.openTab("preferencesTab", {}));
+}
+
+/** One account's choices: push (IMAP only), the timed check (off or every N minutes), and its full server page. */
+function arrivalChoices(doc, sub, server, more) {
+  const add = (label, on, fn, extra) => {
+    const m = el(doc, "menuitem", Object.assign({ label }, extra || {}, on ? { checked: "true" } : {}), true);
+    m.addEventListener("command", () => { try { fn(); } catch (e) { report("arrival", e); } });
+    sub.appendChild(m);
+  };
+  let imap = null;
+  if (server.type == "imap") try { imap = server.QueryInterface(Ci.nsIImapIncomingServer); } catch (e) {}
+  if (imap) {
+    add("At once, pushed by the server (open folder)", imap.useIdle, () => { imap.useIdle = !imap.useIdle; }, { type: "checkbox" });
+    sub.appendChild(el(doc, "menuseparator", {}, true));
+  }
+  const name = "eumail-biff-" + server.key;
+  add("Only when I ask (Get Messages)", !server.doBiff, () => { server.doBiff = false; }, { type: "radio", name });
+  const mins = [1, 5, 10, 15, 30, 60];
+  if (server.doBiff && !mins.includes(server.biffMinutes)) mins.push(server.biffMinutes), mins.sort((a, b) => a - b);
+  for (const n of mins) {
+    add("Check every " + n + (n == 1 ? " minute" : " minutes"), server.doBiff && server.biffMinutes == n,
+      () => { server.biffMinutes = n; server.doBiff = true; }, { type: "radio", name });
+  }
+  sub.appendChild(el(doc, "menuseparator", {}, true));
+  add("All of this account's server settings…", false, more);
 }
 
 /** Each mail account with, in plain words, how its new mail arrives. */
@@ -789,8 +925,10 @@ export function gmailSearch(win, text) {
     wrapped = VirtualFolderHelper.createNewVirtualFolder("Search", local, folders, terms, online);
     vf = wrapped.virtualFolder;
   }
-  // and shown
-  const tabmail = win && win.document.getElementById("tabmail");
+  // and shown, in the tab the person is in (Back returns to what was there: EumailSearch.sys.mjs)
+  let shown = false;
+  try { shown = !!win && Services.prefs.getBoolPref(Search.P.inPlace, true) && Search.showFolderInPlace(win, vf); } catch (e) { report("search in place", e); }
+  const tabmail = !shown && win && win.document.getElementById("tabmail");
   if (tabmail) {
     const first = tabmail.tabInfo.find(t => t.mode.name == "mail3PaneTab");
     if (first && tabmail.currentTabInfo != first) tabmail.switchToTab(first);

@@ -1,0 +1,9 @@
+# engcheck.sh <rel>...: lay with these engine edits on, build their modules; on failure lay them off again
+set -u
+EU=~/Documents/GitHub/measure/euoffice; E=~/Documents/GitHub/euoffice-collabora/src/engine
+L=/tmp/claude-1000/-home-jim-Documents-GitHub-measure/c654415a-330f-4fd4-8fc9-daaaf06ae364/scratchpad/engmods.log
+export EUMOUSE_ENGINE_ON="$*"
+python3 -I $EU/desktop/apply.py | tail -1
+LINKER=(); if grep -q -- '-fuse-ld=gold' $E/config_host.mk && ! command -v ld.gold >/dev/null; then LINKER=(USE_LD=-fuse-ld=bfd); fi
+mods=$(for r in "$@"; do echo $r | cut -d/ -f2; done | sort -u | tr '\n' ' ')
+if make -C $E "${LINKER[@]}" > $L 2>&1; then echo "BUILT $mods"; python3 -c "import re,sys; p=sys.argv[1]; s=open(p).read(); on=sorted(set(re.findall(r\"[^ ]+\", sys.argv[2])) | set(re.findall(r\"'(engine/[^']+)'\", s.split(\"ENGINE_ON = \")[1].split(chr(10))[0]))); s=re.sub(r\"ENGINE_ON = .*\", \"ENGINE_ON = set(os.environ.get('EUMOUSE_ENGINE_ON', '').split()) | \" + repr(set(on)), s, count=1); open(p,'w').write(s)" $EU/layer_mouse.py "$*"; echo "made permanent"; else echo "FAILED $mods"; grep -m8 -E "error:|Error " $L; unset EUMOUSE_ENGINE_ON; python3 -I $EU/desktop/apply.py | tail -1; echo "laid back without them"; fi

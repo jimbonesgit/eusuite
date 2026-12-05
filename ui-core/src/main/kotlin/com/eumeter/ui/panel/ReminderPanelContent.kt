@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.ui.gesture.PanelGestureEvent
 import com.eumeter.ui.gesture.panelGestures
 import com.eumeter.ui.model.PanelMetric
+import com.eumeter.ui.time.overdueSince
 import com.eumeter.ui.time.parseReminders
 import com.eumeter.ui.trackPanelOrigin
 import com.eumeter.ui.util.completeColor
@@ -157,6 +158,7 @@ fun ReminderPanelContent(
                 // it next fires beneath, dimmed when off. Tap = arm/disarm.
                 val item = items[0]
                 val nextAt = item.nextAt(now)
+                val overdue = item.overdueSince(now)
                 Column(
                     modifier            = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.Center,
@@ -173,6 +175,8 @@ fun ReminderPanelContent(
                     Text(
                         text  = when {
                             item.schedules.isEmpty() -> ""
+                            // PASSED AND NOT DONE: overdue, never "next year"
+                            overdue != null -> overdueLabel(overdue)
                             !item.armed    -> "off · tap to arm"
                             // the clock hidden (EuClock): neither the time nor how long until it
                             nextAt != null -> if (com.eumeter.look.EuClock.hidden) "coming up" else "in ${formatWaitShort(nextAt - now)} · " + timeFmt.format(Date(nextAt))
@@ -228,6 +232,7 @@ fun ReminderPanelContent(
                         )
                         val right = when {
                             !hasTime       -> ""
+                            item.overdueSince(now) != null -> "overdue"
                             !item.armed    -> "off"
                             nextAt != null ->
                                 if (nextAt - now < 24 * 3_600_000L) com.eumeter.look.EuClock.time(timeFmt.format(Date(nextAt)))
@@ -276,3 +281,8 @@ private fun formatWaitShort(ms: Long): String {
  *  Patches the raw stored item — the spec's stored form is untouched. */
 fun configWithReminderToggled(config: String?, index: Int): String? =
     com.eumeter.ui.time.configWithReminderArmed(config, index)
+
+/** "overdue · Sun 29 Nov, 17:00" — a one-off that passed and was not marked
+ *  done; with the clock hidden, the day alone. */
+internal fun overdueLabel(at: Long): String =
+    "overdue · " + SimpleDateFormat(if (com.eumeter.look.EuClock.hidden) "EEE d MMM" else "EEE d MMM, HH:mm", Locale.US).format(Date(at))

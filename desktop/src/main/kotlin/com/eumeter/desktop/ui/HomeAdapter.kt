@@ -9,6 +9,7 @@ import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.ui.model.PanelBox
+import com.eumeter.ui.goal.followingTileGoals
 import com.eumeter.ui.model.PanelEntry
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.PanelMetric
@@ -61,6 +62,7 @@ class HomeAdapter(
             idOf[uid] = id
             byUid[uid] = PanelMetric(
                 id = id,
+                uid = uid,
                 name = row.metricLabel(),
                 inputType = inputTypeOf(row.strOrNull("inputType")),
                 surveyId = row.lngOrNull("surveyId"),
@@ -271,11 +273,26 @@ class HomeAdapter(
         // active-this-period all come from the SHARED engine — the same
         // computation the phone runs. Leaving these at their defaults is
         // what made every compound panel render as unsatisfied grey.
+        // A compound tile with a built goal is drawn by it (followingTileGoals):
+        // the engine works it out beside the rule and leaves the choice here.
         return enrichPanels(
             boxes.filter { it.parentPanelId == null }.map { build(it) },
             allEntries = entries,
-        )
+        ).followingTileGoals()
     }
+
+    /**
+     * One metric as the tiles see it, with the entries the engine judges it
+     * on: for asking "is this goal met right now" where no tile is drawn
+     * (the goal builder, Manage goals).
+     */
+    fun metricWithEntries(uid: String): Pair<PanelMetric, List<PanelEntry>>? {
+        val m = metrics().first[uid] ?: return null
+        return m to allEntries().filter { it.metricId == m.id }
+    }
+
+    /** Every entry the engine judges tiles on, for the same purpose with a compound tile. */
+    fun entriesForGoals(): List<PanelEntry> = allEntries()
 
     private val roomIdsMemo = com.eumeter.desktop.store.RowsMemo(roomsStore, listOf(T.ROOMS)) { buildRoomIds() }
 

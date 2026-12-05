@@ -567,7 +567,14 @@ fun LayoutGridScreen(
     LaunchedEffect(revision) {
         runCatching { com.eumeter.desktop.store.CabinetOps.ensure(contentStore) }
     }
-    val allPanels = remember(revision, own) { adapter.panels(own) }
+    // A tile whose look follows the clock alone (time left, freshness) is
+    // redrawn once a minute, as the phone does; with no such tile nothing ticks.
+    var lookTick by remember { mutableStateOf(0) }
+    val allPanels = remember(revision, own, lookTick) { adapter.panels(own) }
+    val looksFollowTime = remember(allPanels) { com.eumeter.ui.model.tilesMoveWithTime(allPanels) }
+    LaunchedEffect(looksFollowTime) {
+        if (looksFollowTime) while (true) { kotlinx.coroutines.delay(60_000); lookTick++ }
+    }
     // Sessions running in any room, on any device — read off the room
     // folders in the background (docs/SESSIONS_ACROSS_DEVICES.md).
     val runningSessions by androidx.compose.runtime.produceState(emptyMap<String, org.json.JSONObject>(), store) {
@@ -622,7 +629,8 @@ fun LayoutGridScreen(
     // to be keyed on the layout's stamp, so any panel edit — or another
     // device's arrangement arriving — threw you to page one. resolvePage
     // clamps it if the page no longer exists.
-    var preferredPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    // (kept, too, across a restart in the tab's saved entry: TabKeep)
+    var preferredPage by rememberKeptInt("home:page")
     val page = resolvePage(pages, preferredPage)
     LaunchedEffect(page) { onPageShown(page) }
     // A PAGE IS A PAGE (HomeGutters.kt): one page on screen at a chosen
@@ -987,9 +995,16 @@ fun LayoutGridScreen(
     androidx.compose.runtime.LaunchedEffect(openSearch) {
         if (openSearch) { cabinetSearch = true; onSearchHandled() }
     }
-    // The Home button: the grid, not the search you came through.
+    // The Home button: the grid, not the search you came through. Only a
+    // PRESS of it counts — a tick that moved since this screen last saw it.
+    // (It was `homeResetTick > 0`: once Home had been pressed at all, every
+    // return to Home ran it, so the top bar's search from a standing note
+    // opened the search and closed it in the same frame — "it just takes you
+    // home", tester 2026-11-27.) The tick seen is saved with the tab's state,
+    // so a press made while Home was not on screen still folds a search away.
+    var homeResetSeen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(homeResetTick) }
     androidx.compose.runtime.LaunchedEffect(homeResetTick) {
-        if (homeResetTick > 0) { cabinetSearch = false; cabinetQuery = "" }
+        if (homeResetTick != homeResetSeen) { homeResetSeen = homeResetTick; cabinetSearch = false; cabinetQuery = "" }
     }
     androidx.compose.runtime.LaunchedEffect(openNewMetric) {
         if (openNewMetric) { addPickMetric = false; addSuperRoom = false; addHouseHere = false; addChooser = true; onNewMetricHandled() }
@@ -1291,7 +1306,7 @@ fun LayoutGridScreen(
                 onDismissRequest = { renameItem = null },
                 title = { Text("Rename") },
                 text = {
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = name, onValueChange = { name = it },
                         label = { Text("Name") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -1510,7 +1525,7 @@ fun LayoutGridScreen(
                     if (com.eumeter.ui.time.ClockHide.hidden) Action("Show the clock") { com.eumeter.ui.time.ClockHide.showAgain() }
                     if (!inRoom) Divider()
                     others.forEach { other ->
-                        DropdownMenuItem(
+                        com.eumeter.look.EuMenuItem(
                             text = {
                                 // In a room these are PEOPLE's arrangements
                                 // of a shared space, not a device's copy of
@@ -1529,7 +1544,7 @@ fun LayoutGridScreen(
                         )
                     }
                     if (others.isEmpty()) {
-                        DropdownMenuItem(
+                        com.eumeter.look.EuMenuItem(
                             text = {
                                 Text(
                                     if (inRoom) "Nobody else has arranged this room yet"
@@ -1547,7 +1562,7 @@ fun LayoutGridScreen(
                         others.forEach { other ->
                             val wid = other.optString("writerId")
                             val on = followWriter == wid
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text = {
                                     Text(
                                         (if (on) "Following " else "Auto-follow ") +
@@ -1571,26 +1586,26 @@ fun LayoutGridScreen(
                     // Very key"). Metrics, surveys and tags are tabs on a
                     // computer; routines have none, so this is their door from
                     // home: the list Settings › Routines opens. The main record's.
-                    if (!inRoom) DropdownMenuItem(
+                    if (!inRoom) com.eumeter.look.EuMenuItem(
                         text = { EuLabel("Manage routines") },
                         onClick = { layoutMenu = false; DesktopRoutineOpen.list = true; onOpenSettings() },
                     )
                     // RECENT NOTES, buried on purpose (Jim: not in your
                     // face, but somewhere to look for the note you just had
                     // open). Same entry as the phone's gear menu.
-                    DropdownMenuItem(
+                    com.eumeter.look.EuMenuItem(
                         text = { EuLabel("Recent notes") },
                         onClick = { layoutMenu = false; recentOpen = true },
                     )
                     // WHAT IS HERE WITH NO PANEL (Jim, 2026-11-07), the
                     // phone's entry: only while there is something to list.
-                    if (noPanelHere.isNotEmpty()) DropdownMenuItem(
+                    if (noPanelHere.isNotEmpty()) com.eumeter.look.EuMenuItem(
                         text = { EuLabel("No tile here") },
                         onClick = { layoutMenu = false; noPanelOpen = true },
                     )
                     // WHAT LEFT A GRID WITH CONTENT — on any device — comes
                     // back from here, whole (Jim, 2026-11-09). Only while there is something.
-                    if (!inRoom && removedPanels.isNotEmpty()) DropdownMenuItem(
+                    if (!inRoom && removedPanels.isNotEmpty()) com.eumeter.look.EuMenuItem(
                         text = { EuLabel("Removed tiles") },
                         onClick = { layoutMenu = false; removedOpen = true },
                     )
@@ -1600,7 +1615,7 @@ fun LayoutGridScreen(
                     // a gesture nobody told you about is not a door. The
                     // gear is where a person looks for "how do I change
                     // this", so edit mode is named here too.
-                    DropdownMenuItem(
+                    com.eumeter.look.EuMenuItem(
                         text = { EuLabel("Arrange tiles") },
                         onClick = {
                             layoutMenu = false
@@ -1615,7 +1630,7 @@ fun LayoutGridScreen(
                     // someone keeping everything local is never shown it.
                     if (eusyncHere) {
                         androidx.compose.material3.HorizontalDivider()
-                        DropdownMenuItem(
+                        com.eumeter.look.EuMenuItem(
                             text = { EuLabel("Open eusync") },
                             onClick = { layoutMenu = false; com.eumeter.desktop.store.EusyncCall.open() },
                         )
@@ -1748,6 +1763,19 @@ fun LayoutGridScreen(
                                 "A routine",
                                 "A tile that runs one of your routines when clicked, and says when it last ran",
                             ) { routinePickOpen = true }
+                            // A TILE THAT ONLY SHOWS (Jim, 2026-12-04; the phone's): its look is set in its settings.
+                            addOption(
+                                "An information tile",
+                                "Shows, never asks: its colour or bar follows your goals and other tiles",
+                            ) {
+                                val spec = com.eumeter.ui.widget.WidgetSpec(com.eumeter.ui.widget.WidgetKind.INFO)
+                                val m = com.eumeter.desktop.store.Ops.createMetric(contentStore, "Information", "WIDGET")
+                                contentStore.editRow(com.eumeter.desktop.model.T.METRICS, m.optString("uid")) { put("config", spec.toConfig()) }
+                                val row = contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == m.optString("uid") }
+                                com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                                    contentStore, m.optString("uid"), row?.optLong("id"), colSpan = 1, rowSpan = 1, drawerUid = drawerUid,
+                                )
+                            }
                             addOption(
                                 "New spacer",
                                 "A blank tile for visual spacing — holds no data",
@@ -2114,7 +2142,7 @@ fun LayoutGridScreen(
                 onDismissRequest = { newCompound = false },
                 title = { Text("New drawer") },
                 text = {
-                    androidx.compose.material3.OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = name, onValueChange = { name = it },
                         label = { Text("Name") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -2144,7 +2172,7 @@ fun LayoutGridScreen(
                 onDismissRequest = { newDrawer = false },
                 title = { Text("New cabinet") },
                 text = {
-                    androidx.compose.material3.OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = name, onValueChange = { name = it },
                         label = { Text("Name") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -2175,7 +2203,7 @@ fun LayoutGridScreen(
 
         PageArrowKeys(enabled = canFlip, onFlip = ::flipPage)
 
-        val gridScroll = rememberScrollState()
+        val gridScroll = rememberKeptScrollState("home:grid")
         // ARROW KEYS SCROLL THE GRID. On a desktop the keyboard is right
         // there, and a page that only moves by wheel or drag feels broken.
         // Up/Down step, Page Up/Down jump, Home/End go to the ends.
@@ -3264,7 +3292,7 @@ internal fun androidx.compose.foundation.layout.BoxScope.ManualEntryOverlay(
             ) { EuLabel("Log") }
         },
     ) {
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = text,
             onValueChange = { text = it },
             singleLine = true,
@@ -3313,7 +3341,7 @@ internal fun androidx.compose.foundation.layout.BoxScope.StringEntryOverlay(
             ) { EuLabel("Save") }
         },
     ) {
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = text,
             onValueChange = { text = it },
             singleLine = false,

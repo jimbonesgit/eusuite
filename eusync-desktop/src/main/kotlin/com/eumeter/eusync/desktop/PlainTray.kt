@@ -39,14 +39,20 @@ fun PlainTray(
     onToggleWindow: () -> Unit,
     onQuit: () -> Unit,
     onNoTray: () -> Unit,
+    /** Nearby is on: "Send clipboard to phone" and "Send a file to phone…" are in the menu. */
+    nearby: Boolean = false,
+    onSendClipboard: () -> Unit = {},
+    onSendFile: () -> Unit = {},
 ) {
+    val sendClip by rememberUpdatedState(onSendClipboard)
+    val sendFile by rememberUpdatedState(onSendFile)
     val quick by rememberUpdatedState(onQuickSync)
     val full by rememberUpdatedState(onFullCheck)
     val toggle by rememberUpdatedState(onToggleWindow)
     val quit by rememberUpdatedState(onQuit)
     val noTray by rememberUpdatedState(onNoTray)
 
-    class Parts(val icon: TrayIcon, val status: MenuItem, val window: MenuItem)
+    class Parts(val icon: TrayIcon, val status: MenuItem, val window: MenuItem, val menu: PopupMenu, val nearby: List<MenuItem>)
 
     val parts = remember {
         runCatching {
@@ -68,7 +74,8 @@ fun PlainTray(
             val icon = TrayIcon(image, tooltip, menu).apply { isImageAutoSize = true }
             SystemTray.getSystemTray().add(icon)
             Forensics.note("tray: the plain (Java) tray icon is in place")
-            Parts(icon, status, window)
+            val nearbyItems = listOf(item("Send clipboard to phone") { sendClip() }, item("Send a file to phone\u2026") { sendFile() })
+            Parts(icon, status, window, menu, nearbyItems)
         }.onFailure {
             Forensics.note("tray: no tray icon at all — ${it.javaClass.simpleName}: ${it.message}; the window is shown instead and syncing goes on")
         }.getOrNull()
@@ -87,6 +94,13 @@ fun PlainTray(
                 parts.icon.toolTip = tooltip
                 parts.status.label = statusLine
                 parts.window.label = if (windowVisible) "Hide window" else "Show window"
+            }
+        }
+        LaunchedEffect(nearby) {
+            runCatching {
+                val shown = parts.nearby.first().parent != null
+                if (nearby && !shown) parts.nearby.forEachIndexed { i, it -> parts.menu.insert(it, 3 + i) }
+                if (!nearby && shown) parts.nearby.forEach { parts.menu.remove(it) }
             }
         }
         DisposableEffect(parts) {

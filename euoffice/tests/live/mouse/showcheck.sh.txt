@@ -1,0 +1,6 @@
+# showcheck.sh <old|mine> : walk the corpus decks' shows (pass 12's check), frames to mouse/walk_<which>_<deck>
+cd ~/Documents/GitHub/euoffice-collabora/perf
+for d in 19_transitions_animations:4 32_pictures_media:3; do n=${d%%:*}; k=${d##*:}
+  ENG=${ENG:-} bash mouse/run.sh $1 $PWD/home/Documents/$n.pptx 24
+  PAGE=$n timeout 300 node p12walk.mjs $PWD/mouse/walk_$1_$n 1 $k
+done

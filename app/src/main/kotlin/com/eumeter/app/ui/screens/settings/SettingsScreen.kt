@@ -103,6 +103,7 @@ fun SettingsScreen(
     onManageTags   : () -> Unit,
     onManageSurveys: () -> Unit,
     onManageCabinets: () -> Unit = {},
+    onManageGoals: () -> Unit = {},
     onRoutines     : () -> Unit = {},
     onHowRecorded  : () -> Unit = {},
     onTracked      : () -> Unit = {},
@@ -739,17 +740,18 @@ fun SettingsScreen(
         }
         },
         EuSettingsGroup(
-            "manage", "Tags, surveys and more", "Tags, surveys, cabinets, routines; how data is recorded; the tour.", Icons.Outlined.Category,
+            "manage", "Tags, surveys and more", "Tags, surveys, cabinets, goals, routines; how data is recorded; the tour.", Icons.Outlined.Category,
             listOfNotNull(
                 EuSetting("Manage tags", "labels"),
                 EuSetting("Manage surveys", "questions"),
                 EuSetting("Manage cabinets", "drawers rename delete"),
+                EuSetting("Manage goals", "targets met conditions builder"),
                 EuSetting("Routines", "alarm record a value ask automation"),
                 EuSetting("How data is recorded", "fields rows transparency docs"),
                 EuSetting("Tutorial", "tour gestures help"),
             ),
         ) {
-        EuSettingAnchor("Manage tags", "Manage surveys", "Manage cabinets", "Routines", "How data is recorded", "Tutorial") {
+        EuSettingAnchor("Manage tags", "Manage surveys", "Manage cabinets", "Manage goals", "Routines", "How data is recorded", "Tutorial") {
         // ── Tag management ────────────────────────────────────
         EuNavRow("Manage tags", onClick = onManageTags)
 
@@ -758,6 +760,8 @@ fun SettingsScreen(
         // Cabinets too (Jim): every cabinet, the empty ones included,
         // with rename and delete — the door that the home grid cannot be.
         EuNavRow("Manage cabinets", onClick = onManageCabinets)
+        // Goals too (Jim, 2026-12-04): every goal in the record, by where things live.
+        EuNavRow("Manage goals", onClick = onManageGoals)
 
         // ── Routines (docs/ROUTINES.md) ───────────────────────────────────
         EuNavRow("Routines", onClick = onRoutines, about = "At a time or when an alarm is turned off: record a value or ask for one")

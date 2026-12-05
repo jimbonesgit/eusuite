@@ -158,7 +158,7 @@ fun StartSurveySheet(
                                 }
                             }
                             SurveyQuestion.Type.NUMERIC -> {
-                                OutlinedTextField(
+                                com.eumeter.look.EuOutlinedTextField(
                                     value         = texts[q.id] ?: "",
                                     onValueChange = { t ->
                                         texts[q.id] = t
@@ -169,7 +169,7 @@ fun StartSurveySheet(
                                 )
                             }
                             else -> { // FREE_RESPONSE, DATE, TIME — free text
-                                OutlinedTextField(
+                                com.eumeter.look.EuOutlinedTextField(
                                     value         = texts[q.id] ?: "",
                                     onValueChange = { texts[q.id] = it },
                                     minLines      = 1,

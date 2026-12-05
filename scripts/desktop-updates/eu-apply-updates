@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# eu-apply-updates — puts a new version of a desktop app of the eu family on
+# the computer when that app is not running, the way other programs "update
+# on next close". docs/DESKTOP_UPDATES.md has the whole design.
+#
+# Installed as /usr/local/sbin/eu-apply-updates (root-owned) by
+# scripts/desktop-updates/setup.sh, run by ./install-desktop.sh.
+#
+#   eu-apply-updates stage <deb> [--also-remove <old package>]   (root)
+#       copies the .deb into /var/lib/eu-updates/pending/<package>.deb.
+#       A newer staging of the same app replaces an older one: newest wins.
+#   eu-apply-updates run                                           (root)
+#       the eu-updates.service loop: every pending .deb whose app has no
+#       process left is installed with dpkg -i; the rest wait, checked every
+#       2 s. Exits when nothing is pending (the .path unit starts it again
+#       when something is staged, and at boot when something still waits).
+#   eu-apply-updates status [<package>…]                            (anyone)
+#       one line per app: <package> <state> <version> <when> <detail>
+#       state: staged | waiting (it is running) | applying | installed | failed
+#
+# WHY IT IS SAFE TO LEAVE ROOT HERE. It only ever installs a .deb that root
+# itself put into a root-owned folder (pending/ is 0755 root: staging needs
+# sudo, as dpkg -i always did); it grants nobody anything. It installs only
+# packages named eu<letters/digits>, a file whose name is that package.
+#
+# WHAT A START DURING AN UPDATE SEES. While dpkg runs, every program in
+# /opt/<app>/bin is a small waiting script (the "shim"): a start from the
+# menu, the tray or a link waits until the update is finished and then starts
+# the NEW version; it never starts a half-unpacked one. The originals are
+# kept in keep/<app>/ and put back if anything goes wrong; a shim found at
+# the start of a run (power cut mid-update) is put back first.
+#
+# WHAT A FAILURE LEAVES. The new .deb goes to failed/<app>.deb with the log
+# beside it (failed/<app>.log, also log/<app>.log); the version that was
+# installed is installed again from current/<app>.deb (the last .deb this
+# helper installed) so the app still starts. Nothing is retried on its own
+# until the app is staged again (the next ./install-desktop.sh).
+set -uo pipefail
+umask 022
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# The places. Fixed for root; the tests (scripts/desktop-updates/test.sh) run
+# the same code as an ordinary user on a throwaway tree with these overridden.
+STATE=/var/lib/eu-updates
+OPT=/opt
+RUNDIR=/run/eu-updates
+DPKG=(dpkg)
+USE_APT=1
+POLL=2
+if [ "$(id -u)" != 0 ]; then
+  STATE="${EU_UPDATES_STATE:-$STATE}"
+  OPT="${EU_UPDATES_OPT:-$OPT}"
+  RUNDIR="${EU_UPDATES_RUN:-$RUNDIR}"
+  [ -n "${EU_UPDATES_DPKG:-}" ] && read -r -a DPKG <<<"$EU_UPDATES_DPKG"
+  USE_APT="${EU_UPDATES_APT:-0}"
+  POLL="${EU_UPDATES_POLL:-$POLL}"
+fi
+SHIM_WAIT=${EU_UPDATES_SHIM_WAIT:-600}   # seconds a start waits for an update (euoffice's deb is ~350 MB)
+MARK=EU-UPDATE-SHIM
+
+say() { echo "eu-updates: $*"; }
+valid_pkg() { [[ "$1" =~ ^eu[a-z0-9]+$ ]]; }
+
+set_status() { # set_status <pkg> <state> <version> [detail]
+  mkdir -p "$STATE/status"
+  printf '%s %s %s %s\n' "$2" "${3:--}" "$(date +%s)" "${4:-}" > "$STATE/status/.$1.tmp" \
+    && mv -f "$STATE/status/.$1.tmp" "$STATE/status/$1"
+}
+state_of() { cut -d' ' -f1 "$STATE/status/$1" 2>/dev/null; }
+
+# ---------------------------------------------------------------- stage
+cmd_stage() {
+  local deb="${1:-}" old="" pkg ver
+  [ -f "$deb" ] || { echo "stage: no such file: $deb" >&2; return 2; }
+  [ "${2:-}" = --also-remove ] && old="${3:-}"
+  pkg=$(dpkg-deb -f "$deb" Package 2>/dev/null) || { echo "stage: not a .deb: $deb" >&2; return 2; }
+  ver=$(dpkg-deb -f "$deb" Version 2>/dev/null)
+  valid_pkg "$pkg" || { echo "stage: refusing package '$pkg' (only eu… packages)" >&2; return 2; }
+  [ -z "$old" ] || valid_pkg "$old" || { echo "stage: refusing old package '$old'" >&2; return 2; }
+  mkdir -p "$STATE/pending"
+  # The .deb is checked whole before it can be picked up (a truncated build
+  # once made a broken .deb: 2026-12-01).
+  dpkg-deb --fsys-tarfile "$deb" >/dev/null 2>&1 || { echo "stage: $deb is damaged" >&2; return 2; }
+  if [ -n "$old" ]; then echo "$old" > "$STATE/pending/.$pkg.remove.tmp" && mv -f "$STATE/pending/.$pkg.remove.tmp" "$STATE/pending/$pkg.remove"
+  else rm -f "$STATE/pending/$pkg.remove"; fi
+  cp "$deb" "$STATE/pending/.$pkg.deb.tmp" && chmod 0644 "$STATE/pending/.$pkg.deb.tmp" \
+    && mv -f "$STATE/pending/.$pkg.deb.tmp" "$STATE/pending/$pkg.deb" || return 1
+  rm -f "$STATE/failed/$pkg.deb"
+  set_status "$pkg" staged "$ver"
+  echo "$pkg"
+}
+
+# ---------------------------------------------------------------- status
+cmd_status() {
+  local p f
+  if [ "$#" -eq 0 ]; then
+    for f in "$STATE"/status/*; do [ -f "$f" ] && set -- "$@" "$(basename "$f")"; done
+  fi
+  for p in "$@"; do
+    if [ -f "$STATE/status/$p" ]; then echo "$p $(cat "$STATE/status/$p")"; else echo "$p none - 0"; fi
+  done
+}
+
+# ---------------------------------------------------------------- run
+# Which apps have a process: anything whose program is under /opt/<app>/, or
+# whose command line names a file there (a launcher script, python3 -I
+# /opt/euoffice/lib/…). Seen for every user (root reads every /proc entry).
+re_escape() { sed 's/[][\.*^$+?(){}|/]/\\&/g' <<<"$1"; }
+OPT_RE=$(re_escape "$OPT")
+in_use() {
+  {
+    find /proc/[0-9]*/exe -maxdepth 0 -lname "$OPT/*" -printf '%l\n' 2>/dev/null
+    pgrep -af "(^| )$OPT_RE/" 2>/dev/null | cut -d' ' -f2- | tr ' ' '\n'
+  } | while IFS= read -r w; do case "$w" in "$OPT"/*) w=${w#"$OPT"/}; echo "${w%%/*}" ;; esac; done | sort -u
+}
+busy() { # busy <pkg> [old]: is the app (or the copy under its old name) running?
+  local a; for a in "$@"; do [ -n "$a" ] && grep -qxF "$a" <<<"$INUSE" && return 0; done; return 1
+}
+
+shim_text() { # the waiting script put in place of each program while dpkg runs
+  # It re-runs itself as "eu-update-wait" with the program's path in the
+  # environment, so a start that is waiting is never taken for the app
+  # running (its command line no longer names /opt/<app>/).
+  cat <<EOF
+#!/bin/sh
+# $MARK — $1 is being updated (scripts/desktop-updates/eu-apply-updates).
+# This start waits until the update is finished and then starts the new version.
+export EU_UPDATE_TARGET="\$0"
+exec /bin/sh -c '
+i=0
+while [ -e "$RUNDIR/applying-$1" ] && [ \$i -lt $((SHIM_WAIT * 5)) ]; do sleep 0.2; i=\$((i+1)); done
+t=\$EU_UPDATE_TARGET; unset EU_UPDATE_TARGET
+if grep -q "$MARK" "\$t" 2>/dev/null; then
+  echo "$1 is still being updated; try again in a moment (log: $STATE/log/$1.log)" >&2
+  command -v notify-send >/dev/null && notify-send -a "$1" "$1 is being updated" "Try again in a moment." 2>/dev/null
+  exit 75
+fi
+exec "\$t" "\$@"' eu-update-wait "\$@"
+EOF
+}
+place_shims() { # place_shims <pkg>
+  local p="$1" f t
+  rm -rf "$STATE/keep/$p"; mkdir -p "$STATE/keep/$p/bin"
+  for f in "$OPT/$p"/bin/*; do
+    [ -f "$f" ] && [ -x "$f" ] && [ ! -L "$f" ] || continue
+    grep -q "$MARK" "$f" 2>/dev/null && continue
+    cp -a "$f" "$STATE/keep/$p/bin/" || return 1
+    t="$(dirname "$f")/.$(basename "$f").eu-shim"
+    shim_text "$p" > "$t" && chmod 0755 "$t" && mv -f "$t" "$f" || return 1
+  done
+}
+restore_shims() { # restore_shims <pkg>: any program still a shim gets its original back
+  local p="$1" k f
+  for k in "$STATE/keep/$p"/bin/*; do
+    [ -f "$k" ] || continue
+    f="$OPT/$p/bin/$(basename "$k")"
+    if [ -f "$f" ] && grep -q "$MARK" "$f" 2>/dev/null; then
+      cp -a "$k" "$f.eu-restore" && mv -f "$f.eu-restore" "$f"
+    fi
+  done
+  # a shim with no original kept (should not happen): the start says so rather than loop
+  rm -rf "$STATE/keep/$p"
+}
+
+LOGF=""
+logrun() { # logrun <cmd…>: run, output to the app's log; returns the command's status
+  "$@" >>"$LOGF" 2>&1 8>&-   # the run lock is not handed to dpkg and what it starts
+}
+
+apply_one() { # apply_one <pkg>: 0 installed, 1 failed, 2 put back to wait (raced / dpkg busy)
+  local p="$1" deb old ver rc deps tries
+  mkdir -p "$STATE/work" "$STATE/log" "$STATE/current" "$STATE/failed" "$RUNDIR"
+  # take it: a newer staging made from now on waits in pending/ for the next round
+  mv -f "$STATE/pending/$p.deb" "$STATE/work/$p.deb" || return 1
+  rm -f "$STATE/work/$p.remove"; [ -f "$STATE/pending/$p.remove" ] && mv -f "$STATE/pending/$p.remove" "$STATE/work/$p.remove"
+  deb="$STATE/work/$p.deb"
+  old=$(cat "$STATE/work/$p.remove" 2>/dev/null || true)
+  ver=$(dpkg-deb -f "$deb" Version 2>/dev/null || echo '?')
+  LOGF="$STATE/log/$p.log"
+  { echo; echo "=== $(date '+%F %T') $p $ver"; } >>"$LOGF"
+  put_back() { # the deb goes back to wait, unless a newer one was staged meanwhile
+    [ -e "$STATE/pending/$p.deb" ] || mv -f "$deb" "$STATE/pending/$p.deb"
+    [ -e "$STATE/work/$p.remove" ] && { [ -e "$STATE/pending/$p.remove" ] || mv -f "$STATE/work/$p.remove" "$STATE/pending/$p.remove"; }
+    rm -f "$deb" "$STATE/work/$p.remove"
+  }
+
+  # Anything the package needs that is not on the computer is put on first,
+  # never removing anything (euoffice needs Qt6 WebEngine). If this fails,
+  # dpkg below says why and the old version is put back.
+  deps=$(dpkg-deb -f "$deb" Depends 2>/dev/null || true)
+  if [ "$USE_APT" = 1 ] && [ -n "$deps" ] && command -v apt-get >/dev/null; then
+    logrun apt-get satisfy -y --no-remove -o DPkg::Lock::Timeout=600 "$deps" \
+      || echo "(apt-get could not satisfy: $deps — trying dpkg anyway)" >>"$LOGF"
+  fi
+
+  # From here a start waits for the update (the shims), then one last look:
+  # if the app was started in the moment before, it waits for its next close.
+  : > "$RUNDIR/applying-$p"
+  set_status "$p" applying "$ver"
+  if ! place_shims "$p"; then
+    restore_shims "$p"; rm -f "$RUNDIR/applying-$p"
+    echo "could not prepare /opt/$p/bin" >>"$LOGF"; put_back; set_status "$p" staged "$ver"; return 2
+  fi
+  INUSE=$(in_use)
+  if busy "$p" "$old"; then
+    restore_shims "$p"; rm -f "$RUNDIR/applying-$p"
+    echo "started again just now: waiting for it to close" >>"$LOGF"
+    put_back; set_status "$p" waiting "$ver" running; return 2
+  fi
+
+  tries=0
+  while :; do
+    logrun "${DPKG[@]}" -i "$deb"; rc=$?
+    [ "$rc" = 0 ] && break
+    # dpkg busy (the system's own updates): nothing was touched; try again shortly.
+    if tail -n 5 "$LOGF" | grep -qi 'lock'; then
+      tries=$((tries + 1))
+      if [ "$tries" -lt 3 ] && [ -z "$STOP" ]; then sleep 5; continue; fi
+      restore_shims "$p"; rm -f "$RUNDIR/applying-$p"
+      echo "dpkg is busy with something else: will try again" >>"$LOGF"
+      put_back; set_status "$p" staged "$ver" "dpkg busy"; return 2
+    fi
+    break
+  done
+
+  if [ "$rc" = 0 ]; then
+    if [ -n "$old" ] && "${DPKG[@]}" -s "$old" >/dev/null 2>&1; then
+      # the package under the app's old name (eulock → eusafe): the program
+      # only, never --purge; the person's folders are taken over by the app
+      logrun "${DPKG[@]}" -r "$old" || echo "(could not remove the old package $old)" >>"$LOGF"
+    fi
+    mv -f "$deb" "$STATE/current/$p.deb"
+    rm -f "$STATE/work/$p.remove" "$STATE/failed/$p.deb" "$STATE/failed/$p.log"
+    rm -rf "$STATE/keep/$p"; rm -f "$RUNDIR/applying-$p"
+    echo "installed" >>"$LOGF"
+    set_status "$p" installed "$ver"
+    say "$p $ver installed"
+    return 0
+  fi
+
+  # FAILED: the version that was there goes back on.
+  echo "dpkg failed ($rc)" >>"$LOGF"
+  if [ -f "$STATE/current/$p.deb" ]; then
+    echo "--- putting the previous version back: $(dpkg-deb -f "$STATE/current/$p.deb" Version 2>/dev/null)" >>"$LOGF"
+    logrun "${DPKG[@]}" -i "$STATE/current/$p.deb" || echo "(the previous version could not be put back either)" >>"$LOGF"
+  fi
+  restore_shims "$p"; rm -f "$RUNDIR/applying-$p"
+  mv -f "$deb" "$STATE/failed/$p.deb"; rm -f "$STATE/work/$p.remove"
+  cp -f "$LOGF" "$STATE/failed/$p.log"
+  set_status "$p" failed "$ver" "$STATE/failed/$p.log"
+  say "$p $ver FAILED — $STATE/failed/$p.log"
+  return 1
+}
+
+recover() {
+  # A run cut short (power off mid-update) can leave shims and a deb in work/.
+  # Shims go back to the originals; the deb goes back to pending/ and is
+  # applied again (dpkg -i over a half-installed package finishes it).
+  local k p
+  for k in "$STATE"/keep/*; do [ -d "$k" ] && restore_shims "$(basename "$k")"; done
+  for k in "$STATE"/work/*.deb; do
+    [ -f "$k" ] || continue; p=$(basename "$k" .deb)
+    if [ -e "$STATE/pending/$p.deb" ]; then rm -f "$k"; else mv -f "$k" "$STATE/pending/$p.deb"; fi
+    [ -f "$STATE/work/$p.remove" ] && { [ -e "$STATE/pending/$p.remove" ] || mv -f "$STATE/work/$p.remove" "$STATE/pending/$p.remove"; }
+    rm -f "$STATE/work/$p.remove"
+  done
+  rm -f "$RUNDIR"/applying-* 2>/dev/null || true
+}
+
+STOP=""
+cmd_run() {
+  exec 8>"$STATE/.run.lock"
+  flock -n 8 || { say "already running"; return 0; }
+  # Stopping (shutdown, logout of the last session): an update under way is
+  # finished first; dpkg is never cut off (the unit sends TERM to this script
+  # only: KillMode=mixed). What still waits is applied at the next boot.
+  trap 'STOP=1' TERM INT HUP
+  mkdir -p "$STATE/pending" "$RUNDIR"
+  recover
+  local f p ver old any
+  while :; do
+    any=""
+    INUSE=$(in_use)
+    for f in "$STATE"/pending/*.deb; do
+      [ -f "$f" ] || continue
+      p=$(basename "$f" .deb)
+      if ! valid_pkg "$p" || [ "$(stat -c %u "$f")" != "$(id -u)" ] || [ "$(dpkg-deb -f "$f" Package 2>/dev/null)" != "$p" ]; then
+        mkdir -p "$STATE/failed"; mv -f "$f" "$STATE/failed/$p.deb"
+        echo "refused: not a staged eu package" > "$STATE/failed/$p.log"
+        say "refused $f"; continue
+      fi
+      any=1
+      old=$(cat "$STATE/pending/$p.remove" 2>/dev/null || true)
+      if busy "$p" "$old"; then
+        ver=$(dpkg-deb -f "$f" Version 2>/dev/null)
+        [ "$(state_of "$p")" = waiting ] || { set_status "$p" waiting "$ver" running; say "$p $ver waits: it is running"; }
+        continue
+      fi
+      [ -n "$STOP" ] && break
+      apply_one "$p"
+      INUSE=$(in_use)
+    done
+    [ -n "$STOP" ] && { say "stopping; anything still waiting is applied at the next start"; return 0; }
+    [ -z "$any" ] && return 0
+    sleep "$POLL"
+  done
+}
+
+case "${1:-}" in
+  stage)  shift; cmd_stage "$@" ;;
+  status) shift; cmd_status "$@" ;;
+  run)    cmd_run ;;
+  *) sed -n '2,25p' "$0" >&2; exit 2 ;;
+esac

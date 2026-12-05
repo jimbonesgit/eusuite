@@ -36,6 +36,8 @@ data class PanelWithMetrics(
      * `panelGoalExpr` key. `null` when no panel-level goal is configured.
      */
     val panelGoalResult: GoalResult? = null,
+    /** Per-metric fill, for metrics whose person turned one on (docs/TILE_COLOUR_CHANNELS.md). */
+    val metricFill: Map<Long, com.eumeter.ui.model.TileFill> = emptyMap(),
 )
 
 /** All metric IDs in this panel and recursively in all nested child panels. */

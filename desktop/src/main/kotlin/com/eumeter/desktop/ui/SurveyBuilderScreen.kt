@@ -84,14 +84,14 @@ fun SurveyBuilderScreen(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text("Title") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = description,
                 onValueChange = { description = it },
                 label = { Text("Description (optional)") },
@@ -125,7 +125,7 @@ fun SurveyBuilderScreen(
                 }
                 DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
                     SurveyQuestion.Type.entries.forEach { type ->
-                        DropdownMenuItem(
+                        com.eumeter.look.EuMenuItem(
                             text = { EuLabel(type.displayName) },
                             onClick = {
                                 addMenu = false
@@ -226,7 +226,7 @@ private fun QuestionEditor(
             }
             Spacer(Modifier.height(8.dp))
 
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = question.prompt,
                 onValueChange = { onChange(question.copy(prompt = it)) },
                 label = { Text("Prompt") },
@@ -244,7 +244,7 @@ private fun QuestionEditor(
             when (question.type) {
                 SurveyQuestion.Type.LIKERT -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                        com.eumeter.look.EuOutlinedTextField(
                             value = question.scaleMin.toString(),
                             onValueChange = { v ->
                                 v.trim().toIntOrNull()?.let { onChange(question.copy(scaleMin = it)) }
@@ -253,7 +253,7 @@ private fun QuestionEditor(
                             singleLine = true,
                             modifier = Modifier.width(110.dp),
                         )
-                        OutlinedTextField(
+                        com.eumeter.look.EuOutlinedTextField(
                             value = question.scaleMax.toString(),
                             onValueChange = { v ->
                                 v.trim().toIntOrNull()?.let { onChange(question.copy(scaleMax = it)) }
@@ -273,7 +273,7 @@ private fun QuestionEditor(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = question.pointLabels.joinToString("\n"),
                         onValueChange = { v ->
                             val labels = v.split("\n")
@@ -292,7 +292,7 @@ private fun QuestionEditor(
                     Spacer(Modifier.height(6.dp))
                     question.options.forEachIndexed { i, option ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
+                            com.eumeter.look.EuOutlinedTextField(
                                 value = option,
                                 onValueChange = { v ->
                                     onChange(

@@ -256,7 +256,7 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                problem = "The radar couldn't be reached."
+                problem = "The radar couldn't be reached (" + OpenMeteo.whyFailed(e) + ")."
             }
             delay(5 * 60_000L)
         }
@@ -411,7 +411,7 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
                 probeNote?.let { Note(it) }
                 naming?.let { typed ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(typed, { naming = it }, Modifier.weight(1f).padding(start = 8.dp), singleLine = true, label = { Text("Its name") })
+                        com.eumeter.look.EuOutlinedTextField(typed, { naming = it }, Modifier.weight(1f).padding(start = 8.dp), singleLine = true, label = { Text("Its name") })
                         FilledTonalButton(
                             enabled = typed.isNotBlank(),
                             modifier = Modifier.padding(start = 8.dp),
@@ -432,7 +432,7 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
 
         // What is drawn, and the way to each saved place: one row, scrolled sideways rather than wrapped.
         if (finding) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 findText, { findText = it }, Modifier.weight(1f), singleLine = true, label = { Text("Any town or city", maxLines = 1) },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { find() }),

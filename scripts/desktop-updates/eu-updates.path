@@ -1,0 +1,12 @@
+# eu family: start eu-updates.service whenever a desktop app's new version
+# is staged in /var/lib/eu-updates/pending (and at boot, if one still waits).
+# docs/DESKTOP_UPDATES.md. Installed by scripts/desktop-updates/setup.sh.
+[Unit]
+Description=eu family: watch for staged desktop app updates
+
+[Path]
+PathExistsGlob=/var/lib/eu-updates/pending/*.deb
+Unit=eu-updates.service
+
+[Install]
+WantedBy=paths.target

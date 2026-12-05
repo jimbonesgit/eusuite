@@ -89,8 +89,7 @@ fun TodoPanelContent(
 
     // The editor GROWS out of this panel — record where it sits on screen.
     val panelOrigin = remember { com.eumeter.ui.PanelOrigin() }
-    Surface(
-        shape    = MaterialTheme.shapes.medium,
+    TileSurface(
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()

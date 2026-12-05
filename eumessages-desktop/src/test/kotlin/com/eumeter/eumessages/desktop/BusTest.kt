@@ -282,7 +282,7 @@ class BusTest {
     @Test fun thePhoneLinkBringsMessagesAndSendsAnswers() {
         val store = Store(tmp.newFolder()); val bus = Bus(store); val wire = FakeWire()
         store.setPref("link.addr", "AA:BB"); store.setPref("link.name", "Phone")
-        val link = Link(store, bus) { wire }.also { it.start() }
+        val link = Link(store, bus, eusync = { null }, recheckMs = 0) { wire }.also { it.start() }
         // heard from the desktop first, by name only, while the phone was away
         bus.take(note("Signal", "Ada", "see you at 7", signal))
         val t = System.currentTimeMillis() - 60_000

@@ -171,6 +171,7 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
     var timerMode by rememberSaveable(key = k + "timerMode") { mutableStateOf(if (item?.stopwatch == true) TIMER_MODE_STOPWATCH else TIMER_MODE_COUNTDOWN) }
     var length by rememberSaveable(key = k + "length") { mutableStateOf(formatTimerClock(item?.timerSecs?.takeIf { it > 0 } ?: TIMER_DEFAULT_SECS)) }
     var picking by remember { mutableStateOf<Int?>(null) }
+    var datePicking by remember { mutableStateOf<Int?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val manager = item?.manager == true
@@ -235,7 +236,7 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
                     Text("A set of ${item!!.lines.size} reminders. Each one is switched on or off in the list; the set itself is edited in eumeter's reminder manager.",
                         style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 } else {
-                    OutlinedTextField(text, { text = it }, label = { Text("Reminder") }, modifier = Modifier.fillMaxWidth())
+                    com.eumeter.look.EuOutlinedTextField(text, { text = it }, label = { Text("Reminder") }, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(16.dp))
                     EuSection("Time", "When it reminds you")
                     for ((i, t) in times.withIndex()) {
@@ -325,7 +326,18 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
         val t = times.getOrNull(i)
         if (t == null) picking = null else TimeDialog(t.hour, t.minute, place.is24Hour, onPick = { h, m ->
             times = times.toMutableList().also { l -> l[i] = t.copy(hour = h, minute = m) }; picking = null
+            // TIME, THEN DAY (Jim, 2026-11-30): a one-off's day is asked at once, as in eumeter's editors
+            if (t.once) datePicking = i
         }, onDismiss = { picking = null })
+    }
+    datePicking?.let { i ->
+        val t = times.getOrNull(i)
+        if (t == null || !t.once) datePicking = null else com.eumeter.ui.time.DatePickDialog(
+            // opened on its day, or on the one it would be assumed to be (today while the time is ahead, else tomorrow)
+            value = t.date ?: com.eumeter.ui.time.assumedDayIso(t.hhmm),
+            onPick = { d -> times = times.toMutableList().also { l -> l[i] = l[i].copy(date = d) } },
+            onDismiss = { datePicking = null },
+        )
     }
     if (deleting && item != null) EuConfirm(
         title = "Delete ${itemTitle(item)}?",

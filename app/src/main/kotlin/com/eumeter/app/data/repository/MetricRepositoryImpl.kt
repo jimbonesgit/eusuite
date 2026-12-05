@@ -60,6 +60,10 @@ class MetricRepositoryImpl @Inject constructor(
             }
             .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
+    override fun observeEntriesForSession(sessionId: Long): Flow<List<MetricEntry>> =
+        entryDao.observeForSession(sessionId).map { list -> list.map { it.toDomain() } }
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
+
     override fun observeAllEntriesLite(): Flow<List<MetricEntry>> =
         entryDao.observeAllLite().map { list -> list.map { it.toDomain() } }
             .flowOn(kotlinx.coroutines.Dispatchers.Default)
@@ -165,6 +169,9 @@ class MetricRepositoryImpl @Inject constructor(
 
     override suspend fun getMetricUid(id: Long): String? =
         metricDao.getUid(id)
+
+    override suspend fun getMetricUids(): Map<Long, String> =
+        metricDao.idUids().associate { it.id to it.uid }
 
     override suspend fun insertEntry(entry: MetricEntry): Long =
         entryDao.insert(entry.toEntity())

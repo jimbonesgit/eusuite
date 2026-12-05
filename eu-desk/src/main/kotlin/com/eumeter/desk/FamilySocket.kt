@@ -43,6 +43,8 @@ class FamilySocket(
     val app: String,
     private val offers: List<String> = emptyList(),
     val file: File = XdgPaths.socket(app),
+    /** Offers that come and go while the app runs (eusync's `nearby.<ch>`), added to [offers] in hello. */
+    private val liveOffers: () -> List<String> = { emptyList() },
     private val handler: (op: String, req: JSONObject) -> JSONObject?,
 ) {
     @Volatile private var server: ServerSocketChannel? = null
@@ -105,7 +107,7 @@ class FamilySocket(
     fun answer(req: JSONObject): JSONObject {
         val op = req.optString("op")
         return when (op) {
-            "hello" -> ok(app).put("version", VERSION).put("offers", org.json.JSONArray(offers + com.eumeter.common.TonesFamily.OP))
+            "hello" -> ok(app).put("version", VERSION).put("offers", org.json.JSONArray(offers + runCatching(liveOffers).getOrDefault(emptyList()) + com.eumeter.common.TonesFamily.OP))
             // every app's tones switch, set by eumeter's "Apply to all family apps" (TonesPref)
             com.eumeter.common.TonesFamily.OP -> TonesPref.answer(app, req)
             "status" -> runCatching { handler(op, req) }.getOrNull()?.also { if (!it.has("app")) it.put("app", app) } ?: ok(app)

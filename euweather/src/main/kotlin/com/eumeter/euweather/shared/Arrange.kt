@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -126,12 +127,23 @@ private val EXTRA_ROW = 36.dp
  * its rows itself (the graph's plot, the chips' lines).
  */
 @Composable
-private fun TileBody(t: PageTile, cells: Map<String, FolderLayout.Cell>, modifier: Modifier, tile: @Composable (PageTile) -> Unit) {
+private fun TileBody(key: String, cells: Map<String, FolderLayout.Cell>, modifier: Modifier, tile: @Composable (String) -> Unit) {
+    val t = Arrangement.tileOf(key)
     Column(modifier.fillMaxWidth()) {
-        tile(t)
-        val extra = Arrangement.extraRows(cells, t)
+        tile(key)
+        val extra = Arrangement.extraRows(cells, key)
         if (extra > 0 && t != PageTile.LINES && t != PageTile.MODELS) Spacer(Modifier.height(EXTRA_ROW * extra))
     }
+}
+
+/** How a saved place is named in a tile's name and its choices: "Here" for where the phone is. */
+internal fun placeName(p: Place): String = if (p.here) "Here" else p.name
+
+/** The tile [key]'s name while arranging: its kind, and the place it shows when that is not the page's own. */
+internal fun tileTitle(store: Store, key: String): String {
+    val t = Arrangement.tileOf(key)?.title.orEmpty()
+    val page = Arrangement.placeOf(key) ?: return t
+    return "$t · " + (store.places.firstOrNull { it.page == page }?.let(::placeName) ?: "a place no longer saved")
 }
 
 /**
@@ -140,13 +152,13 @@ private fun TileBody(t: PageTile, cells: Map<String, FolderLayout.Cell>, modifie
  * own air, as the page always had it. How tall each stands is noted in [heights] (arranging begins from it).
  */
 @Composable
-internal fun PageTiles(cells: Map<String, FolderLayout.Cell>, heights: MutableMap<PageTile, Int>? = null, tile: @Composable (PageTile) -> Unit) {
+internal fun PageTiles(cells: Map<String, FolderLayout.Cell>, heights: MutableMap<String, Int>? = null, tile: @Composable (String) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val drawn = remember(cells, maxWidth) { Arrangement.drawn(cells, maxWidth.value) }
         PanelGridLayout(
-            items = drawn.map { (t, c) ->
-                PanelGridItem(PanelBox(id = t.ordinal.toLong(), gridCol = c.col, gridRow = c.row, gridColSpan = c.colSpan, gridRowSpan = c.rowSpan)) {
-                    key(t) { TileBody(t, cells, if (heights == null) Modifier else Modifier.onSizeChanged { heights[t] = it.height }, tile) }
+            items = drawn.map { (k, c) ->
+                PanelGridItem(PanelBox(id = Arrangement.idOf(k), gridCol = c.col, gridRow = c.row, gridColSpan = c.colSpan, gridRowSpan = c.rowSpan)) {
+                    key(k) { TileBody(k, cells, if (heights == null) Modifier else Modifier.onSizeChanged { heights[k] = it.height }, tile) }
                 }
             },
             modifier = Modifier.fillMaxWidth(), columnGap = 0.dp, rowGap = 0.dp, contentRows = true,
@@ -158,13 +170,109 @@ internal fun PageTiles(cells: Map<String, FolderLayout.Cell>, heights: MutableMa
  * A tile's face on the arranging grid: the tile itself ([TileBody]), measured as tall as it wants (whatever the
  * frame it is shown in) and that height noted — the grid's rows follow it. A tile with nothing to say just now
  * (no models to list yet) is shown by its name, so it can still be moved and taken off.
+ *
+ * A frame narrower than a tile reads at (half a phone's width) shows the tile as it is at [FACE_READ], made
+ * smaller to fit, instead of its words broken a few letters a line (2026-12-03). A tile of another place keeps
+ * the strip under the gear and ✕ free, so its place's name is never under them.
  */
 @Composable
-private fun ArrangeFace(t: PageTile, cells: Map<String, FolderLayout.Cell>, heights: MutableMap<PageTile, Int>, tile: @Composable (PageTile) -> Unit) {
+private fun ArrangeFace(key: String, title: String, cells: Map<String, FolderLayout.Cell>, heights: MutableMap<String, Int>, tile: @Composable (String) -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        TileBody(t, cells, Modifier.align(Alignment.TopStart).wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { heights[t] = it.height }, tile)
-        if ((heights[t] ?: 0) == 0) Text(t.title, Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        val clear = if (Arrangement.placeOf(key) != null) CORNER_BUTTONS else 0.dp
+        TileBody(
+            key, cells,
+            Modifier.align(Alignment.TopStart).wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { heights[key] = it.height }
+                .padding(top = clear).readable(),
+            tile,
+        )
+        if ((heights[key] ?: 0) == 0) Text(title, Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
+}
+
+/** The width a tile is laid out at on the arranging grid when its frame is narrower: then shown smaller. */
+private val FACE_READ = 300.dp
+
+/** The gear and ✕ in a tile's top corners while arranging (28 dp and their 4 dp margin). */
+private val CORNER_BUTTONS = 32.dp
+
+/** Laid out at least [FACE_READ] wide, and scaled down to the frame when that is narrower (from the top left). */
+private fun Modifier.readable(): Modifier = this.layout { m, c ->
+    val read = FACE_READ.roundToPx()
+    if (!c.hasBoundedWidth || c.maxWidth >= read) {
+        val p = m.measure(c); layout(p.width, p.height) { p.place(0, 0) }
+    } else {
+        val k = c.maxWidth.toFloat() / read
+        val p = m.measure(c.copy(minWidth = read, maxWidth = read))
+        layout(c.maxWidth, (p.height * k).toInt()) {
+            p.placeWithLayer(0, 0) { scaleX = k; scaleY = k; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }
+        }
+    }
+}
+
+/**
+ * WHICH PLACE A TILE SHOWS (Jim, 2026-12-03: "each tile to be for its own location … changeable/addable/editable
+ * across and between"): the tile's gear while arranging. The page's own place (as the tile has always been), or any
+ * saved place; a place that already has this kind of tile on the page is greyed. The tiles of chips also keep
+ * their order here.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun TilePlaceDialog(store: Store, key: String, cells: Map<String, FolderLayout.Cell>, except: String?, ownName: String, onPlace: (String?) -> Unit, onOrder: (() -> Unit)?, onDone: () -> Unit) {
+    val t = Arrangement.tileOf(key) ?: return
+    val now = Arrangement.placeOf(key)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(t.title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Shows the weather of", style = MaterialTheme.typography.labelMedium)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = now == null, enabled = now == null || t.key !in cells, onClick = { onPlace(null) }, label = { EuLabel(ownName, Modifier.widthIn(max = 220.dp)) })
+                    for (p in store.places) {
+                        // (on a page arranged its own way, its own place is the first chip)
+                        if (p.page == except) continue
+                        val k = Arrangement.keyOf(t, p.page)
+                        FilterChip(selected = now == p.page, enabled = now == p.page || k !in cells, onClick = { onPlace(p.page) }, label = { EuLabel(placeName(p), Modifier.widthIn(max = 220.dp)) })
+                    }
+                }
+                if (onOrder != null) TextButton(onClick = onOrder, modifier = Modifier.padding(top = 8.dp)) { EuLabel(if (t == PageTile.LINES) "Order of the lines" else "Order of the models") }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { EuLabel("Done") } },
+    )
+}
+
+/** A TILE OF ANOTHER PLACE, added: the place, then which of its tiles (those it has not got on the page yet). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AddOtherDialog(store: Store, cells: Map<String, FolderLayout.Cell>, except: String?, onAdd: (String) -> Unit, onDone: () -> Unit) {
+    val choices = store.places.filter { it.page != except }
+    var page by remember { mutableStateOf(choices.firstOrNull()?.page) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("A tile of another place") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Place", style = MaterialTheme.typography.labelMedium)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                    for (p in choices) FilterChip(selected = page == p.page, onClick = { page = p.page }, label = { EuLabel(placeName(p), Modifier.widthIn(max = 220.dp)) })
+                }
+                val pg = page
+                if (pg != null) {
+                    Text("Tile", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelMedium)
+                    for (t in Arrangement.offFor(cells, pg)) Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { onAdd(Arrangement.keyOf(t, pg)) }
+                            .heightIn(min = 44.dp).padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GlyphIcon(Glyph.ADD, MaterialTheme.colorScheme.primary, Modifier.padding(end = 12.dp).size(18.dp))
+                        Text(t.title, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { EuLabel("Done") } },
+    )
 }
 
 /** The order of a tile's chips, changed by dragging (the family's drag list): the lines', the models'. */
@@ -208,18 +316,20 @@ private fun <T> OrderDialog(title: String, items: List<T>, name: (T) -> String, 
 @Composable
 internal fun ArrangePage(
     store: Store, place: Place, undo: GridUndoState, onDone: () -> Unit,
-    heights: MutableMap<PageTile, Int>? = null, scroll: ScrollState? = null, face: (@Composable (PageTile) -> Unit)? = null,
+    heights: MutableMap<String, Int>? = null, scroll: ScrollState? = null, face: (@Composable (String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var picked by remember { mutableStateOf(setOf<Long>()) }
-    // The tile whose chips are being put in order (its gear).
+    // The tile whose chips are being put in order.
     var ordering by remember { mutableStateOf<PageTile?>(null) }
+    // The tile whose place is being chosen (its gear), and whether a tile of another place is being added.
+    var editing by remember { mutableStateOf<String?>(null) }
+    var addingOther by remember { mutableStateOf(false) }
     fun hasOrder(t: PageTile?) = t == PageTile.LINES || t == PageTile.MODELS
     // What is changed here: this page's own arrangement, or (null) the one for every place.
     val own = store.hasOwnArrangement(place.page)
     val whose = if (own) place.page else null
     val cells = store.arrangementOf(place.page)
-    fun keyAt(id: Long) = Arrangement.keys.getOrNull(id.toInt())
     fun change(after: Map<String, FolderLayout.Cell>, label: String) {
         val before = cells
         if (Arrangement.normal(after) == before) return
@@ -229,10 +339,11 @@ internal fun ArrangePage(
     }
     val done = { if (picked.isNotEmpty()) picked = emptySet() else onDone() }
     // New objects whenever the cells change: the edit grid reads a tile's box again only for a new list.
-    class Placed(val tile: PageTile, val box: GridEdit.Box)
+    class Placed(val key: String, val tile: PageTile, val box: GridEdit.Box)
     val placed = remember(cells) {
-        PageTile.entries.mapNotNull { t -> cells[t.key]?.let { c -> Placed(t, GridEdit.Box(t.ordinal.toLong(), c.col, c.row, c.colSpan, c.rowSpan, isSpacer = true)) } }
+        Arrangement.order(cells).map { k -> val c = cells.getValue(k); Placed(k, Arrangement.tileOf(k)!!, GridEdit.Box(Arrangement.idOf(k), c.col, c.row, c.colSpan, c.rowSpan, isSpacer = true)) }
     }
+    fun keyAt(id: Long) = placed.firstOrNull { it.box.id == id }?.key
     // WHERE THE ROWS STAND: the tiles' own heights, as the page draws them (ui-core's contentRowTops — the page's
     // own arithmetic). A tile not measured yet stands as tall as suggested; one with nothing to say keeps a
     // finger's height, to be taken hold of.
@@ -240,7 +351,7 @@ internal fun ArrangePage(
     val rowTops: List<Float>? = if (face == null || heights == null) null else {
         val rowPx = with(density) { 36.dp.roundToPx() }
         val leastPx = with(density) { 44.dp.roundToPx() }
-        val tall = placed.map { p -> (heights[p.tile] ?: (p.tile.rows * rowPx)).coerceAtLeast(leastPx) }
+        val tall = placed.map { p -> (heights[p.key] ?: (p.tile.rows * rowPx)).coerceAtLeast(leastPx) }
         remember(placed, tall) {
             val rowOf = IntArray(placed.size) { placed[it].box.row }
             val spanOf = IntArray(placed.size) { placed[it].box.rowSpan }
@@ -277,15 +388,16 @@ internal fun ArrangePage(
                     items = placed,
                     boxOf = { it.box },
                     lookOf = { p ->
-                        if (rowTops == null || face == null || heights == null) EditTileLook(label = p.tile.title)
-                        else EditTileLook(label = p.tile.title, face = { ArrangeFace(p.tile, cells, heights, face) })
+                        val title = tileTitle(store, p.key)
+                        if (rowTops == null || face == null || heights == null) EditTileLook(label = title)
+                        else EditTileLook(label = title, face = { ArrangeFace(p.key, title, cells, heights, face) })
                     },
                     onMove = { id, c, r, _, _ -> keyAt(id)?.let { change(Arrangement.moved(cells, it, c, r), "Undo move") } },
                     onDisplace = { id, c, r, _, _ -> keyAt(id)?.let { change(Arrangement.moved(cells, it, c, r), "Undo move") } },
                     onRemove = ::remove,
-                    // the gear: on the tiles of chips, the chips' order
-                    onOpenSettings = { id -> ordering = keyAt(id)?.let { PageTile.of(it) } },
-                    hasSettings = { hasOrder(it.tile) },
+                    // the gear: which place the tile shows (and, on the tiles of chips, the chips' order)
+                    onOpenSettings = { id -> editing = keyAt(id) },
+                    hasSettings = { true },
                     onResizeWithPush = { id, _, _, cs, rs, _ -> keyAt(id)?.let { change(Arrangement.resized(cells, it, cs, rs, widthDp), "Undo resize") } },
                     picked = picked,
                     onTogglePick = { id -> picked = if (id in picked) picked - id else picked + id },
@@ -293,7 +405,7 @@ internal fun ArrangePage(
                     secondaryIsHold = true,
                     // the corner shows only what the tile may be: never narrower than it can be read, as tall as it may stand
                     spanLimit = { id, cs, rs ->
-                        keyAt(id)?.let { PageTile.of(it) }?.let { t -> cs.coerceIn(Arrangement.minCols(t, widthDp), GRID_COLUMNS) to Arrangement.rowsFor(t, rs) } ?: (cs to rs)
+                        keyAt(id)?.let { Arrangement.tileOf(it) }?.let { t -> cs.coerceIn(Arrangement.minCols(t, widthDp), GRID_COLUMNS) to Arrangement.rowsFor(t, rs) } ?: (cs to rs)
                     },
                     // the page's own geometry: no gaps of the grid's (the tiles bring their air), rows as tall as the tiles
                     gap = if (rowTops == null) 8.dp else 0.dp,
@@ -314,6 +426,16 @@ internal fun ArrangePage(
                         Text(t.title, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
                     }
                 }
+                // A tile of another saved place, on this page (each tile shows one place: its gear changes which).
+                if (store.places.any { it.page != whose }) Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button) { picked = emptySet(); addingOther = true }
+                        .heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlyphIcon(Glyph.ADD, scheme.primary, Modifier.padding(end = 12.dp).size(18.dp))
+                    Text("A tile of another place", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+                }
                 TextButton(onClick = { picked = emptySet(); change(Arrangement.suggested, "Undo") }, enabled = cells != Arrangement.suggested, modifier = Modifier.padding(top = 4.dp)) {
                     // (a sentence, not a one-word label: it may wrap on a narrow phone with large text rather than be cut)
                     Text("Back to the suggested arrangement")
@@ -331,7 +453,7 @@ internal fun ArrangePage(
         if (pickedBoxes.isNotEmpty()) EditPickBar(
             picked = pickedBoxes,
             onCancel = { picked = emptySet() },
-            onSettings = if (hasOrder(pickedBoxes.singleOrNull()?.let { b -> keyAt(b.id)?.let { PageTile.of(it) } })) ({ id -> ordering = keyAt(id)?.let { PageTile.of(it) } }) else null,
+            onSettings = if (pickedBoxes.size == 1) ({ id -> editing = keyAt(id) }) else null,
             onRemove = { id -> picked = picked - id; keyAt(id)?.let { change(Arrangement.removed(cells, it), "Undo remove") } },
             onSize = { cs, rs ->
                 var now = cells
@@ -348,6 +470,21 @@ internal fun ArrangePage(
             UndoChip(u.label, onClick = { undo.take() }, onDismiss = { undo.dismiss() })
         }
     }
+    // WHICH PLACE A TILE SHOWS, from its gear (the change can be taken back like any other).
+    // (a tile taken back by an undo meanwhile: nothing to choose for)
+    val editKey = editing?.takeIf { it in cells }
+    val editTile = editKey?.let { Arrangement.tileOf(it) }
+    if (editKey != null && editTile != null) {
+        val k = editKey; val t = editTile
+        // the page's own place, named: this page's when it is its own arrangement, else whichever page it is shown on
+        TilePlaceDialog(
+            store, k, cells, except = whose, ownName = if (own) "This page (${placeName(place)})" else "Each page's own place",
+            onPlace = { pg -> val to = Arrangement.keyOf(t, pg); if (to != k) { change(Arrangement.retargeted(cells, k, pg), "Undo"); picked = emptySet(); editing = to } },
+            onOrder = if (hasOrder(t)) ({ editing = null; ordering = t }) else null,
+            onDone = { editing = null },
+        )
+    }
+    if (addingOther) AddOtherDialog(store, cells, except = whose, onAdd = { k -> change(Arrangement.added(cells, k), "Undo") }, onDone = { addingOther = false })
     // THE ORDER OF A TILE'S CHIPS (Jim, 2026-11-23: "should be able to customize their order"), by dragging.
     when (ordering) {
         PageTile.LINES -> OrderDialog("Order of the lines", store.lineOrder, { if (it == Line.SPREAD) "Likely range" else it.title }, store::moveLine) { ordering = null }

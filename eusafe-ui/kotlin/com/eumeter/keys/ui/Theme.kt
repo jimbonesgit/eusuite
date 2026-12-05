@@ -77,5 +77,6 @@ fun EuLockTheme(content: @Composable () -> Unit) {
     // dark unless the person chose light or the system's (eu-look EuTheme; docs/FAMILY_UI.md §19)
     val dark = com.eumeter.look.euDark()
     // the grounds follow the day and the seasons (eu-look EuTide, eusafe's own tones switch); the accent never does
-    MaterialTheme(colorScheme = com.eumeter.look.EuTide.follow(if (dark) EuDark else EuLight, dark), content = content)
+    // on the desktop, the desktop's proportions (eu-look EuDesk); a phone draws as before
+    MaterialTheme(colorScheme = com.eumeter.look.EuTide.follow(if (dark) EuDark else EuLight, dark)) { com.eumeter.look.EuDeskProportions(content) }
 }

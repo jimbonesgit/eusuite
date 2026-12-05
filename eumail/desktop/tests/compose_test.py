@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Headless test of eumail desktop's composer pane (layer/ui/EumailCompose.sys.mjs; Jim 2026-12-03: arrow keys,
+To/Cc/Bcc suggestions, the choice of From) on a COPY of the engine with a throwaway HOME and profile (as ui_test.py;
+never your install), over a small made-up mailbox (Inbox + Sent) indexed by Thunderbird's own index.
+
+    python3 eumail/desktop/tests/compose_test.py <thunderbird folder>
+"""
+import json, os, shutil, signal, subprocess, sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import family_door_test as D
+
+ME = "Robin Hale <robin@hale.invalid>"
+# (from, to, subject, days ago): Sarah Chen often and lately; Sarah Old once, long ago; Sam a few; Anna and Annika;
+# Tom only in the Sent folder (the person wrote to him)
+INBOX = ([("Sarah Chen <sarah.chen@north.invalid>", ME, f"Plans {i}", i * 3) for i in range(12)]
+         + [("Sarah Old <sarah.old@past.invalid>", ME, "Long ago", 700)]
+         + [("Sam Ward <sam@ward.invalid>", ME, f"Sam {i}", 40 + i) for i in range(3)]
+         + [("Anna Berg <anna@berg.invalid>", ME, f"Anna {i}", 5 + i) for i in range(5)]
+         + [("Annika Lund <annika@lund.invalid>", ME, "Hej", 300)])
+SENT = [(ME, "Tom Reed <tom@reed.invalid>", f"To Tom {i}", 2 + i) for i in range(4)]
+
+
+def mbox(path, mails, tag):
+    import email.utils, time
+    with open(path, "w") as f:
+        for n, (frm, to, subj, ago) in enumerate(mails):
+            date = email.utils.formatdate(time.time() - ago * 86400)
+            f.write(f"From - Thu Nov 19 10:00:00 2026\nFrom: {frm}\nTo: {to}\nSubject: {subj}\nDate: {date}\n"
+                    f"Message-ID: <{tag}{n}@test.invalid>\nX-Mozilla-Status: 0001\nX-Mozilla-Status2: 00000000\n\nHello.\n\n")
+
+
+def main():
+    if len(sys.argv) < 2 or not os.path.isfile(os.path.join(sys.argv[1], "thunderbird")): print(__doc__); sys.exit(2)
+    engine = os.path.abspath(sys.argv[1])
+    root = tempfile.mkdtemp(prefix="eumail-compose-test-"); home = os.path.join(root, "home"); app = os.path.join(home, ".local/share/eumail")
+    run = tempfile.mkdtemp(prefix="eu-", dir=os.environ.get("EUMAIL_TEST_RUN", "/tmp"))
+    os.makedirs(app); D.copy_engine(engine, os.path.join(app, "thunderbird"))
+    env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=run, EUMAIL_HOME=app, XDG_DATA_HOME=home + "/.local/share", XDG_CONFIG_HOME=home + "/.config", XDG_CACHE_HOME=home + "/.cache", MOZ_CRASHREPORTER_DISABLE="1")
+    for k in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
+    subprocess.run([os.path.join(D.DESKTOP, "install.sh")], env=env, check=True, stdout=subprocess.DEVNULL)
+    with open(os.path.join(app, "layer", "eumail.cfg"), "a") as f: f.write(open(os.path.join(HERE, "compose_selftest.js")).read())
+    profile = os.path.join(app, "profile"); box = os.path.join(profile, "Mail", "pop.compose.invalid")
+    os.makedirs(box); os.makedirs(os.path.join(profile, "Mail", "Local Folders"))
+    mbox(os.path.join(box, "Inbox"), INBOX, "in"); mbox(os.path.join(box, "Sent"), SENT, "sent")
+    prefs = dict(D.PREFS)
+    for k in list(prefs):
+        if k.startswith("mail.server.server1.") or k.startswith("mail.identity.id1."): del prefs[k]
+    prefs.update({"mail.identity.id1.fullName": "Robin Hale", "mail.identity.id1.useremail": "robin@hale.invalid", "mail.identity.id1.valid": True,
+        "mail.identity.id1.fcc_folder": "mailbox://robin@pop.compose.invalid/Sent", "mail.identity.id1.compose_html": True,
+        "mail.server.server1.type": "pop3", "mail.server.server1.hostname": "pop.compose.invalid", "mail.server.server1.userName": "robin",
+        "mail.server.server1.name": "Robin (made up)", "mail.server.server1.directory-rel": "[ProfD]Mail/pop.compose.invalid",
+        "mail.server.server1.login_at_startup": False, "mail.server.server1.check_new_mail": False,
+        "network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.proxy.http_port": 9, "network.proxy.ssl": "127.0.0.1", "network.proxy.ssl_port": 9,
+        "eumail.test.count": len(INBOX) + len(SENT)})
+    with open(os.path.join(profile, "user.js"), "w") as f:
+        for k, v in prefs.items(): f.write(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n")
+    log = open(os.path.join(root, "thunderbird.log"), "w")
+    tb = subprocess.Popen([os.path.join(home, ".local/bin/eumail"), "--headless"], env=env, stdout=log, stderr=log, start_new_session=True)
+    path = os.path.join(profile, "eumail-test-compose.json")
+    def done():
+        try: return json.load(open(path)).get("stage") == "done"
+        except (OSError, ValueError): return False
+    D.until(done, 240)
+    try: os.kill(tb.pid, signal.SIGTERM); tb.wait(20)
+    except Exception: os.killpg(tb.pid, signal.SIGKILL)
+    log.close()
+    try: r = json.load(open(path))
+    except (OSError, ValueError): r = {}
+    print(json.dumps(r, indent=1))
+    fails = []
+    def check(name, ok, got=None):
+        print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"   got: {got}"))
+        if not ok: fails.append(name)
+    check("ran without an error", bool(r) and not r.get("errors"), r.get("errors"))
+    k = r.get("keys") or {}
+    for f in ("to", "cc", "bcc", "subject"):
+        x = k.get(f) or {}
+        check(f"arrows in {f}: ← ← → Home End move the caret", x.get("focused") and [x.get("afterLeft"), x.get("afterLeft2"), x.get("afterRight"), x.get("afterHome"), x.get("afterEnd")] == [5, 4, 5, 0, 6], x)
+    e = k.get("editor") or {}
+    check("arrows in the text: ← ↑ → ↓ move the caret", e.get("focused") and e.get("start") == [2, 5] and e.get("afterLeft") == [2, 4] and (e.get("afterUp") or [9])[0] == 1
+          and e.get("afterRight") == [1, e["afterUp"][1] + 1] and (e.get("afterDown") or [9])[0] == 2, e)
+    check("arrows in the text: Home, End, Ctrl+Home", e.get("afterHome") == [2, 0] and e.get("afterEnd") == [2, 10] and e.get("afterCtrlHome") == [0, 0], e)
+    check("arrows in the text: the keyboard stays in the text (it went to the side bar's button)", e.get("focusLeft") and e.get("focusUp") and e.get("focusEnd") and e.get("focusAll"), e)
+    check("Shift+End still selects", e.get("shiftEnd") == "first line", e.get("shiftEnd"))
+    sc = e.get("scroll") or {}
+    check("the long text scrolls", sc.get("scrolls") is True, sc)
+    check("an arrow with the caret in sight leaves the scroll alone", sc.get("moved") and all(m == 0 for m in sc["moved"]), sc.get("moved"))
+    check("arrows that take the caret out of sight bring it back", sc.get("followsDown") is True and sc.get("followsUp") is True
+          and sc.get("downScrolled", 0) > sc.get("upScrolled", 0), sc)
+    s = r.get("suggest") or {}
+    first = (s.get("sa") or [{}])[0].get("text", "")
+    check("To: 'sa' suggests Sarah Chen first (most and newest), with her address", first.startswith("Sarah Chen") and "sarah.chen@north.invalid" in first, s.get("sa"))
+    check("To: Sarah Old and Sam are offered too", any("sarah.old" in x["text"] for x in s.get("sa", [])) and any("sam@ward" in x["text"] for x in s.get("sa", [])), s.get("sa"))
+    check("To: ↓ ↑ move the choice", s.get("afterDown") == 1 and s.get("afterUp") == 0, [s.get("afterDown"), s.get("afterUp")])
+    check("To: Enter takes it", s.get("picked") == "Sarah Chen <sarah.chen@north.invalid>, ", s.get("picked"))
+    check("To: after the comma, 'ann' offers Anna (recent) before Annika", [x["text"][:4] for x in s.get("afterComma", [])][:2] == ["Anna", "Anni"], s.get("afterComma"))
+    check("To: Tab takes it", s.get("picked2") == "Sarah Chen <sarah.chen@north.invalid>, Anna Berg <anna@berg.invalid>, ", s.get("picked2"))
+    check("To: nothing for 'zz'", s.get("none") == 0, s.get("none"))
+    check("To: an address-book card is offered", any("bob@book.invalid" in x["text"] for x in s.get("book", [])), s.get("book"))
+    check("To: Esc closes the list", s.get("escClosed") is True, s.get("escClosed"))
+    check("Cc: Tom (only written to, from Sent) is offered", any("tom@reed.invalid" in x for x in s.get("cc", [])), s.get("cc"))
+    fr = r.get("from") or {}
+    check("From: one address, no row", fr.get("oneHidden") is True, fr)
+    check("From: ⋯ offers another address to send from", "Send from another address…" in (fr.get("menu") or []), fr.get("menu"))
+    check("From: that opens Thunderbird's identities of the account", fr.get("settingsTab") and fr.get("identitiesList"), fr)
+    check("From: a second address → the row in the open pane and in a new one", fr.get("twoShown") and fr.get("newPaneShown") and len(fr.get("options") or []) == 2, fr)
+    check("From: choosing it sends from it", fr.get("chosen") == "robin.alias@hale.invalid", fr.get("chosen"))
+    print(f"\n{len(fails)} failed" if fails else "\nall passed", "  (log:", os.path.join(root, "thunderbird.log") + ")")
+    shutil.rmtree(run, ignore_errors=True)
+    sys.exit(1 if fails else 0)
+
+if __name__ == "__main__":
+    main()

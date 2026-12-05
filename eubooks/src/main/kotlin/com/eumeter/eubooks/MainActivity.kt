@@ -1,0 +1,200 @@
+package com.eumeter.eubooks
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.eumeter.look.EuFamily
+import com.eumeter.look.EuTheme
+import com.eumeter.look.euDark
+import kotlinx.coroutines.launch
+import java.io.File
+
+const val EXTRA_KINDLE = "com.eumeter.eubooks.KINDLE"
+
+/** A folder the person chose through the system's chooser, read through Android's documents (no storage permission). */
+class TreeFolder(private val cr: android.content.ContentResolver, private val tree: Uri) : DoorFolder {
+    override val label: String = runCatching { android.provider.DocumentsContract.getTreeDocumentId(tree).substringAfterLast(':').ifBlank { "the folder" } }.getOrDefault("the folder")
+
+    override fun files(depth: Int, limit: Int): List<DoorFile> {
+        val out = ArrayList<DoorFile>()
+        fun walk(docId: String, d: Int) {
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+            val cols = arrayOf(
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID, android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE, android.provider.DocumentsContract.Document.COLUMN_SIZE,
+                android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            )
+            val dirs = ArrayList<String>()
+            runCatching {
+                cr.query(children, cols, null, null, null)?.use { c ->
+                    while (c.moveToNext() && out.size < limit) {
+                        val id = c.getString(0) ?: continue
+                        val name = c.getString(1) ?: continue
+                        if (c.getString(2) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) { if (d < depth) dirs += id; continue }
+                        val size = if (c.isNull(3)) 0L else c.getLong(3)
+                        val time = if (c.isNull(4)) 0L else c.getLong(4)
+                        val uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                        out += DoorFile(name, size, time, "$uri|$size|$time") { cr.openInputStream(uri) ?: error("The file couldn't be read.") }
+                    }
+                }
+            }
+            for (sub in dirs) if (out.size < limit) walk(sub, d + 1)
+        }
+        walk(android.provider.DocumentsContract.getTreeDocumentId(tree), 0)
+        return out
+    }
+}
+
+/** What only the phone does: the system's file chooser, the clipboard, Back. */
+class PhoneHost(private val activity: MainActivity) : BooksHost {
+    override val device = "phone"
+    override val pointer = false
+    /** In eubooks' own storage; shown to eufiles through a documents provider in a later stage (docs/EUBOOKS.md §5½). */
+    override val libraryDir = File(activity.filesDir, "books")
+    override val dataDir: File = activity.filesDir
+
+    override fun decodeImage(bytes: ByteArray): ImageBitmap? = runCatching {
+        // a picture is decoded no larger than the screen needs (a 6000 px scan would be 140 MB as pixels)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longest / sample > 2400) sample *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    }.getOrNull()
+
+    override fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) = activity.choose(onChosen)
+
+    override fun copy(text: String) {
+        val cm = activity.getSystemService(ClipboardManager::class.java) ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("eubooks", text))
+    }
+
+    override fun paste(): String? = runCatching {
+        val cm = activity.getSystemService(ClipboardManager::class.java)
+        cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString()
+    }.getOrNull()
+
+    override fun chooseFiles(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) = activity.chooseAny(onChosen)
+
+    override fun chooseFolder(onChosen: (DoorFolder?) -> Unit) = activity.chooseFolder(onChosen)
+
+    /** The phone's door is the share list (ReceiveActivity), not a folder. */
+    override val doorDir: File? = null
+
+    override fun showFolder(dir: File) {}
+
+    override fun openOutside(url: String) {
+        // the person's own browser, whichever they chose; never a family app forced
+        runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
+    @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
+}
+
+class MainActivity : ComponentActivity() {
+    private var chosen: ((List<Pair<String, () -> java.io.InputStream>>) -> Unit)? = null
+
+    // the system's own chooser: no storage permission; each chosen file is read once, then copied into the library
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val cb = chosen; chosen = null
+        if (cb == null || uris.isEmpty()) return@registerForActivityResult
+        cb(uris.map { u -> nameOf(u) to { contentResolver.openInputStream(u) ?: error("The file couldn't be read.") } })
+    }
+
+    private var chosenAny: ((List<Pair<String, () -> java.io.InputStream>>) -> Unit)? = null
+    private val anyPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val cb = chosenAny; chosenAny = null
+        if (cb == null || uris.isEmpty()) return@registerForActivityResult
+        cb(uris.map { u -> nameOf(u) to { contentResolver.openInputStream(u) ?: error("The file couldn't be read.") } })
+    }
+
+    /** Any file: Kindle's exports come as HTML, CSV or text, and My Clippings.txt straight from a connected Kindle. */
+    fun chooseAny(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
+        chosenAny = onChosen
+        anyPicker.launch(arrayOf("*/*"))
+    }
+
+    private var chosenFolder: ((DoorFolder?) -> Unit)? = null
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val cb = chosenFolder; chosenFolder = null
+        cb?.invoke(uri?.let { TreeFolder(contentResolver, it) })
+    }
+
+    /** A folder, read through the system's chooser (no storage permission): only while eubooks looks through it once. */
+    fun chooseFolder(onChosen: (DoorFolder?) -> Unit) {
+        chosenFolder = onChosen
+        folderPicker.launch(null)
+    }
+
+    fun choose(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
+        chosen = onChosen
+        // some providers call an EPUB "application/octet-stream": both are offered
+        picker.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+    }
+
+    private fun nameOf(u: Uri): String = runCatching {
+        contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull() ?: u.lastPathSegment?.substringAfterLast('/') ?: "book.epub"
+
+    private var kindle: KindleIn? = null
+
+    override fun onResume() {
+        super.onResume()
+        // a share may have brought something while this window was behind
+        kindle?.let { k -> if (k.transfer.dir.isDirectory) lifecycleScopeLaunch { k.refresh() } }
+    }
+
+    private fun lifecycleScopeLaunch(block: suspend () -> Unit) {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { runCatching { block() } }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // edge to edge with the family's bars before anything is drawn (eu-look EuBars)
+        com.eumeter.look.euBarsAtStart(this)
+        val prefs = getSharedPreferences("eubooks", MODE_PRIVATE)
+        EuTheme.keptIn(prefs.getString("theme", null)) { v -> prefs.edit().putString("theme", v).apply() }
+        // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
+        val host = PhoneHost(this)
+        val name = (if (Build.VERSION.SDK_INT >= 25) android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME) else null)
+            ?.ifBlank { null } ?: Build.MODEL ?: "Phone"
+        val store = Store(host, name)
+        val kindle = KindleIn(store, host).also { this.kindle = it }
+        val startOnKindle = intent?.getBooleanExtra(EXTRA_KINDLE, false) == true
+        setContent {
+            val dark = euDark()
+            // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
+            com.eumeter.look.EuBars(this@MainActivity, dark)
+            CompositionLocalProvider(LocalHost provides host) {
+                EuFamily(dark) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().safeDrawingPadding()) { BooksApp(store, kindle, startOnKindle) }
+                    }
+                }
+            }
+        }
+    }
+}

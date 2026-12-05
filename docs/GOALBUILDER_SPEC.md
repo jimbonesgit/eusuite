@@ -1,6 +1,6 @@
 # eumeter — GoalBuilder Implementation Spec
 
-> **Status**: Not yet implemented. This document is the implementation brief.
+> **Status**: BUILT 2026-12-04, differently placed than this brief says: one shared implementation in `ui-core/src/main/kotlin/com/eumeter/ui/goal/` for phone and desktop (no `app/`-only screen, no Hilt view model: the builder edits the engine's `GoalExpr` directly and the hosts hand it the goal). What was built, where it is reached from and how it differs is listed in the status note of `GOAL_LOGIC_SPEC.md` Part 10. The file structure and view-model design below are kept as the original brief only.
 >
 > **Prerequisite reading**: `GOAL_LOGIC_SPEC.md` Parts 1–9 are fully implemented. The GoalBuilder is the UI layer that lets power users construct `goalExpr` / `panelGoalExpr` trees graphically without editing JSON. The UX design for the builder is already fully specified in `GOAL_LOGIC_SPEC.md` Part 10 — this document adds file structure, data flow, ViewModel design, and integration points not covered there.
 >

@@ -230,6 +230,7 @@ fun PanelCard(
             periodCount    = panelWithMetrics.periodCounts[metrics[0].id] ?: 0,
             goalSatisfied  = panelWithMetrics.metricSatisfied[metrics[0].id],
             goalSaturation = panelWithMetrics.metricSaturation[metrics[0].id],
+            fill           = panelWithMetrics.metricFill[metrics[0].id],
             activeThisPeriod = panelWithMetrics.metricActiveThisPeriod[metrics[0].id] ?: true,
             onTapBoolean      = onTapBoolean,
             onTapIncrement    = onTapIncrement,
@@ -549,6 +550,7 @@ private fun CompoundSlidingPanel(
                             periodCount       = panelWithMetrics.periodCounts[item.metric.id] ?: 0,
                             goalSatisfied     = panelWithMetrics.metricSatisfied[item.metric.id],
                             goalSaturation    = panelWithMetrics.metricSaturation[item.metric.id],
+                            fill              = panelWithMetrics.metricFill[item.metric.id],
                             activeThisPeriod  = panelWithMetrics.metricActiveThisPeriod[item.metric.id] ?: true,
                             onTapBoolean      = onTapBoolean,
                             onTapIncrement    = onTapIncrement,
@@ -1559,6 +1561,8 @@ internal fun SingleMetricPanel(
     /** Rendered goal saturation [0,1] with DIM_FACTOR already applied. Non-null iff a goal is
      *  configured. Threaded down to each panel content composable for continuous colour lerp. */
     goalSaturation   : Float? = null,
+    /** The tile's fill, when its person turned one on (docs/TILE_COLOUR_CHANNELS.md). */
+    fill             : com.eumeter.ui.model.TileFill? = null,
     onOpenNote: (metricId: Long) -> Unit = {},
     /** A tap on a reminder panel: open its manager (the set behind the door). */
     onOpenReminders: (metricId: Long) -> Unit = {},
@@ -1569,6 +1573,8 @@ internal fun SingleMetricPanel(
     singleCell: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val fillLook = fill?.let { TileFillLook(it, metric.incompleteColor()) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalTileFill provides fillLook) {
     BoxWithConstraints(modifier = modifier) {
     when (metric.inputType) {
         PanelInputType.BOOLEAN ->
@@ -1729,7 +1735,11 @@ internal fun SingleMetricPanel(
 
         PanelInputType.SPACER -> {}
         PanelInputType.WIDGET ->
-            WidgetPanelContent(
+            // A tile that only shows (WidgetKind.INFO) has a face of its own: no icon, no tap.
+            if (isInfoTile(metric.config)) InfoTileContent(
+                metric = metric, displayConfig = displayConfig, goalSaturation = goalSaturation,
+                onLongPress = onLongPress, modifier = modifier,
+            ) else WidgetPanelContent(
                 metric = metric, displayConfig = displayConfig, onLongPress = onLongPress, modifier = modifier,
                 single = singleCell, periodTotal = periodTotal,
             )
@@ -1759,6 +1769,7 @@ internal fun SingleMetricPanel(
                 onViewData     = onViewData,
                 modifier       = modifier,
             )
+    }
     }
     }
 }

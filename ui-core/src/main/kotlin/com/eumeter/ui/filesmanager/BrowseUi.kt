@@ -90,6 +90,9 @@ import kotlinx.coroutines.withContext
 internal fun parentOf(l: Loc): Loc? = if (l.path.isEmpty() || l.path == "/") null
     else Loc(l.root, l.path.substringBeforeLast('/', "").let { if (it.isEmpty() && l.path.startsWith("/")) "/" else it })
 
+/** The icon eufiles shows for [i] (a desktop host draws it in its drag picture). */
+fun itemIconOf(i: Item): ImageVector = itemIcon(i)
+
 internal fun itemIcon(i: Item): ImageVector = if (i.isDir) Icons.Outlined.Folder else when (FileKinds.of(i.name, i.mime)) {
     FileKind.IMAGE -> Icons.Outlined.Image
     FileKind.VIDEO -> Icons.Outlined.Movie
@@ -157,8 +160,8 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit, onMenu: (() -> Unit
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More for ${t.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Put back") }, onClick = { menu = false; lib.restoreFromTrash(t.id) })
-                        DropdownMenuItem(text = { Text("Delete forever…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; forever = t })
+                        com.eumeter.look.EuMenuItem(text = { Text("Put back") }, onClick = { menu = false; lib.restoreFromTrash(t.id) })
+                        com.eumeter.look.EuMenuItem(text = { Text("Delete forever…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; forever = t })
                     }
                 }
             }
@@ -256,8 +259,8 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
                         Box {
                             IconButton(onClick = { menuFor = e.path }) { Icon(Icons.Outlined.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                             DropdownMenu(expanded = menuFor == e.path, onDismissRequest = { menuFor = null }) {
-                                DropdownMenuItem(text = { EuLabel("Open") }, onClick = { menuFor = null; open() })
-                                DropdownMenuItem(text = { EuLabel("Extract…") }, onClick = { menuFor = null; askFor = e })
+                                com.eumeter.look.EuMenuItem(text = { EuLabel("Open") }, onClick = { menuFor = null; open() })
+                                com.eumeter.look.EuMenuItem(text = { EuLabel("Extract…") }, onClick = { menuFor = null; askFor = e })
                             }
                         }
                     }

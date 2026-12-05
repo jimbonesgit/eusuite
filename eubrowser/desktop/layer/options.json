@@ -11,6 +11,15 @@
       }
     },
     {
+      "key": "firefox-tabs",
+      "area": "Look",
+      "title": "Firefox's own tabs",
+      "says": "Firefox's tab shapes instead of the family's (one width, the open one running into the page, as in the other eu apps).",
+      "prefs": {
+        "eubrowser.familyTabs": false
+      }
+    },
+    {
       "key": "compact",
       "area": "Look",
       "title": "Compact toolbars",

@@ -21,6 +21,16 @@
          eusync never notifies otherwise. Absence just hides the line. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- NEARBY (docs/DEVICE_LINK.md): the Bluetooth link with the person's
+         computer. Only eusync holds Bluetooth in the family; eumeter and the
+         others reach the link through eusync's door. CONNECT only: no
+         scanning, no location. The connected-device service keeps the link
+         while Nearby is on; boot brings it back. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- The seam permission — same definition as eumeter's; signature
          protection so only same-key apps can speak on the seam. -->
     <permission
@@ -92,5 +102,55 @@
                 android:resource="@xml/widget_info" />
         </receiver>
         <receiver android:name=".WidgetSyncReceiver" android:exported="false" />
+
+        <!-- NEARBY (nearby/): the link with the computer, its share target, the clipboard tile. -->
+        <service
+            android:name=".nearby.NearbyService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <receiver android:name=".nearby.NearbyReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <activity
+            android:name=".nearby.SendActivity"
+            android:label="Send to computer"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".nearby.ClipActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".nearby.NearbyTile"
+            android:exported="true"
+            android:label="Send clipboard to computer"
+            android:icon="@drawable/ic_plane"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

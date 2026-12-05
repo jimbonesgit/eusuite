@@ -233,7 +233,8 @@ fun NoteEditorScreen(
                         title = "Add a window",
                         destinations = dests,
                         onPick = { d ->
-                            viewModel.addWindow(d.key) { ok ->
+                            if (d.key == NoteEditorViewModel.NEARBY_KEY) viewModel.openOnComputer { why -> viewModel.say(why ?: "Opened on your computer") }
+                            else viewModel.addWindow(d.key) { ok ->
                                 viewModel.say(if (ok) "Window added to ${d.label}" else "Couldn't add the window")
                             }
                         },
@@ -626,7 +627,7 @@ fun NoteEditorScreen(
                 pageKey         = selectedIndex,
                 foldKey         = "${metric?.id ?: 0L}:$selectedIndex",
                 showSource      = showSource,
-                onContentChange = viewModel::updateCurrentPage,
+                onContentChange = { text, onPurpose -> viewModel.updateCurrentPage(text, onPurpose) },
                 onFollowWikiLink = followWikiLink,
                 // Don't grab focus until the page content has actually loaded —
                 // focusing against the placeholder page skipped the
@@ -693,141 +694,43 @@ fun NoteEditorScreen(
     // submit) with the content that stood at it; All edits is every version.
     if (showHistory) {
         val history by viewModel.history.collectAsStateWithLifecycle()
-        // ALL EDITS FIRST: the versions are what people come here for;
-        // submits are the rarer question (Jim, 2026-09-21). Chip order
-        // is unchanged.
-        var showSubmits by remember { mutableStateOf(false) }
-        var openText by remember { mutableStateOf<Triple<String, String, MetricEntry>?>(null) }
-        AlertDialog(
-            onDismissRequest = { showHistory = false },
-            title            = { Text("History") },
-            text             = {
-                Column {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = showSubmits,
-                            onClick  = { showSubmits = true },
-                            label    = { EuLabel("Submits") },
-                        )
-                        FilterChip(
-                            selected = !showSubmits,
-                            onClick  = { showSubmits = false },
-                            label    = { EuLabel("All edits") },
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    val entries = history
-                    if (entries == null) {
-                        SelectionContainer { Text("Loading…", style = MaterialTheme.typography.bodySmall) }
-                    } else {
-                        val rows: List<Triple<MetricEntry, String, String>> = if (showSubmits) {
-                            entries.filter { it.isReset }.map { r ->
-                                val content = entries.firstOrNull {
-                                    !it.isReset && it.timestamp < r.timestamp && !it.valueText.isNullOrBlank()
-                                }?.valueText.orEmpty()
-                                Triple(
-                                    r,
-                                    if (r.note == "submit") "Submitted" else "Auto-submit · reset",
-                                    content,
-                                )
-                            }
-                        } else {
-                            entries.filter { !it.isReset }.map { e ->
-                                Triple(e, e.note?.takeIf { it.isNotBlank() } ?: "", e.valueText.orEmpty())
-                            }
-                        }
-                        if (rows.isEmpty()) {
-                            SelectionContainer {
-                                Text(
-                                    text  = if (showSubmits)
-                                        "No submits yet — the Submit button and period resets land here."
-                                    else "No saved versions yet.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                            items(rows, key = { it.first.id }) { (entry, rowLabel, content) ->
-                                val dateStr = com.eumeter.app.domain.showAtRecordedOffset(entry.timestamp, entry.tzOffsetMin)
-                                Column(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            openText = Triple(
-                                                if (rowLabel.isBlank()) dateStr else "$rowLabel · $dateStr",
-                                                content, entry,
-                                            )
-                                        }
-                                        .padding(vertical = 6.dp),
-                                ) {
-                                    // COPYABLE (long press); a tap still opens.
-                                    SelectionContainer {
-                                        Column {
-                                            Text(
-                                                text  = if (rowLabel.isBlank()) dateStr else "$dateStr · $rowLabel",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text     = content.lineSequence().firstOrNull { it.isNotBlank() }
-                                                    ?: "(empty)",
-                                                style    = MaterialTheme.typography.bodySmall,
-                                                color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                )
-                            }
-                        }
-                    }
+        // ONE HISTORY SCREEN, the desktop's and this one (ui-core NoteHistoryDialog):
+        // a tap OPENS a version against the note now; Restore is a button there,
+        // a new version on top, with an Undo (tester, 2026-11-27). ALL EDITS FIRST.
+        val versions = remember(history) {
+            history?.let { entries ->
+                fun versionOf(e: MetricEntry, label: String, content: String) = com.eumeter.ui.note.HistoryVersion(
+                    key = e.id.toString(),
+                    whenText = com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, e.tzOffsetMin),
+                    label = label, text = content,
+                    isMerge = com.eumeter.app.domain.sync.VersionGraph.parentsOf(e.basedOnUids).size >= 2,
+                )
+                val submits = entries.filter { it.isReset }.map { r ->
+                    val content = entries.firstOrNull {
+                        !it.isReset && it.timestamp < r.timestamp && !it.valueText.isNullOrBlank()
+                    }?.valueText.orEmpty()
+                    versionOf(r, if (r.note == "submit") "Submitted" else "Auto-submit · reset", content)
                 }
-            },
-            confirmButton    = { TextButton(onClick = { showHistory = false }) { EuLabel("Close") } },
-        )
-        openText?.let { (titleStr, content, entry) ->
+                val edits = entries.filter { !it.isReset }.map { e ->
+                    versionOf(e, e.note?.takeIf { it.isNotBlank() } ?: "", e.valueText.orEmpty())
+                }
+                Triple(edits, submits, entries.associateBy { it.id.toString() })
+            }
+        }
+        com.eumeter.ui.note.NoteHistoryDialog(
+            edits = versions?.first,
+            submits = versions?.second,
+            now = com.eumeter.ui.note.buildDoc(pages),
+            onRestore = { viewModel.restoreVersion(it) },
+            onClose = { showHistory = false },
             // A MERGE can be reviewed again: it lists both tips as parents,
             // so the whole screen — both sides, the base, every hunk — is
             // rebuilt from the record, and a new ruling saves on top.
-            val isMerge = com.eumeter.app.domain.sync.VersionGraph
-                .parentsOf(entry.basedOnUids).size >= 2
-            AlertDialog(
-                onDismissRequest = { openText = null },
-                title            = { Text(titleStr, style = MaterialTheme.typography.titleSmall) },
-                text             = {
-                    // COPYABLE — every version is the person's own text.
-                    SelectionContainer {
-                        Column(Modifier.verticalScroll(rememberScrollState())) {
-                            Text(
-                                text  = content.ifBlank { "(empty)" },
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                },
-                // RESTORE: this version becomes the text again, saved as a
-                // new version on top (history is never rewritten).
-                confirmButton    = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (isMerge) {
-                            TextButton(onClick = {
-                                viewModel.reopenReview(entry); openText = null; showHistory = false
-                            }) { EuLabel("Re-review merge") }
-                        }
-                        TextButton(
-                            enabled = content.isNotBlank(),
-                            onClick = { viewModel.restoreVersion(content); openText = null; showHistory = false },
-                        ) { EuLabel("Restore this version") }
-                    }
-                },
-                dismissButton    = { TextButton(onClick = { openText = null }) { EuLabel("Close") } },
-            )
-        }
+            onReReview = { v ->
+                versions?.third?.get(v.key)?.let { viewModel.reopenReview(it) }
+                showHistory = false
+            },
+        )
     }
 
     // ── Add page dialog ───────────────────────────────────────────────────────
@@ -909,7 +812,8 @@ private fun NoteLiveEditor(
     /** Identity for this device's fold state (and caret): the note's uid and page. */
     foldKey: String,
     showSource: Boolean,
-    onContentChange: (String) -> Unit,
+    /** The page's new text, and whether this edit emptied it on purpose (ui-core emptiedAllAtOnce). */
+    onContentChange: (String, Boolean) -> Unit,
     contentLoaded: Boolean,
     onToggleTags: () -> Unit = {},
     /** Follow a [[wiki link]] by its target text. */
@@ -952,8 +856,9 @@ private fun NoteLiveEditor(
 
     fun applyEdit(new: TextFieldValue) {
         if (new.text != fieldValue.text) history.recordEdit(fieldValue)
+        val onPurpose = com.eumeter.ui.note.emptiedAllAtOnce(fieldValue, new)
         fieldValue = new
-        onContentChange(new.text)
+        onContentChange(new.text, onPurpose)
     }
 
     var isFocused by remember { mutableStateOf(false) }
@@ -1480,7 +1385,7 @@ private fun NoteLiveEditor(
                     onClick = {
                         history.undo(fieldValue)?.let {
                             fieldValue = it
-                            onContentChange(it.text)
+                            onContentChange(it.text, false)
                         }
                     },
                 ) {
@@ -1498,7 +1403,7 @@ private fun NoteLiveEditor(
                     onClick = {
                         history.redo(fieldValue)?.let {
                             fieldValue = it
-                            onContentChange(it.text)
+                            onContentChange(it.text, false)
                         }
                     },
                 ) {

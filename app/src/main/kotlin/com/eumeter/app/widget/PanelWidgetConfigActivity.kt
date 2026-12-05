@@ -46,11 +46,16 @@ class PanelWidgetConfigActivity : ComponentActivity() {
             return
         }
 
+        // the stored look, read before the first frame: never the default look first (SettingsDataStore.lookNow)
+        val startLook = settings.lookNow()
+        // edge to edge, the bars' icons from that look before anything is drawn (eu-look EuBars)
+        com.eumeter.look.euBarsAtStart(this, startLook.first)
         setContent {
             // The person's own theme, not a bare default: this is a screen
             // of the app, opened by the launcher.
-            val isDark by settings.isDarkTheme.collectAsState(initial = true)
-            val accentHex by settings.themeColorHex.collectAsState(initial = null)
+            val isDark by settings.isDarkTheme.collectAsState(initial = startLook.first)
+            val accentHex by settings.themeColorHex.collectAsState(initial = startLook.second)
+            com.eumeter.look.EuBars(this@PanelWidgetConfigActivity, isDark)
             EumeterTheme(darkTheme = isDark, accentHex = accentHex) {
                 WidgetChooserScreen(
                     title = "Choose a tile",

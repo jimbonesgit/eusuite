@@ -529,14 +529,17 @@ export class ConversationView {
     const list = tidy(threadOf(hdr), hdr.folder);
     if (list.length > 1) { this.open(list, hdr); return true; }
     if (!mayHaveMore(hdr)) return false;
-    // one mail here, but its relatives may be elsewhere (my own reply in Sent): shown as the plain
-    // mail at once, and as a conversation if some are found
+    // one mail here, but its relatives may be elsewhere (my own reply in Sent). Those in the account's Inbox and
+    // Sent are read from their summaries now, so such a mail opens as its conversation at once (2026-12-01: it
+    // opened as the plain mail first and turned into the conversation a moment later, "loads one way then
+    // corrects"); only the index's further finds come later, and turn it into a conversation then
+    const near = tidy([hdr, ...relatives([hdr])], hdr.folder);
+    if (near.length > 1) { this.open(near, hdr); return true; }
     this.about.setTimeout(async () => {
       const gen = this.gen;   // (the plain view taking over counted up once more)
       const still = () => { const v = this.about.gDBView; return v?.numSelected == 1 && v.URIForFirstSelectedMessage == uri; };
       if (!still()) return;
-      let more = relatives([hdr]);
-      if (!more.length) more = await fromIndex(hdr);
+      const more = await fromIndex(hdr);
       const all = tidy([hdr, ...more], hdr.folder);
       if (gen == this.gen && all.length > 1 && still()) this.open(all, hdr);
     }, 0);
@@ -594,6 +597,7 @@ export class ConversationView {
     if (this.newest() != was) this.expand(this.newest());
   }
   reset() {
+    this.list.style.removeProperty("min-height");
     for (const s of this.slots) s.hide();
     for (const c of this.cards.values()) c.el.remove();
     this.cards.clear(); this.headers = []; this.allShown = false;
@@ -739,12 +743,19 @@ export class ConversationView {
     this.scrollTo = c;
     this.stay = ChromeUtils.now() + 1500;
     this.toCard();
+    // and again once the cards just made are laid out, before they are first drawn
+    this.about.requestAnimationFrame(() => this.toCard());
   }
   toCard() {
     const c = this.scrollTo;
     if (!c || ChromeUtils.now() > this.stay) { this.scrollTo = null; return; }
     const i = this.headers.indexOf(c.hdr);
-    this.scroller.scrollTop = i <= 0 ? 0 : c.el.offsetTop - this.list.offsetTop - 6;
+    // room below the mail looked at from the first frame (2026-12-01, "not quite buggy but not pleasant"): it went to the
+    // top only once its mail had loaded and was tall enough to scroll there, then moved again with each height that came
+    // in; with a page's height of room under it, it is at the top at once and stays there while its mail draws
+    const at = i <= 0 ? 0 : c.el.offsetTop - this.list.offsetTop - 6;
+    if (at > 0) this.list.style.minHeight = Math.ceil(at + this.scroller.clientHeight) + "px";
+    this.scroller.scrollTop = at;
   }
   /** A mail above the one being looked at got its height: the one being looked at stays put. */
   mailShown(slot) {

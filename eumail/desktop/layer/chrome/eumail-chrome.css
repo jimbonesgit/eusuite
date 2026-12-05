@@ -28,14 +28,99 @@
     & #tabpanelcontainer { background-color: light-dark(#F5EFE6, #14110E) !important; }
     & :is(.spaces-toolbar, #spacesToolbar) { background-color: light-dark(#EDE5D8, #0D0A08) !important; color: light-dark(#1A130A, #E4DACD) !important; }
 
-    /* tabs: the family strip — flat, the one open marked by an amber line under it */
+    /* tabs, with the family's strip switched off (eumail.familyTabs false): flat, the one open marked by an amber line under it */
+    @media not -moz-pref("eumail.familyTabs") {
     & .tab-background { background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; }
     & .tabmail-tab[selected] .tab-background { background: light-dark(#F5EFE6, #14110E) !important; box-shadow: inset 0 -2px light-dark(#8A5500, #D4860A) !important; }
     & .tabmail-tab:not([selected]):hover .tab-background { background: color-mix(in srgb, currentColor 8%, transparent) !important; }
     & .tab-line { background-color: transparent !important; }
     & .tabmail-tab { color: light-dark(#5E544A, #9A8878) !important; }
     & .tabmail-tab[selected] { color: light-dark(#1A130A, #E4DACD) !important; }
+    }
   }
+
+/* ── THE FAMILY'S TABS (2026-11-29; docs/FAMILY_UI.md §16) ──────────────────────
+   Jim: "eumail tabs are still quite different". The family's one strip, to eu-look's
+   numbers (FamilyTabs.kt, EuTabs): a band in the window's ground, 4 px above the tabs; every
+   tab 120 px wide and 32 tall, no gaps, a short line between two; the chosen tab the page's
+   own colour, top corners round 8 px and at its foot a curve OUTWARD into the page on each
+   side, so tab and page are one surface; words only, 12 px, 500; a ✕ on every tab while there
+   are two or more, an 18 px round ground under the pointer; the one under the pointer a
+   shade lighter. Thunderbird's tab elements are only dressed: dragging, the tab list, the
+   menus stay its own. eumail.familyTabs false (the gear) gives the flat strip below. */
+@media -moz-pref("eumail.familyTabs") {
+  :root:is([theme-effective-id^="thunderbird-compact"], [theme-effective-id^="default-theme"], :not([theme-effective-id])) {
+    --eu-band: light-dark(#EDE5D8, #0D0A08);
+    --eu-page: light-dark(#F5EFE6, #14110E);
+    --eu-tab-hover: light-dark(#EBE3D5, #2E2820);
+    --eu-tab-line: light-dark(#D3C8B6, #332C26);
+    & #tabs-toolbar { background: var(--eu-band) !important; padding-top: 4px !important; padding-inline-start: 10px !important; border: none !important; }
+    & #tabmail-tabs { min-height: 32px !important; }
+    /* the strip sits on the page: no line between them, the chosen tab runs into it */
+    & #navigation-toolbox { border-bottom: none !important; }
+    & #tabs-toolbar, & #tabmail-tabs, & #tabmail-arrowscrollbox { border-bottom: none !important; box-shadow: none !important; }
+    & .tabmail-tab:first-of-type { margin-inline-start: 8px !important; }
+    & #tabmail-arrowscrollbox::part(scrollbox) { overflow-y: visible !important; }
+    & .tabmail-tab {
+      flex: 0 0 120px !important; min-width: 120px !important; max-width: 120px !important;
+      min-height: 32px !important; height: 32px !important; margin: 0 !important; padding: 0 !important;
+      position: relative; overflow: visible !important;
+      color: light-dark(#5E544A, #9A8878) !important;
+    }
+    & .tabmail-tab .tab-stack { overflow: visible !important; }
+    & .tabmail-tab .tab-background {
+      margin: 0 !important; border: none !important; border-radius: 8px 8px 0 0 !important;
+      background: transparent !important; box-shadow: none !important; outline: none !important; overflow: visible !important;
+    }
+    & .tabmail-tab .tab-line { display: none !important; }
+    /* the short line between two tabs, not beside the chosen one or the one under the pointer */
+    & .tabmail-tab + .tabmail-tab::before {
+      content: ""; position: absolute; inset-inline-start: 0; top: 9px; height: 14px; width: 1px; background: var(--eu-tab-line); pointer-events: none;
+    }
+    & :is(.tabmail-tab[selected], .tabmail-tab:hover) + .tabmail-tab::before,
+    & .tabmail-tab:is([selected], :hover)::before { display: none; }
+    & .tabmail-tab:not([selected]):hover .tab-background { background: var(--eu-tab-hover) !important; }
+    & .tabmail-tab[selected] { color: light-dark(#1A130A, #E4DACD) !important; z-index: 1; }
+    & .tabmail-tab[selected] .tab-background { background: var(--eu-page) !important; }
+    /* the feet: a curve out into the page on each side */
+    & .tabmail-tab[selected] .tab-background::before,
+    & .tabmail-tab[selected] .tab-background::after {
+      content: ""; position: absolute; bottom: 0; width: 8px; height: 8px; pointer-events: none;
+    }
+    & .tabmail-tab[selected] .tab-background::before { left: -8px; background: radial-gradient(circle at 0 0, transparent 7.5px, var(--eu-page) 8px); }
+    & .tabmail-tab[selected] .tab-background::after { right: -8px; background: radial-gradient(circle at 100% 0, transparent 7.5px, var(--eu-page) 8px); }
+    & .tabmail-tab .tab-content { padding-inline: 12px 4px !important; gap: 0 !important; }
+    & .tabmail-tab .tab-icon-image, & .tabmail-tab .tab-throbber { display: none !important; }
+    /* the family strip's type (Jim, 2026-12-01: "eubrowser tab font seems different from like eumeter. eumeters
+       looks nicer"): eumeter's labelMedium, Noto Sans Medium 12, 0.5 spacing, 16 high (desktop Theme.kt), not the
+       desktop's interface face (Ubuntu Sans on Ubuntu) */
+    & .tabmail-tab .tab-label { font-family: "Noto Sans", sans-serif !important; font-size: 12px !important; font-weight: 500 !important; letter-spacing: 0.5px; line-height: 16px; }
+    & .tabmail-tab .tab-close-button {
+      display: flex !important; visibility: visible !important; opacity: 1 !important;
+      width: 18px !important; height: 18px !important; min-width: 18px !important; padding: 3px !important; margin: 0 !important;
+      border-radius: 50% !important; background: transparent !important;
+    }
+    & .tabmail-tab .tab-close-button:hover { background: rgba(128, 128, 128, 0.25) !important; }
+    & .tabmail-tab .tab-close-icon { width: 12px !important; height: 12px !important; fill: currentColor !important; -moz-context-properties: fill; }
+    /* one tab: no ✕ (the family's rule: the last tab stays) */
+    & #tabmail-arrowscrollbox:not(:has(.tabmail-tab + .tabmail-tab)) .tab-close-button { visibility: hidden !important; }
+  }
+}
+
+  /* the round + after the last tab (EumailTabs.sys.mjs newTabButton; the family's: 26 px, an 18 px ground
+     shade under the pointer, the strip's quiet colour) */
+  #eumail-newtab-button {
+    list-style-image: url("chrome://global/skin/icons/plus.svg");
+    -moz-context-properties: fill; fill: currentColor !important;
+    color: light-dark(#5E544A, #9A8878) !important;
+    width: 26px !important; height: 26px !important; min-width: 26px !important; min-height: 26px !important;
+    margin: 0 0 3px 6px !important; padding: 5px !important; border-radius: 50% !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    align-self: end; appearance: none !important;
+  }
+  #eumail-newtab-button > .toolbarbutton-icon { width: 16px !important; height: 16px !important; padding: 0 !important; margin: 0 !important; background: none !important; }
+  #eumail-newtab-button > .toolbarbutton-text { display: none !important; }
+  #eumail-newtab-button:hover { background: light-dark(#EBE3D5, #2E2820) !important; color: light-dark(#1A130A, #E4DACD) !important; }
 
   /* scrollbars in the family's browns */
   :root { scrollbar-color: light-dark(#B8A88F, #5A4E44) transparent !important; }
@@ -54,6 +139,18 @@
     color: light-dark(#FFFFFF, #14110E) !important;
     font-variant-numeric: tabular-nums;
   }
+  /* SPAM IS QUIET (Jim, 2026-11-30: "unread spam calls so much attention to itself … its just spam
+     anyway"): the junk folder is never bold and its count is plain muted figures, no amber pill.
+     (Thunderbird already leaves junk out of new-mail alerts; eumail's door counts inboxes only.) */
+  #folderTree li[data-folder-type="junk"] > .container,
+  #folderTree li[data-folder-type="junk"] > .container :is(.name, .unread-count) { font-weight: normal !important; }
+  #folderTree li[data-folder-type="junk"]:not(.selected) > .container .name { color: light-dark(#5E544A, #A89B8C) !important; }
+  #folderTree li[data-folder-type="junk"] > .container > .unread-count {
+    background: transparent !important; color: light-dark(#7A6E62, #8C7F70) !important;
+    padding-inline: 4px !important; min-width: 0 !important; box-shadow: none !important; border: none !important;
+  }
+  #folderTree li[data-folder-type="junk"] > .container > .new-mail-icon,
+  #folderTree li[data-folder-type="junk"] .icon[data-has-new] { display: none !important; }
   /* the main button: tonal (docs/FAMILY_UI.md §10), the one amber thing in the pane */
   #folderPaneWriteMessage {
     background: light-dark(#EBDDC3, #3A2A10) !important;
@@ -218,3 +315,34 @@ li.eumail-empty { display: none !important; }
   user-select: text;
 }
 .eumail-labels[hidden] { display: none; }
+
+/* LENT AS A TAB OF ANOTHER FAMILY APP (EumailTabs.sys.mjs): the window is that app's page for
+   now, laid by eushell; it is not moved, sized or closed by a bar of its own. */
+:root[eu-lent] :is(.titlebar-buttonbox-container, .titlebar-buttonbox) { display: none !important; }
+:root[eu-lent] :is(#titlebar, #tabs-toolbar, #toolbar-menubar, unified-toolbar, #unifiedToolbarContainer) { -moz-window-dragging: no-drag !important; }
+
+/* THE STRIP IS ALWAYS THERE (Jim, 2026-12-01: "eumail itself the tabs arent there … want a new tab
+   button like all the rest of them"): also with one tab, whatever mail.tabs.autoHide says (Thunderbird
+   collapses the bar while one tab is open when it is on). The tabs take only their own width, so the
+   round + (EumailTabs.sys.mjs, which caps the strip at its tabs' width) sits right after the last tab,
+   as in every family strip; what is left of the bar after it is free (it still moves the window). */
+#tabs-toolbar[collapsed] { visibility: visible !important; }
+#eumail-newtab-button { margin-inline-end: auto !important; }
+
+/* ONE ROW OF TABS (Jim, 2026-12-01: "when one tab is in another, like eumail in eubrowser, shouldnt have its own
+   tab row in addition"): lent to a holder that shows eumail's tabs as its own (eubrowser; EumailTabs.sys.mjs
+   `mirror`), eumail's own strip is not drawn; its tabs are the holder's. */
+:root[eu-lent][eu-mirrored] #tabs-toolbar { display: none !important; }
+
+/* THE FIRST FRAME (2026-12-01): the blank page a pane of eumail's own shows for a moment before its own page is drawn
+   (the account's page, a mail) was Thunderbird's grey; the family's ground now (eumail-content.css has the same for
+   pages of content). Not !important: anything a page sets wins. */
+@-moz-document url("about:blank") {
+  @media not (prefers-contrast) {
+    @media (prefers-color-scheme: dark) { :root { background-color: #14110E; } }
+  }
+}
+/* …and the pane's own place, before its page exists at all (the folders and list of a window just opened) */
+@media not (prefers-contrast) and (prefers-color-scheme: dark) {
+  #tabpanelcontainer browser { background-color: #14110E; }
+}

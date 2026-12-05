@@ -212,7 +212,7 @@ fun <K> EuSortButton(
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             keys.forEach { k ->
                 val on = k.key == sort.key
-                DropdownMenuItem(
+                EuMenuItem(
                     text = { EuLabel(k.label, color = if (on) MaterialTheme.colorScheme.primary else Color.Unspecified) },
                     onClick = { open = false; onSort(EuSorts.pick(sort, k)) },
                     trailingIcon = if (on && k.directed) { { EuSortArrow(sort.ascending, tint = MaterialTheme.colorScheme.primary) } } else null,

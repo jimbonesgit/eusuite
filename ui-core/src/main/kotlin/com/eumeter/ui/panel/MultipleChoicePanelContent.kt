@@ -170,8 +170,7 @@ fun MultipleChoicePanelContent(
     val pressCue = LocalPointerDialect.current == PointerDialect.Mouse
     var pressed by remember { mutableStateOf(false) }
 
-    Surface(
-        shape    = MaterialTheme.shapes.medium,
+    TileSurface(
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
@@ -276,7 +275,7 @@ fun MultipleChoicePanelContent(
                         maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .background(surfaceColor.copy(alpha = valueAlpha))
+                            .tileBacking(surfaceColor.copy(alpha = valueAlpha))
                             .padding(horizontal = 4.dp),
                     )
                 }
@@ -367,7 +366,7 @@ fun MultipleChoicePanelContent(
             text             = {
                 val focusRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) { focusRequester.requestFocus() }
-                androidx.compose.material3.OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = freeTextInput,
                     onValueChange = { freeTextInput = it },
                     singleLine    = true,

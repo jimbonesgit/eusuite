@@ -56,7 +56,8 @@ class Ringing private constructor(private val app: Context) : Clocks {
         if (shelf.isEmpty()) return
         val keeper = ClockStore.get(app).keeper
         var layout = com.eumeter.ui.filesmanager.FolderLayout.decode(keeper.layout("timers"))
-        for (d in shelf.filter { it.runId == null || own.book.value.timer(it.runId!!) == null }) {
+        // one kept on the grid by a one-tap start (TimerDef.here) stays eutime's own: never handed over
+        for (d in com.eumeter.euclock.core.TimerShelf.toHandOver(shelf) { own.book.value.timer(it) != null }) {
             val uid = Eumeter.edit(app, com.eumeter.euclock.core.TimerShelf.handOver(d))?.takeIf { it.ok }?.uid ?: continue
             layout[d.id]?.let { c -> layout = LinkedHashMap(layout).apply { remove(d.id); put(uid, c) } }
             keepShelf(shelf.filter { it.id != d.id })
@@ -72,7 +73,7 @@ class Ringing private constructor(private val app: Context) : Clocks {
         val now = System.currentTimeMillis()
         // hand over first, so what eumeter takes is listed once (as eumeter's); what it didn't take stays in view
         if (here) { own.handOverIfEumeter(); runCatching { handOverShelf() } }
-        _listing.value = if (here) withOwnLeftovers(Eumeter.list(app, now, now + DAY_MS) ?: _listing.value, own.book.value, now)
+        _listing.value = if (here) withOwnLeftovers(Eumeter.list(app, now, now + DAY_MS) ?: _listing.value, own.book.value, now, shelf)
             else ownListing(own.book.value, now, shelf)
         _records.value = here && runCatching { Eumeter.records(app, fresh) }.getOrDefault(false)
         // runs reset while eumeter couldn't be reached go now
@@ -155,7 +156,22 @@ class Ringing private constructor(private val app: Context) : Clocks {
             } else own.deleteAlarm(item.uid)
             true
         }
+        // a deleted timer's place on the grid goes with it (the grid keeps the places of tiles missing for a moment)
+        if (ok && item.kind == FamilyClock.Kind.TIMER) runCatching {
+            val keeper = ClockStore.get(app).keeper
+            val layout = com.eumeter.ui.filesmanager.FolderLayout.decode(keeper.layout("timers"))
+            if (item.uid in layout) keeper.setLayout("timers", com.eumeter.ui.filesmanager.FolderLayout.encode(layout - item.uid))
+        }
         refresh(); ok
+    }
+
+    /** A timer kept on eutime's grid as eutime's own (eumeter here or not), or a running one-off kept there ([runId]). */
+    override suspend fun keepOnGrid(secs: Long, name: String?, runId: String?): String? = withContext(Dispatchers.IO) {
+        if (secs <= 0) return@withContext null
+        val id = java.util.UUID.randomUUID().toString()
+        val sound = runId?.let { own.book.value.timer(it)?.sound }.orEmpty()
+        runCatching { keepShelf(com.eumeter.euclock.core.TimerShelf.keptHere(shelf, secs, name, id, runId, sound)) }.getOrElse { return@withContext null }
+        refresh(); id
     }
 
     /**

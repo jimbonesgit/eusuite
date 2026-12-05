@@ -215,3 +215,5 @@
 .ec-send:has(+ .ec-later[hidden]) { border-radius: 6px; }
 .ec-saved { flex: 1 1 auto; color: var(--layout-color-2); font-size: 0.9em; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
 .ec-when { margin: 0; padding: 4px; font: inherit; color: inherit; background: var(--layout-background-0); border: 1px solid var(--layout-border-1); border-radius: 4px; }
+.ec-suggestion .ec-s-name { margin-inline-end: 8px; }
+.ec-suggestion .ec-s-addr { color: var(--layout-color-2); }

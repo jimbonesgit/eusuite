@@ -845,7 +845,7 @@ fun NameDialog(title: String, name: String, confirm: String, about: String? = nu
         title = { Text(title) },
         text = {
             Column {
-                OutlinedTextField(n, { n = it }, label = { Text("Name") }, placeholder = { Text("Reading") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                com.eumeter.look.EuOutlinedTextField(n, { n = it }, label = { Text("Name") }, placeholder = { Text("Reading") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 about?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
             }
         },
@@ -865,10 +865,10 @@ internal fun LabelDialog(name: String, tags: List<String>, known: List<String>, 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (nameShown) {
-                    OutlinedTextField(n, { n = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    com.eumeter.look.EuOutlinedTextField(n, { n = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                 }
-                OutlinedTextField(t, { t = it }, label = { Text("Tags") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                com.eumeter.look.EuOutlinedTextField(t, { t = it }, label = { Text("Tags") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     supportingText = { Text(tagsAbout ?: "Separate with commas") })
                 val have = Tags.parse(t).map { it.lowercase() }.toSet()
                 val offer = known.filter { it.lowercase() !in have }.take(12)
@@ -1013,13 +1013,13 @@ internal fun RunEditDialog(run: RunRow, known: List<String>, reaches: String?, o
         title = { Text("Change this run") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(length, { length = it }, singleLine = true, label = { Text("How long") }, modifier = Modifier.fillMaxWidth(),
+                com.eumeter.look.EuOutlinedTextField(length, { length = it }, singleLine = true, label = { Text("How long") }, modifier = Modifier.fillMaxWidth(),
                     supportingText = { Text(secs?.let { TimeText.length(it * 1000) } ?: "Minutes, or m:ss, or h:mm:ss") })
                 Spacer(Modifier.height(4.dp))
                 Text("Began", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 com.eumeter.ui.time.EntryTimeField(timestamp = started, tzOffsetMin = run.zoneMin, onApply = { started = it }, original = run.started, resetKey = run.id)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(tags, { tags = it }, label = { Text("This run's tags") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                com.eumeter.look.EuOutlinedTextField(tags, { tags = it }, label = { Text("This run's tags") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     supportingText = { Text("Separate with commas") })
                 val have = Tags.parse(tags).map { it.lowercase() }.toSet()
                 val offer = known.distinct().filter { it.lowercase() !in have }.take(12)

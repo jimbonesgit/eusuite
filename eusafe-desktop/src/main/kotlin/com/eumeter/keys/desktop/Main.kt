@@ -324,6 +324,17 @@ fun main(args: Array<String>) {
     // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
     com.eumeter.desk.DeskClock.follow()
     application {
+        // X11 WM_CLASS pinned to "eusafe" so the dock matches the desktop entry (StartupWMClass=eusafe) and shows
+        // eusafe's own icon; left alone, the JDK names it after the main class (com-eumeter-keys-desktop-MainKt).
+        // The family's fix: like the others', inside application{} (early AWT init freezes display-scale detection).
+        remember {
+            runCatching {
+                val toolkit = java.awt.Toolkit.getDefaultToolkit()
+                val field = toolkit.javaClass.getDeclaredField("awtAppClassName")
+                field.isAccessible = true
+                field.set(toolkit, "eusafe")
+            }
+        }
         val scope = rememberCoroutineScope()
         var visible by remember { mutableStateOf(true) }
         var raised by remember { mutableStateOf(0) }
@@ -369,7 +380,8 @@ fun main(args: Array<String>) {
             // The keyboard's doors (Esc, Ctrl+F, the row's Ctrl+B / Ctrl+C): the page on screen sets them, the window hands every key there first.
             onPreviewKeyEvent = { com.eumeter.keys.ui.handleKey(model.keys, it) },
             icon = painterResource("eusafe-icon.png"),
-            state = rememberWindowState(size = DpSize(560.dp, 760.dp)),
+            // made where it was left, so its first frame is there (eu-desk WindowMemory.opening)
+            state = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eusafe", 560, 760, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp, (o.y ?: 0).dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = DpSize(o.width.dp, o.height.dp)) },
         ) {
             // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
             androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eusafe"); onDispose { m.close() } }

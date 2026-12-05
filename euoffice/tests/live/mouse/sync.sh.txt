@@ -1,0 +1,9 @@
+# sync.sh: my overlay of the editor's files = the staged package's, with the freshly built bundle and laid files
+S=~/Documents/GitHub/measure/euoffice/desktop/out/stage/opt/euoffice/share/coolwsd/browser/dist
+D=~/Documents/GitHub/euoffice-collabora/perf/mouse/dist
+B=~/Documents/GitHub/euoffice-collabora/src/browser/dist
+rm -rf $D; cp -a $S $D
+for f in bundle.js bundle.css cool.html cool-qt.html branding.css; do [ -f $B/$f ] && cp $B/$f $D/$f; done
+# branding.js: the build appends the gallery twins; keep that tail
+cp ~/Documents/GitHub/measure/euoffice/branding/branding.js $D/branding.js; grep -h "^window.euofficeOfficeTemplates = " $S/branding.js >> $D/branding.js || true
+echo synced

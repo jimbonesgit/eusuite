@@ -95,18 +95,50 @@ class StoreHomeTest {
         assertEquals("Lyon", again.home?.name)
     }
 
-    @Test fun unitsAreTheCountrysOnTheFirstRunOnlyAndThenStay() {
+    @Test fun unitsFollowWhereTheWeatherIsNeverTheLanguage() {
+        val imperial = Units(TempUnit.F, WindUnit.MPH, RainUnit.IN)
+        // a desktop: no region; the computer's zone says Germany (the language may well be en_US)
+        assertEquals(Units(), Store(env(), null) { "Europe/Berlin" }.units)
+        assertEquals(imperial, Store(env(), null) { "America/Chicago" }.units)
+        assertEquals(Units(), Store(env(), null) { "UTC" }.units)
+        // a real region (the phone's SIM) decides before anything else
+        assertEquals(imperial, Store(env(), Locale.US) { "Europe/Berlin" }.units)
+        // the home place's forecast says where home is: kept for home, the units follow it
         val e = env()
-        assertEquals(Units(TempUnit.F, WindUnit.MPH, RainUnit.IN), Store(e, Locale.US).units)
-        // written down at once: the next start reads them whatever the locale has become
-        assertEquals(Units(TempUnit.F, WindUnit.MPH, RainUnit.IN), Store(e, Locale.GERMANY).units)
-        // a store from before this (places kept, units never touched) stays metric, as it has always read
-        val old = env(MapPrefs(hashMapOf("places" to "[]")))
-        assertEquals(Units(), Store(old, Locale.US).units)
-        // and a choice made is the person's
-        val s = Store(env(), Locale.US)
-        s.useUnits(Units())
+        val s = Store(e, null) { "America/New_York" }
+        assertEquals(imperial, s.units)
+        val leipzig = Place("Leipzig", "Germany", 51.34, 12.37)
+        s.add(leipzig)
+        s.keep(leipzig, """{"latitude":51.34,"longitude":12.37,"timezone":"Europe/Berlin","hourly":{}}""")
         assertEquals(Units(), s.units)
+        // and at the next start, from the kept answer, whatever the computer's zone
+        assertEquals(Units(), Store(e, null) { "America/New_York" }.units)
+    }
+
+    @Test fun unitsWrittenBeforeTheChoiceWasRecordedArePutRight() {
+        // Jim's desktop on 2026-11-27: °F, mph, in written at the first start from en_US, never chosen; home near Leipzig
+        val e = env(MapPrefs(hashMapOf("temp" to TempUnit.F.key, "wind" to WindUnit.MPH.key, "rain" to RainUnit.IN.key)))
+        val first = Store(e, null) { "America/New_York" }
+        val leipzig = Place("Leipzig", "Germany", 51.34, 12.37)
+        first.add(leipzig)
+        assertEquals(TempUnit.F, first.units.temp)
+        File(e.dir, "forecast_${leipzig.key}.json").writeText("""{"latitude":51.34,"timezone":"Europe/Berlin"}""")
+        val s = Store(e, null) { "America/Los_Angeles" }
+        assertEquals(Units(), s.units)
+        assertEquals(TempUnit.C.key, e.prefs.map["temp"])
+        assertFalse(s.unitsChosen)
+    }
+
+    @Test fun aChoiceIsThePersonsWhereverThePlace() {
+        val e = env()
+        val s = Store(e, null) { "Europe/Berlin" }
+        s.useUnits(Units(TempUnit.F, WindUnit.KMH, RainUnit.MM))
+        assertTrue(s.unitsChosen)
+        val leipzig = Place("Leipzig", "Germany", 51.34, 12.37)
+        s.add(leipzig)
+        s.keep(leipzig, """{"timezone":"Europe/Berlin"}""")
+        assertEquals(TempUnit.F, s.units.temp)
+        assertEquals(TempUnit.F, Store(e, Locale.GERMANY) { "Europe/Berlin" }.units.temp)
     }
 
     @Test fun theClockFollowsTheDeviceUntilChosen() {

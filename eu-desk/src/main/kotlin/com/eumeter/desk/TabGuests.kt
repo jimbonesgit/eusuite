@@ -14,16 +14,22 @@ import org.json.JSONObject
 class TabGuests(
     private val host: String,
     @Volatile var hows: Set<How> = setOf(How.LINK),
-    private val ask: (owner: String, say: JSONObject) -> JSONObject? = { owner, o -> FamilySocket.ask(XdgPaths.socket(owner), o, 5_000) },
+    private val ask: (owner: String, say: JSONObject) -> JSONObject? = { owner, o -> FamilySocket.ask(TabDoor.socket(owner), o, 5_000) },
     /** [guest] appeared, changed or fell asleep. */
     private val changed: (guest: Guest) -> Unit = {},
     /** Its tab goes from the strip. */
     private val removed: (guest: Guest, why: Gone) -> Unit = { _, _ -> },
+    /** A guest's notification, to be shown as this app's own (TabWire `notify`); true when it was. */
+    private val notified: (guest: Guest, n: Say.Notify) -> Boolean = { _, _ -> false },
+    /** A guest's notification taken down (TabWire `unnotify`). */
+    private val unnotified: (guest: Guest, id: String) -> Unit = { _, _ -> },
 ) {
     enum class Gone { GIVEN_BACK, RECALLED, CLOSED, OWNER_GONE }
 
     /** [asleep]: pinned here while its owner is not running; pressing it wakes the owner ([wake]). */
-    data class Guest(val owner: String, val tab: String, val link: String, val title: String, val how: How, val lease: String, val window: Long, val pin: String? = null, val asleep: Boolean = false)
+    data class Guest(val owner: String, val tab: String, val link: String, val title: String, val how: How, val lease: String, val window: Long, val pin: String? = null, val asleep: Boolean = false, val badge: Boolean = false,
+                     /** The owner's own tabs inside its page, each a tab of the strip here (TabWire `tabs`); empty: the guest is one tab. */
+                     val subs: List<TabWire.Sub> = emptyList())
 
     private val guests = LinkedHashMap<String, Guest>()
     private fun id(owner: String, tab: String) = "$owner $tab"
@@ -35,7 +41,8 @@ class TabGuests(
     fun take(dragged: String?): Guest? {
         val d = TabWire.Drag.parse(dragged) ?: return null
         if (d.owner == host) return null
-        val l = Lease.parse(ask(d.owner, TabWire.json(Say.Take(d.ticket, host, hows))), d.owner) ?: return null
+        // (`mirror`: an owner with tabs of its own inside its page shows them as tabs here, not as a strip in the page)
+        val l = Lease.parse(ask(d.owner, TabWire.json(Say.Take(d.ticket, host, hows)).put("mirror", true)), d.owner) ?: return null
         if (l.tab != d.tab) { ask(d.owner, TabWire.json(Say.Back(l.tab, l.lease))); return null }
         return put(l, pin = null)
     }
@@ -43,7 +50,7 @@ class TabGuests(
     /** A sleeping tab pressed, its owner started first by the caller. Null: it could not be woken, the tab stays asleep. */
     fun wake(owner: String, tab: String): Guest? {
         val g = synchronized(this) { guests[id(owner, tab)] }?.takeIf { it.asleep } ?: return null
-        val l = Lease.parse(ask(owner, TabWire.json(Say.Wake(g.pin ?: return null, host, hows))), owner)?.takeIf { it.tab == tab } ?: return null
+        val l = Lease.parse(ask(owner, TabWire.json(Say.Wake(g.pin ?: return null, host, hows)).put("mirror", true)), owner)?.takeIf { it.tab == tab } ?: return null
         return put(l, g.pin)
     }
 
@@ -82,8 +89,37 @@ class TabGuests(
         removed(g, if (close) Gone.CLOSED else Gone.GIVEN_BACK)
     }
 
-    /** This app is closing: everything that is awake goes home. What sleeps or is pinned is kept by the caller ([all] first). */
-    fun closing() { all.forEach { if (!it.asleep) giveBack(it.owner, it.tab) } }
+    /** Closed in its owner as its ✕ would, but kept here asleep, being pinned (the window closed while the app goes on, §25). */
+    fun closeAsleep(owner: String, tab: String) {
+        val g = synchronized(this) { guests[id(owner, tab)] }?.takeUnless { it.asleep } ?: return
+        ask(owner, TabWire.json(Say.Back(tab, g.lease, true)))
+        update(owner, tab) { it.copy(asleep = true, window = 0L, badge = false, subs = emptyList()) }
+    }
+
+    /** One of the guest's own tabs chosen ([act] pick), closed (shut) here, or a new one asked for (new, [sub] null). */
+    fun sub(owner: String, tab: String, act: String, sub: String?) {
+        val g = synchronized(this) { guests[id(owner, tab)] }?.takeUnless { it.asleep } ?: return
+        ask(owner, TabWire.sub(act, tab, g.lease, sub))
+    }
+
+    /** The person clicked a notification shown for the guest ([TabWire] `clicked`): its owner opens what it was about. */
+    fun clicked(owner: String, tab: String, id: String) {
+        val g = synchronized(this) { guests[id(owner, tab)] }?.takeUnless { it.asleep } ?: return
+        ask(owner, TabWire.json(Say.Clicked(tab, g.lease, id)))
+    }
+
+    /** The person looked at the guest (chose its tab): its orb goes. */
+    fun seen(owner: String, tab: String) {
+        if (synchronized(this) { guests[id(owner, tab)]?.badge } == true) update(owner, tab) { it.copy(badge = false) }
+    }
+
+    /**
+     * This app's window is closing (or the app quits): CLOSING A WINDOW CLOSES WHAT IS IN IT (docs/SHARED_TABS.md §25, Jim
+     * 2026-12-02): every guest that is awake is closed in its owner, exactly as its tab's ✕ would ([close], the owner then
+     * closes when that was all it had); [close] false: each goes home instead (the window is only made again). What sleeps
+     * or is pinned is kept by the caller ([all] first).
+     */
+    fun closing(close: Boolean = true) { all.forEach { if (!it.asleep) giveBack(it.owner, it.tab, close) } }
 
     /** Pinned tabs of an earlier run come back asleep. */
     fun restore(kept: List<Guest>) {
@@ -112,6 +148,10 @@ class TabGuests(
         is Say.Recall -> held(say.tab, say.lease)?.let { drop(it, Gone.RECALLED); FamilySocket.ok(host) } ?: FamilySocket.err("no lease")
         is Say.Said -> held(say.tab, say.lease)?.let { g -> update(g.owner, g.tab) { it.copy(title = say.title.ifEmpty { it.title }) }; FamilySocket.ok(host) } ?: FamilySocket.err("no lease")
         is Say.Closed -> held(say.tab, say.lease)?.let { if (say.asleep) sleepOrGo(it, Gone.OWNER_GONE) else drop(it, Gone.CLOSED); FamilySocket.ok(host) } ?: FamilySocket.err("no lease")
+        is Say.Badge -> held(say.tab, say.lease)?.let { g -> update(g.owner, g.tab) { it.copy(badge = say.on) }; FamilySocket.ok(host) } ?: FamilySocket.err("no lease")
+        is Say.Notify -> held(say.tab, say.lease)?.let { g -> if (runCatching { notified(g, say) }.getOrDefault(false)) FamilySocket.ok(host) else FamilySocket.err("not shown") } ?: FamilySocket.err("no lease")
+        is Say.Unnotify -> held(say.tab, say.lease)?.let { g -> runCatching { unnotified(g, say.id) }; FamilySocket.ok(host) } ?: FamilySocket.err("no lease")
+        is Say.Tabs -> held(say.tab, say.lease)?.let { g -> update(g.owner, g.tab) { it.copy(subs = say.tabs) }; FamilySocket.ok(host) } ?: FamilySocket.err("no lease")
         else -> null
     }
 

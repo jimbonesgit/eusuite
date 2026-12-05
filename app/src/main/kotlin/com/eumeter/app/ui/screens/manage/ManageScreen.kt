@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.manage
 
+import com.eumeter.app.ui.toPanelInputType
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import com.eumeter.look.EuLabel
 import com.eumeter.look.euBarBleed
@@ -645,6 +646,8 @@ fun MetricDetailScreen(
             roomHex          = viewModel.roomColorHex.collectAsStateWithLifecycle().value,
             availableTags    = availableTagNames,
             availableSurveys = availableSurveys,
+            goalMetricId     = viewModel.goalMetricId,
+            goalEntries      = viewModel.goalEntries.collectAsStateWithLifecycle().value,
         )
 
         state.error?.let { err ->
@@ -736,6 +739,8 @@ internal fun NumericGoalFields(
     onUpdate  : (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
     valueLabel: String = "Target value",
 ) {
+    // A built goal stands in for these fields (its row is further down, with the way back).
+    if (state.goalExprJson != null) return
     if (state.numericGoalType == "none") {
         AddGoalButton { onUpdate { copy(numericGoalType = "threshold") } }
         return
@@ -1443,6 +1448,9 @@ internal fun MetricTypeFields(
      *  pop, no auto metric/panel) — a survey made for a room is just a survey. */
     onCreateSurveyForRoom: (() -> Unit)? = null,
     onCreateTag     : (String) -> Unit = {},
+    /** Edit: the metric's id and its own entries, so its built goal can say whether it is met right now. */
+    goalMetricId    : Long = 0L,
+    goalEntries     : List<com.eumeter.ui.model.PanelEntry>? = null,
 ) {
     // THE ORDER, in every type below: upstream first. A control whose value
     // decides which other controls exist, or what they offer, sits ABOVE them —
@@ -1691,7 +1699,9 @@ internal fun MetricTypeFields(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            if (state.boolGoalType.isBlank()) {
+            if (state.goalExprJson != null) {
+                // A built goal stands in for these fields (its row is below, with the way back).
+            } else if (state.boolGoalType.isBlank()) {
                 AddGoalButton {
                     onUpdate {
                         val first = if (entryBehavior == "timestamped") "count" else "target"
@@ -1833,7 +1843,9 @@ internal fun MetricTypeFields(
             // resets to absent.
             PeriodResetFields(state = state, onUpdate = onUpdate, isEvent = state.entryBehavior == "timestamped")
             Spacer(Modifier.height(8.dp))
-            if (state.satisfactionCount.isBlank()) {
+            if (state.goalExprJson != null) {
+                // A built goal stands in for these fields (its row is below, with the way back).
+            } else if (state.satisfactionCount.isBlank()) {
                 AddGoalButton { onUpdate { copy(satisfactionCount = "1") } }
             } else {
                 SegmentedSelector(
@@ -1869,7 +1881,9 @@ internal fun MetricTypeFields(
             // to absent.
             PeriodResetFields(state = state, onUpdate = onUpdate, isEvent = state.entryBehavior == "timestamped")
             Spacer(Modifier.height(8.dp))
-            if (state.satisfactionCount.isBlank()) {
+            if (state.goalExprJson != null) {
+                // A built goal stands in for these fields (its row is below, with the way back).
+            } else if (state.satisfactionCount.isBlank()) {
                 AddGoalButton { onUpdate { copy(satisfactionCount = "1") } }
             } else {
                 SegmentedSelector(
@@ -1946,6 +1960,8 @@ internal fun MetricTypeFields(
             Spacer(Modifier.height(8.dp))
             PeriodResetFields(state = state, onUpdate = onUpdate, isEvent = false)
             Spacer(Modifier.height(8.dp))
+            // A built goal stands in for these fields (its row is below, with the way back).
+            if (state.goalExprJson == null) {
             SegmentedSelector(
                 label    = "Goal",
                 options  = listOf("" to "None", "count" to "Completions"),
@@ -1964,6 +1980,7 @@ internal fun MetricTypeFields(
                     modifier      = Modifier.fillMaxWidth(),
                 )
             }
+            } // no built goal
         }
         Metric.InputType.SPACER -> {
             // Spacer colour is handled in the shared colour section below.
@@ -2361,9 +2378,20 @@ internal fun MetricTypeFields(
         Metric.InputType.NUMERIC, Metric.InputType.INTEGER, Metric.InputType.DURATION -> state.accumulate
         else -> state.entryBehavior == "timestamped"
     }
-    if (hasGoal) {
+    if (hasGoal && state.goalExprJson == null) {
         GoalPeriodExpander(state = state, onUpdate = onUpdate, isEvent = isEvent)
     }
+
+    // ── The built goal (docs/GOAL_LOGIC_SPEC.md Part 10.9) ───────────────────
+    // With one, this row is the goal in a sentence and "Edit goal…", and the
+    // simple fields above step aside; without one it is a quiet "Build a
+    // goal…" under them. The shared row reads the form as it stands.
+    com.eumeter.ui.goal.MetricGoalField(
+        form     = remember(state) { state.toMetricForm() },
+        onGoal   = { g -> onUpdate { copy(goalExprJson = g) } },
+        metricId = goalMetricId,
+        entries  = goalEntries,
+    )
 
     Spacer(Modifier.height(12.dp))
 
@@ -2471,6 +2499,19 @@ internal fun MetricTypeFields(
             roomHex     = roomHex,
         )
         Spacer(Modifier.height(8.dp))
+    }
+    // ── Tile look: colour and/or bar, and what each follows (shared with the desktop) ──
+    if (com.eumeter.ui.panel.tileLookApplies(state.inputType.toPanelInputType())) {
+        com.eumeter.ui.panel.TileLookEditor(
+            channels        = state.tileChannels,
+            onChange        = { ch -> onUpdate { copy(tileChannels = ch) } },
+            completeColor   = com.eumeter.ui.util.parseColorOrDefault(state.completeColorHex.ifBlank { null }, com.eumeter.ui.theme.AmberGlow),
+            incompleteColor = com.eumeter.ui.util.parseColorOrDefault(state.incompleteColorHex.ifBlank { null }, com.eumeter.ui.theme.TileGround.unlit),
+            name            = state.displayName.ifBlank { state.name },
+            unit            = state.unit,
+            valueRange      = state.sliderMin.toDoubleOrNull()?.let { lo -> state.sliderMax.toDoubleOrNull()?.let { hi -> lo to hi } },
+            goalOwner       = remember(state) { com.eumeter.ui.goal.goalOwnerOfForm(state.toMetricForm(), goalMetricId) },
+        )
     }
     // Standing notes (NOTE) are always editable — that's the point of a
     // standing note — so the edit-lock choice is meaningless for them and

@@ -27,7 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.eumeter.eusync.core.WriterNames
+import com.eumeter.eusync.core.DeviceRoster
 
 /**
  * WHAT IS CONNECTED TO YOUR RECORD.
@@ -37,36 +37,44 @@ import com.eumeter.eusync.core.WriterNames
  * laptop actually syncing?" and "what is that third thing?" were questions
  * eusync held the answers to and never showed.
  *
- * Read straight from the folder, never from a registry kept alongside it:
- * a device that has written has a journal file named after it, and the
- * records carry the names. Nothing to keep in step, nothing to go stale,
- * and it stays honest about a device that has since been lost or replaced —
- * which is exactly the one you most want to notice.
+ * Read straight from the folder, never from a registry kept alongside it,
+ * and sorted by [DeviceRoster] (2026-11-26): the person's own devices; the
+ * ones no longer in use (removed, replaced, never named, long quiet) folded
+ * apart; and the people of each shared room under that room, as theirs.
  */
 @Composable
 internal fun DevicesScreen(
-    devices: List<WriterNames.Device>,
+    /** Null while the first read is under way. */
+    roster: DeviceRoster.Roster?,
     scanning: Boolean,
     busy: String?,
     error: String?,
     /** This device's own name, editable — the one identity eusync owns. */
     myDeviceName: String,
+    /** This device's maker and model ("Google Pixel 8"): a detail under its name. */
+    myModel: String?,
     onRescan: () -> Unit,
     onRename: () -> Unit,
     /** Remove everything one device ever wrote. Destructive, confirmed. */
-    onPurge: (WriterNames.Device) -> Unit,
+    onPurge: (DeviceRoster.Entry) -> Unit,
     /** Remove a device from the record: it stands down on its next sync. */
-    onRevoke: (WriterNames.Device, wipeLocal: Boolean) -> Unit,
+    onRevoke: (DeviceRoster.Entry, wipeLocal: Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
-    var confirmPurge by remember { mutableStateOf<WriterNames.Device?>(null) }
-    var confirmRevoke by remember { mutableStateOf<WriterNames.Device?>(null) }
+    var confirmPurge by remember { mutableStateOf<DeviceRoster.Entry?>(null) }
+    var confirmRevoke by remember { mutableStateOf<DeviceRoster.Entry?>(null) }
     /** The destructive half of this screen, shut until deliberately opened.
      *  Resets on every visit — arming it is never sticky. */
     var showDangerous by remember { mutableStateOf(false) }
+    /** Old devices fold shut: they are there when asked for, never in the way. */
+    var showOld by remember { mutableStateOf(false) }
+    val mine = roster?.mine.orEmpty()
+    val old = roster?.old.orEmpty()
+    val strangers = roster?.strangers.orEmpty()
+    /** Every device the removal flows may name: never this one, never a room's. */
+    val removable = (mine + old).filter { !it.isSelf } + strangers
     // THE FAMILY'S PAGE (docs/FAMILY_UI.md): the bar with its back arrow
-    // stays put, the content scrolls under it in the 16 dp gutter. (The
-    // body below keeps its old indent on purpose — one less thing moved.)
+    // stays put, the content scrolls under it in the 16 dp gutter.
     Column(Modifier.fillMaxSize().background(EuColors.BackgroundDeep).safeDrawingPadding()) {
     EuTopBar("Devices", onBack = onBack)
     Column(
@@ -81,67 +89,146 @@ internal fun DevicesScreen(
 
         SectionCard {
             when {
-                scanning -> Text("Reading the record…")
-                devices.isEmpty() -> {
+                scanning && roster == null -> Text("Reading the record…")
+                mine.isEmpty() && old.isEmpty() -> {
                     Text("Nothing has written yet.", style = MaterialTheme.typography.titleMedium)
                     Hint(
-                        "Once this phone — or anything else — carries the record, " +
+                        "Once this phone — or anything else of yours — carries the record, " +
                             "it appears here by name.",
                     )
                 }
                 else -> {
                     Text(
-                        "${devices.size} ${if (devices.size == 1) "device" else "devices"}",
+                        "Your devices: ${mine.size}",
                         style = MaterialTheme.typography.titleMedium,
                         color = EuColors.OnSurfaceWarm,
                     )
                     Hint(
-                        "Everything that has written to your record. Read from the " +
-                            "folder itself, so this is what is actually there.",
+                        "Your phones and computers that write to your record, read from " +
+                            "the folder itself. People in your shared rooms are listed " +
+                            "under their room, not here.",
                     )
                 }
             }
             TextButton(onClick = onRescan) { EuLabel("Check again") }
         }
 
-        devices.forEach { d ->
+        mine.forEach { d ->
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            d.label,
+                            if (d.isSelf) myDeviceName.ifBlank { d.label } else d.label,
                             style = MaterialTheme.typography.titleSmall,
                             color = if (d.isSelf) EuColors.AmberGlow else EuColors.OnSurfaceWarm,
                         )
+                        Hint(DeviceRoster.seenLine(d, ::agoText))
+                        // The model, and the id, quietly: details for telling
+                        // two alike apart, never the name.
                         Hint(
-                            buildString {
-                                if (d.isSelf) append("this device")
-                                if (d.lastWriteMs > 0L) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append("last wrote ").append(agoText(d.lastWriteMs))
-                                } else if (!d.isSelf) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append("hasn't written yet")
-                                }
-                            },
+                            listOfNotNull(
+                                myModel?.takeIf { d.isSelf && !it.equals(myDeviceName, true) },
+                                "id ${d.shortId}",
+                            ).joinToString(" · "),
                         )
-                        // The id, quietly. Two devices someone named the
-                        // same thing are still told apart by this, and it
-                        // is what appears in a conflict or a journal name.
-                        Hint("id ${d.writerId.take(8)}")
-                        if (d.unnamed) {
-                            Hint(
-                                "No name recorded for this one. It will name " +
-                                    "itself the next time it writes.",
-                            )
-                        }
                     }
                     // Renaming is offered ONLY for this device. A name is
-                    // authored where the device lives — eusync cannot rename
-                    // someone else's phone, and pretending otherwise would
-                    // put a control here that silently does nothing.
+                    // authored where the device lives.
                     if (d.isSelf) {
                         TextButton(onClick = onRename) { EuLabel("Rename") }
+                    }
+                }
+            }
+        }
+
+        // ── No longer in use ────────────────────────────────────────────
+        // Removed, replaced by a reinstall, never named, long quiet: real
+        // history, never current. Folded until asked.
+        if (old.isNotEmpty()) {
+            SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "No longer in use: ${old.size}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EuColors.OnSurfaceWarm,
+                        )
+                        Hint("Earlier installs, removed devices, and ones that have gone quiet.")
+                    }
+                    TextButton(onClick = { showOld = !showOld }) { EuLabel(if (showOld) "Hide" else "Show") }
+                }
+                if (showOld) old.forEach { d ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(d.label, style = MaterialTheme.typography.bodyMedium, color = EuColors.OnSurfaceMuted)
+                            Hint(DeviceRoster.whyOld(d, mine + old, ::agoText))
+                            Hint("id ${d.shortId}")
+                        }
+                        if (d.status != DeviceRoster.Status.REMOVED) {
+                            TextButton(onClick = { confirmRevoke = d }) { EuLabel("Remove…") }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Someone else, in your own record ────────────────────────────
+        if (strangers.isNotEmpty()) {
+            SectionCard {
+                Text(
+                    "Someone else has written to your record",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EuColors.OnSurfaceWarm,
+                )
+                Hint(
+                    "These devices belong to another person, yet wrote outside any shared " +
+                        "room. If that isn't expected, remove them and check who the folder " +
+                        "is shared with.",
+                )
+                strangers.forEach { d ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                listOfNotNull(d.person, d.label).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Hint(
+                                if (d.status == DeviceRoster.Status.REMOVED) "removed"
+                                else DeviceRoster.seenLine(d, ::agoText),
+                            )
+                        }
+                        if (d.status != DeviceRoster.Status.REMOVED) {
+                            TextButton(onClick = { confirmRevoke = d }) { EuLabel("Remove…", color = EuColors.WarmError) }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Shared rooms: other people's devices, as theirs ─────────────
+        roster?.rooms?.forEach { room ->
+            SectionCard {
+                Text(
+                    "In “${room.name}”",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EuColors.OnSurfaceWarm,
+                )
+                Hint("Other people's devices in this shared room. Not yours, and not in your record.")
+                room.others.forEach { d ->
+                    Column(Modifier.padding(top = 4.dp)) {
+                        Text(
+                            listOfNotNull(d.person ?: "Someone", d.name).joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Hint(
+                            if (d.lastWriteMs > 0L) {
+                                (if (d.status == DeviceRoster.Status.QUIET) "not seen since " else "last wrote ") +
+                                    agoText(d.lastWriteMs)
+                            } else "nothing written in the room yet",
+                        )
                     }
                 }
             }
@@ -150,10 +237,8 @@ internal fun DevicesScreen(
         // ── Behind a door ───────────────────────────────────────────────
         // Both of the actions below are destructive and almost never
         // wanted: one stops a device syncing, the other erases everything
-        // it ever wrote. Neither should be a tap away from a screen people
-        // open to read a list of names, so they stay shut until asked for
-        // by name — an accidental brush cannot reach them.
-        if (devices.any { !it.isSelf }) {
+        // it ever wrote. They stay shut until asked for by name.
+        if (removable.isNotEmpty()) {
             if (!showDangerous) {
                 SectionCard {
                     Text(
@@ -173,7 +258,7 @@ internal fun DevicesScreen(
             }
         }
 
-        if (devices.any { !it.isSelf } && showDangerous) {
+        if (removable.isNotEmpty() && showDangerous) {
             SectionCard {
                 Text("Removing a device", style = MaterialTheme.typography.titleMedium)
                 Hint(
@@ -189,7 +274,7 @@ internal fun DevicesScreen(
                         "the Drive share, or change the WebDAV password — because a " +
                         "device that has been tampered with can ignore this.",
                 )
-                devices.filter { !it.isSelf }.forEach { d ->
+                removable.filter { it.status != DeviceRoster.Status.REMOVED }.forEach { d ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -215,7 +300,7 @@ internal fun DevicesScreen(
                         "untouched.",
                 )
                 Hint("It cannot be undone. Cut the device off first, or it may write again.")
-                devices.filter { !it.isSelf }.forEach { d ->
+                removable.forEach { d ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -245,7 +330,7 @@ internal fun DevicesScreen(
                                 "syncs, and will say it was removed. Everything it " +
                                 "wrote before stays in your record.",
                         )
-                        Row(
+                        if (d.status == DeviceRoster.Status.CURRENT) Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -262,7 +347,7 @@ internal fun DevicesScreen(
                             )
                         }
                         Hint(
-                            "Both of these rely on that device cooperating. If it " +
+                            "This relies on that device cooperating. If it " +
                                 "might not, change the folder's access as well.",
                         )
                     }

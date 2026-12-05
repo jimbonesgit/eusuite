@@ -565,6 +565,20 @@ private fun StandingEditor(
     // the record without a keystroke is state that arrived from somewhere
     // else (a restore, a glitch) and must never be written over a note.
     var userEdited by remember(metric.rowUid) { mutableStateOf(false) }
+    // EMPTIED ON PURPOSE: the person's LAST body edit took a document that was wholly selected (Ctrl+A or the menu's
+    // Select all) to nothing in one step (Delete, Backspace, Cut). That emptying is an edit like any other, and the
+    // automatic saves write it (a new version: undoable, the history keeps the old text — Jim, 2026-11-29: "if its
+    // clearly selected all deleted intentionally then can"). Any other way to empty (a slow run of Backspace, a
+    // restore, a reload, sync, a crash) keeps the never-blank rule. Not saveable: a restored field is never "on purpose".
+    var emptiedOnPurpose by remember(metric.rowUid) { mutableStateOf(false) }
+    // THIS EDITOR'S OWN NAME, kept with the tab's saved state, so a return to the tab finds what it left unsaved
+    // (UnsavedEdits) and another tab on the same note does not.
+    val editorId = androidx.compose.runtime.saveable.rememberSaveable(metric.rowUid) {
+        java.util.UUID.randomUUID().toString()
+    }
+    /** What this editor left unsaved when its tab was last left (see UnsavedEdits) — taken once, on the return. */
+    val returnedUnsaved = remember(metric.rowUid) { UnsavedEdits.take(metric.rowUid + "|" + editorId) }
+    var returnTaken by remember(metric.rowUid) { mutableStateOf(false) }
     var discarded by remember(metric.rowUid) { mutableStateOf(false) }
     // SCOPED TO THE CURRENT PERIOD — the phone's periodVersions(), ported.
     // A fixed-period note is reset at each boundary: the old text is closed
@@ -655,12 +669,18 @@ private fun StandingEditor(
     // headings (:ui-core NotePages). The editor field holds the SELECTED
     // page; the document is rebuilt from the pages for every save, merge
     // and comparison.
-    var pages by remember(metric.rowUid) {
+    // SAVEABLE, like the field (Jim, 2026-11-28: "make changes … jump tab … go back, its gone"). Re-parsed from
+    // the record on a tab's return, the pages lost what parsePages trims — a space or a new line left at the end of
+    // a page — and the document on screen was no longer the one written.
+    var pages by androidx.compose.runtime.saveable.rememberSaveable(metric.rowUid, stateSaver = NotePagesSaver) {
         mutableStateOf(com.eumeter.ui.note.parsePages(current))
     }
     var selectedPage by androidx.compose.runtime.saveable.rememberSaveable(metric.rowUid) {
         mutableStateOf(0)
     }
+    /** Where a page's caret and scroll are kept on this device: the note's own key for its first page (as before pages
+     *  had places of their own), the page's number after it for the rest. */
+    fun spotKey(page: Int): String = if (page == 0) metric.rowUid else "${metric.rowUid}#page$page"
     // SAVEABLE, so a trip Home (or to any tab) and back lands exactly
     // where you were — text, caret and all (Jim).
     var field by androidx.compose.runtime.saveable.rememberSaveable(
@@ -780,6 +800,19 @@ private fun StandingEditor(
     // belongs to the person typing; a concurrent change becomes the calm
     // merge offer below, exactly as a phone edit arriving mid-type does.
     LaunchedEffect(latestUid, headIsCurrent, storeRev) {
+        // BACK TO A TAB THAT WAS LEFT WITH AN UNSAVED EDIT: that edit is what stands, still unsaved, exactly as it
+        // was left — never the record's older text in its place (Jim, 2026-11-28: "jump tab without doing ctrl s
+        // and go back, its gone"). Whatever the record did meanwhile meets it as any arrival meets an edit.
+        if (!returnTaken) {
+            returnTaken = true
+            returnedUnsaved?.let { (doc, t) ->
+                if (!com.eumeter.ui.note.sameDoc(doc, current) || t.trim() != headTitle.trim()) {
+                    if (docNow() != doc) setDoc(doc)
+                    title = t
+                    userEdited = true
+                }
+            }
+        }
         val clean = docNow() == baseText && title.trim() == baseTitle.trim() && !tagsDirty
         // NEVER REGRESS OFF OUR OWN LINE. "Clean" only means the text equals
         // what THIS editor last saved — it says nothing about whether the
@@ -1024,6 +1057,7 @@ private fun StandingEditor(
         baseText = newText
         baseTitle = title
         tagsDirty = false
+        emptiedOnPurpose = false
         Unit
     }
     // Read the LIVE state at call time, never a value captured at
@@ -1046,12 +1080,20 @@ private fun StandingEditor(
     // holds the OLD note's closure and saves the OLD note's text.
     val leaveGuard = remember(metric.rowUid) { LeaveGuard() }
     SideEffect {
+        leaveGuard.shown = docNow
+        leaveGuard.editorId = editorId
+        leaveGuard.unsaved = {
+            if (!discarded && userEdited &&
+                (docNow() != baseText || title.trim() != baseTitle.trim())
+            ) docNow() to title else null
+        }
         leaveGuard.saveIfDirty = {
             if (discarded) Unit
             // NEVER BLANK A NOTE BY ITSELF: an automatic save that would
             // replace text with nothing is refused, whatever the state
-            // says — the Save button is the only way to save an empty note.
-            else if (docNow().isBlank() && baseText.isNotBlank()) Unit
+            // says — the Save button is the only way to save an empty note,
+            // or the person's own select-all-and-delete (emptiedOnPurpose).
+            else if (docNow().isBlank() && baseText.isNotBlank() && !emptiedOnPurpose) Unit
             else if ((userEdited || tagsDirty) &&
                 (docNow() != baseText || title.trim() != baseTitle.trim() || tagsDirty)
             ) doSave()
@@ -1077,8 +1119,8 @@ private fun StandingEditor(
         if (!userEdited && !tagsDirty) return@LaunchedEffect
         kotlinx.coroutines.delay(AUTOSAVE_IDLE_MS)
         // Re-checked after the wait: a manual save (or a leave-save) during
-        // the pause already wrote this text. And never blank by itself.
-        if (docNow().isBlank() && baseText.isNotBlank()) return@LaunchedEffect
+        // the pause already wrote this text. And never blank by itself (but for the person's select-all-and-delete).
+        if (docNow().isBlank() && baseText.isNotBlank() && !emptiedOnPurpose) return@LaunchedEffect
         if (docNow() != baseText || title.trim() != baseTitle.trim() || tagsDirty) doSave()
     }
     // Opening a note is THE freshness moment (phone: syncCheck "note-open",
@@ -1095,10 +1137,14 @@ private fun StandingEditor(
     DisposableEffect(metric.rowUid) {
         val g = leaveGuard
         val key = metric.rowUid
-        EditorFlush.register(key) { g.saveIfDirty() }
+        EditorFlush.register(key, saveIfDirty = { g.saveIfDirty() }, shown = { g.shown() })
         onDispose {
             EditorFlush.unregister(key)
             runCatching { g.saveIfDirty() }
+            // WHAT THE LEAVE-SAVE DID NOT WRITE STAYS AN EDIT. An automatic save never blanks a note, so "select all,
+            // delete, switch tab" was refused here — and the return put the old text back as if nothing had been
+            // done (Jim, 2026-11-28; NoteEditTabSwitchHarnessTest). Kept for the return, which takes it up.
+            runCatching { UnsavedEdits.leave(key + "|" + g.editorId, g.unsaved()) }
             // An untitled loose note is NAMED on the way out, never deleted here:
             // a dispose is also a tab switch, and on 2026-11-23 it deleted a titled
             // note that was still open in its tab (Jim: "went to other note to copy
@@ -2054,7 +2100,7 @@ private fun StandingEditor(
             androidx.compose.runtime.LaunchedEffect(metric.rowUid, selectedPage) {
                 if (pinned) return@LaunchedEffect
                 pinned = true
-                val remembered = com.eumeter.desktop.store.Prefs.noteCaret(metric.rowUid)
+                val remembered = com.eumeter.desktop.store.Prefs.noteCaret(spotKey(selectedPage))
                 // Landing is not reaching: a caret that would fall inside a
                 // fold lands on the fold's line, and the fold stays shut.
                 val caret = com.eumeter.ui.note.caretClearOfFolds(
@@ -2085,12 +2131,23 @@ private fun StandingEditor(
             }
             // Remember where the caret and the page are, a beat after they
             // settle — so the next open of this note lands here.
+            // EACH PAGE ITS OWN PLACE (Jim, 2026-11-27: "jumping between tabs … jumps between scroll levels"):
+            // one place per note meant page B's spot was where page A had been read, so A→B→A landed wherever B
+            // was left. The page's spot is kept as it moves and written down the moment the page is left.
+            val spotNow = remember(metric.rowUid) { IntArray(3) { -1 } }
             androidx.compose.runtime.LaunchedEffect(field.selection, editorScroll.value) {
                 if (!pinned) return@LaunchedEffect
+                spotNow[0] = selectedPage; spotNow[1] = field.selection.end; spotNow[2] = editorScroll.value
                 kotlinx.coroutines.delay(400)
                 com.eumeter.desktop.store.Prefs.setNoteCaret(
-                    metric.rowUid, field.selection.end, editorScroll.value,
+                    spotKey(selectedPage), field.selection.end, editorScroll.value,
                 )
+            }
+            androidx.compose.runtime.DisposableEffect(metric.rowUid, selectedPage) {
+                val page = selectedPage
+                onDispose {
+                    if (spotNow[0] == page) com.eumeter.desktop.store.Prefs.setNoteCaret(spotKey(page), spotNow[1], spotNow[2])
+                }
             }
             // ONE SCROLLING PAGE: the title bar and the writing scroll
             // together, like a document. The title used to sit OUTSIDE the
@@ -2321,7 +2378,10 @@ private fun StandingEditor(
                         // the body never saved by itself: leave the note and
                         // the words were gone (Jim, 2026-09-22; harness:
                         // EditorLeaveHarnessTest).
-                        if (next.text != field.text) { history.recordEdit(field); userEdited = true }
+                        if (next.text != field.text) {
+                            history.recordEdit(field); userEdited = true
+                            emptiedOnPurpose = com.eumeter.ui.note.emptiedAllAtOnce(field, next)
+                        }
                         val fix = pendingCaretFix
                         pendingCaretFix = null
                         field = if (fix != null && next.text == field.text &&
@@ -2664,101 +2724,49 @@ private fun StandingEditor(
 
         // ── History — the phone's dialog: Submits / All edits, tap to open.
         if (showHistory) {
-            // ALL EDITS FIRST (the phone's default, 2026-09-21); chip order unchanged.
-            var showSubmits by remember { mutableStateOf(false) }
-            var openText by remember { mutableStateOf<Triple<String, String, JSONObject>?>(null) }
+            // ONE HISTORY SCREEN, the phone's and this one (ui-core NoteHistoryDialog):
+            // a click OPENS a version against the note now; Restore is a button there,
+            // a new version on top, with an Undo (tester, 2026-11-27).
             val entries = allRows.sortedByDescending { it.timestampMs }
-            val rows: List<Triple<JSONObject, String, String>> = if (showSubmits) {
+            fun versionOf(e: JSONObject, label: String, content: String) = com.eumeter.ui.note.HistoryVersion(
+                key = e.rowUid, whenText = showAt(e.timestampMs, e.intOrNull("tzOffsetMin")), label = label, text = content,
+                isMerge = com.eumeter.app.domain.sync.VersionGraph.parentsOf(e.strOrNull("basedOnUids")).size >= 2,
+            )
+            val byKey = remember(allRows) { entries.associateBy { it.rowUid } }
+            val submits = remember(allRows) {
                 entries.filter { it.optBoolean("isReset") }.map { r ->
                     val content = entries.firstOrNull {
                         !it.optBoolean("isReset") && it.timestampMs < r.timestampMs &&
                             !it.strOrNull("valueText").isNullOrBlank()
                     }?.strOrNull("valueText").orEmpty()
-                    Triple(
-                        r,
-                        if (r.strOrNull("note") == "submit") "Submitted" else "Auto-submit · reset",
-                        content,
-                    )
-                }
-            } else {
-                entries.filter { !it.optBoolean("isReset") }.map { e ->
-                    Triple(e, e.strOrNull("note")?.takeIf { it.isNotBlank() } ?: "", e.strOrNull("valueText").orEmpty())
+                    versionOf(r, if (r.strOrNull("note") == "submit") "Submitted" else "Auto-submit · reset", content)
                 }
             }
-            AlertDialog(
-                onDismissRequest = { showHistory = false },
-                title = { Text("History") },
-                text = {
-                    Column {
-                        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                            androidx.compose.material3.FilterChip(
-                                selected = showSubmits, onClick = { showSubmits = true },
-                                label = { EuLabel("Submits") },
-                            )
-                            androidx.compose.material3.FilterChip(
-                                selected = !showSubmits, onClick = { showSubmits = false },
-                                label = { EuLabel("All edits") },
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        if (rows.isEmpty()) {
-                            SelectionContainer {
-                                Text(
-                                    if (showSubmits)
-                                        "No submits yet — the Submit button and period resets land here."
-                                    else "No saved versions yet.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                            items(rows, key = { it.first.rowUid }) { (entry, rowLabel, content) ->
-                                val dateStr = showAt(entry.timestampMs, entry.intOrNull("tzOffsetMin"))
-                                Column(
-                                    Modifier.fillMaxWidth().handCursor()
-                                        .clickable {
-                                            openText = Triple(
-                                                if (rowLabel.isBlank()) dateStr else "$rowLabel · $dateStr",
-                                                content, entry,
-                                            )
-                                        }
-                                        .padding(vertical = 6.dp),
-                                ) {
-                                    // COPYABLE; a click still opens.
-                                    SelectionContainer {
-                                        Column {
-                                            Text(
-                                                if (rowLabel.isBlank()) dateStr else "$dateStr · $rowLabel",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                content.lineSequence().firstOrNull { it.isNotBlank() } ?: "(empty)",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                )
-                            }
-                        }
-                    }
+            val edits = remember(allRows) {
+                entries.filter { !it.optBoolean("isReset") }.map { e ->
+                    versionOf(e, e.strOrNull("note")?.takeIf { it.isNotBlank() } ?: "", e.strOrNull("valueText").orEmpty())
+                }
+            }
+            com.eumeter.ui.note.NoteHistoryDialog(
+                edits = edits,
+                submits = submits,
+                now = docNow(),
+                // RESTORE: this version becomes the text again, saved as a
+                // new version on top (history is never rewritten).
+                onRestore = { content ->
+                    setDoc(content)
+                    userEdited = true
+                    saveWith(content)
                 },
-                confirmButton = { TextButton(onClick = { showHistory = false }) { EuLabel("Close") } },
-            )
-            openText?.let { (titleStr, content, entry) ->
+                onClose = { showHistory = false },
                 // A MERGE can be reviewed again (phone rule): both parents
                 // and their common ancestor rebuild the whole screen, and a
                 // new ruling saves on top — history is never rewritten.
-                val parentUids = com.eumeter.app.domain.sync.VersionGraph
-                    .parentsOf(entry.strOrNull("basedOnUids"))
-                val reReview: (() -> Unit)? = if (parentUids.size < 2) null else {
-                    {
+                onReReview = { v ->
+                    val entry = byKey[v.key]
+                    val parentUids = com.eumeter.app.domain.sync.VersionGraph
+                        .parentsOf(entry?.strOrNull("basedOnUids"))
+                    if (entry != null && parentUids.size >= 2) {
                         val rows = allRows.filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
                         val byUid = rows.associateBy { it.strOrNull("uid") }
                         val a = byUid[parentUids[0]]
@@ -2793,46 +2801,10 @@ private fun StandingEditor(
                                 theirsIsSelf = theirsRow.strOrNull("writerId") == self,
                             )
                         }
-                        openText = null
-                        showHistory = false
                     }
-                }
-                AlertDialog(
-                    onDismissRequest = { openText = null },
-                    title = { Text(titleStr, style = MaterialTheme.typography.titleSmall) },
-                    text = {
-                        // COPYABLE — every version is the person's own text.
-                        androidx.compose.foundation.text.selection.SelectionContainer {
-                            Column(Modifier.verticalScroll(rememberScrollState())) {
-                                Text(content.ifBlank { "(empty)" }, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    },
-                    // RESTORE: this version becomes the text again, saved as a
-                    // new version on top (history is never rewritten).
-                    confirmButton = {
-                        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
-                            if (reReview != null) {
-                                TextButton(onClick = reReview, modifier = Modifier.handCursor()) {
-                                    EuLabel("Re-review merge")
-                                }
-                            }
-                            TextButton(
-                                enabled = content.isNotBlank(),
-                                onClick = {
-                                    setDoc(content)
-                                    userEdited = true
-                                    saveWith(content)
-                                    openText = null
-                                    showHistory = false
-                                },
-                                modifier = Modifier.handCursor(),
-                            ) { EuLabel("Restore this version") }
-                        }
-                    },
-                    dismissButton = { TextButton(onClick = { openText = null }) { EuLabel("Close") } },
-                )
-            }
+                    showHistory = false
+                },
+            )
         }
     }
 }
@@ -2890,7 +2862,35 @@ private fun SubmitDialog(onSubmit: () -> Unit, onDismiss: () -> Unit) {
  *  switching note, switching tab — can persist what was typed. */
 private class LeaveGuard {
     var saveIfDirty: () -> Unit = {}
+    var shown: () -> String = { "" }
+    var editorId: String = ""
+    /** The document and title this editor holds that the record does not (null: nothing unsaved). */
+    var unsaved: () -> Pair<String, String>? = { null }
 }
+
+/**
+ * EDITS A LEAVE COULD NOT SAVE, held for the tab's return (keyed by note and editor). Only what the leave-save
+ * refused lands here — today that is a document emptied other than by a select-all-and-delete (ui-core emptiedAllAtOnce),
+ * which no automatic save writes — and the
+ * returning editor takes it back as the edit it is, unsaved, instead of following the record's older text.
+ */
+internal object UnsavedEdits {
+    private val held = LinkedHashMap<String, Pair<String, String>>()
+
+    @Synchronized
+    fun leave(key: String, unsaved: Pair<String, String>?) {
+        if (unsaved == null) held.remove(key) else held[key] = unsaved
+        while (held.size > 64) held.remove(held.keys.first())
+    }
+
+    @Synchronized
+    fun take(key: String): Pair<String, String>? = held.remove(key)
+}
+
+private val NotePagesSaver = androidx.compose.runtime.saveable.listSaver<List<com.eumeter.ui.note.NotePage>, String>(
+    save = { pages -> pages.flatMap { listOf(it.name, it.content) } },
+    restore = { flat -> flat.chunked(2).map { com.eumeter.ui.note.NotePage(it[0], it.getOrElse(1) { "" }) }.ifEmpty { listOf(com.eumeter.ui.note.NotePage("", "")) } },
+)
 
 /** The other version being reviewed — see MergeReviewView. */
 private data class Picking(

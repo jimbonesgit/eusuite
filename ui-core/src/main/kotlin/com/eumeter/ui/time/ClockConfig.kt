@@ -266,7 +266,10 @@ object ClockConfig {
                 summary = if (stopwatch) "Stopwatch" else formatTimerWords(timerSecs(config)),
                 timerSecs = timerSecs(config), presets = timerPresets(config),
                 stopwatch = stopwatch, run = run,
-                quick = cfg(config).optBoolean(FamilyClock.QUICK_KEY, false),
+                // NEVER `quick` (2026-11-26): a "Quick timer" metric eutime made before 2026-11-22 is a timer in the
+                // record like any other. Listed as a one-off it was hidden from eutime's grid while at rest and could
+                // be neither edited nor deleted there — half gone. It shows on the grid now, to keep or delete.
+                quick = false,
                 ringing = ringing || run?.finishedAt != null, sound = soundOf(config),
                 // its name is the door's to fill (it knows the record); the key and the unit are the config's
                 link = timerLink(config).orEmpty(), linkUnit = timerLinkUnit(config).orEmpty(),

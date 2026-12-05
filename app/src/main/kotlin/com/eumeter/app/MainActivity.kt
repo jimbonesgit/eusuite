@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.core.view.WindowCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -380,8 +379,9 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) readSurveyExtra(intent)
         // Let Compose own all window insets (incl. IME) so imePadding() works
-        // correctly with adjustNothing in the manifest.
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        // correctly with adjustNothing in the manifest: edge to edge, with the
+        // family's bars until the stored look is read below (eu-look EuBars).
+        com.eumeter.look.euBarsAtStart(this)
 
         // Full-screen alarm intent: surface the app over the lock screen so the
         // ringing panel is right there. Responding stays an explicit act.
@@ -482,9 +482,15 @@ open class MainActivity : ComponentActivity() {
 
         // Lock enforcement runs once per process in EumeterApplication.onCreate().
 
+        // the stored look, read before the first frame: never the default look first (SettingsDataStore.lookNow)
+        val startLook = settings.lookNow()
+        // the bars' icons from that look before anything is drawn: dark on light, light on dark
+        com.eumeter.look.euBarsAtStart(this, startLook.first)
         setContent {
-            val isDark by settings.isDarkTheme.collectAsState(initial = true)
-            val accentHex by settings.themeColorHex.collectAsState(initial = null)
+            val isDark by settings.isDarkTheme.collectAsState(initial = startLook.first)
+            val accentHex by settings.themeColorHex.collectAsState(initial = startLook.second)
+            // and again whenever the look changes (eu-look EuBars)
+            com.eumeter.look.EuBars(this@MainActivity, isDark)
             // initial=true so an already-onboarded user never sees a flash of
             // the tutorial while DataStore loads.
             val tutorialSeen by settings.tutorialSeen.collectAsState(initial = true)

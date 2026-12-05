@@ -368,3 +368,40 @@ look per cabinet instead of a step into each. It is the family's grid
   same page rebuild), so an untouched note is never saved again. A merge of
   two devices' versions at open is unchanged (that resolves a real fork).
 - eufiles never writes the record: every act is still an ask (§5.1).
+
+## 8. Rooms with sessions (2026-11-26)
+
+Jim: "for notes in rooms with sessions … it's showing as just a bunch of
+versions but no awareness like no session active so currently empty, and
+past entries are distinct files in the same category over sessions."
+
+eufiles now tells a room's things the way eumeter keeps them
+(`RecordMap.Session`, `RecordNav` places `sessions:` / `session:` / `per:`;
+tests `RecordSessionsTest`, pictures `eufiles-desktop RecordPicturesTest`
+with `EUFILES_SHOTS=<folder>`, synthetic records only):
+
+- **A room with sessions** (on, and used at least once) leads with one line:
+  "Session open now · since … · 42 min so far · on Desk", or "No session open
+  now · its notes and counts are empty until the next one starts" (that part
+  only when the room's sessions start clean). Then **Sessions**: every
+  sitting, newest first, with how long it ran, pauses, who started it (the
+  writers registry), and how many things were written in it.
+- **A session** lists what was written in it, by name and kind: "Lab notes —
+  2 versions in this session".
+- **A note (or any tracked thing) in such a room** says how many sessions
+  it was written in, its versions, and what it holds now: "empty now — no
+  session open", "this session: 1 version", "empty in this session so far".
+  A tap shows its sessions in eufiles (its versions grouped by the session
+  they were written in, plus "Outside sessions"); "Open in eumeter" and
+  "Versions" stay in its menu. eumeter's editor would only show what is
+  there now — blank between sessions.
+- **Resets are not versions.** A clean-slate session writes a blank row at
+  its start and end; those are counted apart (`RecordScan.Tally.resets`), and
+  "empty now" means the newest row is one of them.
+- **Fresh from the journals.** eumeter writes a change to
+  `<folder>/journal/<writer>.jsonl` at once and into data.json later, so a
+  session started minutes ago exists only there. The navigator reads each
+  folder's journals (core-sync `Journal.parseLine`, newest copy by uid,
+  `MergeCore.stampOf`) for the small tables, the sessions, the writers and
+  the entries' tally. Read line by line; nothing is ever written.
+- A room that never held a session says nothing of sessions.

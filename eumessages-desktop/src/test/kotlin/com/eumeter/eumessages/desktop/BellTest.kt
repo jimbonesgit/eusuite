@@ -109,7 +109,7 @@ class BellTest {
     @Test fun notificationsSettingIsOneOnPhoneAndComputer() {
         val store = Store(tmp.newFolder("eumessages")); val bus = Bus(store); val wire = Wire1()
         store.setPref("link.addr", "AA:BB"); store.setPref("link.name", "Phone")
-        val link = Link(store, bus) { wire }.also { it.start() }
+        val link = Link(store, bus, eusync = { null }, recheckMs = 0) { wire }.also { it.start() }
         val sig = Sources.SIGNAL
         wire.hear("""{"t":"hello","v":1,"epoch":"e1","name":"Pixel"}""")
         val t = System.currentTimeMillis() - 60_000

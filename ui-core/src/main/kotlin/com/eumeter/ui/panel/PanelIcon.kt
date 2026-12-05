@@ -264,6 +264,7 @@ fun widgetKindIcon(kind: WidgetKind?, on: Boolean = false): ImageVector = when (
     WidgetKind.NFC -> Icons.Outlined.Nfc
     WidgetKind.FILE -> Icons.Outlined.Description
     WidgetKind.ROUTINE -> Icons.Outlined.Autorenew
+    WidgetKind.INFO -> Icons.Outlined.Info
     WidgetKind.APP, null -> Icons.AutoMirrored.Outlined.OpenInNew
 }
 
@@ -499,7 +500,7 @@ fun PanelIconSection(
             }) { EuLabel("None") }
         }
         if (choosing) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
                 placeholder = { Text("Search icons") },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),

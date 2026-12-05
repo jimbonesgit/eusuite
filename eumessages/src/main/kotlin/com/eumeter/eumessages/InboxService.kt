@@ -65,7 +65,9 @@ class InboxService : NotificationListenerService() {
         // while eumessages was not running, and gets their reply doors back.
         // (What was held as "up" from before is forgotten first: what went while not listening went unseen, and must
         // not count as still up when a sibling goes — the shade as it is now is taken afresh.)
-        runCatching { activeNotifications }.getOrNull()?.let { up -> bySbn.clear(); shown.clear(); up.forEach { take(it) } }
+        runCatching { activeNotifications }.getOrNull()?.let { up -> bySbn.clear(); shown.clear(); callRows.clear(); up.forEach { take(it) } }
+        // a call held as ringing or under way whose notification is no longer up ended while nobody listened (after the takes: one queue)
+        io.execute { runCatching { Store.get(this).settleCalls(callRows.values.toSet()) } }
     }
 
     override fun onListenerDisconnected() {
@@ -80,6 +82,13 @@ class InboxService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         sbn ?: return
+        // a call's notification went: the call is over (or stays missed) — its row says so; its doors close
+        // (on the one queue, after its landing: the row is known by then)
+        callTok.remove(sbn.key)?.let { tok ->
+            liveCalls.remove(tok)
+            io.execute { callRows.remove(sbn.key)?.let { row -> runCatching { Store.get(this).endCall(row) } } }
+            return
+        }
         pendingTake.remove(sbn.key)?.let { main.removeCallbacks(it) }
         posted.remove(sbn.key)
         val removedAt = System.currentTimeMillis()
@@ -123,6 +132,9 @@ class InboxService : NotificationListenerService() {
         if (sbn.packageName == MailView.EUMAIL_PACKAGE) return
         val store = Store.get(this)
         if (sbn.packageName in store.excluded()) return
+        // A CALL (shared/Calls.kt): routed, never carried. Shown in its conversation as one row per call; never taken
+        // down, never delivered again by eumessages (the app rings for itself).
+        if (takeCall(sbn, store)) return
         // the dedupe rule: an app whose conversations eumessages now carries itself (OwnRoutes.supersedes)
         // …except a linked Signal's: its notifications are still read, for what the link cannot carry whole (groups,
         // pictures), while one-to-one text is left to the link — one message, one route (signal/SignalRule, U22).
@@ -175,6 +187,8 @@ class InboxService : NotificationListenerService() {
                 keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
                 learnNumber(store, landed.conv, parsed)
                 if (landed.fresh > 0) Notifier.publish(this, store, landed.conv)
+                // a one-time code just arrived: offered to the computer's login fill, when eusync's Nearby carries codes (Codes)
+                if (landed.fresh > 0) Codes.offer(this, landed.conv, label, withPictures)
                 // (eumeter's bell and "only in the bell" are euhome's since 2026-11-20, every switch in eumeter.)
                 if (store.deliver && Notifier.allowed(this)) {
                     // Straight through, or held for the next round: a conversation the person marked "always through" is never held.
@@ -190,6 +204,51 @@ class InboxService : NotificationListenerService() {
             }
             store.bump()
         }
+    }
+
+    /**
+     * A call or a voice channel in this notification: landed as its row, with the notification's own doors (answer,
+     * decline, back to the call) kept while it is up. False = not a call; the notification goes on as before.
+     */
+    private fun takeCall(sbn: StatusBarNotification, store: Store): Boolean {
+        if (sbn.packageName.startsWith("com.eumeter.")) return false        // the family's own (eutime's alarms, eumeter's timers) are not calls
+        val n = sbn.notification ?: return false
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
+        val label = appLabel(sbn.packageName)
+        val seen = runCatching { callSeen(sbn) }.getOrNull() ?: return false
+        val call = Calls.read(seen, label) ?: return false
+        // calls follow the messages switch: off = not recorded
+        if (!store.showMessages) return true
+        val x = n.extras
+        val shortcut = NotificationCompat.getShortcutId(n)
+        val group = x?.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) == true
+        val title = if (call.isRoom) listOf(call.place, call.room).firstOrNull { it.isNotBlank() } ?: label else call.who
+        val key = when {
+            call.isRoom -> "voice:" + listOf(call.place, call.room).joinToString("/")
+            shortcut != null -> shortcut
+            else -> null
+        }
+        val addr = Calls.number(seen, call).ifBlank { waNumber.matchEntire(shortcut.orEmpty())?.let { "+" + it.groupValues[1] }.orEmpty() }
+        @Suppress("DEPRECATION")
+        fun pi(k: String) = x?.get(k) as? PendingIntent
+        val acts = allActions(n)
+        fun act(words: Set<String>) = acts.firstOrNull { it.title?.toString()?.trim()?.lowercase() in words }?.actionIntent
+        liveCalls[call.tok] = LiveCall(
+            answer = pi("android.answerIntent") ?: act(setOf("answer", "accept", "join", "pick up")),
+            decline = pi("android.declineIntent") ?: act(setOf("decline", "reject", "dismiss call", "ignore")),
+            hangUp = pi("android.hangUpIntent") ?: act(setOf("hang up", "end call", "leave", "disconnect")),
+            open = n.contentIntent,
+            back = act(setOf("call back", "callback", "call")),
+        )
+        callTok.put(sbn.key, call.tok)?.takeIf { it != call.tok }?.let { liveCalls.remove(it) }
+        val at = seen.begin
+        io.execute {
+            runCatching {
+                val row = store.ingestCall(sbn.packageName, key, title, addr, group || call.isRoom, call, at)
+                if (row >= 0) callRows[sbn.key] = row
+            }
+        }
+        return true
     }
 
     /**
@@ -317,6 +376,56 @@ class InboxService : NotificationListenerService() {
         /** When each conversation last brought news (a message not seen before): news after a removal = the app replaced its notification, nothing was read. */
         private val lastNews = ConcurrentHashMap<String, Long>()
         private fun liveKey(pkg: String, key: String) = "$pkg\u0000$key"
+
+        /** A call's notification's own doors, while it is up (by the call's token). */
+        private class LiveCall(val answer: PendingIntent?, val decline: PendingIntent?, val hangUp: PendingIntent?, val open: PendingIntent?, val back: PendingIntent?)
+        private val liveCalls = ConcurrentHashMap<String, LiveCall>()
+        /** Each call notification that is up (its key): the call's token, and the row it landed as. */
+        private val callTok = ConcurrentHashMap<String, String>()
+        private val callRows = ConcurrentHashMap<String, Long>()
+
+        /** Which of a call's own doors are open now: answer, decline, hang up, back to it, call back (in that order). */
+        fun callDoors(tok: String): List<Boolean> = liveCalls[tok].let { listOf(it?.answer != null, it?.decline != null, it?.hangUp != null, it?.open != null, it?.back != null) }
+        const val ANSWER = 0; const val DECLINE = 1; const val HANG_UP = 2; const val OPEN = 3; const val BACK = 4
+
+        /** Presses one of the call notification's own doors: the app does the rest, in itself. False = the door has gone. */
+        fun pressCall(context: Context, tok: String, which: Int): Boolean {
+            val l = liveCalls[tok] ?: return false
+            val pi = when (which) { ANSWER -> l.answer; DECLINE -> l.decline; HANG_UP -> l.hangUp; OPEN -> l.open; else -> l.back } ?: return false
+            return try {
+                val opts = if (Build.VERSION.SDK_INT >= 34) ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
+                pi.send(context, 0, null, null, null, null, opts); true
+            } catch (_: PendingIntent.CanceledException) { false }
+        }
+
+        private fun allActions(n: Notification): List<NotificationCompat.Action> = buildList {
+            for (i in 0 until NotificationCompat.getActionCount(n)) NotificationCompat.getAction(n, i)?.let { add(it) }
+            addAll(NotificationCompat.WearableExtender(n).actions)
+        }
+
+        /** The notification's fields as Calls reads them (plain values: the rules live in shared/Calls.kt). */
+        fun callSeen(sbn: StatusBarNotification): Calls.Seen? {
+            val n = sbn.notification ?: return null
+            val x = n.extras ?: return null
+            @Suppress("DEPRECATION")
+            val person = x.get("android.callPerson")
+            val (pName, pUri) = when {
+                Build.VERSION.SDK_INT >= 28 && person is android.app.Person -> person.name?.toString() to person.uri
+                person is Bundle -> person.getCharSequence("name")?.toString() to person.getString("uri")
+                else -> null to null
+            }
+            fun t(k: String) = x.getCharSequence(k)?.toString()?.trim().orEmpty()
+            return Calls.Seen(
+                pkg = sbn.packageName, category = n.category, template = x.getString(Notification.EXTRA_TEMPLATE), callType = x.getInt("android.callType", 0),
+                ongoing = sbn.isOngoing, title = t(Notification.EXTRA_TITLE), text = t(Notification.EXTRA_TEXT), subText = t(Notification.EXTRA_SUB_TEXT),
+                person = pName, personUri = pUri, actions = allActions(n).mapNotNull { it.title?.toString() },
+                hasAnswer = x.containsKey("android.answerIntent"), hasHangUp = x.containsKey("android.hangUpIntent"),
+                chronometer = x.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER), channel = n.channelId,
+                more = listOfNotNull(sbn.tag, NotificationCompat.getShortcutId(n), n.group, t(Notification.EXTRA_BIG_TEXT), t(Notification.EXTRA_INFO_TEXT), t(Notification.EXTRA_SUMMARY_TEXT)),
+                key = sbn.key, begin = if (n.`when` > 0) n.`when` else sbn.postTime,
+            )
+        }
 
         /** Whether the system currently has the listener bound. */
         @Volatile var connected: Boolean = false

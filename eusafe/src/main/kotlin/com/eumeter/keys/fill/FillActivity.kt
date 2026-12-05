@@ -77,7 +77,7 @@ class FillActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        enableEdgeToEdge()
+        com.eumeter.look.euBarsAtStart(this)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         val platform = AndroidPlatform(this)
         model = LockModel(platform, scope, offersQuick = false).also { it.start() }
@@ -99,6 +99,8 @@ class FillActivity : ComponentActivity() {
             // What was typed into "Save this login?" is held here, above the screens: the sheet locking (30 s away)
             // swaps the screen for the lock and back, and the typing used to be gone. Memory only, never saved state.
             val saveEdits = remember { mutableStateOf<List<String>?>(null) }
+            // the bars' icons follow eusafe's own dark or light from the first frame (eu-look EuBars)
+            com.eumeter.look.EuBars(this@FillActivity, com.eumeter.look.euDark())
             EuLockTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.safeDrawingPadding().fillMaxSize()) {

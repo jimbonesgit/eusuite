@@ -427,15 +427,15 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
             Box {
                 IconButton(onClick = { menu = true }) { Icon(EuIcons.More, contentDescription = "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { EuLabel("Find and replace") }, onClick = { menu = false; find.open = true })
-                    DropdownMenuItem(text = { EuLabel("Undo") }, enabled = canUndo, onClick = { step(history.undo()) })
-                    DropdownMenuItem(text = { EuLabel("Redo") }, enabled = canRedo, onClick = { step(history.redo()) })
-                    if (canCopy && state.writable) DropdownMenuItem(text = { EuLabel("Save a copy…") }, onClick = { menu = false; saveCopy() })
-                    if (state.charset != Charsets.UTF_8) DropdownMenuItem(
+                    com.eumeter.look.EuMenuItem(text = { EuLabel("Find and replace") }, onClick = { menu = false; find.open = true })
+                    com.eumeter.look.EuMenuItem(text = { EuLabel("Undo") }, enabled = canUndo, onClick = { step(history.undo()) })
+                    com.eumeter.look.EuMenuItem(text = { EuLabel("Redo") }, enabled = canRedo, onClick = { step(history.redo()) })
+                    if (canCopy && state.writable) com.eumeter.look.EuMenuItem(text = { EuLabel("Save a copy…") }, onClick = { menu = false; saveCopy() })
+                    if (state.charset != Charsets.UTF_8) com.eumeter.look.EuMenuItem(
                         text = { EuLabel("Save as UTF-8 (now ${TextEdit.charsetLabel(state.charset)})") },
                         onClick = { menu = false; state.charset = Charsets.UTF_8; state.form = state.form.copy(bom = false); if (state.noteIsError) state.note = null },
                     )
-                    platform.openWith?.let { open -> DropdownMenuItem(text = { EuLabel("Open with…") }, onClick = { menu = false; open(state.source) }) }
+                    platform.openWith?.let { open -> com.eumeter.look.EuMenuItem(text = { EuLabel("Open with…") }, onClick = { menu = false; open(state.source) }) }
                 }
             }
         }

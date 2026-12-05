@@ -168,7 +168,11 @@ fun todayIsoDate(): String = java.util.Calendar.getInstance().let {
 /** "Wed 24 Sep" for an ISO date, or the raw string if it does not parse. */
 fun isoDateLabel(s: String): String {
     val ms = isoDateToUtcMillis(s) ?: return s
-    val fmt = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault())
+    // ANOTHER YEAR SAYS SO: "Sun 29 Nov" a year off reads exactly like this
+    // year's, which is how a reminder moved a year on unseen (2026-11-30).
+    val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    val other = s.trim().take(4).toIntOrNull()?.let { it != thisYear } == true
+    val fmt = java.text.SimpleDateFormat(if (other) "EEE d MMM yyyy" else "EEE d MMM", java.util.Locale.getDefault())
     fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
     return fmt.format(java.util.Date(ms))
 }
@@ -294,7 +298,7 @@ fun IntervalFields(
     verb      : String,
     updateItem: (AlarmEditItem.() -> AlarmEditItem) -> Unit,
 ) {
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value         = item.everyValue,
         onValueChange = { v -> updateItem { copy(everyValue = v) } },
         label         = { Text("Every") },
@@ -354,7 +358,7 @@ fun RandomFields(
         }
     }
     Spacer(Modifier.height(6.dp))
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value         = item.randomSeed,
         onValueChange = { v -> updateItem { copy(randomSeed = v) } },
         label         = { Text("Seed (optional)") },

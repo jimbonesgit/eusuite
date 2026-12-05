@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eutube's launcher icon from Android 8: the ground every family mark sits on, and the mark (T7,
+     Jim 2026-12-04) as its foreground. The foreground is eutube/art/mark-T7.xml, laid by
+     eutube/android/apply.py beside this file as eutube_mark.xml. Older systems and TV launchers
+     take mipmap-nodpi/app_icon.png, drawn from the same mark (eutube/android/make_icon.py). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/eutube_icon_ground" />
+    <foreground android:drawable="@mipmap/eutube_mark" />
+</adaptive-icon>

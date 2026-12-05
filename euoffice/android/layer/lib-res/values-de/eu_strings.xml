@@ -15,4 +15,6 @@
     <string name="eu_share">Teilen</string>
     <!-- Settings › Theme: the family's three words, Dark · Light · As the phone (eu-look EuTheme); the app module reads it -->
     <string name="eu_theme_as_phone">Wie das Telefon</string>
+    <!-- Opening a document from another app: the phone too full for the editor's copy (EuofficeOpen.java) -->
+    <string name="eu_open_no_space">Nicht genug freier Speicher auf dem Telefon, um dieses Dokument zu öffnen: nötig sind %1$s, frei sind %2$s.</string>
 </resources>

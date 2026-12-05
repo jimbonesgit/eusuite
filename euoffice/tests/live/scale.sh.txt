@@ -1,0 +1,2 @@
+export DBUS_SESSION_BUS_ADDRESS=$(cat ~/Documents/GitHub/euoffice-collabora/perf/dbus)
+gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig $(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.GetCurrentState | grep -oE "^\(uint32 [0-9]+" | grep -oE "[0-9]+$") 1 "[(0, 0, ${1:-1.3333333730697632}, 0, true, [('Meta-0', '${2:-1920x1200@60.000}', @a{sv} {})])]" "@a{sv} {}"

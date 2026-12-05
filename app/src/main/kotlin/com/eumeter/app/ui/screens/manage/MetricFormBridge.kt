@@ -100,6 +100,8 @@ fun CreateMetricUiState.toMetricForm(
 
     showValue = showValue,
     exportAsFile = exportAsFile,
+    tileChannels = tileChannels,
+    goalExprJson = goalExprJson,
 
     unknownConfigKeys = com.eumeter.ui.model.unknownConfigKeysOf(existingConfig),
 )

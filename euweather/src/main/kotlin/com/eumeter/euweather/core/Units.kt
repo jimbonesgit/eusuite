@@ -36,6 +36,17 @@ data class Units(val temp: TempUnit = TempUnit.C, val wind: WindUnit = WindUnit.
     fun tempFromShown(v: Float): Float = if (temp == TempUnit.F) (v - 32f) * 5f / 9f else v
     fun windFromShown(v: Float): Float = v / wind.perKmh
     fun wind(kmh: Float): String = if (kmh.isNaN()) "–" else "${windValue(kmh).roundToInt()} ${wind.label}"
+    /** Fresh snow as the number shown (cm, or inches). */
+    fun snowValue(cm: Float): Float = if (rain == RainUnit.IN) cm / 2.54f else cm
+
+    /** Fresh snow, in cm (or inches where rain is in inches): "2.5 cm". Snow's own depth, not its water. */
+    fun snow(cm: Float): String = when {
+        cm.isNaN() -> "–"
+        rain == RainUnit.IN -> String.format(Locale.ROOT, "%.1f in", cm / 2.54f)
+        cm >= 10f -> "${cm.roundToInt()} cm"
+        else -> String.format(Locale.ROOT, "%.1f cm", cm)
+    }
+
     fun rain(mm: Float): String = when {
         mm.isNaN() -> "–"
         rain == RainUnit.IN -> String.format(Locale.ROOT, "%.2f in", mm / 25.4f)
@@ -51,18 +62,55 @@ private val MILES = FAHRENHEIT + setOf("GB", "MM")
 private val INCHES = setOf("US", "PR", "GU", "VI", "AS", "MP", "UM", "LR")
 
 /**
- * The units a first start assumes, from the device's COUNTRY (not its
- * language: English is read in Celsius in most of the world): °F / mph / in
- * in the United States, °C / mph / mm in Britain, °C / km/h / mm everywhere
- * else and wherever the country is not said. Always changeable in the gear.
+ * The units of a COUNTRY ([locale]'s country, two letters): °F / mph / in in
+ * the United States, °C / mph / mm in Britain, °C / km/h / mm everywhere
+ * else and wherever the country is not said. Only ever asked with a real
+ * region (the phone's SIM or network), never a language setting: en_US is
+ * the default language of most Linux desktops wherever they are (Jim,
+ * 2026-11-27, in Germany, was given °F).
  */
-fun unitsFor(locale: Locale): Units {
-    val c = locale.country.uppercase(Locale.ROOT)
+fun unitsFor(locale: Locale): Units = unitsForCountry(locale.country)
+
+fun unitsForCountry(country: String): Units {
+    val c = country.uppercase(Locale.ROOT)
     return Units(
         if (c in FAHRENHEIT) TempUnit.F else TempUnit.C,
         if (c in MILES) WindUnit.MPH else WindUnit.KMH,
         if (c in INCHES) RainUnit.IN else RainUnit.MM,
     )
+}
+
+/**
+ * The units of the place a TIME ZONE is ("Europe/Berlin" → metric,
+ * "America/Chicago" → °F, mph, in; "Europe/London" → °C, mph, mm): the zone
+ * Open-Meteo gives with every forecast for a place, or the computer's own.
+ * null when the zone names no place (UTC, Etc/…, blank, unknown).
+ */
+fun unitsForZone(zone: String?): Units? {
+    val z = zone?.trim().orEmpty()
+    if (z.isEmpty() || '/' !in z && z !in ZONE_COUNTRY || z.startsWith("Etc/") || z.startsWith("SystemV/")) return null
+    val country = ZONE_COUNTRY[z] ?: when {
+        z.startsWith("US/") || z.startsWith("America/Indiana/") || z.startsWith("America/Kentucky/") || z.startsWith("America/North_Dakota/") -> "US"
+        else -> ""
+    }
+    return unitsForCountry(country)
+}
+
+/** The zones of the countries whose units differ from metric (every other zone is a metric country's). */
+private val ZONE_COUNTRY: Map<String, String> = buildMap {
+    for (z in listOf(
+        "America/New_York", "America/Detroit", "America/Chicago", "America/Menominee", "America/Denver", "America/Boise",
+        "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "America/Juneau", "America/Sitka", "America/Metlakatla",
+        "America/Yakutat", "America/Nome", "America/Adak", "America/Fort_Wayne", "America/Indianapolis", "America/Knox_IN",
+        "America/Louisville", "America/Shiprock", "Navajo", "Pacific/Honolulu", "Pacific/Johnston",
+    )) put(z, "US")
+    put("America/Puerto_Rico", "PR"); put("Pacific/Guam", "GU"); put("America/St_Thomas", "VI"); put("America/Virgin", "VI")
+    put("Pacific/Pago_Pago", "AS"); put("Pacific/Samoa", "AS"); put("Pacific/Saipan", "MP"); put("Pacific/Midway", "UM"); put("Pacific/Wake", "UM")
+    put("Africa/Monrovia", "LR"); put("America/Nassau", "BS"); put("America/Belize", "BZ"); put("America/Cayman", "KY"); put("Pacific/Palau", "PW")
+    for (z in listOf("Pacific/Chuuk", "Pacific/Truk", "Pacific/Yap", "Pacific/Pohnpei", "Pacific/Ponape", "Pacific/Kosrae")) put(z, "FM")
+    put("Pacific/Majuro", "MH"); put("Pacific/Kwajalein", "MH"); put("Kwajalein", "MH")
+    for (z in listOf("Europe/London", "Europe/Belfast", "Europe/Jersey", "Europe/Guernsey", "Europe/Isle_of_Man", "GB", "GB-Eire")) put(z, "GB")
+    put("Asia/Yangon", "MM"); put("Asia/Rangoon", "MM")
 }
 
 fun percent(v: Float): String = if (v.isNaN()) "–" else "${v.roundToInt()}%"

@@ -1095,6 +1095,17 @@ fun wrapSelection(value: TextFieldValue, wrap: String): TextFieldValue {
 }
 
 /**
+ * EMPTIED ON PURPOSE: one edit took the field from wholly selected text to nothing — a select-all (Ctrl+A, the
+ * menu's Select all) followed by Delete, Backspace or Cut. The note editors (phone and desktop) let an automatic
+ * save write that emptying like any edit (Jim, 2026-11-29: "if its clearly selected all deleted intentionally then
+ * can"); every other way of reaching empty — a run of Backspace (its caret is collapsed), a restore, a reload, sync,
+ * a crash — keeps the never-blank rule. Call with the field's value before the edit and after it.
+ */
+fun emptiedAllAtOnce(before: TextFieldValue, after: TextFieldValue): Boolean =
+    after.text.isEmpty() && before.text.isNotEmpty() &&
+        before.selection.min == 0 && before.selection.max == before.text.length
+
+/**
  * List continuation on Enter: a newline typed on a task/bullet/numbered line
  * carries the marker onto the new line; Enter on an EMPTY marker line clears
  * the marker instead (ends the list) — the behaviour every notes app trains

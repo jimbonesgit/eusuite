@@ -23,6 +23,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
     @Inject lateinit var timerEngine: TimerEngine
     @Inject lateinit var reminderEngine: ReminderEngine
     @Inject lateinit var routineEngine: com.eumeter.app.data.routine.RoutineEngine
+    @Inject lateinit var quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase
 
     override fun onReceive(context: Context, intent: Intent) {
         val metricId = intent.getLongExtra(EXTRA_METRIC_ID, -1L)
@@ -76,7 +77,14 @@ class TimeSignalReceiver : BroadcastReceiver() {
                     ACTION_ROUTINE_FIRE  -> runCatching { routineEngine.onTimeSignal() }
                     ACTION_REMINDER_DONE -> intent.getStringExtra(EXTRA_REMINDER_UID)
                         ?.takeIf { it.isNotBlank() }
-                        ?.let { reminderEngine.respond(it) }
+                        ?.let {
+                            reminderEngine.respond(it)
+                            // DONE GOES OUT AT ONCE (James, 2026-11-30: "marking a notif reminder done on
+                            // mobile, never seemed to sync back to desktop"): the Done button is pressed
+                            // with eumeter closed, so nothing else would write the journal until the app
+                            // was next opened or eusync's periodic pass asked.
+                            runCatching { quickPush.request("reminder-done", force = true) }
+                        }
                 }
             } finally {
                 pending.finish()

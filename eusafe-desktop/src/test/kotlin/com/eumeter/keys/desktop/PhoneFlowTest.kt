@@ -51,6 +51,9 @@ class PhoneFlowTest {
         val clears = mutableListOf<Int>()
 
         override val deviceWord = "phone"
+        /** eusafe › Protect on the stand-in phone (null: none, as before 2026-11-26's record card). */
+        var protectWith: com.eumeter.keys.ui.ProtectPlatform? = null
+        override val protect: com.eumeter.keys.ui.ProtectPlatform? get() = protectWith
         override val quickName = "fingerprint"
         override val quickSwitchLabel = "Unlock with fingerprint"
         override val quickNeedsSecret = false
@@ -713,6 +716,88 @@ class PhoneFlowTest {
         m.unlockPhrase(words)
         waitFor("offer") { m.screen is LockModel.Screen.Quick }
         shot("25-offer-later") { com.eumeter.keys.ui.QuickScreen(m, (m.screen as LockModel.Screen.Quick).phrase) }
+    }
+
+    /** A stand-in phone where eumeter is installed (and answers nothing: no backup is ever really taken here). */
+    private fun phoneWithEumeter(name: String) = phone(name).also { f ->
+        f.protectWith = DesktopProtect(tmp.newFolder("$name-protect"), { _, _, _ -> null }, isInstalled = { it == com.eumeter.common.EuApps.EUMETER },
+            workRoot = tmp.newFolder("$name-work"))
+    }
+
+    /**
+     * 2026-11-26: eusafe leads with keeping eumeter's record safe. The welcome's record door ends its one set-up
+     * step on Protect (not an editor); home's card then asks for ONE next thing — switch it on, then the words —
+     * and the words task under it is not asked twice. No card where eumeter isn't installed.
+     */
+    @Test fun theRecordDoorLeadsToProtectAndHomeAsksOneThingAtATime() {
+        val f = phoneWithEumeter("record")
+        val m = modelOn(f)
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.protect!!.lookInstalled()
+        waitFor("looked") { m.protect!!.lookedInstalled }
+        assertEquals(com.eumeter.keys.ui.RecordStep.SwitchOn, com.eumeter.keys.ui.recordStep(m))
+        m.begin(com.eumeter.keys.ui.DOOR_PROTECT)
+        val phrase = (m.screen as LockModel.Screen.Start).phrase
+        m.startVault(phrase, pin.toCharArray(), finger = false)
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        assertEquals(com.eumeter.keys.ui.DOOR_PROTECT, m.takeStartDoor())
+        val pm = m.protect!!
+        pm.runner.update { it.with("eumeter") { a -> a.copy(on = true, lastOk = System.currentTimeMillis(), lastWhere = "eusync") }.copy(carry = true) }
+        pm.seen(); waitFor("state") { pm.state.app("eumeter").on }
+        assertEquals(com.eumeter.keys.ui.RecordStep.Words, com.eumeter.keys.ui.recordStep(m))
+        m.wordsWritten(); waitFor("kept") { m.record!!.wordsKept }
+        assertEquals(com.eumeter.keys.ui.RecordStep.Done, com.eumeter.keys.ui.recordStep(m))
+        pm.runner.update { it.with("eumeter") { a -> a.copy(lastError = "eumeter didn't answer", lastErrorAt = System.currentTimeMillis() + 1) } }
+        pm.seen(); waitFor("failed") { pm.state.app("eumeter").lastError.isNotEmpty() }
+        assertEquals(com.eumeter.keys.ui.RecordStep.Fix, com.eumeter.keys.ui.recordStep(m))
+
+        val bare = phone("bare")
+        bare.protectWith = DesktopProtect(tmp.newFolder("bare-protect"), { _, _, _ -> null }, isInstalled = { false }, workRoot = tmp.newFolder("bare-work"))
+        val b = modelOn(bare)
+        b.protect!!.lookInstalled(); waitFor("looked") { b.protect!!.lookedInstalled }
+        assertNull("no eumeter here: no card", com.eumeter.keys.ui.recordStep(b))
+    }
+
+    /** The record card's pictures, phone and desktop widths ( -Peusafe.shots=<dir> ). */
+    @Test fun picturesOfTheRecordCard() {
+        val dir = System.getProperty("eusafe.shots")?.let(::File) ?: return
+        dir.mkdirs()
+        fun shot(name: String, w: Int = 720, h: Int = 1560, content: @Composable () -> Unit) {
+            val scene = androidx.compose.ui.ImageComposeScene(w, h, androidx.compose.ui.unit.Density(2f)) {
+                com.eumeter.keys.ui.EuLockTheme {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) { content() }
+                }
+            }
+            try {
+                var t = 0L
+                repeat(4) { scene.render(t); t += 100_000_000; Thread.sleep(150) }
+                File(dir, "record-$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+            } finally { scene.close() }
+        }
+        val f = phoneWithEumeter("recshots")
+        val m = modelOn(f)
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.protect!!.lookInstalled(); waitFor("looked") { m.protect!!.lookedInstalled }
+        shot("01-welcome") { com.eumeter.keys.ui.WelcomeScreen(m) }
+        shot("01w-welcome-desktop", 1800, 1300) { com.eumeter.keys.ui.WelcomeScreen(m) }
+        m.begin(com.eumeter.keys.ui.DOOR_PROTECT)
+        val phrase = (m.screen as LockModel.Screen.Start).phrase
+        m.startVault(phrase, pin.toCharArray(), finger = false)
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        m.takeStartDoor()
+        shot("02-home-off") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
+        val pm = m.protect!!
+        pm.runner.update { it.with("eumeter") { a -> a.copy(on = true, lastOk = System.currentTimeMillis(), lastWhere = "eusync") }.copy(carry = true) }
+        pm.seen(); waitFor("state") { pm.state.app("eumeter").on }
+        runBlocking { m.saveNow(null, EntryDraft(title = "Bank", user = "me@example.org", password = "s3cret")) }
+        waitFor("saved") { m.vault.live.size == 1 }
+        shot("03-home-words") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
+        shot("03w-home-words-desktop", 1800, 1300) { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
+        m.wordsWritten(); waitFor("kept") { m.record!!.wordsKept }
+        shot("04-home-done") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
+        pm.runner.update { it.with("eumeter") { a -> a.copy(lastError = "eumeter didn't answer (is it set up?)", lastErrorAt = System.currentTimeMillis() + 1) } }
+        pm.seen(); waitFor("failed") { pm.state.app("eumeter").lastError.isNotEmpty() }
+        shot("05-home-failed") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
     }
 
     @Test fun aCopiedSecretIsSaidToBeClearedOnce() {

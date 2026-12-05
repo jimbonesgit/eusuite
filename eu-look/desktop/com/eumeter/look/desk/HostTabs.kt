@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.eumeter.desk.EuShell
 import com.eumeter.desk.FamilyOpen
 import com.eumeter.desk.FamilySocket
@@ -40,16 +41,161 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
 
     val guests = TabGuests(app, setOf(How.LINK) + if (X11.possible()) setOf(How.FOLLOWS) else emptySet(),
         changed = { EventQueue.invokeLater { sync() } },
-        removed = { g, _ -> if (g.how == How.GLUED) lane.execute { EuShell.drop(g.lease) }; EventQueue.invokeLater { if (extras.shown == id(g)) extras.shown = null; sync() } })
+        removed = { g, _ -> if (g.how == How.GLUED) lane.execute { EuShell.drop(g.lease) }; EventQueue.invokeLater { if (extras.shown?.substringBefore('#') == id(g)) extras.shown = null; sync() } },
+        notified = { g, n -> notified(g, n) },
+        unnotified = { g, nid -> notes.remove("${id(g)} $nid")?.let { com.eumeter.desk.FamilyNotify.close(it) } })
+
+    /**
+     * A GUEST'S NOTIFICATION, SHOWN AS THIS APP'S OWN (docs/SHARED_TABS.md §19): the guest lives only as a tab here, so
+     * "<guest>: <what>" comes from this app; clicked, this window comes forward with that tab chosen, and the guest
+     * is told (it opens what it was about). The same thing again replaces the one shown.
+     */
+    private val notes = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun notified(g: TabGuests.Guest, n: TabWire.Say.Notify): Boolean {
+        val key = "${id(g)} ${n.id}"
+        val shown = com.eumeter.desk.FamilyNotify.own(app, "${g.owner}: ${n.title}", n.body, n.urgent, replaces = notes[key] ?: 0L, click = {
+            notes.remove(key)
+            EventQueue.invokeLater {
+                com.eumeter.desk.SelfWindow.raise()
+                val now = by(id(g)) ?: return@invokeLater
+                val sub = n.sub?.takeIf { s -> now.subs.any { it.id == s } } ?: now.subs.firstOrNull { it.on }?.id
+                pick(if (sub != null) "${id(now)}#$sub" else id(now))
+            }
+            lane.execute { guests.clicked(g.owner, g.tab, n.id) }
+        })
+        if (shown != null) { if (notes.size > 200) notes.clear(); notes[key] = shown }
+        return true
+    }
+
+    // ── ANOTHER PROGRAM'S WINDOW AS A TAB HERE (docs/SHARED_TABS.md §21, §22) ──────────────────────────────────────
+    // Held by eushell (a key only this app and eushell know); its strip entry is "window <key>", among the guests. Ways in:
+    // the window dragged onto the strip by its title bar (eushell `winhover` / `windrop`), the +'s right-click menu or a
+    // tab's "Bring in a window…" (eushell `others` / `adopt`), another family app's strip (`offer` of owner "window",
+    // eushell's ticket). Closing its tab closes the window as its own ✕ would (it may ask first; the tab stays until it has
+    // gone); "Give the window back" or dragging the tab out over nothing of the family makes it its own window again.
+    class Win(val key: String, val title: String, val program: String, val entry: String, val icon: String)
+    private val wins = LinkedHashMap<String, Win>()        // UI thread only
+    private val order = ArrayList<String>()                 // UI thread only: strip ids of the guests, in the order shown
+    private val closingWins = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+    private val sid = "h" + java.util.UUID.randomUUID().toString().replace("-", "").take(20)
+    @Volatile private var lastStrip: IntArray? = null
+    @Volatile private var stripWindow = 0L
+    /** Pixels per dp of the window (eushell counts in the desktop's own, unscaled pixels). */
+    @Volatile var density = 1f
+    private fun winId(k: String) = "window $k"
+    private fun winOf(id: String?): Win? = id?.takeIf { it.startsWith("window ") }?.let { wins[it.removePrefix("window ")] }
+    private fun newKey() = java.util.UUID.randomUUID().toString().replace("-", "")
+
+    private fun addWin(o: EuShell.Other, at: Int? = null, show: Boolean = true) {
+        val w = Win(o.key, o.title, o.program, o.entry, o.icon)
+        wins[w.key] = w
+        val id = winId(w.key)
+        order.remove(id)
+        val guestsNow = extras.guests.map { it.id }.filter { it != id }
+        val before = at?.let { guestsNow.getOrNull(it) }
+        val i = before?.let { order.indexOf(it) }?.takeIf { it >= 0 }
+        if (i != null) order.add(i, id) else order.add(id)
+        sync()
+        if (show) { extras.shown = id; com.eumeter.desk.SelfWindow.raise() }
+    }
+
+    private fun removeWin(key: String) {
+        val id = winId(key)
+        wins.remove(key) ?: return
+        order.remove(id)
+        closingWins.remove(key)
+        if (extras.shown == id) extras.shown = null
+        sync()
+    }
+
+    /** The windows to bring in (the +'s right-click menu). */
+    private fun plusMenu(): List<Pair<String, () -> Unit>> {
+        val list = EuShell.others() ?: return listOf("Bringing in a window needs eushell (the family's GNOME extension)" to {})
+        if (list.isEmpty()) return listOf("No other program's window is open" to {})
+        return list.map { o -> "Bring in: ${o.title.ifEmpty { o.program }}${if (o.program.isNotEmpty() && o.program != o.title) " — ${o.program}" else ""}" to {
+            lane.execute { val a = EuShell.adopt(newKey(), o.id); EventQueue.invokeLater { if (a != null) addWin(a) else say("That window couldn't be brought in.") } }
+        } }
+    }
+
+    private fun closeWin(w: Win) {
+        val id = winId(w.key)
+        extras.shown = id
+        if (!closingWins.add(w.key)) return
+        lane.execute {
+            when (EuShell.close(w.key)) {
+                "gone" -> EventQueue.invokeLater { removeWin(w.key) }
+                // an eushell before 3 cannot close it: given back, never lost
+                "unknown", "no" -> { EuShell.giveBack(w.key); EventQueue.invokeLater { removeWin(w.key) } }
+                else -> {
+                    // gone at once (most programs) or after its own question; cancelled: the tab stays
+                    for (i in 0 until 40) {
+                        Thread.sleep(if (i < 10) 150 else 500)
+                        if (EuShell.alive(w.key)?.first == false) { EventQueue.invokeLater { removeWin(w.key) }; return@execute }
+                    }
+                    closingWins.remove(w.key)
+                }
+            }
+        }
+    }
+
+    private val heard: (JSONObject) -> Unit = { e ->
+        val key = e.optString("key")
+        when (e.optString("act")) {
+            "winhover" -> if (e.optString("sid") == sid) EventQueue.invokeLater { extras.incoming = if (e.optBoolean("out")) null else e.optInt("x") * density }
+            "windrop" -> if (e.optString("sid") == sid) {
+                val at = extras.incomingAt
+                EventQueue.invokeLater { extras.incoming = null }
+                lane.execute { val a = EuShell.claim(key); EventQueue.invokeLater { if (a != null) addWin(a, at) } }
+            }
+            "winout" -> EventQueue.invokeLater { removeWin(key) }
+            "winwant" -> EventQueue.invokeLater { if (wins.containsKey(key)) { com.eumeter.desk.SelfWindow.raise(); extras.shown = winId(key) } }
+        }
+    }
+
+    /** Every 2 s: each window still there (its title kept up), and the strip said again (eushell may have started since). */
+    private fun lookAtWins() {
+        val keys = java.util.concurrent.CompletableFuture<List<Win>>()
+        EventQueue.invokeLater { keys.complete(wins.values.toList()) }
+        for (w in runCatching { keys.get(2, TimeUnit.SECONDS) }.getOrDefault(emptyList())) {
+            if (w.key in closingWins) continue
+            val a = EuShell.alive(w.key) ?: continue
+            if (!a.first) EventQueue.invokeLater { removeWin(w.key) }
+            else if (a.second.isNotEmpty() && a.second != w.title) EventQueue.invokeLater { wins[w.key]?.let { wins[w.key] = Win(it.key, a.second, it.program, it.entry, it.icon); sync() } }
+        }
+        lastStrip?.let { r -> EuShell.strip(sid, stripWindow, r[0], r[1], r[2], r[3]) }
+    }
+
+    /** Where the strip is in [window] (dp), for a window dragged over it; null: none on screen. */
+    fun strip(window: Long, r: IntArray?) {
+        lane.execute {
+            if (r == null) { if (lastStrip != null) EuShell.stripGone(sid); lastStrip = null; return@execute }
+            if (lastStrip?.contentEquals(r) == true && stripWindow == window) return@execute
+            lastStrip = r; stripWindow = window
+            EuShell.strip(sid, window, r[0], r[1], r[2], r[3])
+        }
+    }
 
     @Volatile private var closed = false
     private fun id(g: TabGuests.Guest) = "${g.owner} ${g.tab}"
-    private fun by(id: String) = guests.all.firstOrNull { id(it) == id }
+    /** A strip entry's guest: an entry is a guest, or one of its own tabs (`<guest>#<sub>`, ONE ROW OF TABS). */
+    private fun by(id: String) = guests.all.firstOrNull { id(it) == id.substringBefore('#') }
+    private fun subOf(id: String): String? = id.substringAfter('#', "").ifEmpty { null }
+    @Volatile private var picked = 0L
 
     init {
-        extras.onPick = ::pick
-        extras.onClose = { id -> by(id)?.let { g -> lane.execute { guests.giveBack(g.owner, g.tab, close = true) } } }
-        extras.guestMenu = { id -> by(id)?.let(::menu).orEmpty() }
+        extras.guestIcon = { owner -> familyIcon(owner) }
+        extras.windowIcon = { f -> fileIcon(f) }
+        extras.plusMenu = ::plusMenu
+        extras.onPick = { id -> if (winOf(id) != null) { extras.dragging = false; extras.shown = id } else pick(id) }
+        extras.onClose = { id -> winOf(id)?.let(::closeWin) ?: by(id)?.let { g ->
+            val sub = subOf(id)
+            // one of the guest's own tabs, others still here: that one closes there; the last: the guest closes
+            if (sub != null && g.subs.size > 1) lane.execute { guests.sub(g.owner, g.tab, "shut", sub) }
+            else lane.execute { guests.giveBack(g.owner, g.tab, close = true) }
+        } }
+        extras.guestMenu = { id -> winOf(id)?.let { w -> listOf("Give the window back" to { lane.execute { EuShell.giveBack(w.key) }; removeWin(w.key) }, "Close" to { closeWin(w) }) } ?: by(id)?.let(::menu).orEmpty() }
+        EuShell.hear(heard)
+        lane.scheduleWithFixedDelay({ runCatching { lookAtWins() } }, 2_000, 2_000, TimeUnit.MILLISECONDS)
         lane.execute { guests.restore(read(kept)) }
         lane.scheduleWithFixedDelay({ runCatching { guests.tick() } }, TabWire.HERE_MS, TabWire.HERE_MS, TimeUnit.MILLISECONDS)
         lane.execute { refreshHows() }
@@ -60,14 +206,28 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
     }
 
     private fun menu(g: TabGuests.Guest): List<Pair<String, () -> Unit>> = buildList {
+        if (!g.asleep && g.subs.isNotEmpty()) add("New ${g.owner} tab" to { lane.execute { guests.sub(g.owner, g.tab, "new", null) } })
         if (!g.asleep) add("Move back to ${g.owner}" to { lane.execute { guests.giveBack(g.owner, g.tab) } })
         if (g.pin == null) add("Pin here" to { lane.execute { if (!guests.pin(g.owner, g.tab, true)) EventQueue.invokeLater { say("${g.owner} can't keep this tab pinned.") } } })
         else add("Unpin" to { lane.execute { guests.pin(g.owner, g.tab, false) } })
         add("Close" to { lane.execute { guests.giveBack(g.owner, g.tab, close = true) } })
     }
 
+    /** The guest [id] back to its own app (dragged out of the strip and let go over no family window). */
+    fun giveBack(id: String) {
+        // a window's tab let go over nothing of the family: the window is its own again, where it was let go
+        winOf(id)?.let { w -> lane.execute { EuShell.giveBack(w.key, pointer = true) }; EventQueue.invokeLater { removeWin(w.key) }; return }
+        by(id)?.let { g -> lane.execute { guests.giveBack(g.owner, g.tab) } }
+    }
+
     /** A family app's tab was dropped here, or handed over ("Move to…"); [then] on the UI thread, true when it came. */
     fun take(drag: String, then: (Boolean) -> Unit = {}) = lane.execute {
+        // another program's window, passed on from another family app's strip: taken by eushell's ticket
+        EuShell.windowDrag(drag)?.let { ticket ->
+            val a = EuShell.claimTicket(ticket)
+            EventQueue.invokeLater { if (a != null) addWin(a); then(a != null) }
+            return@execute
+        }
         refreshHows()
         val g = guests.take(drag)
         EventQueue.invokeLater { sync(); if (g != null) extras.shown = id(g); then(g != null) }
@@ -87,7 +247,13 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
     private fun pick(id: String) {
         extras.dragging = false
         val g = by(id) ?: return
-        if (!g.asleep) { extras.shown = id; if (g.how == How.LINK) lane.execute { guests.place(g.owner, g.tab, TabWire.Place(0, 0, 0, 0, 0, true)) }; return }
+        if (!g.asleep) {
+            extras.shown = id
+            lane.execute { guests.seen(g.owner, g.tab) }
+            subOf(id)?.let { s -> picked = System.currentTimeMillis(); lane.execute { guests.sub(g.owner, g.tab, "pick", s) } }
+            if (g.how == How.LINK) lane.execute { guests.place(g.owner, g.tab, TabWire.Place(0, 0, 0, 0, 0, true)) }
+            return
+        }
         lane.execute {
             refreshHows()
             val started = !FamilySocket.isRunning(g.owner) && start(g.owner)
@@ -99,17 +265,39 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
     }
 
     /** The answer to one `tab` line on this app's socket. */
-    fun answer(req: JSONObject): JSONObject? =
-        if (req.optString("act") == "offer") { take(req.optString("drag")); FamilySocket.ok(app) } else guests.answer(req)
+    fun answer(req: JSONObject, owner: OwnerTabs? = null, lender: com.eumeter.desk.TabLender? = owner?.lender, listed: (() -> List<com.eumeter.desk.TabLender.Tab>)? = null): JSONObject? =
+        com.eumeter.desk.TabDoor.answer(req, app, lender, take = { take(it) }, listed = listed, guests = guests)
 
     private fun sync() {
-        extras.guests = guests.all.map { StripExtras.Guest(id(it), it.title, it.asleep) }
+        val inView = extras.shown?.substringBefore('#')
+        // an orb that comes while the guest is the one in view is seen already
+        guests.all.firstOrNull { it.badge && id(it) == inView }?.let { g -> lane.execute { guests.seen(g.owner, g.tab) } }
+        // ONE ROW OF TABS: the guest in view follows the owner's own open tab (a mail opened in a tab of its own there),
+        // unless the person just chose one here
+        guests.all.firstOrNull { id(it) == inView && it.subs.isNotEmpty() }?.let { g ->
+            val on = g.subs.firstOrNull { it.on } ?: g.subs.first()
+            val now = subOf(extras.shown ?: "")
+            if (now == null || g.subs.none { it.id == now } || (now != on.id && System.currentTimeMillis() - picked > 900)) extras.shown = "${id(g)}#${on.id}"
+        }
+        val family = guests.all.flatMap { g ->
+            if (g.subs.isEmpty()) listOf(StripExtras.Guest(id(g), g.title, g.asleep, g.owner, g.badge && id(g) != inView))
+            else g.subs.mapIndexed { i, s ->
+                val orbHere = (s.fixed || (i == 0 && g.subs.none { it.fixed }))
+                StripExtras.Guest("${id(g)}#${s.id}", s.title, g.asleep, g.owner, g.badge && id(g) != inView && orbHere, fixed = s.fixed && g.subs.size > 1)
+            }
+        }
+        val windows = wins.values.map { w -> StripExtras.Guest(winId(w.key), w.title.ifEmpty { w.program }, iconFile = w.icon.ifEmpty { null }) }
+        // (a window's tab keeps the place it was dropped at among the guests; a family guest's place is where it came)
+        val all = family + windows
+        for (g in all) if (g.id !in order) order.add(g.id)
+        order.retainAll(all.map { it.id }.toSet())
+        extras.guests = all.sortedBy { g -> order.indexOf(g.id).let { if (it < 0) Int.MAX_VALUE else it } }
         if (!closed) keep(write(guests.all.filter { it.pin != null }))
     }
 
     /** Where the page of the guest in view stands; every other guest's is out of view. */
     fun place(window: Long, left: Int, top: Int, right: Int, bottom: Int, inView: Boolean) {
-        val shown = extras.shown
+        val shown = extras.shown?.substringBefore('#')
         lane.execute {
             guests.all.filter { !it.asleep && it.how != How.LINK }.forEach { g ->
                 val at = TabWire.Place(window, left, top, right, bottom, inView && id(g) == shown)
@@ -118,15 +306,124 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
                 if (g.how == How.GLUED) EuShell.host(g.lease, at)
                 guests.place(g.owner, g.tab, at)
             }
-            placed.keys.retainAll(guests.all.map { id(it) }.toSet())
+            // the windows held here: the one in view laid over the page, every other out of sight
+            val ws = java.util.concurrent.CompletableFuture<List<String>>()
+            EventQueue.invokeLater { ws.complete(wins.keys.toList()) }
+            val keys = runCatching { ws.get(2, TimeUnit.SECONDS) }.getOrDefault(emptyList())
+            for (k in keys) {
+                val at = TabWire.Place(window, left, top, right, bottom, inView && shown == winId(k))
+                if (placed[winId(k)] == k to at) continue
+                placed[winId(k)] = k to at
+                EuShell.host(k, at, focus = at.shown)
+            }
+            placed.keys.retainAll(guests.all.map { id(it) }.toSet() + keys.map { winId(it) })
         }
     }
 
     /** What dragging a guest on carries. */
-    fun dragOf(id: String): TabWire.Drag? = by(id)?.let { guests.drag(it.owner, it.tab) }
+    fun dragOf(id: String): TabWire.Drag? {
+        // a window held here: eushell's ticket for it, which the app it is let go over claims it by (§22)
+        winOf(id)?.let { w -> val t = EuShell.pass(w.key) ?: return null; return TabWire.Drag(EuShell.WINDOW, "w-" + w.key.take(16), t) }
+        return by(id)?.let { guests.drag(it.owner, it.tab) }
+    }
 
-    /** This app closes: what is awake goes home (a pinned one stays in the settings). */
-    fun closing() { val pinned = write(guests.all.filter { it.pin != null }); closed = true; keep(pinned); runCatching { lane.submit { guests.closing() }.get(3, TimeUnit.SECONDS) } }
+    /**
+     * This app's window closes (its ✕, its last tab's ✕, Quit): CLOSING A WINDOW CLOSES WHAT IS IN IT (docs/SHARED_TABS.md
+     * §25, Jim 2026-12-02: "so just closes everything that's in the window you hit x on"). Every guest is closed in its
+     * owner as its tab's ✕ would (the owner closes when that was all it had; a pinned one stays in the settings, asleep);
+     * every other program's window held here is asked to close as its own ✕ asks. Each is first said `ending` to eushell, so
+     * nothing is seen on its way out; a window still asking something when this program has gone is shown with its question.
+     * A host that can wait for those questions calls [closeThen] first. A crash says none of this: eushell and the owners'
+     * leases give everything back, as before.
+     */
+    fun closing() = closingAll(close = true)
+
+    /** The window is only made again (eufiles' bar switched): what is in it goes home instead, to be brought back. */
+    fun givingBack() = closingAll(close = false)
+
+    private fun closingAll(close: Boolean) {
+        val ws = java.util.concurrent.CompletableFuture<List<String>>()
+        if (EventQueue.isDispatchThread()) ws.complete(wins.keys.toList()) else EventQueue.invokeLater { ws.complete(wins.keys.toList()) }
+        runCatching { ws.get(1, TimeUnit.SECONDS) }.getOrNull()?.forEach { k -> if (close) { EuShell.ending(k); EuShell.close(k) } else EuShell.giveBack(k) }
+        EuShell.unhear(heard)
+        lastStrip = null; runCatching { EuShell.stripGone(sid) }
+        if (close) guests.all.filter { !it.asleep && it.how == How.GLUED }.forEach { runCatching { EuShell.ending(it.lease) } }
+        closingPinned(close)
+    }
+    private fun closingPinned(close: Boolean) {
+        val pinned = write(guests.all.filter { it.pin != null }); closed = true; keep(pinned)
+        // each owner told at once, each on a thread of its own (never the lane, which may be waiting for this very thread),
+        // and waited for a moment: this program is about to end, and a word not yet said would be lost with it
+        val awake = guests.all.filter { !it.asleep }
+        val told = awake.map { g -> Thread({ runCatching { guests.giveBack(g.owner, g.tab, close) } }, "eu-$app-closing-${g.owner}").apply { isDaemon = true; start() } }
+        val until = System.currentTimeMillis() + 4_000
+        for (t in told) runCatching { t.join((until - System.currentTimeMillis()).coerceAtLeast(1)) }
+    }
+
+    /**
+     * Everything in this app's window closes while the app goes on (euweather to its tray, eumessages still listening): as
+     * [closing], but this stays a host (a pinned guest sleeps here, woken when chosen again). After [closeThen].
+     */
+    fun closeHere() {
+        for (k in wins.keys.toList()) { EuShell.ending(k); lane.execute { EuShell.close(k) }; removeWin(k) }
+        val awake = guests.all.filter { !it.asleep }
+        lane.execute {
+            for (g in awake) {
+                if (g.how == How.GLUED) runCatching { EuShell.ending(g.lease) }
+                if (g.pin != null) { guests.closeAsleep(g.owner, g.tab); if (g.how == How.GLUED) EuShell.drop(g.lease) }
+                else guests.giveBack(g.owner, g.tab, close = true)
+            }
+        }
+        extras.shown = null
+    }
+
+    @Volatile private var closingFlow = false
+
+    /**
+     * CLOSING A WINDOW CLOSES WHAT IS IN IT (§25), for a host that can wait (UI thread): every other program's window held
+     * here is asked to close, one at a time, its tab chosen and this window in front, exactly as its tab's ✕ asks. All
+     * gone: [then], on the UI thread (the caller's own closing: [closing] and the end of its window). Its question is waited
+     * for: one in a window of its own (eushell 5 says `asking`) as long as it is open, the window counting as staying 1.5 s
+     * after it went (Cancel); one drawn inside the program's window (libadwaita's), which only the person sees, while its
+     * tab stays the one chosen, up to a minute. One that stays: nothing more closes, this window stays with that tab chosen
+     * (the windows already closed stay closed). Asked again meanwhile: the window is asked again. Nothing held: [then] at once.
+     */
+    fun closeThen(then: () -> Unit) {
+        val ws = wins.values.toList()
+        if (ws.isEmpty()) { then(); return }
+        // asked again while waiting: the window waited for is asked again, as a second press of its own ✕
+        if (closingFlow) { closingWins.toList().forEach { k -> lane.execute { EuShell.close(k) } }; return }
+        closingFlow = true
+        Thread({
+            val ok = runCatching { ws.all { closeAndWait(it) } }.getOrDefault(false)
+            closingFlow = false
+            EventQueue.invokeLater { if (ok) then() }
+        }, "eu-$app-closing").apply { isDaemon = true }.start()
+    }
+
+    /** [w] asked to close, waited for (off the UI thread): true once it has gone, false when it stays. */
+    private fun closeAndWait(w: Win): Boolean {
+        val shownNow = java.util.concurrent.CompletableFuture<Boolean>()
+        EventQueue.invokeLater { if (!wins.containsKey(w.key)) shownNow.complete(false) else { extras.shown = winId(w.key); com.eumeter.desk.SelfWindow.raise(); shownNow.complete(true) } }
+        if (runCatching { shownNow.get(2, TimeUnit.SECONDS) }.getOrDefault(true) == false) return true   // gone meanwhile
+        closingWins.add(w.key)
+        when (EuShell.close(w.key)) {
+            "gone" -> { EventQueue.invokeLater { removeWin(w.key) }; return true }
+            // an eushell before 3 cannot close it: given back, never lost
+            "unknown" -> { EuShell.giveBack(w.key); EventQueue.invokeLater { removeWin(w.key) }; return true }
+            "no" -> { closingWins.remove(w.key); return false }
+        }
+        var asked = false
+        var quiet = System.currentTimeMillis()
+        while (true) {
+            Thread.sleep(150)
+            val s = EuShell.closingState(w.key)
+            if (s != null && !s.first) { EventQueue.invokeLater { removeWin(w.key) }; return true }
+            if (s?.second == true) { asked = true; quiet = System.currentTimeMillis(); continue }
+            val since = System.currentTimeMillis() - quiet
+            if (if (asked) since > 1_500 else extras.shown != winId(w.key) || since > 60_000) { closingWins.remove(w.key); return false }
+        }
+    }
 
     /** The window is gone: no more words (after [closing], or before another window takes over). */
     fun stop() { lane.shutdown() }
@@ -151,6 +448,26 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
     }
 }
 
+/** A family app's own icon as its install laid it (a Java app's /opt/<app>/lib/<app>.png, a Mozilla one's in the icon
+ *  theme), for its tabs in a strip. Only shown, never changed. Read once per app. */
+private val icons = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<androidx.compose.ui.graphics.painter.Painter>>()
+fun familyIcon(app: String): androidx.compose.ui.graphics.painter.Painter? = icons.getOrPut(app) {
+    val data = System.getenv("XDG_DATA_HOME") ?: (System.getProperty("user.home") + "/.local/share")
+    val ways = listOf("/opt/$app/lib/$app.png") + listOf(64, 48, 128, 32).flatMap { listOf("$data/icons/hicolor/${it}x$it/apps/$app.png", "/usr/share/icons/hicolor/${it}x$it/apps/$app.png") }
+    val f = if (TabWire.isApp(app)) ways.map { java.io.File(it) }.firstOrNull { it.isFile } else null
+    java.util.Optional.ofNullable(f?.let { runCatching { androidx.compose.ui.graphics.painter.BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) }.getOrNull() })
+}.orElse(null)
+
+/** A program's icon from its file (PNG or SVG, as the icon theme has it), for the tab holding its window. Read once per file. */
+private val fileIcons = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<androidx.compose.ui.graphics.painter.Painter>>()
+fun fileIcon(path: String): androidx.compose.ui.graphics.painter.Painter? = fileIcons.getOrPut(path) {
+    val f = java.io.File(path).takeIf { it.isFile && it.length() < 4_000_000 }
+    java.util.Optional.ofNullable(f?.let { runCatching {
+        if (path.endsWith(".svg")) f.inputStream().use { androidx.compose.ui.res.loadSvgPainter(it, androidx.compose.ui.unit.Density(1f)) }
+        else androidx.compose.ui.graphics.painter.BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(f.readBytes()).toComposeImageBitmap())
+    }.getOrNull() })
+}.orElse(null)
+
 /** A drag let go over nothing is not always said to be over: the pointer back here with no button down says so. */
 fun Modifier.dragsEndHere(x: StripExtras): Modifier = pointerInput(x) {
     awaitPointerEventScope {
@@ -166,23 +483,32 @@ fun Modifier.dragsEndHere(x: StripExtras): Modifier = pointerInput(x) {
 fun HostTabsPlacing(host: HostTabs, window: Frame) {
     val x = host.extras
     val density = LocalDensity.current.density
-    var away by remember(window) { mutableStateOf(window.extendedState and Frame.ICONIFIED != 0) }
+    // away: minimised, or hidden (a window closed to the tray or, eumessages, closed while it keeps listening): the guest's
+    // page is put aside with it and comes back when the window does, never left on screen without its host
+    fun awayNow() = window.extendedState and Frame.ICONIFIED != 0 || !window.isVisible
+    var away by remember(window) { mutableStateOf(awayNow()) }
     var size by remember(window) { mutableStateOf(window.contentSize()) }
     DisposableEffect(window) {
-        val s = java.awt.event.WindowStateListener { away = window.extendedState and Frame.ICONIFIED != 0 }
+        val s = java.awt.event.WindowStateListener { away = awayNow() }
         val c = object : java.awt.event.ComponentAdapter() {
             override fun componentResized(e: java.awt.event.ComponentEvent?) { size = window.contentSize() }
-            override fun componentShown(e: java.awt.event.ComponentEvent?) { size = window.contentSize() }
+            override fun componentShown(e: java.awt.event.ComponentEvent?) { size = window.contentSize(); away = awayNow() }
+            // said here, not by the effect below: a hidden window's composition waits for frames it no longer gets
+            override fun componentHidden(e: java.awt.event.ComponentEvent?) { away = awayNow(); runCatching { host.place(X11.windowId(window) ?: 0L, 0, 0, 0, 0, false) } }
         }
         window.addWindowStateListener(s); window.addComponentListener(c)
-        onDispose { window.removeWindowStateListener(s); window.removeComponentListener(c) }
+        // the window itself gone while the app goes on (euweather to its tray): no guest's page stays on screen
+        onDispose { window.removeWindowStateListener(s); window.removeComponentListener(c); runCatching { host.place(0L, 0, 0, 0, 0, false) } }
     }
     val strip = x.strip
     LaunchedEffect(strip, size, away, x.shown, x.menuOpen, x.dragging, x.guests) {
         val r = strip
         val id = X11.windowId(window) ?: 0L
-        if (r == null) { host.place(id, 0, 0, 0, 0, false); return@LaunchedEffect }
+        host.density = density
+        if (r == null) { host.place(id, 0, 0, 0, 0, false); host.strip(id, null); return@LaunchedEffect }
         fun dp(v: Float) = kotlin.math.round(v / density).toInt().coerceAtLeast(0)
+        // where the strip is, for a window dragged over it by its title bar (§22); none while the window is away
+        host.strip(id, if (away) null else intArrayOf(dp(r.left), dp(r.top), dp(r.width), dp(r.height)))
         host.place(id, dp(r.left), dp(r.bottom), (size.width - dp(r.right)).coerceAtLeast(0), 0, !away && !x.menuOpen && !x.dragging)
     }
 }

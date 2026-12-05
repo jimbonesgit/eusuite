@@ -199,7 +199,9 @@ fun euSwitchColors(): SwitchColors = MaterialTheme.colorScheme.let { c ->
 /** Material's Switch in the family's colours ([euSwitchColors]). Every switch in the family is this one. */
 @Composable
 fun EuSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) =
-    Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled, colors = euSwitchColors())
+    // on the desktop at GNOME's size (EuDesk.SwitchScale), not the phone's 52 x 32
+    Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = euDeskSwitch(modifier),
+        enabled = enabled, colors = euSwitchColors())
 
 /** A settings switch: the label (and what it does, muted) on the left, the switch at the end. The whole row flips it. */
 @Composable
@@ -303,7 +305,7 @@ fun EuGearMenuItems(
     val scope = remember(style) { EuGearMenuScope(style) { closeNow() } }
     scope.items()
     HorizontalDivider()
-    DropdownMenuItem(text = { EuLabel("Open settings", style = style) }, onClick = { close(); onOpenSettings() })
+    EuMenuItem(text = { EuLabel("Open settings", style = style) }, onClick = { close(); onOpenSettings() })
 }
 
 /** What goes in an [EuGearMenu] above "Open settings". */
@@ -311,7 +313,7 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
     /** On or off, flipped where it stands; the menu stays open so several can be set in one visit. */
     @Composable
     fun Switch(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-        DropdownMenuItem(
+        EuMenuItem(
             text = { EuLabel(label, style = style) },
             onClick = { onChange(!checked) },
             enabled = enabled,
@@ -330,7 +332,7 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
     @Composable
     fun Choice(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         var unfolded by remember { mutableStateOf(false) }
-        DropdownMenuItem(
+        EuMenuItem(
             text = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     EuLabel(label, style = style)
@@ -347,7 +349,7 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
             } else null,
         )
         if (unfolded) options.forEachIndexed { i, name ->
-            DropdownMenuItem(
+            EuMenuItem(
                 text = {
                     EuLabel(name, color = if (i == selected) MaterialTheme.colorScheme.primary else Color.Unspecified, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 16.dp))
                 },
@@ -366,7 +368,7 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
      */
     @Composable
     fun View(listView: Boolean, label: String = "View", onChange: (listView: Boolean) -> Unit) {
-        DropdownMenuItem(
+        EuMenuItem(
             text = { EuLabel(label, style = style) },
             onClick = { onChange(!listView) },
             trailingIcon = { EuViewPick(listView = listView, onChange = onChange) },
@@ -383,7 +385,7 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
     fun <K> Sort(sort: EuSort<K>, keys: List<EuSortKey<K>>, label: String = "Sort by", onSort: (EuSort<K>) -> Unit) {
         var unfolded by remember { mutableStateOf(false) }
         val current = keys.firstOrNull { it.key == sort.key }
-        DropdownMenuItem(
+        EuMenuItem(
             text = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     EuLabel(label, style = style)
@@ -400,7 +402,7 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
         )
         if (unfolded) keys.forEach { k ->
             val on = k.key == sort.key
-            DropdownMenuItem(
+            EuMenuItem(
                 text = {
                     EuLabel(k.label, color = if (on) MaterialTheme.colorScheme.primary else Color.Unspecified, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 16.dp))
                 },
@@ -415,7 +417,7 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
     /** A plain act: does it and closes the menu. */
     @Composable
     fun Action(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-        DropdownMenuItem(text = { EuLabel(label, style = style) }, onClick = { close(); onClick() }, enabled = enabled)
+        EuMenuItem(text = { EuLabel(label, style = style) }, onClick = { close(); onClick() }, enabled = enabled)
     }
 
     /** Between groups of quick items. */

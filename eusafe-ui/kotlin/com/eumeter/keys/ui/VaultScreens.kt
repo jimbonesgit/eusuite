@@ -156,8 +156,8 @@ sealed interface Route {
     /** A scanned one-time-code key (or an authenticator app's export), waiting to be placed. */
     data object PlaceCode : Route
     /** eusafe › Protect (backups of the family's apps) and its restore. */
-    data object Protect : Route
-    data object Restore : Route
+    class Protect(val fromHome: Boolean = false) : Route
+    class Restore(val fromHome: Boolean = false) : Route
 }
 
 @Composable
@@ -167,7 +167,7 @@ fun OpenVault(model: LockModel) {
     val resumed = remember { model.takeParked() }
     var route by remember {
         mutableStateOf<Route>(resumed?.let { Route.Edit(it.uid, it.draft.kind, resume = it.draft) }
-            ?: model.takeStartDoor()?.let { Route.Edit(null, it) } ?: Route.List)
+            ?: model.takeStartDoor()?.let { if (it == DOOR_PROTECT) Route.Protect(fromHome = true) else Route.Edit(null, it) } ?: Route.List)
     }
     if (resumed != null) LaunchedEffect(Unit) { model.notice = "What you hadn't saved is back. Save to keep it." }
     // A key scanned while not in a login's editor (the editor takes it itself): ask where it goes.
@@ -212,8 +212,8 @@ fun OpenVault(model: LockModel) {
         is Route.Words -> WordsFlow(model, done = { route = if (r.fromHome) Route.List else Route.Recovery })
         is Route.Backup -> BackupFolderScreen(model, back = { route = if (r.fromHome) Route.List else Route.Recovery })
         is Route.Fill -> FillPage(model, back = { model.fillAnswered(); route = if (r.fromHome) Route.List else Route.Settings })
-        Route.Protect -> ProtectPage(model, back = settings, restore = { route = Route.Restore })
-        Route.Restore -> RestorePage(model, back = { route = Route.Protect })
+        is Route.Protect -> ProtectPage(model, back = if (r.fromHome) home else settings, restore = { route = Route.Restore(r.fromHome) })
+        is Route.Restore -> RestorePage(model, back = { route = Route.Protect(r.fromHome) })
         is Route.Import -> ImportPage(model, back = { route = if (r.fromHome) Route.List else Route.Settings })
         Route.Export -> ExportPage(model, back = settings)
         Route.PlaceCode -> when {
@@ -239,7 +239,9 @@ fun FolderBanner(model: LockModel, go: (Route) -> Unit = {}) {
     // One task at a time: the words first (their errand ends at the folder), then the folder. Neither is put before
     // the doors of a vault that holds nothing yet: the first minute is for keeping the first thing, and nothing is at risk.
     if (model.vault.versionCount == 0) return
-    if (r != null && !r.wordsKept) {
+    // The record card above asks for the words itself when they are its next step: one ask, not two.
+    if (r != null && !r.wordsKept && recordStep(model) == RecordStep.Words) Unit
+    else if (r != null && !r.wordsKept) {
         Task(Icons.Outlined.Edit, "Write down your recovery words",
             "Until you do, what you keep here opens only on this $d, with your ${model.typedWord}" + (if (model.hasFinger) " (or fingerprint)" else "") + ". " +
                 "Forget it, or lose or break the $d, and it is all gone for good. Three minutes, pen and paper.") { go(Route.Words(fromHome = true)) }
@@ -263,7 +265,7 @@ fun FolderBanner(model: LockModel, go: (Route) -> Unit = {}) {
 @Composable
 private fun SearchField(query: String, onChange: (String) -> Unit, label: String = "Search",
                         requester: androidx.compose.ui.focus.FocusRequester? = null, onFocus: (Boolean) -> Unit = {}) {
-    OutlinedTextField(query, onChange, label = { Label(label) }, singleLine = true,
+    com.eumeter.look.EuOutlinedTextField(query, onChange, label = { Label(label) }, singleLine = true,
         modifier = Modifier.fillMaxWidth().let { if (requester != null) it.focusRequester(requester) else it }.onFocusChanged { onFocus(it.isFocused) },
         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
         trailingIcon = { if (query.isNotEmpty()) IconAction(Icons.Outlined.Close, "Clear the search", onClick = { onChange("") }) })
@@ -366,6 +368,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             }
         }
     }) {
+        RecordCard(model, go)
         FolderBanner(model, go)
         if (all.isEmpty()) {
             Text("What would you like to keep safe?", style = MaterialTheme.typography.titleLarge)
@@ -790,10 +793,10 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         FilledTonalButton(onClick = saveNow, enabled = canSave, modifier = Modifier.padding(end = 8.dp)) { Label("Save") }
     }) {
         if (model.readOnly) Warning("This vault was written by a newer eusafe. Nothing can be saved until eusafe is updated.")
-        OutlinedTextField(title, { title = it }, label = { Label(if (isNote) "What it is" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        com.eumeter.look.EuOutlinedTextField(title, { title = it }, label = { Label(if (isNote) "What it is" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (!isNote) {
-            OutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(password, { password = it }, label = { Label("Password") }, singleLine = true,
+            com.eumeter.look.EuOutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            com.eumeter.look.EuOutlinedTextField(password, { password = it }, label = { Label("Password") }, singleLine = true,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth(),
                 trailingIcon = {
@@ -804,8 +807,8 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
                     }
                 })
             TextButton(onClick = { generating = true }) { Label("Generate…") }
-            OutlinedTextField(urls, { urls = it }, label = { Label("Websites (one per line)") }, minLines = 1, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(totp, { totp = it }, label = { Label("Authenticator code (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            com.eumeter.look.EuOutlinedTextField(urls, { urls = it }, label = { Label("Websites (one per line)") }, minLines = 1, modifier = Modifier.fillMaxWidth())
+            com.eumeter.look.EuOutlinedTextField(totp, { totp = it }, label = { Label("Authenticator code (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 trailingIcon = if (scan == null) null else ({ IconAction(Icons.Outlined.QrCodeScanner, "Scan the QR code", scan) }))
             if (totp.isBlank()) {
                 Hint("For sites that ask for six digits after the password: " + (if (scan != null) "scan the QR code the site shows, or paste its setup key." else "paste the setup key the site shows."))
@@ -820,16 +823,16 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         }
         // The other secret's text is the stored "notes" field (the kind's stored value stays "note").
         if (isNote) {
-            OutlinedTextField(notes, { notes = it }, label = { Label("The secret") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
+            com.eumeter.look.EuOutlinedTextField(notes, { notes = it }, label = { Label("The secret") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace))
             Hint("A recovery code, a PIN, a card number, a key. It is hidden until you ask to see it.")
-        } else OutlinedTextField(notes, { notes = it }, label = { Label("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+        } else com.eumeter.look.EuOutlinedTextField(notes, { notes = it }, label = { Label("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
         Text("More fields", style = MaterialTheme.typography.labelLarge)
         fields.forEachIndexed { i, f ->
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(8.dp)) {
-                OutlinedTextField(f.name, { v -> fields = fields.toMutableList().also { it[i] = f.copy(name = v) } },
+                com.eumeter.look.EuOutlinedTextField(f.name, { v -> fields = fields.toMutableList().also { it[i] = f.copy(name = v) } },
                     label = { Label("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(f.value, { v -> fields = fields.toMutableList().also { it[i] = f.copy(value = v) } },
+                com.eumeter.look.EuOutlinedTextField(f.value, { v -> fields = fields.toMutableList().also { it[i] = f.copy(value = v) } },
                     label = { Label("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     visualTransformation = if (f.hidden && i !in shownFields) PasswordVisualTransformation() else VisualTransformation.None,
                     // A hidden field gets the password's own eye (2026-11-21: it could not be shown while editing).

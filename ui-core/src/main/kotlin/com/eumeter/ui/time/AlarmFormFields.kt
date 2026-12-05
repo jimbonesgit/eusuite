@@ -83,7 +83,7 @@ fun AlarmFormFields(
     // The automatic name is not a name the person gave: the field shows it empty.
     val autoNamed = name.isBlank() || isAutoAlarmNameFor(name, firstAlarmTime(items))
     Spacer(Modifier.height(4.dp))
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value         = if (autoNamed) "" else name,
         onValueChange = onName,
         label         = { Text("Name (optional)") },
@@ -101,7 +101,7 @@ fun AlarmFormFields(
     if ("message" in revealed) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value         = message,
                 onValueChange = onMessage,
                 label         = { Text("Message on ring") },
@@ -148,7 +148,7 @@ fun AlarmFormFields(
             )
         }
         if (snoozeOn) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value         = snooze,
                 onValueChange = onSnooze,
                 label         = { Text("Minutes (comma for several)") },

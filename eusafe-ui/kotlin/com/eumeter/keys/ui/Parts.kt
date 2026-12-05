@@ -141,7 +141,7 @@ fun GearMenu(onOpenSettings: () -> Unit, items: @Composable GearMenuScope.() -> 
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             scope.items()
             HorizontalDivider()
-            DropdownMenuItem(text = { MenuLabel("Open settings") }, onClick = { open = false; onOpenSettings() })
+            com.eumeter.look.EuMenuItem(text = { MenuLabel("Open settings") }, onClick = { open = false; onOpenSettings() })
         }
     }
 }
@@ -160,7 +160,9 @@ private fun MenuLabel(text: String, modifier: Modifier = Modifier, color: Color 
 fun LockSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val c = MaterialTheme.colorScheme
     androidx.compose.material3.Switch(
-        checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled,
+        checked = checked, onCheckedChange = onCheckedChange, enabled = enabled,
+        // on the desktop at GNOME's size, as the family's EuSwitch (eu-look EuDesk)
+        modifier = com.eumeter.look.euDeskSwitch(modifier),
         colors = androidx.compose.material3.SwitchDefaults.colors(
             uncheckedThumbColor = c.onSurfaceVariant, uncheckedBorderColor = c.onSurfaceVariant,
             uncheckedTrackColor = c.surfaceContainerHighest, uncheckedIconColor = c.surfaceContainerHighest,
@@ -174,7 +176,7 @@ class GearMenuScope internal constructor(private val close: () -> Unit) {
     @Composable
     fun Switch(label: String, checked: Boolean, enabled: Boolean = true, closes: Boolean = false, onChange: (Boolean) -> Unit) {
         val flip = { on: Boolean -> if (closes) close(); onChange(on) }
-        DropdownMenuItem(
+        com.eumeter.look.EuMenuItem(
             text = { MenuLabel(label) },
             onClick = { flip(!checked) },
             enabled = enabled,
@@ -188,7 +190,7 @@ class GearMenuScope internal constructor(private val close: () -> Unit) {
     @Composable
     fun Choice(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         var unfolded by remember { mutableStateOf(false) }
-        DropdownMenuItem(
+        com.eumeter.look.EuMenuItem(
             text = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MenuLabel(label)
@@ -203,7 +205,7 @@ class GearMenuScope internal constructor(private val close: () -> Unit) {
             } else null,
         )
         if (unfolded) options.forEachIndexed { i, name ->
-            DropdownMenuItem(
+            com.eumeter.look.EuMenuItem(
                 text = {
                     MenuLabel(name, modifier = Modifier.padding(start = 16.dp), color = if (i == selected) MaterialTheme.colorScheme.primary else Color.Unspecified,
                         style = MaterialTheme.typography.bodyMedium)
@@ -219,7 +221,7 @@ class GearMenuScope internal constructor(private val close: () -> Unit) {
     /** A plain act: does it and closes the menu. */
     @Composable
     fun Action(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-        DropdownMenuItem(text = { MenuLabel(label) }, onClick = { close(); onClick() }, enabled = enabled)
+        com.eumeter.look.EuMenuItem(text = { MenuLabel(label) }, onClick = { close(); onClick() }, enabled = enabled)
     }
 
     @Composable

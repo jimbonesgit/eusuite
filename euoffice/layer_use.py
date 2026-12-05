@@ -30,6 +30,13 @@ KEY_EDITS = [
      "    if (map.jsdialog && (map.jsdialog.hasDialogOpened() || map.jsdialog.hasDropdownOpened()))\n        return false;\n"
      "    return map.hasFocus() || document.activeElement === document.body;\n};\n\n"
      "keyboardShortcuts.definitions.set('default', new Array<ShortcutDescriptor>(\n"),
+    # Pass 10 (Jim 2026-11-28: "ctrl shift v gave weird popup instead of just pasting raw text as it should")
+    ("the desktop app: Ctrl+Shift+V pastes the text alone, at once (Office and every GNOME app); Paste Special is Ctrl+Alt+Shift+V and stays in the menus",
+     "    new ShortcutDescriptor({ eventType: 'keydown', modifier: Mod.CTRL | Mod.SHIFT, key: 'V', dispatchAction: '.uno:PasteSpecial', platform: Platform.CODAQT | Platform.CODAWINDOWS | Platform.CODAMAC }),\n",
+     "    new ShortcutDescriptor({ eventType: 'keydown', modifier: Mod.CTRL | Mod.SHIFT, key: 'V', dispatchAction: '.uno:PasteSpecial', platform: Platform.CODAWINDOWS | Platform.CODAMAC }),\n"
+     "    // euoffice: the engine reads the system clipboard itself in the Qt app (as for Ctrl+V), no dialog\n"
+     "    new ShortcutDescriptor({ eventType: 'keydown', modifier: Mod.CTRL | Mod.SHIFT, key: 'V', unoAction: '.uno:PasteUnformatted', platform: Platform.CODAQT }),\n"
+     "    new ShortcutDescriptor({ eventType: 'keydown', modifier: Mod.CTRL | Mod.SHIFT | Mod.ALT, key: 'V', dispatchAction: '.uno:PasteSpecial', platform: Platform.CODAQT }),\n"),
 ]
 
 
@@ -75,6 +82,25 @@ PRESENTER_EDITS = [
      "\t\tthis._getProxyDocumentNode().body.style.margin = '0';\n",
      "\t\tthis._getProxyDocumentNode().body.style.backgroundColor = '#000'; // euoffice\n"
      "\t\tthis._getProxyDocumentNode().body.style.margin = '0';\n"),
+    # Pass 8 (Jim 2026-11-25: "while slideshow was going on also the editing window switched to light mode")
+    ("the editor keeps its theme while a show runs (upstream turned it light for the length of the show; the show's own window is drawn apart)",
+     "\tprivate checkDarkMode(starting: boolean) {\n\t\tif (starting) {\n",
+     "\tprivate checkDarkMode(starting: boolean) {\n"
+     "\t\t// euoffice: never (window.euShowLight brings upstream's way back)\n"
+     "\t\tif (starting && (window as any).euShowLight === true) {\n"),
+    # Pass 8 (Jim: "crops and animations and stuff seem to get lost if you enter presentation mode without first saving")
+    ("a value still in a panel's or a dialog's field is given to the document before the show asks for its slides",
+     "\t_onStart(that: any) {\n\t\tthis._presentationInfoChanged = false; // euoffice\n",
+     "\t_onStart(that: any) {\n\t\tthis.euCommitPending(); // euoffice\n\t\tthis._presentationInfoChanged = false; // euoffice\n"),
+    ("… in a window or with the console too",
+     "\t_onStartInWindow(that: any) {\n",
+     "\t// euoffice: leaving the field sends what it holds (its change), ahead of getpresentationinfo on\n"
+     "\t// the same socket, so the show is drawn from the document with it\n"
+     "\tprivate euCommitPending() {\n"
+     "\t\tconst field = document.activeElement as HTMLElement;\n"
+     "\t\tif (field && field !== document.body && /^(INPUT|TEXTAREA|SELECT)$/.test(field.tagName))\n"
+     "\t\t\tfield.blur();\n\t}\n\n"
+     "\t_onStartInWindow(that: any) {\n\t\tthis.euCommitPending(); // euoffice\n"),
 ]
 
 # a slide's layers are decoded side by side (upstream: one after another)
@@ -165,7 +191,49 @@ LAYERDRAWING_EDITS = [
     ("nothing owed is left when a show ends", "\tpublic deleteResources() {\n\t\tthis.requestedSlideHash = null;\n",
      "\tpublic deleteResources() {\n\t\tthis.euEarlyHash = null; // euoffice\n\t\tthis.isTransitionActive = false;\n\t\tthis.queuedLayers = [];\n\t\tthis.euComplete.clear();\n"
      "\t\tthis.decompressionQueue = [];\n\t\tthis.completionQueue = [];\n"
-     "\t\tapp.map.slideShowPresenter?.getNavigator()?.euForget();\n\t\tthis.requestedSlideHash = null;\n"),
+     "\t\tapp.map.slideShowPresenter?.getNavigator()?.euForget();\n"
+     "\t\tthis.euFreeAll(); // pass 9: the show's pictures go with it\n\t\tthis.requestedSlideHash = null;\n"),
+    # Pass 9 (Jim 2026-11-27: "euoffice is using a lot of memory and had to be stopped"): every slide a show passed
+    # stayed in the page as whole-screen pictures (the slide, each layer), for the life of the document: by slide 10
+    # of the Paris deck the page held 1.2 GB. Now a show keeps the slides around the one shown (one back, the ones it
+    # fetches ahead) and closes the pictures of the others at once; the end of a show frees all of them.
+    ("a show keeps only the slides near the one shown",
+     "\tpublic requestSlide(slideNumber: number, callback: VoidFunction) {\n\t\tthis.onSlideRenderingCompleteCallback = callback;\n",
+     "\t// euoffice (pass 9): close the pictures held in a cache, whatever their nesting\n"
+     "\tprivate euClose(value: any, depth: number = 0, seen: Set<any> = new Set()) {\n"
+     "\t\tif (!value || depth > 5 || typeof value !== 'object' || seen.has(value)) return;\n"
+     "\t\tif (typeof ImageBitmap !== 'undefined' && value instanceof ImageBitmap) {\n\t\t\tvalue.close();\n\t\t\treturn;\n\t\t}\n"
+     "\t\tif (typeof HTMLElement !== 'undefined' && value instanceof HTMLElement) return;\n"
+     "\t\tseen.add(value);\n"
+     "\t\tconst values = value instanceof Map ? Array.from(value.values()) : Array.isArray(value) ? value : Object.values(value);\n"
+     "\t\tfor (const v of values) this.euClose(v, depth + 1, seen);\n\t}\n\n"
+     "\tprivate euFreeAll() {\n"
+     "\t\tconst slides = (this.slideCache as any).renderedSlides;\n"
+     "\t\tfor (const m of [this.cachedDrawPages, this.cachedMasterPages, this.cachedBackgrounds, slides]) {\n"
+     "\t\t\tthis.euClose(m);\n\t\t\tm?.clear();\n\t\t}\n"
+     "\t\tthis.slideTextFieldsMap.clear();\n\t\tthis.cachedTextFields.clear();\n\t\tthis.slideCache.invalidateAll();\n"
+     "\t\t// and the engine hands back to the system what drawing the show's layers took (Bridge EUTRIM)\n"
+     "\t\tif ((window as any).ThisIsTheQtApp) setTimeout(() => window.postMobileMessage('EUTRIM'), 1500);\n\t}\n\n"
+     "\tprivate euKeepNear(slideNumber: number) {\n"
+     "\t\tconst keep = new Set<string>();\n"
+     "\t\tfor (let k = -1; k <= 1; ++k) {\n\t\t\tconst hash = this.helper.getSlideHash(slideNumber + k);\n\t\t\tif (hash) keep.add(hash);\n\t\t}\n"
+     "\t\tlet hash = this.helper.getSlideHash(slideNumber);\n"
+     "\t\tfor (let k = 0; hash && k < 4; ++k) {\n\t\t\tkeep.add(hash);\n\t\t\thash = this.getSlideInfo(hash)?.next;\n\t\t}\n"
+     "\t\tconst slides = (this.slideCache as any).renderedSlides as Map<string, any>;\n"
+     "\t\tfor (const [key, players] of Array.from(this.videoRenderers.entries()))\n"
+     "\t\t\tif (!keep.has(key)) {\n\t\t\t\tfor (const player of players) player.deleteResources();\n\t\t\t\tthis.videoRenderers.delete(key);\n\t\t\t}\n"
+     "\t\tfor (const m of [this.cachedDrawPages, slides, this.compressedSlideCache] as Map<string, any>[]) {\n"
+     "\t\t\tif (!m) continue;\n"
+     "\t\t\tfor (const key of Array.from(m.keys()))\n"
+     "\t\t\t\tif (!keep.has(key)) {\n\t\t\t\t\tthis.euClose(m.get(key));\n\t\t\t\t\tm.delete(key);\n\t\t\t\t\tthis.euComplete.delete(key);\n\t\t\t\t}\n"
+     "\t\t}\n\t}\n\n"
+     "\tpublic requestSlide(slideNumber: number, callback: VoidFunction) {\n\t\tthis.onSlideRenderingCompleteCallback = callback;\n"
+     "\t\tthis.euKeepNear(slideNumber); // euoffice (pass 9)\n"),
+    ("… its videos too: a slide entered again had new players made beside the old ones, which were never let go",
+     "\t\tif (!videosInfo || videosInfo.length === 0) return;\n\t\tthis.videoRenderers.set(slideHash, []);\n",
+     "\t\tif (!videosInfo || videosInfo.length === 0) return;\n"
+     "\t\tfor (const old of this.videoRenderers.get(slideHash) || []) old.deleteResources(); // euoffice (pass 9)\n"
+     "\t\tthis.videoRenderers.set(slideHash, []);\n"),
     ("… or the slides change", "\t\tthis.slideCache.invalidateAll();\n\t\tthis.slideTextFieldsMap.clear();\n",
      "\t\tthis.slideCache.invalidateAll();\n\t\tthis.euComplete.clear(); // euoffice\n\t\tthis.slideTextFieldsMap.clear();\n"),
     ("slides ahead: the next, then the one after",
@@ -224,8 +292,7 @@ BRIDGE_RECOVERY = r'''    else if (tokens.equals(0, "EURECOVERPATH") || tokens.e
     {
         static bool offered = false; // once for each run of the app, in the first page that asks
         QJsonArray found;
-        if (offered)
-            return QStringLiteral("[]");
+        const bool first = !offered;
         offered = true;
         for (const QFileInfo& info : QDir(euRecoveryDir()).entryInfoList({ "*.json" }, QDir::Files))
         {
@@ -233,10 +300,14 @@ BRIDGE_RECOVERY = r'''    else if (tokens.equals(0, "EURECOVERPATH") || tokens.e
             if (!note.open(QIODevice::ReadOnly))
                 continue;
             const QJsonObject meta = QJsonDocument::fromJson(note.readAll()).object();
-            if (meta["pid"].toString() == QString::number(QCoreApplication::applicationPid()))
+            // pass 9: a tab closed because its page did not answer is offered at once, in this run too
+            const bool dropped = meta["dropped"].toBool();
+            if (!dropped && !first)
+                continue;
+            if (!dropped && meta["pid"].toString() == QString::number(QCoreApplication::applicationPid()))
                 continue;
             QFile program("/proc/" + meta["pid"].toString() + "/cmdline");
-            if (program.open(QIODevice::ReadOnly) && program.readAll().contains("coda-qt"))
+            if (!dropped && program.open(QIODevice::ReadOnly) && program.readAll().contains("coda-qt"))
                 continue; // still running
             const QFileInfo copy(meta["copy"].toString());
             if (!copy.exists())
@@ -267,6 +338,22 @@ BRIDGE_RECOVERY = r'''    else if (tokens.equals(0, "EURECOVERPATH") || tokens.e
         }
         // beside the original, under its own name: the original stays as it was last saved
         const QFileInfo original(meta["original"].toString()), copy(meta["copy"].toString());
+        // pass 11: a new document never saved had only a temporary working copy: it comes back as a new
+        // document again ("Untitled"), its first save a Save As
+        if (original.absolutePath().startsWith(QDir::tempPath() + "/"))
+        {
+            const QString stage = QDir(QDir::tempPath()).filePath("euoffice-recovered-" + id);
+            QDir().mkpath(stage);
+            const QString untitled = QDir(stage).filePath(original.fileName());
+            QFile::remove(untitled);
+            if (!QFile::copy(copy.absoluteFilePath(), untitled))
+                return {};
+            if (WebView::openTemplateAsNewDocument(Application::getProfile(), Poco::URI(Poco::Path(untitled.toStdString()))))
+                euRecoveryRemove(id);
+            QDir(stage).removeRecursively();
+            closeStarterScreen(_owner);
+            return {};
+        }
         const QString name = original.completeBaseName() + " (recovered "
                              + copy.lastModified().toString("yyyy-MM-dd HH.mm") + ")." + original.suffix();
         QString to = original.absoluteDir().filePath(name);
@@ -282,6 +369,236 @@ BRIDGE_RECOVERY = r'''    else if (tokens.equals(0, "EURECOVERPATH") || tokens.e
         return {};
     }
 '''
+
+# Pass 9 (Jim 2026-11-27): Bridge messages. EURESCUE (TabManager, a close the page does not answer): what the
+# document has not saved is written to a recovery copy straight through the document's socket (no page needed),
+# marked "dropped" so it is offered at once, then the tab closes. EUCARET: GNOME's caret blink and pointer size,
+# read (never written) through the desktop portal. EUVIEWSTATE: where a tab's view was (zoom, place, slide),
+# kept by the document's id so a view that was dropped and rebuilt opens where it was.
+BRIDGE_PASS9 = r'''    else if (message == "EURESCUE") // euoffice
+    {
+        QPointer<Bridge> self(this);
+        auto finish = [self]()
+        {
+            if (!self)
+                return;
+            self->_readyToClose = true;
+            if (WebView* owner = self->_owner.data())
+                QMetaObject::invokeMethod(owner, [owner]() { owner->requestClose(); }, Qt::QueuedConnection);
+        };
+        if (!_modified || _document._fakeClientFd < 0 || _document._fileURL.getPath().empty())
+        {
+            finish();
+            return {};
+        }
+        const QString id = euRecoveryId(_document._appDocId);
+        const QDir dir(euRecoveryDir());
+        dir.mkpath(".");
+        const QFileInfo original(QString::fromStdString(_document._fileURL.getPath()));
+        const QString copy = dir.filePath(id + "." + original.suffix());
+        const QDateTime before = QFileInfo(copy).lastModified();
+        QJsonObject meta;
+        meta["pid"] = QString::number(QCoreApplication::applicationPid());
+        meta["original"] = original.absoluteFilePath();
+        meta["copy"] = copy;
+        meta["dropped"] = true;
+        QFile note(dir.filePath(id + ".json"));
+        if (note.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            note.write(QJsonDocument(meta).toJson(QJsonDocument::Compact));
+        const std::string ask = "saveas url=" + QUrl::fromLocalFile(copy).toEncoded().toStdString() + " format="
+                                + original.suffix().toLower().toStdString() + " options=EuRecovery";
+        LOG_WRN("euoffice: the page of appDocId " << _document._appDocId << " does not answer; its unsaved state goes to "
+                << copy.toStdString());
+        fakeSocketWriteQueue(_document._fakeClientFd, ask.c_str(), ask.size());
+        auto* poll = new QTimer(this);
+        auto size = std::make_shared<qint64>(-1);
+        auto since = std::make_shared<QElapsedTimer>();
+        since->start();
+        QObject::connect(poll, &QTimer::timeout, this, [poll, copy, before, size, since, finish]()
+        {
+            const QFileInfo f(copy);
+            const bool fresh = f.exists() && f.size() > 0 && f.lastModified() != before;
+            if ((fresh && f.size() == *size) || since->elapsed() > 180000)
+            {
+                poll->stop();
+                poll->deleteLater();
+                finish();
+                return;
+            }
+            *size = fresh ? f.size() : -1;
+        });
+        poll->start(500);
+        return {};
+    }
+    else if (message == "EUCARET") // euoffice: read only
+    {
+        QDBusInterface portal("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                              "org.freedesktop.portal.Settings", QDBusConnection::sessionBus());
+        portal.setTimeout(400);
+        QJsonObject out;
+        if (portal.isValid())
+            for (const char* key : { "cursor-blink", "cursor-blink-time", "cursor-blink-timeout", "cursor-size" })
+            {
+                const QDBusMessage reply = portal.call("Read", QStringLiteral("org.gnome.desktop.interface"), QString::fromLatin1(key));
+                if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+                    continue;
+                QVariant value = reply.arguments().first();
+                for (int i = 0; i < 3 && value.userType() == qMetaTypeId<QDBusVariant>(); ++i)
+                    value = value.value<QDBusVariant>().variant();
+                out[QString::fromLatin1(key)] = QJsonValue::fromVariant(value);
+            }
+        return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
+    }
+    else if (message == "EUTRIM") // euoffice: after a show, or a tab long in the background
+    {
+        std::thread([]() { malloc_trim(0); }).detach();
+        return {};
+    }
+    else if (tokens.equals(0, "EUVIEWSTATE")) // euoffice
+    {
+        static QHash<unsigned, QString> states;
+        const std::string head = "EUVIEWSTATE ";
+        if (message.size() > head.size())
+            states[_document._appDocId] = QString::fromStdString(message.substr(head.size()));
+        return states.value(_document._appDocId);
+    }
+'''
+
+# Pass 10 (Jim 2026-11-28). EUZOOM: the zoom a document was last left at, kept by its path in the app's
+# settings (zoom.json beside RecentDocuments.conf; the 500 used last), so every tab and every start reads it
+# (branding.js). EURECENT: the recent list's own entries: remove one, how many it hides (gone, scratch, an
+# empty Untitled never saved: common/RecentFiles.cpp, desktop/apply.py), and clear those for good.
+BRIDGE_PASS10 = r'''    else if (tokens.equals(0, "EUZOOM")) // euoffice
+    {
+        static QJsonObject zooms;
+        static bool read = false;
+        const QString file = QString::fromStdString(Poco::Path(Desktop::getConfigPath()).append("zoom.json").toString());
+        if (!read)
+        {
+            QFile in(file);
+            if (in.open(QIODevice::ReadOnly))
+                zooms = QJsonDocument::fromJson(in.readAll()).object();
+            read = true;
+        }
+        const QString path = QString::fromStdString(_document._fileURL.getPath());
+        if (path.isEmpty())
+            return {};
+        if (tokens.size() < 2)
+        {
+            const QJsonObject one = zooms.value(path).toObject();
+            return one.contains("z") ? QString::number(one.value("z").toDouble(), 'g', 10) : QString();
+        }
+        const double z = QString::fromStdString(std::string(tokens[1])).toDouble();
+        if (!(z > 0 && z < 40))
+            return {};
+        QJsonObject one;
+        one["z"] = z;
+        one["t"] = static_cast<double>(QDateTime::currentSecsSinceEpoch());
+        zooms[path] = one;
+        while (zooms.size() > 500)
+        {
+            QString oldest;
+            double at = 1e300;
+            for (auto it = zooms.begin(); it != zooms.end(); ++it)
+                if (it.value().toObject().value("t").toDouble() < at)
+                    at = it.value().toObject().value("t").toDouble(), oldest = it.key();
+            zooms.remove(oldest);
+        }
+        QSaveFile out(file);
+        if (out.open(QIODevice::WriteOnly))
+        {
+            out.write(QJsonDocument(zooms).toJson(QJsonDocument::Compact));
+            out.commit();
+        }
+        return {};
+    }
+    else if (tokens.equals(0, "EURECENT")) // euoffice
+    {
+        RecentFiles& recent = Application::getRecentFiles();
+        if (tokens.size() >= 3 && tokens.equals(1, "remove"))
+            recent.remove(std::string(tokens[2]));
+        else if (tokens.size() >= 2 && tokens.equals(1, "clear"))
+            return QString::number(recent.euClearHidden());
+        else if (tokens.size() >= 2 && tokens.equals(1, "hidden"))
+            return QString::number(recent.euHiddenCount());
+        return {};
+    }
+'''
+
+# Pass 10: the recent list (every place that shows it reads RecentFiles::serialise: the start screen, the File
+# menu, the Open tab's places) leaves out what is no use to open: a file gone or unreachable, one in a
+# temporary folder or a cache, an Office or LibreOffice lock file, and a new document never saved (the name
+# the app gave it, not written since the app made it: birth and modification within 3 s).
+RECENT_FILES_CPP = [
+    ("the entries the list does not show", "RecentFiles::RecentFiles()\n",
+     r'''// euoffice: whether an entry is no use to open (Jim 2026-11-28: "recent files mostly just shows dead
+// stuff like untitled1 untitled 2 like temp test files that are empty")
+static bool euHiddenPath(const std::string& path)
+{
+    struct statx sx;
+    if (path.empty() || statx(AT_FDCWD, path.c_str(), 0, STATX_BASIC_STATS | STATX_BTIME, &sx) != 0
+        || !S_ISREG(sx.stx_mode) || access(path.c_str(), R_OK) != 0)
+        return true;
+    std::vector<std::string> scratch = { "/tmp/", "/var/tmp/", "/dev/shm/" };
+    const char* tmp = std::getenv("TMPDIR");
+    if (tmp && *tmp)
+        scratch.push_back(std::string(tmp) + (std::string(tmp).ends_with('/') ? "" : "/"));
+    const char* cache = std::getenv("XDG_CACHE_HOME");
+    const char* home = std::getenv("HOME");
+    if (cache && *cache)
+        scratch.push_back(std::string(cache) + "/");
+    else if (home && *home)
+        scratch.push_back(std::string(home) + "/.cache/");
+    for (const std::string& s : scratch)
+        if (path.starts_with(s))
+            return true;
+    const std::string name = path.substr(path.rfind('/') + 1);
+    if (name.starts_with(".~lock.") || name.starts_with("~$"))
+        return true;
+    static const std::regex fresh(
+        R"((Untitled|Text Document|Presentation|Spreadsheet|Drawing|Sans titre|Unbenannt|\xE7\x84\xA1\xE9\xA1\x8C)( \([0-9]+\))?\.[A-Za-z]+)");
+    if ((sx.stx_mask & STATX_BTIME) && std::regex_match(name, fresh))
+    {
+        const long long born = sx.stx_btime.tv_sec * 1000LL + sx.stx_btime.tv_nsec / 1000000;
+        const long long written = sx.stx_mtime.tv_sec * 1000LL + sx.stx_mtime.tv_nsec / 1000000;
+        if (written - born < 3000)
+            return true;
+    }
+    return false;
+}
+
+int RecentFiles::euHiddenCount()
+{
+    int n = 0;
+    for (const auto& e : _mostRecentlyUsed)
+        n += euHiddenPath(Poco::URI(e.uri).getPath()) ? 1 : 0;
+    return n;
+}
+
+int RecentFiles::euClearHidden()
+{
+    const std::size_t before = _mostRecentlyUsed.size();
+    std::erase_if(_mostRecentlyUsed, [](const Entry& e) { return euHiddenPath(Poco::URI(e.uri).getPath()); });
+    const int gone = static_cast<int>(before - _mostRecentlyUsed.size());
+    if (gone > 0)
+        save();
+    return gone;
+}
+
+RecentFiles::RecentFiles()
+'''),
+    ("… left out of what the list shows", "        if (!stream.is_open())\n            continue;\n",
+     "        if (!stream.is_open())\n            continue;\n        if (euHiddenPath(path)) // euoffice\n            continue;\n"),
+    ("… their headers", "#include <Poco/Path.h>\n",
+     "#include <Poco/Path.h>\n#include <algorithm>\n#include <cstdlib>\n#include <fcntl.h>\n#include <regex>\n#include <sys/stat.h>\n#include <unistd.h>\n"),
+]
+RECENT_FILES_HPP = [
+    ("the entries the list does not show (RecentFiles.cpp)",
+     "    std::string serialiseFiltered(std::set<std::string> dropTheseURIs);\n",
+     "    std::string serialiseFiltered(std::set<std::string> dropTheseURIs);\n\n"
+     "    // euoffice: how many entries the list leaves out, and those dropped for good (saved)\n"
+     "    int euHiddenCount();\n    int euClearHidden();\n"),
+]
 
 BRIDGE_RECOVERY_HELPERS = r'''    // euoffice: crash-recovery copies (branding.js decides when, kit/ChildSession.cpp writes them)
     QString euRecoveryDir()
@@ -511,6 +828,16 @@ def lay(t):
     ])
     t.patch("browser/src/control/Control.NotebookbarImpress.js", [
         ("Insert › Icons, under Curve", ICONS_OLD, ICONS_NEW),
+        ("Slide Show › Swap Screens: which screen shows the slides (pass 8)",
+         "\t\t\t\t\t\t'command': 'presenterconsole',\n\t\t\t\t\t\t'accessibility': { focusBack: true, combination: 'PC', de: null }\n\t\t\t\t\t} : {},\n",
+         "\t\t\t\t\t\t'command': 'presenterconsole',\n\t\t\t\t\t\t'accessibility': { focusBack: true, combination: 'PC', de: null }\n\t\t\t\t\t} : {},\n"
+         "\t\t\t\t\twindow.mode.isCODesktop() && window.canvasSlideshowEnabled ?\n\t\t\t\t\t{ // euoffice\n"
+         "\t\t\t\t\t\t'id': 'slide-eu-swap-screens',\n\t\t\t\t\t\t'type': 'bigcustomtoolitem',\n"
+         "\t\t\t\t\t\t'text': _('Swap Screens'),\n"
+         "\t\t\t\t\t\t'tooltip': _('With two screens: which one shows the slides and which one your view (kept for next time)'),\n"
+         "\t\t\t\t\t\t'icon': 'slideshow-switchMonitor.svg',\n"
+         "\t\t\t\t\t\t'command': 'euswapscreens',\n"
+         "\t\t\t\t\t\t'accessibility': { focusBack: true, combination: 'SW', de: null }\n\t\t\t\t\t} : {},\n"),
         ("the Video tab, when a video or a sound is chosen",
          "\t\t\t{\n\t\t\t\t'id': 'Chart-tab-label',\n",
          "\t\t\t{ // euoffice\n\t\t\t\t'id': 'EuVideo-tab-label',\n\t\t\t\t'text': _('Video'),\n\t\t\t\t'name': 'EuVideo',\n\t\t\t\t'context': 'Media',\n"
@@ -558,11 +885,24 @@ def lay(t):
          "\t\t\tconst euLayer: any = app.map._docLayer;\n"
          "\t\t\tconst startSlideNumber =\n\t\t\t\teuLayer._euAskedPart !== undefined &&\n\t\t\t\tDate.now() - euLayer._euAskedAt < 8000 &&\n\t\t\t\teuLayer._euAskedPart < euLayer._parts\n\t\t\t\t\t? euLayer._euAskedPart\n\t\t\t\t\t: app.map.getCurrentPartNumber(); // euoffice\n"
          "\t\t\tif (window.canvasSlideshowEnabled) {\n\t\t\t\tif (app.map.uiManager.shouldShowPresenterConsole())\n\t\t\t\t\tapp.map.fire('newpresentinconsole', { startSlideNumber });\n"),
+        # Pass 8 (Jim 2026-11-25: "when another screen connected should have presented view on one screen
+        # even when with one screen wanted it off, and easily switchable which screen as which")
+        ("with a second screen the show goes on one and the presenter's view on the other, whatever the one-screen choice",
+         "\t\t\t\tif (app.map.uiManager.shouldShowPresenterConsole())\n\t\t\t\t\tapp.map.fire('newpresentinconsole', { startSlideNumber });\n",
+         "\t\t\t\tif (\n\t\t\t\t\tapp.map.uiManager.shouldShowPresenterConsole() ||\n\t\t\t\t\t(window as any).euScreens > 1 // euoffice (branding.js)\n\t\t\t\t)\n"
+         "\t\t\t\t\tapp.map.fire('newpresentinconsole', { startSlideNumber });\n"),
+        ("… from the first slide too",
+         "\t\t\t\t\t!isWelcomePresentation &&\n\t\t\t\t\tapp.map.uiManager.shouldShowPresenterConsole()\n\t\t\t\t)\n",
+         "\t\t\t\t\t!isWelcomePresentation &&\n\t\t\t\t\t(app.map.uiManager.shouldShowPresenterConsole() ||\n\t\t\t\t\t\t(window as any).euScreens > 1) // euoffice\n\t\t\t\t)\n"),
+        ("which screen shows the slides: swapped, and remembered (qt/WebView.cpp)",
+         "\t\tthis.actionsMap['euicons'] = () => (window as any).euOpenIcons?.(); // euoffice\n",
+         "\t\tthis.actionsMap['euicons'] = () => (window as any).euOpenIcons?.(); // euoffice\n"
+         "\t\tthis.actionsMap['euswapscreens'] = () => window.postMobileMessage('EXCHANGEMONITORS');\n"),
     ])
     t.patch("browser/src/control/Toolbar.js", [
         ("a save that runs is known, so a close waits for it",
          "\t\tif (window.bridge) {\n\t\t\twindow.postMobileMessage('SAVESTARTED');\n\t\t}\n",
-         "\t\tthis._euSaving = true; // euoffice\n\t\tif (window.bridge) {\n\t\t\twindow.postMobileMessage('SAVESTARTED');\n\t\t}\n"),
+         "\t\tthis._euSaving = Date.now(); // euoffice: since when (pass 9)\n\t\tif (window.bridge) {\n\t\t\twindow.postMobileMessage('SAVESTARTED');\n\t\t}\n"),
         ("a font drawn by its exact stand-in is not called missing",
          "\t\tconst isMissing = !!fontName && typeof fonts === 'object' &&\n"
          "\t\t\t!Object.prototype.hasOwnProperty.call(fonts, fontName);\n",
@@ -580,7 +920,8 @@ def lay(t):
          "\t\t\tthis._pendingNativeSave = 'close';\n"
          "\t},\n",
          "\t\t// euoffice: a save is running: close when it is done (and ask again if there is more to save)\n"
-         "\t\tif (this._euSaving) {\n\t\t\tthis._euCloseAfterSave = true;\n\t\t\treturn;\n\t\t}\n"
+         "\t\t// pass 9: a save that never answered (wsd drops one asked during its own) no longer holds every later close\n"
+         "\t\tif (this._euSaving && Date.now() - this._euSaving < 60000) {\n\t\t\tthis._euCloseAfterSave = true;\n\t\t\treturn;\n\t\t}\n\t\tthis._euSaving = false;\n"
          "\t\t// euoffice: ask first; upstream saved over the file without a word\n"
          "\t\tif (this._permission === 'edit' && this._everModified && !this._fatal && app.socket.connected() &&\n"
          "\t\t\tthis['stateChangeHandler'].getItemValue('.uno:ModifiedStatus') !== 'false') {\n"
@@ -591,7 +932,8 @@ def lay(t):
          "\t},\n\n"
          "\t// euoffice: Save, Don't save or Cancel\n"
          "\t_euAskBeforeClose: function () {\n"
-         "\t\tif (this._euAskingClose)\n"
+         "\t\t// pass 9: asked already only while the question is still there to answer\n"
+         "\t\tif (this._euAskingClose && document.querySelector('[id*=\"euaskclose\"]'))\n"
          "\t\t\treturn;\n"
          "\t\tthis._euAskingClose = true;\n"
          "\t\tvar that = this;\n"
@@ -768,6 +1110,26 @@ def lay(t):
          "\t\t\tthis.drawViewRectangle(this.boundingRectangle);\n\n\t\tthis.context.setLineDash([]);\n\t\tthis.context.closePath();\n\t\t}\n"),
         ("the outline while dragging", "\t\tthis.context.strokeStyle = app.map.uiManager.isBackgroundDark() ? 'white' : 'black';\n\t\tthis.context.lineWidth = app.dpiScale;\n",
          "\t\tthis.context.strokeStyle = '#D4860A'; // euoffice: seen on light and dark\n\t\tthis.context.lineWidth = 1.5 * app.dpiScale;\n"),
+        # Pass 8 (Jim 2026-11-25: "horizontal stretch of textbox preview shows stretched text instead of changed wrapping")
+        ("a box with text being resized shows its new frame, never its text stretched (the text is wrapped anew when the drag ends)",
+         "\t\tsvg.children[0].style.transform = 'translate('",
+         "\t\t// euoffice: the picture of a text is not stretched; the frame the drag leads to is drawn instead\n"
+         "\t\tif (!GraphicSelection.inPlaceActive && !GraphicSelection.hasDarkOverlay()) {\n"
+         "\t\t\tconst euText =\n\t\t\t\tsvg.querySelector('text') !== null && svg.querySelector('.Graphic') === null;\n"
+         "\t\t\tsvg.classList.toggle('eu-scaling-text', euText);\n"
+         "\t\t\tconst w = Math.abs(shapeRecProps.width), h = Math.abs(shapeRecProps.height);\n"
+         "\t\t\tthis.sectionProperties.inPlaceResizeRectangle =\n"
+         "\t\t\t\teuText && Math.abs(shapeRecProps.angleRadian) < 0.001\n"
+         "\t\t\t\t\t? cool.SimpleRectangle.fromCorePixels([\n\t\t\t\t\t\t\tshapeRecProps.center.pX - w * 0.5,\n\t\t\t\t\t\t\tshapeRecProps.center.pY - h * 0.5,\n\t\t\t\t\t\t\tw,\n\t\t\t\t\t\t\th,\n\t\t\t\t\t\t])\n"
+         "\t\t\t\t\t: null;\n\t\t}\n"
+         "\t\tsvg.children[0].style.transform = 'translate('"),
+        ("… until the drag is over",
+         "\thideSVG() {\n\t\tif (this.sectionProperties.svg && !this.sectionProperties.hasVideo)\n",
+         "\thideSVG() {\n"
+         "\t\tif (this.sectionProperties.svg?.classList.contains('eu-scaling-text')) {\n"
+         "\t\t\tthis.sectionProperties.svg.classList.remove('eu-scaling-text'); // euoffice\n"
+         "\t\t\tthis.sectionProperties.inPlaceResizeRectangle = null;\n\t\t}\n"
+         "\t\tif (this.sectionProperties.svg && !this.sectionProperties.hasVideo)\n"),
         ("Ctrl+click adds to what is chosen (layer_desk7.py)",
          "\t\tvar modifier = MouseControl.readModifier(e);\n\n\t\t// Capture position for the timer callback.\n",
          "\t\tvar modifier = MouseControl.euChoosing(MouseControl.readModifier(e)); // euoffice\n\n\t\t// Capture position for the timer callback.\n"),
@@ -861,15 +1223,28 @@ def lay_engine(t):
          "        mxEntries.emplace_back(std::make_unique<CustomAnimationListEntryItem>(aDescription, pEffect));\n",
          "        mxEntries.emplace_back(std::make_unique<CustomAnimationListEntryItem>(aDescription, pEffect));\n"
          "        aDescription = euRowText(pEffect, aDescription); // euoffice\n"),
+        # Pass 8 (Jim 2026-11-25: "when animations are bullet by bullet ... like powerpoint they start condensed
+        # as a unit back to back but can then move other stuff in between them")
+        ("a text box's paragraphs one after another are one row, opened to see each; something moved in between splits them",
+         "            xParentEntry = mxTreeView->make_iterator(mxLastParentEntry.get());\n\n        // create an entry for the effect\n",
+         "            xParentEntry = mxTreeView->make_iterator(mxLastParentEntry.get());\n"
+         "        else if (mxLastParentEntry && xTargetShape.is() && mxLastTargetShape == xTargetShape // euoffice\n"
+         "                 && aTarget.getValueType() == ::cppu::UnoType<ParagraphTarget>::get())\n        {\n"
+         "            CustomAnimationListEntryItem* pLast = weld::fromId<CustomAnimationListEntryItem*>(mxTreeView->get_id(*mxLastParentEntry));\n"
+         "            if (pLast && pLast->getEffect()\n"
+         "                && pLast->getEffect()->getTarget().getValueType() == ::cppu::UnoType<ParagraphTarget>::get())\n"
+         "                xParentEntry = mxTreeView->make_iterator(mxLastParentEntry.get());\n        }\n\n"
+         "        // create an entry for the effect\n"),
     ])
     t.patch("engine/vcl/source/graphic/Manager.cxx", [
         ("pictures stay in memory as the machine allows (upstream: 300 MB, then dropped after 10 s and decoded again)",
          "        bSwapEnabled = Cache::GraphicManager::GraphicSwappingEnabled::get();\n",
          "        bSwapEnabled = Cache::GraphicManager::GraphicSwappingEnabled::get();\n"
          "#if defined LINUX && !defined ANDROID\n"
-         "        // euoffice: an eighth of the memory, at most 2 GB, never less than set\n"
+         "        // euoffice: a thirty-second of the memory, at most 600 MB, never less than set (pass 9: the 2 GB of\n"
+         "        // pass 1 stayed held, idle or not, and with a show's layers took the machine's memory)\n"
          "        const sal_Int64 nMemory = sal_Int64(sysconf(_SC_PHYS_PAGES)) * sysconf(_SC_PAGE_SIZE);\n"
-         "        rMemoryLimit = std::max(rMemoryLimit, std::min<sal_Int64>(nMemory / 8, 2000000000));\n"
+         "        rMemoryLimit = std::max(rMemoryLimit, std::min<sal_Int64>(nMemory / 32, 600000000));\n"
          "#endif\n"),
         ("its header", "#include <unotools/configmgr.hxx>\n",
          "#include <unotools/configmgr.hxx>\n#if defined LINUX && !defined ANDROID\n#include <algorithm>\n#include <unistd.h>\n#endif\n"),
@@ -1070,4 +1445,64 @@ def lay_engine(t):
          "                    Reference<css::beans::XPropertySet> xProps(maNodeProperties[NP_TARGET], UNO_QUERY);\n"
          "                    if (xProps.is() && xProps->getPropertySetInfo()->hasPropertyByName(u\"Mute\"_ustr))\n"
          "                        xProps->setPropertyValue(u\"Mute\"_ustr, cpo::uno::Any(true));\n                }\n"),
+    ])
+    lay_engine_pass8(t)
+
+
+# Pass 8 (Jim 2026-11-25), the engine's part. Files no other list patches.
+FUSEL_GROUP = (
+    "    bMBDown = true;\n    bSelectionChanged = false;\n\n    if ( mpView->IsAction() )\n    {\n"
+    "        if ( rMEvt.IsRight() )\n            mpView->BckAction();\n        return true;\n    }\n",
+    "    bMBDown = true;\n    bSelectionChanged = false;\n\n    if ( mpView->IsAction() )\n    {\n"
+    "        if ( rMEvt.IsRight() )\n            mpView->BckAction();\n        return true;\n    }\n\n"
+    "    // euoffice (PowerPoint): a click on the one group chosen chooses the part of it clicked, which then\n"
+    "    // moves and resizes alone; a click on nothing of the group one stands in leaves the group\n"
+    "    if (comphelper::COKit::isActive() && rMEvt.IsLeft() && rMEvt.GetClicks() == 1 && !rMEvt.IsShift()\n"
+    "        && !rMEvt.IsMod1() && !rMEvt.IsMod2() && !bReadOnly && !mpView->IsTextEdit()\n"
+    "        && dynamic_cast<const DrawViewShell*>(&mrViewShell) != nullptr && !mpView->PickHandle(aMDPos))\n"
+    "    {\n"
+    "        SdrPageView* pEuView = mpView->GetSdrPageView();\n"
+    "        const SdrMarkList& rEuMarks = mpView->GetMarkedObjectList();\n"
+    "        SdrObject* pEuGroup = rEuMarks.GetMarkCount() == 1 ? rEuMarks.GetMark(0)->GetMarkedSdrObj() : nullptr;\n"
+    "        if (pEuView && pEuGroup && pEuGroup->IsGroupObject() && !pEuGroup->isDiagram()\n"
+    "            && pEuGroup->getSdrPageFromSdrObject() == pEuView->GetPage())\n"
+    "        {\n"
+    "            SdrPageView* pHitView = nullptr;\n"
+    "            SdrObject* pPart = mpView->PickObj(aMDPos, mpView->getHitTolLog(), pHitView, SdrSearchOptions::DEEP);\n"
+    "            while (pPart && pPart->getParentSdrObjectFromSdrObject() != pEuGroup)\n"
+    "                pPart = pPart->getParentSdrObjectFromSdrObject();\n"
+    "            if (pPart && pEuView->EnterGroup(pEuGroup))\n"
+    "            {\n"
+    "                mpView->UnmarkAllObj();\n"
+    "                mpView->MarkObj(pPart, pEuView);\n"
+    "                return true;\n"
+    "            }\n"
+    "        }\n"
+    "        else if (pEuView && mpView->IsGroupEntered())\n"
+    "        {\n"
+    "            SdrPageView* pHitView = nullptr;\n"
+    "            if (!mpView->PickObj(aMDPos, mpView->getHitTolLog(), pHitView, SdrSearchOptions::NONE))\n"
+    "                mpView->LeaveAllGroup(); // the click goes on, on the page\n"
+    "        }\n"
+    "    }\n",
+)
+
+
+def lay_engine_pass8(t):
+    t.patch("engine/sd/source/ui/func/fusel.cxx", [
+        ("a part of a group chosen by a second click; a click outside the group leaves it (Jim: \"within grouped object selected not easily able to move subcomponent\")",
+         FUSEL_GROUP[0], FUSEL_GROUP[1]),
+    ])
+    t.patch("engine/sd/source/ui/func/fudraw.cxx", [
+        ("Esc leaves the group one stands in (the group is chosen; Esc again chooses nothing)",
+         "    else if ( rMarkList.GetMarkCount() != 0 )\n    {\n",
+         "    else if (mpView->IsGroupEntered()) // euoffice\n    {\n        mpView->LeaveAllGroup();\n        bReturn = true;\n    }\n"
+         "    else if ( rMarkList.GetMarkCount() != 0 )\n    {\n"),
+    ])
+    t.patch("engine/svx/source/svdraw/svdotextdecomposition.cxx", [
+        ("an empty placeholder's prompt at its own size, not at the fit the slide's text was given (Jim: \"'click to add text' is different size\"); the fit kept is the item's, so nothing saved changes",
+         "    // do auto text scaling\n    setupAutoFitText(rOutliner, aAnchorTextSize);\n",
+         "    // do auto text scaling\n    setupAutoFitText(rOutliner, aAnchorTextSize);\n"
+         "    if (IsEmptyPresObj()) // euoffice: fitted afresh, as its own text\n    {\n"
+         "        rOutliner.resetScalingParameters();\n        rOutliner.QuickFormatDoc();\n    }\n"),
     ])

@@ -295,23 +295,23 @@ private fun SurveyHub(
                             Icon(Icons.Outlined.MoreVert, contentDescription = "More")
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text = { EuLabel(if (taken == 0) "No responses yet" else "Responses ($taken)") },
                                 enabled = taken > 0,
                                 onClick = { menu = false; onResponses(uid) },
                             )
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text = { EuLabel("Edit") },
                                 onClick = { menu = false; onEdit(survey) },
                             )
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text = { EuLabel("Copy shareable text") },
                                 onClick = {
                                     menu = false
                                     exporting = survey.title to SurveyCodec.encode(survey)
                                 },
                             )
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text = { EuLabel("Put on home grid") },
                                 enabled = adapter.rowOf(survey)?.let {
                                     SurveyOps.metricForSurvey(store, it)
@@ -323,7 +323,7 @@ private fun SurveyHub(
                                     }
                                 },
                             )
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text = { EuLabel(if (survey.isArchived) "Unarchive" else "Archive") },
                                 onClick = {
                                     menu = false
@@ -332,7 +332,7 @@ private fun SurveyHub(
                                     }
                                 },
                             )
-                            DropdownMenuItem(
+                            com.eumeter.look.EuMenuItem(
                                 text = { EuLabel("Delete", color = MaterialTheme.colorScheme.error) },
                                 onClick = { menu = false; confirmDelete = survey },
                             )
@@ -423,7 +423,7 @@ private fun SurveyHub(
                                   expanded = rmenu,
                                   onDismissRequest = { rmenu = false },
                               ) {
-                                  DropdownMenuItem(
+                                  com.eumeter.look.EuMenuItem(
                                       text = { EuLabel("Copy shareable text") },
                                       onClick = {
                                           rmenu = false
@@ -523,7 +523,7 @@ private fun ImportSurveyDialog(onDismiss: () -> Unit, onImport: (String) -> Bool
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value = text,
                     onValueChange = { text = it; rejected = false },
                     minLines = 5,
@@ -564,7 +564,7 @@ private fun ShareSurveyDialog(title: String, text: String, onDismiss: () -> Unit
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value = text,
                     onValueChange = {},
                     readOnly = true,

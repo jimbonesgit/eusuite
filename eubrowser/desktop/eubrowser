@@ -5,42 +5,134 @@
 # THE ENGINE IS NEVER MODIFIED. That is what keeps updates automatic:
 # Firefox's own updater (Mozilla-signed) replaces the build in place, in
 # the background, exactly as it does for any Firefox. The layer is plain
-# files BESIDE the engine, and it is laid again on every start, so an
-# update can never leave eubrowser without it.
+# files BESIDE the engine: laid again on every start, laid into an update
+# Firefox has staged before it is swapped in, checked at every start (what
+# an update took is put back, and said), and Firefox's own restarts keep
+# eubrowser's name through the environment (MOZ_APP_REMOTINGNAME).
 set -e
 APP="${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}"
 FX="$APP/firefox"
 LAYER="$APP/layer"
 PROFILE="$APP/profile"
 
+# A NEW VERSION WAITING (docs/DESKTOP_UPDATES.md). install.sh, run while
+# eubrowser was open, leaves the new version in $APP/next instead of changing
+# anything under the running copy. It is put in place HERE, at the first
+# start with nothing of eubrowser's running (eumessages' unseen instance
+# runs the same engine, so it counts too): what then starts is the new
+# version. A start while a copy runs (a link handed to the open window)
+# leaves it waiting.
+#   eubrowser --apply-pending   only that (install.sh runs it): exit 0 when
+#                               it is in place or nothing waits, 3 while it waits
+in_use() { pgrep -u "$(id -u)" -f "^([^ ]+ )?$APP/" >/dev/null; }   # a program of it, or a script of it (python3 …/eumail-family)
+apply_pending() {
+  [ -d "$APP/next" ] || return 0
+  ( flock -n -x 9 || exit 3   # another start holds it: a copy is starting or running
+    [ -d "$APP/next" ] || exit 0
+    in_use && exit 3
+    for item in "$APP/next"/*; do
+      [ -e "$item" ] || continue
+      name=${item##*/}
+      if [ -d "$item" ]; then   # a folder (the layer, an engine) is swapped whole
+        rm -rf "$APP/$name.old"; [ ! -e "$APP/$name" ] || mv "$APP/$name" "$APP/$name.old"
+        mv "$item" "$APP/$name"; rm -rf "$APP/$name.old"
+      else mv -f "$item" "$APP/$name"; fi
+    done
+    rmdir "$APP/next"
+  ) 9>"$APP/.next.lock"
+}
+if [ "${1:-}" = --apply-pending ]; then rc=0; apply_pending || rc=$?; exit "$rc"; fi
+apply_pending || true
+# Every start holds that lock SHARED from here until it becomes the engine
+# (exec … 9>&-: the lock goes as the engine's own command line appears, which
+# in_use then sees): no other start swaps a version under one that is still
+# laying the layer. Not handed to the engine, so nothing it opens can keep it.
+if [ -d "$APP" ] && exec 9>>"$APP/.next.lock"; then flock -s 9 || true; fi
+
 if [ ! -x "$FX/firefox" ]; then
   echo "eubrowser: no engine at $FX — run eubrowser/desktop/install.sh" >&2
   exit 1
 fi
 
+# WHO IT IS, for every start Firefox makes by itself. Firefox restarts
+# itself without this launcher: when it swaps in an update it has staged
+# (at the next start, or "Restart to update"), and on its own Restart. That
+# restart runs firefox-bin with --profile and the addresses only: --name and
+# --class are gone (proven 2026-11-26 on a copy, 160.0.1 → 161.0: Jim's
+# eubrowser came back as "firefox", Firefox's icon, beside its dock tile).
+# The environment is what such a restart keeps, and Firefox takes its name
+# from MOZ_APP_REMOTINGNAME: the Wayland app id, the X11 class, the name its
+# notifications and media controls carry, and which running copy a second
+# `eubrowser <link>` finds. tests/update_continuity_test.sh proves it.
+export MOZ_APP_REMOTINGNAME=eubrowser
+
 # Lay the layer. cmp first: an unchanged file is not rewritten, so a
-# running copy never sees its files swapped under it.
-lay() { # lay <from> <to>
+# running copy never sees its files swapped under it. A file that cannot be
+# laid is noted (and said, below); eubrowser still opens.
+put_back=(); not_laid=(); laid_now=()
+lay() { # lay <from> <to> [count]
   [ -f "$1" ] || return 0
-  mkdir -p "$(dirname "$2")"
-  cmp -s "$1" "$2" || cp "$1" "$2"
+  if [ -n "${3:-}" ]; then
+    laid_now+=("${2#"$FX/"}")
+    [ -e "$2" ] || put_back+=("${2#"$FX/"}")
+  fi
+  # a changed file also asks the engine to drop its startup cache once (".purgecaches" beside the
+  # program), so a module of the layer is never served from the copy compiled at an earlier start
+  { mkdir -p "$(dirname "$2")" && { cmp -s "$1" "$2" || { cp "$1" "$2" && : > "$FX/.purgecaches"; }; }; } 2>/dev/null || not_laid+=("$2")
 }
-lay "$LAYER/policies.json"  "$FX/distribution/policies.json"
-lay "$LAYER/autoconfig.js"  "$FX/defaults/pref/autoconfig.js"
-lay "$LAYER/eubrowser.cfg"  "$FX/eubrowser.cfg"
-# eusafe filling: the module eubrowser.cfg loads, beside the engine (page
-# processes may read only from there). Inert until its switch is on.
-for f in "$LAYER"/eulock/*.sys.mjs; do lay "$f" "$FX/eubrowser-eulock/$(basename "$f")"; done
-# eumessages sending: the same way (inert until its switch is on).
-for f in "$LAYER"/eumessages/*.sys.mjs; do lay "$f" "$FX/eubrowser-eumessages/$(basename "$f")"; done
-# eubrowser's own actions in the app menu and Tools (eubrowser options…,
-# Bring over from Firefox…, Add an ad blocker…): the same way.
-for f in "$LAYER"/menu/*.sys.mjs; do lay "$f" "$FX/eubrowser-menu/$(basename "$f")"; done
-# eubrowser's own new tab (the module, and the page it shows): the same way.
-# It is the new tab unless "Firefox's own new tab" is switched on.
-for f in "$LAYER"/newtab/*; do lay "$f" "$FX/eubrowser-newtab/$(basename "$f")"; done
-# gentler form filling (nothing typed is overwritten): the same way.
-for f in "$LAYER"/autofill/*.sys.mjs; do lay "$f" "$FX/eubrowser-autofill/$(basename "$f")"; done
+lay_layer() { # lay_layer <engine folder> [count]
+  local to="$1" c="${2:-}" f
+  lay "$LAYER/policies.json"  "$to/distribution/policies.json" $c
+  lay "$LAYER/autoconfig.js"  "$to/defaults/pref/autoconfig.js" $c
+  lay "$LAYER/eubrowser.cfg"  "$to/eubrowser.cfg" $c
+  # eusafe filling: the module eubrowser.cfg loads, beside the engine (page
+  # processes may read only from there). Inert until its switch is on.
+  for f in "$LAYER"/eulock/*.sys.mjs; do lay "$f" "$to/eubrowser-eulock/$(basename "$f")" $c; done
+  # eumessages sending: the same way (inert until its switch is on).
+  for f in "$LAYER"/eumessages/*.sys.mjs; do lay "$f" "$to/eubrowser-eumessages/$(basename "$f")" $c; done
+  # eubrowser's own actions in the app menu and Tools (eubrowser options…,
+  # Bring over from Firefox…, Add an ad blocker…): the same way.
+  for f in "$LAYER"/menu/*.sys.mjs; do lay "$f" "$to/eubrowser-menu/$(basename "$f")" $c; done
+  # eubrowser's own new tab (the module, and the page it shows): the same way.
+  # It is the new tab unless "Firefox's own new tab" is switched on.
+  for f in "$LAYER"/newtab/*; do lay "$f" "$to/eubrowser-newtab/$(basename "$f")" $c; done
+  # gentler form filling (nothing typed is overwritten): the same way.
+  for f in "$LAYER"/autofill/*.sys.mjs; do lay "$f" "$to/eubrowser-autofill/$(basename "$f")" $c; done
+  for f in "$LAYER"/tabs/*; do lay "$f" "$to/eubrowser-tabs/$(basename "$f")" $c; done
+}
+lay_layer "$FX" count
+# An update Firefox has staged waits as a whole copy of the engine in
+# firefox/updated, made when it was staged, and replaces firefox/ at the
+# next start — after this launcher, and with that copy's layer. So the
+# layer is laid there too, once the staging is finished ("applied").
+if [ -d "$FX/updated" ] && grep -qs '^applied' "$FX/updates/0/update.status"; then
+  lay_layer "$FX/updated"
+fi
+
+# The check, at every start. layer-laid lists what was laid last time: a
+# file on that list that has gone from the engine was taken by something
+# else (an update), was put back just now, and the person is told once. A
+# file new in the layer is not "put back" and says nothing. engine-history
+# keeps one line per engine version eubrowser has started on.
+ver=$(sed -n 's/^Version=//p' "$FX/application.ini" 2>/dev/null | head -1)
+was=$(cat "$APP/engine-version" 2>/dev/null || true)
+gone=()
+if [ -f "$APP/layer-laid" ] && [ "${#put_back[@]}" -gt 0 ]; then
+  for f in "${put_back[@]}"; do grep -qxF "$f" "$APP/layer-laid" && gone+=("$f"); done
+fi
+if [ "$ver" != "$was" ]; then
+  printf '%s  %s -> %s  layer %s\n' "$(date '+%F %T')" "${was:-?}" "${ver:-?}" \
+    "$([ "${#gone[@]}" -gt 0 ] && echo "put back: ${gone[*]}" || echo whole)" >> "$APP/engine-history" 2>/dev/null || true
+  printf '%s\n' "$ver" > "$APP/engine-version" 2>/dev/null || true
+fi
+printf '%s\n' "${laid_now[@]}" > "$APP/layer-laid" 2>/dev/null || true
+say() { # say <text> — a desktop notification, else stderr
+  if command -v notify-send >/dev/null && [ -z "${MOZ_HEADLESS:-}" ]; then
+    notify-send -a eubrowser -i eubrowser eubrowser "$1" 2>/dev/null || echo "eubrowser: $1" >&2
+  else echo "eubrowser: $1" >&2; fi
+}
+[ "${#gone[@]}" -gt 0 ] && say "A Firefox update had taken away part of eubrowser (${#gone[@]} file(s)). It is back."
+[ "${#not_laid[@]}" -gt 0 ] && say "Could not lay part of eubrowser: ${not_laid[*]}. eubrowser opens without it."
 # eumessages' own unseen instance (eumessages-desktop, Own.kt): the engine
 # with the layer laid as above, on a profile that is eumessages' own, with
 # none of eubrowser's first-open questions, options or hand-offs. The
@@ -48,7 +140,8 @@ for f in "$LAYER"/autofill/*.sys.mjs; do lay "$f" "$FX/eubrowser-autofill/$(base
 #   eubrowser --for-eumessages <profile dir> [--headless] <address>
 if [ "${1:-}" = "--for-eumessages" ]; then
   profile="$2"; shift 2
-  exec "$FX/firefox" --no-remote --name eumessages-web --class eumessages-web --profile "$profile" "$@"
+  export MOZ_APP_REMOTINGNAME=eumessages-web  # its name kept across Firefox's own restarts, as above
+  exec "$FX/firefox" --no-remote --name eumessages-web --class eumessages-web --profile "$profile" "$@" 9>&-
 fi
 
 # "eubrowser options…" (app menu): the window of switches, nothing else.
@@ -90,7 +183,8 @@ pull_in "$PROFILE/chrome/userContent.css" eubrowser-content.css
 
 # --name: the window class (X11) and app id (Wayland) — what ties the
 # windows to eubrowser.desktop and so to eubrowser's icon, and what keeps
-# it a separate program from any Firefox that is also running.
+# it a separate program from any Firefox that is also running. (Kept for
+# this start; MOZ_APP_REMOTINGNAME, above, is what Firefox's own restarts keep.)
 # The menu actions (layer/menu) call this launcher back; eumessages' unseen
 # instance (above) never gets this, so it shows no eubrowser menu items.
 export EUBROWSER_LAUNCHER="$(readlink -f "$0")"
@@ -113,8 +207,8 @@ fi
 # nothing noted, nothing written.
 if [ -e "$APP/eumeter/request.json" ]; then
   owner=0; python3 "$APP/eumeter_outbox.py" --session-start || owner=$?
-  rc=0; "${run[@]}" "$@" || rc=$?
+  rc=0; "${run[@]}" "$@" 9>&- || rc=$?
   [ "$owner" = 0 ] && { python3 "$APP/eumeter_outbox.py" --session-end || true; }
   exit "$rc"
 fi
-exec "${run[@]}" "$@"
+exec "${run[@]}" "$@" 9>&-   # the start lock is not handed on (see apply_pending)

@@ -123,7 +123,8 @@ fun EuTheme(look: Look, content: @Composable () -> Unit) {
         bodyLarge = base.bodyLarge.scaled(), bodyMedium = base.bodyMedium.scaled(), bodySmall = base.bodySmall.scaled(),
         labelLarge = base.labelLarge.scaled(), labelMedium = base.labelMedium.scaled(), labelSmall = base.labelSmall.scaled(),
     )
-    CompositionLocalProvider(LocalLook provides look) { MaterialTheme(colorScheme = scheme, typography = type, content = content) }
+    // the desktop's proportions, not the phone's finger targets (eu-look EuDesk)
+    CompositionLocalProvider(LocalLook provides look) { MaterialTheme(colorScheme = scheme, typography = type) { com.eumeter.look.EuDeskProportions(content) } }
 }
 
 /** One conversation in its own colour (as a room is in eumeter): the same scheme, re-accented, for everything inside. */

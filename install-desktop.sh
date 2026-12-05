@@ -6,15 +6,26 @@
 #   ./install-desktop.sh eufiles          just that one
 #   ./install-desktop.sh eumeter eusafe   just those
 #
-# Apps: eumeter eusync eufiles euview eumessages eusafe eutime euweather eubrowser eumail euoffice. Naming apps is
+# Apps: eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eubrowser eumail euoffice. Naming apps is
 # how a new or risky one goes on by itself (2026-11-16): only the named apps
-# are built, stopped and replaced; everything else keeps running untouched.
+# are built and replaced; everything else is untouched.
+#
+# A RUNNING APP IS NEVER STOPPED (Jim, 2026-12-01: "install new version
+# when it next closes … same as other apps"). An app that is not running is
+# installed at once; one that is running is left completely alone and gets
+# its new version the moment its process ends (window, tray Quit, logout,
+# reboot), with no password and no question then. The .debs go through
+# scripts/desktop-updates/ (eu-apply-updates + eu-updates.path/.service, set
+# up by this script, root-owned); eubrowser and eumail stage their layer for
+# their launcher to take at the next start with nothing of theirs running.
+# The last lines say, per app: installed now / will update when it next
+# closes. Design and failure handling: docs/DESKTOP_UPDATES.md.
 #
 # eusafe was eulock and eutime was euclock until 2026-11-22. The old words
 # are still taken as arguments and mean the renamed apps. Installing a
-# renamed app stops and REMOVES the package under its old name (dpkg -r,
-# never --purge), so the menu doesn't show both; nothing the person keeps
-# is in a package, and the renamed app takes its old folders over by itself
+# renamed app REMOVES the package under its old name (dpkg -r, never
+# --purge; once neither copy is running), so the menu doesn't show both;
+# nothing the person keeps is in a package, and the renamed app takes its old folders over by itself
 # at its first start (eu-desk OldHome: ~/.config and ~/.local/share).
 #
 # dpkg -i, NOT apt install: apt SKIPS a package whose version equals the
@@ -26,13 +37,13 @@ set -e
 cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
-ALL_APPS=(eumeter eusync eufiles euview eumessages eusafe eutime euweather eubrowser eumail euoffice)
+ALL_APPS=(eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eubrowser eumail euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
     euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
-    eumeter|eusync|eufiles|euview|eumessages|eusafe|eutime|euweather|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
+    eumeter|euhome|eusync|eufiles|euview|eumessages|eusafe|eutime|euweather|eubooks|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -77,70 +88,49 @@ if [ "${#DEB_APPS[@]}" -gt 0 ] || [ "$WANT_EUOFFICE" = 1 ]; then
   ( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null || exit; sleep 50; done ) &
   SUDO_KEEPALIVE=$!
   trap 'kill "$SUDO_KEEPALIVE" 2>/dev/null || true' EXIT
+  # "Update when it next closes": the root-owned helper and its systemd units,
+  # put in place the first time and refreshed when they change (nothing to do
+  # by hand). docs/DESKTOP_UPDATES.md.
+  sudo scripts/desktop-updates/setup.sh
 fi
+EU_UPDATE=/usr/local/sbin/eu-apply-updates
+STAGED=()      # the .deb apps handed to eu-apply-updates in this run
+RESULTS=()     # "<app>|<what happened>" for the last lines
 
 if [ "${#DEB_APPS[@]}" -gt 0 ]; then
   TASKS=()
   for app in "${DEB_APPS[@]}"; do TASKS+=(":$(module_of "$app"):packageDeb"); done
+  # packaging works on the real disk: /tmp is in memory and ten apps at once filled it (2026-12-01: truncated .debs)
+  EU_TMP="$HOME/.cache/eu-build-tmp"; mkdir -p "$EU_TMP"; export TMPDIR="$EU_TMP"
+  # jpackage is its own Java process and ignores TMPDIR: without this it copied every runtime into /tmp and hit the quota (2026-12-02: four packageDeb FAILED)
+  export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djava.io.tmpdir=$EU_TMP"
   java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-    -Dorg.gradle.java.home="$JBR" "${TASKS[@]}"
+    -Dorg.gradle.java.home="$JBR" -Djava.io.tmpdir="$EU_TMP" -Dorg.gradle.daemon=false -Pkotlin.compiler.execution.strategy=in-process "${TASKS[@]}"  # nothing left in memory after (2026-12-01: idle daemons held 3.5 GB)
 
   DEBS=()
   for app in "${DEB_APPS[@]}"; do
     DEBS+=("$(ls "$(module_of "$app")"/build/compose/binaries/main/deb/*.deb)")
   done
 
-  # STOP THE RUNNING COPIES FIRST. Installing over a running JVM swaps the
-  # jars underneath it; its next class load throws, and the tray sits there
-  # "carrying" nothing for hours (2026-09-13 and again 2026-09-14). Leaving
-  # "quit and relaunch" to the person was the bug. Only the apps being
-  # installed are stopped.
-  # A renamed app is also stopped under its OLD name (/opt/eulock/bin/eulock):
-  # that copy is about to be removed, and the new one must not start beside it.
-  PROGS=()      # the program names to stop: each app, and its old name if it had one
-  for app in "${DEB_APPS[@]}"; do
-    PROGS+=("$app")
-    old=$(old_name_of "$app"); [ -n "$old" ] && PROGS+=("$old")
-  done
-  STOPPED=()
-  for prog in "${PROGS[@]}"; do
-    if pgrep -f "^/opt/$prog/bin/$prog" >/dev/null; then
-      STOPPED+=("$prog")
-      pkill -f "^/opt/$prog/bin/$prog" 2>/dev/null || true
+  # NO APP IS STOPPED. Installing over a running JVM swaps the jars under
+  # it and its next class load throws (2026-09-13/14); that used to be met by
+  # killing the app first, which was the wrong cure. Now each .deb is STAGED
+  # (root-owned /var/lib/eu-updates/pending) and eu-updates.service installs
+  # it as soon as that app has no process left: at once if it is not
+  # running, else when it next closes. A renamed app's old package goes with
+  # it (--also-remove), once neither copy is running; the program only, never
+  # --purge: its folders are taken over by the renamed app at its first start.
+  for i in "${!DEB_APPS[@]}"; do
+    app=${DEB_APPS[$i]}; extra=()
+    old=$(old_name_of "$app")
+    if [ -n "$old" ] && dpkg -s "$old" >/dev/null 2>&1; then
+      extra=(--also-remove "$old")
+      echo "$old is now called $app: the package $old goes when $app is installed (what you keep in it opens in $app)."
     fi
+    sudo "$EU_UPDATE" stage "${DEBS[$i]}" "${extra[@]}" >/dev/null && STAGED+=("$app") \
+      || RESULTS+=("$app|NOT updated: its .deb could not be staged (see above)")
   done
-  for _ in $(seq 1 20); do
-    still=0
-    for prog in "${STOPPED[@]}"; do
-      pgrep -f "^/opt/$prog/bin/$prog" >/dev/null && still=1
-    done
-    [ "$still" = 0 ] && break
-    sleep 0.5
-  done
-  for prog in "${STOPPED[@]}"; do
-    pkill -9 -f "^/opt/$prog/bin/$prog" 2>/dev/null || true
-  done
-
-  sudo dpkg -i "${DEBS[@]}"
-
-  # THE PACKAGE UNDER THE OLD NAME GOES, once the renamed one is on: two
-  # copies in the menu, one of them opening onto nothing, is the confusion
-  # the rename was for. dpkg -r, never --purge: a package holds the program
-  # only, and nothing of the person's is touched (their folders are taken
-  # over by the renamed app at its first start).
-  for app in "${DEB_APPS[@]}"; do
-    old=$(old_name_of "$app"); [ -n "$old" ] || continue
-    if dpkg -s "$old" >/dev/null 2>&1; then
-      if sudo dpkg -r "$old"; then
-        echo "$old is now called $app: the old package $old was removed (the program only; what you keep in it is untouched and opens in $app)."
-      else
-        echo "$old is now called $app, but the old package could NOT be removed. Remove it by hand: sudo dpkg -r $old" >&2
-      fi
-    fi
-  done
-
-  echo "installed:"
-  for deb in "${DEBS[@]}"; do echo "  $(basename "$deb")"; done
+  sudo systemctl start --no-block eu-updates.service
 
   # NOTHING IS RELAUNCHED. eusync never was (Jim, 2026-09-15: a carrier
   # that starts itself on install is one surprise too many). eumeter used to
@@ -148,69 +138,88 @@ if [ "${#DEB_APPS[@]}" -gt 0 ]; then
   # from an editor's sandboxed terminal that skews things like which app a
   # notification is attributed to ("Unknown app"). Start them from the menu
   # or the tray, the way they are always started.
-  if [ "${#STOPPED[@]}" -gt 0 ]; then
-    echo "stopped for the install — start from the menu when ready (a renamed app under its new name): ${STOPPED[*]}"
-  fi
 fi
 
 # eubrowser: its own installer lays the layer, launcher and icon under
-# ~/.local, no sudo. It downloads the engine only if there is none; a
-# running eubrowser is left running and picks the layer up at its next
-# start. Its failure must not undo the installs above.
+# ~/.local, no sudo. It downloads the engine only if there is none. Its
+# failure must not undo the installs above.
+# What its launcher has not taken yet waits in ~/.local/share/eubrowser/next:
+# a running eubrowser (or eumessages' unseen one, the same engine) is left
+# alone and the launcher puts the new layer in place at the next start with
+# nothing of eubrowser's running.
+layer_result() { # layer_result <app> <its folder>
+  if [ -d "$2/next" ]; then RESULTS+=("$1|will update when it next closes")
+  else RESULTS+=("$1|installed now"); fi
+}
 if [ "$WANT_EUBROWSER" = 1 ]; then
-  eubrowser/desktop/install.sh || echo "eubrowser NOT installed — see the message above" >&2
+  if eubrowser/desktop/install.sh; then layer_result eubrowser "${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}"
+  else echo "eubrowser NOT installed — see the message above" >&2; RESULTS+=("eubrowser|NOT updated (see above)"); fi
 fi
 
 # eumail: Thunderbird and our layer, installed the same way as eubrowser
 # (eumail/desktop/install.sh, under ~/.local, no sudo; the engine fetched
-# once, pinned and checksum-checked). A running eumail is left running and
-# picks the layer up at its next start.
+# once, pinned and checksum-checked). A running eumail is left alone; what
+# it has not taken yet waits in ~/.local/share/eumail/next for its next start.
 if [ "$WANT_EUMAIL" = 1 ]; then
-  eumail/desktop/install.sh || echo "eumail NOT installed — see the message above" >&2
+  if eumail/desktop/install.sh; then layer_result eumail "${EUMAIL_HOME:-$HOME/.local/share/eumail}"
+  else echo "eumail NOT installed — see the message above" >&2; RESULTS+=("eumail|NOT updated (see above)"); fi
 fi
 
 # euoffice: not a Gradle module either (euoffice/CLAUDE.md). Its .deb is made by
 # euoffice/desktop/build.sh, whose first run takes hours, so it is never built
 # here: this installs the last build, if there is one, and says how old it is.
-# A running euoffice is NOT stopped unless EUOFFICE_STOP=1 (it holds unsaved documents).
+# A RUNNING euoffice IS NOT STOPPED (it holds unsaved documents: 2026-11-22):
+# its .deb is staged like the others and goes on when it next closes.
 if [ "$WANT_EUOFFICE" = 1 ]; then
   EUOFFICE_DEB=$(ls -t euoffice/desktop/out/euoffice_*.deb 2>/dev/null | head -1 || true)
   if [ -z "$EUOFFICE_DEB" ]; then
     echo "euoffice: NOT installed — no build yet. Run euoffice/desktop/build.sh, then this again."
+    RESULTS+=("euoffice|NOT installed: no build yet (euoffice/desktop/build.sh)")
   else
-    echo "euoffice: installing the build of $(date -r "$EUOFFICE_DEB" '+%Y-%m-%d %H:%M') (rebuild: euoffice/desktop/build.sh)"
-    # A RUNNING euoffice IS NOT KILLED (2026-11-22). The family's own apps
-    # save as you type, so stopping them loses nothing; an office document
-    # does not, and pkill -9 here threw away whatever was open and unsaved
-    # without a word. So: say it is running and leave it, unless the person
-    # says the documents are saved (EUOFFICE_STOP=1).
-    if pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null && [ "${EUOFFICE_STOP:-0}" != 1 ]; then
-      echo "euoffice: NOT installed — it is running, and stopping it would lose unsaved documents." >&2
-      echo "          Save and close euoffice, then run this again (or: EUOFFICE_STOP=1 $0 euoffice)." >&2
-    else
-      if pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null; then
-        pkill -f "^/opt/euoffice/bin/coda-qt" 2>/dev/null || true
-        for _ in $(seq 1 20); do pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null || break; sleep 0.5; done
-        pkill -9 -f "^/opt/euoffice/bin/coda-qt" 2>/dev/null || true
-        echo "euoffice was stopped for the install — start it from the menu when ready"
-      fi
-      if sudo dpkg -i "$EUOFFICE_DEB"; then
-        : # installed and configured
-      else
-        # dpkg -i installs the deb it is given but resolves nothing: on a
-        # machine that isn't the build box the package is left unconfigured
-        # for want of its Depends (Qt6 WebEngine). apt finishes the job.
-        echo "euoffice: fetching what it depends on…"
-        sudo apt-get install -f -y || echo "euoffice NOT fully installed — see the message above" >&2
-      fi
-      # Its Recommends (spelling dictionaries, the fonts for Japanese and for
-      # Microsoft documents) are what make "check my French" and a .docx from
-      # someone else look right; dpkg -i never installs those. Asked for by
-      # name, one at a time, so one missing package doesn't stop the rest.
-      for pkg in $(dpkg-deb -f "$EUOFFICE_DEB" Recommends 2>/dev/null | tr ',' '\n' | sed 's/|.*//; s/(.*//; s/[[:space:]]//g' | grep -v '^$' || true); do
-        dpkg -s "$pkg" >/dev/null 2>&1 || sudo apt-get install -y "$pkg" \
-          || echo "euoffice: couldn't install $pkg (spelling or fonts may be missing for some languages)" >&2
-      done
-    fi
+    echo "euoffice: the build of $(date -r "$EUOFFICE_DEB" '+%Y-%m-%d %H:%M') (rebuild: euoffice/desktop/build.sh)"
+    # dpkg -i resolves nothing: what the package Depends on (Qt6 WebEngine)
+    # is put on first by eu-apply-updates (apt-get satisfy, never removing).
+    sudo "$EU_UPDATE" stage "$EUOFFICE_DEB" >/dev/null && STAGED+=(euoffice) \
+      || RESULTS+=("euoffice|NOT updated: its .deb could not be staged (see above)")
+    sudo systemctl start --no-block eu-updates.service
+    # Its Recommends (spelling dictionaries, the fonts for Japanese and for
+    # Microsoft documents) are what make "check my French" and a .docx from
+    # someone else look right; dpkg -i never installs those. Asked for by
+    # name, one at a time, so one missing package doesn't stop the rest.
+    # Separate packages: put on now, even while euoffice runs.
+    for pkg in $(dpkg-deb -f "$EUOFFICE_DEB" Recommends 2>/dev/null | tr ',' '\n' | sed 's/|.*//; s/(.*//; s/[[:space:]]//g' | grep -v '^$' || true); do
+      dpkg -s "$pkg" >/dev/null 2>&1 || sudo apt-get install -y -o DPkg::Lock::Timeout=600 "$pkg" \
+        || echo "euoffice: couldn't install $pkg (spelling or fonts may be missing for some languages)" >&2
+    done
   fi
+fi
+
+# THE LAST LINES: per app, what happened. A .deb app not running is
+# installed within seconds; this waits for those (up to 20 min, euoffice's
+# .deb is large) and does not wait for the running ones.
+if [ "${#STAGED[@]}" -gt 0 ]; then
+  echo "installing what is not running…"
+  deadline=$(( $(date +%s) + 1200 ))
+  while :; do
+    pending=0
+    for app in "${STAGED[@]}"; do
+      case "$("$EU_UPDATE" status "$app" | cut -d' ' -f2)" in installed|waiting|failed) ;; *) pending=1 ;; esac
+    done
+    [ "$pending" = 0 ] || [ "$(date +%s)" -gt "$deadline" ] && break
+    sleep 1
+  done
+  for app in "${STAGED[@]}"; do
+    read -r _ state ver _ detail <<<"$("$EU_UPDATE" status "$app")"
+    case "$state" in
+      installed) RESULTS+=("$app|installed now ($ver)") ;;
+      waiting)   RESULTS+=("$app|will update when it next closes ($ver)") ;;
+      failed)    RESULTS+=("$app|NOT updated: the install failed, the version you had still works. Log: $detail") ;;
+      *)         RESULTS+=("$app|staged ($ver), not installed yet: sudo systemctl status eu-updates.service") ;;
+    esac
+  done
+fi
+if [ "${#RESULTS[@]}" -gt 0 ]; then
+  echo
+  echo "Desktop apps:"
+  for r in "${RESULTS[@]}"; do printf '  %-11s %s\n' "${r%%|*}" "${r#*|}"; done
 fi

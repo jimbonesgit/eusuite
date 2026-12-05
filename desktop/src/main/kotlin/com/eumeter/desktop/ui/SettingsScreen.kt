@@ -70,14 +70,15 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
     // kept above the early returns below, so a group stays open across Routines and What is recorded
     val pages = rememberEuSettingsState()
     // Settings › Routines (the phone's row): the shared routine screens in place of this page.
-    var routinesOpen by remember { mutableStateOf(false) }
+    // (saveable, as the group above: a tab switch comes back to the page that was open)
+    var routinesOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // a routine tile's "Edit the routine" (DesktopRoutineOpen): straight to Routines
     if (DesktopRoutineOpen.uid != null) routinesOpen = true
     // the gear's "Manage routines" on home: the list
     if (DesktopRoutineOpen.list) { routinesOpen = true; DesktopRoutineOpen.list = false }
     if (routinesOpen) { RoutinesPane(store, onClose = { routinesOpen = false }); return }
     // Settings › What is recorded (docs/TRACKED.md): the shared page in place of this one
-    var trackedOpen by remember { mutableStateOf(false) }
+    var trackedOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (DesktopTrackedOpen.open) { trackedOpen = true; DesktopTrackedOpen.open = false }
     if (trackedOpen) { TrackedPane(store, onClose = { trackedOpen = false }, onOpenSettings = { trackedOpen = false; pages.go("notifications", "Notifications") }); return }
     val scope = rememberCoroutineScope()
@@ -111,7 +112,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
         // value everywhere — the calendar is the record's, not the device's.
         val recordDayChange = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.dayChangeTime(store) }
         var dayChangeDraft by remember(recordDayChange) { mutableStateOf(recordDayChange) }
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = dayChangeDraft,
             onValueChange = { dayChangeDraft = it },
             label = { Text("Day change time (HH:mm)") },
@@ -673,7 +674,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
             Spacer(Modifier.height(6.dp))
         }
         var nameDraft by remember { mutableStateOf(store.deviceName) }
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = nameDraft,
             onValueChange = { nameDraft = it },
             label = { Text("Device name (shown on other devices)") },
@@ -695,7 +696,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
         // The PERSON, distinct from the device — shown as the recorder of
         // edits in shared rooms ("Jim · desktop").
         var userNameDraft by remember { mutableStateOf(store.userName) }
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = userNameDraft,
             onValueChange = { userNameDraft = it },
             label = { Text("Your name (shown in shared rooms)") },
@@ -753,7 +754,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
         gap()
         EuSettingAnchor("Keyboard shortcuts") {
         // ── Keyboard shortcuts — findable, not memorised (Jim) ─────────
-        var shortcutsOpen by remember { mutableStateOf(false) }
+        var shortcutsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         TextButton(
             onClick = { shortcutsOpen = !shortcutsOpen },
             modifier = Modifier.handCursor(),
@@ -1050,7 +1051,7 @@ private fun VoiceImportDialog(
                             }
                         }
                         if (r.include) {
-                            androidx.compose.material3.OutlinedTextField(
+                            com.eumeter.look.EuOutlinedTextField(
                                 value = r.whenText, onValueChange = { r.whenText = it },
                                 label = { Text("Recorded") },
                                 supportingText = {
@@ -1066,7 +1067,7 @@ private fun VoiceImportDialog(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            androidx.compose.material3.OutlinedTextField(
+                            com.eumeter.look.EuOutlinedTextField(
                                 value = r.note, onValueChange = { r.note = it },
                                 label = { Text("Note (optional)") },
                                 modifier = Modifier.fillMaxWidth(),

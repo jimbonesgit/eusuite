@@ -263,7 +263,7 @@ internal fun HowLongFields(
             }
             var text by remember(key) { mutableStateOf(minutes.toString()) }
             LaunchedEffect(minutes) { if (text.toIntOrNull() != minutes) text = minutes.toString() }
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = text,
                 onValueChange = { v -> text = v; v.trim().toIntOrNull()?.let { onChange(length, it, until) } },
                 label = { Text("Minutes") },

@@ -86,6 +86,20 @@ object FamilyOpen {
         }.getOrDefault(false)
     }
 
+    /**
+     * [app] itself, as an app tile opens it: the running copy comes forward (`show`), else its
+     * program is started. False when it is neither running nor installed here. Blocking.
+     */
+    fun show(app: EuApps.App, timeoutMs: Long = FamilySocket.DEFAULT_TIMEOUT_MS): Boolean {
+        if (FamilySocket.ask(app, JSONObject().put("op", "show"), timeoutMs) != null) return true
+        val bin = program(app.desktopProgram ?: app.name) ?: return false
+        return runCatching {
+            ProcessBuilder(bin.absolutePath)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            true
+        }.getOrDefault(false)
+    }
+
     /** [open] on its own thread; [failed] is told (on that thread) when it couldn't. */
     fun openAsync(link: EuLink, failed: () -> Unit = {}) {
         Thread({ if (!open(link)) failed() }, "eu-open-${link.app}").apply { isDaemon = true }.start()

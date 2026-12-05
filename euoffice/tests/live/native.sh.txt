@@ -1,0 +1,4 @@
+cd ~/Documents/GitHub/euoffice-collabora/perf; GH=~/Documents/GitHub
+export HOME=$PWD/home XDG_RUNTIME_DIR=$PWD/run XDG_CONFIG_HOME=$PWD/home/.config XDG_DATA_HOME=$PWD/home/.local/share XDG_CACHE_HOME=$PWD/home/.cache
+unset DISPLAY; export WAYLAND_DISPLAY=eu-0 GDK_BACKEND=wayland DBUS_SESSION_BUS_ADDRESS="$(cat dbus)"
+exec env -u LD_LIBRARY_PATH -u GTK_PATH -u GIO_MODULE_DIR -u GSETTINGS_SCHEMA_DIR XDG_DATA_DIRS=/usr/local/share:/usr/share PATH=/usr/bin:/bin "$@"

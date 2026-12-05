@@ -1,5 +1,7 @@
 package com.eumeter.eumessages.desktop
 
+import com.eumeter.eumessages.Calls
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.awt.image.BufferedImage
@@ -19,6 +21,8 @@ data class Note(
     val exe: String = "",
     /** What it says about itself (freedesktop hints): its category, urgency (2 = critical), whether it stays. Read by the bell. */
     val category: String = "", val urgency: Int = 1, val resident: Boolean = false,
+    /** The id of the program's earlier notification this one replaces (0 = a new one), and its buttons' words. */
+    val replaces: Long = 0, val actions: List<String> = emptyList(),
 )
 
 /** What a notification's program is, to eumessages. */
@@ -148,6 +152,23 @@ object Parse {
         return Parsed("t:$title", title, group, styled = true, messages = listOf(Incoming(sender, text, now, false)), raw = raw)
     }
 
+    /**
+     * A notification's fields as the shared Calls rules read them. The freedesktop call categories say most
+     * ("call.incoming", "call.unanswered", "call.ended"); otherwise the words, the buttons, and how the
+     * program shows it (a resident or critical notification stands for one still going) decide.
+     */
+    fun callSeen(src: Src, n: Note, key: String, now: Long): com.eumeter.eumessages.Calls.Seen {
+        val cat = n.category.lowercase()
+        return com.eumeter.eumessages.Calls.Seen(
+            pkg = src.pkg,
+            category = when { cat == "call.unanswered" -> "missed_call"; cat.startsWith("call") -> "call"; else -> null },
+            callType = when (cat) { "call.incoming" -> 1; else -> 0 },
+            ongoing = n.resident || n.urgency == 2 && cat.startsWith("call") && cat != "call.ended" && cat != "call.unanswered",
+            title = plain(n.summary), text = plain(if (src.browser) Sources.splitSite(n.body).second else n.body),
+            actions = n.actions, key = key, begin = now, more = listOf(n.body),
+        )
+    }
+
     // org.freedesktop.Notifications NotificationClosed reasons
     const val CLOSED_EXPIRED = 1
     const val CLOSED_DISMISSED = 2
@@ -212,12 +233,16 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         later(1500) { if (Parse.closedReads(reason, false, at, news[conv]) && (store.conv(conv)?.unread ?: 0) > 0) store.markRead(conv) }
     }
 
+    /** Call notifications waiting for their id: (sender, cookie) → (row, its key); and those shown: id → (row, key). */
+    private val callAwait = ConcurrentHashMap<String, Pair<Long, String>>()
+    private val callShown = ConcurrentHashMap<Long, Pair<Long, String>>()
+
     /** Ids taken down so far (a test reads it). */
     internal val closed = java.util.concurrent.CopyOnWriteArrayList<Long>()
     private val pids = ConcurrentHashMap<String, String>()
 
     fun start() {
-        store.onRead = { conv -> ours.remove(conv)?.let(::close) }
+        store.onRead = { conv -> ours.remove(conv)?.let(::close); com.eumeter.desk.FamilyNotify.withdraw("c$conv") }
         Thread({ while (true) { runOnce(); Thread.sleep(5000) } }, "eumessages-bus").apply { isDaemon = true }.start()
     }
 
@@ -255,6 +280,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
             "method_return" -> {
                 val key = o.optString("destination") + "/" + o.optLong("reply_cookie")
                 val taken = bellTake.remove(key)
+                callAwait.remove(key)?.let { callShown[data.optLong(0)] = it; if (callShown.size > 200) callShown.clear(); return }
                 val conv = awaiting.remove(key)
                 // only in the bell: closed the moment the desktop names it (kept in the bell already)
                 if (taken) { close(data.optLong(0)); return }
@@ -270,7 +296,11 @@ class Bus(private val store: Store, private val only: String? = System.getProper
                         // the person clicked the program's own notification: it opened the conversation there
                         theirs.entries.firstOrNull { it.value == id }?.let { theirs.remove(it.key, id); store.markRead(it.key) }
                     }
-                    "NotificationClosed" -> closedThere(id, data.optInt(1), System.currentTimeMillis())
+                    "NotificationClosed" -> {
+                        // a call's notification went: the call is over (or stays missed)
+                        callShown.remove(id)?.let { (row, _) -> store.endCall(row); return }
+                        closedThere(id, data.optInt(1), System.currentTimeMillis())
+                    }
                 }
             }
         }
@@ -287,8 +317,9 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         val image = (hints.optJSONObject("image-data") ?: hints.optJSONObject("image_data") ?: hints.optJSONObject("icon_data"))?.optJSONArray("data")?.let(::picture)
         val urgency = hints.optJSONObject("urgency")?.optInt("data", 1) ?: 1
         val resident = hints.optJSONObject("resident")?.optBoolean("data") ?: false
+        val actions = d.optJSONArray(5)?.let { a -> (1 until a.length() step 2).map { a.optString(it) } }.orEmpty()
         return Note(app, d.optString(3), d.optString(4), o.optString("sender"), o.optLong("cookie"), hint("desktop-entry"), icon, image,
-            category = hint("category"), urgency = urgency, resident = resident)
+            category = hint("category"), urgency = urgency, resident = resident, replaces = d.optLong(1), actions = actions)
     }
 
     /** The raw picture a notification can carry: width, height, row length, has-alpha, bits, channels, bytes. */
@@ -340,6 +371,10 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         // mail is taken only while "Show mail here by itself" is on (Settings › Mail; off unless asked for): not recorded otherwise
         if (DeskEumail.isMailSource(src.pkg) && !store.mailAlone) return
         if (mine == null) store.noteExe(src.pkg, n.exe)
+        // A CALL (shared Calls): routed, never carried. Its row in the person's conversation, one per call; the
+        // program's own notification is never taken down, and eumessages raises none of its own (it rings there).
+        // Heard here even while the phone carries this source: the phone does not pass calls over the link.
+        if (takeCall(src, n)) return
         if (carried(src.pkg)) {
             // the phone tells this message itself; the program's own notification is still taken down if that is asked
             if (store.takeOver) awaiting[n.sender + "/" + n.cookie] = -1L
@@ -356,6 +391,20 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         if (awaiting.size > 200) awaiting.clear()
         // only in the bell: eumessages' own notification is held too (the program's was kept and taken down)
         if (landed.fresh > 0 && (store.deliver || throughWhileQuiet(landed.conv)) && mayDeliver(landed.conv)) deliver(landed.conv)
+    }
+
+    /** A call or voice channel in this notification: landed, and its id followed so its closing ends it. False = not a call. */
+    private fun takeCall(src: Src, n: Note): Boolean {
+        // the notification it replaces is the same call (same key); a new one is keyed by who sent it, and when
+        val key = n.replaces.takeIf { it > 0 }?.let { callShown[it]?.second } ?: (n.sender + "/" + n.cookie)
+        val now = System.currentTimeMillis()
+        val call = Calls.read(Parse.callSeen(src, n, key, now), src.label) ?: return false
+        val title = if (call.isRoom) listOf(call.place, call.room).firstOrNull { it.isNotBlank() } ?: src.label else call.who
+        val row = store.ingestCall(src.pkg, title, call.isRoom, call, now)
+        if (n.replaces > 0) callShown.remove(n.replaces)
+        callAwait[n.sender + "/" + n.cookie] = row to key
+        if (callAwait.size > 200) callAwait.clear()
+        return true
     }
 
     /**
@@ -407,6 +456,8 @@ class Bus(private val store: Store, private val only: String? = System.getProper
 
     /** One notification of eumessages' own (the bell's "what came" line). */
     fun tell(title: String, body: String) = runCatching {
+        // lent (eumessages only a tab in another family app): that app shows it, or nobody does (docs/SHARED_TABS.md §19)
+        if (com.eumeter.desk.FamilyNotify.routed(title, body) != null) return@runCatching ""
         run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
             "--method", "org.freedesktop.Notifications.Notify", gv("eumessages"), "0", gv(com.eumeter.desk.FamilyNotify.orb),
             gv(title), gv(body.replace("&", "&amp;").replace("<", "&lt;")), "[]", "{'desktop-entry': <'eumessages'>}", "int32 -1")
@@ -430,6 +481,9 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         // the person's face where one is kept; otherwise the family's glowing orb (eu-desk FamilyNotify)
         val face = store.avatarFile(conv).takeIf { it.exists() }?.absolutePath ?: com.eumeter.desk.FamilyNotify.orb
         val urgent = if (throughWhileQuiet(conv)) ", 'urgency': <byte 2>" else ""
+        // lent (eumessages only a tab in another family app): that app shows it, clicked it opens the conversation here;
+        // or nobody does (docs/SHARED_TABS.md §19)
+        if (com.eumeter.desk.FamilyNotify.routed(c.title + "  ·  " + Sources.label(c.pkg), lines, urgent.isNotEmpty(), "c$conv") { onOpen?.invoke(conv) } != null) return@runCatching
         val out = run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
             "--method", "org.freedesktop.Notifications.Notify", gv("eumessages"), (ours[conv] ?: 0L).toString(), gv(face),
             gv(c.title + "  ·  " + Sources.label(c.pkg)), gv(lines.replace("&", "&amp;").replace("<", "&lt;")), "['default', 'Open']", "{'desktop-entry': <'eumessages'>$urgent}", "int32 -1")
@@ -448,7 +502,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
     }
 
     /** Takes down what the desktop still shows for a conversation the person has now read here. */
-    fun seen(conv: Long) { ours.remove(conv)?.let(::close); theirs.remove(conv)?.let(::close) }
+    fun seen(conv: Long) { ours.remove(conv)?.let(::close); theirs.remove(conv)?.let(::close); com.eumeter.desk.FamilyNotify.withdraw("c$conv") }
 
     private fun run(vararg cmd: String): String {
         val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()

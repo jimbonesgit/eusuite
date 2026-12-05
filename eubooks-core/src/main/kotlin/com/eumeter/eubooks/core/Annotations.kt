@@ -1,0 +1,140 @@
+package com.eumeter.eubooks.core
+
+import org.json.JSONObject
+import java.security.MessageDigest
+
+/**
+ * WHERE A HIGHLIGHT SITS (docs/EUBOOKS.md §4) — one model for highlights made in
+ * eubooks and highlights imported from Kindle, which is what makes it one
+ * pipeline.
+ *
+ * - [exact], [prefix], [suffix]: the words themselves and a few around them
+ *   (W3C Web Annotation's TextQuoteSelector). They outlive any edition change.
+ * - [chapter], [start], [end]: our own fast position — the spine item and the
+ *   character range in that chapter's plain text. Tried first; when the words
+ *   there are no longer [exact] (another copy of the book), the quote is
+ *   searched again.
+ *
+ * A position with no words (a bookmark) has start == end and an empty [exact].
+ */
+data class Anchor(
+    val exact: String,
+    val prefix: String = "",
+    val suffix: String = "",
+    val chapter: Int = -1,
+    val start: Int = -1,
+    val end: Int = -1,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("exact", exact).put("prefix", prefix).put("suffix", suffix)
+        .put("chapter", chapter).put("start", start).put("end", end)
+
+    companion object {
+        private const val AROUND = 32
+
+        /** The anchor for [start, end) of [chapterText], with its surrounding words. */
+        fun of(chapter: Int, chapterText: String, start: Int, end: Int): Anchor = Anchor(
+            exact = chapterText.substring(start, end),
+            prefix = chapterText.substring(maxOf(0, start - AROUND), start),
+            suffix = chapterText.substring(end, minOf(chapterText.length, end + AROUND)),
+            chapter = chapter, start = start, end = end,
+        )
+
+        fun fromJson(o: JSONObject) = Anchor(
+            o.optString("exact"), o.optString("prefix"), o.optString("suffix"),
+            o.optInt("chapter", -1), o.optInt("start", -1), o.optInt("end", -1),
+        )
+    }
+}
+
+enum class Kind { HIGHLIGHT, NOTE, BOOKMARK }
+
+/**
+ * How sure the place is. [CHECK] is shown to the person to confirm (a weak
+ * match, a quote found in several places, an end that had to be guessed);
+ * [UNPLACED] is kept and listed, never dropped (docs/EUBOOKS.md).
+ */
+enum class Placement { PLACED, CHECK, UNPLACED }
+
+/**
+ * ONE ROW PER HIGHLIGHT, NOTE OR BOOKMARK (the family's raw-rows rule). Rows are
+ * appended to the device's journal; a later row with the same [uid] replaces an
+ * earlier one, and [deleted] is a tombstone, so devices merge without asking.
+ *
+ * [quote] keeps the text as it came in (from Kindle: possibly cut short by the
+ * export limit), apart from [anchor], which holds what was found in the book.
+ */
+data class Annotation(
+    val uid: String,
+    /** The book: the hash of its file's bytes (the name eusync carries it under). */
+    val book: String,
+    val kind: Kind,
+    val anchor: Anchor?,
+    val placement: Placement,
+    val quote: String = "",
+    val note: String = "",
+    val colour: String = "",
+    /** "eubooks", "kindle-notebook" or "kindle-clippings". */
+    val source: String = "eubooks",
+    /** 0..1: how well the words in the book matched [quote]; 1 for highlights made here. */
+    val score: Double = 1.0,
+    /** The end could not be read from the import (an export-limit cut) and was set at the sentence's end. */
+    val endGuessed: Boolean = false,
+    /** Kindle's own page / location, kept as they were for the person to see. */
+    val kindlePage: String = "",
+    val kindleLocation: String = "",
+    /** When it was made, as the source said it (Kindle's date text is localised and kept verbatim). */
+    val made: String = "",
+    val updatedAt: Long = 0,
+    val writer: String = "",
+    val deleted: Boolean = false,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("uid", uid).put("book", book).put("kind", kind.name)
+        .put("anchor", anchor?.toJson() ?: JSONObject.NULL)
+        .put("placement", placement.name).put("quote", quote).put("note", note).put("colour", colour)
+        .put("source", source).put("score", score).put("endGuessed", endGuessed)
+        .put("kindlePage", kindlePage).put("kindleLocation", kindleLocation).put("made", made)
+        .put("updatedAt", updatedAt).put("writer", writer).put("deleted", deleted)
+
+    companion object {
+        fun fromJson(o: JSONObject) = Annotation(
+            uid = o.getString("uid"), book = o.getString("book"),
+            kind = runCatching { Kind.valueOf(o.getString("kind")) }.getOrDefault(Kind.HIGHLIGHT),
+            anchor = o.optJSONObject("anchor")?.let { Anchor.fromJson(it) },
+            placement = runCatching { Placement.valueOf(o.getString("placement")) }.getOrDefault(Placement.CHECK),
+            quote = o.optString("quote"), note = o.optString("note"), colour = o.optString("colour"),
+            source = o.optString("source", "eubooks"), score = o.optDouble("score", 1.0),
+            endGuessed = o.optBoolean("endGuessed"),
+            kindlePage = o.optString("kindlePage"), kindleLocation = o.optString("kindleLocation"),
+            made = o.optString("made"), updatedAt = o.optLong("updatedAt"),
+            writer = o.optString("writer"), deleted = o.optBoolean("deleted"),
+        )
+
+        /** Journal lines → the current rows: the last row of each uid wins; tombstones drop out. */
+        fun current(lines: Sequence<String>): List<Annotation> = latest(lines).values.filter { !it.deleted }
+
+        /** Journal lines → the last row of each uid, tombstones included (an import must not bring back what the person removed). */
+        fun latest(lines: Sequence<String>): Map<String, Annotation> {
+            val byUid = LinkedHashMap<String, Annotation>()
+            for (line in lines) {
+                if (line.isBlank()) continue
+                val a = runCatching { fromJson(JSONObject(line)) }.getOrNull() ?: continue
+                val had = byUid[a.uid]
+                if (had == null || a.updatedAt >= had.updatedAt) byUid[a.uid] = a
+            }
+            return byUid
+        }
+
+        /**
+         * A stable id for an imported row, so importing the same file twice changes nothing — and the
+         * same highlight from both Kindle sources is one row: built from where it starts and how its
+         * words begin, never from its whole text (the app export may have cut it short).
+         */
+        fun importUid(book: String, kind: Kind, locationStart: Int?, quote: String): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            md.update("$book|${kind.name}|${locationStart ?: ""}|${Fold.key(quote).take(48)}".toByteArray())
+            return md.digest().take(12).joinToString("") { "%02x".format(it) }
+        }
+    }
+}

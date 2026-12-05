@@ -588,9 +588,9 @@ private fun LinkRow(
                 Text(name ?: "Nothing", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuItem(text = { EuLabel("Nothing") }, onClick = { open = false; onPick(null) })
+                com.eumeter.look.EuMenuItem(text = { EuLabel("Nothing") }, onClick = { open = false; onPick(null) })
                 host.linkTargets.forEach { t ->
-                    DropdownMenuItem(text = { EuLabel(t.name) }, onClick = { open = false; onPick(t.key) })
+                    com.eumeter.look.EuMenuItem(text = { EuLabel(t.name) }, onClick = { open = false; onPick(t.key) })
                 }
             }
         }

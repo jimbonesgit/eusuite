@@ -125,6 +125,8 @@ android {
 dependencies {
     // the family seam: one permission, one provider, one client (eu-seam)
     implementation(project(":eu-seam"))
+    // Nearby's plain helpers are tested on the JVM (src/test)
+    testImplementation(libs.junit)
     // The shared transport core: endpoint recipes, mirror sync, invite
     // codec — one algorithm for the Android and desktop couriers.
     implementation(project(":eusync-core"))

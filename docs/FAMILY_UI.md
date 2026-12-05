@@ -897,15 +897,31 @@ consistency check". Three different things are called tabs; each has ONE
 look.
 
 **Tabs a person opens** (each a place of its own, closed and moved at
-will): `EuTabStrip` (eu-look `EuTabStrip.kt`). eumeter desktop's window
-strip is the model, and the standard is what it does:
+will): `FamilyTabs` (eu-look `FamilyTabs.kt`; `EuTabStrip` for a host with
+titles only). ONE LOOK FOR EVERY APP (tester, 2026-11-27: "consistency is
+bigger than any existing one being prioritized"): eumeter's, eufiles' and
+euview's strips are drawn by it, and euoffice's HTML strip is dressed to the
+same numbers (`euoffice/branding/branding.css`, "THE FAMILY'S TABS"). Taken
+from the best of each: eumeter's fixed width, wheel and keys, euoffice's
+shape. The standard:
 
-- a band in `surface`; the chosen tab is the page's colour (`background`)
-  continuing up into it, the others have no fill;
-- one width for every tab, 120 dp, 6 dp apart (`EuTabs`); the top two
-  corners round, 8 dp; `labelMedium`, one line, ellipsis;
-- a 12 dp ✕ on each tab while there are two or more; a middle click closes
-  too; a + after the last tab opens a new one;
+- a band in `surface`, 4 dp above the tabs; the chosen tab is the page's
+  colour (`background`; a host may give its own: a room's colour, a note's
+  paper) continuing up into it: top corners round, 8 dp, and at its foot a
+  curve OUTWARD on each side, 8 dp, into the page, so tab and page are one
+  surface (euoffice's shape);
+- one width for every tab, 120 dp, 32 dp tall (with the band, 36: the
+  height of euoffice's Qt strip), no gaps (`EuTabs`): a short line parts two
+  tabs, gone beside the chosen one and the one under the pointer, which takes
+  `surfaceContainerHigh`; `labelMedium`, one line, ellipsis; words only;
+- a 12 dp ✕ on each tab, the last one too (2026-12-01, Jim: "even those
+  last tabs can have an x to close the last window … for consistency"):
+  the last tab's ✕ does exactly what the app's window close does (quits, or
+  the tray where the app lives there, asking about unsaved work where that
+  asks); and the window's close closes every tab in it, other apps' and other
+  programs' too, as each tab's ✕ would (SHARED_TABS.md §25: a program's own
+  "save changes?" is waited for, its Cancel keeps the window); an 18 dp round ground under the pointer; a middle click closes too;
+  a round 26 dp + after the last tab opens a new one;
 - more tabs than fit: the strip scrolls sideways, the wheel moves it, and
   the chosen tab is brought into view;
 - drag to reorder: the dragged tab follows the pointer and swaps with a
@@ -925,7 +941,7 @@ desktop window the same bar, or a `NavigationRail` where the areas are many
 
 | App · where | Drawn by | Height · shape | Chosen | Close · new | Too many | Verdict |
 |---|---|---|---|---|---|---|
-| eumeter desktop · the window's tabs (`desktop/…/ui/App.kt` ~1640) | its own Row (the model) | 24 dp · top corners 8 dp · 120 dp wide, 6 dp gap | page colour (a room's colour, the note's paper, or cut out over a home picture) | ✕ 12 dp when ≥ 2, Ctrl+W · + 18 dp after the tabs, Ctrl+T | scrolls, wheel, side buttons; drag to reorder | the model. Not yet drawn by `EuTabStrip`: its room colours, picture cut-out, tooltips and keyboard are wired into the strip (larger; listed below) |
+| eumeter desktop · the window's tabs (`desktop/…/ui/App.kt`) | was its own Row; **`FamilyTabs` since 2026-11-27** | the family's | page colour (a room's colour, the note's paper, or cut out over a home picture: `TabItem.fill / idleFill / cutout`) | ✕ when ≥ 2, Ctrl+W · +, Ctrl+T (tooltips through `hint`) | scrolls, wheel, side buttons (its own handler on the shared `scroll`); drag to reorder; middle click | its top bar stays above it |
 | eufiles phone + desktop · folder tabs (`ui-core/…/filesmanager/ManagerUi.kt` `TabStrip`) | was its own Row | was 40 dp · a pill, all corners 10 dp · 180 dp wide | was `secondaryContainer` | was ✕ in a 32 dp button, middle click · + pinned at the far right | was: scrolls only with a sideways wheel; no reorder | **moved onto `EuTabStrip`** (2026-11-23): the model's look, wheel, drag to reorder, middle click kept |
 | eumeter phone · Manage: Metrics / Surveys / Rooms / Tags, and All / Active / Archived (`app/…/manage/ManageScreen.kt`) | Material `TabRow` | 48 dp · underline | accent underline and label | — | all fit | the model for sections |
 | eumeter desktop · Metrics: All / Active / Archived (`desktop/…/ui/MetricsScreen.kt`) | Material `TabRow` | the same | the same | — | — | same as the phone |
@@ -935,16 +951,27 @@ desktop window the same bar, or a `NavigationRail` where the areas are many
 | eumeter desktop · Home / Log / Notes / … | Material `NavigationRail`, collapsible, scrolls | — | Material's pill | — | scrolls | main areas |
 | eumeter (both), ui-core · schedule kind, timer form, value kind, panel settings | `SingleChoiceSegmentedButtonRow` | Material | Material | — | — | choices, not tabs |
 | eumaps (web) · list / map, result views | `.seg` pill (32 px, outline, the chosen in amber) | — | amber tint | — | — | a choice; web |
-| euview desktop · a file per tab (`euview-desktop/…/Main.kt` `Tabs`) | `EuTabStrip` (2026-11-23, FAM-9) | the model's | the model's | ✕ when ≥ 2, Ctrl+W · +, Ctrl+T · Ctrl+Tab cycles | scrolls; drag to reorder | one window; a file opened from anywhere is a new tab of it (until then a window per file) |
+| euview desktop · a file per tab (`euview-desktop/…/Main.kt` `Tabs`) | `EuTabStrip` (2026-11-23, FAM-9) | the model's | the model's | ✕ on every tab (the last closes euview, as its window close; 2026-12-01), Ctrl+W · +, Ctrl+T · Ctrl+Tab cycles | scrolls; drag to reorder | one window; a file opened from anywhere is a new tab of it (until then a window per file) |
 | euweather, eusafe, eusync, euhome | — | — | — | — | — | no tabs (euweather's places are a pager with its own marks, §11); a link switches the open window to its place / entry and raises it |
-| eubrowser, eumail, euoffice | the engine's own tab strips (Firefox, Thunderbird, Collabora), tinted by our layer | theirs | accent line / page colour | theirs | theirs | other people's chrome; only colours are ours |
+| euoffice desktop · a document per tab | Collabora's Qt app strip (HTML), **dressed to the family's numbers** by `branding.css` (2026-11-27) | the family's (120 px, 32 + 4, 8 px corners and feet; no kind picture) | page colour | ✕ when ≥ 2 · round + | scrolls; drag with upstream's drop marker (amber) | same look; its drag is upstream's (a marker, not the tab following the pointer) |
+| eumail desktop | Thunderbird's tab strip, **dressed to the family's numbers** by `eumail-chrome.css` (2026-11-29; Jim: "eumail tabs are still quite different") | the family's (120 px, 32 + 4, 8 px corners and feet; words only) | page colour | ✕ when ≥ 2 · round + after the last tab (eumail's own, 2026-12-01: a new folder tab of the folder shown, Thunderbird's "Open in New Tab"); the strip always there, also with one tab | Thunderbird's | on by default; the gear's "The family's tabs" (`eumail.familyTabs`) gives the flat strip back |
+| eubrowser desktop | Firefox's tab strip; **the family's shape as a switch**, eubrowser options › Look › "The family's tabs" (`eubrowser.familyTabs`, 2026-11-29) | the family's, with the switch; Firefox's without | page colour (Firefox's toolbar colour) | ✕ when ≥ 2 · round + | Firefox's | off by default: eubrowser changes nothing visible on its own (eubrowser/CLAUDE.md); colours stay Firefox's and the person's theme's |
+
+**A window brought in (2026-12-02, docs/SHARED_TABS.md §22).** Every strip that takes other apps' tabs also takes
+another program's window: while one is dragged over it by its title bar, the strip shows where it would go — in
+`FamilyTabs` an amber line (the family's accent, `primary`, 3 dp, rounded) at that edge of the guest tab it would stand
+before (a window's tab always stands among the guests, after the app's own tabs); in eubrowser Firefox's own drop marker;
+in eumail an amber line on that tab's edge. A right click on the strip's + opens a menu: "New tab", then "Bring in: <window>
+— <program>" for every open window of another program; every tab's right-click menu ends with "Bring in a window…", which
+opens that same menu (where a strip has no +, the menu opens at the strip's end). A window's tab wears its program's own
+icon, and its menu says "Give the window back" and "Close". eubrowser's new tab has a quiet "Bring in a window" button above
+"Arrange".
 
 **Still differs.**
 
-- **eumeter desktop's window strip is not `EuTabStrip` yet.** Same numbers,
-  two implementations. Moving it means carrying a tab's own colours (room,
-  note paper), the cut-out over a home picture, its tooltips and the X11
-  side-button scroll into the shared component as options.
+- ~~eumeter desktop's window strip is not `EuTabStrip` yet~~: moved onto
+  `FamilyTabs` 2026-11-27, its colours, cut-out, tooltips and side buttons
+  carried as options.
 - **Tabs a person opens exist in three apps.** eumeter, eufiles and (since
   FAM-9) euview; euweather, eutime, eusafe and eumessages have one page each; if
   one of them gains tabs ("prefer new tabs to new windows"), it takes
@@ -994,6 +1021,19 @@ its own.
   `WindowMemory.follow(window, "<app>")`, one line inside each app's
   `Window`; eumeter's own code (its `Main.kt`) is the rule it was written
   from.
+- **A pointer's proportions, not a thumb's** (2026-11-28, after "ballooned
+  to cartoonish proportions"). Measured at Jim's scale (2880x1800, GNOME
+  scale 2): the JVM's scale is right (2, as Xft.dpi 192 says; one dp is one
+  GNOME logical pixel; the pointer is the theme's 24 at 48 device pixels) and
+  type at 14-16 sp reads as GNOME's 11 pt. What ballooned was Material's
+  phone metrics reused 1:1. So on the desktop (eu-look `EuDesk`, a phone is
+  unchanged): no 48 dp finger padding round buttons, boxes, switches and
+  chips (`EuDeskProportions`, inside `EuFamily` and every app's own theme);
+  menu rows 34 dp with 18 dp icons (`EuMenuItem`, used for every
+  `DropdownMenuItem`); text fields 40 dp, not 56 (`EuOutlinedTextField`, for
+  every `OutlinedTextField`); the switch at 84 % (GNOME's 46 x 26); a phone's
+  bottom bar or rail at a pointer's height. New desktop code uses these, never
+  the Material originals.
 
 ## 19. Dark by default
 

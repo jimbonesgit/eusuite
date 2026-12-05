@@ -49,8 +49,63 @@ object FamilyNotify {
         "{'desktop-entry': <${gv(app)}>" + (if (urgent) ", 'urgency': <byte 2>" else "") + "}", "int32 -1",
     )
 
-    /** One notification from [app]. [urgent]: shown through do-not-disturb (an alarm). */
-    fun post(app: String, title: String, body: String, urgent: Boolean = false) {
+    /**
+     * A LENT APP'S NOTIFICATIONS (docs/SHARED_TABS.md §19; Jim, 2026-12-02: "when eumail or other apps are open only
+     * in another app, notifs should either come from the app its open in or be silent"). Set while this app lives only
+     * as a tab in another family app (its page lent, no window of its own): [post] then hands the notification to that
+     * host, which shows it as its own and, clicked, comes forward with the tab chosen ([click] then runs here).
+     * Null: the app has a window of its own; its notifications are its own.
+     */
+    fun interface Route {
+        /** True: the host showed it; false: it did not (shown nowhere); null: the app has a window of its own now after all. */
+        fun send(title: String, body: String, urgent: Boolean, tag: String?, click: (() -> Unit)?): Boolean?
+        /** The thing [tag] was seen here: the host takes its notification down. */
+        fun withdraw(tag: String) {}
+    }
+    @Volatile var lentTo: Route? = null
+
+    /** The thing [tag] was seen in this app: a host showing its notification takes it down (nothing when not lent). */
+    fun withdraw(tag: String) { runCatching { lentTo?.withdraw(tag) } }
+
+    /**
+     * Through the host while lent: true = the host showed it; false = lent, but the host did not (it is shown nowhere:
+     * the app is not seen as a window of its own that isn't there); null = not lent, the app shows its own.
+     * [tag]: the app's name for the thing (the same again replaces it there).
+     */
+    fun routed(title: String, body: String, urgent: Boolean = false, tag: String? = null, click: (() -> Unit)? = null): Boolean? {
+        val r = lentTo ?: return null
+        return runCatching { r.send(title, body, urgent, tag, click) }.getOrDefault(false)
+    }
+
+    /**
+     * One notification from [app]. [urgent]: shown through do-not-disturb (an alarm). While the app is lent ([lentTo])
+     * it goes through its host, or nowhere; except an urgent one the host could not show (an alarm must be seen): that
+     * one is the app's own, as before.
+     */
+    fun post(app: String, title: String, body: String, urgent: Boolean = false, click: (() -> Unit)? = null) {
+        when (routed(title, body, urgent, null, click)) {
+            true -> return
+            false -> if (!urgent) return
+            null -> Unit
+        }
+        own(app, title, body, urgent, click)
+    }
+
+    /**
+     * One notification as [app] itself, never through a host (a host showing a guest's is this). On a connection kept
+     * for the run ([NotifyLine]: GNOME keeps it only while its sender is there, and hears the click there); `gdbus` if
+     * that fails. The desktop's id, or null.
+     */
+    fun own(app: String, title: String, body: String, urgent: Boolean = false, click: (() -> Unit)? = null, replaces: Long = 0L): Long? {
+        NotifyLine.shared.post(app, title, body, orb, urgent, replaces, click)?.let { return it }
+        oneShot(app, title, body, urgent)
+        return null
+    }
+
+    /** Takes down one notification [own] put up. */
+    fun close(id: Long) = NotifyLine.shared.close(id)
+
+    private fun oneShot(app: String, title: String, body: String, urgent: Boolean) {
         val ok = runCatching {
             ProcessBuilder(command(app, title, body, urgent))
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD)

@@ -21,6 +21,13 @@
 #   install.sh --engine latest fetch Mozilla's newest release instead
 #
 # Never touches ~/.thunderbird or any Thunderbird already installed.
+#
+# A RUNNING eumail IS LEFT ALONE (docs/DESKTOP_UPDATES.md): the new layer,
+# family door and any engine fetched with --engine are made in $APP/next, and
+# the launcher puts them in place at the next start with nothing of eumail's
+# running. With nothing running that happens before this script ends. Only
+# what changed is staged. The launcher, icons and menu entry are replaced at
+# once (renamed over: nothing running reads them again).
 set -euo pipefail
 cd "$(dirname "$0")"
 APP="${EUMAIL_HOME:-$HOME/.local/share/eumail}"
@@ -38,34 +45,40 @@ FORCE=0; WANT="$PINNED"
 if [ "${1:-}" = "--engine" ]; then FORCE=1; WANT="${2:-$PINNED}"; fi
 case "$WANT" in *esr*) echo "eumail follows Thunderbird's monthly channel (docs/EUMAIL.md §10.16); $WANT is a long-term (ESR) release." >&2; exit 1 ;; esac
 
+# What this run puts on is made here first; then only what differs from what
+# is installed is kept, and moved into $APP/next (newest wins).
+NEW="$APP/next.new"; rm -rf "$NEW"; mkdir -p "$NEW"
+
 if [ "$FORCE" = 1 ] || [ ! -x "$APP/thunderbird/thunderbird" ]; then
-  if pgrep -f "^$APP/thunderbird/thunderbird" >/dev/null; then
-    echo "eumail is running — close it before replacing its engine." >&2; exit 1
-  fi
   # Never older than the profile (Thunderbird refuses a profile a newer version has used).
   last=$(sed -n 's/^LastVersion=\([0-9][0-9.]*\).*/\1/p' "$APP/profile/compatibility.ini" 2>/dev/null | head -1)
   if [ -n "$last" ] && [ "$WANT" != latest ] && [ "$(printf '%s\n%s\n' "$WANT" "$last" | sort -V | head -1)" != "$last" ]; then
     echo "the eumail profile was last opened by Thunderbird $last; $WANT is older — take $last or newer (install.sh --engine latest)." >&2; exit 1
   fi
-  ver=$(../../scripts/mozilla-engine.sh thunderbird "$APP/thunderbird" "$WANT" "$TB_LANG" | tail -1)
+  # The first engine goes straight in (nothing can be running without one).
+  to="$APP/thunderbird"; [ -x "$APP/thunderbird/thunderbird" ] && to="$NEW/thunderbird"
+  ver=$(../../scripts/mozilla-engine.sh thunderbird "$to" "$WANT" "$TB_LANG" | tail -1)
   echo "engine: Thunderbird $ver"
 fi
 # The updater follows the build's own channel: check it is the one decided.
-chan=$(sed -n 's/^pref("app.update.channel", "\([^"]*\)");/\1/p' "$APP/thunderbird/defaults/pref/channel-prefs.js" 2>/dev/null)
+eng="$APP/thunderbird"; [ -d "$NEW/thunderbird" ] && eng="$NEW/thunderbird"
+chan=$(sed -n 's/^pref("app.update.channel", "\([^"]*\)");/\1/p' "$eng/defaults/pref/channel-prefs.js" 2>/dev/null)
 [ "$chan" = "$CHANNEL" ] || echo "note: the engine's update channel is '${chan:-unknown}', eumail follows '$CHANNEL' (docs/EUMAIL.md §10.16)." >&2
 
 # The layer: a mirror of ./layer (a file removed from the repo goes from the install too).
-rm -rf "$APP/layer"; cp -r layer "$APP/layer"
-install -Dm755 eumail-family.py "$APP/eumail-family"
+cp -r layer "$NEW/layer"
+install -Dm755 eumail-family.py "$NEW/eumail-family"
 
 # The family door's MailExtension, zipped from layer/extension. The launcher
 # lays it in the profile's extensions folder at every start; Thunderbird takes
 # a changed copy as an update (bump "version" in manifest.json with every change).
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 (cd layer/extension && python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED); [z.write(f) for f in sys.argv[2:]]' "$tmp/door.xpi" manifest.json background.js)
-cmp -s "$tmp/door.xpi" "$APP/eumail-family.xpi" 2>/dev/null || install -m644 "$tmp/door.xpi" "$APP/eumail-family.xpi"
+install -m644 "$tmp/door.xpi" "$NEW/eumail-family.xpi"
 
-install -Dm755 eumail "$HOME/.local/bin/eumail"
+# the launcher: renamed over the old one (a launcher still running keeps reading its own copy)
+mkdir -p "$HOME/.local/bin"
+install -m755 eumail "$HOME/.local/bin/.eumail.new" && mv -f "$HOME/.local/bin/.eumail.new" "$HOME/.local/bin/eumail"
 
 # Icons, from the one mark (eumail/art/mark-M12.xml), drawn by eubrowser's icon builder.
 python3 ../../eubrowser/art/build_icon.py ../art/mark-M12.xml --out "$tmp/icons" --name eumail >/dev/null
@@ -76,7 +89,7 @@ done
 # account setup, the start page): layer/ui/brand, read by EumailUi.sys.mjs. Drawn here, so
 # the repo holds no copies; the SVG names carry the PNG inside (a picture file may not
 # reach outside itself).
-B="$APP/layer/ui/brand"; mkdir -p "$B"
+B="$NEW/layer/ui/brand"; mkdir -p "$B"
 for s in 16 32 48 64 128 256; do install -m644 "$tmp/icons/eumail-$s.png" "$B/icon$s.png"; done
 install -m644 "$tmp/icons/eumail-128.png" "$B/about.png"
 install -m644 "$tmp/icons/eumail-256.png" "$B/about-logo.png"
@@ -97,4 +110,19 @@ sed "s#@BIN@#$HOME/.local/bin/eumail#g" eumail.desktop > "$HOME/.local/share/app
 command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 
-echo "installed: eumail ($("$APP/thunderbird/thunderbird" --version 2>/dev/null || echo engine))"
+# Keep what changed, hand it to the launcher, and let it put it in place now if nothing runs.
+mkdir -p "$APP/next"
+for item in "$NEW"/*; do
+  name=${item##*/}
+  if [ "$name" != thunderbird ] && diff -rq --no-dereference "$item" "$APP/$name" >/dev/null 2>&1; then
+    rm -rf "$item" "$APP/next/$name"     # the same as installed: nothing to wait for
+  else
+    rm -rf "$APP/next/$name"; mv "$item" "$APP/next/$name"
+  fi
+done
+rmdir "$NEW"; rmdir "$APP/next" 2>/dev/null || true
+if "$HOME/.local/bin/eumail" --apply-pending; then
+  echo "installed: eumail ($("$APP/thunderbird/thunderbird" --version 2>/dev/null || echo engine))"
+else
+  echo "eumail is open: it will update when it next closes (the new version is put in place at its next start)."
+fi

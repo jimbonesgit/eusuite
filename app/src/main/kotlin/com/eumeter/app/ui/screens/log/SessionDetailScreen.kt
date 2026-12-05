@@ -135,7 +135,7 @@ class SessionDetailViewModel @Inject constructor(
 
     val data: StateFlow<SessionData> = combine(
         combine(roomDao.observeSessions(), roomDao.observeRooms()) { s, r -> s to r },
-        combine(metricRepository.observeAllEntries(), metricRepository.observeAll()) { e, m -> e to m },
+        combine(metricRepository.observeEntriesForSession(sessionId), metricRepository.observeAll()) { e, m -> e to m },
         combine(pulseRepository.observeAll(), noteDao.observeAll()) { p, n -> p to n },
         combine(hueDao.observeAll(), audioDao.observeAll()) { h, a -> h to a },
     ) { sessionsRooms, entriesMetrics, pulsesNotes, huesAudio ->

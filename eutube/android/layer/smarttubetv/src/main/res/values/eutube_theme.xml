@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  eutube: the family's colours as one more SmartTube colour scheme ("eumeter"), the default.
+  SmartTube's own schemes are untouched and stay in Settings > User interface > Color scheme.
+
+  The tones are NOT written here: every tone in double braces is filled by apply.py from the family's one
+  palette, eu-look/kotlin/com/eumeter/look/EuPalette.kt, so this file cannot drift from it.
+  The roles follow eu-look's EuFamilyTheme (dark): grounds warm dark grey and never black,
+  amber for what can be pressed, warm off-white for what is selected.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <color name="eutube_ground">{{BackgroundDeep}}</color>         <!-- background -->
+    <color name="eutube_surface">{{SurfaceDark}}</color>           <!-- surface: the side list of sections -->
+    <color name="eutube_card">{{SurfaceElevated}}</color>          <!-- surfaceContainer: a card at rest -->
+    <color name="eutube_card_selected">{{OnSurfaceWarm}}</color>   <!-- the focused card (SmartTube writes dark text on it) -->
+    <color name="eutube_amber">{{AmberGlow}}</color>               <!-- primary: the accent -->
+    <color name="eutube_amber_light">{{GoldBright}}</color>        <!-- tertiary: what is buffered ahead in the player's bar -->
+
+    <style name="App.Theme.Eutube.Browse" parent="App.Theme.Leanback.Browse">
+        <item name="android:windowBackground">@color/eutube_ground</item>
+        <item name="brandColor">@color/eutube_surface</item>
+        <item name="brandAccentColor">@color/eutube_amber</item>
+        <item name="shelfBackground">@color/eutube_ground</item>
+        <item name="cardDefaultBackground">@color/eutube_card</item>
+        <item name="cardSelectedBackground">@color/eutube_card_selected</item>
+        <item name="cardProgressStyle">@style/ProgressBarHorizontal.Eutube</item>
+        <item name="android:colorAccent" tools:targetApi="21">@color/eutube_amber</item>
+        <!-- No mark yet (Jim chooses it): nothing in the corner where SmartTube's logo stood. -->
+        <item name="appLogo">@null</item>
+    </style>
+    <style name="App.Theme.Eutube.Player" parent="App.Theme.Leanback.Player">
+        <item name="playbackProgressPrimaryColor">@color/eutube_amber</item>
+        <item name="playbackProgressSecondaryColor">@color/eutube_amber_light</item>
+        <item name="playbackControlsIconHighlightColor">@color/eutube_amber</item>
+        <item name="shelfBackground">@color/eutube_ground</item>
+        <item name="cardDefaultBackground">@color/eutube_card</item>
+        <item name="cardSelectedBackground">@color/eutube_card_selected</item>
+        <item name="cardProgressStyle">@style/ProgressBarHorizontal.Eutube</item>
+        <item name="android:colorAccent" tools:targetApi="21">@color/eutube_amber</item>
+    </style>
+    <style name="App.Theme.Eutube.Preferences" parent="App.Theme.Leanback.Preferences">
+        <item name="android:colorPrimary" tools:targetApi="21">@color/eutube_surface</item>
+        <item name="android:colorAccent" tools:targetApi="21">@color/eutube_amber</item>
+    </style>
+    <style name="ProgressBarHorizontal.Eutube" parent="@android:style/Widget.ProgressBar.Horizontal">
+        <item name="android:progressDrawable">@drawable/eutube_progress_bar</item>
+    </style>
+</resources>

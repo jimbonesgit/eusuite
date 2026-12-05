@@ -21,6 +21,27 @@ import org.json.JSONObject
  *  to the host   recall {tab, lease}          the owner wants it home (the person said so there)
  *                said   {tab, lease, title}   its title changed
  *                closed {tab, lease, asleep}  it is closed; asleep: the whole owner is closing
+ *                badge  {tab, lease, on}      something new in it (a mail that came): its tab wears the family's
+ *                                             orb until the person chooses it there (docs/SHARED_TABS.md §16)
+ *                tabs   {tab, lease, tabs:[{id, title, on, fixed}]}   ONE ROW OF TABS: an owner with tabs of its own
+ *                                             inside its page (eumail), asked to `mirror` by `take`/`wake`, says
+ *                                             them; the host shows each as a tab of its strip, and asks the owner
+ *  to the owner  pick / shut {tab, lease, sub}, new {tab, lease}   (that tab chosen, closed, a new one), so the
+ *                                             guest's own strip is not drawn inside the host's page (Jim,
+ *                                             2026-12-01: "shouldnt have its own tab row in addition")
+ *  to the host   notify {tab, lease, id, title, body, urgent, sub?}   A LENT APP'S NOTIFICATION (docs/SHARED_TABS.md
+ *                                             §19): an owner living only as a tab here (no window of its own) has
+ *                                             the host show it, as the host's own ("eumail: New mail from Ann" from
+ *                                             eubrowser); [id] is the owner's name for the thing (the same id again
+ *                                             replaces it); the answer's ok says it was shown
+ *                unnotify {tab, lease, id}    that thing is seen there: the host takes its notification down
+ *  to the owner  clicked {tab, lease, id}     the person clicked it: the host has come forward with the tab chosen;
+ *                                             the owner opens what it was about (the conversation, the mail)
+ *
+ * `back` with `close` is the person closing the tab there: the owner closes it, asking first about anything
+ * unsaved, and when that was all the owner had open (no other tab or window), the owner closes too (Jim,
+ * 2026-12-01: "if i close eumail tab and none others open it means i wanted eumail fully closed"). The host
+ * closing its window, quitting or crashing is never that: the tab comes home.
  *
  * NOBODY CAN TAKE A TAB THE PERSON DID NOT HAND OVER. A ticket exists only
  * from a drag or a "Move to…" the person began in the owner, works once and
@@ -141,7 +162,24 @@ object TabWire {
         data class Recall(val tab: String, val lease: String) : Say
         data class Said(val tab: String, val lease: String, val title: String) : Say
         data class Closed(val tab: String, val lease: String, val asleep: Boolean) : Say
+        data class Badge(val tab: String, val lease: String, val on: Boolean) : Say
+        data class Tabs(val tab: String, val lease: String, val tabs: List<Sub>) : Say
+        data class Notify(val tab: String, val lease: String, val id: String, val title: String, val body: String, val urgent: Boolean, val sub: String? = null) : Say
+        data class Unnotify(val tab: String, val lease: String, val id: String) : Say
+        data class Clicked(val tab: String, val lease: String, val id: String) : Say
     }
+
+    /** A notification's body: lines kept (a conversation's messages), control characters gone, not endless. */
+    const val MAX_BODY = 2_000
+    fun body(s: String?): String = (s ?: "").map { if (it != '\n' && (it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069')) ' ' else it }
+        .joinToString("").trim().take(MAX_BODY)
+
+    /** One of an owner's own tabs inside its lent page (ONE ROW OF TABS). [fixed]: it never closes (no ✕ while others are there). */
+    data class Sub(val id: String, val title: String, val on: Boolean, val fixed: Boolean)
+
+    /** A host's word about one of those tabs: [act] pick | shut | new. */
+    fun sub(act: String, tab: String, lease: String, sub: String? = null): JSONObject =
+        JSONObject().put("op", OP).put("v", VERSION).put("act", act).put("tab", tab).put("lease", lease).also { if (sub != null) it.put("sub", sub) }
 
     /** Null: not a word of this protocol, not whole, or of a version this one cannot read. */
     fun parse(o: JSONObject): Say? {
@@ -160,6 +198,15 @@ object TabWire {
             "recall" -> if (held()) Say.Recall(tab, lease) else null
             "said" -> if (held()) Say.Said(tab, lease, title(o.optString("title"))) else null
             "closed" -> if (held()) Say.Closed(tab, lease, o.optBoolean("asleep")) else null
+            "badge" -> if (held()) Say.Badge(tab, lease, o.optBoolean("on")) else null
+            "tabs" -> if (held()) o.optJSONArray("tabs")?.let { a ->
+                Say.Tabs(tab, lease, (0 until minOf(a.length(), 100)).mapNotNull { a.optJSONObject(it) }
+                    .filter { isTab(it.optString("id")) }.map { Sub(it.optString("id"), title(it.optString("title")), it.optBoolean("on"), it.optBoolean("fixed")) })
+            } else null
+            "notify" -> o.optString("id").let { id -> if (held() && isTab(id) && title(o.optString("title")).isNotEmpty())
+                Say.Notify(tab, lease, id, title(o.optString("title")), body(o.optString("body")), o.optBoolean("urgent"), o.optString("sub").takeIf { isTab(it) }) else null }
+            "unnotify" -> o.optString("id").let { id -> if (held() && isTab(id)) Say.Unnotify(tab, lease, id) else null }
+            "clicked" -> o.optString("id").let { id -> if (held() && isTab(id)) Say.Clicked(tab, lease, id) else null }
             else -> null
         }
     }
@@ -177,6 +224,13 @@ object TabWire {
             is Say.Recall -> o.put("act", "recall").put("tab", s.tab).put("lease", s.lease)
             is Say.Said -> o.put("act", "said").put("tab", s.tab).put("lease", s.lease).put("title", s.title)
             is Say.Closed -> o.put("act", "closed").put("tab", s.tab).put("lease", s.lease).put("asleep", s.asleep)
+            is Say.Badge -> o.put("act", "badge").put("tab", s.tab).put("lease", s.lease).put("on", s.on)
+            is Say.Tabs -> o.put("act", "tabs").put("tab", s.tab).put("lease", s.lease)
+                .put("tabs", org.json.JSONArray(s.tabs.map { JSONObject().put("id", it.id).put("title", it.title).put("on", it.on).put("fixed", it.fixed) }))
+            is Say.Notify -> o.put("act", "notify").put("tab", s.tab).put("lease", s.lease).put("id", s.id).put("title", s.title).put("body", s.body)
+                .put("urgent", s.urgent).also { if (s.sub != null) it.put("sub", s.sub) }
+            is Say.Unnotify -> o.put("act", "unnotify").put("tab", s.tab).put("lease", s.lease).put("id", s.id)
+            is Say.Clicked -> o.put("act", "clicked").put("tab", s.tab).put("lease", s.lease).put("id", s.id)
         }
     }
 

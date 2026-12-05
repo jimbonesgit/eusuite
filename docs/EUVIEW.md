@@ -674,3 +674,21 @@ Proposals (taste, not built; for Jim):
 6. **Node on the build machine.** This is not needed today: everything is
    prebuilt.
 7. **APK size.** See the line above. The office engine is most of it.
+
+## What euoffice's road to usable teaches euview (Jim, 2026-11-26)
+
+euview is not the editor, but the same work got euoffice to usable and applies here:
+- **Real use first:** a real file the person relies on (a talk deck), walked end to end; every complaint reproduced live before
+  any fix, measured before and after (open time, page/slide change, first frame), and the whole walk re-run after every round.
+- **A live harness:** the built app under a private headless desktop, real pointer and keys, screenshots compared step by step
+  against the previous build (euoffice/tests/live/). euview needs the same for PDFs, photos, videos and documents.
+- **Fidelity checks:** what the file looks like in its own program versus euview (PDF pages, EXIF rotation, colour profiles,
+  subtitles, odd video codecs), as euoffice compares with PowerPoint.
+- **The basics people expect, everywhere:** right-click menus that always offer the obvious (copy, open with, show in folder),
+  Ctrl+click and Shift+click choosing, keys that work with nothing selected, drag and drop in and out, find (Ctrl+F) in
+  text and PDFs, window size and place remembered, tabs always shown with +, one bar for tabs and window buttons.
+- **Speed where it is felt:** cache what is decoded, prefetch the next item in the folder, never redo work on a slide/page
+  already shown; first picture before the rest.
+- **Saving never surprises:** light edits (rotate, crop, annotate a PDF) ask before writing over the original, never autosave
+  silently, and keep a recovery copy.
+- **Layers over upstream where an upstream app is used** (docs/EUVIEW_BASE.md): small, named, re-laid edits that fail loudly.

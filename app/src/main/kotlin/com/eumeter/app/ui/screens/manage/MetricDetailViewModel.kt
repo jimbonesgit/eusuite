@@ -9,6 +9,7 @@ import com.eumeter.app.domain.effectiveEntrySemantics
 import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.ui.survey.Survey
+import com.eumeter.app.ui.toPanelEntry
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -67,6 +69,12 @@ class MetricDetailViewModel @Inject constructor(
 
     private val _hasEntries = MutableStateFlow(true)
     val hasEntries: StateFlow<Boolean> = _hasEntries.asStateFlow()
+
+    /** For the goal builder's "met right now": this metric's id and its own entries (null until read). */
+    val goalMetricId: Long get() = metricId
+    val goalEntries: StateFlow<List<com.eumeter.ui.model.PanelEntry>?> = metricRepository.observeEntriesForMetric(metricId)
+        .map { list -> list.map { it.toPanelEntry() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The metric as loaded — save() preserves its identity fields and detects type changes. */
     private var original: Metric? = null
@@ -421,6 +429,8 @@ class MetricDetailViewModel @Inject constructor(
             boolGoalFrequencyCount    = boolGoalFrequencyCount,
             boolGoalFrequencyTarget   = boolGoalFrequencyTarget,
             showValue             = cfg.optBoolean("showValue", true),
+            tileChannels          = com.eumeter.ui.model.TileChannels.fromJson(cfg.optJSONObject(com.eumeter.ui.model.TileChannels.KEY)),
+            goalExprJson          = cfg.optJSONObject("goalExpr")?.toString(),
             exportAsFile          = cfg.optBoolean("exportAsFile", false),
             displayName           = cfg.optString("displayName", ""),
             multipleChoiceOptions = options,

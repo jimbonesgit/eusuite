@@ -21,6 +21,12 @@ dependencies {
     api(project(":eu-common"))
     compileOnly(libs.org.json)
     implementation(libs.jna)
+    // FamilyTray speaks D-Bus (dbus-java, as eumeter's notifications do); compileOnly: only the programs
+    // with a tray carry it (euweather, eusync), and they also need jdk.security.auth in their runtime
+    compileOnly(libs.dbus.java.core)
+    compileOnly(libs.dbus.java.unixsocket)
+    testImplementation(libs.dbus.java.core)
+    testImplementation(libs.dbus.java.unixsocket)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

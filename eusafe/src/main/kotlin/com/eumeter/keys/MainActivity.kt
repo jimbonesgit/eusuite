@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        enableEdgeToEdge()
+        com.eumeter.look.euBarsAtStart(this)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         // this app's theme: dark unless the person chose light or the phone's (eu-look EuTheme, eu-seam ThemePref)
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
@@ -59,7 +59,10 @@ class MainActivity : ComponentActivity() {
             // Back on a page with a "‹ Back" goes back a page; on the list it leaves eusafe.
             CompositionLocalProvider(LocalBackKey provides { onBack -> BackHandler(onBack = onBack) }) {
                 // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
-                com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
+                val dark = com.eumeter.look.euDark()
+                // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
+                com.eumeter.look.EuBars(this@MainActivity, dark)
+                com.eumeter.look.EuFamily(dark) {
                     com.eumeter.look.EuClockBar(window) { Box(Modifier.safeDrawingPadding()) { EulockApp(model) } }
                 }
             }

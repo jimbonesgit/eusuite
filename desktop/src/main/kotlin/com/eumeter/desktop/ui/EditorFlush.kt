@@ -30,11 +30,20 @@ object EditorFlush {
         }
     }
 
-    @Synchronized
-    fun register(key: String, saveIfDirty: () -> Unit) { pending[key] = saveIfDirty }
+    private val shownBy = LinkedHashMap<String, () -> String>()
 
     @Synchronized
-    fun unregister(key: String) { pending.remove(key) }
+    fun register(key: String, saveIfDirty: () -> Unit) { pending[key] = saveIfDirty; shownBy.remove(key) }
+
+    @Synchronized
+    fun register(key: String, saveIfDirty: () -> Unit, shown: () -> String) { pending[key] = saveIfDirty; shownBy[key] = shown }
+
+    @Synchronized
+    fun unregister(key: String) { pending.remove(key); shownBy.remove(key) }
+
+    /** The whole document the open editor of [key] is SHOWING right now (null: none open). What the
+     *  edit-and-switch harness compares with what was typed — never written anywhere. */
+    fun shown(key: String): String? = synchronized(this) { shownBy[key] }?.invoke()
 
     /** Run every registered save. Failures in one never block the rest. */
     fun all() {

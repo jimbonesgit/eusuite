@@ -137,6 +137,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // edge to edge with the family's bars before anything is drawn (eu-look EuBars)
+        com.eumeter.look.euBarsAtStart(this)
         // a link is followed once: not again when the phone is turned and this page is rebuilt
         if (savedInstanceState == null) askFrom(intent)
         else {
@@ -151,10 +153,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             // The family's theme (docs/FAMILY_UI.md), from eu-look — dark by default (§19).
             val dark = com.eumeter.look.euDark()
-            LaunchedEffect(dark) {
-                val style = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }
+            // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
+            com.eumeter.look.EuBars(this@MainActivity, dark)
             EuFamily(dark = dark) {
                 // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { com.eumeter.look.EuClockBar(window) { Screen() } }

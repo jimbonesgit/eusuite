@@ -14,6 +14,10 @@ interface MetricRepository {
      *  Default: the full feed filtered, so fakes need not implement it. */
     fun observeEntriesForMetric(metricId: Long): Flow<List<MetricEntry>> =
         observeAllEntries().map { all -> all.filter { it.metricId == metricId } }
+    /** One session's live entries, newest first (the session page).
+     *  Default: the full feed filtered, so fakes need not implement it. */
+    fun observeEntriesForSession(sessionId: Long): Flow<List<MetricEntry>> =
+        observeAllEntries().map { all -> all.filter { it.sessionId == sessionId } }
     /** Every live entry WITHOUT note/to-do text (and without note, tags,
      *  stamps) — the home pipeline's feed. See MetricEntryDao.observeAllLite. */
     fun observeAllEntriesLite(): Flow<List<MetricEntry>>
@@ -42,6 +46,8 @@ interface MetricRepository {
     /** Like [getEntryByUid] but tombstones included. */
     suspend fun getEntryByUidIncludingDeleted(uid: String): MetricEntry?
     suspend fun getMetricUid(id: Long): String?
+    /** Every live metric's portable uid by its id here (a tile ingredient read on another metric names it by uid). */
+    suspend fun getMetricUids(): Map<Long, String> = emptyMap()
     suspend fun enforceEntryLocks(nowEpochMillis: Long)
     suspend fun getRawEntriesInRange(metricId: Long, startMs: Long, endMs: Long): List<MetricEntry>
     /** Stamps of this metric's reset rows — period boundaries, no text. */

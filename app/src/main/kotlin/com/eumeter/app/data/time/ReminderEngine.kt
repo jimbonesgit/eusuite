@@ -60,14 +60,38 @@ class ReminderEngine @Inject constructor(
 
     /** (Re)arms one metric's next firing from [config] — the per-metric
      *  half of [rescheduleAllLocked], for edits that touch one row. */
-    private fun rescheduleOneLocked(metricId: Long, config: String?) {
-        val next = nextReminderAt(parseReminders(config))
+    private suspend fun rescheduleOneLocked(metricId: Long, config: String?) {
+        val now = System.currentTimeMillis()
+        // MISSED, NOT DROPPED: an armed dated one-off whose moment passed
+        // while no signal could fire it (phone off through it, or the
+        // reminder arrived by sync after its moment) had no next — so no
+        // signal, and no notification ever (James, 2026-11-30: "a reminder
+        // passed, i didnt get the reminder"). One that never fired here is
+        // fired now, late; one that did (its row exists) is left overdue.
+        if (hasUnfiredMissed(metricId, config, now)) {
+            scheduler.scheduleReminder(metricId, now + 2_000L)
+            sched.edit().putLong("at-$metricId", now + 2_000L).apply()
+            return
+        }
+        val next = nextReminderAt(parseReminders(config), now)
         if (next != null) {
             scheduler.scheduleReminder(metricId, next.first)
             sched.edit().putLong("at-$metricId", next.first).apply()
         } else {
             scheduler.cancelReminder(metricId)
             sched.edit().remove("at-$metricId").apply()
+        }
+    }
+
+    /** An armed dated one-off of [metricId] passed within the catch-up
+     *  window with no firing row (live or deleted) for its moment. */
+    private suspend fun hasUnfiredMissed(metricId: Long, config: String?, now: Long): Boolean {
+        val items = parseReminders(config)
+        val missed = com.eumeter.ui.time.missedReminderFirings(items, now)
+        if (missed.isEmpty()) return false
+        val metricUid = metricRepository.getMetricUid(metricId) ?: return false
+        return missed.any { (i, _, at) ->
+            metricRepository.getEntryByUidIncludingDeleted(SyncStamp.reminderFireUid(metricUid, at, items[i].text)) == null
         }
     }
 
@@ -113,13 +137,7 @@ class ReminderEngine @Inject constructor(
         // (item index, schedule index) pairs — a one-off among an item's
         // several times stands down alone; see configWithReminderScheduleDisarmed.
         val disarm = mutableSetOf<Pair<Int, Int>>()
-        items.forEachIndexed { index, item ->
-            if (!item.armed) return@forEachIndexed
-            item.schedules.forEachIndexed { schedIndex, sched ->
-            if (!sched.armed) return@forEachIndexed
-            val occurrence = sched.spec.nextAt(scheduledAt - lookback) ?: return@forEachIndexed
-            if (occurrence > scheduledAt + 60_000L) return@forEachIndexed
-
+        suspend fun fire(index: Int, item: com.eumeter.ui.time.ReminderItem, schedIndex: Int, sched: com.eumeter.ui.time.ReminderSchedule, occurrence: Long) {
             val fireUid = SyncStamp.reminderFireUid(metricUid, occurrence, item.text)
             // Derived identity makes duplicate deliveries (and the other
             // device's identical write arriving by sync) harmless: one row.
@@ -150,7 +168,10 @@ class ReminderEngine @Inject constructor(
                     metricName = metric.name,
                     itemText   = item.text,
                     fireUid    = fireUid,
-                    timeLabel  = fmt.format(java.util.Date(occurrence)),
+                    // a late one (missed, fired now) says its day too
+                    timeLabel  = if (com.eumeter.ui.time.localIsoDate(occurrence) == com.eumeter.ui.time.localIsoDate(now))
+                        fmt.format(java.util.Date(occurrence))
+                    else java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.US).format(java.util.Date(occurrence)),
                     link       = item.link,
                 )
             }
@@ -158,7 +179,22 @@ class ReminderEngine @Inject constructor(
             // its switch off, ready to tap back on (James: nothing silently
             // disappears).
             if (sched.spec is AlarmSpec.Once) disarm += index to schedIndex
+        }
+        items.forEachIndexed { index, item ->
+            if (!item.armed) return@forEachIndexed
+            item.schedules.forEachIndexed { schedIndex, sched ->
+                if (!sched.armed) return@forEachIndexed
+                val occurrence = sched.spec.nextAt(scheduledAt - lookback) ?: return@forEachIndexed
+                if (occurrence > scheduledAt + 60_000L) return@forEachIndexed
+                fire(index, item, schedIndex, sched, occurrence)
             }
+        }
+        // MISSED DATED ONE-OFFS, fired late at their own moment (same uid as
+        // any other device's firing of it) — see rescheduleOneLocked.
+        com.eumeter.ui.time.missedReminderFirings(items, now).forEach { (index, schedIndex, at) ->
+            if ((index to schedIndex) in disarm) return@forEach
+            val item = items[index]
+            fire(index, item, schedIndex, item.schedules[schedIndex], at)
         }
         if (disarm.isNotEmpty()) {
             // Patch armed flags in the RAW config — never re-serialise the
@@ -341,12 +377,9 @@ class ReminderEngine @Inject constructor(
             // none of its times is still to come: Done on an early "also"
             // answers that nudge alone, and the main time still fires
             // (James, 2026-11-21). Shared: ui-core reminderIndexDoneTakesOut.
-            val index = com.eumeter.ui.time.reminderIndexDoneTakesOut(
-                parseReminders(metric.config), entry.valueText, entry.timestamp, now,
-            )
-            if (index < 0) return@withLock
-            val (next, _) = com.eumeter.ui.time.configWithReminderDone(metric.config, index, fireUid, now)
-                ?: return@withLock
+            val next = com.eumeter.ui.time.configAfterReminderAnswered(
+                metric.config, entry.valueText, entry.timestamp, fireUid, now,
+            ) ?: return@withLock
             metricRepository.updateMetric(metric.copy(config = next))
             rescheduleOneLocked(entry.metricId, next)
         }

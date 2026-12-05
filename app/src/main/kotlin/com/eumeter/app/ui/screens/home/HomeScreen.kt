@@ -221,6 +221,7 @@ fun HomeScreen(
     onTakeSurvey: (surveyId: Long) -> Unit = {},
     onNavigateToSurveys: () -> Unit = {},
     onNavigateToTags: () -> Unit = {},
+    onNavigateToGoals: () -> Unit = {},
     onNavigateToRoutines: () -> Unit = {},
     /** Settings › What is recorded, from a search hit. */
     onNavigateToTracked: () -> Unit = {},
@@ -967,6 +968,7 @@ fun HomeScreen(
                     "manage"   -> onNavigateToManage()
                     "surveys"  -> onNavigateToSurveys()
                     "tags"     -> onNavigateToTags()
+                    "goals"    -> onNavigateToGoals()
                     "routines" -> onNavigateToRoutines()
                     "log"      -> onNavigateToLog()
                     "settings" -> onNavigateToSettings()
@@ -1884,6 +1886,13 @@ fun HomeScreen(
                             "A routine",
                             "A tile that runs one of your routines when tapped, and says when it last ran",
                         ) { routinePickOpen = true }
+                        // A TILE THAT ONLY SHOWS (Jim, 2026-12-04): its look is set in its settings.
+                        addOption(
+                            "An information tile",
+                            "Shows, never asks: its colour or bar follows your goals and other tiles",
+                        ) {
+                            viewModel.createWidget("Information", com.eumeter.ui.widget.WidgetSpec(com.eumeter.ui.widget.WidgetKind.INFO))
+                        }
                         addOption(
                             "New spacer",
                             "A blank tile for visual spacing — holds no data",
@@ -2769,6 +2778,11 @@ private fun HomeHeader(
                 DropdownMenuItem(
                     text    = { EuLabel("Manage tags") },
                     onClick = { menuExpanded = false; onNavigate("tags") },
+                )
+                // Goals, with the other things one manages (Jim, 2026-12-04).
+                DropdownMenuItem(
+                    text    = { EuLabel("Manage goals") },
+                    onClick = { menuExpanded = false; onNavigate("goals") },
                 )
                 // ROUTINES, beside the other things one manages (Jim,
                 // 2026-11-22: "manage routines should be with manage surveys

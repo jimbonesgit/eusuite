@@ -78,8 +78,11 @@ fun LogScreen(
     val revision by store.revision.collectAsState()
     val adapter = remember(store) { LogAdapter(store) }
 
-    var mode by remember { mutableStateOf(LogViewMode.BROWSE) }
-    var filter by remember { mutableStateOf(LogFilter()) }
+    // KEPT ACROSS A TAB SWITCH (saveable, under the tab's own key in App): the view, its filter and its grid's unit
+    // were plain remembers, so coming back to this tab landed on Browse at the top, whatever was being read
+    // (Jim, 2026-11-27: "jumping between tabs … jumps between scroll levels")
+    var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(LogViewMode.BROWSE) }
+    var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(LogFilter()) }
     androidx.compose.runtime.LaunchedEffect(initialMetricUid) {
         val uid = initialMetricUid ?: return@LaunchedEffect
         adapter.metricIdOf(uid)?.let { id ->
@@ -91,7 +94,7 @@ fun LogScreen(
         }
         onConsumedInitial()
     }
-    var gridUnit by remember { mutableStateOf(GridPeriodUnit.DAY) }
+    var gridUnit by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(GridPeriodUnit.DAY) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
     var showBackfill by remember { mutableStateOf(false) }
     // One player for the whole screen: playing a second recording stops the
@@ -280,7 +283,7 @@ private fun BrowseView(
     onOpenMetric: (Long) -> Unit,
     onOpenRoom: (Long) -> Unit,
 ) {
-    ScrollableList(Modifier.fillMaxSize()) {
+    ScrollableList(Modifier.fillMaxSize(), state = rememberKeptListState("log:browse")) {
         if (state.browseRooms.isNotEmpty()) {
             item {
                 Text("Rooms", style = MaterialTheme.typography.titleSmall,
@@ -321,7 +324,8 @@ private fun BrowseCard(
     onOpenKind: (LogEntryKind) -> Unit,
     onOpenMetric: (Long) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    // an opened card stays open across a tab switch (inside the lazy list: saved by the list, per card)
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(10.dp),
@@ -450,7 +454,7 @@ private fun TimelineView(
         // eating the top of the screen — worst with the sidebar out, which
         // is how this window is usually run. Search stays (it is what people
         // reach for); the rest opens on request and closes again.
-        var filtersOpen by remember { mutableStateOf(false) }
+        var filtersOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         val activeFilters = remember(filter) {
             listOfNotNull(
                 filter.kinds.takeIf { it.size != LogEntryKind.entries.size }
@@ -462,7 +466,7 @@ private fun TimelineView(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = filter.query,
                 onValueChange = { onFilter(filter.copy(query = it)) },
                 label = { Text("search") },
@@ -571,7 +575,7 @@ private fun TimelineView(
             EmptyHint("Nothing matches — widen the filters, or capture something.")
             return@Column
         }
-        ScrollableList(Modifier.fillMaxSize()) {
+        ScrollableList(Modifier.fillMaxSize(), state = rememberKeptListState("log:timeline")) {
             state.days.forEach { day ->
                 item(key = "day-${day.dateLabel}") {
                     Text(
@@ -777,7 +781,7 @@ private fun GridView(
             EmptyHint("No metrics to chart yet.")
             return@Column
         }
-        ScrollableList(Modifier.fillMaxSize()) {
+        ScrollableList(Modifier.fillMaxSize(), state = rememberKeptListState("log:grid")) {
             items(state.grid.rows, key = { it.metric.id }) { row ->
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 3.dp),

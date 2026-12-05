@@ -295,7 +295,7 @@ fun RoomsScreen(
                         .heightIn(max = 420.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    androidx.compose.material3.OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
                         singleLine = true,

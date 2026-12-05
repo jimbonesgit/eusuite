@@ -66,7 +66,12 @@ import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.launch
 
-/** The timers on the grid: every kept timer, and a one-off ("Start once") only while it runs. */
+/**
+ * The timers on the grid: every kept timer — whether eumeter keeps it or
+ * eutime does, a length started here with one tap included (it is kept from
+ * then on: [Clocks.startOnGrid]) — at rest or running; and a one-off started
+ * from outside the page (the system's "set a timer") only while it runs.
+ */
 fun timersOf(listing: FamilyClock.Listing?): List<FamilyClock.Item> =
     listing?.items.orEmpty().filter { it.kind == FamilyClock.Kind.TIMER && (!it.quick || it.run != null) }
 
@@ -157,10 +162,13 @@ fun ColumnScope.TimersTab(
     val notTaken = if (eumeter == true) "eumeter didn't take it." else "it couldn't be kept."
     val records by ringing.records.collectAsState()
     var linking by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf<FamilyClock.Item?>(null) }
     fun startOnce(secs: Long, name: String? = null) {
         scope.launch {
-            // a one-off runs on eutime's own engine, eumeter here or not: nothing is made in eumeter for it
-            if (ringing.timer(FamilyClock.Act.QUICK, secs = secs, name = name)) {
+            // A LENGTH STARTED HERE STAYS ON THE GRID (Jim, 2026-11-26: "deleting as soon as reset defeats the whole
+            // point of having a grid"): the resting tile of that length starts, or a new one is kept and starts. It is
+            // eutime's own, eumeter here or not, so nothing is made in eumeter for it (§11).
+            if (ringing.startOnGrid(secs, name)) {
                 // A LENGTH USED ONCE IS ONE TAP AWAY AGAIN (U56: a finished one-off left no trace)
                 recent = TimerRecent.used(recent, secs); keepRecent(recent)
                 onStarted()
@@ -192,11 +200,11 @@ fun ColumnScope.TimersTab(
         }
     } else {
         // THE PRESETS STAY IN REACH WHILE TIMERS RUN (usability 2026-11-21, U56: they vanished with the
-        // first timer, and a second cost "+", a chip and "Start once"). One tap starts a one-off; the
+        // first timer, and a second cost "+", a chip and "Start once"). One tap starts that length's tile (kept from then on); the
         // lengths last used come first. Hidden while the grid is arranged (its own bar is there then).
         if (!grid.arranging) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EuLabel("Start once", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+            EuLabel("Start", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
             for (s in TimerRecent.offered(recent, presets)) SuggestionChip(onClick = { startOnce(s) }, label = { EuLabel(presetWords(s)) })
             // ANY LENGTH, hours too (Jim, 2026-11-23): the sheet where a length is typed, one tap from the row
             SuggestionChip(onClick = { onAdding(true) }, label = { EuLabel("Other…") })
@@ -205,6 +213,9 @@ fun ColumnScope.TimersTab(
         ClockGrid(
             items = timers, keyOf = { it.uid }, labelOf = { itemTitle(it) },
             layout = layout, keep = keepLayout, state = grid, onPhone = onPhone, modifier = Modifier.fillMaxSize(),
+            // a tile goes from the grid only when the person takes it off (asked first): the timer goes with it
+            onRemove = { removing = it },
+            fleeting = { it.quick },
         ) { t, cell ->
             val run = t.run
             val finished = run?.finishedAt != null
@@ -243,6 +254,15 @@ fun ColumnScope.TimersTab(
         }
         }
     }
+    removing?.let { t ->
+        EuConfirm(
+            title = "Delete ${itemTitle(t)}?",
+            text = deleteWords(t, eumeter == true && !ringing.isOwn(t.uid)),
+            confirm = "Delete", destructive = true,
+            onConfirm = { removing = null; scope.launch { if (!ringing.delete(t)) say("${itemTitle(t)} wasn't deleted: $notTaken") } },
+            onDismiss = { removing = null },
+        )
+    }
     // "Record into…" on a tile: the stopwatch's picker, right there
     linking?.let { uid ->
         val t = timers.firstOrNull { it.uid == uid }
@@ -258,7 +278,7 @@ fun ColumnScope.TimersTab(
                     say("The ${name ?: presetWords(secs)} timer wasn't added: $notTaken")
             }
         },
-        onStartOnce = { secs, name -> onAdding(false); startOnce(secs, name) },
+        onStart = { secs, name -> onAdding(false); startOnce(secs, name) },
         onPresets = { presets = it; keepPresets(it) },
         onDismiss = { onAdding(false) },
     )
@@ -289,6 +309,11 @@ internal fun PutOnHome(clocks: Clocks, link: com.eumeter.common.EuLink, label: S
     }
 }
 
+/** What deleting a timer does, said before it is done: one eumeter keeps is archived there; one of eutime's own is gone. */
+private fun deleteWords(t: FamilyClock.Item, eumeters: Boolean): String =
+    if (eumeters) "It goes from eutime and from eumeter's home; eumeter keeps it in its archive with its runs."
+    else "It goes from the grid. This can't be undone."
+
 /** A preset's words on its chip and in the kept list: "5 min", "1 h 30 min". */
 private fun presetWords(s: Long) = TimeText.length(s * 1000).replace(" 00 s", "").replace(" 00 min", "")
 
@@ -303,9 +328,11 @@ object TimerRecent {
 
 /**
  * "+ NEW TIMER": a length (the presets fill it with a tap), an optional
- * name, and two ways out — **Add** keeps it on the grid, **Start once** runs
- * a one-off countdown that goes when it's done. The presets themselves are
- * changed here too ("Edit presets"), where they are used.
+ * name, and two ways out — **Add** keeps it on the grid at rest, **Start**
+ * keeps it on the grid and runs it now. Neither goes when it ends: a timer on
+ * the grid stays until the person deletes it (2026-11-26; until then "Start
+ * once" ran a one-off that left the grid at its end or at Reset). The presets
+ * themselves are changed here too ("Edit presets"), where they are used.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -313,7 +340,7 @@ private fun NewTimerDialog(
     presets: List<Long>,
     prefill: Pair<Long?, String>,
     onAdd: (secs: Long, name: String?) -> Unit,
-    onStartOnce: (secs: Long, name: String?) -> Unit,
+    onStart: (secs: Long, name: String?) -> Unit,
     onPresets: (List<Long>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -331,9 +358,9 @@ private fun NewTimerDialog(
                     for (p in presets) FilterChip(selected = secs == p, onClick = { text = TimeText.watch(p * 1000, tenths = false) },
                         label = { EuLabel(presetWords(p)) })
                 }
-                OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Length") },
+                com.eumeter.look.EuOutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Length") },
                     supportingText = { Text(secs?.let { TimeText.length(it * 1000) } ?: "Minutes, or 1h 30m, or h:mm:ss") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (optional)") },
+                com.eumeter.look.EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (optional)") },
                     placeholder = { Text("Pasta") }, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (secs != null && secs !in presets) TextButton(onClick = { onPresets((presets + secs).distinct().sorted()) }) { EuLabel("Keep as a preset") }
@@ -344,7 +371,7 @@ private fun NewTimerDialog(
                     IconButton(onClick = { onPresets(presets - p) }) { EuDeleteIcon("Remove the ${presetWords(p)} preset") }
                 }
                 // the two ways out, said by what each does (U56: "Add" against "Start once" was a guess)
-                Text("Add keeps it on this page to use again. Start once runs it now, and it goes when it's done.",
+                Text("Both keep it on this page to use again. Start also runs it now; when it ends, it waits here at its length.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
         },
@@ -352,7 +379,7 @@ private fun NewTimerDialog(
         dismissButton = {
             Row {
                 TextButton(onClick = onDismiss) { EuLabel("Cancel") }
-                TextButton(onClick = { secs?.let { onStartOnce(it, name.trim().ifBlank { null }) } }, enabled = secs != null) { EuLabel("Start once") }
+                TextButton(onClick = { secs?.let { onStart(it, name.trim().ifBlank { null }) } }, enabled = secs != null) { EuLabel("Start") }
             }
         },
     )
@@ -434,7 +461,14 @@ fun ColumnScope.TimerPage(
             }
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 when {
-                    t.quick -> Text("Started once: it goes from the grid when it's done.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    // a one-off started from outside this page (the system's "set a timer"): said so, and one tap keeps it
+                    t.quick -> {
+                        Text("Started from outside eutime: it goes when it's done, unless it is kept here.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        TextButton(onClick = {
+                            // kept, it is listed under its own uid: this page (the one-off's) closes by itself
+                            scope.launch { if (ringing.keepOnGrid(t.timerSecs.coerceAtLeast(1L), t.name, runId = t.uid) == null) say("${itemTitle(t)} wasn't kept: $notTaken") }
+                        }, contentPadding = PaddingValues(horizontal = 4.dp)) { EuLabel("Keep on this page") }
+                    }
                     eumeter == true && t.tile -> {
                         EuLabel("On eumeter's home too", style = MaterialTheme.typography.bodyLarge)
                         Text("Its tile there is this same timer: start it there or here.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
@@ -449,7 +483,7 @@ fun ColumnScope.TimerPage(
     }
     if (deleting) EuConfirm(
         title = "Delete ${itemTitle(t)}?",
-        text = if (eumeter == true) "It goes from eutime and from eumeter's home; eumeter keeps it in its archive with its runs." else "It goes from the grid. This can't be undone.",
+        text = deleteWords(t, eumeter == true && !ringing.isOwn(t.uid)),
         confirm = "Delete", destructive = true,
         onConfirm = { deleting = false; scope.launch { if (ringing.delete(t)) onBack() else say("${itemTitle(t)} wasn't deleted: $notTaken") } },
         onDismiss = { deleting = false },

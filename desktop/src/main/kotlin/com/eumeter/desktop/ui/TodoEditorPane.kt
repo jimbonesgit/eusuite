@@ -260,7 +260,7 @@ IconButton(onClick = { showHistory = true }) {
 }
         }
 
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = newTask,
             onValueChange = { newTask = it },
             placeholder = { Text("Add a task — start with # for a heading") },
@@ -394,7 +394,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                             )
                         }
                         if (editIndex == row.lineIndex) {
-                            OutlinedTextField(
+                            com.eumeter.look.EuOutlinedTextField(
                                 value = editText,
                                 onValueChange = { editText = it },
                                 singleLine = true,
@@ -552,7 +552,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
 
 @Composable
 private fun InlineLineEditor(value: String, onValueChange: (String) -> Unit, onDone: () -> Unit) {
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,

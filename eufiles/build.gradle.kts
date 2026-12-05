@@ -95,6 +95,9 @@ dependencies {
     implementation(project(":eu-seam"))
     // the family's plain shared code (CSV, links, the matcher): ui-core's files folder uses it
     implementation(project(":eu-common"))
+    // eumeter's own journal reader (core-sync Journal, MergeCore): the record navigator reads a room's newest rows
+    // — a session started minutes ago — the way eumeter does, never a copy of its own (pure Kotlin, no Android)
+    implementation(project(":core-sync"))
     implementation(libs.core.ktx)
     implementation(libs.activity.compose)
     implementation(platform(libs.compose.bom))

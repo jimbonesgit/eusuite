@@ -1,0 +1,15 @@
+/* The three panes fit the window (EumailPanes.sys.mjs; Jim, 2026-12-04). Loaded into each about:3pane.
+   Thunderbird's own first widths are fixed lengths (folders 18em, the mail 54em); here, while the person has no width
+   of their own, proportions of the window. A width the person dragged (the splitter's inline variable on the body)
+   wins over these, exactly as before. */
+html > body#paneLayout {
+  --folderPaneSplitter-width: clamp(180px, 17%, 260px);
+  --messagePaneSplitter-width: clamp(380px, 50%, 1000px);
+}
+
+/* Thunderbird's least widths (folders 100, list 300, mail 300, account page 400 px), smaller in a very narrow tab,
+   so the panes always fit side by side; from a tab 1000 px wide up they are Thunderbird's own. */
+html > body#paneLayout #folderPane { min-inline-size: min(100px, 14vw); }
+html > body#paneLayout #threadPane,
+html > body#paneLayout #messagePane { min-inline-size: min(300px, 30vw); }
+html > body#paneLayout #accountCentralBrowser { min-inline-size: min(400px, 60vw); }

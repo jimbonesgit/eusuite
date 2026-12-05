@@ -94,7 +94,10 @@ class RoomDetailViewModel @Inject constructor(
     val data: StateFlow<RoomData> = combine(
         combine(roomDao.observeRooms(), roomDao.observeSessions()) { r, s -> r to s },
         combine(panelDao.observeAll(), panelDao.observeAllPanelMetrics()) { p, pm -> p to pm },
-        combine(metricRepository.observeAll(), metricRepository.observeAllEntries()) { m, e -> m to e },
+        // Only counts and latest times are read here: the lite feed (no note
+        // or to-do text, which is most of the table's weight) is enough
+        // (docs/MEMORY_2026-12.md).
+        combine(metricRepository.observeAll(), metricRepository.observeAllEntriesLite()) { m, e -> m to e },
         combine(
             combine(pulseRepository.observeAll(), noteDao.observeAll()) { p, n -> p to n },
             combine(hueDao.observeAll(), audioDao.observeAll()) { h, a -> h to a },

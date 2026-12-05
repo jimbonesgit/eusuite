@@ -201,7 +201,7 @@ private fun RowEditDialog(row: FamilyClock.EntryRow, type: String, unit: String,
         title = { Text("Change this entry") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(value, { value = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                com.eumeter.look.EuOutlinedTextField(value, { value = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     label = { Text(if (duration) "How long" else if (unit.isBlank()) "Number" else Tie.unitWords(unit).replaceFirstChar { it.uppercase() }) },
                     supportingText = { Text(when {
                         !duration -> if (type == FamilyClock.TYPE_INTEGER) "A whole number" else "A number"
@@ -212,9 +212,9 @@ private fun RowEditDialog(row: FamilyClock.EntryRow, type: String, unit: String,
                 com.eumeter.ui.time.EntryTimeField(timestamp = at, tzOffsetMin = java.util.TimeZone.getDefault().getOffset(row.at) / 60_000,
                     onApply = { at = it }, original = row.at, resetKey = row.uid)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(tags, { tags = it }, label = { Text("Tags") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                com.eumeter.look.EuOutlinedTextField(tags, { tags = it }, label = { Text("Tags") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     supportingText = { Text("Separate with commas") })
-                OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
+                com.eumeter.look.EuOutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = { FilledTonalButton(onClick = { next?.let(onSave) }, enabled = next != null) { EuLabel("Save") } },

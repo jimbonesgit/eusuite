@@ -62,6 +62,19 @@ object Link {
     @Volatile private var lastState = ""
     private var watching = false
 
+    // ── riding eusync's Nearby (docs/DEVICE_LINK.md) ─────────────────────
+    // When eusync on this phone has its Nearby link on, it owns the Bluetooth
+    // service both would claim: this link stands down, and the same lines go
+    // through eusync's door (its `msg` channel) when Messages is switched on
+    // there. eusync absent or its Nearby off: this link exactly as before.
+    /** eusync's Nearby is on: messages go through it, never this link's own socket. */
+    @Volatile var riding = false; private set
+    /** …and its Messages switch is on (else nothing goes, and settings say so). */
+    @Volatile private var rideMsg = false
+    /** eusync says its msg channel carries now (its `linkIn` event "up"). */
+    @Volatile private var rideUp = false
+    @Volatile private var lastRideCheck = 0L
+
     fun allowed(context: Context): Boolean =
         Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
@@ -101,9 +114,60 @@ object Link {
 
     fun stop() { work.execute { drop("") } }
 
+    /** Looks again whether eusync's Nearby is on (settings call it on opening; otherwise at most every half minute). */
+    fun recheck() { lastRideCheck = 0; poke() }
+
+    private fun checkRide(c: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastRideCheck < 30_000) return
+        lastRideCheck = now
+        val offers = com.eumeter.seam.EuSeam.hello(c, com.eumeter.common.EuApps.EUSYNC)?.offers.orEmpty()
+        val was = riding
+        riding = com.eumeter.common.LinkFamily.OFFER in offers
+        rideMsg = com.eumeter.common.LinkFamily.offer(com.eumeter.common.LinkFrames.MSG) in offers
+        if (riding && !was) {
+            // eusync's link may already carry messages: its status says so, and the computer then hears hello
+            val st = com.eumeter.seam.EuSeam.call(c, com.eumeter.common.EuApps.EUSYNC, com.eumeter.common.LinkFamily.STATUS)
+            rideUp = st?.getBoolean("linked") == true && st.getStringArrayList("chs")?.contains(com.eumeter.common.LinkFrames.MSG) == true
+            told = Long.MAX_VALUE; lastState = ""
+            if (rideUp) sayHello(Store.get(c))
+        }
+        if (!riding) rideUp = false
+    }
+
+    private fun sayHello(store: Store) =
+        send(JSONObject().put("t", "hello").put("v", 1).put("epoch", store.linkEpoch).put("name", Build.MODEL))
+
+    /** What eusync handed over (its door's `linkIn`, eusync alone): a line from the computer, or the msg channel up / down. */
+    fun fromEusync(context: Context, line: String?, event: String?) {
+        if (app == null) app = context.applicationContext
+        work.execute {
+            val c = app ?: return@execute
+            val store = Store.get(c)
+            when (event) {
+                "up" -> { riding = true; rideMsg = true; rideUp = true; told = Long.MAX_VALUE; lastState = ""; _state.value = rideLine(store); sayHello(store) }
+                "down" -> { rideUp = false; told = Long.MAX_VALUE; _state.value = rideLine(store) }
+                else -> if (line != null && riding) runCatching { handle(c, store, line) }
+            }
+        }
+    }
+
+    private fun rideLine(store: Store): String = when {
+        !rideMsg -> "Messages go through eusync's Nearby now: switch Messages on there (eusync › Settings › Nearby)."
+        rideUp -> "Linked through eusync's Nearby."
+        else -> "Through eusync's Nearby: the computer is not linked right now."
+    }
+
     private fun turn() {
         val c = app ?: return
         val store = Store.get(c)
+        checkRide(c)
+        if (riding) {
+            if (socket != null) drop("")
+            _state.value = rideLine(store)
+            if (rideUp && told != Long.MAX_VALUE) pump(store)
+            return
+        }
         if (!store.link || store.linkPeer.isBlank()) { if (socket != null) drop(""); _state.value = ""; return }
         if (!allowed(c)) { _state.value = "Needs the Nearby devices permission."; return }
         if (out == null) {
@@ -140,11 +204,18 @@ object Link {
         if (why.isNotBlank()) _state.value = why
     }
 
-    private fun send(o: JSONObject): Boolean = try {
+    private fun send(o: JSONObject): Boolean = if (riding) sendThroughEusync(o) else try {
         val bytes = (o.toString() + "\n").toByteArray()
         synchronized(this) { out?.apply { write(bytes); flush() } ?: return false }
         true
     } catch (t: Throwable) { false }
+
+    private fun sendThroughEusync(o: JSONObject): Boolean {
+        val c = app ?: return false
+        if (!rideUp) return false
+        return com.eumeter.seam.EuSeam.call(c, com.eumeter.common.EuApps.EUSYNC, com.eumeter.common.LinkFamily.SEND, com.eumeter.common.LinkFrames.MSG,
+            android.os.Bundle().apply { putString("line", o.toString()) }, timeoutMs = 4_000)?.getBoolean("ok") == true
+    }
 
     /** Everything written down since the computer's last row, then how each conversation stands. */
     private fun pump(store: Store) {
@@ -182,9 +253,17 @@ object Link {
     private fun read(c: Context, s: BluetoothSocket) {
         val store = Store.get(c)
         try {
-            s.inputStream.bufferedReader().forEachLine { line ->
-                val o = runCatching { JSONObject(line) }.getOrNull() ?: return@forEachLine
+            s.inputStream.bufferedReader().forEachLine { line -> handle(c, store, line) }
+        } catch (_: Throwable) { }
+        work.execute { if (socket === s) drop("${store.linkPeerName} went out of reach.") }
+    }
+
+    /** One line from the computer, by this link's socket or through eusync's Nearby. */
+    private fun handle(c: Context, store: Store, line: String) {
+                val o = runCatching { JSONObject(line) }.getOrNull() ?: return
                 when (o.optString("t")) {
+                    // the computer (through eusync) asks for hello again: it came up after the link did
+                    "again" -> work.execute { if (riding) { told = Long.MAX_VALUE; lastState = ""; sayHello(store) } }
                     // the computer says where it stands: the last row it has, if it knows this store at all
                     "since" -> work.execute { told = if (o.optString("epoch") == store.linkEpoch) o.optLong("id") else 0; lastState = ""; runCatching { pump(store) } }
                     "send" -> work.execute {
@@ -210,8 +289,5 @@ object Link {
                         if (f.exists() && f.length() in 1..120_000) send(JSONObject().put("t", "face").put("pkg", conv.pkg).put("key", conv.key).put("png", Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)))
                     }
                 }
-            }
-        } catch (_: Throwable) { }
-        work.execute { if (socket === s) drop("${store.linkPeerName} went out of reach.") }
     }
 }

@@ -120,13 +120,18 @@ body.arranging .sites .site:not(.hole):not(.add) .face:hover { outline: 2px soli
 .link .pic { width: 16px; height: 16px; color: var(--quiet); }
 
 /* ── buttons: tonal (the family's ordinary button) ────────────────────── */
-#arrange, #bar button, #edit button, #chip button {
+#arrange, #windows, #bar button, #edit button, #chip button {
   font: inherit; font-size: 13px; font-weight: 500; padding: 8px 16px; border: 0; border-radius: 999px;
   background: var(--tonal); color: var(--ink); cursor: pointer; white-space: nowrap;
 }
 #arrange:hover, #bar button:hover, #edit button:hover, #chip button:hover { background: var(--tonal-hover); }
 #arrange:focus-visible, #bar button:focus-visible, #edit button:focus-visible, #chip button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #arrange { position: fixed; inset-inline-end: 24px; bottom: 24px; background: transparent; color: var(--quiet); }
+#windows { position: fixed; inset-inline-end: 24px; bottom: 64px; background: transparent; color: var(--quiet); }
+#windows:hover { background: var(--tonal-hover); }
+#windows:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.arranging #windows { display: none; }
+body.waiting #windows { visibility: hidden; }
 
 /* ── a site's menu: text only, on the card colour ─────────────────────── */
 #menu {

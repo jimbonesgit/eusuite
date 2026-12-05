@@ -125,10 +125,13 @@ fun ColumnScope.AlarmsTab(
                 Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = 44.dp, end = 16.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         EuLabel(l.text, style = MaterialTheme.typography.bodyLarge, color = if (l.armed) c.onSurface else c.onSurfaceVariant)
+                        val overdue = if (l.next == null) com.eumeter.euclock.core.Upcoming.overdueAt(l.time, now) else null
                         EuLabel(listOfNotNull(
                             if (l.armed && l.next != null) whenText(l.next!!, now).substringAfter(" · ") else null,
+                            if (overdue != null) "Overdue" else null,
                             l.time?.let { FamilyClock.describe(it) } ?: "No time",
-                        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = if (l.armed && l.next != null) c.primary else c.onSurfaceVariant)
+                        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                            color = if (overdue != null) c.error else if (l.armed && l.next != null) c.primary else c.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
                     EuSwitch(checked = l.armed, onCheckedChange = { arm(i, it, l.index) })
@@ -163,10 +166,14 @@ private fun RingRow(i: FamilyClock.Item, now: Long, onToggle: (Boolean) -> Unit,
             if (named) EuLabel(title, style = if (group) MaterialTheme.typography.titleSmall else if (time != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                 color = if (i.armed) c.onSurface else c.onSurfaceVariant)
             // a group's times are its lines' (below it), never the group's own
+            // a single reminder whose dated one-off has passed, not yet marked done: overdue
+            val overdue = if (!group && i.kind == FamilyClock.Kind.REMINDER && i.next == null)
+                com.eumeter.euclock.core.Upcoming.overdueAt(i.lines.singleOrNull()?.time ?: i.times.singleOrNull(), now) else null
             val state = when {
                 group -> null
                 i.ringing -> "Ringing"
                 i.next != null -> whenText(i.next!!, now).substringAfter(" · ").replaceFirstChar { it.uppercase() }
+                overdue != null -> "Overdue"
                 else -> "Off"
             }
             val about = if (group) "${i.lines.size} ${if (i.lines.size == 1) "reminder" else "reminders"}" else i.summary

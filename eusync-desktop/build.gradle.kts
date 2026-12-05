@@ -94,6 +94,11 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             echo 'GenericName=Sync' >> "${'$'}f"
             echo "Comment=Carries eumeter's record between your devices" >> "${'$'}f"
             echo 'Keywords=sync;backup;devices;' >> "${'$'}f"
+            # Nearby (docs/DEVICE_LINK.md): the launcher's right-click "Send clipboard to phone", and the
+            # command a keyboard shortcut can be bound to; set afresh on every run.
+            sed -i -e '/^Actions=/d' -e '/^\[Desktop Action send-clipboard\]/,${'$'}d' "${'$'}f"
+            echo 'Actions=send-clipboard;' >> "${'$'}f"
+            printf '\n[Desktop Action send-clipboard]\nName=Send clipboard to phone\nExec=/opt/eusync/bin/eusync --send-clipboard\n' >> "${'$'}f"
             for s in postinst prerm; do
                 sed -i 's|eusync-eusync\.desktop|eusync.desktop|g' "patch-work/DEBIAN/${'$'}s"
                 if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then

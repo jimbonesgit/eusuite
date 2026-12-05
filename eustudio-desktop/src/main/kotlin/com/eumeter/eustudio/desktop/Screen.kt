@@ -1,0 +1,305 @@
+package com.eumeter.eustudio.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.eumeter.eustudio.Describe
+import com.eumeter.eustudio.Ids
+import com.eumeter.eustudio.Pitch
+import com.eumeter.eustudio.ProjectFiles
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuOutlinedTextField
+import com.eumeter.look.EuSwitch
+import java.io.File
+
+@Composable
+fun StudioScreen(s: Studio) {
+    // the transport's place, once a frame, for whatever on screen follows it
+    LaunchedEffect(Unit) { while (true) { withFrameNanos { }; s.tick() } }
+    val focus = LocalFocusManager.current
+    // a press anywhere takes the keys back from a text field (the field pressed, if any, takes them again at once)
+    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+        awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) focus.clearFocus() } }
+    }) {
+        if (s.project == null) Welcome(s) else Open(s)
+    }
+}
+
+/** No project open: make one or open one. Nothing else to decide. */
+@Composable
+private fun Welcome(s: Studio) {
+    var name by remember { mutableStateOf("") }
+    val last = remember { s.lastFolder() }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("eustudio", style = MaterialTheme.typography.titleLarge)
+            Text("Make music starting from nothing: draw a sound, hum a tune, tap a beat.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.weight(1f))
+                Gap(12.dp)
+                FilledTonalButton({
+                    val n = name.trim().ifEmpty { "First idea" }
+                    s.create(File(s.home, Ids.from(n, s.home.list()?.toList().orEmpty())), n)
+                }) { EuLabel("New project") }
+            }
+            SelectionContainer { Text("It will be a folder in ${s.home.path}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (last != null) FilledTonalButton({ s.open(last) }) { EuLabel("Open ${last.name}") }
+                TextButton({ chooseFolder(s.home) { s.open(it) } }) { EuLabel("Open a project folder…") }
+            }
+            if (s.line.isNotEmpty()) SelectionContainer { Text(s.line, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+@Composable
+private fun Open(s: Studio) {
+    var tab by remember { mutableStateOf(0) }
+    var helper by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f)) {
+            TopBar(s, helper) { helper = !helper }
+            HorizontalDivider()
+            Timeline(s, Modifier.weight(0.4f))
+            HorizontalDivider()
+            // the three things done to the chosen track: its notes, its sound, and what comes in from outside
+            TabRow(tab, containerColor = MaterialTheme.colorScheme.background, divider = {}, modifier = Modifier.width(450.dp).height(36.dp)) {
+                listOf("Notes", "Sound", "Play and record").forEachIndexed { k, name ->
+                    Tab(tab == k, { tab = k }, modifier = Modifier.height(36.dp), selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) { EuLabel(name) }
+                }
+            }
+            HorizontalDivider()
+            when (tab) {
+                0 -> Roll(s, Modifier.weight(0.6f))
+                1 -> SoundPanel(s, Modifier.weight(0.6f).fillMaxWidth())
+                else -> RecordPanel(s, Modifier.weight(0.6f).fillMaxWidth())
+            }
+            HorizontalDivider()
+            QuietLine(s)
+        }
+        if (helper) HelperPanel(s) { helper = false }
+    }
+}
+
+@Composable
+private fun TopBar(s: Studio, helper: Boolean, onHelper: () -> Unit) {
+    val p = s.project ?: return
+    Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(p.name.ifEmpty { s.folder?.name ?: "" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+        Gap(16.dp)
+        IconAct(Icons.Outlined.SkipPrevious, "Back to the start") { s.seek(0.0) }
+        IconAct(if (s.playing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, if (s.playing) "Stop (Space)" else "Play (Space)", size = 36.dp,
+            tint = MaterialTheme.colorScheme.primary) { s.togglePlay() }
+        IconAct(Icons.Outlined.Repeat, if (s.looping) "Going round: on" else "Go round (the marked part, or the whole piece)",
+            tint = if (s.looping) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) { s.toggleLoop() }
+        IconAct(Icons.Outlined.FiberManualRecord, if (s.armed) "What you play while the piece plays goes into the chosen pattern: on" else "Record what you play (keys or MIDI) into the chosen pattern while the piece plays",
+            tint = if (s.armed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) { s.armed = !s.armed }
+        Gap(12.dp)
+        StudioField(s, num(p.tempo), "Tempo", 84.dp) { v ->
+            v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..400.0 }?.let { t -> s.edit { it.copy(tempo = t) } }
+        }
+        Gap(12.dp)
+        SelectionContainer {
+            Text(Describe.barBeat(p, Math.floor(s.beat * 4) / 4).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.width(130.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        IconAct(Icons.AutoMirrored.Outlined.Undo, "Undo (Ctrl+Z)", enabled = s.canUndo) { s.undo() }
+        IconAct(Icons.Outlined.FolderOpen, "Close this project and open or make another") { s.close() }
+        TextButton(onHelper) { EuLabel("Helper", color = if (helper) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+    }
+}
+
+/** The one quiet line: what last happened, most usefully what changed on disk. Selectable, like all that is information. */
+@Composable
+private fun QuietLine(s: Studio) {
+    Row(Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        SelectionContainer(Modifier.weight(1f)) {
+            Text(s.audio.trouble?.takeIf { s.line.isEmpty() } ?: s.line, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (s.problems.isNotEmpty() && s.line.contains("problem")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * WORK WITH A HELPER. Nothing of a helper lives in this program: no model, no
+ * key, no network. What makes a helper possible is only that the project is
+ * plain files; this panel says where they are.
+ */
+@Composable
+private fun HelperPanel(s: Studio, onClose: () -> Unit) {
+    val dir = s.folder ?: return
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.width(340.dp).fillMaxHeight()) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Work with a helper", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClose) { EuLabel("Close") }
+            }
+            SelectionContainer {
+                Text("This project is a folder of plain files. A helper such as Claude Code, opened in that folder, can read and change it, and this window follows every change as it is saved.",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+            Copyable("The project's folder", dir.absolutePath)
+            Copyable("How the files are written", File(dir, ProjectFiles.FORMAT_DOC).absolutePath)
+            SelectionContainer {
+                Text("Whatever a helper writes is ordinary notes, sounds and placements: open them here and change anything. Undo steps back over a helper's change too.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (s.problems.isNotEmpty()) {
+                Text("What the files have wrong", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+                SelectionContainer { Text(s.problems.joinToString("\n\n"), style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Copyable(label: String, value: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SelectionContainer(Modifier.weight(1f)) { Text(value, style = MaterialTheme.typography.bodyMedium) }
+            IconAct(Icons.Outlined.ContentCopy, "Copy") {
+                runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(value), null) }
+            }
+        }
+    }
+}
+
+/** What comes in from outside: the microphone, the computer's keys, a MIDI keyboard. */
+@Composable
+private fun RecordPanel(s: Studio, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    var level by remember { mutableStateOf(0f) }
+    var seconds by remember { mutableStateOf(0.0) }
+    LaunchedEffect(s.recording) {
+        while (s.recording) {
+            withFrameNanos { }
+            level = s.mic.level; seconds = s.mic.seconds
+            // the microphone could not be opened, or the longest take was reached
+            if (!s.mic.recording) s.stopRecording()
+        }
+    }
+    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("From the microphone", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!s.recording) FilledTonalButton({ s.record() }) { EuLabel(if (s.lastTake == null) "Record" else "Record again") }
+            else {
+                FilledTonalButton({ s.stopRecording() }) { EuLabel("Stop") }
+                // how loud it is hearing
+                Box(Modifier.width(160.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.surfaceContainerHigh)) {
+                    Box(Modifier.fillMaxHeight().width((160 * Math.sqrt(level.toDouble()).coerceIn(0.0, 1.0)).dp).background(if (level > 0.95f) colors.error else colors.primary))
+                }
+                Text("${num(seconds)} s", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        val take = s.lastTake
+        if (take != null && !s.recording) {
+            SelectionContainer { Text("A take of ${num(take.size.toDouble() / s.engine.sampleRate)} seconds. Make of it, for ${s.track?.name ?: "the chosen track"}:", style = MaterialTheme.typography.bodyMedium) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton({ s.takeToNotes(take) }, enabled = s.track != null) { EuLabel("Notes, from a hum") }
+                FilledTonalButton({ s.takeToRhythm(take) }, enabled = s.track != null) { EuLabel("A rhythm, from taps") }
+                FilledTonalButton({ s.keepTake(take); s.lastTake = null }) { EuLabel("An instrument") }
+                TextButton({ s.lastTake = null }) { EuLabel("Let it go") }
+            }
+        }
+        s.tappedTempo?.let { t ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("That was tapped at about ${Math.round(t)} beats a minute.", style = MaterialTheme.typography.bodyMedium)
+                TextButton({ s.edit { it.copy(tempo = t) }; s.tappedTempo = null }) { EuLabel("Set the tempo to ${Math.round(t)}") }
+            }
+        }
+        HorizontalDivider()
+        Text("Playing", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
+        SelectionContainer {
+            Text("The computer's keys play the chosen track: A S D F G H J K are the white keys from ${Pitch.name(s.octave * 12 + 12)}, W E T Y U the black ones; Z and X go down and up an octave.",
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val names = s.midiNames
+            SelectionContainer {
+                Text(when { names == null -> "Looking for MIDI devices…"; names.isEmpty() -> "No MIDI device is connected."; else -> "MIDI: " + names.joinToString(", ") },
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+            TextButton({ s.lookForMidi() }) { EuLabel("Look again") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EuSwitch(s.armed, { s.armed = it })
+            Gap(10.dp)
+            Text("While the piece plays, what is played goes into the chosen pattern", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** The system's own folder dialog (native chrome stays native): zenity, kdialog, or Swing's where neither exists. Off the window's thread. */
+fun chooseFolder(start: File, onChosen: (File) -> Unit) {
+    Thread {
+        var chosen: File? = null
+        var asked = false
+        for (cmd in listOf(
+            listOf("zenity", "--file-selection", "--directory", "--title=Open a project folder", "--filename=${start.absolutePath}/"),
+            listOf("kdialog", "--getexistingdirectory", start.absolutePath, "--title", "Open a project folder"),
+        )) {
+            try {
+                val pr = ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                val out = pr.inputStream.bufferedReader().readText().trim()
+                val code = pr.waitFor()
+                if (code == 0 || code == 1) { asked = true; if (code == 0 && out.isNotBlank()) chosen = File(out.lines().first()); break }
+            } catch (_: Exception) { /* not installed: the next one */ }
+        }
+        if (!asked) {
+            val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Open a project folder"; fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY }
+            if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) chosen = ch.selectedFile
+        }
+        chosen?.let { f -> javax.swing.SwingUtilities.invokeLater { onChosen(f) } }
+    }.apply { isDaemon = true }.start()
+}

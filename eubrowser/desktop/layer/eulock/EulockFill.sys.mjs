@@ -46,38 +46,8 @@ export const Agent = {
 
   /** One request → one answer. Never throws: an unreachable eusafe is { ok:false, error:"unreachable" }. */
   ask(request, timeoutMs = 10000) {
-    return new Promise(resolve => {
-      let done = false;
-      const finish = answer => { if (!done) { done = true; resolve(answer); } };
-      try {
-        const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
-        file.initWithPath(this.socketPath());
-        if (!file.exists()) return finish({ ok: false, error: "unreachable" });
-        const sts = Cc["@mozilla.org/network/socket-transport-service;1"].getService(Ci.nsISocketTransportService);
-        const transport = sts.createUnixDomainTransport(file);
-        const token = Services.prefs.getStringPref(PREF_TOKEN, "");
-        const body = Cc["@mozilla.org/io/string-input-stream;1"].createInstance(Ci.nsIStringInputStream);
-        body.setUTF8Data(JSON.stringify(Object.assign({ token }, request)) + "\n");
-        const out = transport.openOutputStream(0, 0, 0);
-        lazy.NetUtil.asyncCopy(body, out, () => {});
-        const input = transport.openInputStream(0, 0, 0);
-        const pump = Cc["@mozilla.org/network/input-stream-pump;1"].createInstance(Ci.nsIInputStreamPump);
-        pump.init(input, 0, 0, true);
-        const chunks = [];
-        pump.asyncRead({
-          onStartRequest() {},
-          onDataAvailable(_req, stream, _offset, count) {
-            chunks.push(lazy.NetUtil.readInputStreamToString(stream, count, { charset: "UTF-8" }));
-          },
-          onStopRequest() {
-            try { finish(JSON.parse(chunks.join("").trim())); } catch (e) { finish({ ok: false, error: "unreachable" }); }
-          },
-        });
-        setTimeout(() => { try { transport.close(Cr.NS_BINDING_ABORTED); } catch (e) {} finish({ ok: false, error: "timeout" }); }, timeoutMs);
-      } catch (e) {
-        finish({ ok: false, error: "unreachable" });
-      }
-    });
+    const token = Services.prefs.getStringPref(PREF_TOKEN, "");
+    return askSocket(this.socketPath(), Object.assign({ token }, request), timeoutMs);
   },
 
   /** Pair once; the person answers in eusafe (up to two minutes). */
@@ -103,6 +73,81 @@ export const Agent = {
     return false;
   },
 };
+
+
+// ── One JSON line to a Unix socket, one JSON line back ─────────────────────
+
+/** eusafe's agent and eusync's family socket alike. Never throws: unreachable is { ok:false, error:"unreachable" }. */
+function askSocket(path, request, timeoutMs) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = answer => { if (!done) { done = true; resolve(answer); } };
+    try {
+      const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+      file.initWithPath(path);
+      if (!file.exists()) return finish({ ok: false, error: "unreachable" });
+      const sts = Cc["@mozilla.org/network/socket-transport-service;1"].getService(Ci.nsISocketTransportService);
+      const transport = sts.createUnixDomainTransport(file);
+      const body = Cc["@mozilla.org/io/string-input-stream;1"].createInstance(Ci.nsIStringInputStream);
+      body.setUTF8Data(JSON.stringify(request) + "\n");
+      const out = transport.openOutputStream(0, 0, 0);
+      lazy.NetUtil.asyncCopy(body, out, () => {});
+      const input = transport.openInputStream(0, 0, 0);
+      const pump = Cc["@mozilla.org/network/input-stream-pump;1"].createInstance(Ci.nsIInputStreamPump);
+      pump.init(input, 0, 0, true);
+      const chunks = [];
+      pump.asyncRead({
+        onStartRequest() {},
+        onDataAvailable(_req, stream, _offset, count) {
+          chunks.push(lazy.NetUtil.readInputStreamToString(stream, count, { charset: "UTF-8" }));
+        },
+        onStopRequest() {
+          try { finish(JSON.parse(chunks.join("").trim())); } catch (e) { finish({ ok: false, error: "unreachable" }); }
+        },
+      });
+      setTimeout(() => { try { transport.close(Cr.NS_BINDING_ABORTED); } catch (e) {} finish({ ok: false, error: "timeout" }); }, timeoutMs);
+    } catch (e) {
+      finish({ ok: false, error: "unreachable" });
+    }
+  });
+}
+
+// ── A one-time code from the phone (eusync's Nearby, docs/DEVICE_LINK.md L3) ──
+//
+// eumessages on the phone offers a code that just arrived; eusync on this
+// computer keeps it a few minutes and answers its family socket's `linkCode`.
+// The only opt-in is eusync's "One-time codes" switch (on at both ends): with
+// it off, or no fresh code, nothing here shows.
+
+export const Nearby = {
+  socketPath() {
+    const runtime = Services.env.get("XDG_RUNTIME_DIR");
+    const base = runtime || PathUtils.join(PathUtils.tempDir || "/tmp", "eu-" + (Services.env.get("USER") || ""));
+    return PathUtils.join(base, "eu", "eusync.sock");
+  },
+  ask(request, timeoutMs = 4000) { return askSocket(this.socketPath(), request, timeoutMs); },
+  async code() {
+    const r = await this.ask({ op: "linkCode" }, 1000);
+    return r && r.ok && typeof r.code === "string" && /^[0-9A-Za-z-]{3,12}$/.test(r.code) ? r : null;
+  },
+};
+
+/** Under a one-time code box: the phone's code as one row that fills it. True when shown. */
+async function offerPhoneCode(win, actor, screen) {
+  const r = await Nearby.code();
+  if (!r) return false;
+  const panel = panelFor(win);
+  const doc = win.document;
+  const b = el(doc, "button", "eulock-row");
+  b.append(el(doc, "span", "eulock-name", "Code from your phone: " + r.code), el(doc, "span", "eulock-user", r.from || ""));
+  b.onclick = async () => {
+    try { await actor.sendQuery("EulockFill:Code", { code: r.code }); } catch (e) { console.error("eubrowser: code fill failed", e); }
+    panel.hidePopup();
+  };
+  panel.firstChild.replaceChildren(b);
+  if (panel.state !== "open" && panel.state !== "showing") panel.openPopupAtScreen(screen.x, screen.y, false);
+  return true;
+}
 
 // ── Setting it up ─────────────────────────────────────────────────────────
 
@@ -347,11 +392,14 @@ async function findLoginFrame(win) {
 
 // ── From the page's side (EulockFillParent hands these on) ─────────────────
 
-export function onFocused(actor, data) {
-  if (!isOn()) return;
+export async function onFocused(actor, data) {
   const win = actor.browsingContext.topChromeWindow;
   if (!win || actor.browsingContext.top !== win.gBrowser.selectedBrowser.browsingContext) return;
-  openMenu(win, { screen: { x: data.x, y: data.y }, actor });
+  const screen = { x: data.x, y: data.y };
+  // a one-time code box: the phone's fresh code first (eusync's Nearby), whether or not eusafe fills here
+  if (data?.role === "otp" && (await offerPhoneCode(win, actor, screen))) return;
+  if (!isOn()) return;
+  openMenu(win, { screen, actor });
 }
 
 export function onTyping(actor) {

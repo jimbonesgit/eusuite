@@ -16,8 +16,9 @@ Easiest: from the repo root, run
 ./install-desktop.sh
 ```
 
-— it builds both debs and installs them (one sudo prompt). Quit and relaunch
-any app that was already running. The manual way, if you prefer:
+— it builds the debs and installs them (one sudo prompt). An app that is
+running is left alone and gets its new version when it next closes
+(docs/DESKTOP_UPDATES.md); the last lines say which. The manual way, if you prefer:
 
 apt can't read debs from home directories (its sandbox user), so copy first:
 
@@ -123,9 +124,11 @@ copy is gone. `DeskPrefs.roomUid` streams `rooms[0]` the same way.
 **The rule.** Every desktop app's `compose.desktop` block takes
 `rootProject.extra["euDesktopJvmArgs"]("<cap>")` (root `build.gradle.kts`):
 `-Xmx<cap>`, G1, `-XX:G1PeriodicGCInterval=60000` (a collection once a
-minute when idle, which also shrinks the heap), and
+minute when idle, which also shrinks the heap),
 `-XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30` (a shrink actually
-gives pages back). Resting RSS now tracks the live set, and a leak hits
+gives pages back), and `-XX:TrimNativeHeapInterval=30000` (memory the C
+library kept after Skia, AWT and the JIT freed it goes back every 30 s;
+added 2026-12-02, docs/MEMORY_2026-12.md). Resting RSS now tracks the live set, and a leak hits
 a clear OutOfMemoryError instead of taking the whole machine down.
 
 | App | Cap | Why that much |
@@ -135,6 +138,7 @@ a clear OutOfMemoryError instead of taking the whole machine down.
 | eufiles | 768 MB | Folder inventories (one `.jsonl` per device and folder) are read whole and can list a whole home folder. |
 | eumessages | 512 MB | Inbox store + UI. The messengers themselves run in their own processes. |
 | eutime | 384 MB | UI plus its own small store. eumeter's alarms come over the seam, never by reading the record. |
+| eubooks | 512 MB | The open book's laid-out pages and its pictures (decoded once, kept while it is open); the library reads each book's package only. |
 | eusafe | 384 MB | UI plus the vault, which is small. PBKDF2 needs no memory to speak of. |
 | euweather | 512 MB | UI plus a place's kept answers. Thirty years of daily climate per place, and Explore › Data's tables of several places since 1940, are parsed and held while shown. |
 

@@ -63,6 +63,8 @@ data class Msg(
     val state: Int = Sending.SENT,
     /** A file it refers to in WhatsApp's own folder, as its backup names it ("Media/WhatsApp Images/IMG-….jpg"): shown inline from there, never copied (wabackup/WaMedia). */
     val ref: String? = null,
+    /** A CALL, not a message (shared/Calls.kt): the call as last seen, decoded from the row's `call` column. Null = a message. */
+    val call: Calls.Call? = null,
 )
 
 /** A notification from an app eumessages takes messages from that it did not take as one: why, and how the notification described itself (no message text). */
@@ -93,7 +95,7 @@ data class Landed(val conv: Long, val fresh: Int)
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 12) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 13) {
 
     /** Pictures that arrived with messages. */
     val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
@@ -191,7 +193,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
 
     /** Messages written down after row [id], in the order they were written. */
     fun msgsAfter(id: Long, max: Int = 200): List<Row> = readableDatabase.rawQuery(
-        "SELECT m.id, c.pkg, c.key, c.title, c.grp, c.addr, m.sender, m.text, m.time, m.out FROM msg m JOIN conv c ON c.id=m.conv WHERE m.id>? ORDER BY m.id LIMIT $max", arrayOf(id.toString()),
+        "SELECT m.id, c.pkg, c.key, c.title, c.grp, c.addr, m.sender, m.text, m.time, m.out FROM msg m JOIN conv c ON c.id=m.conv WHERE m.id>? AND m.call IS NULL ORDER BY m.id LIMIT $max", arrayOf(id.toString()),
     ).use { c -> buildList { while (c.moveToNext()) add(Row(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) != 0, c.getString(5), c.getString(6), c.getString(7), c.getLong(8), c.getInt(9) != 0)) } }
 
     /** Every conversation's (app, key, unread count). */
@@ -256,11 +258,14 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         v9(db)
         v10(db)
         v12(db)
+        v13(db)
         db.execSQL("CREATE TABLE source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0)")
     }
 
     /** v12: the file a message from a WhatsApp backup refers to (Msg.ref), read from WhatsApp's folder where it lies. */
     private fun v12(db: SQLiteDatabase) { db.execSQL("ALTER TABLE msg ADD COLUMN ref TEXT") }
+    /** v13: a row that is a CALL carries it (shared/Calls.kt, encoded): one row per call, updated as the call goes on. */
+    private fun v13(db: SQLiteDatabase) { db.execSQL("ALTER TABLE msg ADD COLUMN call TEXT") }
 
     private fun v7(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE skipped(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, pkg TEXT NOT NULL, why TEXT NOT NULL, what TEXT NOT NULL)")
@@ -342,6 +347,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         // thread through rotation and a restart. Every earlier row reads as sent, which is what it was drawn as.
         if (oldVersion < 11) db.execSQL("ALTER TABLE msg ADD COLUMN state INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 12) v12(db)
+        if (oldVersion < 13) v13(db)
     }
 
     /** Every conversation's reaction lines, read and placed (the v8 upgrade). */
@@ -545,6 +551,87 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     }
     fun skipped(): List<Skipped> = readableDatabase.rawQuery("SELECT time, pkg, why, what FROM skipped ORDER BY id DESC", null).use { c ->
         buildList { while (c.moveToNext()) add(Skipped(c.getLong(0), c.getString(1), c.getString(2), c.getString(3))) }
+    }
+
+    // ── calls (shared/Calls.kt: routed, never carried) ───────────────────────
+
+    /**
+     * Lands a call seen in [pkg]'s notification: in the conversation with that person (by the app's own id for the
+     * chat when the notification gave one, else their number, else their name — a new one when there is none), as
+     * ONE row per call (Calls.place): a call seen again updates its row. Returns the row, or -1.
+     * A call the person missed is news (unread, the list's top); a call ringing or under way is not — the app rings
+     * for itself, and eumessages never raises its own notification for a call.
+     */
+    @Synchronized
+    fun ingestCall(pkg: String, key: String?, title: String, addr: String, group: Boolean, c: Calls.Call, at: Long): Long {
+        val db = writableDatabase
+        val conv = (key?.let { k -> db.rawQuery("SELECT id FROM conv WHERE pkg=? AND key=?", arrayOf(pkg, k)).use { if (it.moveToFirst()) it.getLong(0) else null } })
+            ?: if (group) db.rawQuery("SELECT id FROM conv WHERE pkg=? AND title=? ORDER BY last_time DESC LIMIT 1", arrayOf(pkg, title)).use { if (it.moveToFirst()) it.getLong(0) else null }
+                ?: db.insert("conv", null, ContentValues().apply { put("pkg", pkg); put("key", key ?: "t:$title"); put("title", title); put("grp", 1) }).also { db.execSQL("INSERT OR IGNORE INTO source(pkg, included) VALUES(?, 1)", arrayOf(pkg)) }
+            else convForPerson(pkg, title, addr)
+        if (conv < 0) return -1
+        val kept = db.rawQuery("SELECT id, time, call FROM msg WHERE conv=? AND call IS NOT NULL ORDER BY time DESC, id DESC LIMIT 6", arrayOf(conv.toString())).use { cur ->
+            buildList { while (cur.moveToNext()) Calls.decode(cur.getString(2))?.let { add(Calls.Kept(cur.getLong(0), cur.getLong(1), it)) } }
+        }
+        val place = Calls.place(kept, c, at)
+        val before = kept.firstOrNull { it.id == place.update }?.call
+        val call = place.call
+        val line = Calls.line(call)
+        val sender = if (call.out) "" else call.who
+        var row = place.update ?: -1L
+        db.beginTransaction()
+        try {
+            if (row >= 0) {
+                db.update("msg", ContentValues().apply { put("call", Calls.encode(call)); put("text", line); put("sender", sender); put("out", if (call.out) 1 else 0) }, "id=?", arrayOf(row.toString()))
+            } else {
+                row = db.insert("msg", null, ContentValues().apply {
+                    put("conv", conv); put("sender", sender); put("text", line); put("time", at); put("out", if (call.out) 1 else 0); put("call", Calls.encode(call))
+                })
+            }
+            relastCall(db, conv)
+            if (Calls.isNews(before, call) && conv != openConv) {
+                val quiet = db.rawQuery("SELECT notify FROM conv WHERE id=?", arrayOf(conv.toString())).use { it.moveToFirst() && it.getInt(0) == 1 }
+                db.execSQL(if (quiet) "UPDATE conv SET unread=unread+1 WHERE id=?" else "UPDATE conv SET unread=unread+1, archived=0 WHERE id=?", arrayOf(conv))
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        touched(conv); touchedMsg(row); bump()
+        return row
+    }
+
+    /** A call's notification went (Calls.ended): a call still ringing or under way is over; a missed one stays missed. */
+    @Synchronized
+    fun endCall(row: Long) {
+        val db = writableDatabase
+        val (conv, call) = db.rawQuery("SELECT conv, call FROM msg WHERE id=?", arrayOf(row.toString())).use { if (it.moveToFirst()) it.getLong(0) to Calls.decode(it.getString(1)) else return }
+        call ?: return
+        val over = Calls.ended(call)
+        if (over == call) return
+        db.update("msg", ContentValues().apply { put("call", Calls.encode(over)); put("text", Calls.line(over)) }, "id=?", arrayOf(row.toString()))
+        relastCall(db, conv)
+        touched(conv); touchedMsg(row); bump()
+    }
+
+    /**
+     * When the listener (re)binds: a call held as ringing, under way or in a voice channel whose notification is no
+     * longer up ([up] = the rows still shown) ended while eumessages was not listening — it is said as over, never
+     * left "ringing" for ever.
+     */
+    @Synchronized
+    fun settleCalls(up: Set<Long>) {
+        val live = readableDatabase.rawQuery("SELECT id, call FROM msg WHERE call IS NOT NULL AND time>?", arrayOf((System.currentTimeMillis() - 2 * MailTime.DAY).toString())).use { c ->
+            buildList { while (c.moveToNext()) if (Calls.decode(c.getString(1))?.live == true && c.getLong(0) !in up) add(c.getLong(0)) }
+        }
+        for (r in live) endCall(r)
+    }
+
+    /** A call row is the conversation's last line when it is the newest thing there (its words as they now stand). */
+    private fun relastCall(db: SQLiteDatabase, conv: Long) {
+        db.rawQuery("SELECT time, text, sender, out FROM msg WHERE conv=? AND react IS NULL ORDER BY time DESC, id DESC LIMIT 1", arrayOf(conv.toString())).use { c ->
+            if (c.moveToFirst()) db.update("conv", ContentValues().apply {
+                put("last_time", c.getLong(0)); put("last_text", c.getString(1)); put("last_sender", c.getString(2)); put("last_out", c.getInt(3))
+            }, "id=?", arrayOf(conv.toString()))
+        }
     }
 
     /**
@@ -1130,10 +1217,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         readableDatabase.rawQuery("SELECT $msgCols FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
             buildList { while (c.moveToNext()) add(msg(c)) }
         }
-    private val msgCols = "id, sender, text, time, out, media, star, gone, was, react, react_to, state, ref"
+    private val msgCols = "id, sender, text, time, out, media, star, gone, was, react, react_to, state, ref, call"
     private fun msg(c: Cursor) = Msg(
         c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0, c.getInt(7) != 0, c.getString(8),
-        c.getString(9), if (c.isNull(10)) null else c.getLong(10), c.getInt(11), c.getString(12),
+        c.getString(9), if (c.isNull(10)) null else c.getLong(10), c.getInt(11), c.getString(12), Calls.decode(c.getString(13)),
     )
 
     /**

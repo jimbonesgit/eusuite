@@ -1,0 +1,8 @@
+#!/bin/bash
+# like ../app.sh, with mouse/dist over the package's editor files
+GH=~/Documents/GitHub
+export HOME=$GH/euoffice-collabora/perf/home XDG_RUNTIME_DIR=$GH/euoffice-collabora/perf/run XDG_CONFIG_HOME=$GH/euoffice-collabora/perf/home/.config XDG_DATA_HOME=$GH/euoffice-collabora/perf/home/.local/share XDG_CACHE_HOME=$GH/euoffice-collabora/perf/home/.cache XDG_STATE_HOME=$GH/euoffice-collabora/perf/home/.local/state
+unset DISPLAY; export WAYLAND_DISPLAY=eu-0 QT_QPA_PLATFORM=wayland DBUS_SESSION_BUS_ADDRESS="$(cat $GH/euoffice-collabora/perf/dbus)" QTWEBENGINE_REMOTE_DEBUGGING=9333
+STAGE=${STAGE:-$GH/measure/euoffice/desktop/out/stage/opt/euoffice}
+DIST=${DIST:-$GH/euoffice-collabora/perf/mouse/dist}
+exec env -u GSETTINGS_SCHEMA_DIR -u GTK_PATH -u GIO_MODULE_DIR -u LD_LIBRARY_PATH -u LOCPATH -u GTK_EXE_PREFIX -u GDK_PIXBUF_MODULE_FILE -u GDK_PIXBUF_MODULEDIR -u QT_PLUGIN_PATH XDG_DATA_DIRS=/usr/local/share:/usr/share PATH=/usr/bin:/bin TMPDIR=$GH/euoffice-collabora/perf/tmp COOL_NO_AUTOSAVE=1 SAL_LOG=-INFO-WARN bwrap --bind / / --dev-bind /dev /dev --proc /proc --bind $STAGE /opt/euoffice --bind $DIST /opt/euoffice/share/coolwsd/browser/dist ${ENG:+--bind $ENG /opt/euoffice/lib/engine/program} /opt/euoffice/bin/coda-qt --edit "$@"

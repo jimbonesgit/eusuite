@@ -1,0 +1,8 @@
+# run.sh <stage-dir|old|new> <file> [wait]
+cd ~/Documents/GitHub/euoffice-collabora/perf; export GH=~/Documents/GitHub
+case "$1" in old) S=$PWD/old/opt/euoffice;; new) S=$GH/measure/euoffice/desktop/out/stage/opt/euoffice;; *) S=$1;; esac
+# pass 12: by command line (the process's own name is not always coda-qt), and kill -9 after 6 s: an instance
+# showing "Save changes?" ignores the TERM, and a later launch is then handed to it (one instance per bus)
+mine(){ for p in $(pgrep -f "bin/coda-qt"); do tr '\0' '\n' </proc/$p/environ 2>/dev/null | grep -qx "HOME=$PWD/home" && echo $p; done; }
+for p in $(mine); do kill $p; done; sleep 6; for p in $(mine); do kill -9 $p; done; sleep 2
+(STAGE=$S nohup setsid ./app.sh $2 > app.log 2>&1 &); sleep ${3-20}

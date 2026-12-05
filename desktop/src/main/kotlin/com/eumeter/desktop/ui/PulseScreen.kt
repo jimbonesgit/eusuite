@@ -93,7 +93,7 @@ fun PulseScreen(store: DesktopStore) {
             note = ""; tags = ""
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = note, onValueChange = { note = it },
             label = { Text("note (optional)") },
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()

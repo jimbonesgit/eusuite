@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        com.eumeter.look.euBarsAtStart(this)
         super.onCreate(savedInstanceState)
         val store = Store(this)
         shown = store
@@ -74,10 +74,8 @@ class MainActivity : ComponentActivity() {
             // The family is warm and DARK; euweather is too unless asked otherwise (More › Appearance).
             val dark = when (store.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
             // The status and navigation bars' icons follow euweather's theme, not only the system's.
-            LaunchedEffect(dark) {
-                val style = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }
+            // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
+            com.eumeter.look.EuBars(this@MainActivity, dark)
             val host = remember { PhoneHost(this@MainActivity, store) }
             CompositionLocalProvider(LocalDark provides dark, LocalHost provides host) {
                 EuFamily(dark) {

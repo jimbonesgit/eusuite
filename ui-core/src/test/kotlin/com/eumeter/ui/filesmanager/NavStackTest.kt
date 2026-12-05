@@ -250,4 +250,23 @@ class NavStackTest {
         assertEquals(listOf("home", "/x"), n.stack)
         assertTrue(n.back()); assertEquals("home", n.top)
     }
+
+    /** Jim, 2026-12-01: a folder, then home; Back returns to the folder, Forward to home again. */
+    @Test fun `home is a step, so back and forward jump between it and where you were`() {
+        val n = nav("home")
+        n.go("Pictures"); n.go("Pictures/2024")
+        n.go("home")                                    // the Home crumb, the sidebar, Alt+Home
+        assertTrue(n.canBack)
+        n.back(); assertEquals("Pictures/2024", n.top)
+        n.forward(); assertEquals("home", n.top)
+        n.back(); n.back(); assertEquals("Pictures", n.top)
+    }
+
+    @Test fun `forward after a crumb retraces the folders nearest first`() {
+        val n = nav("home")
+        n.go("storage"); n.go("storage/DCIM"); n.go("storage/DCIM/Camera")
+        n.upTo("storage")
+        n.forward(); assertEquals("storage/DCIM", n.top)
+        n.forward(); assertEquals("storage/DCIM/Camera", n.top)
+    }
 }

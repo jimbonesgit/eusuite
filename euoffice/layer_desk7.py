@@ -20,6 +20,16 @@ def lay(t):
          "\t\tif (modifier !== app.UNOModifier.CTRL || app.file.textCursor.visible) return modifier;\n"
          "\t\treturn GraphicSelection.hasActiveSelection() ? app.UNOModifier.SHIFT : modifier;\n\t}\n\n"
          "\tstatic readModifier(e: MouseEvent) {\n"),
+        # pass 12 (Jim 2026-11-29: "highlight text doesnt show appropriate selection tool")
+        ("the engine's pointer is the one shown over the document (upstream: kept only in a variable once the canvas "
+         "was cleared on entering this section from a handle or a frame, so the arrow showed over the text being edited "
+         "and while selecting it, until the engine happened to name another pointer)",
+         "\t\tif (corePointer && corePointer !== 'default') return;\n",
+         "\t\tif (corePointer && corePointer !== 'default') {\n"
+         "\t\t\t// euoffice: what the engine said last stands, also after onMouseEnter cleared the canvas\n"
+         "\t\t\tif (this.context.canvas.style.cursor !== corePointer)\n"
+         "\t\t\t\tthis.context.canvas.style.cursor = corePointer;\n"
+         "\t\t\treturn;\n\t\t}\n"),
         ("a double click on nothing makes a text box there (left empty, the engine drops it)",
          "\t\t\t} else if (this.clickCount > 1) {\n\t\t\t\tthis.sendClick(clickInfo, this.clickCount);\n\t\t\t}\n",
          "\t\t\t} else if (this.clickCount > 1) {\n\t\t\t\tthis.sendClick(clickInfo, this.clickCount);\n"

@@ -55,7 +55,7 @@ fun SecretField(value: String, onChange: (String) -> Unit, label: String, digits
     var show by remember { mutableStateOf(false) }
     val requester = remember { FocusRequester() }
     if (focus) LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value, onChange, label = { Label(label) }, singleLine = true,
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = if (digits) KeyboardType.NumberPassword else KeyboardType.Password, autoCorrectEnabled = false,

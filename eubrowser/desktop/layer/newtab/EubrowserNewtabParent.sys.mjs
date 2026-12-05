@@ -20,6 +20,7 @@ export class EubrowserNewtabParent extends JSWindowActorParent {
       case "EubrowserNewtab:Open": return N.onOpen(this, msg.data);
       case "EubrowserNewtab:Fill": return N.onFill(this, msg.data);
       case "EubrowserNewtab:Folder": return N.onFolder(this, msg.data);
+      case "EubrowserNewtab:Windows": return N.onWindows(this, msg.data);
     }
     return null;
   }

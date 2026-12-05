@@ -258,7 +258,7 @@ fun EditCaptureDialog(
             // clips its Save button is worse than one that scrolls.
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(scroll)) {
                 if (valueLabel != null) {
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = value,
                         onValueChange = { value = it },
                         label = { Text(valueLabel) },
@@ -278,7 +278,7 @@ fun EditCaptureDialog(
                     Spacer(Modifier.height(4.dp))
                 }
                 if (textLabel != null) {
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = text,
                         onValueChange = { text = it },
                         label = { Text(textLabel) },
@@ -532,7 +532,7 @@ fun TagField(
         // focused as it opens. Still above the tag search, which comes
         // second — finding an old tag is the rarer act.
         if (adding) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value         = newText,
                 onValueChange = { newText = it; applyPartial(it) },
                 placeholder   = { Text("new tag", style = MaterialTheme.typography.labelMedium) },
@@ -569,7 +569,7 @@ fun TagField(
         if (expanded) {
             // Finding, not browsing: past the size where the list needed
             // collapsing, scanning chips is slower than typing three letters.
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value         = query,
                 onValueChange = { query = it },
                 placeholder   = { Text("search tags", style = MaterialTheme.typography.labelMedium) },

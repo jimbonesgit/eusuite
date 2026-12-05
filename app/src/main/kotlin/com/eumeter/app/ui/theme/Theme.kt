@@ -146,10 +146,14 @@ fun EumeterTheme(
         // before they were shared. Desktop provides Escape for the same
         // intent. Without this provider the shared default is a no-op, and
         // back-to-cancel would quietly stop working on the slider overlay.
-        CompositionLocalProvider(
-            LocalDismissHandler provides AndroidBackDismissHandler,
-            content = content,
-        )
+        // Sheets in windows of their own (Material's ModalBottomSheet) pick their bar icons from the
+        // look chosen here, not the phone's mode (eu-look EuBarsFollow).
+        com.eumeter.look.EuBarsFollow(darkTheme) {
+            CompositionLocalProvider(
+                LocalDismissHandler provides AndroidBackDismissHandler,
+                content = content,
+            )
+        }
     }
 }
 

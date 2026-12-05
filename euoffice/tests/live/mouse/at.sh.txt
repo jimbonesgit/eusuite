@@ -1,0 +1,2 @@
+# at.sh cmx cmy -> "X Y" screen logical px of a slide point
+node q.mjs "__euAt($1,$2)" | tr -d '[] \n' | awk -F, '{printf "%.1f %.1f\n", $1, $2+'${OFF:-69}'}'

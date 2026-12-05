@@ -8,9 +8,9 @@ A new document is a copy of a blank file the app carries, so the defaults ARE th
                         fonts by name (FONT below: Calibri), the usual six layouts under their usual names, a first slide
                         that is a title slide, and after it every new slide is "Title and
                         Content": a title and a large box with bullets (see _cover for how).
-                        Sizes, bullets and box places are PowerPoint's as remembered (title 44,
-                        text 28/24/20/18/18, "•", lines at 90 %): not checked against a file made
-                        by PowerPoint. The colours are ours, plain; not Office's palette.
+                        Sizes, bullets and box places are PowerPoint's (title 44, text 28/24/20/18/18,
+                        "•", lines at 90 %; the Title Slide's centred title and subtitle), and Office's
+                        colours (pass 13b, docs/EUOFFICE_PPT_DEFAULTS.md).
                         Upstream's blank had one layout called "Default", DejaVu Sans, and a master
                         with no text styles at all: no bullets, the body text at whatever size.
   document(upstream)    upstream's blank .docx as Word 2013–2022 starts one (2026-11-23: Calibri,
@@ -100,11 +100,10 @@ def _theme():
         return f'<a:latin typeface="{face}"/><a:ea typeface=""/><a:cs typeface=""/>'
     solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
     line = '<a:ln w="{w}" cap="flat" cmpd="sng" algn="ctr">' + solid + '<a:prstDash val="solid"/><a:miter lim="800000"/></a:ln>'
-    colours = (("dk1", "1F1F1F"), ("lt1", "FFFFFF"), ("dk2", "44546A"), ("lt2", "E7E6E6"),
-               ("accent1", "2F5597"), ("accent2", "C55A11"), ("accent3", "7F7F7F"), ("accent4", "BF9000"),
-               ("accent5", "2E75B6"), ("accent6", "548235"), ("hlink", "0563C1"), ("folHlink", "954F72"))
-    return (HEAD + f'<a:theme {NS_A} name="Plain"><a:themeElements>'
-            '<a:clrScheme name="Plain">'
+    # pass 13b (Jim 2026-11-30, "PowerPoint's defaults"): Office's own colours, as PowerPoint's Office Theme
+    colours = OFFICE_COLOURS
+    return (HEAD + f'<a:theme {NS_A} name="Office Theme"><a:themeElements>'
+            '<a:clrScheme name="Office">'
             + "".join(f'<a:{n}><a:srgbClr val="{v}"/></a:{n}>' for n, v in colours)
             + '</a:clrScheme>'
             f'<a:fontScheme name="Plain"><a:majorFont>{font(FONT_TITLES)}</a:majorFont><a:minorFont>{font(FONT)}</a:minorFont></a:fontScheme>'
@@ -215,17 +214,26 @@ def _plain_levels(sizes):
         for i in range(9)) + "</a:lstStyle>"
 
 
+def _centred_levels():
+    """PowerPoint's subtitle: centred, no bullets, 24 / 20 / 18 / 16 pt."""
+    return "<a:lstStyle>" + "".join(
+        f'<a:lvl{i + 1}pPr marL="{457200 * i}" indent="0" algn="ctr"><a:buNone/><a:defRPr sz="{(2400, 2000, 1800)[i] if i < 3 else 1600}"/></a:lvl{i + 1}pPr>'
+        for i in range(9)) + "</a:lstStyle>"
+
+
 def _layouts():
     """The usual six, under the names PowerPoint and Google Slides give them. `type` is what the
     engine reads to know the slide's kind (title → the next new slide is Title and Content)."""
     half = "<a:lstStyle>" + "".join(f'<a:lvl{i + 1}pPr><a:defRPr sz="{s}"/></a:lvl{i + 1}pPr>'
                                     for i, s in enumerate((2800, 2400, 2000, 1800, 1800, 1800, 1800, 1800, 1800))) + "</a:lstStyle>"
     return [
+        # pass 13b: PowerPoint's Title Slide (a centred title low on the slide, the subtitle centred under it). A
+        # new slide after it is "Title and Content" (the engine takes the next layout: layer.py item 4)
         ("title", "Title Slide",
-         # the title where every slide has it and the subtitle over the text area: see _cover
-         _ph(2, "Title", 'type="ctrTitle"', text=TITLE_PROMPT)
-         + _ph(3, "Subtitle", 'type="subTitle" idx="1"', _box(838200, 1825625, 10515600, 4351338),
-               "<a:bodyPr><a:normAutofit/></a:bodyPr>", _plain_levels((2400, "l")), _para("Click to add subtitle"))
+         _ph(2, "Title", 'type="ctrTitle"', _box(1524000, 1122363, 9144000, 2387600), '<a:bodyPr anchor="b"><a:normAutofit/></a:bodyPr>',
+             '<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="6000"/></a:lvl1pPr></a:lstStyle>', TITLE_PROMPT)
+         + _ph(3, "Subtitle", 'type="subTitle" idx="1"', _box(1524000, 3602038, 9144000, 1655762),
+               "<a:bodyPr><a:normAutofit/></a:bodyPr>", _centred_levels(), _para("Click to add subtitle"))
          + _layout_footers(4)),
         # "tx", not PowerPoint's "obj": the engine reads "obj" as its old "Title, Object" and gives the
         # next new slide an empty OBJECT frame instead of a text box (seen with the built engine);
@@ -239,7 +247,9 @@ def _layouts():
              '<a:bodyPr anchor="b"><a:normAutofit/></a:bodyPr>',
              '<a:lstStyle><a:lvl1pPr><a:defRPr sz="6000"/></a:lvl1pPr></a:lstStyle>', TITLE_PROMPT)
          + _ph(3, "Text", 'type="body" idx="1"', _box(831850, 4589463, 10515600, 1500187),
-               "<a:bodyPr><a:normAutofit/></a:bodyPr>", _plain_levels((2400, "l")), _para("Click to add text"))
+               "<a:bodyPr><a:normAutofit/></a:bodyPr>", _plain_levels((2400, "l")).replace(
+                   '<a:defRPr sz="2400"/>', '<a:defRPr sz="2400"><a:solidFill><a:schemeClr val="tx1"><a:tint val="75000"/></a:schemeClr></a:solidFill></a:defRPr>'),
+               _para("Click to add text"))
          + _layout_footers(4)),
         ("twoObj", "Two Content",
          _ph(2, "Title", 'type="title"', text=TITLE_PROMPT)
@@ -252,8 +262,10 @@ def _layouts():
 
 
 def _cover():
-    """The first slide: the "Title Slide" layout's two boxes, moved to where a cover has them (the
-    title low, its line under it). Only their place is set here; their look is the layout's.
+    """The first slide: the "Title Slide" layout's two boxes, where the layout has them (pass 13b).
+
+    History (2026-11-23 to pass 13b), no longer so: the boxes were moved here and the layout drawn as a
+    body slide, because new slides kept the title slide's master. The engine's item 4 now moves them.
 
     Why the layout itself is not drawn that way: in this engine every layout of a PowerPoint deck
     is a master page, a slide added after another keeps that slide's master, and its boxes are put
@@ -263,8 +275,8 @@ def _cover():
     gave 25.2 x 1.4 cm). So the "Title Slide" layout here holds its title at the top and its
     subtitle over the text area, the next slide gets a title at the top and a large bulleted box
     (29.2 x 12.1 cm), and the cover's own boxes are placed on the cover."""
-    return (_ph(2, "Title 1", 'type="ctrTitle"', _box(838200, 2057400, 10515600, 1600200), '<a:bodyPr anchor="b"/>')
-            + _ph(3, "Subtitle 2", 'type="subTitle" idx="1"', _box(838200, 3733800, 10515600, 1371600)))
+    # pass 13b: the layout's own boxes (PowerPoint's Title Slide); the paragraph above is history
+    return (_ph(2, "Title 1", 'type="ctrTitle"') + _ph(3, "Subtitle 2", 'type="subTitle" idx="1"'))
 
 
 def presentation(slides=("cover",)):

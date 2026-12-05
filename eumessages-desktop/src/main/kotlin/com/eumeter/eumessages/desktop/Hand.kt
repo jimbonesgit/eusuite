@@ -96,7 +96,7 @@ object Hand {
         }
     }
 
-    private fun launch(cmd: List<String>): Boolean = runCatching {
+    internal fun launch(cmd: List<String>): Boolean = runCatching {
         ProcessBuilder(cmd).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start(); true
     }.getOrDefault(false)
 

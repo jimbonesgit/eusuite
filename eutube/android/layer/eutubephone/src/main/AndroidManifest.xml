@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eutube's phone interface. Merged into SmartTube's app by Gradle; label and icon are the app's. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.eumeter.eutube.phone">
+
+    <application>
+        <!-- THE launcher entry. On a TV (or anything without a touch screen) it hands over at once
+             to SmartTube's own interface, which keeps its TV-launcher entry (LEANBACK_LAUNCHER). -->
+        <activity
+            android:name=".ui.PhoneHomeActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:theme="@style/Eutube.Phone">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ui.PhoneSearchActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="stateVisible|adjustResize"
+            android:theme="@style/Eutube.Phone" />
+        <activity
+            android:name=".ui.PhonePlayerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:theme="@style/Eutube.Phone.Player" />
+        <activity
+            android:name=".ui.PhoneSourcesActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Eutube.Phone" />
+        <activity
+            android:name=".ui.PhoneRemoteActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Eutube.Phone" />
+        <activity
+            android:name=".ui.PhoneArrangeActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:theme="@style/Eutube.Phone" />
+        <!-- A page of one of the person's sources, in a plain page view (ui/PhonePageActivity). -->
+        <activity
+            android:name=".ui.PhonePageActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:hardwareAccelerated="true"
+            android:theme="@style/Eutube.Phone" />
+        <!-- The link to a TV kept while the app's screens are away (data/LinkService). -->
+        <service
+            android:name=".data.LinkService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <!-- The TV's end of eutube's own carrier: its screen, and its start with the app (tv/). Nothing listens unless the person turned it on. -->
+        <activity
+            android:name=".tv.TvCarrierActivity"
+            android:exported="false"
+            android:theme="@style/Eutube.Phone" />
+        <provider
+            android:name=".tv.TvCarrierBoot"
+            android:authorities="${applicationId}.eutube.carrierboot"
+            android:exported="false" />
+    </application>
+</manifest>

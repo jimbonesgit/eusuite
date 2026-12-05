@@ -169,7 +169,7 @@ private fun GroupBody(
             DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
                 LineKind.values().forEach { k ->
                     // the clock line has nothing to choose: it is added as it is (tap it to turn it round)
-                    DropdownMenuItem(text = { EuLabel(k.label) }, onClick = {
+                    com.eumeter.look.EuMenuItem(text = { EuLabel(k.label) }, onClick = {
                         addMenu = false
                         if (k == LineKind.CLOCK) put(-1, newLine(k)) else editing = -1 to newLine(k)
                     })
@@ -177,7 +177,7 @@ private fun GroupBody(
                 // MIXING all and any: one level of grouping, offered once there is something to mix with
                 if (!nested && lines.isNotEmpty()) {
                     HorizontalDivider()
-                    DropdownMenuItem(text = { EuLabel("A group…") }, onClick = {
+                    com.eumeter.look.EuMenuItem(text = { EuLabel("A group…") }, onClick = {
                         addMenu = false
                         // the other word than this level's, since that is what a group is for; it starts with its first line being chosen
                         put(-1, if (group is RoutineCondition.All) RoutineCondition.AnyOf(emptyList()) else RoutineCondition.All(emptyList()))
@@ -360,7 +360,7 @@ private fun MetricLineFields(
         }
         if (f !is NumericValueFilter.Between) {
             var text by remember(c.metricUid, f::class) { mutableStateOf(RoutineValues.fmt(value)) }
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = text,
                 onValueChange = { v ->
                     text = v

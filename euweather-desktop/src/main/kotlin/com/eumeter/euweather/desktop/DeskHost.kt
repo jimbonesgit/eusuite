@@ -3,7 +3,9 @@ package com.eumeter.euweather.desktop
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.eumeter.common.SafeFile
 import com.eumeter.euweather.Store
 import com.eumeter.euweather.WeatherHost
@@ -24,8 +26,12 @@ import java.util.Locale
  *  - Back is Escape ([DeskBack]); pages are turned by the marks in the bar
  *    and Ctrl+PageUp / Ctrl+PageDown (Main.kt).
  *  - No location: a computer has no position worth asking for, so there is
- *    no "Here" and no "Use my location" — places are added by name.
- *  - No map: the phone's is a WebView over eumaps' base; Explore opens on Data.
+ *    no "Here" and no "Use my location" — places are added by name. So the
+ *    pages are Explore · the saved places · Find a place · Add a place: the
+ *    search page, which holds Here's place on a phone, comes after the places
+ *    here (shared/Screen.kt `pageIds`; Jim, 2026-12-04).
+ *  - No map: the phone's is a WebView over eumaps' base; Explore opens on the
+ *    radar round any place (shared/RadarView.kt), drawn by euweather itself.
  *  - Telling (rain, frost, a condition's window) is worked out from each
  *    fresh forecast while euweather runs and said with the desktop's own
  *    notifications (native chrome). There is no refresh while it is closed.
@@ -55,7 +61,7 @@ class DeskHost(private val back: DeskBack, private val store: Store? = null) : W
 
     override fun forecastKept(store: Store, place: Place, f: Forecast) {
         // Notices are about the HOME place (Places chooses it), whichever page is being looked at.
-        if (place.page == store.home?.page) DeskTelling.tell(store, f, is24Hour)
+        if (place.page == store.home?.page) { DeskTelling.tell(store, f, is24Hour); TrayRun.poke(fresh = true) }
     }
 
     @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = back.Register(enabled, onBack)
@@ -66,7 +72,31 @@ class DeskHost(private val back: DeskBack, private val store: Store? = null) : W
 
     @Composable override fun PlaceMenuItems(place: Place, close: () -> Unit) = Unit
     @Composable override fun HistoryFollow(store: Store) = Unit
-    @Composable override fun WidgetsFold() = Unit
+    override val hasWidgets = true
+    override val widgetsTitle = "Tray icon"
+    override val widgetsWords = "tray top bar panel indicator background menu start with the computer login autostart"
+
+    /** Settings › Units and appearance › Tray icon: the desktop's answer to the phone's widgets (TrayRun). */
+    @Composable override fun WidgetsFold() {
+        val on = TrayRun.on
+        // one state for the icon and these words, as it changes (TrayRun.shown, from the bus)
+        com.eumeter.euweather.Fold("Tray icon", TrayRun.shown.words, key = "more-tray") {
+            com.eumeter.euweather.SwitchRow("Weather in the tray", on) { TrayRun.use(it) }
+            com.eumeter.euweather.Note("euweather's mark and the temperature at your home place (Places chooses it), beside the clock. Click it for " +
+                "today's graph, now, the sentence, today and the next hours, and where the figures come from; double-click it (on GNOME) for the graph " +
+                "straight away. While it is on, closing the window " +
+                "leaves euweather in the tray — Quit is in its menu — and the forecast is renewed about hourly, so rain and frost at home are " +
+                "notified then too. Off, closing the window quits.")
+            if (on) {
+                var atLogin by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(TrayRun.startsAtLogin) }
+                if (TrayRun.canAutostart) com.eumeter.euweather.SwitchRow("Start with the computer, in the tray", atLogin) { v ->
+                    runCatching { TrayRun.startsAtLogin = v }
+                    atLogin = TrayRun.startsAtLogin
+                } else com.eumeter.euweather.Note("Starting with the computer is for the installed euweather.")
+                if (TrayRun.shown == TrayShown.NO_TRAY) com.eumeter.euweather.Note("No tray on this desktop: nothing here shows indicator icons (on GNOME, the AppIndicator extension draws them), so closing the window quits. The icon comes by itself as soon as there is one.")
+            }
+        }
+    }
     @Composable override fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Place) -> Unit, onClimate: (Place) -> Unit) = Unit
 
     /** A radar tile: Skia reads the PNG. */
@@ -129,6 +159,9 @@ class DeskBack {
  * phone's memory of it), said by the system's own notification.
  */
 object DeskTelling {
+    /** Something was told (at that time): the orb on euweather's tab while it is lent (docs/SHARED_TABS.md §16). */
+    @Volatile var onTold: (Long) -> Unit = {}
+
     fun tell(store: Store, f: Forecast, h24: Boolean) {
         if (!store.anyTelling) return
         val nowF = f.indexAt(System.currentTimeMillis())
@@ -140,6 +173,7 @@ object DeskTelling {
             DeskNotify.post(a.title, listOf(a.text.trimEnd('.'), place).filter { it.isNotBlank() }.joinToString(" · "))
             store.markTold(a)
         }
+        if (due.isNotEmpty()) runCatching { onTold(System.currentTimeMillis()) }
     }
 }
 

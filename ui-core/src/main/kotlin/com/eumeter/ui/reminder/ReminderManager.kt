@@ -493,10 +493,15 @@ fun ReminderManagerContent(
                                     }
                                     times.minOrNull()
                                 }
+                                // PASSED AND NOT DONE: overdue (still to be checked off).
+                                val overdue = com.eumeter.ui.time.overdueSinceOf(
+                                    listOfNotNull(item.schedule.toSpec()) + item.also.mapNotNull { it.schedule.toSpec() }, now,
+                                )
                                 // The switch beside it says "off"; no word repeats it.
                                 val line = listOfNotNull(
                                     reminderTimesSummary(item).takeIf { it.isNotBlank() },
                                     when {
+                                        overdue != null -> "overdue"
                                         !item.armed    -> null
                                         nextAt != null -> if (com.eumeter.look.EuClock.hidden) null else "next " + formatWaitShort(nextAt - now) +
                                             " (" + timeFmt.format(Date(nextAt)) + ")"
@@ -584,7 +589,7 @@ fun ReminderManagerContent(
                                 LaunchedEffect(focusIndex) {
                                     if (focusIndex == index) { runCatching { rowFocus.requestFocus() }; focusIndex = null }
                                 }
-                                OutlinedTextField(
+                                com.eumeter.look.EuOutlinedTextField(
                                     value         = item.text,
                                     onValueChange = { v -> updateText(v) },
                                     label         = { Text("Reminder") },
@@ -736,7 +741,7 @@ fun ReminderManagerContent(
                             }
                             val noteFocus = remember { androidx.compose.ui.focus.FocusRequester() }
                             LaunchedEffect(Unit) { runCatching { noteFocus.requestFocus() } }
-                            OutlinedTextField(
+                            com.eumeter.look.EuOutlinedTextField(
                                 value = noteDraft,
                                 onValueChange = { noteDraft = it },
                                 placeholder = { Text("Note: cancelled, how it went…", maxLines = 1, overflow = TextOverflow.Ellipsis) },

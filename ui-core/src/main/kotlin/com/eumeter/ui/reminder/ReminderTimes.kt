@@ -62,7 +62,9 @@ import com.eumeter.ui.time.RandomFields
 import com.eumeter.ui.time.SegmentedSelector
 import com.eumeter.ui.time.TimePickerDialog
 import com.eumeter.ui.time.WeekdayRow
+import com.eumeter.ui.time.assumedDayIso
 import com.eumeter.ui.time.isoDateLabel
+import com.eumeter.ui.time.typedFieldCommitOnLeave
 import com.eumeter.ui.time.minutesBefore
 import com.eumeter.ui.time.parseTypedDate
 import com.eumeter.ui.time.parseTypedTime
@@ -127,6 +129,7 @@ fun ReminderTimesFields(
         update = { block -> updateItem { copy(schedule = schedule.block()) } },
         onAddReminder = ::addReminder,
         extras = extras,
+        promptDay = true,
     )
     item.also.forEachIndexed { k, extra ->
         Spacer(Modifier.height(6.dp))
@@ -153,6 +156,7 @@ fun ReminderTimesFields(
                 }
             },
             onAddReminder = ::addReminder,
+            promptDay = true,
         )
     }
 }
@@ -186,8 +190,16 @@ fun QuietScheduleFields(
     /** The host's own More entries (an alarm's message, sound…): label →
      *  what a tap reveals. Listed after the schedule's own. */
     extras       : List<Pair<String, () -> Unit>> = emptyList(),
+    /** TIME, THEN DAY (Jim, 2026-11-30: "date prompts immediately upon
+     *  selecting a time in a reminder or reminder manager"): a time picked
+     *  on the dial opens the calendar at once (a TYPED time leaves the
+     *  keyboard flow alone — the day field is right below it), on the day it would otherwise be assumed to be — a close
+     *  keeps that. Reminders ask; an alarm's day is nearly always "next",
+     *  so it doesn't (WhenPick). */
+    promptDay    : Boolean = false,
 ) {
     var more by remember { mutableStateOf(false) }
+    var dayPrompt by remember { mutableStateOf(false) }
     val recurring = item.type != "none" && item.type != "once"
     val dayUnit = item.everyUnit == "days" || item.everyUnit == "weeks"
     val showTime = (item.type != "interval" || dayUnit) && item.type != "random"
@@ -210,7 +222,10 @@ fun QuietScheduleFields(
             picker      = { close ->
                 TimePickerDialog(
                     value = item.time,
-                    onPick = { t -> update { copy(type = if (type == "none") "once" else type, time = t) } },
+                    onPick = { t ->
+                        update { copy(type = if (type == "none") "once" else type, time = t) }
+                        if (promptDay && showDate) dayPrompt = true
+                    },
                     onDismiss = close,
                 )
             },
@@ -252,6 +267,13 @@ fun QuietScheduleFields(
             Icon(Icons.Outlined.Close, contentDescription = "No particular day", modifier = Modifier.size(18.dp))
         }
     }
+    // THE DAY, ASKED RIGHT AFTER THE TIME: opened on the chosen day, or on
+    // the one it would be assumed to be; a close keeps whatever is there.
+    if (dayPrompt) DatePickDialog(
+        value = item.date.ifBlank { assumedDayIso(item.time) },
+        onPick = { d -> update { copy(date = d) } },
+        onDismiss = { dayPrompt = false },
+    )
     // ALREADY BEHIND THE CLOCK: say so, and offer the fix in one tap. Clearing
     // the chosen day puts it back on "the next time the clock reads it" —
     // tomorrow, for a time already past today.
@@ -337,7 +359,7 @@ private fun RepeatChooser(item: AlarmEditItem, update: (AlarmEditItem.() -> Alar
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             listOf("once" to "No repeat", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Every…", "random" to "Random…")
                 .forEach { (key, label) ->
-                    androidx.compose.material3.DropdownMenuItem(
+                    com.eumeter.look.EuMenuItem(
                         text = { EuLabel(label) },
                         onClick = {
                             open = false
@@ -400,18 +422,23 @@ private fun QuietField(
         if (v.isEmpty()) { if (committedNow.isNotEmpty()) commit(null); return }
         parse(v)?.let { if (it != committedNow) commit(it) }
     }
-    fun tidy() {
+    fun tidy(): Boolean {
         val t = text.trim()
-        if (t.isEmpty()) { bad = false; return }
+        if (t.isEmpty()) { bad = false; return false }
+        // WHAT THE FIELD ITSELF SHOWS IS NOT RE-READ: "Sun 29 Nov" has no
+        // year, and reading it back once the day had passed moved the
+        // reminder to next year (typedFieldCommitOnLeave).
+        if (committedNow.isNotEmpty() && t == display(committedNow).trim()) { bad = false; return true }
         val v = parse(t)
         if (v == null) {
             bad = true
             atFocus?.let { before -> if (before != committedNow) commit(before.ifEmpty { null }) }
-            return
+            return false
         }
         bad = false
         text = display(v)
-        if (v != committedNow) commit(v)
+        typedFieldCommitOnLeave(t, committedNow, display, parse)?.let { commit(it) }
+        return true
     }
     val outline = if (bad) MaterialTheme.colorScheme.error
                   else MaterialTheme.colorScheme.outlineVariant

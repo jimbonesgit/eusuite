@@ -27,46 +27,55 @@ object EuApps {
          * that may run different versions: it does NOT follow a rename.
          */
         val carryName: String = name,
+        /**
+         * The app's line under its name where it first greets the person (Jim, 2026-11-26: eumeter
+         * says "know thyself"; the others say it of their own thing, playfully). Words only: the marks
+         * stay as they are.
+         */
+        val motto: String = "",
     )
 
-    val EUMETER = App("eumeter", "com.eumeter.app", "eumeter", "know thyself")
-    val EUSYNC = App("eusync", "com.eumeter.eusync", "eusync", "carries eumeter's record, and the family's, between devices")
+    val EUMETER = App("eumeter", "com.eumeter.app", "eumeter", "know thyself", motto = "know thyself")
+    val EUSYNC = App("eusync", "com.eumeter.eusync", "eusync", "carries eumeter's record, and the family's, between devices", motto = "know thyself, everywhere")
     /** euhome's application id is still com.eumeter.eulock (it was eulock once). */
-    val EUHOME = App("euhome", "com.eumeter.eulock", null, "home-screen accesses for eumeter")
-    val EUMAPS = App("eumaps", "com.eumeter.eumaps", null, "food and places on a map")
+    val EUHOME = App("euhome", "com.eumeter.eulock", null, "home-screen accesses for eumeter", motto = "know thy home")
+    val EUMAPS = App("eumaps", "com.eumeter.eumaps", null, "food and places on a map", motto = "know thy way")
     /** euview has its own desktop program since 2026-11-22 (euview-desktop). */
-    val EUVIEW = App("euview", "com.eumeter.euview", "euview", "file viewer")
+    val EUVIEW = App("euview", "com.eumeter.euview", "euview", "file viewer", motto = "know thy pages")
     /** eufiles' desktop program also opens files (the same shared viewers). */
-    val EUFILES = App("eufiles", "com.eumeter.eufiles", "eufiles", "file manager")
-    val EUWEATHER = App("euweather", "com.eumeter.euweather", "euweather", "weather, with its figures shown")
-    val EUMESSAGES = App("eumessages", "com.eumeter.eumessages", "eumessages", "every app's messages in one inbox")
-    val EUBROWSER = App("eubrowser", "com.eumeter.eubrowser", "eubrowser", "web browser: Firefox and a thin layer")
+    val EUFILES = App("eufiles", "com.eumeter.eufiles", "eufiles", "file manager", motto = "know thy files")
+    val EUWEATHER = App("euweather", "com.eumeter.euweather", "euweather", "weather, with its figures shown", motto = "know thy weather")
+    val EUMESSAGES = App("eumessages", "com.eumeter.eumessages", "eumessages", "every app's messages in one inbox", motto = "know thy people")
+    val EUBROWSER = App("eubrowser", "com.eumeter.eubrowser", "eubrowser", "web browser: Firefox and a thin layer", motto = "know thy web")
     /**
      * eusafe (docs/EUSAFE.md), the family's security home. It was "eulock" until 2026-11-22 (and is
      * unrelated to euhome's old name). Its application id is com.eumeter.keys, as it always was; what it
      * wrote under the old word stays there: the vault folder `eulock/`, `*.eulock` files, and its carry
      * folder `eusuite/eulock`.
      */
-    val EUSAFE = App("eusafe", "com.eumeter.keys", "eusafe", "the safe: logins, one-time codes, notes and the recovery words", carryName = "eulock")
+    val EUSAFE = App("eusafe", "com.eumeter.keys", "eusafe", "the safe: logins, one-time codes, notes and the recovery words", carryName = "eulock", motto = "keep thy secrets")
     /**
      * eutime (docs/EUTIME.md): phone, and the desktop program (eutime-desktop). It was "euclock" until
      * 2026-11-22; the application id (and the Kotlin package) is still com.eumeter.euclock, so the phone
      * sees an update of the installed app.
      */
-    val EUTIME = App("eutime", "com.eumeter.euclock", "eutime", "clock, alarms, timers and stopwatches", carryName = "euclock")
+    val EUTIME = App("eutime", "com.eumeter.euclock", "eutime", "clock, alarms, timers and stopwatches", carryName = "euclock", motto = "know thy time")
     /**
      * eumail (docs/EUMAIL.md, 2026-11-20): the family's mail app = Thunderbird for Android and a thin layer
      * of ours, built like eubrowser (upstream source outside the repo). The desktop program (2026-11-20) is
      * Thunderbird desktop and a thin layer, installed like eubrowser: ~/.local/bin/eumail (eumail/desktop/).
      */
-    val EUMAIL = App("eumail", "com.eumeter.eumail", "eumail", "mail: Thunderbird and a thin layer")
+    val EUMAIL = App("eumail", "com.eumeter.eumail", "eumail", "mail: Thunderbird and a thin layer", motto = "know thy mail")
     /**
      * euoffice (docs/EUOFFICE.md, 2026-11-20): full office editing = Collabora Office and a thin layer of
      * ours (upstream source outside the repo, like eumail). Phone app and desktop program (/opt/euoffice, .deb).
      */
-    val EUOFFICE = App("euoffice", "com.eumeter.euoffice", "euoffice", "office: Collabora Office and a thin layer")
+    val EUOFFICE = App("euoffice", "com.eumeter.euoffice", "euoffice", "office: Collabora Office and a thin layer", motto = "know thy work")
 
-    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE)
+    /** eubooks (docs/EUBOOKS.md, 2026-11-27): the reader for the person's own books, and their Kindle highlights. Phone and desktop. */
+    val EUBOOKS = App("eubooks", "com.eumeter.eubooks", "eubooks", "reader for your own books, with your Kindle highlights", motto = "know thy library")
+
+    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS)
 
     /**
      * NAMES APPS HAD BEFORE A RENAME → the name now (Jim, 2026-11-22: eulock → eusafe, euclock → eutime).
@@ -88,6 +97,28 @@ object EuApps {
     fun byName(name: String): App? = current(name).let { n -> ALL.firstOrNull { it.name.equals(n, ignoreCase = true) } }
     fun byPackage(pkg: String): App? = ALL.firstOrNull { it.androidPackage == pkg }
     fun byProgram(program: String): App? = current(program).let { p -> ALL.firstOrNull { it.desktopProgram == p } }
+
+    /**
+     * THE FAMILY APP AN APP TILE OPENS, whichever device made the tile (Jim, 2026-12-01: "if the same
+     * eusuite app on mobile and desktop its tile should link up easily automatically"). A phone keeps
+     * an Android package ("com.eumeter.eufiles"), a computer a command ("/opt/eufiles/bin/eufiles %U",
+     * "~/.local/bin/eubrowser --new-window") or a menu id ("eutime.desktop"); each names the same app,
+     * so each device opens its own copy of it. Strict, unlike [isFamily]: an exact package, or a
+     * command whose program (its first word's last path part) is a family program or name, current
+     * or former. Anything else — every other app, an address — is null and stays as it was.
+     * euhome's id com.eumeter.eulock is euhome's (by package, before any name).
+     */
+    fun forTarget(target: String): App? {
+        val t = target.trim()
+        if (t.isEmpty()) return null
+        byPackage(t)?.let { return it }
+        if (t.startsWith("com.eumeter.")) return null       // an id that is no app's: never guessed from its words
+        if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(t)) return null   // an address (https:, eu:, file:)
+        val first = if (t.startsWith('"') || t.startsWith('\'')) t.drop(1).substringBefore(t[0]) else t.substringBefore(' ')
+        val word = first.substringAfterLast('/').removeSuffix(".desktop").lowercase()
+        if (word.isEmpty()) return null
+        return byProgram(word) ?: byName(word)
+    }
 
     /**
      * True for an app id, package, program name, `.desktop` id or path of

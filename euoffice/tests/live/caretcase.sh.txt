@@ -1,0 +1,7 @@
+# p12case.sh part name [x y]
+X=${3:-650}; Y=${4:-434}
+node p12q.mjs "app.map.setPart($1)" >/dev/null; sleep 1.5
+python3 act.py k ffe1 k ff1b k ff1b c $X $Y m 1000 760 w 11 s $PWD/p12_$2.png
+node p12q.mjs "(()=>{const c=document.querySelector('.leaflet-cursor.blinking-cursor');return c?(c.style.getPropertyValue('--color-cursor-blink-background')+' edge='+c.style.getPropertyValue('--eu-caret-edge')+' disp='+getComputedStyle(c).display):'none'})()"
+python3 -c "
+from PIL import Image; im=Image.open('p12_$2.png'); X,Y=int($X*4/3),int($Y*4/3); im.crop((X-60,Y-30,X+60,Y+30)).resize((480,240),0).save('p12_$2_c.png')"

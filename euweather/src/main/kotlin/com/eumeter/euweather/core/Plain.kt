@@ -12,7 +12,8 @@ import kotlin.math.roundToInt
  */
 
 /**
- * A day in one line: "Today: high 12° · low 4° · rain 60% · 2.4 mm".
+ * A day in one line: "Today: high 12° · low 4° · rain 60% · 2.4 mm" (or
+ * "snow 70% · 3.0 cm snow", "rain and snow 80% · 5.0 mm with 2.0 cm snow").
  * The high, low and rain are the service's daily figures (temperature_2m_max
  * / _min, precipitation_probability_max, precipitation_sum). A dry day with
  * no chance worth the name says "no rain"; a chance with a dry amount says
@@ -23,9 +24,11 @@ fun dayLine(day: Day, label: String, units: Units): String {
     if (day.max.isNaN() && day.min.isNaN()) return ""
     val wet = !day.rain.isNaN() && day.rain >= WET_MM
     val chance = day.rainChance.takeIf { !it.isNaN() }
+    // Snow is said as snow, in cm; rain and snow together as both (core/Words.kt dayFallWord, fallAmount).
+    val kind = dayFallWord(day)
     val rain = when {
-        wet -> "rain " + listOfNotNull(chance?.let(::percent), units.rain(day.rain)).joinToString(" · ")
-        chance != null && chance >= 10f -> "rain ${percent(chance)}"
+        wet -> "$kind " + listOfNotNull(chance?.let(::percent), fallAmount(day.rain, day.snow, units)).joinToString(" · ")
+        chance != null && chance >= 10f -> "$kind ${percent(chance)}"
         !day.rain.isNaN() || chance != null -> "no rain"
         else -> null
     }

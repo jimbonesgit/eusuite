@@ -18,7 +18,54 @@ class FamilyOffers : EuOffers {
         val carrying = runCatching {
             EusyncStore.get(ctx).rooms().any { it.kind == "main" && it.mirrored }
         }.getOrDefault(false)
-        return (if (carrying) listOf(CARRIER) else emptyList()) + com.eumeter.seam.EuSwitches.OPS
+        return (if (carrying) listOf(CARRIER) else emptyList()) + com.eumeter.seam.EuSwitches.OPS + nearbyOffers(ctx)
+    }
+
+    /** Nearby (the device link, docs/DEVICE_LINK.md): "nearby" while on, and "nearby.<ch>" per channel on here. */
+    private fun nearbyOffers(ctx: Context): List<String> = runCatching {
+        val home = com.eumeter.eusync.nearby.NearbyLink.home(ctx)
+        if (!home.on) emptyList()
+        else listOf(com.eumeter.common.LinkFamily.OFFER, com.eumeter.common.LinkFamily.STATUS, com.eumeter.common.LinkFamily.SEND) +
+            home.onChannels().map { com.eumeter.common.LinkFamily.offer(it) }
+    }.getOrDefault(emptyList())
+
+    /**
+     * Nearby for the family: `linkStatus` (on, linked, peer, chs, line) and `linkSend` (arg = channel; extras
+     * `frame` (JSON) or `line` (msg)). Any family app may open a page or copy text it was asked to send; `msg`
+     * and `code` are eumessages' alone. A send while not linked tries to connect, for the next one.
+     */
+    private fun nearby(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
+        val link = com.eumeter.eusync.nearby.NearbyLink
+        val home = link.home(ctx)
+        when (method) {
+            com.eumeter.common.LinkFamily.STATUS -> {
+                val st = link.session(ctx).state
+                if (home.on && !st.linked) link.poke(ctx)
+                return Bundle().apply {
+                    putBoolean("on", home.on)
+                    putBoolean("linked", home.on && st.linked)
+                    putString("peer", link.peer(ctx))
+                    putStringArrayList("chs", ArrayList(if (home.on) st.chs.toList() else emptyList()))
+                    putString("line", link.line(ctx))
+                }
+            }
+            com.eumeter.common.LinkFamily.SEND -> {
+                val ch = arg ?: return null
+                if (ch !in com.eumeter.common.LinkFrames.CHANNELS || ch == com.eumeter.common.LinkFrames.FILE) return null
+                val messages = com.eumeter.common.EuApps.EUMESSAGES.androidPackage
+                if ((ch == com.eumeter.common.LinkFrames.MSG || ch == com.eumeter.common.LinkFrames.CODE) && caller != messages) return null
+                val why = if (ch == com.eumeter.common.LinkFrames.MSG) link.send(ctx, ch, null, extras?.getString("line"))
+                    else {
+                        val frame = runCatching { org.json.JSONObject(extras?.getString("frame").orEmpty()) }.getOrNull()
+                            ?: return Bundle().apply { putBoolean("ok", false); putString("why", "Nothing to send.") }
+                        if (ch == com.eumeter.common.LinkFrames.OPEN && !com.eumeter.common.LinkFrames.openable(frame.optString("url")))
+                            return Bundle().apply { putBoolean("ok", false); putString("why", "Only web addresses and eu links can be opened on the computer.") }
+                        link.send(ctx, ch, frame)
+                    }
+                return Bundle().apply { putBoolean("ok", why == null); if (why != null) putString("why", why) }
+            }
+        }
+        return null
     }
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
@@ -29,6 +76,7 @@ class FamilyOffers : EuOffers {
      * set up here (an account, a folder) and is never turned from elsewhere.
      */
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
+        if (method == com.eumeter.common.LinkFamily.STATUS || method == com.eumeter.common.LinkFamily.SEND) return nearby(ctx, method, arg, extras, caller)
         if (method !in com.eumeter.seam.EuSwitches.OPS) return null
         val store = EusyncStore.get(ctx)
         return com.eumeter.seam.EuSwitches.answer(method, arg, caller,

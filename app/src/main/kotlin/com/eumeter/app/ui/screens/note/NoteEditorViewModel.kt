@@ -300,10 +300,36 @@ class NoteEditorViewModel @Inject constructor(
     // ── Add a window (from the note itself) ─────────────────────────────
     private val _windowDestinations = MutableStateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?>(null)
     val windowDestinations: StateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?> = _windowDestinations.asStateFlow()
-    fun openAddWindow() { viewModelScope.launch { _windowDestinations.value = addWindowUseCase.destinations(metricId) } }
+    fun openAddWindow() {
+        viewModelScope.launch {
+            val dests = addWindowUseCase.destinations(metricId)
+            // THE COMPUTER, as one more place to look at this note (docs/DEVICE_LINK.md L1): only while eusync's Nearby
+            // has "Open on the other device" on. eumeter itself holds no Bluetooth: eusync carries the note's family link.
+            val nearby = withContext(Dispatchers.IO) { runCatching { com.eumeter.seam.EuNearby.offers(appContext, com.eumeter.common.LinkFrames.OPEN) }.getOrDefault(false) }
+            _windowDestinations.value = if (nearby) dests + com.eumeter.ui.cabinet.WindowDestination(NEARBY_KEY, "On your computer", "Opens this note in eumeter there, by eusync's Nearby") else dests
+        }
+    }
     fun closeAddWindow() { _windowDestinations.value = null }
     fun addWindow(key: String, onDone: (Boolean) -> Unit) {
         viewModelScope.launch { onDone(addWindowUseCase.add(metricId, key)); _windowDestinations.value = null }
+    }
+
+    companion object {
+        /** The "On your computer" row in Add a window (not a place on this phone). */
+        const val NEARBY_KEY = "nearby:computer"
+    }
+
+    /** "On your computer": the note's family link opened there; [onDone] hears null when it went, else why not. */
+    fun openOnComputer(onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val why = withContext(Dispatchers.IO) {
+                val uid = metricRepository.getMetricUid(metricId)?.takeIf { it.isNotBlank() } ?: return@withContext "This note can't be named yet."
+                val link = com.eumeter.ui.files.core.EumeterAsks.noteLink(uid, metric.value?.name)
+                runCatching { com.eumeter.seam.EuNearby.openOnComputer(appContext, link.format(), metric.value?.name.orEmpty()) }.getOrElse { "It could not be sent." }
+            }
+            _windowDestinations.value = null
+            onDone(why)
+        }
     }
 
     /** A version of this note that arrived from another device and is NOT in
@@ -970,8 +996,16 @@ class NoteEditorViewModel @Inject constructor(
         _selectedPageIndex.value = index.coerceIn(0, _pages.value.lastIndex)
     }
 
-    fun updateCurrentPage(newText: String) {
+    /**
+     * The person's LAST edit to the page emptied it on purpose: a wholly selected page deleted or cut in one step
+     * (ui-core emptiedAllAtOnce). Only that lets an automatic save write an empty note; a run of Backspace, undo,
+     * a reload or sync never sets it.
+     */
+    private var emptiedOnPurpose = false
+
+    fun updateCurrentPage(newText: String, emptiedOnPurpose: Boolean = false) {
         val idx = _selectedPageIndex.value
+        if (newText != _pages.value.getOrNull(idx)?.content) this.emptiedOnPurpose = emptiedOnPurpose
         _pages.value = _pages.value.toMutableList().also { it[idx] = it[idx].copy(content = newText) }
     }
 
@@ -985,6 +1019,7 @@ class NoteEditorViewModel @Inject constructor(
         val doc = buildDoc(_pages.value)
         if (com.eumeter.ui.note.sameDoc(doc, savedContent) && !tagsDirty) return
         savedContent = doc
+        emptiedOnPurpose = false
         // Every tag on the note is a tag in the list — a save from the
         // note must not leave one stranded on the entry alone (Jim,
         // 2026-10-18). insert() ignores names already there.
@@ -1035,7 +1070,9 @@ class NoteEditorViewModel @Inject constructor(
      */
     fun saveIfDirty(explicit: Boolean = false) {
         if (discarded) return
-        if (!explicit && buildDoc(_pages.value).isBlank() && savedContent.isNotBlank()) return
+        // ...but for the person's own select-all-and-delete ([emptiedOnPurpose]): that emptying is an edit, saved as a
+        // new version like any other (undoable; the history keeps the old text — Jim, 2026-11-29).
+        if (!explicit && buildDoc(_pages.value).isBlank() && savedContent.isNotBlank() && !emptiedOnPurpose) return
         if (isDirty) save()
     }
 
@@ -1043,6 +1080,8 @@ class NoteEditorViewModel @Inject constructor(
     fun restoreVersion(text: String) {
         _pages.value = parsePages(text)
         save()
+        // the history on screen shows the new version (the save lane is one lane: this runs after the save)
+        if (_history.value != null) saveScope.launch { loadHistory() }
     }
 
     // ── Submit ──────────────────────────────────────────────────────────────

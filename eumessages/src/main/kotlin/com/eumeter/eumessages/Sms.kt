@@ -145,8 +145,10 @@ object Sms {
             if (!store.showMessages) continue        // messages switched off: kept by the phone, not recorded here
             val conv = convFor(context, store, t.from)
             val title = store.conv(conv)?.title ?: t.from
-            val landed = store.ingest(PKG, Parsed(SmsRules.key(t.from), title, group = false, styled = true,
-                messages = listOf(Incoming(title, t.body, t.time, out = false)), addr = t.from))
+            val parsed = Parsed(SmsRules.key(t.from), title, group = false, styled = true,
+                messages = listOf(Incoming(title, t.body, t.time, out = false)), addr = t.from)
+            val landed = store.ingest(PKG, parsed)
+            if (landed.fresh > 0) Codes.offer(context, landed.conv, title, parsed)
             // eumessages is the only one who tells of a text now: it always notifies (a quiet conversation stays quiet)
             if (landed.fresh > 0 && Notifier.allowed(context)) {
                 if (Later.holding(store) && store.conv(landed.conv)?.notify != 2) { Later.hold(store, PKG + landed.conv); Later.arm(context) }

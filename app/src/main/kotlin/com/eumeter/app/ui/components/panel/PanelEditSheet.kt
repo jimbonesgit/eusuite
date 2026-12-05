@@ -69,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.eumeter.app.ui.toPanelWithContent
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -529,6 +530,13 @@ fun PanelEditSheet(
                 }
                 HorizontalDivider()
                 SheetSection(title = "Goal state") {
+                    // A BUILT GOAL (docs/GOAL_LOGIC_SPEC.md Part 10.8): with one the
+                    // tile follows it, and the rule chips step aside until "Use the
+                    // rule instead". It is one key of the stored config, written at
+                    // once like every other choice here.
+                    val builtGoal = com.eumeter.ui.goal.storedGoalJson(panel.displayConfig, com.eumeter.ui.goal.PANEL_GOAL_KEY)
+                    val sharedTile = remember(panelWithMetrics) { panelWithMetrics.toPanelWithContent() }
+                    if (builtGoal == null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             "any"          to "Any",
@@ -559,6 +567,18 @@ fun PanelEditSheet(
                             onRemove  = null,
                         )
                     }
+                    } // no built goal
+                    com.eumeter.ui.goal.GoalField(
+                        goalJson   = builtGoal,
+                        onChange   = { e ->
+                            onDisplayConfigChange(com.eumeter.ui.goal.withStoredGoal(panel.displayConfig, e, com.eumeter.ui.goal.PANEL_GOAL_KEY))
+                        },
+                        owner      = remember(sharedTile) { com.eumeter.ui.goal.goalOwnerOf(sharedTile) },
+                        seed       = { com.eumeter.ui.goal.TileRule.asExpr(sharedTile) },
+                        // The tile as it stands was judged by the engine already; a goal still being edited is not judged here.
+                        result     = { e -> if (com.eumeter.ui.goal.readableGoal(builtGoal) == e) com.eumeter.ui.goal.GoalNow.read(sharedTile) else null },
+                        simpleWord = "Use the rule instead",
+                    )
                     Spacer(Modifier.height(4.dp))
                     SwitchRow(
                         label           = "Partial illumination",

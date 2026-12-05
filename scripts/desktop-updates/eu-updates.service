@@ -1,0 +1,17 @@
+# eu family: install each staged desktop app update once that app is closed.
+# Runs only while something is staged; exits when nothing is left.
+# docs/DESKTOP_UPDATES.md. Installed by scripts/desktop-updates/setup.sh.
+[Unit]
+Description=eu family: apply desktop app updates when each app is closed
+After=local-fs.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/eu-apply-updates run
+# TERM goes to the helper only, never to a dpkg under way: the helper finishes
+# the update it is in, then stops (what still waits is applied at next boot).
+KillMode=mixed
+TimeoutStopSec=600
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

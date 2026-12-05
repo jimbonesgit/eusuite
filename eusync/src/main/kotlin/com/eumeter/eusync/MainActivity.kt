@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -58,6 +59,7 @@ import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,9 +126,22 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(com.eumeter.eusync.nearby.NearbyLink.EXTRA_OPEN_SCREEN, false)) com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = EusyncStore.get(this)
+        // Nearby (the link with the computer): a notification may have asked for its screen; opening eusync tries the link
+        if (intent?.getBooleanExtra(com.eumeter.eusync.nearby.NearbyLink.EXTRA_OPEN_SCREEN, false) == true) com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = true
+        runCatching {
+            if (com.eumeter.eusync.nearby.NearbyLink.home(this).on) {
+                com.eumeter.eusync.nearby.NearbyService.start(this)
+                com.eumeter.eusync.nearby.NearbyLink.poke(this, force = true)
+            }
+        }
         if (intent?.getBooleanExtra("eusync_reconfirm_folder", false) == true) {
             // eumeter just moved the record onto the phone — the old folder
             // grant points into the cloud. Re-ask for the new local folder,
@@ -1476,10 +1491,12 @@ private fun EusyncApp(store: EusyncStore) {
     // lets this screen say "no conflicts" and mean it.
     var showConflicts by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
+    /** "What gets synced": the record, what apps add to it, what is carried for them. */
+    var showWhatSynced by remember { mutableStateOf(false) }
     /** Set when another screen asks for the names dialog — HomeScreen owns
      *  that dialog, so the request has to travel back with the navigation. */
     var openNamesOnHome by remember { mutableStateOf(false) }
-    var devices by remember { mutableStateOf<List<WriterNames.Device>>(emptyList()) }
+    var roster by remember { mutableStateOf<com.eumeter.eusync.core.DeviceRoster.Roster?>(null) }
     var scanningDevices by remember { mutableStateOf(false) }
     var conflicts by remember { mutableStateOf<List<ConflictSet.Item>>(emptyList()) }
     var scanningConflicts by remember { mutableStateOf(false) }
@@ -1506,7 +1523,7 @@ private fun EusyncApp(store: EusyncStore) {
      * different people at once must not clobber each other, and a dropped
      * revocation is a device that quietly keeps syncing.
      */
-    fun revokeDevice(d: WriterNames.Device, wipeLocal: Boolean) {
+    fun revokeDevice(d: com.eumeter.eusync.core.DeviceRoster.Entry, wipeLocal: Boolean) {
         val main = rooms.firstOrNull { it.kind == "main" && it.mirrored } ?: run {
             error = "No record folder to write the change into."
             return
@@ -1552,10 +1569,16 @@ private fun EusyncApp(store: EusyncStore) {
             val found = withContext(Dispatchers.IO) {
                 val main = store.rooms().firstOrNull { it.kind == "main" && it.mirrored }
                 val tree = main?.let { treeFor(it) }
-                if (tree == null) emptyList()
-                else runCatching { WriterNames.devicesIn(tree) }.getOrDefault(emptyList())
+                // Sorted by whose: this person's own, the old ones apart,
+                // each shared room's people under that room (2026-11-26:
+                // room participants were listed as "your devices", and
+                // journal segments as devices that never existed).
+                if (tree == null) null
+                else runCatching {
+                    com.eumeter.eusync.core.DeviceRoster.of(tree, store.writerId)
+                }.getOrNull()
             }
-            devices = found
+            roster = found
             scanningDevices = false
         }
     }
@@ -1624,14 +1647,23 @@ private fun EusyncApp(store: EusyncStore) {
     // ── Screens ───────────────────────────────────────────────────────────
 
     val openRoom = rooms.firstOrNull { it.key == openRoomKey }
-    if (showDevices) {
+    // Nearby (docs/DEVICE_LINK.md): reachable with no account at all, from welcome, settings or a notification
+    val showNearby by com.eumeter.eusync.nearby.NearbyLink.screenOpen.collectAsState()
+    if (showNearby) {
+        BackHandler { com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = false }
+        com.eumeter.eusync.nearby.NearbyScreen(onBack = { com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = false })
+    } else if (showDevices) {
         BackHandler { showDevices = false }
         DevicesScreen(
-            devices = devices,
+            roster = roster,
             scanning = scanningDevices,
             busy = busy,
             error = error,
             myDeviceName = store.deviceName ?: android.os.Build.MODEL ?: "",
+            myModel = android.os.Build.MODEL?.let { model ->
+                val maker = android.os.Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+                if (maker.isBlank() || model.startsWith(maker, ignoreCase = true)) model else "$maker $model"
+            },
             onRescan = { rescanDevices() },
             onRename = { showDevices = false; openNamesOnHome = true },
             onRevoke = { d, wipe -> revokeDevice(d, wipe) },
@@ -1641,6 +1673,13 @@ private fun EusyncApp(store: EusyncStore) {
                 sendToEumeter("eusync_purge_writer_id", d.writerId)
             },
             onBack = { showDevices = false },
+        )
+    } else if (showWhatSynced) {
+        BackHandler { showWhatSynced = false }
+        WhatSyncedScreen(
+            carryingRecord = rooms.any { it.kind == "main" && it.mirrored },
+            onSetUpRecord = { showWhatSynced = false; startRecordSetup() },
+            onBack = { showWhatSynced = false },
         )
     } else if (showConflicts) {
         BackHandler { showConflicts = false }
@@ -1774,8 +1813,9 @@ private fun EusyncApp(store: EusyncStore) {
             onError = { error = it },
             conflictsWaiting = conflicts.count { it.needsChoice || it.soleSurvivor },
             onOpenConflicts = { showConflicts = true },
-            deviceCount = devices.size,
+            deviceCount = roster?.mine?.size ?: 0,
             onOpenDevices = { showDevices = true; rescanDevices() },
+            onOpenWhatSynced = { showWhatSynced = true },
             revokedNotice = rooms.firstNotNullOfOrNull { r ->
                 store.revoked(r.key)?.let { r.name to it }
             },
@@ -2075,6 +2115,11 @@ private fun WelcomeScreen(
             color = EuColors.OnSurfaceMuted,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
+        // Nearby works on its own, with nothing above set up (docs/DEVICE_LINK.md: "nearby only")
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = { com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text("Nearby: link this phone with your computer over Bluetooth", style = MaterialTheme.typography.labelSmall, color = EuColors.OnSurfaceMuted)
+        }
     }
 }
 
@@ -2137,6 +2182,8 @@ private fun HomeScreen(
     onOpenConflicts: () -> Unit,
     deviceCount: Int,
     onOpenDevices: () -> Unit,
+    /** "What gets synced": the record, what other apps add to it or have carried. */
+    onOpenWhatSynced: () -> Unit,
     /** Set when this device has been removed from a record it carries. */
     revokedNotice: Pair<String, EusyncStore.Revoked>?,
     onForgetRevokedRecord: () -> Unit,
@@ -2563,14 +2610,26 @@ private fun HomeScreen(
                     Text("Devices", style = MaterialTheme.typography.titleMedium)
                     Hint(
                         if (deviceCount > 0) {
-                            "$deviceCount ${if (deviceCount == 1) "device has" else "devices have"} " +
-                                "written to your record."
+                            "$deviceCount of your devices " +
+                                "${if (deviceCount == 1) "writes" else "write"} to your record."
                         } else {
                             "Everything that carries your record, by name."
                         },
                     )
                 }
                 TextButton(onClick = onOpenDevices) { EuLabel("See them") }
+            }
+        }
+
+        // The question people bring to eusync: "can it sync more than my
+        // record?" Answered on one page (WhatSyncedScreen), found here.
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("What gets synced", style = MaterialTheme.typography.titleMedium)
+                    Hint("Your record, and what your other eu apps can add to it or have carried.")
+                }
+                TextButton(onClick = onOpenWhatSynced) { EuLabel("See") }
             }
         }
 
@@ -2832,6 +2891,7 @@ private fun HomeScreen(
                     EuSetting("Runs on its own", "pause paused automatic every 15 minutes overnight"),
                     EuSetting("Full check on Wi-Fi only", "mobile data overnight"),
                     EuSetting("Quick sync", "sync now recent changes"), EuSetting("Full check", "compare every file"),
+                    EuSetting("What gets synced", "other apps weather places backups carry eusuite what is synced"),
                 ),
             ) {
                 EuSection("Your record")
@@ -2854,6 +2914,7 @@ private fun HomeScreen(
                 }
                 EuSettingAnchor("Quick sync") { EuNavRow("Quick sync", onClick = { showSettings = false; onQuickSync() }, about = "Exchanges what changed recently — a few seconds.") }
                 EuSettingAnchor("Full check") { EuNavRow("Full check", onClick = { showSettings = false; onSyncRecord() }, about = "Compares every file here and in the folder.") }
+                EuSettingAnchor("What gets synced") { EuNavRow("What gets synced", onClick = { showSettings = false; onOpenWhatSynced() }, about = "Your record, and what other eu apps add to it or have carried.") }
             },
             EuSettingsGroup(
                 "happened", "What has happened", "Sync history, conflicts, devices" + (if (eumeterHere) ", what is recorded." else "."), Icons.AutoMirrored.Outlined.List,
@@ -2877,6 +2938,16 @@ private fun HomeScreen(
                         onClick = { com.eumeter.seam.EuSeam.open(trackedCtx, com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUMETER.name, "page", "tracked")) },
                         about = "In eumeter: every kind of data the eu apps keep or send, each with its switch.",
                     )
+                }
+            },
+            EuSettingsGroup(
+                "nearby", "Nearby", "This phone and your computer, over Bluetooth: links, clipboard, files.", Icons.Outlined.Share,
+                listOf(EuSetting("Nearby", "bluetooth computer link clipboard files open codes pair")),
+            ) {
+                EuSection("Nearby")
+                EuSettingAnchor("Nearby") {
+                    EuNavRow("Nearby", onClick = { showSettings = false; com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = true },
+                        about = "Open pages, copy text and send files between this phone and your computer, with no network.")
                 }
             },
             EuSettingsGroup(

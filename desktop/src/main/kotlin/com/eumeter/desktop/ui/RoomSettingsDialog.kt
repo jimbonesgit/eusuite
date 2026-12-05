@@ -264,7 +264,7 @@ internal fun RoomSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
             ) {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value         = name,
                     onValueChange = { name = it },
                     label         = { Text("Name") },

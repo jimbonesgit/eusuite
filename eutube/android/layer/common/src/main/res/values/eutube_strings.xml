@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eutube's own texts (eutube/android/layer in the eu family's repo). Laid over SmartTube by apply.py. -->
+<resources>
+    <!-- The family's colour scheme, in Settings > User interface > Color scheme. A name, not translated. -->
+    <string name="color_scheme_eumeter" translatable="false">eumeter</string>
+
+    <!-- THE CREDIT, in Settings > About. eutube is SmartTube with a layer on top; these lines must stay. -->
+    <string name="eutube_credit_title" translatable="false">Built on SmartTube</string>
+    <string name="eutube_credit_line" translatable="false">eutube is SmartTube by yuliskov with a thin layer on top. SmartTube is free software under the MIT licence.</string>
+    <string name="eutube_credit_source" translatable="false">SmartTube\'s project: github.com/yuliskov/SmartTube</string>
+    <string name="eutube_credit_licence" translatable="false">SmartTube\'s licence (MIT)</string>
+    <string name="eutube_upstream_url" translatable="false">https://github.com/yuliskov/SmartTube</string>
+</resources>

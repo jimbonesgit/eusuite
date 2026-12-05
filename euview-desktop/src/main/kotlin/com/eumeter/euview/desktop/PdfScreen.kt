@@ -378,7 +378,7 @@ private fun PdfTrouble(win: Win, source: FileSource, problem: Throwable?, onPass
             val focus = remember { FocusRequester() }
             LaunchedEffect(problem) { runCatching { focus.requestFocus() } }
             Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value = typed, onValueChange = { typed = it.replace("\n", "") }, singleLine = true,
                     label = { Text("Password") },
                     visualTransformation = if (seen) VisualTransformation.None else PasswordVisualTransformation(),
@@ -602,7 +602,7 @@ private fun GoToPage(count: Int, current: Int, onDismiss: () -> Unit, go: (Int) 
         title = { Text("Go to page") },
         text = {
             Column {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value = text, onValueChange = { text = it.filter(Char::isDigit).take(7) }, singleLine = true,
                     label = { Text("1 to $count") },
                     // (a number that isn't a page is said at once, not on Go)

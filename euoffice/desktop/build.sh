@@ -224,6 +224,10 @@ carry_qt() {
 install -Dm755 "$HERE/layer/euoffice" "$STAGE$PREFIX/bin/euoffice"
 install -Dm644 "$HERE/layer/euoffice-family.py" "$STAGE$PREFIX/lib/euoffice/euoffice-family.py"
 install -Dm644 "$HERE/layer/euoffice.desktop" "$STAGE/usr/share/applications/euoffice.desktop"
+# pass 13b: the show and the presenter's view, each its own entry in the window switcher (never in the menu)
+for f in euoffice-show euoffice-presenter; do
+  install -Dm644 "$HERE/layer/$f.desktop" "$STAGE/usr/share/applications/$f.desktop"
+done
 ( cd "$BRANDING/desktop" && find hicolor -type f ) | while read -r f; do
   install -Dm644 "$BRANDING/desktop/$f" "$STAGE/usr/share/icons/$f"
 done

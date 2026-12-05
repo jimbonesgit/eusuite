@@ -23,6 +23,33 @@ interface Clocks {
     suspend fun arm(uid: String, on: Boolean, index: Int? = null): Boolean
     suspend fun delete(item: FamilyClock.Item): Boolean
     suspend fun timer(act: FamilyClock.Act, uid: String? = null, secs: Long? = null, name: String? = null): Boolean
+
+    /**
+     * KEEPS A TIMER ON EUTIME'S GRID, eutime's own (eumeter there or not:
+     * nothing is made in the person's record): [secs] long, named [name]; with
+     * [runId], the running one-off of that id becomes it, run and all. Its
+     * uid, or null when it couldn't be kept. (core TimerShelf.keptHere)
+     */
+    suspend fun keepOnGrid(secs: Long, name: String?, runId: String? = null): String? = null
+
+    /**
+     * A LENGTH STARTED FROM THE TIMERS PAGE (the row of lengths, the sheet's
+     * Start; Jim, 2026-11-26: "I add a timer to the grid but as soon as I
+     * reset it's gone"): the timer of that length resting on the grid
+     * starts ([com.eumeter.euclock.core.TimerShelf.resting]); with none, a
+     * new one is kept on the grid ([keepOnGrid]) and starts. Either way it
+     * STAYS: when it ends or is reset it rests on its tile showing its
+     * length, until the person deletes it. Only a timer started from outside
+     * the page (the system's "set a timer", [FamilyClock.Act.QUICK]) is a
+     * one-off that goes when it is done — and its page offers to keep it.
+     */
+    suspend fun startOnGrid(secs: Long, name: String?): Boolean {
+        com.eumeter.euclock.core.TimerShelf.resting(timersOf(listing.value), secs, name)?.let { t ->
+            return timer(FamilyClock.Act.START, t.uid, secs = t.timerSecs, name = t.name)
+        }
+        val uid = keepOnGrid(secs, name) ?: return false
+        return timer(FamilyClock.Act.START, uid)
+    }
     /**
      * Is [uid] still eutime's own while eumeter answers — one eumeter didn't
      * take at the hand-over (a refused edit, a sound it couldn't carry, a
@@ -125,8 +152,11 @@ const val OWN_LEFTOVER = "Still eutime's own: eumeter didn't take it"
  * only, so they could be neither seen nor switched off. Now they are listed,
  * said to be eutime's own, and changed in the own book ([Clocks.isOwn]).
  */
-fun withOwnLeftovers(eumeters: FamilyClock.Listing?, own: OwnBook, now: Long): FamilyClock.Listing? {
-    val left = ownListing(own, now).items
+fun withOwnLeftovers(eumeters: FamilyClock.Listing?, own: OwnBook, now: Long, kept: List<com.eumeter.euclock.core.TimerDef> = emptyList()): FamilyClock.Listing? {
+    // the timers kept on eutime's grid by eutime itself are listed as THEMSELVES (their own uid, at rest or on
+    // their run): before 2026-11-26 a running one showed under its run's id, so its tile left its place and,
+    // reset, came back as another
+    val left = ownListing(own, now, kept).items
     if (left.isEmpty()) return eumeters
     val base = eumeters ?: FamilyClock.Listing(now, emptyList())
     val taken = base.items.map { it.uid }.toSet()

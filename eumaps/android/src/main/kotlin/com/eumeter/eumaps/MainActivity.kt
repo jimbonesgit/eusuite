@@ -242,7 +242,12 @@ class MainActivity : Activity() {
         }
         pausedAt = 0L
         tellRecord() // back from Android's settings ("Allow all the time"): the page learns what changed
+        // whether eusync's Nearby opens things on the computer: asked off the main thread, read by the page's card
+        Thread { nearbyOpen = runCatching { com.eumeter.seam.EuNearby.offers(applicationContext, com.eumeter.common.LinkFrames.OPEN) }.getOrDefault(false) }.start()
     }
+
+    /** eusync's Nearby has "Open on the other device" on (docs/DEVICE_LINK.md L1); asked at every return. */
+    @Volatile private var nearbyOpen = false
 
     override fun onDestroy() {
         web.destroy()
@@ -452,6 +457,21 @@ class MainActivity : Activity() {
         fun open(url: String) {
             val uri = Uri.parse(url)
             if (uri.scheme == "https" || uri.scheme == "http" || uri.scheme == "tel" || uri.scheme == "geo") runOnUiThread { openOutside(uri) }
+        }
+
+        /** Whether the card offers "Open on computer" (eusync's Nearby carries `open`). */
+        @JavascriptInterface
+        fun nearbyOpen(): Boolean = nearbyOpen
+
+        /** "Open on computer": a place's map address opened there by the person's own browser (eusync carries it). */
+        @JavascriptInterface
+        fun openOnComputer(url: String, title: String) {
+            val uri = Uri.parse(url)
+            if (uri.scheme != "https" && uri.scheme != "http") return
+            Thread {
+                val why = com.eumeter.seam.EuNearby.openOnComputer(applicationContext, url, title.take(200))
+                runOnUiThread { android.widget.Toast.makeText(this@MainActivity, why ?: "Opened on your computer", android.widget.Toast.LENGTH_SHORT).show() }
+            }.start()
         }
 
         /** Share a place as plain text: the phone's share sheet (a message, a note, any app that takes text). */

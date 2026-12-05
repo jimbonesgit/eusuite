@@ -246,3 +246,8 @@ exposed at all; a fixed default pairing may be enough.
 The same mockup's boolean panel was a **solid** satisfied-colour tile with the
 ground colour as text — the state is the whole tile — which is close to what
 `BooleanPanelContent` does already and is mentioned only for completeness.
+
+**2026-12-04:** Jim asked for this to be opened up: saturation and/or fill
+as separate components for any metric, following any
+criteria, composed by drag and drop. The design note is
+`docs/TILE_COLOUR_CHANNELS.md`.

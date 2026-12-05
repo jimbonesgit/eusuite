@@ -881,4 +881,14 @@ class SettingsDataStore @Inject constructor(
             if (hex.isNullOrBlank()) it.remove(themeColorKey) else it[themeColorKey] = hex
         }
     }
+
+    /**
+     * The look as stored (dark?, theme colour), read at once: what a screen's FIRST frame is drawn with, so it
+     * never shows the default look (dark, amber) and then switches to the person's own a moment later, when the
+     * flows above have loaded (docs/FIRST_FRAME_2026-12.md). The flows follow every change after. Waits at most
+     * a moment for the store; past that the defaults, as before.
+     */
+    fun lookNow(): Pair<Boolean, String?> = runCatching {
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(300) { context.dataStore.data.first() } }
+    }.getOrNull()?.let { p -> (p[isDarkThemeKey] ?: true) to p[themeColorKey]?.takeIf { it.isNotBlank() } } ?: (true to null)
 }

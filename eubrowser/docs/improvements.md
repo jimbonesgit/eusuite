@@ -24,6 +24,7 @@ were not checked against Firefox 160's source.
 | Paid and ad-network suggestions in the address bar | APPLIED |
 | Promotions for Mozilla VPN, Relay, the mobile app, "More from Mozilla", feature/extension recommendations, feedback prompts | APPLIED |
 | "Make Firefox your default?" nag; "What's new" page after updates; about:config warning page | APPLIED |
+| Nothing first-run in front of a new person (2026-12-02): Mozilla's "Welcome to Firefox" Terms of Use modal, which on a fresh profile stood over the toolbar and took the clicks meant for Back (`termsofuse.bypassNotification` true — on Mozilla's Linux builds the modal is switched on at run time, so `browser.preonboarding.enabled` false alone does not hold it; the bypass is the one Mozilla's own unofficial builds use); Mozilla's in-browser messages — spotlight windows, feature callouts at the toolbar, infobars — local and fetched (the four `browser.newtabpage.activity-stream.asrouter.providers.*` with `"enabled":false`); the Firefox View tour. Firefox's own security warnings, update prompts and permission questions are not messages and are untouched. Seen in a private test desktop: before, the modal over a fresh profile; after, nothing, and Back works | APPLIED 2026-12-02 |
 
 All as changeable defaults (`defaultPref`), never policies: a `policies.json`
 with anything in it makes Firefox say "Your browser is being managed by your
@@ -444,6 +445,22 @@ added to that login, and ask 1Password to add `com.eumeter.eubrowser` to
 its browsers. Desktop is unaffected by this: there the 1Password extension
 reads real tab addresses as in any Firefox.
 
+## Your phone, nearby (Jim, 2026-12-02: "build out this bluetooth stuff")
+
+eusync owns the family's phone ↔ computer link (docs/DEVICE_LINK.md); eubrowser only asks eusync's family
+socket (`$XDG_RUNTIME_DIR/eu/eusync.sock`, one JSON line each way). No switch of its own: eusync's Nearby
+switches (each channel on at both ends) are the opt-in.
+
+- **Open on phone** (app menu under Settings, and Tools): the page in front goes on eusync's `open` channel
+  (`linkSend`); the phone shows a notification that opens it in the person's own browser there. When it can't
+  go, a prompt says eusync's why (Nearby off, the phone not linked, the switch off). `menu/EubrowserMenu.sys.mjs`.
+- **A one-time code from the phone**: when a one-time-code box gets focus, `EulockFill` asks eusync for a fresh
+  code (`linkCode`, kept by eusync a few minutes after eumessages on the phone saw it arrive); one row
+  "Code from your phone: 482913" under the box fills it. Shown whether or not "Fill logins from eusafe" is
+  on; with no fresh code nothing shows (and with eusafe's filling off, nothing else changed: the page side
+  now says only a code box's focus, never anything about the page). Codes split over one box per digit are
+  not filled yet. Syntax-checked with node; not yet run on a real screen.
+
 ## Filling addresses and cards: nothing typed is overwritten (Jim, 2026-11-24)
 
 Jim: "browser autofill is annoying in not giving choice of how much or
@@ -490,6 +507,16 @@ cards, but no card fill was run.
 list. GeckoView reads no autoconfig, and a built-in web extension cannot reach
 that code. It would need a changed engine, which the one rule forbids, so
 nothing was done.
+
+## The family's tabs, as a switch (Jim, 2026-11-29)
+
+Jim asked for eumail's tabs to look like the family's, and eubrowser's the same. The shape
+changes how Firefox looks, so for eubrowser it is a switch, off by default: options › Look ›
+"The family's tabs" (`eubrowser.familyTabs`; the rules at the end of
+`layer/chrome/eubrowser-chrome.css`, gated by `@media -moz-pref(...)`). Tabs 120 px, 32 tall
+under a 4 px band, the open one in the toolbar's colour with 8 px corners and feet, a line
+between two, words only, ✕ round on hover, a round +. Colours stay Firefox's; pinned tabs, tabs
+down the side and dragging are untouched. Run on Firefox 161 (light theme).
 
 ## Waiting on Jim — small but noticeable
 
@@ -624,6 +651,13 @@ A quiet first run — the person just starts using it:
   release. Not carried over: the one bundled *experiment*
   (`homescreen-default-content-android-new-users-v2`, new installs only: no
   collections on the home page, half without "jump back in").
+- **No voice search button by default** (`no voice search button by
+  default`; Jim, 2026-11-26: it was tapped by accident too often, and the
+  keyboard has its own microphone): `pref_key_show_voice_search` starts off,
+  in `Settings.kt` and in the switch's own default in
+  `search_settings_preferences.xml`. Settings › Search › "Show voice search"
+  still turns it on (address bar, search bar, widget); the display-mode
+  rollout above only matters once it is on.
 
 What is sent by default, checked in the 160 source: usage data, daily-usage
 ping, studies, rollouts — off (above). Marketing data (Adjust) — off, and

@@ -65,10 +65,14 @@ interface StoreEnv {
  * place as the service sent it (a file each) — so the app opens on
  * something at once and still reads with no connection.
  */
-class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Locale.getDefault()) {
+class Store(
+    private val env: StoreEnv,
+    /** A REAL region where there is one (the phone's SIM or network country), never the language setting; null = none. */
+    private val region: java.util.Locale? = null,
+    /** The device's time zone, for units before any place has a forecast (tests give their own). */
+    private val systemZone: () -> String? = { runCatching { java.time.ZoneId.systemDefault().id }.getOrNull() },
+) {
     private val prefs = env.prefs
-    /** Nothing has ever been kept here: the very first start (decides what a first run may assume, [units]). */
-    private val firstRun = prefs.getString("places", null) == null && prefs.getString("temp", null) == null
 
     var places by mutableStateOf(loadPlaces()); private set
     var selectedKey by mutableStateOf(prefs.getString("selected", null)); private set
@@ -76,23 +80,27 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
         prefs.getStringSet("lines", emptySet()).orEmpty().mapNotNull { k -> Line.entries.firstOrNull { it.key == k } }.toSet(),
     ); private set
     /**
-     * How figures are shown. On the very FIRST start they are the country's own
-     * convention ([com.eumeter.euweather.core.unitsFor]: °F, mph and inches in
-     * the United States, mph in Britain, metric elsewhere) and written down at
-     * once, so they never shift afterwards; a store from before this was so
-     * stays metric, as it has always read, until the person changes it.
+     * How figures are shown. Until the person CHOOSES them (Settings › Units;
+     * [unitsChosen]) they are worked out from where the weather is about
+     * ([autoUnits]): a real region (the phone's SIM), else the home place's
+     * time zone (Open-Meteo gives it with every forecast), else the device's
+     * time zone, else metric — °F, mph and inches only for places in the
+     * United States and the few others that use them. NEVER from the
+     * language: en_US is most Linux desktops' default wherever they are
+     * (Jim, in Germany, was given °F on 2026-11-27). Units written before
+     * the choice was recorded count as worked out, so such a store is put
+     * right at its next start.
      */
     var units by mutableStateOf(
-        (if (firstRun) com.eumeter.euweather.core.unitsFor(locale) else Units()).let { d ->
-            Units(
-                TempUnit.entries.firstOrNull { it.key == prefs.getString("temp", null) } ?: d.temp,
-                WindUnit.entries.firstOrNull { it.key == prefs.getString("wind", null) } ?: d.wind,
-                RainUnit.entries.firstOrNull { it.key == prefs.getString("rain", null) } ?: d.rain,
-            )
-        },
+        Units(
+            TempUnit.entries.firstOrNull { it.key == prefs.getString("temp", null) } ?: TempUnit.C,
+            WindUnit.entries.firstOrNull { it.key == prefs.getString("wind", null) } ?: WindUnit.KMH,
+            RainUnit.entries.firstOrNull { it.key == prefs.getString("rain", null) } ?: RainUnit.MM,
+        ),
     ); private set
 
-    init { if (firstRun) useUnits(units) }
+    /** The person chose the units (any change in Settings); until then they follow the place ([followPlace]). */
+    var unitsChosen by mutableStateOf(prefs.getBoolean("units_chosen", false)); private set
 
     /**
      * Times as 14:05 or 2:05 pm: as the device does ("system", the default),
@@ -190,10 +198,17 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
         }
     }
 
-    /** A page that is gone takes its own arrangement with it. */
+    /**
+     * A page that is gone takes its own arrangement with it — and its tiles on the other pages (a tile shows one
+     * place: core/Arrangement.kt), wherever they stand; what stood under them closes up.
+     */
     private fun forgetArrangement(page: String) {
         if (page in ownArrangements) { ownArrangements = ownArrangements - page; saveOwnArrangements() }
         if (page in ownPages) { ownPages = ownPages - page; prefs.edit().putStringSet("page_arrangement_own", ownPages.takeIf { it.isNotEmpty() }).apply() }
+        val every = com.eumeter.euweather.core.Arrangement.withoutPlace(arrangement, page)
+        if (every != arrangement) arrange(every)
+        val owns = ownArrangements.mapValues { (_, c) -> com.eumeter.euweather.core.Arrangement.withoutPlace(c, page) }
+        if (owns != ownArrangements) { ownArrangements = owns; saveOwnArrangements() }
     }
 
     private fun loadOwnArrangements(): Map<String, Map<String, com.eumeter.ui.filesmanager.FolderLayout.Cell>> = runCatching {
@@ -278,11 +293,59 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
     val home: Place? get() = places.firstOrNull { it.page == homePage } ?: places.firstOrNull { it.here } ?: places.firstOrNull()
     fun useHome(p: Place) {
         homePage = p.page; prefs.edit().putString("home", p.page).apply()
+        followPlace()
         // the widgets and the refresh are about another place now
         env.arm()
     }
 
     fun select(p: Place) { selectedKey = p.key; prefs.edit().putString("selected", p.key).apply() }
+
+    // ── QUICK SEARCH (Jim, 2026-11-26: "search up a place without it getting added to list"). A place found
+    // that way is LOOKED AT, never saved: its full page is shown in place of the pages until Back, and only
+    // "Save" makes it one of [places]. What was fetched for it meanwhile goes when it is left ([forgetUnsaved]).
+
+    /** The places last looked at by quick search, newest first (only on this device; Clear empties it). */
+    var recentFinds by mutableStateOf(readFinds()); private set
+
+    /** [p] was looked at: first in [recentFinds], once, at most [FINDS_KEPT] kept. */
+    fun noteFound(p: Place) {
+        recentFinds = (listOf(p.copy(here = false)) + recentFinds.filterNot { it.key == p.key }).take(FINDS_KEPT)
+        saveFinds()
+    }
+
+    fun clearFinds() { recentFinds = emptyList(); saveFinds() }
+
+    /** Is [p] one of the saved pages (Here included)? Then a quick search goes to that page instead of a look. */
+    fun savedAt(p: Place): Place? = places.firstOrNull { it.key == p.key && !it.here } ?: places.firstOrNull { it.key == p.key }
+
+    /**
+     * Everything kept for a place that was only looked at (its forecast, its models, a climate fetched from
+     * its page), once it is left unsaved — unless a page is on the same spot, or Explore compares it.
+     */
+    fun forgetUnsaved(p: Place) {
+        if (places.any { it.key == p.key } || exploration.places.any { it.key == p.key }) return
+        env.dir.listFiles()?.filter { it.name.contains("_${p.key}") }?.forEach { it.delete() }
+    }
+
+    /**
+     * May the first page offer "Use my location"? Only while the person has never decided: no "Here" yet,
+     * never removed it, and never turned the ask down ([declineLocation]). Never asked again after that.
+     */
+    val locationUndecided: Boolean get() = places.none { it.here } && hereFollows && !prefs.getBoolean("location_declined", false)
+
+    /** The location was asked for and not given: the first page stops offering it (Add a place still does). */
+    fun declineLocation() { prefs.edit().putBoolean("location_declined", true).apply() }
+
+    private fun readFinds(): List<Place> = runCatching {
+        val a = JSONArray(prefs.getString("quick_finds", null) ?: return@runCatching emptyList())
+        (0 until a.length()).map { i -> val o = a.getJSONObject(i); Place(o.getString("name"), o.optString("detail"), o.getDouble("lat"), o.getDouble("lon")) }
+    }.getOrDefault(emptyList())
+
+    private fun saveFinds() {
+        val a = JSONArray()
+        for (p in recentFinds) a.put(JSONObject().put("name", p.name).put("detail", p.detail).put("lat", p.lat).put("lon", p.lon))
+        prefs.edit().putString("quick_finds", if (recentFinds.isEmpty()) null else a.toString()).apply()
+    }
 
     /** Adds (or re-finds) [p] and makes it the place shown. Order = the order added; "here" is always first. */
     fun add(p: Place) {
@@ -290,6 +353,7 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
         // The same spot twice is one place. A saved place on the spot "here" is at just now stays apart from it.
         if (places.none { it.key == p.key && !it.here }) { places = places + p; savePlaces() }
         select(places.first { it.key == p.key && !it.here })
+        followPlace()
     }
 
     /**
@@ -355,10 +419,35 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
         dayChanceFrom = from; prefs.edit().putInt("day_chance_from", from).apply()
     }
 
+    /** The person's choice (Settings › Units): kept as it is from now on, wherever the place. */
     fun useUnits(u: Units) {
+        units = u; unitsChosen = true
+        prefs.edit().putString("temp", u.temp.key).putString("wind", u.wind.key).putString("rain", u.rain.key).putBoolean("units_chosen", true).apply()
+    }
+
+    /** The units where the weather is about, as [units] says; [zone] = the home place's, when just fetched. */
+    fun autoUnits(zone: String? = null): Units =
+        region?.country?.takeIf { it.isNotBlank() }?.let { com.eumeter.euweather.core.unitsForCountry(it) }
+            ?: com.eumeter.euweather.core.unitsForZone(zone ?: home?.let { keptZone(it) })
+            ?: com.eumeter.euweather.core.unitsForZone(systemZone())
+            ?: Units()
+
+    /** Not chosen: the units follow the place now (at start, a new home, home's forecast kept). */
+    fun followPlace(zone: String? = null) {
+        if (unitsChosen) return
+        val u = autoUnits(zone)
+        if (u == units && prefs.getString("temp", null) != null) return
         units = u
         prefs.edit().putString("temp", u.temp.key).putString("wind", u.wind.key).putString("rain", u.rain.key).apply()
     }
+
+    /** The time zone in [p]'s kept forecast ("Europe/Berlin"), read from the answer's head only; null = none kept. */
+    private fun keptZone(p: Place): String? = runCatching {
+        val f = cacheFile(p, source)
+        if (!f.exists()) return null
+        val head = f.reader().use { r -> val b = CharArray(4096); val n = r.read(b); if (n <= 0) "" else String(b, 0, n) }
+        zoneIn(head)
+    }.getOrNull()
 
     /** Adds a condition, or replaces the one with its id (keeping its place in the order). */
     fun putCondition(c: Condition) {
@@ -441,6 +530,8 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
         val tmp = File(cacheFile(p, src).path + ".tmp")
         tmp.writeText(json)
         if (!tmp.renameTo(cacheFile(p, src))) tmp.delete()
+        // home's forecast says where home is: units not chosen follow it
+        if (p.page == home?.page) zoneIn(json.take(4096))?.let { followPlace(it) }
         if (keepingHistory && p.page == historyPlace?.page) runCatching { keepHistory(json, src) }
     }
 
@@ -574,7 +665,13 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
         if (mine.length() > 64 * 1024) com.eumeter.common.SafeFile.writeText(mine, com.eumeter.common.CarryJournal.compact(mine.readText()))
         carryApplied = places.filterNot { it.here }.map { it.key }.toSet()
     }
+
+    // last, with everything it reads in place (the places, home, the source): units not chosen follow the place at every start
+    init { followPlace() }
 }
+
+/** The "timezone" an Open-Meteo answer names ("Europe/Berlin"), from its text; null = none. */
+internal fun zoneIn(json: String): String? = Regex("\"timezone\"\\s*:\\s*\"([^\"]+)\"").find(json)?.groupValues?.get(1)
 
 /** One lock for the history files across every Store (the app, the background refresh and the family door each make their own). */
 private val historyLock = Any()
@@ -584,3 +681,6 @@ enum class ClockMode(val key: String) {
     SYSTEM("system"), H24("24"), H12("12");
     fun label(device: String): String = when (this) { SYSTEM -> "As the $device"; H24 -> "24-hour"; H12 -> "12-hour" }
 }
+
+/** How many places quick search remembers having looked at. */
+const val FINDS_KEPT = 8

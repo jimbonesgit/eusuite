@@ -3295,6 +3295,8 @@ function showCard(result) {
     onClose: closePlace,
     onToggle: () => setCardFull(!app.cardFull),
     onShare: sharePlace,
+    // the Android app with eusync's Nearby on: the place's map address opened on the computer (docs/DEVICE_LINK.md L1)
+    onOpenOnComputer: window.EumapsAndroid?.nearbyOpen?.() ? (pl) => window.EumapsAndroid.openOnComputer(googleMapsUrl(pl), pl.name || pl.label || '') : null,
     onOpenUrl: openExternal,
     onCopyAndOpen: async (place, q) => {
       try { await copyText(q); notify(`Copied “${q}” — paste it into the review search in Google Maps.`); } catch { notify(`Could not copy here — type “${q}” into the review search in Google Maps.`); }

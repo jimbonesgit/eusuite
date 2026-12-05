@@ -100,27 +100,40 @@ fun main(args: Array<String>) {
         // Reopen at whatever size it was left at.
         // Reopen WHERE it was left too, not just how big (Jim).
         // Maximised is remembered as a STATE, not as a size (see Prefs).
-        val savedPos = com.eumeter.desktop.store.Prefs.windowPosition()
+        // Made where it was left (eu-desk WindowMemory.opening), so its first frame is there: the family's one door,
+        // eumeter's older Prefs only the first guess until it has its own.
+        val opening = remember {
+            val prefs = com.eumeter.desktop.store.Prefs
+            com.eumeter.desk.WindowMemory.opening(
+                "eumeter", prefs.windowWidth(), prefs.windowHeight(),
+                first = prefs.windowPosition().let { pos ->
+                    com.eumeter.desk.WindowMemory.Saved(pos?.first, pos?.second, prefs.windowWidth(), prefs.windowHeight(), prefs.windowMaximized())
+                },
+            )
+        }
         val windowState = rememberWindowState(
-            width = com.eumeter.desktop.store.Prefs.windowWidth().dp,
-            height = com.eumeter.desktop.store.Prefs.windowHeight().dp,
-            position = savedPos?.let { (x, y) ->
-                androidx.compose.ui.window.WindowPosition(x.dp, y.dp)
-            } ?: androidx.compose.ui.window.WindowPosition.PlatformDefault,
+            placement = if (opening.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating,
+            width = opening.width.dp,
+            height = opening.height.dp,
+            position = if (opening.x != null && opening.y != null) androidx.compose.ui.window.WindowPosition((opening.x ?: 0).dp, (opening.y ?: 0).dp)
+            else androidx.compose.ui.window.WindowPosition.PlatformDefault,
         )
         // Size, place and maximised are kept by the family's one door (eu-desk WindowMemory), followed in the
         // Window below; the values above, from before it, are only the first guess until it has its own.
+        // The phone saves on ON_PAUSE; closing the window is the
+        // desktop's pause. Flush every open editor BEFORE exiting —
+        // exitApplication() does not promise the composition a dispose.
+        val closeWindow = {
+            com.eumeter.desktop.ui.EditorFlush.all()
+            // Preferences are written a beat after they change (off the
+            // UI thread); closing must not lose that beat.
+            com.eumeter.desktop.store.Prefs.flush()
+            exitApplication()
+        }
+        // the last tab's ✕ is this same close (docs/SHARED_TABS.md §16)
+        com.eumeter.desktop.FamilyDoor.closeWindow = closeWindow
         Window(
-            // The phone saves on ON_PAUSE; closing the window is the
-            // desktop's pause. Flush every open editor BEFORE exiting —
-            // exitApplication() does not promise the composition a dispose.
-            onCloseRequest = {
-                com.eumeter.desktop.ui.EditorFlush.all()
-                // Preferences are written a beat after they change (off the
-                // UI thread); closing must not lose that beat.
-                com.eumeter.desktop.store.Prefs.flush()
-                exitApplication()
-            },
+            onCloseRequest = closeWindow,
             title = "eumeter",
             // the window's and the launcher's icon is the mark on the family's rounded dark tile, as every
             // family app's is (2026-11-23); the mark alone (eumeter-icon.png) is what the app draws inside itself
@@ -136,6 +149,7 @@ fun main(args: Array<String>) {
             },
         ) {
             val awt = window
+            com.eumeter.desktop.FamilyDoor.window = awt
             // the family's dark ground until Compose paints, never Swing's pale grey (eu-desk WindowGround)
             androidx.compose.runtime.remember(awt) { com.eumeter.desk.WindowGround.lay(awt) }
             androidx.compose.runtime.DisposableEffect(awt) {

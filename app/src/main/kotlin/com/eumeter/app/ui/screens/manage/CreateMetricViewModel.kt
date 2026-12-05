@@ -113,6 +113,10 @@ data class CreateMetricUiState(
     val multipleChoiceOptions: List<String> = emptyList(),
     val allowFreeEntry: Boolean = false,
     val showValue: Boolean = true,
+    /** How the tile shows itself (ui-core TileChannels.kt); the default is today's tile. */
+    val tileChannels: com.eumeter.ui.model.TileChannels = com.eumeter.ui.model.TileChannels.DEFAULT,
+    /** The goal built in the goal builder (config `goalExpr`), as stored; null = the simple goal fields above stand. */
+    val goalExprJson: String? = null,
     /** Backup writes this metric's history as a readable exports/ file (NOTE metrics always export). */
     val exportAsFile: Boolean = false,
     // Goal period (separate from reset period — "same" = tied to reset period)

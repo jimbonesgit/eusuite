@@ -278,6 +278,20 @@ def main(src):
          "        type: Boolean\n        default: false\n", "        type: Boolean\n        default: true\n",
          ("  voice-search-in-display-mode:\n", "  homepage-weather-widget:\n"))
 
+    # NO VOICE SEARCH BUTTON BY DEFAULT (Jim, 2026-11-26: "take out audio
+    # search in eubrowser mobile, it accidentally taps too often … they can get
+    # it from their keyboard if needed anyway"). The microphone in the address
+    # bar and the search bar starts off; Settings › Search › "Show voice search"
+    # is still the person's switch, and a switch already set stays theirs. Both
+    # defaults move: Settings.kt's (read everywhere the button is drawn) and the
+    # switch's own (opening that Settings page would otherwise write "on").
+    edit(settings, "no voice search button by default",
+         "appContext.getPreferenceKey(R.string.pref_key_show_voice_search),\n            default = true,",
+         "appContext.getPreferenceKey(R.string.pref_key_show_voice_search),\n            default = false,")
+    edit("src/main/res/xml/search_settings_preferences.xml", "no voice search button by default (the switch)",
+         'android:defaultValue="true"\n            android:key="@string/pref_key_show_voice_search"\n',
+         'android:defaultValue="false"\n            android:key="@string/pref_key_show_voice_search"\n')
+
     # THE HOME SCREEN (Jim, 2026-11-22: "a simple eusuite style grid would be
     # a great thing to have here", "some balance is possible"). Firefox's home
     # is a column of sections; its first, the shortcuts, becomes OUR grid of

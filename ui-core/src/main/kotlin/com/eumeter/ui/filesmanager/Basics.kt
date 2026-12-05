@@ -56,6 +56,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -274,15 +276,28 @@ internal class UiPrefs(private val lib: FilesHost) {
 
 // ── thumbnails ──────────────────────────────────────────────────────────────
 
-/** Decoded pictures, newest kept; a few decodes at a time so scrolling stays smooth. */
+/**
+ * Decoded pictures, the last seen kept; a few decodes at a time so scrolling stays smooth.
+ * KEPT BY WHAT THEY WEIGH, NOT HOW MANY (Jim, 2026-11-30: "idle uses too much memory"): 240 pictures of any size
+ * could hold 60 MB or more of the program's memory after a big folder of photos had been looked at, for as long as
+ * it ran. Now at most [BUDGET] bytes (a few screens of tiles at any zoom); the ones on screen are always the newest,
+ * so nothing in view is dropped, and one scrolled back to is read again from the system's thumbnail cache.
+ */
 private object Thumbs {
-    private val cache = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 240
-    }
+    private const val BUDGET = 24L shl 20
+    private var bytes = 0L
+    private val cache = LinkedHashMap<String, ImageBitmap>(64, 0.75f, true)
     private val none = HashSet<String>()
     val gate = Semaphore(3)
+    private fun weight(b: ImageBitmap) = b.width.toLong() * b.height * 4
     @Synchronized fun get(k: String) = cache[k]
-    @Synchronized fun put(k: String, b: ImageBitmap?) { if (b == null) none += k else cache[k] = b }
+    @Synchronized fun put(k: String, b: ImageBitmap?) {
+        if (b == null) { if (none.size > 4096) none.clear(); none += k; return }
+        cache.put(k, b)?.let { bytes -= weight(it) }
+        bytes += weight(b)
+        val it = cache.entries.iterator()
+        while (bytes > BUDGET && cache.size > 1 && it.hasNext()) { val e = it.next(); if (e.key == k) continue; bytes -= weight(e.value); it.remove() }
+    }
     @Synchronized fun known(k: String) = cache.containsKey(k) || k in none
 }
 
@@ -301,7 +316,10 @@ internal fun ItemThumb(lib: FilesHost, i: Item, size: Dp, selected: Boolean = fa
     }
     val px = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(48)
     val key = "${i.loc.root}|${i.loc.path}|${i.modified}|$px"
+    // A ROW REUSED FOR ANOTHER FILE (a re-sort) starts from THAT file's picture: produceState keeps its old value when the key
+    // changes, so without this line the previous file's picture stayed on the renamed row (testers, 2026-11-27)
     val pic by produceState(Thumbs.get(key), key) {
+        value = Thumbs.get(key)
         if (value == null && hasThumb(i) && !Thumbs.known(key) && !Virtual.isVirtual(i.loc)) {
             value = withContext(Dispatchers.IO) { Thumbs.gate.withPermit { runCatching { lib.thumbnail(i, px) }.getOrNull() } }
                 .also { Thumbs.put(key, it) }
@@ -372,18 +390,19 @@ internal fun Sidebar(lib: FilesHost, prefs: UiPrefs, here: Loc?, atHome: Boolean
         // STARRED IS ALWAYS HERE (GNOME's Files): it used to show only once something was starred, so nobody found it
         add(SideEntry("starred", Icons.Outlined.Star, "Starred", at == "starred", go = onStarred))
         if (onRecord != null && lib.recordAccess != null) add(SideEntry("record", Icons.Outlined.Inventory2, "eumeter", inRecord, go = onRecord))
+        // THE PERSON'S OWN BOOKMARKS COME BEFORE THE USUAL PLACES (Jim, 2026-11-27: "custom bookmarks are higher priority")
         val places = quick + roots.filter { it.kind != RootKind.HOME }
+        val starredHere = prefs.starred.mapTo(HashSet()) { it.loc }
+        prefs.bookmarks.filter { b -> b.loc !in starredHere && quick.none { it.loc == b.loc } }.forEach { b -> add(SideEntry("b:" + idOf(b.loc), Icons.Outlined.Bookmark, b.label, b.loc == here, head = "Bookmarks", loc = b.loc, bookmark = b) { onBrowse(b.loc) }) }
+        lib.folders.mapNotNull { f -> lib.locOfTracked(f.uid)?.let { f.name to it } }
+            .filter { (_, l) -> (quick + roots).none { it.loc == l } }
+            .forEach { (name, l) -> add(SideEntry("t:" + idOf(l), Icons.Outlined.Folder, name, l == here, head = "Bookmarks", loc = l) { onBrowse(l) }) }
         places.forEach { add(root(it, "Places")) }
         // STARRED FOLDERS STAND BESIDE THE USUAL PLACES (Jim, 2026-11-24), a click away; "Starred" lists the starred files too
         prefs.starred.filter { s -> s.isDir && places.none { it.loc == s.loc } && roots.none { it.loc == s.loc } }.forEach { s ->
             add(SideEntry("s:" + idOf(s.loc), Icons.Outlined.Star, s.label, s.loc == here, head = "Places", loc = s.loc,
                 unstar = { prefs.toggleStar(Item(s.loc, s.label, true)) }) { onBrowse(s.loc) }) }
         lib.categories.forEach { r -> add(SideEntry("p:" + idOf(r.loc), rootIcon(r.kind), r.label, r.loc == here, head = "By kind", loc = r.loc) { onBrowse(r.loc) }) }
-        val starredHere = prefs.starred.mapTo(HashSet()) { it.loc }
-        prefs.bookmarks.filter { b -> b.loc !in starredHere && quick.none { it.loc == b.loc } }.forEach { b -> add(SideEntry("b:" + idOf(b.loc), Icons.Outlined.Bookmark, b.label, b.loc == here, head = "Bookmarks", loc = b.loc, bookmark = b) { onBrowse(b.loc) }) }
-        lib.folders.mapNotNull { f -> lib.locOfTracked(f.uid)?.let { f.name to it } }
-            .filter { (_, l) -> (quick + roots).none { it.loc == l } }
-            .forEach { (name, l) -> add(SideEntry("t:" + idOf(l), Icons.Outlined.Folder, name, l == here, head = "Bookmarks", loc = l) { onBrowse(l) }) }
         if (lib.trash != null) add(SideEntry("trash", Icons.Outlined.Delete, "Trash", at == "trash", head = "", go = onTrash))
     }.distinctBy { it.id }
     val stored = prefs.sideOrder
@@ -412,9 +431,9 @@ internal fun Sidebar(lib: FilesHost, prefs: UiPrefs, here: Loc?, atHome: Boolean
     emptyMenu?.let { p ->
         Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(p.x.toInt(), p.y.toInt()) }) {
             androidx.compose.material3.DropdownMenu(expanded = true, onDismissRequest = { emptyMenu = null }) {
-                if (here != null) androidx.compose.material3.DropdownMenuItem(text = { Text(if (prefs.isBookmarked(here)) "Remove this folder's bookmark" else "Bookmark this folder") },
+                if (here != null) com.eumeter.look.EuMenuItem(text = { Text(if (prefs.isBookmarked(here)) "Remove this folder's bookmark" else "Bookmark this folder") },
                     onClick = { emptyMenu = null; prefs.toggleBookmark(here, if (Virtual.isVirtual(here)) Virtual.label(lib, here) else lib.label(here)) })
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Arrange this list") }, onClick = { emptyMenu = null; arranging = true })
+                com.eumeter.look.EuMenuItem(text = { Text("Arrange this list") }, onClick = { emptyMenu = null; arranging = true })
             }
         }
     }
@@ -435,7 +454,7 @@ internal fun Sidebar(lib: FilesHost, prefs: UiPrefs, here: Loc?, atHome: Boolean
             var head: String? = null
             ordered.forEach { e ->
                 // the headings belong to the suggested order; a list the person ordered is simply theirs
-                if (stored == null && e.head != head) { head = e.head; when { e.head == "" -> Spacer(Modifier.height(8.dp)); e.head != null -> SideHead(e.head) } }
+                if (stored == null && e.head != head) { head = e.head; when { e.head == "" -> SideHead("Trash"); e.head != null -> SideHead(e.head) } }
                 val target = e.loc
                 SideRow(e, onClick = e.go, onNewTab = if (e.loc != null && onNewTab != null) ({ onNewTab(e.loc) }) else null,
                     onArrange = { arranging = true },
@@ -467,7 +486,7 @@ private fun RenameBookmark(b: Bookmark, onDone: (String?) -> Unit) {
     androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
     val ok = name.text.isNotBlank() && name.text.trim() != b.label
     androidx.compose.material3.AlertDialog(onDismissRequest = { onDone(null) }, title = { Text("Rename bookmark") },
-        text = { androidx.compose.material3.OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
+        text = { com.eumeter.look.EuOutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
             supportingText = { Text("The folder keeps its own name.") },
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (ok) onDone(name.text.trim()) }),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
@@ -477,8 +496,12 @@ private fun RenameBookmark(b: Bookmark, onDone: (String?) -> Unit) {
 }
 
 @Composable
-private fun SideHead(t: String) = Text(t, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+// A GROUP IS PARTED BY A THIN LINE, NOT A LABEL (Jim, 2026-11-27, as GNOME's Files: the headings cost height); [t] names it
+// for screen readers only
+private fun SideHead(t: String) = androidx.compose.material3.HorizontalDivider(
+    thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
+        .semantics { contentDescription = t })
 
 /**
  * A row of the side list. A tap goes there; a middle click opens it in a new
@@ -525,7 +548,7 @@ private fun SideRow(e: SideEntry, onClick: () -> Unit, onNewTab: (() -> Unit)? =
             modifier = Modifier.size(28.dp).clip(RoundedCornerShape(50)).clickable(onClick = e.eject).padding(5.dp))
     }
     androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-        @Composable fun entry(label: String, run: () -> Unit) = androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; run() })
+        @Composable fun entry(label: String, run: () -> Unit) = com.eumeter.look.EuMenuItem(text = { Text(label) }, onClick = { menu = false; run() })
         entry("Open", onClick)
         onNewTab?.let { entry("Open in new tab", it) }
         onRename?.let { entry("Rename…", it) }

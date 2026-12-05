@@ -22,6 +22,10 @@ import com.eumeter.euweather.core.TableCell
 import com.eumeter.euweather.core.TableCol
 import com.eumeter.euweather.core.Place
 import com.eumeter.euweather.core.WET_MM
+import com.eumeter.euweather.core.MIXED_SHARE
+import com.eumeter.euweather.core.SNOW_SHARE
+import com.eumeter.euweather.core.fall
+import com.eumeter.euweather.core.hourFall
 import com.eumeter.euweather.core.modelsUrl
 import com.eumeter.euweather.core.percent
 import com.eumeter.euweather.core.phrase
@@ -60,9 +64,11 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
             Fold("The sentence", "“${phrase(f, now) { clockText(it.hour, it.minute, h24) }}” — what it was made from", key = "source-sentence") {
                 Facts(
                     listOf(
-                        "Made from" to "The next 24 hours of precipitation. An hour counts as wet from ${units.rain(WET_MM)}; rain is over at the first two dry hours running. " +
-                            "Under 0.5 mm an hour is light, 4 mm or more heavy; snow, drizzle and thunder are taken from the model's weather code.",
-                        "Wet hours it found" to if (wetHours.isEmpty()) "None." else wetHours.joinToString(" · ") { "${clock(it - 1)} ${units.rain(h.rain[it])}" },
+                        "Made from" to "The next 24 hours of precipitation (all that falls, snow as its water). An hour counts as wet from ${units.rain(WET_MM)}; it is over at the first two dry hours running. " +
+                            "What falls is named from the model's weather code (drizzle, showers, freezing rain or drizzle, thunder, hail) and from how much of the hour's water fell as snow " +
+                            "(snowfall, cm, against precipitation, mm, at the service's 7 cm of snow to 10 mm of water): ${(SNOW_SHARE * 100).toInt()}% or more is snow, " +
+                            "${(MIXED_SHARE * 100).toInt()}% or more is rain and snow. Rain under 0.5 mm an hour is light, 4 mm or more heavy; snow under 0.5 cm an hour is light, 2.5 cm or more heavy.",
+                        "Wet hours it found" to if (wetHours.isEmpty()) "None." else wetHours.joinToString(" · ") { "${clock(it - 1)} ${h.fall(it).word} ${hourFall(h, it, units).orEmpty()}" },
                     ),
                 )
             }
@@ -78,16 +84,18 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
         }
         item {
             Section("The numbers")
-            Note("The forecast as it was received, a fold per day. Rain is what falls in the hour starting at the time shown.")
+            Note("The forecast as it was received, a fold per day. ${units.rain.label}: all that falls in the hour starting at the time shown, snow as its water; Snow: the fresh snow in that hour (Open-Meteo counts 7 cm of it as 10 mm).")
         }
         // A fold per day; today's open.
         val byDay = (0 until h.size).groupBy { h.time[it].toLocalDate() }.toList()
         items(byDay, key = { it.first.toString() }) { (date, hours) ->
             val temps = hours.map { h.temp[it] }.filter { !it.isNaN() }
             val rain = hours.sumOf { i -> h.rain.getOrNull(i + 1)?.takeIf { !it.isNaN() }?.toDouble() ?: 0.0 }.toFloat()
+            val snowCm = hours.mapNotNull { i -> h.snow.getOrNull(i + 1)?.takeIf { !it.isNaN() } }.let { if (it.isEmpty()) Float.NaN else it.sum() }
             Fold(
                 "${date.dayOfWeek.getDisplayName(DateTextStyle.FULL, Locale.getDefault())} ${date.dayOfMonth} ${date.month.getDisplayName(DateTextStyle.FULL, Locale.getDefault())}",
-                (if (temps.isEmpty()) "" else "${units.temp(temps.min())} to ${units.temp(temps.max())}") + " · ${units.rain(rain)}",
+                (if (temps.isEmpty()) "" else "${units.temp(temps.min())} to ${units.temp(temps.max())}") + " · ${units.rain(rain)}" +
+                    (if (!snowCm.isNaN() && snowCm >= 0.1f) " · snow ${units.snow(snowCm)}" else ""),
                 initiallyOpen = now >= 0 && h.time[now].toLocalDate() == date, key = "source-day-$date",
             ) {
                 // Every column the forecast holds; the plain ones shown, the rest a ⋯ away. Sortable: the windiest hour, the wettest.
@@ -96,7 +104,7 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
                     "source-day", "${place.name} ${date}",
                     listOf(
                         TableCol("t", "Time", numeric = false), TableCol("temp", "Temp", units.temp.label), TableCol("feels", "Feels", units.temp.label),
-                        TableCol("rain", units.rain.label, units.rain.label), TableCol("chance", "Chance", "%"), TableCol("wind", units.wind.label, units.wind.label),
+                        TableCol("rain", units.rain.label, units.rain.label), TableCol("snow", "Snow", units.snow(1f).substringAfter(' ')), TableCol("chance", "Chance", "%"), TableCol("wind", units.wind.label, units.wind.label),
                         TableCol("gust", "Gusts", units.wind.label), TableCol("dir", "From", numeric = false), TableCol("cloud", "Cloud", "%"),
                         TableCol("hum", "Humidity", "%"), TableCol("dew", "Dew point", units.temp.label), TableCol("hpa", "Pressure", "hPa"), TableCol("uv", "UV"),
                     ),
@@ -105,6 +113,7 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
                         listOf(
                             TableCell(clock(r), r.toDouble()), units.tempWholeCell(h.temp[r]), units.tempWholeCell(h.feels[r]),
                             TableCell.num(if (wet.isNaN()) "–" else if (wet <= 0f) "0" else units.rain(wet).substringBefore(' '), units.rainValue(wet)),
+                            (h.snow.getOrNull(r + 1) ?: Float.NaN).let { s -> TableCell.num(if (s.isNaN()) "–" else if (s <= 0f) "0" else units.snow(s).substringBefore(' '), units.snowValue(s)) },
                             TableCell.num(percent(h.rainChance[r]), h.rainChance[r]), units.windCell(h.wind[r]), units.windCell(h.gusts[r]),
                             TableCell(compass(h.windDir[r]), h.windDir[r].toDouble()), TableCell.num(percent(h.cloud[r]), h.cloud[r]),
                             TableCell.num(percent(h.humidity[r]), h.humidity[r]), units.tempWholeCell(h.dew[r]), TableCell.num(pressure(h.pressure[r]), h.pressure[r]),
@@ -112,8 +121,9 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
                         )
                     },
                     first = 60.dp, look = { i -> RowLook(tint = if (hours[i] == now) nowTint else null) },
-                    hiddenAtFirst = setOf("dir", "cloud", "hum", "dew", "hpa", "uv"), page = 30,
-                    about = listOf("euweather · ${place.name} · ${store.source?.title ?: com.eumeter.euweather.core.BEST_MATCH} via Open-Meteo (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)", "Fetched ${stamp(f.fetchedAt)} · rain = the hour starting at the time shown"),
+                    // snow shown where there is some in the forecast; a ⋯ away otherwise
+                    hiddenAtFirst = setOf("dir", "cloud", "hum", "dew", "hpa", "uv") + (if (h.snow.any { it > 0f }) emptySet() else setOf("snow")), page = 30,
+                    about = listOf("euweather · ${place.name} · ${store.source?.title ?: com.eumeter.euweather.core.BEST_MATCH} via Open-Meteo (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)", "Fetched ${stamp(f.fetchedAt)} · ${units.rain.label} = all precipitation, snow as its water; snow = fresh snow; both the hour starting at the time shown"),
                 )
             }
         }
@@ -135,7 +145,7 @@ internal fun ForecastFacts(store: Store, place: Place, f: Forecast) {
         listOf(
             "temperature" to h.temp, "feels-like" to h.feels, "precipitation" to h.rain, "rain chance" to h.rainChance, "wind" to h.wind,
             "gusts" to h.gusts, "wind direction" to h.windDir, "cloud" to h.cloud, "pressure" to h.pressure, "humidity" to h.humidity,
-            "dew point" to h.dew, "UV" to h.uv,
+            "dew point" to h.dew, "UV" to h.uv, "snowfall" to h.snow,
         ).filter { (_, a) -> a.all { it.isNaN() } }.map { it.first } + (if (h.code.all { it < 0 }) listOf("weather code (the sky's word and glyph)") else emptyList())
     }
     Facts(

@@ -112,6 +112,7 @@ fun EuFamily(dark: Boolean, accent: Color? = null, content: @Composable () -> Un
         colorScheme = EuFamilyTheme.withAccent(EuTide.follow(if (dark) EuFamilyTheme.dark else EuFamilyTheme.light, dark), accent),
         typography = EuFamilyTheme.typography,
         shapes = EuFamilyTheme.shapes,
-        content = content,
+        // the desktop's proportions, not the phone's finger targets (EuDesk); a phone draws as before
+        content = { EuDeskProportions(content) },
     )
 }

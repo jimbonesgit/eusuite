@@ -5,8 +5,9 @@
 #
 # THE ENGINE IS NEVER MODIFIED. Thunderbird's own updater (Mozilla-signed)
 # replaces it in place, in the background, exactly as for any Thunderbird.
-# The layer is plain files BESIDE the engine, laid again on every start, so
-# an update can never leave eumail without it.
+# The layer is plain files BESIDE the engine, laid again on every start and
+# into an update Thunderbird has staged; Thunderbird's own restarts keep
+# eumail's name through the environment (MOZ_APP_REMOTINGNAME, below).
 #
 # Separate from any Thunderbird on this computer: its own profile
 # (~/.local/share/eumail/profile, never ~/.thunderbird), its own window
@@ -23,6 +24,39 @@ PROFILE="$APP/profile"
 HELPER="$APP/eumail-family"
 XPI="$APP/eumail-family.xpi"
 
+# A NEW VERSION WAITING (docs/DESKTOP_UPDATES.md). install.sh, run while
+# eumail was open, leaves the new version in $APP/next instead of changing
+# anything under the running copy. It is put in place HERE, at the first
+# start with nothing of eumail's running (its family door included): what
+# then starts is the new version. A start while a copy runs (a link handed
+# to the open window) leaves it waiting.
+#   eumail --apply-pending   only that (install.sh runs it): exit 0 when it
+#                            is in place or nothing waits, 3 while it waits
+in_use() { pgrep -u "$(id -u)" -f "^([^ ]+ )?$APP/" >/dev/null; }   # a program of it, or a script of it (python3 …/eumail-family)
+apply_pending() {
+  [ -d "$APP/next" ] || return 0
+  ( flock -n -x 9 || exit 3   # another start holds it: a copy is starting or running
+    [ -d "$APP/next" ] || exit 0
+    in_use && exit 3
+    for item in "$APP/next"/*; do
+      [ -e "$item" ] || continue
+      name=${item##*/}
+      if [ -d "$item" ]; then   # a folder (the layer, an engine) is swapped whole
+        rm -rf "$APP/$name.old"; [ ! -e "$APP/$name" ] || mv "$APP/$name" "$APP/$name.old"
+        mv "$item" "$APP/$name"; rm -rf "$APP/$name.old"
+      else mv -f "$item" "$APP/$name"; fi
+    done
+    rmdir "$APP/next"
+  ) 9>"$APP/.next.lock"
+}
+if [ "${1:-}" = --apply-pending ]; then rc=0; apply_pending || rc=$?; exit "$rc"; fi
+apply_pending || true
+# Every start holds that lock SHARED from here until it becomes the engine
+# (exec … 9>&-: the lock goes as the engine's own command line appears, which
+# in_use then sees): no other start swaps a version under one that is still
+# laying the layer. Not handed to the engine, so nothing it opens can keep it.
+if [ -d "$APP" ] && exec 9>>"$APP/.next.lock"; then flock -s 9 || true; fi
+
 if [ ! -x "$TB/thunderbird" ]; then
   echo "eumail: no engine at $TB — run eumail/desktop/install.sh" >&2
   exit 1
@@ -36,19 +70,31 @@ fi
 lay() { # lay <from> <to>
   [ -f "$1" ] || return 0
   mkdir -p "$(dirname "$2")"
-  cmp -s "$1" "$2" || { cp "$1" "$2.eumail-new" && mv -f "$2.eumail-new" "$2"; }
+  # a changed file also asks the engine to drop its startup cache once (".purgecaches" beside the
+  # program), so a module of the layer is never served from the copy compiled at an earlier start
+  cmp -s "$1" "$2" || { cp "$1" "$2.eumail-new" && mv -f "$2.eumail-new" "$2" && : > "$TB/.purgecaches"; }
 }
 lay_text() { # lay_text <text> <to>
   mkdir -p "$(dirname "$2")"
   [ -f "$2" ] && [ "$(cat "$2")" = "$1" ] || { printf '%s\n' "$1" > "$2.eumail-new" && mv -f "$2.eumail-new" "$2"; }
 }
-lay "$LAYER/autoconfig.js" "$TB/defaults/pref/autoconfig.js"
-lay "$LAYER/eumail.cfg"    "$TB/eumail.cfg"
-# eumail's own module, pages and brand files (layer/ui): beside the engine,
-# where eumail.cfg looks for them. File by file, so a running copy never
-# sees an unchanged file rewritten.
-if [ -d "$LAYER/ui" ]; then
-  (cd "$LAYER/ui" && find . -type f) | while IFS= read -r f; do lay "$LAYER/ui/$f" "$TB/eumail-ui/$f"; done
+lay_engine() { # lay_engine <engine folder>
+  lay "$LAYER/autoconfig.js" "$1/defaults/pref/autoconfig.js"
+  lay "$LAYER/eumail.cfg"    "$1/eumail.cfg"
+  # eumail's own module, pages and brand files (layer/ui): beside the engine,
+  # where eumail.cfg looks for them. File by file, so a running copy never
+  # sees an unchanged file rewritten.
+  if [ -d "$LAYER/ui" ]; then
+    (cd "$LAYER/ui" && find . -type f) | while IFS= read -r f; do lay "$LAYER/ui/$f" "$1/eumail-ui/$f"; done
+  fi
+}
+lay_engine "$TB"
+# An update Thunderbird has staged waits as a whole copy of the engine in
+# thunderbird/updated (copied when it was staged) and replaces thunderbird/
+# at the next start, after this launcher: the layer is laid there too, once
+# the staging is finished ("applied"), so the swap carries today's layer.
+if [ -d "$TB/updated" ] && grep -qs '^applied' "$TB/updates/0/update.status"; then
+  lay_engine "$TB/updated"
 fi
 # The family door (the MailExtension) goes into the profile's own extensions folder, where
 # Thunderbird finds it at start (eumail.cfg: extensions.startupScanScopes / autoDisableScopes)
@@ -93,9 +139,24 @@ pull_in "$PROFILE/chrome/userChrome.css"  eumail-chrome.css
 pull_in "$PROFILE/chrome/userContent.css" eumail-content.css
 
 # --name / --class: the window class (X11) and app id (Wayland) — what ties
-# the windows to eumail.desktop and so to eumail's icon — and the remoting
-# name, which keeps it a separate program from any Thunderbird.
+# the windows to eumail.desktop and so to eumail's icon. MOZ_APP_REMOTINGNAME
+# is the same name where Thunderbird's own restarts keep it: when it swaps in
+# an update it has staged, it restarts itself without this launcher and with
+# --name/--class gone (proven on Firefox 2026-11-26, the same toolkit:
+# eubrowser came back as "firefox"; eubrowser/desktop/tests/
+# update_continuity_test.sh). The environment survives that restart. It is
+# also the remoting name, which keeps eumail a separate program from any
+# Thunderbird, and the name its notifications carry.
+export MOZ_APP_REMOTINGNAME=eumail
 run=("$TB/thunderbird" --name eumail --class eumail --profile "$PROFILE")
+
+# STARTED FOR A TAB (docs/SHARED_TABS.md §18): another family app that starts eumail only to show it as one of its
+# tabs says so (`--eu-tab=<app>`); eumail's window then never shows on its own on the way there
+# (EumailTabs.sys.mjs, UNSEEN). Said in the environment, which Thunderbird's own restarts would keep, so eumail
+# clears it as soon as it has read it.
+args=()
+for a in "$@"; do case "$a" in --eu-tab=*) export EUMAIL_TAB_FOR="${a#--eu-tab=}" ;; *) args+=("$a") ;; esac; done
+set -- "${args[@]}"
 
 already_open() { local t; t=$(readlink "$PROFILE/lock" 2>/dev/null) || return 1; [ -d "/proc/${t##*+}" ]; }
 door() { python3 "$HELPER" --ask "$1" >/dev/null 2>&1; }
@@ -109,13 +170,13 @@ if [ -n "$link" ]; then
       # Thunderbird's own -compose: works whether eumail runs or not.
       to=$(python3 -c 'import sys,urllib.parse as u; q=u.parse_qs(u.urlsplit(sys.argv[1]).query); print(q.get("to",[""])[0])' "$link")
       to=${to//\'/}
-      if [ -n "$to" ]; then exec "${run[@]}" -compose "to='$to'"; else exec "${run[@]}" -compose; fi
+      if [ -n "$to" ]; then exec "${run[@]}" -compose "to='$to'" 9>&-; else exec "${run[@]}" -compose 9>&-; fi
       ;;
     eu://eumail/*)
       ask=$(python3 -c 'import json,sys; print(json.dumps({"op":"open","link":sys.argv[1]}))' "$link")
       if ! already_open; then
         # Start eumail, then hand the link over once its door answers.
-        setsid "${run[@]}" >/dev/null 2>&1 < /dev/null &
+        setsid "${run[@]}" >/dev/null 2>&1 < /dev/null 9>&- &
         for _ in $(seq 1 120); do door '{"op":"hello"}' && break; sleep 0.5; done
       fi
       door "$ask" || door '{"op":"show"}' || true
@@ -124,4 +185,4 @@ if [ -n "$link" ]; then
   esac
 fi
 
-exec "${run[@]}" "$@"
+exec "${run[@]}" "$@" 9>&-   # the start lock is not handed on (see apply_pending)

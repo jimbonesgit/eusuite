@@ -1,0 +1,4 @@
+# ztest.sh old|new file  : fresh open, person zooms out, upstream's late changes, close, reopen
+cd ~/Documents/GitHub/euoffice-collabora/perf
+bash run.sh $1 $PWD/docs/$2 20 >/dev/null; node zoom.mjs read; node zoom.mjs out 2; node zoom.mjs stress; bash stop.sh >/dev/null
+bash run.sh $1 $PWD/docs/$2 20 >/dev/null; echo "reopened:"; node zoom.mjs read; node zoom.mjs stress | tail -1; bash stop.sh >/dev/null

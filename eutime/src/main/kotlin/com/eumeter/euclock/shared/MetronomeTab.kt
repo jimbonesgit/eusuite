@@ -91,13 +91,13 @@ fun ColumnScope.MetronomeTab(metronome: Metronome, onStarted: () -> Unit = {}) {
         Spacer(Modifier.height(24.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { take(Beat.step(s.micros, -1)) }) { Icon(Icons.Outlined.Remove, contentDescription = "One beat a minute slower") }
-            OutlinedTextField(bpm, { t -> bpm = t; Beat.parseBpm(t)?.let { take(it, fromBpm = true) } }, singleLine = true,
+            com.eumeter.look.EuOutlinedTextField(bpm, { t -> bpm = t; Beat.parseBpm(t)?.let { take(it, fromBpm = true) } }, singleLine = true,
                 label = { Text("Beats a minute") }, isError = Beat.parseBpm(bpm) == null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.widthIn(max = 200.dp).weight(1f, fill = false))
             IconButton(onClick = { take(Beat.step(s.micros, 1)) }) { Icon(Icons.Outlined.Add, contentDescription = "One beat a minute faster") }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(secs, { t -> secs = t; Beat.parseSeconds(t)?.let { take(it, fromBpm = false) } }, singleLine = true,
+        com.eumeter.look.EuOutlinedTextField(secs, { t -> secs = t; Beat.parseSeconds(t)?.let { take(it, fromBpm = false) } }, singleLine = true,
             label = { Text("Seconds between ticks") }, isError = Beat.parseSeconds(secs) == null,
             supportingText = { Text("From 0.2 to an hour (3600, or 1:00:00)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.widthIn(max = 200.dp))

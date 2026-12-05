@@ -435,3 +435,74 @@ fun reminderIndexDoneTakesOut(
     if (items[index].nextAt(maxOf(now, firedAt)) != null) return -1
     return index
 }
+
+/**
+ * DONE FROM A NOTIFICATION, as a config: the set with the reminder the
+ * answered firing [fireUid] (its words [text], due [firedAt]) takes out
+ * moved to done under that firing's uid — or null when nothing leaves
+ * (a repeat, or another of its times still to come). The phone's
+ * notification Done writes exactly this; the sync tests replay it.
+ */
+fun configAfterReminderAnswered(config: String?, text: String?, firedAt: Long, fireUid: String, now: Long): String? {
+    val index = reminderIndexDoneTakesOut(parseReminders(config), text, firedAt, now)
+    if (index < 0) return null
+    return configWithReminderDone(config, index, fireUid, now)?.first
+}
+
+/** The moment a DATED one-off is for (its day at its time, this device's
+ *  zone), or null for one that is only a time of day. */
+fun AlarmSpec.Once.momentMs(zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Long? {
+    val day = date ?: return null
+    return runCatching {
+        val p = day.split("-").map { it.trim().toInt() }
+        java.util.Calendar.getInstance(zone).apply { clear(); set(p[0], p[1] - 1, p[2], hour, minute, 0) }.timeInMillis
+    }.getOrNull()
+}
+
+/**
+ * OVERDUE, NOT NEXT YEAR (Jim, 2026-11-30: "a reminder passed … and now
+ * says its in 364 days … obviously weird"). A reminder made only of
+ * one-offs, with nothing still to come, that is still in the set — not
+ * marked done — is overdue, as in any calendar: this is the latest of its
+ * DATED moments that has passed, or null (something to come, a repeat, or
+ * a one-off that is only a time of day, whose day was never set).
+ */
+fun ReminderItem.overdueSince(now: Long): Long? = overdueSinceOf(listOfNotNull(spec) + extra.map { it.spec }, now)
+
+/** [ReminderItem.overdueSince] over the specs of one reminder (switched on
+ *  or off — a fired one-off has stood itself down): none still to come,
+ *  all one-offs, and the latest dated moment that has passed. */
+fun overdueSinceOf(specs: List<AlarmSpec>, now: Long): Long? {
+    if (specs.isEmpty() || specs.any { it !is AlarmSpec.Once }) return null
+    if (specs.any { it.nextAt(now) != null && (it as AlarmSpec.Once).date != null }) return null
+    return specs.mapNotNull { (it as AlarmSpec.Once).momentMs() }.filter { it <= now }.maxOrNull()
+}
+
+/** How long a missed dated one-off is still caught up on (see [missedReminderFirings]). */
+const val REMINDER_CATCH_UP_MS = 24 * 3_600_000L
+
+/**
+ * MISSED, NOT DROPPED: every ARMED dated one-off whose moment has passed
+ * within [window] — the phone was off or asleep through it, or the
+ * reminder reached this device by sync after its moment. A one-off stands
+ * down when it fires, so one still armed after its moment never fired
+ * here; the engines fire it late rather than let it go silently (it was
+ * `nextAt` → null → nothing scheduled → no notification, ever).
+ * (item index, schedule index, moment), in the [ReminderItem.schedules]
+ * index space the engines' stand-down uses.
+ */
+fun missedReminderFirings(
+    items: List<ReminderItem>,
+    now: Long,
+    window: Long = REMINDER_CATCH_UP_MS,
+): List<Triple<Int, Int, Long>> = buildList {
+    items.forEachIndexed { i, item ->
+        if (!item.armed) return@forEachIndexed
+        item.schedules.forEachIndexed { j, s ->
+            val once = s.spec as? AlarmSpec.Once ?: return@forEachIndexed
+            if (!s.armed) return@forEachIndexed
+            val at = once.momentMs() ?: return@forEachIndexed
+            if (at <= now && now - at <= window) add(Triple(i, j, at))
+        }
+    }
+}

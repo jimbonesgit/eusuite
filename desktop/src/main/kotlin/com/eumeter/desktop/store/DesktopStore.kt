@@ -270,7 +270,7 @@ class DesktopStore(
     /** Parsed straight off a reader: a 12 MB record read as one String
      *  costs that String and its char array on top of the parse. */
     private fun parsedRecord(f: File): JSONObject? = cached(recordCache, f) { file ->
-        file.bufferedReader().use { JSONObject(org.json.JSONTokener(it)) }
+        file.bufferedReader().use { JSONObject(PooledTokener(it)) }
     }
 
     private fun parsedJournal(f: File): List<Pair<String, JSONObject>> =
@@ -377,11 +377,18 @@ class DesktopStore(
                 requestRecord = !roomMode,
             )
         }
-        val journalRows = liveJournals
-            .flatMap { f -> parsedJournal(f) } +
-            (archiveDir.listFiles() ?: emptyArray())
-                .filter { it.isFile && it.name.endsWith(".jsonl") }
-                .flatMap { f -> runCatching { Journal.parse(f.readText()) }.getOrDefault(emptyList()) }
+        val journalRows = liveJournals.flatMap { f -> parsedJournal(f) }
+        // THE ARCHIVE IS STREAMED, one line at a time, each row offered as
+        // it is read (docs/MEMORY_2026-12.md). It used to be read whole
+        // (readText) and every rolled row parsed into one list before any
+        // was offered: an 82 MB archive put ~700 MB on the heap for ~25 s
+        // at every start AND every reload a peer's write caused, and G1
+        // kept the grown heap. Streamed, a row that loses to data.json is
+        // garbage at once. Same rows, same order (after the live journals),
+        // same LWW; a file that breaks mid-read keeps the rows before the
+        // break instead of losing all of them.
+        val archiveFiles = (archiveDir.listFiles() ?: emptyArray())
+            .filter { it.isFile && it.name.endsWith(".jsonl") }
 
         var uidless = 0
         var maxStamp = 0L
@@ -405,6 +412,14 @@ class DesktopStore(
             }
         }
         for ((t, row) in journalRows) fresh[t]?.let { offer(it, row) }
+        for (f in archiveFiles) runCatching {
+            f.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val (t, row) = Journal.parseLine(line) ?: continue
+                    fresh[t]?.let { offer(it, row) }
+                }
+            }
+        }
 
         var changed = false
         synchronized(this) {
@@ -452,6 +467,26 @@ class DesktopStore(
                     (it.opt("id") as? Number)?.toLong() ?: 0L
                 } ?: 0L) + 1
                 changed = true
+            }
+            // ONE COPY OF EACH ROW (docs/MEMORY_2026-12.md). A peer's rewrite
+            // of data.json that changed nothing (eusync bringing the record
+            // back) leaves the tables holding the rows they had while the
+            // parse cache and latestSnapshot hold the new parse: the whole
+            // record twice, for as long as the app ran. Where the cached
+            // parse has the very version the table holds (same uid, same
+            // stamp), it is pointed at the table's instance and its own
+            // duplicate goes. Same version = same row; nothing read changes.
+            for ((_, src) in copies) {
+                for (t in tableKeys) {
+                    val arr = src.optJSONArray(t) ?: continue
+                    val map = tables[t] ?: continue
+                    for (i in 0 until arr.length()) {
+                        val row = arr.optJSONObject(i) ?: continue
+                        val uid = MergeCore.uidOf(row) ?: continue
+                        val held = map[uid] ?: continue
+                        if (held !== row && MergeCore.stampOf(held) == MergeCore.stampOf(row)) arr.put(i, held)
+                    }
+                }
             }
             uidlessRows = uidless
             SyncStamp.observe(maxStamp)

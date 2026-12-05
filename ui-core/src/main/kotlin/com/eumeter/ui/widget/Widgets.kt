@@ -123,7 +123,15 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // "Run now" path; its face says when it last ran here. Added from
     // "+ › More › A routine", never this list. Works on every device that
     // runs routines; a routine since deleted is ghosted.
-    ROUTINE("routine", "Routine", "Runs one of your routines — a tap runs it now");
+    ROUTINE("routine", "Routine", "Runs one of your routines — a tap runs it now"),
+    // A TILE THAT ONLY SHOWS (Jim, 2026-12-04: "a tile type thats like
+    // placeholder and just informative … showing information where we might
+    // not need data entry"). It records nothing and a tap does nothing: its
+    // colour and its bar follow whatever its person composes (the metric
+    // config's `tileChannels`, docs/TILE_COLOUR_CHANNELS.md), usually other
+    // tiles' goals. Works on every device. A build from before this kind
+    // reads it as an unknown widget and leaves it alone.
+    INFO("info", "Information", "Shows, never asks: a colour or a bar that follows your goals and other tiles");
 
     companion object {
         fun of(key: String?): WidgetKind? = entries.firstOrNull { it.key == key }
@@ -248,6 +256,20 @@ data class WidgetSpec(
      *  eumeter's tones, so the eumeter-tone mode leaves its icon alone
      *  (Jim, 2026-10-29). */
     val euFamily: Boolean get() = isEuFamily(packageName) || isEuFamily(desktopTarget)
+
+    /**
+     * THE FAMILY APP THIS TILE OPENS, on either device (eu-common EuApps.forTarget): a phone's
+     * package or a computer's program of the eu family, so a tile made on one device opens that
+     * app's own copy on the other with nothing linked by hand and nothing rewritten in the record.
+     * Only for the app kinds (an app, a program, a basic pointed at one); null for anything else.
+     */
+    val familyApp: com.eumeter.common.EuApps.App? get() =
+        if (kind == WidgetKind.APP || kind == WidgetKind.PROGRAM || kind.basic)
+            com.eumeter.common.EuApps.forTarget(packageName) ?: com.eumeter.common.EuApps.forTarget(desktopTarget)
+        else null
+
+    /** The Android package a phone opens: its own choice, else the family app's that a computer chose. */
+    val phonePackage: String get() = packageName.ifBlank { familyApp?.androidPackage.orEmpty() }
 
     fun toConfig(base: String? = null): String {
         val o = runCatching { JSONObject(base ?: "{}") }.getOrDefault(JSONObject())

@@ -35,6 +35,12 @@ class Hourly(
     val dew: FloatArray,
     val uv: FloatArray,
     val isDay: BooleanArray,
+    /**
+     * cm of fresh snow fallen in the hour ENDING at [time] (Open-Meteo `snowfall`); NaN = not given (a kept
+     * answer from before it was asked for, or a model without it). Its water is already IN [rain], which is
+     * all precipitation — rain, showers and melted snow — in mm: see [snowWater].
+     */
+    val snow: FloatArray = FloatArray(time.size) { Float.NaN },
 ) {
     val size: Int get() = time.size
 }
@@ -49,6 +55,8 @@ class Day(
     val sunrise: LocalDateTime?,
     val sunset: LocalDateTime?,
     val windMax: Float,
+    /** cm of fresh snow over the day (`snowfall_sum`); NaN = not given. Its water is in [rain]. */
+    val snow: Float = Float.NaN,
 )
 
 class Forecast(
@@ -133,6 +141,7 @@ fun parseForecast(json: String, fetchedAt: Long, source: Model? = null): Forecas
         dew = floats(h, "dew_point_2m", n),
         uv = floats(h, "uv_index", n),
         isDay = BooleanArray(n) { i -> day == null || i >= day.length() || day.isNull(i) || day.getInt(i) != 0 },
+        snow = floats(h, "snowfall", n),
     )
 
     val days = ArrayList<Day>()
@@ -143,6 +152,7 @@ fun parseForecast(json: String, fetchedAt: Long, source: Model? = null): Forecas
         val max = floats(d, "temperature_2m_max", m); val min = floats(d, "temperature_2m_min", m)
         val rain = floats(d, "precipitation_sum", m); val chance = floats(d, "precipitation_probability_max", m)
         val wind = floats(d, "wind_speed_10m_max", m)
+        val snow = floats(d, "snowfall_sum", m)
         val dc = col(d, "weather_code")
         fun stamp(key: String, i: Int): LocalDateTime? {
             val a = col(d, key) ?: return null
@@ -153,7 +163,7 @@ fun parseForecast(json: String, fetchedAt: Long, source: Model? = null): Forecas
             date = LocalDate.parse(dates.getString(i)),
             code = if (dc == null || i >= dc.length() || dc.isNull(i)) -1 else dc.getInt(i),
             max = max[i], min = min[i], rain = rain[i], rainChance = chance[i],
-            sunrise = stamp("sunrise", i), sunset = stamp("sunset", i), windMax = wind[i],
+            sunrise = stamp("sunrise", i), sunset = stamp("sunset", i), windMax = wind[i], snow = snow[i],
         )
     }
     return Forecast(

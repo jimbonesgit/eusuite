@@ -6,6 +6,7 @@ import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.ui.screens.home.HomeViewModel
+import com.eumeter.ui.goal.followingTileGoal
 import com.eumeter.ui.model.PanelBox
 import com.eumeter.ui.model.PanelEntry
 import com.eumeter.ui.model.PanelInputType
@@ -186,7 +187,10 @@ fun PanelWithMetrics.toPanelWithContent(): PanelWithContent = PanelWithContent(
     metricPositions         = metricPositions,
     metricDimState          = metricDimState,
     panelGoalResult         = panelGoalResult?.toShared(),
-)
+    metricFill              = metricFill,
+    // A compound tile with a built goal is drawn by it: the engine works it out
+    // beside the rule and leaves the choice to whoever draws (ui-core goal/GoalRecord).
+).followingTileGoal()
 
 // ── Transient UI state ──────────────────────────────────────────────────────
 

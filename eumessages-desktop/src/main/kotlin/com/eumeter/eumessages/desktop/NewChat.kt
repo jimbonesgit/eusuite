@@ -109,10 +109,10 @@ internal fun NewPane(store: Store, link: Link?, open: (Long) -> Unit, close: () 
         Spacer(Modifier.height(16.dp))
         Text("To", style = MaterialTheme.typography.titleSmall, color = c.primary)
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(name, { name = it; store.setPrefQuiet(NewChat.NAME, it) }, singleLine = true, label = { Text(if (label.isBlank()) "Name" else "Name, as $label shows it") },
+        com.eumeter.look.EuOutlinedTextField(name, { name = it; store.setPrefQuiet(NewChat.NAME, it) }, singleLine = true, label = { Text(if (label.isBlank()) "Name" else "Name, as $label shows it") },
             modifier = Modifier.fillMaxWidth().focusRequester(focus))
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(number, { number = it; store.setPrefQuiet(NewChat.NUMBER, it) }, singleLine = true, label = { Text("Number, with country code — as in +44 7700 900123") },
+        com.eumeter.look.EuOutlinedTextField(number, { number = it; store.setPrefQuiet(NewChat.NUMBER, it) }, singleLine = true, label = { Text("Number, with country code — as in +44 7700 900123") },
             supportingText = { Text("With a number, $label can be opened at this person's chat. Without one, you find them there.") },
             modifier = Modifier.fillMaxWidth())
         if (fits.isNotEmpty()) {

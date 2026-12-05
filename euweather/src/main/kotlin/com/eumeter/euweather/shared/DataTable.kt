@@ -199,7 +199,7 @@ private fun TableTools(
                 )
             }
         }
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = view.filter, onValueChange = { use(view.copy(filter = it)) }, singleLine = true,
             label = { Text("Filter rows") }, placeholder = { Text("e.g. ${filterExample(cols)}") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),

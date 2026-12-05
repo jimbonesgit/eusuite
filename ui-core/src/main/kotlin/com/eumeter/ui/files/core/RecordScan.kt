@@ -13,10 +13,37 @@ import java.io.Reader
  */
 object RecordScan {
 
-    /** What to count in a big array: rows grouped by [keyField] (a string), newest [timeField] (a number), rows whose [deadField] is set left out. */
-    data class TallySpec(val keyField: String, val timeField: String, val deadField: String = "deletedAt")
+    /**
+     * What to count in a big array: rows grouped by [keyField] (a string), newest [timeField] (a number), rows whose
+     * [deadField] is set left out. [resetField] (eumeter's `isReset`): such rows are blank slates, not versions —
+     * counted apart ([Tally.resets], [Tally.newestReset]). [groupField] (`sessionUid`): each key's rows also tallied
+     * by that field's value ([Tally.groups]; "" = none). [overlay]: newer copies of some rows by uid (a folder's
+     * journals, read first) — a row of the array with such a uid is weighed against its copy by `updatedAt` and
+     * only the newer is counted.
+     */
+    data class TallySpec(
+        val keyField: String, val timeField: String, val deadField: String = "deletedAt",
+        val resetField: String? = null, val groupField: String? = null,
+        val overlay: Map<String, org.json.JSONObject> = emptyMap(),
+    )
 
-    data class Tally(var count: Int = 0, var newest: Long = 0L)
+    /**
+     * One key's rows: [count] and [newest] of the live rows that are not resets, [first] the oldest of them;
+     * [resets] and [newestReset] of the blank slates; [groups] the same per [TallySpec.groupField] value.
+     */
+    data class Tally(
+        var count: Int = 0, var newest: Long = 0L, var first: Long = 0L,
+        var resets: Int = 0, var newestReset: Long = 0L,
+        var groups: HashMap<String, Tally>? = null,
+    ) {
+        internal fun add(time: Long, reset: Boolean, group: String?) {
+            if (reset) { resets++; if (time > newestReset) newestReset = time }
+            else { count++; if (time > newest) newest = time; if (first == 0L || time < first) first = time }
+            if (group != null) (groups ?: HashMap<String, Tally>().also { groups = it }).getOrPut(group) { Tally() }.add(time, reset, null)
+        }
+        /** The newest row is a blank slate: what eumeter shows now is empty. */
+        val emptyNow: Boolean get() = newestReset > 0L && newestReset >= newest
+    }
 
     class Result(val arrays: Map<String, String>, val tallies: Map<String, Map<String, Tally>>)
 
@@ -40,42 +67,73 @@ object RecordScan {
                 else -> skipValue(inp, v)
             }
         }
+        // a record without the array at all still has its overlay's rows (a journal written before any snapshot)
+        for ((k, spec) in tallies) if (k !in counted && spec.overlay.isNotEmpty()) counted[k] = tallyArray(In("]".reader()), spec)
         return Result(got, counted)
     }
 
     private fun tallyArray(inp: In, spec: TallySpec): HashMap<String, Tally> {
         val out = HashMap<String, Tally>()
-        while (true) {
-            val c = inp.skipWs() ?: return out
+        // the array's own copies of rows the overlay holds too (only those are kept, as their few fields)
+        class Seen(val key: String?, val time: Long, val dead: Boolean, val reset: Boolean, val group: String?, val stamp: Long)
+        val shadowed = HashMap<String, Seen>()
+        fun count(key: String?, time: Long, dead: Boolean, reset: Boolean, group: String?) {
+            if (key != null && !dead) out.getOrPut(key) { Tally() }.add(time, reset, if (spec.groupField != null) group.orEmpty() else null)
+        }
+        fun flag(tok: String) = tok != "null" && tok != "0" && tok != "false"
+        loop@ while (true) {
+            val c = inp.skipWs() ?: break
             when (c) {
-                ']' -> return out
-                ',' -> continue
+                ']' -> break@loop
+                ',' -> continue@loop
                 '{' -> {
-                    var key: String? = null; var time = 0L; var dead = false
+                    var key: String? = null; var time = 0L; var dead = false; var reset = false; var group: String? = null
+                    var uid: String? = null; var stamp = 0L
                     while (true) {
-                        var d = inp.skipWs() ?: return out
+                        var d = inp.skipWs() ?: break@loop
                         if (d == '}') break
-                        if (d == ',') d = inp.skipWs() ?: return out
+                        if (d == ',') d = inp.skipWs() ?: break@loop
                         if (d == '}') break
-                        if (d != '"') return out
+                        if (d != '"') break@loop
                         val f = readString(inp)
-                        if (inp.skipWs() != ':') return out
-                        val v = inp.skipWs() ?: return out
+                        if (inp.skipWs() != ':') break@loop
+                        val v = inp.skipWs() ?: break@loop
+                        val scalar = v != '"' && v != '{' && v != '['
                         when {
                             f == spec.keyField && v == '"' -> key = readString(inp)
-                            (f == spec.timeField || f == spec.deadField) && v != '"' && v != '{' && v != '[' -> {
+                            f == spec.groupField && v == '"' -> group = readString(inp).ifEmpty { null }
+                            f == "uid" && v == '"' && spec.overlay.isNotEmpty() -> uid = readString(inp)
+                            scalar && (f == spec.timeField || f == spec.deadField || f == spec.resetField || (f == "updatedAt" && spec.overlay.isNotEmpty())) -> {
                                 val tok = readToken(inp, v)
-                                if (f == spec.timeField) time = tok.toLongOrNull() ?: tok.toDoubleOrNull()?.toLong() ?: 0L
-                                else dead = tok != "null" && tok != "0" && tok != "false"
+                                val n = tok.toLongOrNull() ?: tok.toDoubleOrNull()?.toLong() ?: 0L
+                                when (f) {
+                                    spec.timeField -> time = n
+                                    spec.deadField -> dead = flag(tok)
+                                    spec.resetField -> reset = flag(tok)
+                                    else -> stamp = n
+                                }
                             }
                             else -> skipValue(inp, v)
                         }
                     }
-                    if (key != null && !dead) out.getOrPut(key) { Tally() }.let { t -> t.count++; if (time > t.newest) t.newest = time }
+                    if (uid != null && uid in spec.overlay) shadowed[uid] = Seen(key, time, dead, reset, group, stamp)
+                    else count(key, time, dead, reset, group)
                 }
                 else -> skipValue(inp, c)
             }
         }
+        // the overlay's rows: each counted once — the overlay's copy, unless the array's is newer (then that one)
+        for ((uid, row) in spec.overlay) {
+            val mine = shadowed[uid]
+            if (mine != null && mine.stamp > ((row.opt("updatedAt") as? Number)?.toLong() ?: 0L)) {
+                count(mine.key, mine.time, mine.dead, mine.reset, mine.group); continue
+            }
+            fun str(f: String?) = f?.let { (row.opt(it) as? String)?.ifEmpty { null } }
+            fun num(f: String) = (row.opt(f) as? Number)?.toLong() ?: 0L
+            fun on(f: String?) = f != null && when (val x = row.opt(f)) { is Boolean -> x; is Number -> x.toLong() != 0L; else -> false }
+            count(str(spec.keyField), num(spec.timeField), on(spec.deadField), on(spec.resetField), str(spec.groupField))
+        }
+        return out
     }
 
     private fun readToken(inp: In, first: Char): String {

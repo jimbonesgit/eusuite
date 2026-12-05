@@ -104,6 +104,12 @@ compose.desktop {
         // Memory budget 768m (docs/DESKTOP_INSTALL.md, "Memory budgets").
         @Suppress("UNCHECKED_CAST")
         jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("768m")
+        // IDLE MEMORY (Jim, 2026-11-30: "in background just sitting it can be using quite a lot"): measured idle, the
+        // Java heap was ~25 MB of a ~350 MB resident program; the most of the rest was the C library's malloc arenas
+        // (Skia's drawing, AWT, the JIT) holding memory already freed, which glibc keeps until asked. The JVM now gives
+        // it back every half minute (JDK 17.0.9+, a product flag; jcmd System.trim_native_heap showed −59 MB at once).
+        // Fewer compiler and GC threads: each keeps an arena of its own, and a file manager's work is not that heavy.
+        jvmArgs += listOf("-XX:TrimNativeHeapInterval=30000", "-XX:CICompilerCount=2", "-XX:ParallelGCThreads=2", "-XX:ConcGCThreads=1")
         javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Deb)

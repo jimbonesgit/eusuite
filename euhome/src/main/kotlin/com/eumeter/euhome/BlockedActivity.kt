@@ -93,6 +93,8 @@ class BlockedActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // edge to edge with the family's bars before anything is drawn (eu-look EuBars)
+        com.eumeter.look.euBarsAtStart(this)
         read(intent)
         savedInstanceState?.takeIf { it.getString("blockId") == blockId }?.let { st ->
             shownAt = st.getLong("shownAt", shownAt)
@@ -103,10 +105,8 @@ class BlockedActivity : ComponentActivity() {
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         setContent {
             val dark = com.eumeter.look.euDark()
-            LaunchedEffect(dark) {
-                val style = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }
+            // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
+            com.eumeter.look.EuBars(this@BlockedActivity, dark)
             EuFamily(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { com.eumeter.look.EuClockBar(window) { Screen() } }
             }

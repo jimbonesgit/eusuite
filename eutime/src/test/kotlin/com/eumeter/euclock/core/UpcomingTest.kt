@@ -57,4 +57,14 @@ class UpcomingTest {
         assertEquals("Water the plants", Upcoming.next(FamilyClock.Listing(0, listOf(one)), 0)!!.title)
         assertEquals("Water the plants", Upcoming.strip(FamilyClock.Listing(0, listOf(one)), 0, 24 * h, utc).single().title)
     }
+
+    /** A passed dated one-off is overdue, never "in 364 days" (Jim, 2026-11-30). */
+    @Test fun aPassedDatedOneOffIsOverdue() {
+        val due = java.util.Calendar.getInstance(utc).apply { clear(); set(2026, 10, 29, 17, 0, 0) }.timeInMillis
+        val t = FamilyClock.Time(17, 0, once = true, date = "2026-11-29")
+        assertEquals(due, Upcoming.overdueAt(t, due + 16 * h, utc))
+        assertNull(Upcoming.overdueAt(t, due - h, utc))
+        assertNull(Upcoming.overdueAt(FamilyClock.Time(17, 0, once = true), due + h, utc))
+        assertNull(Upcoming.overdueAt(FamilyClock.Time(17, 0), due + h, utc))
+    }
 }

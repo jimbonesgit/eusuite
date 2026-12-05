@@ -385,7 +385,9 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
      *  is fine, the default app for a kind seldom changes — and a refresh
      *  runs off the main thread, nudging the tiles when it lands. */
     private fun packageOf(spec: WidgetSpec): String? {
+        // a family app a computer chose counts as its phone copy (WidgetSpec.phonePackage)
         if (spec.packageName.isNotBlank()) return spec.packageName
+        spec.phonePackage.takeIf { it.isNotBlank() && installed(it) }?.let { return it }
         if (!spec.kind.basic) return null
         basicPackagesRev // subscribe: a refresh landing re-reads this
         val now = System.currentTimeMillis()
@@ -476,6 +478,7 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         kind.basic -> true
         kind == WidgetKind.FLASHLIGHT -> torchCamera != null
         kind == WidgetKind.APPS -> true
+        kind == WidgetKind.INFO -> true
         // The shade's switches open Android's own panels — every phone has them.
         kind in WidgetKind.quickSettings -> true
         // Power kinds act through euhome when it is there (Euhome.kt);
@@ -521,7 +524,8 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         WidgetKind.SHORTCUT -> spec.shortcutId.isNotBlank() && installed(spec.packageName)
         // A routine's tile works while its routine is here (record data: every device has it).
         WidgetKind.ROUTINE -> com.eumeter.ui.routine.RoutineTiles.runs(spec.routineUid)
-        else -> native(spec.kind) || installed(spec.packageName) || spec.url.isNotBlank()
+        // A FAMILY APP'S TILE made on a computer opens this phone's copy (WidgetSpec.phonePackage).
+        else -> native(spec.kind) || installed(spec.phonePackage) || spec.url.isNotBlank()
     }
 
     override fun torchOn(): Boolean = torch
@@ -558,16 +562,21 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         .also { if (it.isNotEmpty()) { apps = it; writeCachedApps(it) } }
 
     override fun iconFor(spec: WidgetSpec): ImageBitmap? {
-        if (!installed(spec.packageName)) return null
-        return iconOf(spec.packageName, px = 216)
+        val pkg = spec.phonePackage
+        if (!installed(pkg)) return null
+        return iconOf(pkg, px = 216)
     }
 
     override fun cachedIconFor(spec: WidgetSpec): ImageBitmap? =
-        if (installed(spec.packageName)) panelIcons[spec.packageName] else null
+        spec.phonePackage.let { pkg -> if (installed(pkg)) panelIcons[pkg] else null }
 
     override fun configure(metricId: Long, name: String, spec: WidgetSpec) {
+        val family = spec.familyApp
         // A routine tile whose routine is gone has nothing to link: say so; its gear removes it.
         if (spec.kind == WidgetKind.ROUTINE) Toast.makeText(context, "This routine no longer exists. Hold the tile to remove it.", Toast.LENGTH_SHORT).show()
+        // A family app's tile (made here or on a computer) whose app isn't on this phone: said plainly, as a family link says it.
+        else if (family != null && spec.kind == WidgetKind.APP && !installed(spec.phonePackage))
+            Toast.makeText(context, "${family.name} isn't on this phone", Toast.LENGTH_SHORT).show()
         else settings = Triple(metricId, name, spec)
     }
 
@@ -835,10 +844,11 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
             spec.kind in WidgetKind.quickSettings -> quickTap(spec.kind, name)
             // EUMETER, FROM INSIDE EUMETER: nothing to open — you're here
             // (Jim, 2026-10-30: "a little eumeter style and theme Easter egg").
-            spec.packageName == context.packageName -> hereEgg++
-            // A chosen app wins for every kind — a basic pointed at an app included.
-            installed(spec.packageName) -> {
-                if (!start(context.packageManager.getLaunchIntentForPackage(spec.packageName)))
+            spec.phonePackage == context.packageName -> hereEgg++
+            // A chosen app wins for every kind — a basic pointed at an app included,
+            // and a family app a computer chose (its phone copy, WidgetSpec.phonePackage).
+            installed(spec.phonePackage) -> {
+                if (!start(context.packageManager.getLaunchIntentForPackage(spec.phonePackage)))
                     Toast.makeText(context, "Couldn't open $name", Toast.LENGTH_SHORT).show()
             }
             spec.kind.basic -> {
@@ -1009,6 +1019,15 @@ fun PhoneWidgetSettings(metricId: Long, config: String?) {
     val scope = rememberCoroutineScope()
     var spec by remember(config) { mutableStateOf(WidgetSpec.parse(config)) }
     val current = spec ?: return
+    if (current.kind == WidgetKind.INFO) {
+        com.eumeter.ui.panel.InfoTileSettings(config, metricId) { next ->
+            scope.launch {
+                val m = repo.getMetricById(metricId) ?: return@launch
+                repo.updateMetric(m.copy(config = next))
+            }
+        }
+        return
+    }
     com.eumeter.ui.widget.WidgetSettingsSection(
         spec = current,
         linkedHere = host.available(current),

@@ -788,6 +788,11 @@ window.addEventListener("contextmenu", e => {
 }, true);
 
 arrangeButton.addEventListener("click", () => setArranging(true));
+// "Bring in a window": eubrowser's own list of the other programs' windows opens under the button; the one picked becomes this tab
+document.getElementById("windows").addEventListener("click", e => {
+  const r = e.currentTarget.getBoundingClientRect();
+  ask("Windows", { x: Math.round(r.left), y: Math.round(r.top) });
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !arranging && !drag && !dragged && !dialog.open && menu.hidden) load(); });
 
 // The first drawing waits for the browser's answer, so the page opens on the

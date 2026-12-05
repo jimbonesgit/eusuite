@@ -1,0 +1,213 @@
+package com.eumeter.eureferences
+
+/**
+ * One proposed change to a document: replace [oldText] at [start]..[end] with [newText], because [reason]. An
+ * insertion has start == end and an empty [oldText]. A proposal changes nothing until it is handed to
+ * [Corrections.apply].
+ */
+data class Edit(val start: Int, val end: Int, val oldText: String, val newText: String, val reason: String)
+
+/**
+ * Works out what would put a document right against the library, and applies only what it is told to. Nothing
+ * here writes to the document by itself: [propose] returns a list, the person (or the host program on their
+ * behalf) picks, [apply] takes exactly those.
+ */
+object Corrections {
+    /**
+     * Proposed edits for [text] in [style]: each citation that resolves to exactly one work of the library is
+     * written the way the style writes it, each entry of the reference list that is a work of the library is
+     * written out from the library, and cited works the list lacks are added. A citation or entry the program is
+     * not sure about is left alone and stays in the report ([Matcher.check]).
+     */
+    fun propose(text: String, library: ReferenceLibrary, style: Style): List<Edit> {
+        val report = Matcher.check(text, library)
+        val resolver = Resolver(library)
+        val edits = ArrayList<Edit>()
+
+        // each entry of the list as a work of the library, when exactly one is the same work
+        val entryWork = HashMap<Int, Work?>()
+        fun libraryWork(e: RefEntry): Work? = entryWork.getOrPut(e.index) {
+            if (e.work.doi.isNotEmpty()) library.byDoi(e.work.doi)?.let { return@getOrPut it }
+            library.works().filter { Works.same(e.work, it) }.singleOrNull()
+        }
+
+        // what the citation had wrong against the work it means: said in the reason, so that a changed year is never a surprise
+        fun slip(ref: CiteRef, w: Work): String {
+            if (ref.kind != CiteKind.AUTHOR_DATE) return ""
+            val said = ArrayList<String>()
+            if (ref.year != null && w.year != null && ref.year != w.year) said += "year ${ref.year} put right to ${w.year}"
+            for ((i, cited) in ref.authors.withIndex()) {
+                val listed = w.authors.getOrNull(i)?.family ?: break
+                if (!Names.sameFamily(cited, listed) && Names.nearFamily(cited, listed)) said += "name $cited put right to $listed"
+            }
+            return said.joinToString("; ")
+        }
+
+        // each reference in the text as a work of the library, with what had to be put right to get there
+        class Found(val work: Work, val note: String)
+        val troubled = report.issues.mapNotNull { it.ref }.toSet()
+        fun find(ref: CiteRef): Found? {
+            val direct = if (ref.kind == CiteKind.NUMBERED) Resolution.None else resolver.resolve(ref)
+            val entry = report.entryOf(ref)
+            val viaEntry = entry?.let(::libraryWork)
+            // The document's own list says what was meant, unless the citation only fitted its entry loosely and
+            // fits another work of the library exactly ("Smith 2018" beside a listed Smith 2019, with both in the library).
+            if (viaEntry != null && !(ref in troubled && direct is Resolution.One && direct.exact && direct.work != viaEntry)) return Found(viaEntry, slip(ref, viaEntry))
+            return if (direct is Resolution.One) Found(direct.work, slip(ref, direct.work)) else null
+        }
+
+        // a line break inside a citation or an entry is layout, not a difference
+        fun flat(s: String) = s.replace(Regex("\\s+"), " ").trim()
+
+        val found = LinkedHashMap<CiteRef, Found>()
+        for (c in report.citations) for (r in c.refs) find(r)?.let { found[r] = it }
+        val cited = found.values.map { it.work }.distinct()
+
+        // Numbers: a document already cited by number keeps its numbers; otherwise order of first mention.
+        val wasNumeric = report.citations.count { it.kind == CiteKind.NUMBERED } * 2 > report.citations.size
+        val numberOf = HashMap<Work, Int>()
+        if (style.numeric) {
+            if (wasNumeric) {
+                for ((r, f) in found) r.number?.let { numberOf.putIfAbsent(f.work, it) }
+                // a work this document cites only by name takes its entry's number, or the next free one
+                var next = maxOf(report.entries.size, report.entries.maxOfOrNull { it.label ?: 0 } ?: 0, numberOf.values.maxOrNull() ?: 0) + 1
+                for (w in cited) if (w !in numberOf) numberOf[w] = report.entries.firstOrNull { libraryWork(it) == w }?.let { it.label ?: (it.index + 1) } ?: next++
+            } else cited.forEachIndexed { i, w -> numberOf[w] = i + 1 }
+        }
+
+        // Year letters: two cited works that would read the same in the text get a and b, in title order.
+        val letterOf = HashMap<Work, String>()
+        if (!style.numeric) {
+            cited.groupBy { Formatter.authorsInText(it, style) + "|" + it.year }.values.filter { it.size > 1 }.forEach { same ->
+                same.sortedBy { Names.fold(it.title) }.forEachIndexed { i, w -> letterOf[w] = ('a' + i).toString() }
+            }
+        }
+        fun letter(w: Work): String? = letterOf[w]
+
+        // ---- the citations ----
+        for (c in report.citations) {
+            if (c.partial || c.refs.isEmpty()) continue
+            val works = c.refs.map { found[it] ?: return@map null }
+            if (works.any { it == null }) continue
+            // a number that stays the same number needs no rewriting, whatever its brackets look like
+            if (style.numeric && wasNumeric && c.kind == CiteKind.NUMBERED) continue
+            val first = works[0]!!.work
+            val new = when {
+                c.narrative && c.refs.size == 1 -> Formatter.narrative(first, style, numberOf[first], c.refs[0].locator, letter(first))
+                c.narrative -> continue
+                style.numeric && c.refs.all { it.locator.isBlank() && it.prefix.isBlank() } -> "[" + Formatter.numbers(works.map { numberOf[it!!.work] ?: 0 }) + "]"
+                // a number with a page or a lead-in word stands in a bracket of its own: "[5], see also [6, p. 2]"
+                style.numeric -> c.refs.mapIndexed { i, r ->
+                    val w = works[i]!!.work
+                    (if (r.prefix.isBlank()) "" else r.prefix.trim() + " ") + "[" + Formatter.inText(w, style, numberOf[w], r.locator) + "]"
+                }.joinToString(", ")
+                else -> Formatter.bracket(c.refs.mapIndexed { i, r ->
+                    val w = works[i]!!.work
+                    (if (r.prefix.isBlank()) "" else r.prefix.trim() + " ") + Formatter.inText(w, style, numberOf[w], r.locator, letter(w))
+                }, style)
+            }.let { if (c.superscript) " $it" else it }
+            if (flat(new) == flat(c.text)) continue
+            val notes = works.mapNotNull { it!!.note.ifEmpty { null } }
+            val why = when {
+                notes.isNotEmpty() -> notes.joinToString("; ")
+                c.kind == CiteKind.KEY -> "key resolved to " + works.joinToString("; ") { it!!.work.label() }
+                else -> "written in ${style.label} style"
+            }
+            edits += Edit(c.start, c.end, c.text, new, why)
+        }
+
+        // ---- the list ----
+        fun write(w: Work) = Formatter.entry(w, style, numberOf[w], letter(w))
+        val section = report.section
+        if (section == null || report.entries.isEmpty()) {
+            if (cited.isNotEmpty() && section == null) {
+                val ordered = if (style.numeric) cited.sortedBy { numberOf[it] ?: Int.MAX_VALUE } else cited.sortedBy(Formatter::sortKey)
+                val lead = if (text.endsWith("\n\n")) "" else if (text.endsWith("\n")) "\n" else "\n\n"
+                edits += Edit(text.length, text.length, "", lead + "References\n\n" + ordered.joinToString("\n") { write(it) } + "\n", "reference list added: ${cited.size} cited work${if (cited.size == 1) "" else "s"}")
+            }
+            return edits
+        }
+        val entries = report.entries
+        // new entries are set apart the way the list already sets its entries apart (a line, or a blank line)
+        val gap = if (entries.size >= 2) text.substring(entries[0].end, entries[1].start).filter { it == '\n' }.ifEmpty { "\n" } else "\n"
+        val listed = entries.mapNotNull { libraryWork(it) }.toSet()
+        val absent = cited.filter { it !in listed }
+
+        if (style.numeric != wasNumeric) {
+            // The order of the whole list changes with the kind of style (by number, or by name), so the list is
+            // proposed as one piece. Entries the library does not know are kept word for word.
+            class Row(val key: String, val number: Int, val line: String)
+            val rows = ArrayList<Row>()
+            val done = HashSet<Work>()
+            val strip = Regex("""^\s*(?:\[\d{1,3}\]|\(?\d{1,3}[.)])\s+""")
+            for (e in entries) {
+                val w = libraryWork(e)
+                val own = text.substring(e.start, e.end)
+                when {
+                    w == null -> rows += Row(Formatter.sortKey(e.work), Int.MAX_VALUE, if (style.numeric) own else strip.replace(own, ""))
+                    !done.add(w) -> {}
+                    style.numeric && numberOf[w] == null -> rows += Row(Formatter.sortKey(w), Int.MAX_VALUE, Formatter.entry(w, style, null, null))
+                    else -> rows += Row(Formatter.sortKey(w), numberOf[w] ?: 0, write(w))
+                }
+            }
+            for (w in absent) rows += Row(Formatter.sortKey(w), numberOf[w] ?: 0, write(w))
+            val ordered = if (style.numeric) rows.sortedBy { it.number } else rows.sortedBy { it.key }
+            val start = entries.first().start; val end = entries.last().end
+            val new = ordered.joinToString(gap) { it.line }
+            val kept = rows.count { it.number == Int.MAX_VALUE }
+            if (new != text.substring(start, end)) {
+                edits += Edit(start, end, text.substring(start, end), new, "list written in ${style.label} style, " + (if (style.numeric) "in order of first citation" else "in order of names") +
+                    (if (absent.isNotEmpty()) "; ${absent.size} cited work${if (absent.size == 1) "" else "s"} added" else "") +
+                    (if (style.numeric && kept > 0) "; $kept entr${if (kept == 1) "y" else "ies"} not cited or not in the library kept at the end unnumbered" else ""))
+            }
+            return edits
+        }
+
+        // Same kind of style as the document: each entry in its place.
+        for (e in entries) {
+            val w = libraryWork(e) ?: continue
+            val number = if (style.numeric) (e.label ?: (e.index + 1)) else null
+            val new = Formatter.entry(w, style, number, letter(w))
+            val old = text.substring(e.start, e.end)
+            if (flat(new) == flat(old)) continue
+            val diffs = Compare.differences(e.work.copy(doi = e.work.doi), w).filter { it.field in setOf("year", "authors", "doi") || (it.field == "title" && Names.titleSimilarity(it.old, it.new) < 0.8) }
+            val why = if (diffs.isEmpty()) "entry written in ${style.label} style" else diffs.joinToString("; ") { d -> if (d.old.isEmpty() || d.field == "authors") d.reason else "${d.reason}: ${d.old} → ${d.new}" }
+            edits += Edit(e.start, e.end, old, new, why)
+        }
+        for (w in absent) {
+            val reason = "entry added: ${w.label()} is cited but not in the list"
+            if (style.numeric) {
+                val at = entries.last().end
+                edits += Edit(at, at, "", gap + Formatter.entry(w, style, numberOf[w], null), reason)
+            } else {
+                // put where the alphabet puts it
+                val key = Formatter.sortKey(w)
+                val next = entries.firstOrNull { Formatter.sortKey(libraryWork(it) ?: it.work) > key }
+                if (next != null) edits += Edit(next.start, next.start, "", write(w) + gap, reason)
+                else edits += Edit(entries.last().end, entries.last().end, "", gap + write(w), reason)
+            }
+        }
+        return edits.sortedBy { it.start }
+    }
+
+    /**
+     * [text] with exactly the edits passed in applied, and nothing else. Refuses (IllegalArgumentException) an
+     * edit whose [Edit.oldText] is no longer what the document holds there, and edits that overlap: a proposal
+     * made for another state of the document must never land on this one.
+     */
+    fun apply(text: String, edits: List<Edit>): String {
+        // an insertion in front of a replaced stretch goes first, so the two do not count as overlapping
+        val ordered = edits.withIndex().sortedWith(compareBy({ it.value.start }, { it.value.end }, { it.index })).map { it.value }
+        var last = 0
+        for (e in ordered) {
+            require(e.start in 0..e.end && e.end <= text.length) { "edit outside the document: ${e.start}..${e.end}" }
+            require(text.substring(e.start, e.end) == e.oldText) { "the document no longer reads \"${e.oldText}\" at ${e.start}" }
+            require(e.start >= last) { "edits overlap at ${e.start}" }
+            last = e.end
+        }
+        val sb = StringBuilder(text.length + ordered.sumOf { it.newText.length })
+        var at = 0
+        for (e in ordered) { sb.append(text, at, e.start).append(e.newText); at = e.end }
+        return sb.append(text, at, text.length).toString()
+    }
+}

@@ -76,7 +76,14 @@ fun enrichPanels(
     val latestByMetric = entriesByMetric.mapValues { (_, entries) ->
         entries.filter { !it.isSummary }.maxByOrNull { it.timestamp }
     }
-    return panels.map { enrichOne(it, now, entriesByMetric, latestByMetric, goalExprEvaluator) }
+    val enriched = panels.map { enrichOne(it, now, entriesByMetric, latestByMetric, goalExprEvaluator) }
+    // Tile channels (TileChannels.kt), LAST and only on what a single tile
+    // draws: the compound aggregation and panel goals above keep the goal's
+    // own saturation, so a look chosen for one tile never changes whether
+    // another counts as done.
+    TileChoices.source = { tileChoicesOf(enriched) }
+    tileLiveOf(enriched, { entriesByMetric[it] ?: emptyList() }, goalExprEvaluator).let { live -> TileChoices.live = { live(it) } }
+    return applyTileLooks(enriched, { entriesByMetric[it] ?: emptyList() }, now, goalExprEvaluator)
 }
 
     private fun enrichOne(

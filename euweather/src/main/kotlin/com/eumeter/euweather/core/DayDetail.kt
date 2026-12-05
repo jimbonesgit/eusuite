@@ -27,6 +27,12 @@ class DayDetail(
     /** Where the day's wind comes FROM, degrees: the mean of the hours, each weighted by its speed. */
     val windFrom: Float,
     val models: List<ModelDay>,
+    /** cm of fresh snow in the day (the service's daily sum, else the hours'); NaN = not given. Its water is in [rain]. */
+    val snow: Float = Float.NaN,
+    /** The wettest hour's snow, cm, when it snowed then; NaN otherwise. */
+    val snowPeak: Float = Float.NaN,
+    /** What the day's precipitation was: "rain", "snow", "rain and snow" ([dayFallWord]). */
+    val kind: String = "rain",
 )
 
 /** What one model makes of a day: its highest and lowest hour and its rain, over [hours] hours it gives. */
@@ -47,11 +53,14 @@ fun dayDetail(f: Forecast, date: LocalDate, runs: List<ModelRun> = emptyList()):
     val hours = first until first + count
     val day = f.days.firstOrNull { it.date == date }
     val known = hours.filter { !h.rain[it].isNaN() }
+    val snowKnown = hours.filter { !h.snow.getOrElse(it) { Float.NaN }.isNaN() }
+    val snow = day?.snow?.takeIf { !it.isNaN() } ?: if (snowKnown.isEmpty()) Float.NaN else snowKnown.sumOf { h.snow[it].toDouble() }.toFloat()
     val peak = known.maxByOrNull { h.rain[it] }?.takeIf { h.rain[it] >= WET_MM }
     fun top(a: FloatArray) = hours.map { a[it] }.filter { !it.isNaN() }.maxOrNull() ?: Float.NaN
+    val rain = day?.rain?.takeIf { !it.isNaN() } ?: if (known.isEmpty()) Float.NaN else known.sumOf { h.rain[it].toDouble() }.toFloat()
     return DayDetail(
         date, first, count,
-        rain = day?.rain?.takeIf { !it.isNaN() } ?: if (known.isEmpty()) Float.NaN else known.sumOf { h.rain[it].toDouble() }.toFloat(),
+        rain = rain,
         wetHours = known.count { h.rain[it] >= WET_MM },
         rainPeak = peak?.let { h.rain[it] } ?: 0f,
         // rain[i] is the hour ENDING at time[i]: it started an hour before.
@@ -60,6 +69,9 @@ fun dayDetail(f: Forecast, date: LocalDate, runs: List<ModelRun> = emptyList()):
         windMax = day?.windMax?.takeIf { !it.isNaN() } ?: top(h.wind),
         gustMax = top(h.gusts),
         windFrom = meanDirection(hours.map { h.windDir[it] }, hours.map { h.wind[it] }),
+        snow = snow,
+        snowPeak = peak?.let { h.snow.getOrElse(it) { Float.NaN } } ?: Float.NaN,
+        kind = dayFallWord(Day(date, day?.code ?: -1, Float.NaN, Float.NaN, rain, Float.NaN, null, null, Float.NaN, snow)),
         models = runs.mapNotNull { r ->
             // A run laid on an earlier, shorter forecast (the moment after a new one arrives) has no such hours: unknown, not a crash.
             val t = hours.map { r.temp.getOrElse(it) { Float.NaN } }.filter { !it.isNaN() }

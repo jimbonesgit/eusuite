@@ -33,6 +33,7 @@ class FamilyOffers : EuOffers {
         return buildList {
             if (store.shareWithEumeter) add("use")
             add(com.eumeter.common.NotifBell.Through.METHOD)
+            add(com.eumeter.common.LinkFamily.IN)
             addAll(com.eumeter.seam.EuSwitches.OPS)
         }
     }
@@ -40,6 +41,13 @@ class FamilyOffers : EuOffers {
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
+        // eusync's Nearby hands over a line from the computer, or its msg channel going up / down (Link, riding);
+        // eusync alone, by the package Android names
+        if (method == com.eumeter.common.LinkFamily.IN) {
+            if (caller != com.eumeter.common.EuApps.EUSYNC.androidPackage) return null
+            Link.fromEusync(ctx, extras?.getString("line"), extras?.getString("event"))
+            return Bundle().apply { putBoolean("ok", true) }
+        }
         // eumeter's "What is recorded": Settings › Mirror › "Let eumeter record these", the same setter (eumeter alone)
         if (method in com.eumeter.seam.EuSwitches.OPS) {
             val store = Store.get(ctx)

@@ -25,13 +25,24 @@ fun rainAhead(f: Forecast, now: Int, hours: Int = WIDGET_RAIN_HOURS): Float {
     return if (known) sum else Float.NaN
 }
 
-/** The widget's rain line: "Next 6 h: 1.2 mm", "Next 6 h: dry", or nothing when it is not known. */
+/** The cm of snow in the same hours as [rainAhead]; NaN when the forecast gives no snowfall for any of them. */
+fun snowAhead(f: Forecast, now: Int, hours: Int = WIDGET_RAIN_HOURS): Float {
+    val h = f.hourly
+    var sum = 0f; var known = false
+    for (i in now + 1..minOf(now + hours, h.size - 1)) {
+        val c = h.snow.getOrElse(i) { Float.NaN }
+        if (!c.isNaN()) { sum += c; known = true }
+    }
+    return if (known) sum else Float.NaN
+}
+
+/** The widget's rain line: "Next 6 h: 1.2 mm", "Next 6 h: 2.5 cm snow", "Next 6 h: dry", or nothing when it is not known. */
 fun rainAheadText(f: Forecast, now: Int, units: Units, hours: Int = WIDGET_RAIN_HOURS): String {
     val mm = rainAhead(f, now, hours)
     return when {
         mm.isNaN() -> ""
         mm < 0.1f -> "Next $hours h: dry"
-        else -> "Next $hours h: ${units.rain(mm)}"
+        else -> "Next $hours h: ${com.eumeter.euweather.core.fallAmount(mm, snowAhead(f, now, hours), units)}"
     }
 }
 

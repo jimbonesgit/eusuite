@@ -49,7 +49,8 @@ private val door = FamilySocket("euview", offers = listOf(OpenArgs.OP_OPEN, com.
     when (op) {
         "show" -> { onUi { Session.open(OpenAsk(emptyList(), emptyList(), false)); SelfWindow.raise() }; FamilySocket.ok() }
         // this app's tabs shown in another family app's strip (docs/SHARED_TABS.md)
-        com.eumeter.desk.TabWire.OP -> if (Lending.ready) Lending.lender.answer(req) else FamilySocket.err("starting")
+        // its own tabs lent (Lending), other apps' tabs taken in (Guests): docs/SHARED_TABS.md §14
+        com.eumeter.desk.TabWire.OP -> if (Lending.ready) Guests.host.answer(req, lender = Lending.lender) else FamilySocket.err("starting")
         OpenArgs.OP_OPEN -> {
             val ask = OpenArgs.handed(req)
             // asked for by another family app, as a tab there: opened without this window coming forward
@@ -109,14 +110,28 @@ private fun run(ask: OpenAsk, waits: Boolean) = application {
 }
 
 /**
- * THE ONE WINDOW, its tabs on the family's strip (eu-look EuTabStrip) once
- * there are two. Every tab stays composed, so a file's unsaved typing, its
+ * THE ONE WINDOW, its tabs on the family's strip (eu-look FamilyTabs), always
+ * there with its + (Jim, 2026-11-26: a strip that appears only with a second
+ * tab hides where new tabs come from). Every tab stays composed, so a file's unsaved typing, its
  * page and its Back live on while another tab is up; only the tab on screen
  * is placed (drawn, clicked, sized to the window).
  */
+/** Other family apps' tabs in euview's strip, laid over its page while chosen (docs/SHARED_TABS.md §14); kept ones in euview's settings. */
+internal object Guests {
+    val extras = com.eumeter.look.StripExtras()
+    private val kept = java.io.File(com.eumeter.desk.XdgPaths.config, "euview/guests.json")
+    val host: com.eumeter.look.desk.HostTabs by lazy {
+        com.eumeter.look.desk.HostTabs("euview", extras, runCatching { kept.readText() }.getOrNull(), keep = { t -> runCatching { com.eumeter.common.SafeFile.writeText(kept, t) } }).also { h ->
+            extras.guestDrag = { id -> with(com.eumeter.look.desk.TabDragHelp) { tabDragOutFor(h, extras, id) } }
+            Runtime.getRuntime().addShutdownHook(Thread({ runCatching { h.closing() } }, "euview-guests"))
+        }
+    }
+}
+
 @Composable
 private fun EuviewWindow(win: Win) {
-    val state = rememberWindowState(size = DpSize(1000.dp, 780.dp), position = WindowPosition.PlatformDefault)
+    // made where it was left, so its first frame is there (eu-desk WindowMemory.opening)
+    val state = run { val o = remember { com.eumeter.desk.WindowMemory.opening("euview", 1000, 780, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp, (o.y ?: 0).dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = DpSize(o.width.dp, o.height.dp)) }
     // full screen and back to how the window was (floating or maximised)
     val before = remember { arrayOf(WindowPlacement.Floating) }
     LaunchedEffect(win.full) {
@@ -149,31 +164,34 @@ private fun EuviewWindow(win: Win) {
             window.addWindowListener(l)
             onDispose { window.removeWindowListener(l); if (Session.window === window) Session.window = null }
         }
+        com.eumeter.look.desk.HostTabsPlacing(Guests.host, window)
         // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
         com.eumeter.look.EuFamily(com.eumeter.look.euDark()) { com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) {
             // a tab of euview's own dropped back on its window comes home
-            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().tabDropTarget { Lending.dropped(it) }) { Tabs(win) }
+            // (another app's tab dropped here is taken in as a guest)
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().tabDropTarget { if (it.owner == "euview") Lending.dropped(it) else Guests.host.take(it.text()) }) { Tabs(win) }
         } }
     }
 }
 
-/** The strip (two tabs or more) over the tabs, each kept composed; only [shown] is placed. */
+/** The strip (always, from one tab) over the tabs, each kept composed; only [shown] is placed. (Internal: TabsKeptTest drives it.) */
 @Composable
-private fun Tabs(shown: Win) {
+internal fun Tabs(shown: Win) {
     val tabs = Session.windows
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     // a tab switch takes the caret out of the tab left, so its keys can't reach a tab nobody sees
     LaunchedEffect(shown.id) { runCatching { focus.clearFocus() } }
     androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
-        val extras = remember { com.eumeter.look.StripExtras().also { extras ->
-            extras.ownDrag = { i -> tabs.getOrNull(i)?.let { t -> androidx.compose.ui.Modifier.tabDragOut(t.id, { Lending.drag(t) }) { extras.dragsEnded++ } } ?: androidx.compose.ui.Modifier }
+        val extras = remember { Guests.extras.also { extras ->
+            extras.ownDrag = { i -> tabs.getOrNull(i)?.let { t -> androidx.compose.ui.Modifier.tabDragOut(t.id, { Lending.drag(t) }, me = "euview") { extras.dragsEnded++ } } ?: androidx.compose.ui.Modifier }
             extras.ownMenu = { i -> tabs.getOrNull(i)?.let { Lending.menu(it) }.orEmpty() }
         } }
-        if (tabs.size >= 2) androidx.compose.runtime.CompositionLocalProvider(com.eumeter.look.LocalStripExtras provides extras) { com.eumeter.look.FamilyTabs(
+        // (full screen is the page alone, as a lone tab's always was)
+        if (!shown.full) androidx.compose.runtime.CompositionLocalProvider(com.eumeter.look.LocalStripExtras provides extras) { com.eumeter.look.FamilyTabs(
             tabs = tabs.map { t -> com.eumeter.look.TabItem("win${t.id}", (if (t.unsaved) "• " else "") + (t.source?.name ?: "euview") + (t.lentTo?.let { " · in $it" } ?: "")) },
             selected = tabs.indexOf(shown),
             // pressing a tab that is in another app brings it home
-            onSelect = { i -> tabs.getOrNull(i)?.let { if (it.lentTo != null) Lending.bringHome(it) else Session.current = it } },
+            onSelect = { i -> extras.shown = null; tabs.getOrNull(i)?.let { if (it.lentTo != null) Lending.bringHome(it) else Session.current = it } },
             onClose = { i -> tabs.getOrNull(i)?.let { Session.requestClose(it) } },
             onNew = { Session.newTab() },
             onMove = { from, to -> Session.move(from, to) },

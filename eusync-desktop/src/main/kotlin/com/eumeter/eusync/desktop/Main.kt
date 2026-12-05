@@ -1236,6 +1236,9 @@ private fun stopLockHolders(lockFile: File): Boolean {
 }
 
 fun main(args: Array<String>) {
+    // `--send-clipboard` / `--send-file …` (the desktop entry's action, a shortcut the person binds):
+    // handed to the running eusync's Nearby over its family socket, then this copy leaves (nearby/Nearby.kt)
+    com.eumeter.eusync.desktop.nearby.Nearby.cli(args)?.let { kotlin.system.exitProcess(it) }
     // Single instance, whatever launched us — autostart at login, eumeter's
     // companion launch, a manual open (Jim: TWO tray squares after a
     // restart). The lock lives for the process. A second copy doesn't die
@@ -1355,14 +1358,23 @@ fun main(args: Array<String>) {
     // wedged-instance recovery above stay the single-instance guard; eumeter's
     // EusyncCall keeps the port for now (docs/INTEGRATION_BUILD.md stage 3).
     runCatching {
-        com.eumeter.desk.FamilySocket("eusync", offers = com.eumeter.desk.DeskSwitches.OPS + "open") { op, req ->
+        com.eumeter.desk.FamilySocket(
+            "eusync", offers = com.eumeter.desk.DeskSwitches.OPS + "open",
+            // the device link's offers come and go with its switches (docs/DEVICE_LINK.md)
+            liveOffers = { com.eumeter.eusync.desktop.nearby.Nearby.desk.liveOffers() },
+        ) { op, req ->
             // eumeter's "What is recorded": "Runs on its own" (DeskSwitchOffers)
             com.eumeter.desk.DeskSwitches.answer(op, req, DeskSwitchOffers.offers())?.let { return@FamilySocket it }
+            // Nearby, the device link eusync owns: linkStatus / linkSend / linkFile / linkCode / linkClipboard
+            com.eumeter.eusync.desktop.nearby.Nearby.desk.answer(op, req)?.let { return@FamilySocket it }
             // `open {link}` (an eu://eusync/… link, eu-desk FamilyOpen): eusync has one window and no tabs, so a
             // link only brings that window forward, never a second one
             if (op == "show" || op == "open") { showWindowRequests.value += 1; com.eumeter.desk.FamilySocket.ok() } else null
         }.start()
     }
+    // NEARBY: the device link with the person's phone, when they turned it on (nearby/NearbyDesk.kt)
+    com.eumeter.eusync.desktop.nearby.Nearby.showWindow = { showWindowRequests.value += 1 }
+    runCatching { com.eumeter.eusync.desktop.nearby.Nearby.desk.start() }
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eusync") { com.eumeter.look.EuTide.enabled = it }
     // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
@@ -1730,7 +1742,8 @@ private fun runApp(args: Array<String>) = application {
         Unit
     }
     var noTrayAtAll by remember { mutableStateOf(false) }
-    val windowState = rememberWindowState(width = 560.dp2p(), height = 720.dp2p())
+    // made where it was left, so its first frame is there (eu-desk WindowMemory.opening)
+    val windowState = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eusync", 560, 720, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp2p(), (o.y ?: 0).dp2p()) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = androidx.compose.ui.unit.DpSize(o.width.dp2p(), o.height.dp2p())) }
     val dorkTray = remember {
         // Any failure — no SNI host, missing native, packaging gap — lands on
         // the AWT fallback below instead of crashing at startup.
@@ -1841,6 +1854,24 @@ private fun runApp(args: Array<String>) = application {
     }
     if (dorkTray != null) {
         val (tray, statusItem) = dorkTray
+        // NEARBY'S TWO ITEMS, while Nearby is on (after "Full check"): what the person chooses to send to the phone
+        val nearbyOn by com.eumeter.eusync.desktop.nearby.Nearby.desk.version.collectAsState()
+        val nearbyItems = remember {
+            listOf(
+                dorkbox.systemTray.MenuItem("Send clipboard to phone") { com.eumeter.eusync.desktop.nearby.NearbyActions.sendClipboard() },
+                dorkbox.systemTray.MenuItem("Send a file to phone\u2026") { com.eumeter.eusync.desktop.nearby.NearbyActions.chooseAndSendFiles() },
+            )
+        }
+        val nearbyShown = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+        LaunchedEffect(nearbyOn) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val want = com.eumeter.eusync.desktop.nearby.Nearby.desk.home.on
+                    if (want && nearbyShown.compareAndSet(false, true)) nearbyItems.forEachIndexed { i, item -> tray.menu.add(item, 3 + i) }
+                    else if (!want && nearbyShown.compareAndSet(true, false)) nearbyItems.forEach { tray.menu.remove(it) }
+                }
+            }
+        }
         // ALL tray mutations run OFF the UI thread, and text only when it
         // actually changed. dorkbox hands these to GTK/dbusmenu, and the
         // Sept-7 wedge (every eusync thread futex-parked, gmain included,
@@ -2003,6 +2034,9 @@ private fun runApp(args: Array<String>) = application {
             onFullCheck = { doFullCheck() },
             onToggleWindow = { windowVisible = !windowVisible },
             onQuit = { exitApplication() },
+            nearby = com.eumeter.eusync.desktop.nearby.Nearby.desk.version.collectAsState().value.let { com.eumeter.eusync.desktop.nearby.Nearby.desk.home.on },
+            onSendClipboard = { com.eumeter.eusync.desktop.nearby.NearbyActions.sendClipboard() },
+            onSendFile = { com.eumeter.eusync.desktop.nearby.NearbyActions.chooseAndSendFiles() },
             onNoTray = { noTrayAtAll = true; windowVisible = true },
         )
     }
@@ -2191,6 +2225,11 @@ private fun EusyncWindow(manager: SyncManager) {
             )
             // No join-only side door (Jim): rooms are always in a house,
             // and the house is eumeter — set up first, rooms follow.
+            // NEARBY NEEDS NOTHING ELSE: no record, no account — a quiet fold, never a step
+            var nearbyOpen by remember { mutableStateOf(com.eumeter.eusync.desktop.nearby.Nearby.desk.home.on) }
+            com.eumeter.eusync.desktop.nearby.NearbyPairingCard()
+            TextButton(onClick = { nearbyOpen = !nearbyOpen }) { FoldLabel("Nearby: this computer and your phone", nearbyOpen) }
+            if (nearbyOpen) com.eumeter.eusync.desktop.nearby.NearbySection()
         }
     } else {
         MainView(
@@ -2483,7 +2522,7 @@ private fun EusyncWindow(manager: SyncManager) {
                                 color = Eu.OnSurfaceMuted,
                             )
                         }
-                        OutlinedTextField(yourName, { yourName = it },
+                        com.eumeter.look.EuOutlinedTextField(yourName, { yourName = it },
                             label = { EuLabel("Your name in this room") },
                             singleLine = true, modifier = Modifier.fillMaxWidth())
                         Text(
@@ -2579,7 +2618,7 @@ private fun EusyncWindow(manager: SyncManager) {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp2p()),
                 ) {
-                    OutlinedTextField(draft, { draft = it },
+                    com.eumeter.look.EuOutlinedTextField(draft, { draft = it },
                         label = { EuLabel("Your name here") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text(
@@ -2643,7 +2682,7 @@ private fun EusyncWindow(manager: SyncManager) {
                     val message = remember(code, room.name, room.recipe) {
                         InviteCodec.shareMessage(room.name, code, room.recipe, DeskPrefs.joinPage)
                     }
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         message, {}, readOnly = true,
                         modifier = Modifier.fillMaxWidth(),
                         label = { EuLabel("Send this") },
@@ -2681,6 +2720,7 @@ private fun MainView(
 ) {
     var settingsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+
     var conflictsOpen by remember { mutableStateOf(false) }
     val kind by manager.kind.collectAsState()
     var paused by remember { mutableStateOf(DeskPrefs.paused) }
@@ -2760,22 +2800,27 @@ private fun MainView(
     // Read from the MAIN record's folder. Shared rooms hold OTHER people's
     // devices, which is a different question from "what of mine is
     // connected" — the phone draws the same line.
-    var devices by remember { mutableStateOf<List<WriterNames.Device>>(emptyList()) }
+    var roster by remember { mutableStateOf<com.eumeter.eusync.core.DeviceRoster.Roster?>(null) }
     var scanningDevices by remember { mutableStateOf(false) }
     var devicesOpen by remember { mutableStateOf(false) }
+    /** "What gets synced": the record, what apps add to it, what is carried for them. */
+    var whatOpen by remember { mutableStateOf(false) }
     fun rescanDevices() {
         scanningDevices = true
         scanScope.launch {
             val found = withContext(Dispatchers.IO) {
                 val main = rooms.firstOrNull { it.kind == "main" && it.localDir.isNotBlank() }
-                if (main == null) emptyList()
+                // Sorted by whose (DeviceRoster, 2026-11-26): this person's
+                // own, the old ones apart, each shared room's people under
+                // that room — never "your devices".
+                if (main == null) null
                 else runCatching {
-                    WriterNames.devicesIn(
+                    com.eumeter.eusync.core.DeviceRoster.of(
                         FileTree(File(main.localDir)), DeskPrefs.eumeterWriterId(),
                     )
-                }.getOrDefault(emptyList())
+                }.getOrNull()
             }
-            devices = found
+            roster = found
             scanningDevices = false
         }
     }
@@ -2789,7 +2834,7 @@ private fun MainView(
      * different people at once must not clobber each other, and a dropped
      * revocation is a device that quietly keeps syncing.
      */
-    fun revokeDevice(d: WriterNames.Device, wipeLocal: Boolean) {
+    fun revokeDevice(d: com.eumeter.eusync.core.DeviceRoster.Entry, wipeLocal: Boolean) {
         val main = rooms.firstOrNull { it.kind == "main" && it.localDir.isNotBlank() } ?: run {
             manager.error.value = "No record folder to write the change into."
             return
@@ -2830,6 +2875,8 @@ private fun MainView(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp2p()),
         verticalArrangement = Arrangement.spacedBy(12.dp2p()),
     ) {
+        // a first Nearby link waiting on the codes, first of all (nothing shows when there is none)
+        com.eumeter.eusync.desktop.nearby.NearbyPairingCard()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource("eusync-icon.png"), null, Modifier.size(34.dp2p()))
             Spacer(Modifier.width(10.dp2p()))
@@ -2936,12 +2983,22 @@ private fun MainView(
             }) {
                 FoldLabel("Devices", devicesOpen)
             }
+            // The question people bring to eusync: "can it sync more than
+            // my record?" One place answers it (WhatSyncedSection).
+            TextButton(onClick = { whatOpen = !whatOpen }) {
+                FoldLabel("What gets synced", whatOpen)
+            }
+        }
+        if (whatOpen) {
+            WhatSyncedSection(carryingRecord = mainEntry != null, onSetUpRecord = onSetupRecord)
         }
         if (devicesOpen) {
             DevicesSection(
-                devices = devices,
+                roster = roster,
                 scanning = scanningDevices,
                 myDeviceName = DeskPrefs.userDeviceName.orEmpty(),
+                // /etc/hostname, never a lookup: nothing that can block runs on this thread
+                myHost = remember { runCatching { File("/etc/hostname").readText().trim() }.getOrNull()?.ifBlank { null } },
                 onRescan = { rescanDevices() },
                 // Renaming this device is the identity surface eusync
                 // already owns — send them there rather than growing a
@@ -3371,6 +3428,8 @@ private fun RoomCard(
 @Composable
 private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Unit) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp2p())) {
+        // Nearby: the device link with the person's phone (docs/DEVICE_LINK.md); needs no account
+        com.eumeter.eusync.desktop.nearby.NearbySection()
         // eumeter's "What is recorded" (docs/TRACKED.md), first as it is in
         // eumeter: every kind of data the eu apps keep or send, each with its
         // switch. Only when eumeter is on this computer.
@@ -3398,10 +3457,10 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                 )
                 var userDraft by remember { mutableStateOf(DeskPrefs.defaultUserName ?: "") }
                 var deviceDraft by remember { mutableStateOf(DeskPrefs.userDeviceName ?: "") }
-                OutlinedTextField(userDraft, { userDraft = it },
+                com.eumeter.look.EuOutlinedTextField(userDraft, { userDraft = it },
                     label = { EuLabel("Your name (default for rooms)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(deviceDraft, { deviceDraft = it },
+                com.eumeter.look.EuOutlinedTextField(deviceDraft, { deviceDraft = it },
                     label = { EuLabel("Device name (shown on your other devices)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = { DeskPrefs.setIdentity(userDraft, deviceDraft) }) {
@@ -3472,7 +3531,7 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                     }
                 }
                 if (connected && diagnosticsOpen) {
-                    OutlinedTextField(testId, { testId = it },
+                    com.eumeter.look.EuOutlinedTextField(testId, { testId = it },
                         label = { EuLabel("Drive sharing test: a file id picked on the phone") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = {
@@ -3499,7 +3558,7 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                         "in the eumeter app by themselves.",
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                 )
-                OutlinedTextField(interval, {
+                com.eumeter.look.EuOutlinedTextField(interval, {
                     interval = it
                     it.toIntOrNull()?.let { v -> DeskPrefs.syncIntervalMin = v }
                 // The tick is the QUICK pass (DeskPrefs.syncIntervalMin); the
@@ -3652,10 +3711,10 @@ private fun ConnectDriveDialog(
                             style = MaterialTheme.typography.labelSmall,
                             color = Eu.OnSurfaceMuted,
                         )
-                        OutlinedTextField(clientId, { clientId = it },
+                        com.eumeter.look.EuOutlinedTextField(clientId, { clientId = it },
                             label = { Text("Client id") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(clientSecret, { clientSecret = it },
+                        com.eumeter.look.EuOutlinedTextField(clientSecret, { clientSecret = it },
                             label = { Text("Client secret") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth())
                     }
@@ -3728,7 +3787,7 @@ private fun DriveFolderBrowser(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(newName, { newName = it },
+                    com.eumeter.look.EuOutlinedTextField(newName, { newName = it },
                         label = { Text("New folder") }, singleLine = true,
                         modifier = Modifier.weight(1f))
                     TextButton(onClick = {
@@ -3770,12 +3829,12 @@ private fun WebDavFormDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp2p()),
                 ) {
-                OutlinedTextField(url, { url = it },
+                com.eumeter.look.EuOutlinedTextField(url, { url = it },
                     label = { Text("Folder URL (https://…/eumeter)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(user, { user = it }, label = { EuLabel("Username (optional)") },
+                com.eumeter.look.EuOutlinedTextField(user, { user = it }, label = { EuLabel("Username (optional)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(secret, { secret = it },
+                com.eumeter.look.EuOutlinedTextField(secret, { secret = it },
                     label = { Text("Password / token (optional)") }, singleLine = true,
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth())
@@ -3861,9 +3920,9 @@ private fun JoinDialog(
                         "server URL all work.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(text, { text = it }, label = { EuLabel("Invite") },
+                com.eumeter.look.EuOutlinedTextField(text, { text = it }, label = { EuLabel("Invite") },
                     modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(yourName, { yourName = it },
+                com.eumeter.look.EuOutlinedTextField(yourName, { yourName = it },
                     label = { EuLabel("Your name in this room") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text(
@@ -3923,15 +3982,15 @@ private fun HostDialog(
                         }
                     }
                 } else {
-                    OutlinedTextField(name, { name = it }, label = { EuLabel("Room name") },
+                    com.eumeter.look.EuOutlinedTextField(name, { name = it }, label = { EuLabel("Room name") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
-                OutlinedTextField(url, { url = it },
+                com.eumeter.look.EuOutlinedTextField(url, { url = it },
                     label = { EuLabel("Folder URL (https://…/rooms/my-room)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(user, { user = it }, label = { EuLabel("Username (optional)") },
+                com.eumeter.look.EuOutlinedTextField(user, { user = it }, label = { EuLabel("Username (optional)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(secret, { secret = it },
+                com.eumeter.look.EuOutlinedTextField(secret, { secret = it },
                     label = { Text("Password / token (optional)") }, singleLine = true,
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth())

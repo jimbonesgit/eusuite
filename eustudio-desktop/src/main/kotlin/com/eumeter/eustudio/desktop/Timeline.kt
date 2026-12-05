@@ -1,0 +1,296 @@
+package com.eumeter.eustudio.desktop
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.HorizontalScrollbar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOut
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.eumeter.eustudio.Describe
+import com.eumeter.eustudio.LoopRange
+import com.eumeter.eustudio.Placement
+import com.eumeter.eustudio.Track
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuMouseTooltip
+
+private val HEAD = 176.dp
+private val RULER = 22.dp
+private val ROW = 44.dp
+
+/**
+ * THE ARRANGEMENT: the tracks as rows, the patterns as blocks along the
+ * beats. A block is dragged to move it (to another row too), by its right
+ * edge to make it play longer (the pattern repeats) or shorter; a double
+ * click on a row places the chosen pattern there; the right button removes a
+ * block. On the ruler a click moves the playhead and a drag marks the part
+ * that goes round.
+ */
+@Composable
+fun Timeline(s: Studio, modifier: Modifier = Modifier) {
+    val p = s.project ?: return
+    var zoom by remember { mutableStateOf(18f) }
+    val hs = rememberScrollState()
+    val vs = rememberScrollState()
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            EuMouseTooltip("Double-click a row to place the chosen pattern. Drag a block to move it, its right edge to repeat or cut it; the right button removes it. On the ruler: click to move the playhead, drag to mark what goes round.") {
+                Text("Timeline", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Gap(4.dp)
+            var adding by remember { mutableStateOf(false) }
+            Box {
+                IconAct(Icons.Outlined.Add, "Add a track") { adding = true }
+                DropdownMenu(adding, { adding = false }) {
+                    EuMenuItem({ Text("A wave to draw") }, { adding = false; s.addWaveTrack() })
+                    EuMenuItem({ Text("A drum kit") }, { adding = false; s.addKitTrack() })
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            s.placed?.let { pl ->
+                SelectionContainer {
+                    Text("${p.patterns[pl.pattern]?.name ?: pl.pattern} · ${Describe.barBeat(p, pl.at)}, ${num(p.lengthOf(pl) / p.barBeats)} bars",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                TextButton({ s.removePlacement(pl) }) { EuLabel("Remove from timeline", color = MaterialTheme.colorScheme.error) }
+            }
+            IconAct(Icons.Outlined.ZoomOut, "Show more bars", enabled = zoom > 6f) { zoom = maxOf(6f, zoom / 1.3f) }
+            IconAct(Icons.Outlined.ZoomIn, "Show fewer bars, larger", enabled = zoom < 80f) { zoom = minOf(80f, zoom * 1.3f) }
+        }
+        Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(vs)) {
+            Column(Modifier.width(HEAD)) {
+                Spacer(Modifier.height(RULER))
+                for (t in p.tracks) TrackHead(s, t)
+            }
+            Box(Modifier.weight(1f).horizontalScroll(hs)) { Blocks(s, zoom) }
+        }
+        HorizontalScrollbar(rememberScrollbarAdapter(hs), Modifier.fillMaxWidth().padding(start = HEAD).height(8.dp))
+    }
+}
+
+@Composable
+private fun TrackHead(s: Studio, t: Track) {
+    val chosen = s.trackId == t.id
+    Row(
+        Modifier.height(ROW).fillMaxWidth().background(if (chosen) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .clickable { s.selectTrack(t.id) }.padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(t.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Letter("M", "Mute", t.mute) { s.setTrack(t.copy(mute = !t.mute)) }
+        Letter("S", "Solo: only the soloed tracks sound", t.solo) { s.setTrack(t.copy(solo = !t.solo)) }
+        IconAct(Icons.Outlined.Add, "Place the chosen pattern on this track, after what it already plays", size = 26.dp) { s.placeAtEnd(t.id) }
+    }
+}
+
+/** A one-letter switch (M, S): lit in the accent when on. */
+@Composable
+private fun Letter(letter: String, label: String, on: Boolean, onClick: () -> Unit) {
+    EuMouseTooltip(label) {
+        Box(
+            Modifier.padding(horizontal = 2.dp).size(22.dp).clip(RoundedCornerShape(4.dp))
+                .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Text(letter, style = MaterialTheme.typography.labelSmall, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+private enum class Hold { NONE, MOVE, LENGTH, RULER }
+
+@Composable
+private fun Blocks(s: Studio, zoom: Float) {
+    val p = s.project ?: return
+    val d = LocalDensity.current
+    val ppb = with(d) { zoom.dp.toPx() }
+    val ruler = with(d) { RULER.toPx() }
+    val row = with(d) { ROW.toPx() }
+    val bar = p.barBeats
+    // always room to the right of the last block to put the next one
+    val beats = maxOf(p.endBeats + bar * 8, bar * 24)
+    val colors = MaterialTheme.colorScheme
+    val tm = rememberTextMeasurer()
+    val small = TextStyle(fontSize = 11.sp, color = colors.onSurfaceVariant)
+
+    var hold by remember { mutableStateOf(Hold.NONE) }
+    var grab by remember { mutableStateOf(0.0) }
+    var rulerFrom by remember { mutableStateOf(0.0) }
+    var marking by remember { mutableStateOf<LoopRange?>(null) }
+    var lastClick by remember { mutableStateOf(0L) }
+    var lastAt by remember { mutableStateOf(Offset.Zero) }
+
+    fun beatAt(x: Float) = (x / ppb).toDouble()
+    fun rowAt(y: Float) = ((y - ruler) / row).toInt()
+
+    Box(Modifier.size(with(d) { (beats * ppb).toFloat().toDp() }, RULER + ROW * p.tracks.size)) {
+        Canvas(Modifier.matchParentSize().press(
+            onDown = { at, secondary ->
+                val b = beatAt(at.x)
+                if (at.y < ruler) {
+                    if (secondary) { s.setLoop(null); false }
+                    else { hold = Hold.RULER; rulerFrom = Math.round(b).toDouble(); marking = null; true }
+                } else {
+                    val t = p.tracks.getOrNull(rowAt(at.y))
+                    if (t == null) false else {
+                        s.selectTrack(t.id)
+                        val hit = p.arrangement.lastOrNull { it.track == t.id && b >= it.at && b < it.at + p.lengthOf(it) }
+                        when {
+                            hit != null && secondary -> { s.removePlacement(hit); false }
+                            hit != null -> {
+                                s.placed = hit; s.patternId = hit.pattern
+                                val endX = ((hit.at + p.lengthOf(hit)) * ppb).toFloat()
+                                hold = if (at.x > endX - 7 * d.density) Hold.LENGTH else Hold.MOVE
+                                grab = b - hit.at
+                                true
+                            }
+                            else -> {
+                                val now = System.currentTimeMillis()
+                                if (now - lastClick < 450 && (at - lastAt).getDistance() < 8 * d.density) { lastClick = 0; s.place(t.id, Math.floor(b / bar) * bar) }
+                                else { lastClick = now; lastAt = at; s.placed = null }
+                                false
+                            }
+                        }
+                    }
+                }
+            },
+            onMove = { at ->
+                val b = beatAt(at.x)
+                val cur = s.placed
+                when (hold) {
+                    Hold.MOVE -> if (cur != null) {
+                        val t = p.tracks.getOrNull(rowAt(at.y))?.id ?: cur.track
+                        val to = cur.copy(at = maxOf(0.0, Math.round(b - grab).toDouble()), track = t)
+                        if (to != cur) { s.replacePlacement(cur, to, save = false); s.trackId = t }
+                    }
+                    Hold.LENGTH -> if (cur != null) {
+                        val to = cur.copy(length = maxOf(1.0, Math.round(b - cur.at).toDouble()))
+                        if (to != cur) s.replacePlacement(cur, to, save = false)
+                    }
+                    Hold.RULER -> {
+                        val to = maxOf(0.0, Math.round(b).toDouble())
+                        marking = if (to != rulerFrom) LoopRange(minOf(rulerFrom, to), maxOf(rulerFrom, to)) else null
+                    }
+                    Hold.NONE -> {}
+                }
+            },
+            onUp = { moved ->
+                when (hold) {
+                    Hold.MOVE, Hold.LENGTH -> s.commit()
+                    Hold.RULER -> {
+                        val m = marking
+                        if (moved && m != null) { s.setLoop(m); if (!s.looping) s.toggleLoop() } else s.seek(rulerFrom)
+                        marking = null
+                    }
+                    Hold.NONE -> {}
+                }
+                hold = Hold.NONE
+            },
+        )) {
+            // rows, and the bar lines through them
+            p.tracks.forEachIndexed { k, t ->
+                if (t.id == s.trackId) drawRect(colors.surfaceVariant.copy(alpha = 0.5f), Offset(0f, ruler + k * row), Size(size.width, row))
+                drawLine(colors.outline, Offset(0f, ruler + (k + 1) * row), Offset(size.width, ruler + (k + 1) * row))
+            }
+            val barPx = (bar * ppb).toFloat()
+            // bar numbers as often as they fit
+            val every = generateSequence(1) { it * 2 }.first { it * barPx >= 34 * density }
+            var n = 0
+            while (n * barPx < size.width) {
+                val x = n * barPx
+                drawLine(colors.outline.copy(alpha = if (n % every == 0) 1f else 0.5f), Offset(x, if (n % every == 0) 0f else ruler), Offset(x, size.height))
+                if (n % every == 0) drawText(tm.measure((n + 1).toString(), small), topLeft = Offset(x + 4 * density, 3 * density))
+                n++
+            }
+            // what goes round
+            (marking ?: p.loop)?.let { l ->
+                drawRect(colors.primary.copy(alpha = if (s.looping || marking != null) 0.45f else 0.18f), Offset((l.from * ppb).toFloat(), 0f), Size(((l.to - l.from) * ppb).toFloat(), ruler))
+            }
+            // the blocks
+            val anySolo = p.tracks.any { it.solo }
+            for (pl in p.arrangement) {
+                val k = p.tracks.indexOfFirst { it.id == pl.track }
+                if (k < 0) continue
+                val t = p.tracks[k]
+                val pat = p.patterns[pl.pattern]
+                val len = p.lengthOf(pl)
+                val x = (pl.at * ppb).toFloat(); val w = (len * ppb).toFloat() - 1f
+                val y = ruler + k * row + 3 * density; val h = row - 6 * density
+                val quiet = t.mute || (anySolo && !t.solo)
+                val chosen = pl == s.placed
+                val base = if (quiet) colors.onSurfaceVariant else colors.primary
+                drawRoundRect(base.copy(alpha = if (chosen) 0.5f else 0.28f), Offset(x, y), Size(w, h), CornerRadius(4 * density))
+                drawRoundRect(base.copy(alpha = if (chosen) 1f else 0.6f), Offset(x, y), Size(w, h), CornerRadius(4 * density), style = Stroke(if (chosen) 1.5f * density else 1f))
+                if (pat != null && pat.length > 0) {
+                    // the notes in small, and a tick wherever the pattern begins again
+                    val lo = pat.notes.minOfOrNull { it.pitch } ?: 0
+                    val hi = maxOf(lo + 1, pat.notes.maxOfOrNull { it.pitch } ?: 1)
+                    var rep = 0
+                    while (rep * pat.length < len) {
+                        val at = rep * pat.length
+                        if (rep > 0) drawLine(base.copy(alpha = 0.7f), Offset(x + (at * ppb).toFloat(), y), Offset(x + (at * ppb).toFloat(), y + 6 * density))
+                        for (note in pat.notes) {
+                            if (note.start >= pat.length || at + note.start >= len) continue
+                            val nx = x + ((at + note.start) * ppb).toFloat()
+                            val nw = ((minOf(at + note.start + note.length, len) - at - note.start) * ppb).toFloat().coerceAtLeast(2f)
+                            val ny = y + h - 5 * density - (note.pitch - lo).toFloat() / (hi - lo) * (h - 22 * density)
+                            drawRect(base, Offset(nx, ny), Size(nw - 1f, 2 * density))
+                        }
+                        rep++
+                    }
+                }
+                if (w > 24 * density) drawText(
+                    tm.measure(pat?.name ?: pl.pattern, small.copy(color = colors.onSurface), overflow = TextOverflow.Ellipsis, maxLines = 1,
+                        constraints = Constraints(maxWidth = (w - 8 * density).toInt().coerceAtLeast(1))),
+                    topLeft = Offset(x + 5 * density, y + 2 * density),
+                )
+            }
+        }
+        // the playhead on a layer of its own: while playing, only this is drawn again each frame
+        Canvas(Modifier.matchParentSize()) {
+            val x = (s.beat * ppb).toFloat()
+            drawLine(colors.onSurface, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f * density)
+        }
+    }
+}

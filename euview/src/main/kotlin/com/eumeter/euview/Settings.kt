@@ -179,7 +179,8 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
             Section("Text size") {
                 Chips(TextSize.entries, s.textSize, { it.label }) { v -> store.update { it.copy(textSize = v) } }
                 Text(
-                    "Know thyself.",
+                    // the sample line is euview's own (eumeter's is "know thyself"; Jim, 2026-11-26)
+                    com.eumeter.common.EuApps.EUVIEW.motto.replaceFirstChar { it.uppercase() } + ".",
                     style = MaterialTheme.typography.bodyLarge.let { st -> st.copy(fontSize = st.fontSize * s.textSize.scale) },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),

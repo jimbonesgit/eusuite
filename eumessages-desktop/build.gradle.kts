@@ -16,6 +16,8 @@ kotlin {
     // THE FAMILY'S LOOK (eu-look/kotlin, compiled here as source): the tide
     // (grounds follow the day and the seasons) and the settings row for it.
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // the family's desktop look: tabs shared between the apps (docs/SHARED_TABS.md §14)
+    sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
     // MAIL AS EUMESSAGES SHOWS IT (docs/EUMAIL.md §9): the phone's plain rules and shared screens, one copy
     // (MailView: the choices, eumail's shapes, the mix; MailParts: a thread's row, Settings › Mail's pieces)
     sourceSets["main"].kotlin.srcDir("../eumessages/src/main/kotlin/com/eumeter/eumessages/shared")
@@ -87,7 +89,8 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
 compose.desktop {
     application {
         mainClass = "com.eumeter.eumessages.desktop.MainKt"
-        jvmArgs += listOf("-Dawt.application.name=eumessages")
+        // --add-opens: the window opens where it was left without a wrong first frame (eu-desk WindowMemory.seedInsets)
+        jvmArgs += listOf("-Dawt.application.name=eumessages", "--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED")
         // Memory budget 512m (docs/DESKTOP_INSTALL.md, "Memory budgets").
         @Suppress("UNCHECKED_CAST")
         jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("512m")

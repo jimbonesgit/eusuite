@@ -1,5 +1,7 @@
 package com.eumeter.eumessages.desktop
 
+import com.eumeter.eumessages.Calls
+
 import com.eumeter.common.Reactions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +47,8 @@ data class Msg(
     val react: String? = null, val reactTo: Long? = null,
     /** How a message written here stands ([SendState]); [note] = why it did not go, or where it was handed. */
     val state: Int = SendState.SENT, val note: String = "",
+    /** A CALL, not a message (the shared Calls rules): the call as last seen. Null = a message. */
+    val call: com.eumeter.eumessages.Calls.Call? = null,
 )
 
 /**
@@ -133,9 +137,11 @@ class Store(val home: File) {
         if ("send_state" !in cols) {
             x("ALTER TABLE msg ADD COLUMN send_state INTEGER NOT NULL DEFAULT 0"); x("ALTER TABLE msg ADD COLUMN send_note TEXT NOT NULL DEFAULT ''")
         }
+        // 9: a row that is a CALL carries it (shared Calls, the phone's v13): one row per call, updated as it goes on
+        if ("call" !in cols) x("ALTER TABLE msg ADD COLUMN call TEXT")
         // conversations deleted and still inside their Undo time (deleteConv); their messages wait under -id
         x("CREATE TABLE IF NOT EXISTS gone_conv AS SELECT * FROM conv WHERE 0")
-        x("PRAGMA user_version=8")
+        x("PRAGMA user_version=9")
     }
 
     /**
@@ -151,6 +157,7 @@ class Store(val home: File) {
             for (c in cut) relast(c)
         }
         for (g in q("SELECT id FROM gone_conv") { buildList { while (it.next()) add(it.getLong(1)) } }) purgeConv(g)
+        settleCalls()
         q("SELECT media FROM msg WHERE conv<0 AND media IS NOT NULL") { while (it.next()) File(mediaDir, it.getString(1)).delete() }
         x("DELETE FROM msg WHERE conv<0")
         // made afresh, so it always has the conversation table's columns of this version
@@ -360,6 +367,55 @@ class Store(val home: File) {
         else x("UPDATE conv SET last_text='', last_sender='', last_out=0 WHERE id=?", conv)
     }
 
+    // ── calls (the shared Calls rules: routed, never carried) ───────────────
+
+    /**
+     * Lands a call heard on the bus, in the conversation with that person (by name, as the desktop knows them), as
+     * ONE row per call (Calls.place): seen again, it updates its row. A missed call is news (unread); one ringing or
+     * under way is not (the program rings for itself). Returns the row.
+     */
+    fun ingestCall(pkg: String, title: String, group: Boolean, c: com.eumeter.eumessages.Calls.Call, at: Long): Long {
+        val row = tx {
+            x("INSERT OR IGNORE INTO source(pkg, included) VALUES(?, 1)", pkg)
+            var conv = long("SELECT id FROM conv WHERE pkg=? AND title=? ORDER BY last_time DESC LIMIT 1", pkg, title)
+            if (conv < 0) conv = long("SELECT id FROM conv WHERE pkg=? AND key=?", pkg, "t:$title")
+            if (conv < 0) conv = x("INSERT INTO conv(pkg, key, title, grp) VALUES(?, ?, ?, ?)", pkg, "t:$title", title, group)
+            val kept = q("SELECT id, time, call FROM msg WHERE conv=? AND call IS NOT NULL ORDER BY time DESC, id DESC LIMIT 6", conv) {
+                buildList<Calls.Kept> { while (it.next()) Calls.decode(it.getString(3))?.let { k -> add(Calls.Kept(it.getLong(1), it.getLong(2), k)) } }
+            }
+            val place = Calls.place(kept, c, at)
+            val before = kept.firstOrNull { it.id == place.update }?.call
+            val call = place.call
+            val sender = if (call.out) "" else call.who
+            val row = place.update?.also { x("UPDATE msg SET call=?, text=?, sender=?, out=? WHERE id=?", Calls.encode(call), Calls.line(call), sender, call.out, it) }
+                ?: x("INSERT INTO msg(conv, sender, text, time, out, call) VALUES(?, ?, ?, ?, ?, ?)", conv, sender, Calls.line(call), at, call.out, Calls.encode(call))
+            relast(conv)
+            if (Calls.isNews(before, call) && conv != openConv) {
+                val quiet = long("SELECT notify FROM conv WHERE id=?", conv, none = 0) == 1L
+                x(if (quiet) "UPDATE conv SET unread=unread+1 WHERE id=?" else "UPDATE conv SET unread=unread+1, archived=0 WHERE id=?", conv)
+            }
+            row
+        }
+        bump()
+        return row
+    }
+
+    /** A call's notification closed: a call still ringing or under way is over; a missed one stays missed. */
+    fun endCall(row: Long) {
+        val (conv, call) = q("SELECT conv, call FROM msg WHERE id=?", row) { if (it.next()) it.getLong(1) to Calls.decode(it.getString(2)) else null } ?: return
+        call ?: return
+        val over = Calls.ended(call)
+        if (over == call) return
+        tx { x("UPDATE msg SET call=?, text=? WHERE id=?", Calls.encode(over), Calls.line(over), row); relast(conv) }
+        bump()
+    }
+
+    /** At start: a call left ringing or under way by the last run ended while nobody listened. */
+    fun settleCalls() {
+        val live = q("SELECT id, call FROM msg WHERE call IS NOT NULL AND conv>0") { buildList { while (it.next()) if (Calls.decode(it.getString(2))?.live == true) add(it.getLong(1)) } }
+        for (r in live) endCall(r)
+    }
+
     /** The conversations holding a message that did not go, with its words: the inbox says so on their rows. */
     fun notSent(): Map<Long, String> = q("SELECT conv, text FROM msg WHERE send_state=${SendState.FAILED} AND conv>0 ORDER BY time, id") {
         buildMap { while (it.next()) put(it.getLong(1), it.getString(2)) }
@@ -368,9 +424,9 @@ class Store(val home: File) {
     /** One message, taken out (Delete on its bubble; Retry of one that did not go). What comes back puts it back: [restoreMsg]. */
     fun deleteMsg(id: Long): GoneMsg? {
         val gone = tx {
-            val g = q("SELECT conv, id, sender, text, time, out, media, star, react, react_to, send_state, send_note FROM msg WHERE id=? AND conv>0", id) {
+            val g = q("SELECT conv, id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call FROM msg WHERE id=? AND conv>0", id) {
                 if (it.next()) GoneMsg(it.getLong(1), Msg(it.getLong(2), it.getString(3), it.getString(4), it.getLong(5), it.getInt(6) != 0, it.getString(7), it.getInt(8) != 0,
-                    it.getString(9), it.getLong(10).takeIf { _ -> !it.wasNull() }, it.getInt(11), it.getString(12))) else null
+                    it.getString(9), it.getLong(10).takeIf { _ -> !it.wasNull() }, it.getInt(11), it.getString(12), com.eumeter.eumessages.Calls.decode(it.getString(13)))) else null
             } ?: return@tx null
             x("DELETE FROM msg WHERE id=?", id); relast(g.conv)
             g
@@ -385,8 +441,8 @@ class Store(val home: File) {
             if (long("SELECT 1 FROM conv WHERE id=?", g.conv) < 0) return@tx false
             val m = g.m
             val id: Long? = m.id.takeIf { long("SELECT 1 FROM msg WHERE id=?", it) < 0 }
-            x("INSERT INTO msg(id, conv, sender, text, time, out, media, star, react, react_to, send_state, send_note) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                id, g.conv, m.sender, m.text, m.time, m.out, m.media, m.star, m.react, m.reactTo, m.state, m.note)
+            x("INSERT INTO msg(id, conv, sender, text, time, out, media, star, react, react_to, send_state, send_note, call) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                id, g.conv, m.sender, m.text, m.time, m.out, m.media, m.star, m.react, m.reactTo, m.state, m.note, m.call?.let { com.eumeter.eumessages.Calls.encode(it) })
             relast(g.conv)
             true
         }
@@ -608,6 +664,8 @@ class Store(val home: File) {
     }
 
     fun unreadCount(): Int = long("SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0" + mailClause(), none = 0).toInt()
+    /** The newest message come in to a conversation still unread (its row, rows only grow), null when nothing is unread: the orb on a lent tab (OnePageTabs.news). */
+    fun newestUnread(): Long? = long("SELECT MAX(msg.id) FROM msg JOIN conv ON msg.conv=conv.id WHERE conv.unread>0 AND conv.archived=0 AND msg.out=0" + mailClause().replace(" pkg ", " conv.pkg "), none = -1).takeIf { it > 0 }
     /** The app of each unread conversation (not archived): a side counts its own ([DeskEumail.sideUnread]). */
     fun unreadSources(): List<String> = q("SELECT pkg FROM conv WHERE unread>0 AND archived=0" + mailClause()) { buildList { while (it.next()) add(it.getString(1)) } }
     /** Puts each conversation's unread count back as it was ([com.eumeter.eumessages.ReadSnapshot]): one transaction, one redraw. */
@@ -628,11 +686,11 @@ class Store(val home: File) {
     }
 
     /** Oldest first. */
-    fun messages(conv: Long): List<Msg> = q("SELECT id, sender, text, time, out, media, star, react, react_to, send_state, send_note FROM msg WHERE conv=? ORDER BY time, id", conv) {
+    fun messages(conv: Long): List<Msg> = q("SELECT id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call FROM msg WHERE conv=? ORDER BY time, id", conv) {
         buildList {
             while (it.next()) add(Msg(
                 it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getInt(5) != 0, it.getString(6), it.getInt(7) != 0,
-                it.getString(8), it.getLong(9).takeIf { _ -> !it.wasNull() }, it.getInt(10), it.getString(11),
+                it.getString(8), it.getLong(9).takeIf { _ -> !it.wasNull() }, it.getInt(10), it.getString(11), com.eumeter.eumessages.Calls.decode(it.getString(12)),
             ))
         }
     }

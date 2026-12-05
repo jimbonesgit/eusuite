@@ -1256,3 +1256,145 @@ corner, the account-creation screens.
 
 `tests/conversation_test.py` (25 checks, 24 with `--no-index`): pass both ways.
 `ui_test.py` and `family_door_test.py`: pass.
+
+## 12. Round 2026-12-02: search that finds, and tabs only when asked (desktop)
+
+Jim: *"eumail in browser tab opens new tabs so much, like every search, every click on a search, new tab new tab new
+tab. shouldnt be. only if requested. do it in same tab. and search was surprisingly bad in quality like best match was
+horrible i searched a (common) name from a recent email to find it and was a total mess in results. ideally this can
+be better, search preview would be cool or suggestions and people etc like gmail does."*
+
+All in the layer: `layer/ui/EumailSearch.sys.mjs` + `layer/ui/search.css`, hooked from `EumailUi.sys.mjs`. Nothing of
+Thunderbird's changed on disk; its search index (Gloda) is read on its own connection, never written or rebuilt.
+
+### 12.1 Why Thunderbird's search found the wrong mails
+
+The box at the top is Thunderbird's global search (Gloda). Enter opened its results tab ("glodaFacet"), ordered by
+"relevance" (`gloda.facetview.sortby` 2): points for where the words were found — subject 20, sender 16, recipients
+12, text 4 (+1 per extra mention, up to 10) — the date only breaking exact ties. Measured on a made-up mailbox (below):
+
+- **Recency is ignored.** A short mail from the person last week (sender + their name once in the text ≈ 20) sinks under
+  every old long thread whose quoted headers and signatures repeat the name (24–30) and every newsletter with the name
+  in its subject (20+).
+- **People in Cc are not in the index's text at all.** Gloda's text column for recipients is the To header only
+  (`mime2DecodedRecipients`), and since a `?.displayName` change it appends the word "undefined" for every address
+  without an address-book card (also counting each as "in the address book" for its notability). A mail where the person
+  was in Cc is found only by its body. Measured: a first name whose newest mail had the person in Cc was not in the
+  results at all.
+- **Words under three letters are dropped** from the question (`GlodaMsgSearcher.buildFulltextQuery`): "Al", "Li", "Bo".
+- **Not about indexing here**: every mail of the made-up mailbox was indexed. On a Gmail account, eumail does not index
+  All Mail (§10.17, to avoid doubles), so a mail that is only archived is not in the index; Gmail's words (`from:` …)
+  still search the server.
+
+### 12.2 What eumail does
+
+- **Ranking** (`score`): the index's people first — its contacts and addresses, matched word by word (name or address,
+  To/Cc/From alike through its "involves" records) — then the words (FTS, `matchinfo` per column). Sender 60, recipient
+  or Cc 56, the words as a whole in the subject +25, in the text +8 (+2 once the person is found: their name in quoted
+  headers says nothing more), the exact phrase +12; recency adds up to 40 points, halving every 90 days. Mails are grouped
+  into Gloda's conversations; a conversation scores as its best mail. Two queries instead of one JOIN: SQLite walks the
+  full-text table once per mail in the JOIN Gloda uses (0.5 s for a common word against 10 ms).
+- **As you type** (the panel under the box, `#eumailSuggest`): People (initial, name, address, how many mails), Mails
+  (sender, subject, the line with the words marked, date), "Search all mail for '…'". ↑ ↓, Enter, Esc closes (a second Esc
+  clears, as before), a click; a middle click or Ctrl+click opens it in a new tab. Thunderbird's own suggestion popup is
+  not opened while this is on. Picking a person shows every conversation they are in; picking a mail shows it in its
+  folder, selected (read whole when the list has no reading pane).
+- **Results in place**: Thunderbird's own mail list in the tab the person is in, fed by eumail (a "synthetic view", as
+  its own "open as list"; the folder pane stays), so selecting, keys, delete, archive and the conversation view (§11.1)
+  work as in any folder. One row per conversation when "Conversations in the mail list" is "one entry" (each matching
+  mail otherwise); each row names who is in the conversation ("Sarah, Alex, me (14)"), marks the words, and has a third
+  line: the line the words were found in (the index's own snippet, put in as text only). The bar over the list: Newest ·
+  Best match (remembered, `eumail.search.order`, default newest as asked), ✕ (= Back). The search box keeps the words
+  and follows the tab shown.
+- **A tab only when asked** (`eumail.inPlace`, gear: "Searches and opened mails in the same tab"): in place are a search
+  from the box, a suggestion, Thunderbird's other ways to its results tab (the address book's "Search messages", the
+  quick filter's "search everywhere": `tabmail.openTab` wrapped for `glodaFacet`/`glodaTableList`), "Open message in
+  conversation" (a Gloda synthetic view: shown in this tab), and a double click or Enter on a mail (`cmd_openMessage`
+  wrapped): the mail fills the tab's mail area (`eumail-reading`, the list steps aside) until Back, Esc or ✕. A new tab:
+  a middle click, Ctrl/⌘ with a click or Enter, Alt+Enter in the box, and Thunderbird's own "Open in New Tab" menu
+  entries (untouched). Thunderbird has no "in place" value for `mail.openMessageBehavior` (0 window, 1 existing window,
+  2 tab) and no pref for its search tab, hence the wraps. The same lent to eubrowser and in its own window: a tab of
+  eumail is a tab of the holder's strip there (§16 of docs/SHARED_TABS.md), so a tab only when asked is right for both.
+- **Back / Forward** (`cmd_goBack`/`cmd_goForward` on each 3-pane's controller, which the toolbar, the mouse's back
+  button and the holder's buttons all use — docs/SHARED_TABS.md §18): eumail's steps between views first (folder →
+  results → a folder chosen from them → a mail read whole), Thunderbird's own steps between mails when there are none.
+- **Off** (gear: "Search: people, suggestions, best results", `eumail.search`): Thunderbird's own popup and results tab.
+
+### 12.3 Measured
+
+A made-up mailbox (`tests/search_corpus.py`): 3267 mails over two years, 50 people (four Sarahs, three Toms, three
+Alexes, two Marias), threads with quoted replies and signatures, Cc's, a mailing list, weekly newsletters naming famous
+Sarahs/Toms/Alexes, an old 14-mail thread saying "Sarah" again and again, and a short recent "Saturday" from Sarah Okafor.
+The question: is the person's newest mail (they in From/To/Cc) in the top 3? (Thunderbird: the mail's place in its
+results tab; eumail: its conversation's place.)
+
+| question (n) | Thunderbird top 3 | eumail best match top 3 | eumail newest first top 3 | median rank TB / best / newest |
+|---|---|---|---|---|
+| full name (50) | 13 | 50 | 50 | 25 / 1 / 1 |
+| surname (50) | 14 | 50 | 50 | 25 / 1 / 1 |
+| first name, shared (42) | 12 | 41 | 38 | 31.5 / 1 / 1 |
+
+"Sarah": Thunderbird 34th of 581; eumail 1st both ways. "Sarah Okafor": 40th of 83 → 1st. "Tom": 123rd → 1st (best)
+/ 10th (newest: newer newsletters naming Tom Hanks come first — newest first means newest, which is why Best match is a
+click away). "Maria" (newest mail had her in Cc): not in Thunderbird's results at all → 2nd / 1st. Search 3–25 ms,
+suggestions 2–20 ms on this mailbox (`tests/search_test.py` prints both sides each run).
+
+Seen on a screen: private headless GNOME 50, copies of Thunderbird 161 and Firefox 161, private HOME/profiles/buses,
+dead proxy: eumail in its own window and lent to eubrowser (suggestions, results, best match, a result opened, double
+click read whole, Esc, Back from eumail and from eubrowser's own Back button, middle click → a background tab in
+eubrowser's strip, a person picked).
+
+`tests/search_test.py` (29 checks: the ranking above against Thunderbird's own, suggestion speed and people, results in
+this tab with their rows, Back / Forward through a folder chosen from results, a double click on a result and on a folded
+conversation of a folder read here — Thunderbird would open a tab per mail of the conversation —, the address book's and
+"Open message in conversation"'s ways in place, Best match's order, a tab when asked, Alt+Enter, a suggested mail, the
+switch off): passes on a copy of Thunderbird 161.0.
+
+Seen on the way, not ours, not fixed: lent to eubrowser while its last own window was maximized, eumail stayed maximized
+over the whole screen until un-maximized (eushell's lay did not take; once un-maximized it followed the tab); a fresh
+eubrowser profile's Firefox "spotlight" welcome dialog sat invisibly over the toolbar and ate clicks on Back.
+
+Not done: a real mailbox or a real Gmail account (the index's coverage there is the person's); the phone; texts are
+English; the snippet is the index's (quoted text included); "Open message in conversation" shows Gloda's view without
+our row lines; a search's results are not kept across a restart (the tab comes back as Thunderbird keeps it).
+
+## 13. Round 2026-12-03: the composer's arrow keys, To/Cc/Bcc suggestions, From (desktop)
+
+Jim: "arrow keys in navigating compose in eumail, at least when in browser tab, do not work at all. 'to' and cc/bcc
+should provide suggestions, of course, and should let you pick sending address as gmail does."
+
+**Why the arrows did nothing.** Measured on Thunderbird 161 (headless, synthetic keys, and in a private GNOME with real
+key presses, own window and lent into eubrowser's tab): in the pane's text, the first ←/→/↑/↓/Home/End/Page Up/Page
+Down (and Ctrl+←/→/Home/End) moved the caret once and the keyboard focus jumped to the side bar's pinned button
+(`#spacesPinnedButton`); every key after went there. The text is an editable `<div>` in the main window, a chrome
+document, and there Gecko answers caret keys with the window's caret-browsing commands, which end by moving the focus
+to the caret (MOVEFOCUS_CARET) — not to an editable div. A bare editable div in the same window does the same. The
+To/Cc/Bcc/Subject `<input>`s were not affected (real keys, own window and lent); Shift+keys (selecting), typing,
+Backspace and Delete were not either. Lent or not made no difference: the cause is in the window's document.
+
+**Fix** (`EumailCompose.sys.mjs` `caretKeys`): those collapsing moves are done on keydown by the selection itself
+(`Selection.modify`: character / word / line / line boundary; Ctrl+Home/End to the first/last place; Page Up/Down by the
+lines that fit), so the window never sees them. Shift and the rest stay Gecko's.
+
+**Suggestions** (`suggest`): from the first letter and after every comma, the people the person has written with
+(EumailSearch's new `people()`: the index's To/Cc/From records, the search box's own ranking — whole name +10,
+12·log₂(1+mails), up to 40 for the newest mail halving every 45 days; the person's replies in Sent count), then
+address-book cards not among them; up to 8; name and address on each line; addresses already in the field left out;
+↑ ↓ choose, Enter or Tab take, Esc closes, a click takes. Without an index (turned off, not built yet) only the
+address books.
+
+**From**: as before, a From row whenever there are two or more addresses across all accounts. ⋯ gains "Send from another
+address…" ("Add an address to send from…" once there are two): Thunderbird's account settings for the account of the
+address written from, with its own "Manage Identities…" list opened there (Gmail's "Send mail as"). A pane looks at the
+addresses again when it is next used, so one added there is in From without reopening the mail. Changing From still
+re-applies the signature.
+
+**Tested.** `tests/compose_test.py` (24 checks: the keys in To/Cc/Bcc/Subject/text and that the keyboard stays in the
+text, Shift+End still selects; suggestions' order, ↓ ↑ Enter Tab Esc, after a comma, Cc, an address-book card; From with
+one and with two addresses, the identities list opened) passes on a copy of 161; `ui_test.py` (76) and `search_test.py`
+(24) still pass. Live in the private GNOME (Wayland): before the fix one End in the text sent the focus to the pinned
+button and four arrows after it did nothing; after it, the caret went where each key said, in eumail's own window and
+lent into eubrowser's tab; the suggestion list under To with real typing.
+
+Not done: a real Gmail account's index (suggestions are as good as Thunderbird's index of that mailbox); Gmail's
+"send as" addresses are still added by hand (§10.11's import is still a design).

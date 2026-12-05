@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The family look for the phone interface. Tones in double braces are filled by apply.py from
+     eu-look/kotlin/com/eumeter/look/EuPalette.kt (roles after EuFamilyTheme's dark scheme). -->
+<resources>
+    <color name="eutubephone_ground">{{BackgroundDeep}}</color>
+    <color name="eutubephone_surface">{{SurfaceDark}}</color>
+    <color name="eutubephone_raised">{{SurfaceElevated}}</color>
+    <color name="eutubephone_overlay">{{SurfaceOverlay}}</color>
+    <color name="eutubephone_amber">{{AmberGlow}}</color>
+    <color name="eutubephone_amber_dim">{{AmberGlowDim}}</color>
+    <color name="eutubephone_gold">{{GoldBright}}</color>
+    <color name="eutubephone_text">{{OnSurfaceWarm}}</color>
+    <color name="eutubephone_text_muted">{{OnSurfaceMuted}}</color>
+    <color name="eutubephone_outline">{{OutlineSubtle}}</color>
+    <color name="eutubephone_error">{{WarmError}}</color>
+    <color name="eutubephone_scrim">#99000000</color>
+
+    <style name="Eutube.Phone" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/eutubephone_ground</item>
+        <item name="android:colorBackground">@color/eutubephone_ground</item>
+        <item name="android:colorPrimary">@color/eutubephone_surface</item>
+        <item name="android:colorPrimaryDark">@color/eutubephone_ground</item>
+        <item name="android:colorAccent">@color/eutubephone_amber</item>
+        <item name="android:colorControlActivated">@color/eutubephone_amber</item>
+        <item name="android:colorControlNormal">@color/eutubephone_text_muted</item>
+        <item name="android:textColorPrimary">@color/eutubephone_text</item>
+        <item name="android:textColorSecondary">@color/eutubephone_text_muted</item>
+        <item name="android:textColorHint">@color/eutubephone_text_muted</item>
+        <item name="android:statusBarColor">@color/eutubephone_ground</item>
+        <item name="android:navigationBarColor">@color/eutubephone_ground</item>
+    </style>
+    <style name="Eutube.Phone.Player">
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+
+    <string name="eutubephone_search">Search</string>
+    <string name="eutubephone_search_hint">Search videos</string>
+    <string name="eutubephone_refresh">Refresh</string>
+    <string name="eutubephone_back">Back</string>
+    <string name="eutubephone_clear">Clear</string>
+    <string name="eutubephone_play">Play</string>
+    <string name="eutubephone_pause">Pause</string>
+    <string name="eutubephone_fullscreen">Full screen</string>
+    <string name="eutubephone_try_again">Try again</string>
+    <string name="eutubephone_nothing_here">Nothing here</string>
+    <string name="eutubephone_no_results">No results for “%1$s”</string>
+    <string name="eutubephone_cannot_play">This video cannot be played</string>
+    <string name="eutubephone_section_home">Home</string>
+    <string name="eutubephone_section_trending">Trending</string>
+    <string name="eutubephone_section_music">Music</string>
+    <string name="eutubephone_section_news">News</string>
+    <string name="eutubephone_section_gaming">Gaming</string>
+    <string name="eutubephone_section_live">Live</string>
+    <string name="eutubephone_section_sports">Sports</string>
+
+    <!-- The person's own sources (eutube/docs/sources.md) -->
+    <string name="eutubephone_sources_title">Your sources</string>
+    <string name="eutubephone_sources_about">Put in any address. A feed (a podcast, a channel, any site that publishes one) is shown as cards beside YouTube\'s sections; any other page is kept as a tile and opens in your browser. Nothing is listed here until you add it.</string>
+    <string name="eutubephone_sources_none">No sources yet</string>
+    <string name="eutubephone_source_add_title">Add a source</string>
+    <string name="eutubephone_source_edit_title">Change this source</string>
+    <string name="eutubephone_address_hint">Address</string>
+    <string name="eutubephone_source_name_hint">Name (optional)</string>
+    <string name="eutubephone_kind_feed">Feed</string>
+    <string name="eutubephone_kind_page">Page</string>
+    <string name="eutubephone_kind_feed_note">Its entries are shown as cards. An entry whose feed gives a video or sound address plays here; any other opens as its page in your browser. A site\'s ordinary address works when the site names its feed.</string>
+    <string name="eutubephone_kind_page_note">Kept as a tile that opens the address in your browser.</string>
+    <string name="eutubephone_add">Add</string>
+    <string name="eutubephone_save">Save</string>
+    <string name="eutubephone_cancel">Cancel</string>
+    <string name="eutubephone_edit">Change</string>
+    <string name="eutubephone_remove">Remove</string>
+    <string name="eutubephone_remove_ask">Remove “%1$s” from your sources?</string>
+    <string name="eutubephone_move_earlier">Move earlier</string>
+    <string name="eutubephone_move_later">Move later</string>
+    <string name="eutubephone_problem_address">That is not a web address</string>
+    <string name="eutubephone_problem_already">That address is already in your sources</string>
+    <string name="eutubephone_open_in_browser">Open in browser</string>
+    <string name="eutubephone_no_app_for_address">No app on this phone opens that address</string>
+    <string name="eutubephone_nothing_to_open">This entry has nothing to play and no page</string>
+    <string name="eutubephone_not_a_feed">%1$s did not answer with a feed, and names none.</string>
+    <string name="eutubephone_page_source">%1$s\n%2$s</string>
+
+    <!-- The phone as the TV\'s remote (eutube/docs/remote.md) -->
+    <string name="eutubephone_play_on_tv">Play on TV</string>
+    <string name="eutubephone_queue_on_tv">Add to the TV\'s queue</string>
+    <string name="eutubephone_waiting_to_play">Waiting for a TV: %1$s</string>
+    <string name="eutubephone_no_tv_yet">No TV is linked yet.</string>
+    <string name="eutubephone_choose_a_tv">Not connected to a TV.</string>
+    <string name="eutubephone_finding_tv">Looking for the TV with that code…</string>
+    <string name="eutubephone_connecting_to">Connecting to %1$s…</string>
+    <string name="eutubephone_connected_to">Connected to %1$s</string>
+    <string name="eutubephone_tv_closed">%1$s closed the session.</string>
+    <string name="eutubephone_code_not_found">No TV was found for that code. %1$s</string>
+    <string name="eutubephone_link_failed">Could not reach %1$s. %2$s</string>
+    <string name="eutubephone_nothing_playing">Nothing is playing on the TV</string>
+    <string name="eutubephone_playing_unknown">Playing a video this phone did not send (%1$s)</string>
+    <string name="eutubephone_tv_loading">The TV is loading…</string>
+    <string name="eutubephone_sent_queue">Sent from this phone:</string>
+    <string name="eutubephone_previous">Previous</string>
+    <string name="eutubephone_next">Next</string>
+    <string name="eutubephone_stop">Stop</string>
+    <string name="eutubephone_disconnect">Disconnect</string>
+    <string name="eutubephone_volume">Volume %1$d</string>
+    <string name="eutubephone_volume_unknown">Volume</string>
+    <string name="eutubephone_volume_down">Volume down</string>
+    <string name="eutubephone_volume_up">Volume up</string>
+    <string name="eutubephone_your_tvs">Your TVs</string>
+    <string name="eutubephone_connect">Connect</string>
+    <string name="eutubephone_rename">Rename</string>
+    <string name="eutubephone_name_hint">Name</string>
+    <string name="eutubephone_forget">Forget</string>
+    <string name="eutubephone_forget_ask">Forget “%1$s”? Linking it again needs a new code from the TV.</string>
+    <string name="eutubephone_link_a_tv">Link any other TV, through YouTube</string>
+    <string name="eutubephone_link_how">On the TV, in eutube: Settings › Remote control › Add device. Type the code it shows.</string>
+    <string name="eutubephone_code_hint">Code from the TV</string>
+    <string name="eutubephone_code_problem">The code is twelve digits</string>
+    <string name="eutubephone_link">Link</string>
+    <string name="eutubephone_link_note">The link goes through YouTube\'s servers, the way the YouTube app links to a TV: both devices need the internet, not the same Wi-Fi. Only YouTube videos can be sent. No account is used.</string>
+
+    <!-- Arranging home -->
+    <string name="eutubephone_arrange">Arrange</string>
+    <string name="eutubephone_arrange_title">Arrange home</string>
+    <string name="eutubephone_arrange_reset">Back to the suggested arrangement</string>
+    <string name="eutubephone_undo">Undo</string>
+    <string name="eutubephone_put_first">Put first</string>
+    <string name="eutubephone_hide">Hide</string>
+    <string name="eutubephone_show">Show</string>
+    <string name="eutubephone_hidden_name">%1$s (hidden)</string>
+    <string name="eutubephone_shape_auto">As it comes</string>
+    <string name="eutubephone_shape_rows">Rows</string>
+    <string name="eutubephone_shape_grid">Grid</string>
+    <string name="eutubephone_all_hidden">Every place of home is hidden. Arrange shows them again.</string>
+
+    <!-- Our settings as a file -->
+    <string name="eutubephone_export">Save settings to a file</string>
+    <string name="eutubephone_import">Read settings from a file</string>
+    <string name="eutubephone_exported">Saved: your sources and the arrangement of home. Linked TVs are not in the file.</string>
+    <string name="eutubephone_imported">Read: your sources and the arrangement of home are as in the file.</string>
+    <string name="eutubephone_not_settings">That file is not eutube\'s phone settings. Nothing was changed.</string>
+    <string name="eutubephone_file_failed">The file could not be read or written. Nothing was changed.</string>
+    <string name="eutubephone_no_file_chooser">This device has no file chooser.</string>
+    <string name="eutubephone_removed">Removed “%1$s”.</string>
+    <string name="eutubephone_forgot">Forgot “%1$s”.</string>
+
+    <!-- A page of a source -->
+    <string name="eutubephone_close">Close</string>
+    <string name="eutubephone_open_here">Open here</string>
+    <string name="eutubephone_open_in_eutube">In eutube</string>
+    <string name="eutubephone_open_in_my_browser">In my browser</string>
+    <string name="eutubephone_open_ask">Ask each time</string>
+
+    <!-- A eutube on the same network, over eutube\'s own carrier -->
+    <string name="eutubephone_link_eutube">Link a eutube on this network</string>
+    <string name="eutubephone_link_eutube_how">On the TV, in eutube: Settings › Remote control › Remote control from eutube. Turn it on and leave that screen open. Choose the TV below when it appears, or type the address it shows. The two devices talk to each other directly on your network; nothing goes through YouTube, and your own sources\' media can be sent too.</string>
+    <string name="eutubephone_tv_address_hint">Address from the TV, like 192.168.1.20</string>
+    <string name="eutubephone_address_problem">That is not an address on a local network</string>
+    <string name="eutubephone_found_tv">%1$s  ·  %2$s</string>
+    <string name="eutubephone_compare_how">Look at the TV. If it shows this same code, say so here and choose Allow on the TV.</string>
+    <string name="eutubephone_code_same">The same</string>
+    <string name="eutubephone_code_not_same">Not the same</string>
+    <string name="eutubephone_comparing">Compare the code with the TV\'s</string>
+    <string name="eutubephone_carrier_no_answer">no eutube answered at that address. Is Remote control from eutube on, and are both on the same network?</string>
+    <string name="eutubephone_carrier_ended">the link ended</string>
+    <string name="eutubephone_carrier_unknown">the TV does not know this phone any more. Link it again from the TV\'s screen.</string>
+    <string name="eutubephone_carrier_refused">not linked. The TV\'s Remote control from eutube screen must be open, and Allow chosen there.</string>
+    <string name="eutubephone_channel_link">Linked TV</string>
+    <string name="eutubephone_channel_ended">Link to a TV ended</string>
+    <string name="eutubephone_link_over">The link to the TV ended</string>
+    <string name="eutubephone_log_on">Turn on the carrier\'s debug log</string>
+    <string name="eutubephone_log_off">Turn off the carrier\'s debug log</string>
+    <string name="eutubephone_log_empty">Nothing logged yet.</string>
+
+    <!-- The TV\'s screen: Remote control from eutube -->
+    <string name="eutubephone_tv_title">Remote control from eutube</string>
+    <string name="eutubephone_tv_what">A phone with eutube on the same network can play things on this TV and control it. Off, nothing listens. On, only phones you have paired here are heard; everything they say is encrypted, and they can only play, queue, pause, seek, skip, stop and set the volume.</string>
+    <string name="eutubephone_tv_turn_on">Turn on</string>
+    <string name="eutubephone_tv_turn_off">Turn off</string>
+    <string name="eutubephone_tv_listening">This TV is “%1$s” at %2$s</string>
+    <string name="eutubephone_tv_no_network">This TV has no address on a local network, so nothing can reach it.</string>
+    <string name="eutubephone_tv_pair">Pair a phone</string>
+    <string name="eutubephone_tv_pair_how">Keep this screen open. On the phone, in eutube: Play on TV › Link a eutube on this network.</string>
+    <string name="eutubephone_tv_pair_asks">“%1$s” asks to be a remote for this TV.</string>
+    <string name="eutubephone_tv_pair_compare">Allow only if the phone in your hand shows this same code.</string>
+    <string name="eutubephone_tv_allow">Allow</string>
+    <string name="eutubephone_tv_refuse">Refuse</string>
+    <string name="eutubephone_tv_pair_wait">Too many tries that were not allowed. Pairing is closed for about %1$d min.</string>
+    <string name="eutubephone_tv_remotes">Paired phones</string>
+    <string name="eutubephone_tv_no_remotes">None yet.</string>
+    <string name="eutubephone_tv_remote_row">%1$s  ·  %2$s</string>
+    <string name="eutubephone_tv_turn_away">Turn away</string>
+    <string name="eutubephone_tv_turn_away_ask">Turn “%1$s” away? It is dropped now and can only come back by pairing again.</string>
+    <string name="eutubephone_tv_remote_joined">%1$s is linked as a remote</string>
+    <string name="eutubephone_tv_remote_plays">%1$s: %2$s</string>
+    <string name="eutubephone_tv_an_address">a media address</string>
+
+    <!-- Round 5 -->
+    <string name="eutubephone_done">Done</string>
+    <string name="eutubephone_carrier_not_same">something announced itself as this TV at a new address but could not prove it is the TV you linked. Nothing was changed; the old address is kept.</string>
+    <string name="eutubephone_arrange_how">Hold a tile and drag it to its place.</string>
+    <string name="eutubephone_arrange_as_list">As a list</string>
+    <string name="eutubephone_found_linked_tv">Connect to %1$s  ·  %2$s</string>
+    <string name="eutubephone_notifications_off">Notifications are off for eutube, so the linked TV\'s controls do not show while the app is away. The link itself works.</string>
+    <string name="eutubephone_notifications_settings">Notification settings</string>
+</resources>

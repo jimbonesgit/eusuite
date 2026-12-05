@@ -54,6 +54,7 @@ import com.eumeter.euweather.core.WindArrow
 import com.eumeter.euweather.core.codeWord
 import com.eumeter.euweather.core.compass
 import com.eumeter.euweather.core.dayChance
+import com.eumeter.euweather.core.dayFallWord
 import com.eumeter.euweather.core.dayDetail
 import com.eumeter.euweather.core.daySky
 import com.eumeter.euweather.core.percent
@@ -125,8 +126,9 @@ internal fun DayList(
                         (if (usual != null) " The thin grey line under a bar is the usual low to the usual high for that date (the medians of ${usual.firstYear}–${usual.lastYear})." else "") +
                         " The blue figures are the day's rain: above, its chance, the highest hourly chance of at least 0.1 mm that day " +
                         (if (store.dayChanceFrom <= 0) "(shown whenever the service gives one" else "(shown from ${store.dayChanceFrom}%") +
-                        "; Settings › Chance of rain changes this); under it the amount in ${units.rain.label}. Both are the weather service's daily figures " +
-                        "(Open-Meteo, precipitation_probability_max and precipitation_sum); the chance is the service's, worked out from ensemble models, " +
+                        "; Settings › Chance of rain changes this); under it the amount in ${units.rain.label} — all that falls, snow as its water — or, on a day " +
+                        "that is mostly snow, the fresh snow with its unit (${units.snow(2.5f).substringAfter(' ')}). These are the weather service's daily figures " +
+                        "(Open-Meteo, precipitation_probability_max, precipitation_sum and snowfall_sum; it counts 7 cm of snow as 10 mm of water); the chance is the service's, worked out from ensemble models, " +
                         "so it can be given while the forecast's own amount is dry, or be missing for a model that gives none. The mark is what most of the daylight hours are like. Tap a day for its hours.",
                     Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 )
@@ -151,7 +153,8 @@ internal fun DayList(
                     Column(Modifier.width(rainW), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
                         val chance = dayChance(d.rainChance, store.dayChanceFrom)
                         if (chance.isNotEmpty()) Text(chance, style = MaterialTheme.typography.bodySmall, color = colors.rain.copy(alpha = 0.75f), maxLines = 1, softWrap = false)
-                        val mm = if (!d.rain.isNaN() && d.rain >= WET_MM) units.rain(d.rain).substringBefore(' ') else ""
+                        // A snow day's figure is its fresh snow, with its unit (the column's own unit is the water's).
+                        val mm = if (d.rain.isNaN() || d.rain < WET_MM) "" else if (dayFallWord(d) == "snow" && !d.snow.isNaN()) units.snow(d.snow).replace(" ", "") else units.rain(d.rain).substringBefore(' ')
                         if (mm.isNotEmpty()) Text(mm, style = MaterialTheme.typography.bodySmall, color = colors.rain, maxLines = 1, softWrap = false)
                     }
                     Text(units.temp(d.min), Modifier.width(tempW), color = scheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false)
@@ -219,7 +222,7 @@ private fun DayDetailView(
                     if (look == null) (if (LocalHost.current.pointer) "Click or drag on the graph for an hour" else "Touch the graph for an hour")
                     else listOfNotNull(
                         words.clock(h.time[look]), units.temp(h.temp[look]), codeWord(h.code[look]).lowercase().takeIf { it.isNotBlank() },
-                        h.rain.getOrNull(look + 1)?.takeIf { !it.isNaN() && it >= WET_MM }?.let { units.rain(it) },
+                        com.eumeter.euweather.core.hourFall(h, look + 1, units),
                         h.wind[look].takeIf { !it.isNaN() }?.let { "wind ${units.wind(it)} ${compass(h.windDir[look])}".trim() },
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium, color = if (look == null) scheme.onSurfaceVariant else scheme.onSurface,
@@ -241,13 +244,15 @@ private fun DayDetailView(
         LineChips(store) { l -> if (hour == null) "" else com.eumeter.euweather.core.lineFigure(l, f, hour, if (look == null) nowF else hour.toFloat(), units, st.air, st.spread) }
         SelectionContainer {
             Column(Modifier.padding(top = 6.dp)) {
-                Figure("Rain") {
+                // Named by what falls: snow in its own depth, rain in its water, both when both (core/Words.kt fallAmount).
+                Figure(if (d.wetHours == 0) "Rain" else d.kind.replaceFirstChar { it.uppercase() }) {
                     Text(
                         when {
                             d.rain.isNaN() -> "–"
                             d.wetHours == 0 -> "None" + (d.chanceMax.takeIf { !it.isNaN() }?.let { " · chance up to ${percent(it)}" } ?: "")
-                            else -> "${units.rain(d.rain)} over ${d.wetHours} ${if (d.wetHours == 1) "hour" else "hours"}" +
-                                (d.rainPeakFrom?.let { " · most from ${words.clock(it)}: ${units.rain(d.rainPeak)} in the hour" } ?: "") +
+                            else -> "${com.eumeter.euweather.core.fallAmount(d.rain, d.snow, units)} over ${d.wetHours} ${if (d.wetHours == 1) "hour" else "hours"}" +
+                                (d.rainPeakFrom?.let { " · most from ${words.clock(it)}: ${com.eumeter.euweather.core.fallAmount(d.rainPeak, d.snowPeak, units)} in the hour" } ?: "") +
+                                (if (d.kind != "rain" && !d.snow.isNaN()) " · as water ${units.rain(d.rain)} (Open-Meteo: 7 cm of snow = 10 mm)" else "") +
                                 (d.chanceMax.takeIf { !it.isNaN() }?.let { " · chance up to ${percent(it)}" } ?: "")
                         },
                         style = MaterialTheme.typography.bodyMedium,

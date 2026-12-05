@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -31,7 +32,7 @@ import androidx.compose.ui.unit.dp
  * here from the same outline paths, so no icon library is added to the app.
  * Weather's own marks (the sky, the wind's arrow, sunrise) are in Glyph.kt.
  */
-enum class Glyph { REFRESH, MAP, GEAR, HERE, NOW, PLAY, PAUSE, DOWN, UP, INFO, BACK, LEFT, RIGHT, ADD, MORE, CHART }
+enum class Glyph { REFRESH, MAP, GEAR, HERE, NOW, PLAY, PAUSE, DOWN, UP, INFO, BACK, LEFT, RIGHT, ADD, MORE, CHART, SEARCH, BAR_SEARCH }
 
 private fun outline(name: String, path: String): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
@@ -68,6 +69,9 @@ fun glyphVector(glyph: Glyph): ImageVector = when (glyph) {
     Glyph.ADD -> Icons.Outlined.Add
     Glyph.MORE -> Icons.Outlined.MoreVert
     Glyph.CHART -> ShowChart
+    Glyph.SEARCH -> Icons.Outlined.Search
+    // the top bar's quick look-up only (2026-12-03): the family's search mark, as eumeter's bar has it (eu-look EuIcons)
+    Glyph.BAR_SEARCH -> com.eumeter.look.EuIcons.Search
 }
 
 /** [glyph] in [tint], at whatever size [modifier] gives it; decoration only (the control it sits in says what it does). */

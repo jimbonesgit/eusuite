@@ -17,6 +17,15 @@ plugins {
 // here; the rest is shared — G1 kept (short pauses under Compose), a GC once
 // a minute when idle so garbage is collected and the heap shrunk, and tight
 // free ratios so a shrink actually returns pages to the system.
+//
+// And the C library's share (docs/MEMORY_2026-12.md): a third to a half of
+// an idle app's memory was glibc's malloc arenas holding what Skia, AWT and
+// the JIT had already freed (eusync after 10 h: 356 MB of 656 MB), which
+// glibc keeps until asked. The JVM asks every 30 s (a product flag in the
+// packaged JDK 17.0.20; a trim takes no measurable time and stops no thread). Fewer
+// JIT and GC threads were tried with it and NOT taken for the family: on
+// eumeter's record they doubled the longest GC pause (240 → 544 ms) and
+// slowed the record's load by half.
 extra["euDesktopJvmArgs"] = { maxHeap: String ->
     listOf(
         "-Xmx$maxHeap",
@@ -24,5 +33,6 @@ extra["euDesktopJvmArgs"] = { maxHeap: String ->
         "-XX:G1PeriodicGCInterval=60000",
         "-XX:MinHeapFreeRatio=10",
         "-XX:MaxHeapFreeRatio=30",
+        "-XX:TrimNativeHeapInterval=30000",
     )
 }

@@ -42,16 +42,63 @@ class ReminderTicker(
     private companion object {
         /** An alarm ring older than this at tick time is not announced. */
         const val ALARM_STALE_MS = 10 * 60_000L
+        /** A reminder moment further behind the tick than this was MISSED
+         *  here (the laptop slept, eumeter was closed) — see [waiting]. */
+        const val LATE_MS = 2 * 60_000L
+        /** How long a missed moment waits for the phone's word on it. */
+        const val SETTLE_MS = 3 * 60_000L
     }
+
+    /**
+     * MISSED MOMENTS WAIT FOR THE SYNC (Jim, 2026-11-30: "marking a notif
+     * reminder done on mobile, never seemed to sync back to desktop").
+     * A moment this computer slept through was, as a rule, handled on the
+     * phone: fired, answered, the one-off taken out of the set. Writing it
+     * here at once — before the phone's rows have come in — wrote a fresh
+     * unanswered firing and the stale set with NEWER stamps than the
+     * phone's answer, so the merge (newest wins) undid the Done on both
+     * devices. And it replayed a nudge already dealt with. So a late moment
+     * with no firing here yet waits [SETTLE_MS] (the wake's sync), then is
+     * looked at again: handled elsewhere by then, nothing is written; still
+     * unknown, it fires as before. (metric uid, moment) → when to look.
+     */
+    private val waiting = LinkedHashMap<Pair<String, Long>, Long>()
 
     private val fmt = SimpleDateFormat("HH:mm", Locale.US)
 
     /** Fires everything due in (from, to]. Returns how many items fired. */
     fun tick(from: Long, to: Long): Int {
         var fired = 0
-        store.rows(T.METRICS)
-            .filter { it.isLive && it.optString("inputType") == "REMINDER" }
-            .forEach { metric ->
+        fun reminders() = store.rows(T.METRICS).filter { it.isLive && it.optString("inputType") == "REMINDER" }
+        // The missed moments whose wait is over: looked at again, alone —
+        // each against the row as it is NOW (the sync may have moved it).
+        val due = synchronized(waiting) {
+            waiting.filterValues { it <= to }.keys.toList().also { it.forEach(waiting::remove) }
+        }
+        for ((metricUid, at) in due) {
+            val metric = reminders().firstOrNull { it.optString("uid") == metricUid } ?: continue
+            fired += fireMetric(metric, at - 1, at, to, deferLate = false)
+        }
+        reminders().forEach { metric ->
+            fired += fireMetric(metric, from, to, to, deferLate = true)
+            // MISSED BEFORE THIS WINDOW (eumeter closed through it): an armed
+            // dated one-off still to fire, within a day — waits like any late one.
+            val config = metric.optString("config").ifBlank { null }
+            val items = parseReminders(config)
+            com.eumeter.ui.time.missedReminderFirings(items, to).forEach { (i, _, at) ->
+                if (at > from) return@forEach
+                val uid = SyncStamp.reminderFireUid(metric.optString("uid"), at, items[i].text)
+                if (store.row(T.ENTRIES, uid) != null) return@forEach
+                synchronized(waiting) { waiting.putIfAbsent(metric.optString("uid") to at, to + SETTLE_MS) }
+            }
+        }
+        return fired
+    }
+
+    /** One metric's moments in (from, to]; [now] is the tick's time. */
+    private fun fireMetric(metric: JSONObject, from: Long, to: Long, now: Long, deferLate: Boolean): Int {
+        var fired = 0
+        run {
                 val config = metric.optString("config").ifBlank { null }
                 val items = parseReminders(config)
                 // (item, schedule) pairs — a one-off among several times
@@ -81,6 +128,13 @@ class ReminderTicker(
                             metric.optString("uid"), occurrence, item.text,
                         )
                         val existing = store.row(T.ENTRIES, fireUid)
+                        // Slept through, and nothing here about it yet: wait
+                        // for the phone's word before writing anything.
+                        if (deferLate && existing == null && now - occurrence > LATE_MS) {
+                            synchronized(waiting) { waiting.putIfAbsent(metric.optString("uid") to occurrence, now + SETTLE_MS) }
+                            if (sched.spec is AlarmSpec.Once) break
+                            continue
+                        }
                         if (existing == null) {
                             store.newRow(T.ENTRIES) {
                                 put("uid", fireUid)
@@ -126,7 +180,7 @@ class ReminderTicker(
                         // firing stays in the record (Jim, 2026-10-01).
                         if (com.eumeter.ui.time.reminderClearsWhenPassed(next) &&
                             com.eumeter.ui.time.reminderMode(next) == "single" &&
-                            com.eumeter.ui.time.nextReminderAt(parseReminders(next), to) == null
+                            com.eumeter.ui.time.nextReminderAt(parseReminders(next), now) == null
                         ) {
                             Ops.removePanelsOf(store, metric.optString("uid"))
                             Ops.setMetricArchived(store, metric, true)
@@ -135,6 +189,23 @@ class ReminderTicker(
                 }
             }
         return fired
+    }
+
+    /**
+     * The reminders whose notification here is DONE WITH ELSEWHERE: of the
+     * ones showing ([shown]: metric id → its firing's uid), those whose
+     * firing is answered (here, or on the phone and synced in), deleted, or
+     * whose reminder was marked done. Their notification is withdrawn and
+     * their dot goes — before, the dot followed the record but the
+     * notification itself stayed in the system's list, as though the
+     * phone's Done had never arrived.
+     */
+    fun answeredElsewhere(shown: Map<Long, String>): List<Long> = shown.mapNotNull { (metricId, fireUid) ->
+        val row = store.row(T.ENTRIES, fireUid) ?: return@mapNotNull null
+        val metric = store.rows(T.METRICS).firstOrNull { it.optLong("id") == metricId }
+        val doneThere = metric != null &&
+            fireUid in com.eumeter.ui.time.doneReminderEntryUids(metric.optString("config").ifBlank { null })
+        metricId.takeIf { !row.isLive || !row.isNull("valueInt") || doneThere }
     }
 
     /**

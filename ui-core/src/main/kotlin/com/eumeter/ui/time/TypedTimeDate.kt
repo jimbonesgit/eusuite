@@ -78,23 +78,28 @@ fun parseTypedDate(raw: String, today: Calendar = Calendar.getInstance()): Strin
         val ahead = ((idx - todayIdx) + 7) % 7
         return iso(plusDays(if (ahead == 0) 7 else ahead))
     }
-    // A leading weekday name ("wed 24 sep") is decoration.
-    if (" " in s && weekdayIndex(s.substringBefore(" ").trimEnd(',')) != null) s = s.substringAfter(" ")
+    // A leading weekday name ("wed 24 sep") names WHICH 24 Sep when no
+    // year is given: the one that falls on that weekday, nearest today.
+    // That is how a day the field itself showed ("Sun 29 Nov") reads back
+    // as the same day once it has passed, never as next year's 29 Nov
+    // (Jim, 2026-11-30: a passed reminder "now says its in 364 days").
+    var weekday: Int? = null
+    if (" " in s) weekdayIndex(s.substringBefore(" ").trimEnd(','))?.let { weekday = it; s = s.substringAfter(" ") }
     Regex("^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})$").find(s)?.let { m ->
         return validDay(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())
     }
     Regex("^(\\d{1,2})[-/.](\\d{1,2})(?:[-/.](\\d{2}|\\d{4}))?$").find(s)?.let { m ->
         val y = m.groupValues[3].ifEmpty { null }?.toInt()?.let { if (it < 100) 2000 + it else it }
-        return nextSuchDay(base, y, m.groupValues[2].toInt(), m.groupValues[1].toInt())
+        return nextSuchDay(base, y, m.groupValues[2].toInt(), m.groupValues[1].toInt(), weekday)
     }
     // "24 sep [2026]" / "24th september" / "sep 24[, 2026]"
     Regex("^(\\d{1,2})(?:st|nd|rd|th)? ([a-z]+)(?:,? (\\d{4}))?$").find(s)?.let { m ->
         val mo = monthIndex(m.groupValues[2]) ?: return null
-        return nextSuchDay(base, m.groupValues[3].ifEmpty { null }?.toInt(), mo, m.groupValues[1].toInt())
+        return nextSuchDay(base, m.groupValues[3].ifEmpty { null }?.toInt(), mo, m.groupValues[1].toInt(), weekday)
     }
     Regex("^([a-z]+) (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?$").find(s)?.let { m ->
         val mo = monthIndex(m.groupValues[1]) ?: return null
-        return nextSuchDay(base, m.groupValues[3].ifEmpty { null }?.toInt(), mo, m.groupValues[2].toInt())
+        return nextSuchDay(base, m.groupValues[3].ifEmpty { null }?.toInt(), mo, m.groupValues[2].toInt(), weekday)
     }
     // A bare day of the month.
     Regex("^(\\d{1,2})(?:st|nd|rd|th)?$").find(s)?.let { m ->
@@ -131,10 +136,22 @@ private fun validDay(y: Int, mo: Int, d: Int): String? {
     return runCatching { c.timeInMillis; "%04d-%02d-%02d".format(y, mo, d) }.getOrNull()
 }
 
-/** Month + day with no year: this year if it is today or later, else next year. */
-private fun nextSuchDay(base: Calendar, y: Int?, mo: Int, d: Int): String? {
+/** Month + day with no year: this year if it is today or later, else next
+ *  year — unless a [weekday] (0 = Mon) was given, which picks the year
+ *  (this or next) whose day falls on it; no match, the usual rule. */
+private fun nextSuchDay(base: Calendar, y: Int?, mo: Int, d: Int, weekday: Int? = null): String? {
     if (y != null) return validDay(y, mo, d)
     val year = base.get(Calendar.YEAR)
+    if (weekday != null) {
+        val todayDay = java.time.LocalDate.of(year, base.get(Calendar.MONTH) + 1, base.get(Calendar.DAY_OF_MONTH))
+        // this year or next only: another year is shown WITH its year
+        // (isoDateLabel), and a mistyped weekday must never land in the past
+        listOf(year, year + 1)
+            .mapNotNull { yy -> validDay(yy, mo, d)?.let { java.time.LocalDate.parse(it) } }
+            .filter { it.dayOfWeek.value - 1 == weekday }
+            .minByOrNull { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(todayDay, it)) }
+            ?.let { return it.toString() }
+    }
     val todayIso = "%04d-%02d-%02d".format(year, base.get(Calendar.MONTH) + 1, base.get(Calendar.DAY_OF_MONTH))
     val thisYear = validDay(year, mo, d)
     if (thisYear != null && thisYear >= todayIso) return thisYear
@@ -180,4 +197,37 @@ fun scheduleHasPassed(type: String, time: String, date: String, now: Calendar = 
     val m = Regex("^(\\d{1,2}):(\\d{2})$").find(time.trim()) ?: return false
     val at = m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
     return at <= now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+}
+
+
+/**
+ * What leaving a typed field should send up: the reading of [text], or
+ * null when nothing is to be sent. TEXT THE FIELD ITSELF SHOWED IS NOT AN
+ * ENTRY: a day shown as "Sun 29 Nov" carries no year, and reading it back
+ * on 30 Nov named next year's 29 Nov — so merely tapping into a passed
+ * reminder's day and away again moved it a year on (Jim, 2026-11-30).
+ * Only what the person changed is read.
+ */
+fun typedFieldCommitOnLeave(
+    text: String,
+    committed: String,
+    display: (String) -> String,
+    parse: (String) -> String?,
+): String? {
+    val t = text.trim()
+    if (t.isEmpty()) return null
+    if (committed.isNotEmpty() && t == display(committed).trim()) return null
+    val v = parse(t) ?: return null
+    return v.takeIf { it != committed }
+}
+
+/** The day a one-off with no chosen day will go off on, as "YYYY-MM-DD":
+ *  today while [time] is still ahead of the clock, else tomorrow — what the
+ *  day prompt opens on after a time is picked. */
+fun assumedDayIso(time: String, now: Calendar = Calendar.getInstance()): String {
+    val m = Regex("^(\\d{1,2}):(\\d{2})$").find(time.trim())
+    val at = m?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
+    val nowMin = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+    val day = (now.clone() as Calendar).apply { if (at != null && at <= nowMin) add(Calendar.DAY_OF_MONTH, 1) }
+    return "%04d-%02d-%02d".format(day.get(Calendar.YEAR), day.get(Calendar.MONTH) + 1, day.get(Calendar.DAY_OF_MONTH))
 }

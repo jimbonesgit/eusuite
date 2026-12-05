@@ -1,6 +1,6 @@
 #!/bin/bash
 export HOME=$GH/euoffice-collabora/perf/home XDG_RUNTIME_DIR=$GH/euoffice-collabora/perf/run XDG_CONFIG_HOME=$GH/euoffice-collabora/perf/home/.config XDG_DATA_HOME=$GH/euoffice-collabora/perf/home/.local/share XDG_CACHE_HOME=$GH/euoffice-collabora/perf/home/.cache XDG_STATE_HOME=$GH/euoffice-collabora/perf/home/.local/state
-unset DISPLAY; export WAYLAND_DISPLAY=eu-0 QT_QPA_PLATFORM=wayland DBUS_SESSION_BUS_ADDRESS="$(cat $GH/euoffice-collabora/perf/dbus)" QTWEBENGINE_REMOTE_DEBUGGING=9333 QT_SCALE_FACTOR=${SCALE:-1}
+unset DISPLAY; export WAYLAND_DISPLAY=eu-0 QT_QPA_PLATFORM=wayland DBUS_SESSION_BUS_ADDRESS="$(cat $GH/euoffice-collabora/perf/dbus)" QTWEBENGINE_REMOTE_DEBUGGING=9333 ${SCALE:+QT_SCALE_FACTOR=$SCALE}
 export QTWEBENGINE_CHROMIUM_FLAGS="$FLAGS"
 APP=${APP:-/opt/euoffice}
-exec env -u GSETTINGS_SCHEMA_DIR -u GTK_PATH -u GIO_MODULE_DIR -u LD_LIBRARY_PATH -u LOCPATH -u GTK_EXE_PREFIX -u GDK_PIXBUF_MODULE_FILE -u GDK_PIXBUF_MODULEDIR -u QT_PLUGIN_PATH XDG_DATA_DIRS=/usr/local/share:/usr/share PATH=/usr/bin:/bin TMPDIR=$GH/euoffice-collabora/perf/tmp COOL_NO_AUTOSAVE=1 SAL_LOG=-INFO-WARN bwrap --bind / / --dev-bind /dev /dev --proc /proc --bind $GH/measure/euoffice/desktop/out/stage/opt/euoffice /opt/euoffice /opt/euoffice/bin/coda-qt --edit "$@"
+exec env -u GSETTINGS_SCHEMA_DIR -u GTK_PATH -u GIO_MODULE_DIR -u LD_LIBRARY_PATH -u LOCPATH -u GTK_EXE_PREFIX -u GDK_PIXBUF_MODULE_FILE -u GDK_PIXBUF_MODULEDIR -u QT_PLUGIN_PATH XDG_DATA_DIRS=/usr/local/share:/usr/share PATH=/usr/bin:/bin TMPDIR=$GH/euoffice-collabora/perf/tmp COOL_NO_AUTOSAVE=1 SAL_LOG=-INFO-WARN bwrap --bind / / --dev-bind /dev /dev --proc /proc --bind ${STAGE:-$GH/measure/euoffice/desktop/out/stage/opt/euoffice} /opt/euoffice /opt/euoffice/bin/coda-qt --edit "$@"

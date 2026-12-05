@@ -321,7 +321,7 @@ fun EumeterTheme(content: @Composable () -> Unit) {
             LocalEumeterLogo provides painterResource("eumeter-icon.png"),
             LocalDismissHandler provides EscapeDismissHandler,
             LocalContextMenuRepresentation provides EumeterContextMenuRepresentation,
-            content = content,
-        )
+            // a pointer's proportions, not a thumb's: no 48 dp finger padding round buttons and boxes (eu-look EuDesk)
+        ) { com.eumeter.look.EuDeskProportions(content) }
     }
 }

@@ -6,20 +6,27 @@ depth one "More" away. Open model data, no account, no key.
 ## The pages
 
 Pages side by side, swiped between (round of 2026-11-17, after the first
-days on Jim's phone): **Map** at the far left (radar for any place —
-the phone's real map; on the desktop, the radar round any place or town;
-2026-11-21), then
+days on Jim's phone): **Explore** at the far left (2026-12-03: it starts
+on the map — radar for any place, the phone's real map; on the desktop, the
+radar round any place or town — and "The past" beside it), then
 **Here** — the phone's own position, the page the app opens on once
-location has been allowed — then the saved places in the person's order,
-and last **Add a place** (search by name, or the phone's location; round
-of 2026-11-18). Places are reordered by dragging a row's grip in Places
+location has been allowed (without one, the search page "Find a place" in
+its place) — then the saved places in the person's order, and last **Add a
+place** (search by name, or the phone's location; round of 2026-11-18).
+On the desktop, where there can be no "Here", Explore is the page right
+before the places and "Find a place" comes after them, before Add a place
+(2026-12-04).
+The bar's magnifier is a quick look-up beside these pages, never instead of
+them (2026-12-03). Places are reordered by dragging a row's grip in Places
 (`EuDragColumn`, eu-look — the family's one drag list, after eumeter's
 reminders); "Here" stays first.
 The bar across the top (eumeter's manner: two quiet lines at the left, a
 close group of icons at the right) names the page, shows where it stands
 among the others (map mark · here arrow · a dot a place), and opens
-Places; its icons are update, **Explore** (the chart: the past of any
-places, asked any way — its own screen since 2026-11-21) and settings.
+Places; its icons are update, **quick search** (the magnifier: any place
+looked at without saving it; round of 2026-11-26 below; also in Explore's bar since 2026-12-03),
+**Explore** (the chart: the past of any places, asked any way — its own screen since 2026-11-21)
+and settings.
 
 ## The plain screen
 
@@ -466,8 +473,12 @@ recurring faults). Compiled, unit-tested and rendered at 360 dp / font 1.3
   "Here" where there is one, else the first place (older stores too). On the
   desktop the home place's forecast is renewed while the app is open even
   when another page is shown, so its notices are still told.
-- **First run**: units from the country (°F / mph / in in the United States,
-  mph in Britain), written down at once; a store from before stays metric.
+- **Units** (2026-11-27): until chosen in Settings they follow WHERE THE
+  WEATHER IS — the phone's SIM/network country, else the home place's time
+  zone (in every Open-Meteo answer), else the device's zone, else metric;
+  °F / mph / in only for the US and the few others, mph in Britain. Never
+  the language (en_US desktops in Germany were given °F). Units written
+  before `units_chosen` existed count as automatic and are put right.
   **Clock**: as the device, or 12- / 24-hour (Settings › Units and clock).
 - **Words**: Tell me → Notify me; Your conditions → Weather to look out for;
   How sure → Likely range; Around here → Nearby, 100 km around. ("Best
@@ -632,6 +643,203 @@ without the hour moving; (4) a slanted drag goes to whichever it first
 exceeds; (5) a tap on the graph still reads an hour; (6) the choice chips
 above the arranging grid with a long place name at large text (the row
 scrolls sideways).
+
+## Round of 2026-11-26: quick search, where you are first, snow as snow
+
+Jim: "search up a place without it getting added to list … a search
+button top row on the here screen"; "first page should be current location
+before the saved places. If location off then still need simple way to
+quick search"; "is it treating all precipitation as rain or actually would
+show snow and others properly?"
+
+- **Quick search** (`shared/QuickSearch.kt`): the magnifier in the bar of
+  every place's page (beside update) opens "Find a place" — the geocoder Add
+  a place uses, once per Search. A town picked is LOOKED AT: its whole page
+  (the same page, folds, Source, Climate, Explore) over the pages, its bar
+  Back · name · "Not saved" · **Save** · search again · gear. Back returns
+  to the page the search began on; nothing is added to Places unless Save is
+  pressed, and what its page fetched (forecast, models, a climate asked for)
+  is deleted when it is left (`Store.forgetUnsaved`; kept when a saved page
+  is on the same spot or Explore compares it). A town that IS saved goes to
+  its own page. "Looked at lately" under the field (8, this device only,
+  **Clear**; `quick_finds`). A look survives the app being ended (one line,
+  `peekCode`).
+- **Page order**: Map · where you are · the saved places · Add a place.
+  "Where you are" is "Here" when there is one; otherwise (location off, the
+  desktop) it is the search itself (`FIND`, the magnifier among the page
+  marks), with ONE quiet "Use my location" only while the person has never
+  decided (`Store.locationUndecided`: no Here, never removed, never turned
+  down). The app still opens on Here when location is allowed, else on the
+  place last shown. The Map stays the far-left page (2026-11-17).
+- **What falls** (`core/Words.kt` `Fall`, `fallOf`, `fallAmount`,
+  `dayFallWord`). Before: only `precipitation` (mm, everything that falls,
+  snow as its water) and `weather_code` were asked; the sentence and notices
+  already named snow, drizzle and thunder from the code, but freezing rain
+  was "rain", freezing drizzle "drizzle", hail "thunderstorms", showers
+  "rain"; and every AMOUNT — day line, day rows, the hour read, the widget,
+  the tray — was mm "rain", so 7 cm of snow showed as "10.0 mm". Now the
+  forecast also asks `snowfall` (hourly, cm) and `snowfall_sum` (daily, cm)
+  and each hour's kind comes from the code (freezing rain / drizzle, thunder,
+  hail, drizzle, showers) and from the share of its water that was snow (at
+  Open-Meteo's 7 cm = 10 mm): 80% or more snow, 20% or more "rain and snow"
+  (Open-Meteo's codes have no sleet). Amounts: snow in cm (inches with the
+  inch setting), rain in mm, both when both ("3.0 mm with 1.0 cm snow").
+  The graph's bars keep their height (all that fell, mm) with the snow part
+  pale on top, explained under the graph when there is any; the widget's
+  bars the same. Source › The sentence states the rules and thresholds;
+  Source's hourly tables gain a Snow column (shown where there is snow).
+  Kept answers from before have no snowfall: they read by code, amounts as
+  water, as before. The two column names are Open-Meteo's documented ones,
+  NOT checked against the live service (no request was made); a wrong name
+  would fail the forecast request itself — the first real fetch will say.
+  Not changed: Climate and Explore (archive totals, already labelled "rain
+  and melted snow"; Explore has snowfall as its own quantity), the models'
+  rain outlines (precipitation), "Notify me: rain" (its notice names the
+  kind: "Snow from 14:00").
+- **Tray** (desktop, 2026-11-27): eu-desk `FamilyTray` (shared with
+  eusync) — our own StatusNotifierItem + dbusmenu over D-Bus, no tray
+  library: registered in milliseconds, Settings' words are its one live
+  state (Starting… / In the top bar / No tray on this desktop). Icon: the
+  mark made bitone (`TrayMark`, white; black on a light panel); the
+  temperature beside it. Click: the menu (Today's graph first); double
+  click on GNOME (Activate) / left click on KDE: the graph panel at the icon.
+  The panel (`TrayPanel`, 2026-12-03, after "buggy when clicking around
+  fast"): one window kept while used and shown/hidden, never made per click
+  (before: a new window each time, packed to 32766 px wide or the screen's
+  height for a few frames, sometimes left that wide, and zoomed in by the
+  shell); placed before it is shown, a utility window (no zoom), as high as
+  the screen and cut to its content by a shape, so Details and the ⋮ menu
+  never resize it; a click on the icon toggles it, clicks within 350 ms of
+  the last open/close count as one; Escape from the first key.
+
+Tests: `PrecipitationTest`, `QuickSearchStoreTest`; previews `place-snow`,
+`place-find`. None of it seen on a phone or the desktop.
+
+## Round of 2026-12-03: unlock, tray, the wheel, Explore, tiles of any place
+
+Jim: "euweather on unlock is always reopened"; "tray icon second click
+should close it"; "loading wheel shows for a long time, long after
+important info and all has been loaded"; "the icon in addition to
+temperature … can show todays current weather"; "swipe to the left should
+be the explore window, which can start on the map but is broader than just
+map, and the search to new location should be an icon top row bar"; "each
+tile to be for its own location".
+
+- **Unlock** (desktop): GNOME turns its AppIndicator extension off at every
+  lock, so the tray's watcher leaves the bus; `Main.kt` brought the closed
+  window back at once ("no tray, never hidden") — behind the lock. Now the
+  window comes back only after the tray has been gone 5 s **with the screen
+  unlocked** (`ScreenLock.kt`: org.gnome.ScreenSaver `GetActive`, else
+  org.freedesktop.ScreenSaver; GNOME's is a D-Bus-activated service, so an
+  activatable name counts). At the unlock the tray returns and nothing
+  opens. A tray truly gone still brings the window back.
+- **Tray click** (desktop): with eushell one left click is Activate, and
+  `TrayPanel.toggle` opens and closes the panel; nothing changed, verified.
+- **The wheel**: the pull-down wheel turned for every update, also the
+  quiet renewals of a kept forecast and while the kept answer was written.
+  Now it turns only for an update asked by hand (pull, the bar's update;
+  `PlaceState.byHand`), and `busy` ends as soon as the forecast is shown and
+  kept. A renewal in the background is the bar's "Updating…"; a tile still
+  waiting says so in its own place.
+- **Tray icon**: the current sky (`SkyIcon.kt`, drawn from the app's own
+  sky parts, day or night) made bitone by the same `TrayMark` rule, beside
+  the temperature; the mark while there is no forecast. The mark itself is
+  untouched.
+- **Explore page**: page 0 is Explore — chips "Map" (or "Radar") and "The
+  past" (`shared/Explore.kt`, `ExplorePage`). The quick look-up is the
+  magnifier in the bar of every place's page and of Explore (eu-look's
+  search icon, as eumeter's): a place found is looked at, not saved; Save
+  adds it to the list.
+- **Restored the same day** (Jim: the look-up in the bar was to be added,
+  not to replace the steady ways; nothing goes that he did not ask to go).
+  The first pass had removed the last page **Add a place**, the **Find a
+  place** page where "Here" would be (with its one "Use my location"),
+  Places' "Add a place" going to that last page, the chart icon and a
+  page's "Explore the past of …" opening the Explore screen, and the map's
+  own link to Explore. All are back as they were; the page marks again
+  read map · search or here · places · +, the search mark and the look-up's
+  magnifier in a looked-at place's bar in their old glyph (`Glyph.SEARCH`);
+  only the top bar's quick look-up has eu-look's search icon
+  (`Glyph.BAR_SEARCH`). What stays new: the magnifier
+  also on Explore, Explore's two chips on the first page, its title
+  "Explore".
+- **Tiles of any place**: a tile is the page's own place (as before) or a
+  saved place's. Key in the cells: the tile's name alone (the page's
+  place, so every arrangement kept before reads the same, nothing
+  migrated) or `name@<place id>` (`core/Arrangement.kt` `keyOf/placeOf`).
+  While arranging: every tile's gear chooses its place ("This page" or a
+  saved place); "A tile of another place" adds one. Such a tile shows the
+  place's name (to its page) above the same face, fetches that place's
+  forecast while its page is shown, and says quietly while it waits. A place
+  removed takes its tiles off every arrangement (`Store.forgetArrangement`).
+  On the arranging grid a frame narrower than a tile reads at (300 dp: half
+  a phone) shows the tile as at 300 dp, made smaller (`ArrangeFace`,
+  `readable`), not its words broken a few letters a line; a tile of another
+  place keeps the strip under the gear and ✕ free for its place's name.
+
+Tests: `ArrangementTest` (four new), `SkyIconTest`, `TrayWordsTest`
+(the icon is the mark or the sky, both bitone); previews
+`place-mixed-wide/phone/arranging.png`, `tray-sky.png`. The desktop was
+run in a private headless GNOME (no network): locked/unlocked with the
+window closed stays closed, the tray turned off brings it back, five tray
+clicks toggle the panel, Explore's Map and The past, the search, a Berlin
+page with Lyon and Oslo tiles, arranging them; after the restore, the Find
+a place and Add a place pages and Places. The wheel was watched with a kept
+forecast two hours old and a stand-in network that takes a request and never
+answers (a proxy on the test's own loopback; nothing left the machine): the
+renewal showed "Updating…" and no wheel for its 25 s, then "Couldn't
+update: no answer in time"; the bar's update then turned the wheel until it
+gave up. No phone was used.
+
+## Round of 2026-12-04 (desktop): the order of the pages, the tray's panel, the radar
+
+Jim: "euweather desktop doesnt have the pages in the order i requested?
+like explore to the left, saved places to the right"; "popout from tray
+should be draggable moveable, it popped out on opposite screen display to
+where tray icon was and cant even move it closer"; "radar on desktop also
+not seeming to work at all - absolutely nothin visible".
+
+- **Page order on the desktop** (`shared/Screen.kt` `pageIds`): Explore ·
+  the saved places · Find a place · Add a place. The order of 2026-12-03 was
+  right for a phone with a Here (Explore · Here · places); the desktop has
+  no Here (`DeskHost.canLocate` false), so the search page stood in its
+  place for good, between Explore and the places. Where a device cannot
+  locate, the search page now comes after the places. The phone's order is
+  unchanged (there the search page offers "Use my location" and gives its
+  place to Here). No page was removed.
+- **The tray's panel** opens on the screen the icon was clicked on, inside
+  the part of it a window may use, and moves: eu-desk `PopPlace` (the screen
+  of the click; from the icon's menu, the screen of the last click, else the
+  main one; each screen's usable part from the window manager's own
+  `_GTK_WORKAREAS`, `X11.workAreas`), and a grip along the panel's top
+  (`TrayPanel` `pulls`: the window manager's own move, `X11.moveResize`, as
+  the family's window bars; by hand where that cannot be asked). Where it
+  was dragged to is kept (`tray_panel_at` in euweather.properties) and used
+  while that spot is on a screen; ⋮ › "Back under the tray icon" forgets it.
+  Before, the panel asked Java for "the" screen (`maximumWindowBounds`):
+  always Java's first screen whatever screen the click was on, and with two
+  screens Java's usable part was wrong (on Jim's two it said the screen
+  with the bar had none: the panel was asked for under the bar and 16 px
+  higher than a window may be there).
+- **Radar** (`shared/RadarView.kt`): (1) the picture's 520 dp limit stood
+  after `fillMaxWidth` and limited nothing — in a wide window the square
+  was as wide as the window and so as high, and every word under it (the
+  reading, "couldn't be had") was below the window's edge; the limit now
+  stands first. (2) A tile that failed was dropped without its reason and a
+  tile of another size than 256 px was dropped too; now a failure keeps its
+  reason, another size is drawn to fit (as the phone's map always did), and
+  the page says: no list ("…couldn't be had: no connection"), no picture
+  (with the reason), some tiles missing (how many, why, "blank, not dry") —
+  in the picture's own place when there is no picture, with **Try again**;
+  "Getting the radar…" there while it is on its way; and "No rain on the
+  radar within 150 km" on a picture with no echo, so an empty picture reads
+  as an answer.
+- Tests: eu-desk `PopPlaceTest` (his two screens' figures); `DeskAppPreview`
+  (the page order; the whole app drawn under the desktop's host with every
+  request stood in for by `OpenMeteo.standIn` — `desk-radar*.png`),
+  `RadarPictureTest`. NOT seen: the real radar service from the desktop
+  (nothing was asked of it), the panel on two real screens, the drag in a
+  real GNOME session.
 
 ## Not built
 

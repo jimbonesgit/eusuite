@@ -27,9 +27,18 @@ import com.eumeter.desk.TabDragKind
 import com.eumeter.desk.TabWire
 import com.eumeter.look.FamilyTabsRules
 
-/** A tab pulled well out of its strip becomes a drag another family app can take. [carry]: what it carries (null: it stays). [ended]: the drag is over, taken or not. */
+/**
+ * A tab pulled well out of its strip becomes a drag another family app can take. [carry]: what it carries (null:
+ * it stays). [ended]: the drag is over, taken or not.
+ *
+ * WHERE IT LANDS. With eushell there ([me] given: this app's name), the tab is let go wherever the pointer is and
+ * eushell says which family app's window that is; the tab is offered to that app over its socket. That is what
+ * carries a tab between a program on XWayland (the JVM apps) and one on Wayland (eubrowser, eumail), which the
+ * desktop's own drag and drop does not (docs/SHARED_TABS.md §3, §13). Without eushell: the desktop's drag and
+ * drop, between programs that both take it.
+ */
 @Composable
-fun Modifier.tabDragOut(key: Any, carry: () -> TabWire.Drag?, begun: (() -> Unit)? = null, ended: () -> Unit): Modifier {
+fun Modifier.tabDragOut(key: Any, carry: () -> TabWire.Drag?, begun: (() -> Unit)? = null, me: String? = null, outside: (() -> Unit)? = null, ended: () -> Unit): Modifier {
     val what by rememberUpdatedState(carry)
     val over by rememberUpdatedState(ended)
     val begins by rememberUpdatedState(begun)
@@ -47,6 +56,19 @@ fun Modifier.tabDragOut(key: Any, carry: () -> TabWire.Drag?, begun: (() -> Unit
                     val at = m.changes.first().position
                     if (!FamilyTabsRules.out(at.y - from.y, size.height.toFloat()) && kotlin.math.abs(at.y - from.y) < 1.6f * size.height) continue
                     val d = what() ?: break
+                    if (me != null && com.eumeter.desk.EuShell.seen) {
+                        begins?.invoke()
+                        // held until let go, wherever that is (the pointer stays this window's while the button is down)
+                        while (true) { val w = awaitPointerEvent(PointerEventPass.Initial); if (w.type == PointerEventType.Release || !w.buttons.isPrimaryPressed) break }
+                        Thread({
+                            val there = com.eumeter.desk.EuShell.under()
+                            if (there != null && there != me) com.eumeter.desk.TabDoor.offer(there, d)
+                            // let go over no family window (the desktop, another program): [outside] (a guest: back to its own app)
+                            else if (there == null) outside?.invoke()
+                            java.awt.EventQueue.invokeLater { over() }
+                        }, "eu-tab-let-go").apply { isDaemon = true }.start()
+                        break
+                    }
                     // what covers the way (a guest's page, a window of its own) stands aside first: a drag begun with
                     // the pointer over another window ends at once
                     val aside = begins
@@ -79,4 +101,11 @@ fun Modifier.tabDropTarget(take: (TabWire.Drag) -> Unit): Modifier {
         }
     }
     return dragAndDropTarget(shouldStartDragAndDrop = { runCatching { TabDragKind.carried(it.awtTransferable) }.getOrDefault(false) }, target = target)
+}
+
+/** The drag of a guest's tab out of a host's strip (on to a third app, or back home), the same in every host. */
+object TabDragHelp {
+    @Composable
+    fun tabDragOutFor(host: HostTabs, extras: com.eumeter.look.StripExtras, id: String): Modifier =
+        Modifier.tabDragOut(id, { host.dragOf(id) }, { extras.dragging = true }, me = host.app, outside = { host.giveBack(id) }) { extras.dragging = false; extras.dragsEnded++ }
 }

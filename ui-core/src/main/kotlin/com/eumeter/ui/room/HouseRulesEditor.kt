@@ -110,11 +110,11 @@ private fun RoutineCall(label: String, chosen: List<String>, routines: List<Pair
         Box(Modifier.weight(1f, fill = false)) {
             TextButton(onClick = { open = true }) { EuLabel(chosen.takeIf { it.isNotEmpty() }?.joinToString(", ") { nameOf(it) } ?: "nothing") }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuItem(text = { EuLabel("Nothing") }, onClick = { open = false; onPick(emptyList()) })
+                com.eumeter.look.EuMenuItem(text = { EuLabel("Nothing") }, onClick = { open = false; onPick(emptyList()) })
                 // one named that is not on this device stays listed, so it can be seen and taken off
                 (routines + chosen.filter { uid -> routines.none { it.first == uid } }.map { it to nameOf(it) }).forEach { (uid, n) ->
                     val on = uid in chosen
-                    DropdownMenuItem(
+                    com.eumeter.look.EuMenuItem(
                         text = { EuLabel(n.ifBlank { "Routine" }) },
                         onClick = { onPick(if (on) chosen - uid else chosen + uid) },
                         trailingIcon = if (on) ({ androidx.compose.material3.Icon(com.eumeter.look.EuIcons.Done, contentDescription = "Chosen") }) else null,

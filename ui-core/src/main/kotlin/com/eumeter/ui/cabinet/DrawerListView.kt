@@ -259,7 +259,7 @@ internal fun RowMenu(expanded: Boolean, actions: List<RowAction>, onDismiss: () 
     val clipboard = LocalClipboardManager.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         actions.forEach { a ->
-            DropdownMenuItem(
+            com.eumeter.look.EuMenuItem(
                 text = {
                     Text(
                         a.label,
@@ -271,7 +271,7 @@ internal fun RowMenu(expanded: Boolean, actions: List<RowAction>, onDismiss: () 
             )
         }
         if (copyText != null) {
-            DropdownMenuItem(
+            com.eumeter.look.EuMenuItem(
                 text = { EuLabel("Copy name") },
                 onClick = { onDismiss(); clipboard.setText(AnnotatedString(copyText)) },
             )

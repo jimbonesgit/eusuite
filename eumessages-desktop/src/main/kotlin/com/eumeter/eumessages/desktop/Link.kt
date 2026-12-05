@@ -60,6 +60,33 @@ class HelperWire(private val home: File, private val address: String) : Wire {
 }
 
 /**
+ * THE LINE THROUGH EUSYNC'S NEARBY (docs/DEVICE_LINK.md): when eusync on this
+ * computer owns the device link, eumessages' own Bluetooth helper stands down
+ * (both would claim the same service) and the same v1 lines go through eusync:
+ * written with eusync's family socket `linkSend` (ch msg), heard on this
+ * program's own socket as `linkIn` ([hear]), `up` / `down` read as the helper's
+ * `#up` / `#down`.
+ */
+class EusyncWire(private val ask: (JSONObject) -> JSONObject?) : Wire {
+    @Volatile private var onLine: ((String) -> Unit)? = null
+    override fun start(onLine: (String) -> Unit) { this.onLine = onLine }
+    override fun write(line: String) {
+        ask(JSONObject().put("op", com.eumeter.common.LinkFamily.SEND).put("ch", com.eumeter.common.LinkFrames.MSG).put("line", line))
+    }
+    override fun stop() { onLine = null }
+
+    /** What eusync handed over (`linkIn`): a line, or the msg channel going up / down. */
+    fun hear(req: JSONObject) {
+        val f = onLine ?: return
+        when (req.optString("event")) {
+            "up" -> f("#up")
+            "down" -> f("#down")
+            else -> req.optString("line").takeIf { it.isNotBlank() }?.let(f)
+        }
+    }
+}
+
+/**
  * THE PHONE. The phone's eumessages can do what this computer cannot: answer
  * a conversation through its notification's own reply action. Joined to it
  * over Bluetooth (no network; the phone's Link.kt is the other end), this
@@ -89,7 +116,19 @@ class HelperWire(private val home: File, private val address: String) : Wire {
  * to send `notify` changes nothing here, and a conversation only this
  * computer keeps is never touched.
  */
-class Link(private val store: Store, private val bus: Bus?, private val wire: (String) -> Wire = { HelperWire(store.home, it) }) {
+class Link(
+    private val store: Store, private val bus: Bus?,
+    /** eusync's family socket (absent = null answers): the Nearby link messages ride when eusync has it on. */
+    private val eusync: (JSONObject) -> JSONObject? = { com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUSYNC, it) },
+    private val recheckMs: Long = 30_000,
+    private val wire: (String) -> Wire = { HelperWire(store.home, it) },
+) {
+    private enum class Mode { NONE, HELPER, RIDE }
+    @Volatile private var mode = Mode.NONE
+    /** Messages go through eusync's Nearby (its link is on here), not this program's own helper. */
+    val riding get() = mode == Mode.RIDE
+    /** eusync's Nearby is on but its Messages switch is off: nothing goes until it is on. */
+    @Volatile var ridingMsgOff = false; private set
 
     private class Sent(val conv: Long, val row: Long, val text: String)
 
@@ -118,14 +157,65 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
         bus?.carried = { up && it in carried }
         store.onNotify = { conv, n -> store.conv(conv)?.let { notifyChanged(it, n) } }
         store.pref("link.labels").lines().forEach { l -> l.split('\t').takeIf { it.size == 2 }?.let { Sources.learnt[it[0]] = it[1] } }
-        if (address.isNotBlank()) open()
+        recheck()
+        if (recheckMs > 0) clock.scheduleWithFixedDelay({ runCatching { recheck() } }, recheckMs, recheckMs, TimeUnit.MILLISECONDS)
     }
 
     /** The person chose a phone (or none: "" forgets it). */
     fun choose(addr: String, name: String) {
-        close()
-        store.setPref("link.addr", addr); store.setPref("link.name", name)
-        if (addr.isNotBlank()) open()
+        synchronized(this) {
+            if (mode == Mode.HELPER) { close(); mode = Mode.NONE }
+            store.setPref("link.addr", addr); store.setPref("link.name", name)
+        }
+        recheck()
+    }
+
+    /**
+     * Which line messages take, looked at again (every [recheckMs], and when
+     * settings open): eusync's Nearby when eusync has it on, else this
+     * program's own helper when a phone is chosen, else none.
+     */
+    fun recheck() {
+        val offers = eusync(JSONObject().put("op", "hello"))?.optJSONArray("offers")
+            ?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
+        val nearby = com.eumeter.common.LinkFamily.OFFER in offers
+        val msgOn = com.eumeter.common.LinkFamily.offer(com.eumeter.common.LinkFrames.MSG) in offers
+        synchronized(this) {
+            ridingMsgOff = nearby && !msgOn
+            val want = when { nearby -> Mode.RIDE; address.isNotBlank() -> Mode.HELPER; else -> Mode.NONE }
+            if (want == mode) {
+                if (mode == Mode.RIDE && !up) status = ridingLine()
+                return
+            }
+            close(); mode = want
+            when (want) {
+                Mode.HELPER -> open()
+                Mode.RIDE -> {
+                    status = ridingLine()
+                    val w = EusyncWire(eusync)
+                    line = w.also { it.start(::heard) }
+                    // eusync's link may already carry messages (it came up before this program did): ask the phone to say hello again
+                    val st = eusync(JSONObject().put("op", com.eumeter.common.LinkFamily.STATUS))
+                    val chs = st?.optJSONArray("chs")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                    if (st?.optBoolean("linked") == true && com.eumeter.common.LinkFrames.MSG in chs) {
+                        heard("#up")
+                        write(JSONObject().put("t", "again"))
+                    }
+                }
+                Mode.NONE -> {}
+            }
+        }
+        store.bump()
+    }
+
+    private fun ridingLine() = if (ridingMsgOff) "Messages go through eusync's Nearby now: switch Messages on there (eusync › Settings › Nearby)."
+        else "Through eusync's Nearby: waiting for the phone."
+
+    /** eusync handed over a line from the phone, or the msg channel went up / down (family socket `linkIn`). */
+    fun linkIn(req: JSONObject): JSONObject {
+        val w = line as? EusyncWire ?: return com.eumeter.desk.FamilySocket.err("not-riding")
+        w.hear(req)
+        return com.eumeter.desk.FamilySocket.ok()
     }
 
     private fun open() {
@@ -138,6 +228,9 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
         down(); status = ""
     }
 
+    /** The phone's name as it is shown: the one chosen here, else "your phone" (riding eusync, none need be chosen here). */
+    private val shown get() = name.ifBlank { "your phone" }
+
     private fun down() {
         up = false; replyable.clear()
         for (k in pending.keys.toList()) fail(k, "The phone went out of reach before this was sent.")
@@ -149,8 +242,8 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
 
     /** Whether Enter here sends this conversation's message from the phone, now. */
     fun canSend(c: Conv): Boolean = up && key(c.pkg, c.key) in replyable
-    /** Whether a phone is chosen at all (for saying why a message cannot go through it). */
-    val chosen get() = address.isNotBlank()
+    /** Whether a phone is chosen at all, here or by riding eusync's Nearby (for saying why a message cannot go through it). */
+    val chosen get() = address.isNotBlank() || riding
 
     fun send(c: Conv, text: String) {
         failed = null; web?.failed = null
@@ -227,9 +320,9 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
     internal fun heard(l: String) {
         if (l.startsWith("#")) {
             when {
-                l == "#ready" -> { status = "Looking for $name…"; store.bump() }
-                l == "#up" -> { status = "Reaching $name…"; store.bump() }
-                l == "#down" -> { if (up) status = "$name is out of reach."; down() }
+                l == "#ready" -> { status = "Looking for $shown…"; store.bump() }
+                l == "#up" -> { status = "Reaching $shown…"; store.bump() }
+                l == "#down" -> { if (up) status = "$shown is out of reach."; down(); if (riding) status = ridingLine().takeIf { ridingMsgOff } ?: "Through eusync's Nearby: $shown is out of reach." }
                 l.startsWith("#err ") -> { status = l.removePrefix("#err "); down() }
             }
             return
@@ -240,7 +333,7 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
                 val epoch = o.optString("epoch")
                 if (store.pref("link.epoch") != epoch) { store.setPref("link.epoch", epoch); store.setPref("link.id", "0") }
                 sinceSaved = store.pref("link.id", "0").toLongOrNull() ?: 0
-                up = true; status = "Linked with ${o.optString("name").ifBlank { name }}."
+                up = true; status = "Linked with ${o.optString("name").ifBlank { shown }}" + (if (riding) " through eusync's Nearby." else ".")
                 notifySent.clear()
                 sendNotifyOut()
                 write(JSONObject().put("t", "since").put("epoch", epoch).put("id", sinceSaved))

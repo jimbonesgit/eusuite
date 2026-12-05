@@ -73,7 +73,8 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
     private fun handOverShelf() {
         if (shelf.isEmpty()) return
         var layout = com.eumeter.ui.filesmanager.FolderLayout.decode(DeskFiles.read("layout-timers.txt"))
-        for (d in shelf.filter { it.runId == null || _own.value.timer(it.runId!!) == null }) {
+        // one kept on the grid by a one-tap start (TimerDef.here) stays eutime's own: never handed over
+        for (d in com.eumeter.euclock.core.TimerShelf.toHandOver(shelf) { _own.value.timer(it) != null }) {
             val uid = FamilyClock.parseOk(call(FamilyClock.OP_EDIT, com.eumeter.euclock.core.TimerShelf.handOver(d).toJson()))?.takeIf { it.ok }?.uid ?: continue
             layout[d.id]?.let { c -> layout = LinkedHashMap(layout).apply { remove(d.id); put(uid, c) } }
             keepShelf(shelf.filter { it.id != d.id })
@@ -146,7 +147,7 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         val now = System.currentTimeMillis()
         // hand over first, so what eumeter takes is listed once; a countdown started once is never eumeter's and stays in view
         if (here) { handOver(); runCatching { handOverShelf() } }
-        _listing.value = if (here) withOwnLeftovers(FamilyClock.Listing.parse(call(FamilyClock.OP_LIST, FamilyClock.window(now, now + Clocks.DAY_MS))) ?: _listing.value, _own.value, now)
+        _listing.value = if (here) withOwnLeftovers(FamilyClock.Listing.parse(call(FamilyClock.OP_LIST, FamilyClock.window(now, now + Clocks.DAY_MS))) ?: _listing.value, _own.value, now, shelf)
             else ownListing(_own.value, now, shelf)
         if (_records.value) onRecords()
     }
@@ -233,11 +234,29 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
                 } else change { it.dropAlarm(item.uid) }
                 true
             }
+        // a deleted timer's place on the grid goes with it (the grid keeps the places of tiles missing for a moment)
+        if (ok && item.kind == FamilyClock.Kind.TIMER) runCatching {
+            val layout = com.eumeter.ui.filesmanager.FolderLayout.decode(DeskFiles.read("layout-timers.txt"))
+            if (item.uid in layout) DeskFiles.write("layout-timers.txt", com.eumeter.ui.filesmanager.FolderLayout.encode(layout - item.uid).orEmpty())
+        }
         refresh(); ok
     }
 
     // QUICK ("Start once") IS ALWAYS EUTIME'S OWN, eumeter running or not: it makes nothing in eumeter's record (Jim, 2026-11-22)
     override suspend fun timer(act: FamilyClock.Act, uid: String?, secs: Long?, name: String?): Boolean = withContext(Dispatchers.IO) {
+        timerAct(act, uid, secs, name)
+    }
+
+    /** A timer kept on eutime's grid as eutime's own (eumeter running or not), or a running one-off kept there ([runId]). */
+    override suspend fun keepOnGrid(secs: Long, name: String?, runId: String?): String? = withContext(Dispatchers.IO) {
+        if (secs <= 0) return@withContext null
+        val id = UUID.randomUUID().toString()
+        val sound = runId?.let { _own.value.timer(it)?.sound }.orEmpty()
+        runCatching { keepShelf(com.eumeter.euclock.core.TimerShelf.keptHere(shelf, secs, name, id, runId, sound)) }.getOrElse { return@withContext null }
+        refresh(); id
+    }
+
+    private suspend fun timerAct(act: FamilyClock.Act, uid: String?, secs: Long?, name: String?): Boolean {
         val ok = if (!com.eumeter.euclock.ownTimerAct(act, isEumeter(), isOwn(uid))) FamilyClock.parseOk(call(FamilyClock.OP_TIMER, FamilyClock.TimerAct(act, uid, secs, name).toJson()))?.ok == true else {
             val now = System.currentTimeMillis()
             // a kept timer's acts go to its run; a one-off's id is its run
@@ -261,7 +280,7 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
             }
             true
         }
-        refresh(); ok
+        refresh(); return ok
     }
 
     // ── the own engine: one notification each, while eutime runs, eumeter absent ──
@@ -277,6 +296,9 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
      * IN BOTH MODES since 2026-11-22 and is announced from here either way —
      * as before, only while eutime runs.
      */
+    /** An alarm rang or a countdown ended here (told by a notification), at that time: the orb on eutime's tab while it is lent (§16). */
+    @Volatile var onTold: (Long) -> Unit = {}
+
     fun startEngine() = scope.launch(Dispatchers.IO) {
         var last = System.currentTimeMillis()
         var looked = 0L
@@ -287,15 +309,19 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
             val b = _own.value
             if (_eumeter.value == false) for (a in b.alarms) {
                 val at = a.ringsIn(last, now).lastOrNull() ?: continue
-                if (now - at <= STALE_MS && prefs.notifications)
+                if (now - at <= STALE_MS && prefs.notifications) {
                     DeskNotify.post(a.message.ifBlank { a.name.ifBlank { "Alarm" } }, "Alarm · ${a.times.firstOrNull()?.hhmm ?: ""}".trim())
+                    runCatching { onTold(at) }
+                }
                 if (a.oneShot) change { it.put(a.withArmed(false)) }
             }
             for (t in b.timers) {
                 val due = t.run.dueAt ?: continue
                 if (due > now) continue
-                if (now - due <= STALE_MS && prefs.notifications)
+                if (now - due <= STALE_MS && prefs.notifications) {
                     DeskNotify.post(t.name.ifBlank { "Timer" }, "Timer done")
+                    runCatching { onTold(due) }
+                }
                 // done: a finished run, recorded where it is linked (the desktop has no ring to turn off)
                 change { it.put(t.finished(due)) }
                 endTimer(t.id, record = true, at = due)

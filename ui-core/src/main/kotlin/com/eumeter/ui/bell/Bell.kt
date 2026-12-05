@@ -143,7 +143,7 @@ fun BellButton(
         DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.widthIn(min = 260.dp, max = 340.dp).heightIn(max = 460.dp)) {
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
             // the listener can't hear: said plainly, with the way to fix it
-            if (problem != null) DropdownMenuItem(
+            if (problem != null) com.eumeter.look.EuMenuItem(
                 enabled = s.fixLabel != null,
                 onClick = onFix,
                 text = {
@@ -166,14 +166,14 @@ fun BellButton(
             )
             // Nothing feeds it now (it shows only because it still holds what came, or was
             // asked open): one way to switch it on, here; the rest is Settings › Notifications.
-            if (s.off) DropdownMenuItem(
+            if (s.off) com.eumeter.look.EuMenuItem(
                 text = { EuLabel("Keep a copy of every notification here") },
                 onClick = { onKeep(NotifBell.KEEP_ALL) },
             ) else if (s.items.isEmpty()) Text(
                 "Nothing yet.", style = MaterialTheme.typography.bodyMedium, color = muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            for (it in s.items.take(60)) DropdownMenuItem(
+            for (it in s.items.take(60)) com.eumeter.look.EuMenuItem(
                 onClick = { onItem(it) },
                 text = {
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -188,7 +188,7 @@ fun BellButton(
             )
             if (s.items.isNotEmpty()) {
                 HorizontalDivider()
-                DropdownMenuItem(text = { EuLabel("Clear") }, onClick = onClear)
+                com.eumeter.look.EuMenuItem(text = { EuLabel("Clear") }, onClick = onClear)
             }
         }
     }

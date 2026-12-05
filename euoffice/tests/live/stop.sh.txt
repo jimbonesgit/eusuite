@@ -1,0 +1,6 @@
+# ends only processes whose HOME is the private test home
+H=/home/jim/Documents/GitHub/euoffice-collabora/perf/home
+for p in $(pgrep -f "coda-qt|QtWebEngineProcess|soffice|gnome-text-editor|bwrap"); do
+  [ "$p" = "$$" ] && continue
+  tr '\0' '\n' </proc/$p/environ 2>/dev/null | grep -qx "HOME=$H" && { echo "end $p $(tr '\0' ' ' </proc/$p/cmdline | cut -c1-60)"; kill $p; }
+done; sleep 3

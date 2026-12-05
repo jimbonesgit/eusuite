@@ -54,11 +54,13 @@ export class EulockFillChild extends JSWindowActorChild {
   #filled = null;
 
   handleEvent(event) {
-    if (!Services.prefs.getBoolPref(PREF_ON, false)) return;
+    const on = Services.prefs.getBoolPref(PREF_ON, false);
+    // with eusafe's filling off, only a one-time code box is said (the phone's code may fill it: eusync's Nearby)
+    if (!on && event.type !== "focusin") return;
     switch (event.type) {
       case "focusin": {
         const role = roleOf(event.target);
-        if (!role) return;
+        if (!role || (!on && role !== "otp")) return;
         const r = event.target.getBoundingClientRect();
         const w = this.contentWindow;
         this.sendAsyncMessage("EulockFill:Focused", { x: w.mozInnerScreenX + r.left, y: w.mozInnerScreenY + r.bottom, role });
@@ -89,6 +91,14 @@ export class EulockFillChild extends JSWindowActorChild {
       }
       case "EulockFill:Fill":
         return { filled: this.#fill(msg.data) };
+      case "EulockFill:Code": {
+        // the phone's one-time code, into the code box that has focus (else the page's first)
+        const focused = doc.activeElement;
+        const box = roleOf(focused) === "otp" ? focused : inputs(doc).find(isOtp);
+        if (!box || typeof msg.data?.code !== "string") return { filled: 0 };
+        box.setUserInput(msg.data.code);
+        return { filled: 1 };
+      }
     }
     return null;
   }

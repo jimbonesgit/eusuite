@@ -1,0 +1,13 @@
+[Desktop Entry]
+# euoffice pass 13b: the window a show (or the presenter's view) is made with, so it is an entry of its
+# own in the window switcher (Alt+Tab). Never in the menu; opens nothing by itself.
+Type=Application
+Name=euoffice presenter view
+Name[fr]=Mode présentateur euoffice
+Name[de]=euoffice-Referentenansicht
+Name[ja]=euoffice 発表者ビュー
+Exec=/usr/bin/euoffice
+Icon=euoffice
+NoDisplay=true
+Terminal=false
+StartupWMClass=euoffice-presenter

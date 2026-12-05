@@ -61,10 +61,12 @@ internal object ListColumns {
     fun ordered(l: List<Item>, sort: SortBy, descending: Boolean): List<Item> {
         val by: Comparator<Item> = when (sort) {
             // (each name lowercased once, not at every comparison: thousands of files sort on the screen's thread)
-            SortBy.NAME -> { val low = java.util.IdentityHashMap<Item, String>(l.size * 2).apply { l.forEach { put(it, it.name.lowercase()) } }; compareBy { low[it] } }
+            // NATURAL ORDER (GNOME's Files, g_utf8_collate_key_for_filename): photo-2 before photo-10, a number read as a number
+            SortBy.NAME -> { val low = java.util.IdentityHashMap<Item, String>(l.size * 2).apply { l.forEach { put(it, it.name.lowercase()) } }
+                Comparator { a, b -> NaturalNames.compareLower(low[a]!!, low[b]!!) } }
             SortBy.DATE -> compareBy { it.modified }
-            SortBy.SIZE -> compareBy({ if (it.isDir) (it.children ?: 0).toLong() else it.size }, { it.name.lowercase() })
-            SortBy.KIND -> compareBy({ FileKinds.of(it.name, it.mime).ordinal }, { it.name.lowercase() })
+            SortBy.SIZE -> compareBy<Item> { if (it.isDir) (it.children ?: 0).toLong() else it.size }.then(NaturalNames.ITEMS)
+            SortBy.KIND -> compareBy<Item> { FileKinds.of(it.name, it.mime).ordinal }.then(NaturalNames.ITEMS)
             SortBy.HOME, SortBy.CUSTOM -> compareBy { 0 }
         }
         return if (sort == SortBy.HOME) (if (descending) l.reversed() else l)
@@ -94,4 +96,43 @@ internal object Zoom {
 
     fun decode(text: String?, grid: Boolean): Int = text?.toIntOrNull()?.takeIf { it in 0 until levels(grid) } ?: usual(grid)
     fun encode(level: Int, grid: Boolean): String? = if (level == usual(grid)) null else level.toString()
+}
+
+/**
+ * NAMES IN NATURAL ORDER, as GNOME's Files and every desktop file manager sorts them: case aside, and a run of digits
+ * read as the number it is ("photo-2" before "photo-10", "Chapter 9" before "Chapter 10"; "007" and "7" tie on the
+ * number and then go by their zeros). No allocation per comparison: twenty thousand names sort on the screen's thread.
+ */
+internal object NaturalNames {
+    val ITEMS: Comparator<Item> = Comparator { a, b -> compare(a.name, b.name) }
+
+    fun compare(a: String, b: String): Int = compareLower(a.lowercase(), b.lowercase()).let { if (it != 0) it else a.compareTo(b) }
+
+    /** [a] and [b] already lowercased. */
+    fun compareLower(a: String, b: String): Int {
+        var i = 0; var j = 0
+        while (i < a.length && j < b.length) {
+            val ca = a[i]; val cb = b[j]
+            if (ca.isAsciiDigit() && cb.isAsciiDigit()) {
+                // the two numbers: past their leading zeros, the longer is bigger, else the first digit that differs decides
+                var si = i; while (si < a.length && a[si] == '0') si++
+                var sj = j; while (sj < b.length && b[sj] == '0') sj++
+                var ei = si; while (ei < a.length && a[ei].isAsciiDigit()) ei++
+                var ej = sj; while (ej < b.length && b[ej].isAsciiDigit()) ej++
+                val la = ei - si; val lb = ej - sj
+                if (la != lb) return la - lb
+                for (k in 0 until la) { val d = a[si + k] - b[sj + k]; if (d != 0) return d }
+                // the same number: fewer leading zeros first ("7" before "007")
+                val za = si - i; val zb = sj - j
+                if (za != zb) return za - zb
+                i = ei; j = ej
+            } else {
+                if (ca != cb) return ca - cb
+                i++; j++
+            }
+        }
+        return (a.length - i) - (b.length - j)
+    }
+
+    private fun Char.isAsciiDigit() = this in '0'..'9'
 }

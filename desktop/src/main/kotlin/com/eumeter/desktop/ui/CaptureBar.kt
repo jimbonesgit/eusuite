@@ -572,7 +572,7 @@ private fun HexEntryDialog(onDismiss: () -> Unit, onPick: (Color) -> Unit) {
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = field,
                 onValueChange = { field = it },
                 label = { Text("#RRGGBB") },
@@ -629,7 +629,7 @@ private fun TextCaptureDialog(
         Column {
                 com.eumeter.ui.note.NoteFindBar(find, onClose = {})
                 if (find.isOpen) com.eumeter.ui.note.NoteFindReader(text, find, Modifier.fillMaxWidth())
-                else OutlinedTextField(
+                else com.eumeter.look.EuOutlinedTextField(
                     value = field, onValueChange = { field = it },
                     label = { Text(label) },
                     modifier = Modifier.fillMaxWidth().focusRequester(entryFocus),
@@ -860,7 +860,7 @@ private fun AudioDialog(
                 androidx.compose.runtime.LaunchedEffect(Unit) {
                     runCatching { noteFocus.requestFocus() }
                 }
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
                     placeholder = { Text("Add a note…") },

@@ -463,8 +463,7 @@ private fun NumericOrIntegerContent(
 
     // Free-entry pop-out grows from this panel — track where it sits.
     val panelOrigin = remember { com.eumeter.ui.PanelOrigin() }
-    Surface(
-        shape    = MaterialTheme.shapes.medium,
+    TileSurface(
         color    = illuminatedColor,
         modifier = modifier
             .fillMaxSize()
@@ -619,7 +618,7 @@ private fun NumericOrIntegerContent(
                         style    = MaterialTheme.typography.headlineSmall,
                         color    = contentColor.copy(alpha = valueAlpha),
                         modifier = Modifier
-                            .background(illuminatedColor.copy(alpha = valueAlpha))
+                            .tileBacking(illuminatedColor.copy(alpha = valueAlpha))
                             .padding(horizontal = 4.dp),
                     )
                 }
@@ -911,7 +910,7 @@ private fun NumericOrIntegerContent(
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        OutlinedTextField(
+                        com.eumeter.look.EuOutlinedTextField(
                             value         = manualText,
                             onValueChange = { manualText = it },
                             singleLine    = true,

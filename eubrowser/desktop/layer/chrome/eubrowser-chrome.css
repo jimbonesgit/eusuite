@@ -26,3 +26,133 @@
     --toolbarbutton-icon-fill-attention: light-dark(#8A5500, #D4860A) !important;
   }
 }
+
+/* ── THE FAMILY'S TABS — on by default, a switch away from Firefox's own ───────
+   eubrowser.familyTabs (Jim, 2026-11-29; the default since 2026-11-30, when he asked for the
+   family's look: eubrowser.cfg); options › Look › "Firefox's own tabs" turns it off. The family's one strip, to eu-look's
+   numbers (FamilyTabs.kt; docs/FAMILY_UI.md §16): 4 px band above, every tab 120 px wide
+   and 32 tall, no gaps, a short line between two; the chosen tab the page's colour (Firefox's
+   own toolbar colour under it, --eu-page), top corners 8 px and a curve OUTWARD into the page at its
+   foot on each side; a ✕ on every tab while there are two or more, round under the pointer;
+   a round +. Colours stay Firefox's (and the person's theme's); pinned tabs, tabs down the
+   side and dragging are left as Firefox has them. */
+@media -moz-pref("eubrowser.familyTabs") and (not (forced-colors)) {
+  #tabbrowser-tabs[orient="horizontal"] {
+    --tab-min-height: 32px !important;
+    --tab-block-margin: 4px 0 0 !important;
+    --tab-border-radius: 8px !important;
+    --tab-min-width: 120px !important;
+    --eu-tab-line: color-mix(in srgb, currentColor 18%, transparent);
+    /* the page's colour: Firefox's toolbar under the tabs (named so since Firefox 140; before, --toolbar-bgcolor) */
+    --eu-page: var(--toolbar-background-color, var(--toolbar-bgcolor));
+    /* the family's start: the foot's reach and 2 more (FamilyTabs: FOOT + 2) */
+    padding-inline-start: 10px !important;
+  }
+  /* nothing before the first tab: Firefox's own spacer there is for its shapes */
+  #TabsToolbar .titlebar-spacer[type="pre-tabs"] { display: none !important; }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) {
+    padding: 0 !important; position: relative; overflow: visible !important;
+  }
+  /* 120 px only while the tab is there ([fadein]). A tab opening or CLOSING is narrowed by Firefox to 0.1 px and
+     taken out of the strip when that narrowing ends (its transitionend on max-width; its fallback after 3 s asks
+     whether max-width is 0.1px). A fixed 120 px on every tab overrode that, so a tab closed by its ✕ (or a middle
+     click, Ctrl+W: every animated close) stayed in the strip, hidden, for good: the dead gap Jim saw
+     (2026-12-01: "closed a browser tab beside a eumail tab and the space is now dead, no tabs slide to fill"). */
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned])[fadein] {
+    flex: 0 0 120px !important; min-width: 120px !important; max-width: 120px !important;
+  }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]):not([fadein]) {
+    flex: 0 1 0.1px !important; min-width: 0.1px !important; max-width: 0.1px !important;
+  }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab .tab-stack { overflow: visible !important; }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab .tab-background {
+    margin-block: 4px 0 !important; border-radius: 8px 8px 0 0 !important;
+    box-shadow: none !important; outline: none !important; border: none !important; overflow: visible !important;
+  }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:is([selected], [multiselected]) .tab-background {
+    background: var(--eu-page) !important;
+  }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([selected], [multiselected]):hover .tab-background {
+    background: color-mix(in srgb, currentColor 10%, transparent) !important;
+  }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab[selected] { z-index: 1; }
+  /* the feet: a curve out into the page on each side of the chosen tab */
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab[selected] .tab-background::before,
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab[selected] .tab-background::after {
+    content: ""; position: absolute; bottom: 0; width: 8px; height: 8px; pointer-events: none;
+  }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab[selected] .tab-background::before { left: -8px; background: radial-gradient(circle at 0 0, transparent 7.5px, var(--eu-page) 8px); }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab[selected] .tab-background::after { right: -8px; background: radial-gradient(circle at 100% 0, transparent 7.5px, var(--eu-page) 8px); }
+  /* the short line between two tabs, not beside the chosen one or the one under the pointer */
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) + .tabbrowser-tab:not([pinned])::before {
+    content: ""; position: absolute; inset-inline-start: 0; top: 13px; height: 14px; width: 1px; background: var(--eu-tab-line); pointer-events: none;
+  }
+  #tabbrowser-tabs[orient="horizontal"] :is(.tabbrowser-tab[selected], .tabbrowser-tab:hover) + .tabbrowser-tab::before,
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:is([selected], :hover)::before { display: none; }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab .tab-content { padding-inline: 12px 4px !important; }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-content > :not(.tab-label-container, .tab-close-button) { margin-inline: 0 !important; }
+  /* the icon: a site's, or a family app's own on its tab (Jim, 2026-12-01: "tabs between other devices should have
+     icon same way browser tabs do for the website theyre on, eumail icon there"); the family strip's icon slot,
+     14 px and 6 px before the words (FamilyTabs: TabItem.icon) */
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-icon-stack { margin-inline-end: 6px !important; }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) :is(.tab-icon-image, .tab-throbber, .tab-icon-pending) { width: 14px !important; height: 14px !important; }
+  /* the family strip's type: eumeter's labelMedium, Noto Sans Medium 12, 0.5 spacing, 16 high (desktop Theme.kt);
+     Firefox's own is the desktop's interface face (Ubuntu Sans on Ubuntu), which Jim found "robotic or cold"
+     beside eumeter's (2026-12-01) */
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab .tab-label { font-family: "Noto Sans", sans-serif !important; font-size: 12px !important; font-weight: 500 !important; letter-spacing: 0.5px; line-height: 16px; }
+  /* (a long title keeps Firefox's fade: its label takes no ellipsis from a stylesheet) */
+  /* the text of a tab not chosen is the quieter one, the chosen one's full (FamilyTabs: onSurfaceVariant / onSurface) */
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([selected], [multiselected]) .tab-content { opacity: 0.78; }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([selected], [multiselected]):hover .tab-content { opacity: 1; }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-close-button {
+    display: flex !important; width: 18px !important; height: 18px !important; padding: 3px !important; margin: 0 0 0 4px !important; border-radius: 50% !important;
+    -moz-context-properties: fill, fill-opacity; fill: currentColor !important;
+  }
+  /* the ✕ drawn 12 px, a round 18 px ground under the pointer (FamilyTabs' CloseMark) */
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-close-button > .toolbarbutton-icon,
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-close-button { background-size: 12px !important; }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-close-button > .toolbarbutton-icon { width: 12px !important; height: 12px !important; }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-close-button:hover { background-color: rgba(128, 128, 128, 0.25) !important; }
+  /* the first of a family app's own tabs here that it never closes (eumail's first): no ✕ while others are open */
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab[eu-sub-fixed] .tab-close-button { display: none !important; }
+  /* every tab has its ✕, the last one too: closing the last tab closes the window, as Firefox does
+     (Jim 2026-12-01: "even those last tabs can have an x to close the last window … for consistency") */
+  /* the round + */
+  #tabs-newtab-button, #new-tab-button { --toolbarbutton-inner-padding: 4px !important; --toolbarbutton-border-radius: 50% !important; }
+  #tabs-newtab-button > .toolbarbutton-icon, #new-tab-button > .toolbarbutton-icon { width: 26px !important; height: 26px !important; padding: 4px !important; border-radius: 50% !important; }
+  /* 6 px after the last tab, centred on the tabs' height (FamilyTabs) */
+  #tabbrowser-tabs[orient="horizontal"] #tabs-newtab-button { margin-inline-start: 6px !important; margin-block: 7px 3px !important; }
+}
+
+/* A WEB TAB LENT TO ANOTHER FAMILY APP (EubrowserFamily.sys.mjs): its window is that app's page now, laid by
+   eushell; none of eubrowser's bars, nothing to move it by. */
+:root[eu-lent] #navigator-toolbox { display: none !important; }
+
+/* THE ORB (Jim, 2026-12-01: "ideally also notif orb there to show when theres a notif or new info"): a family app's
+   tab here wears the family's orb while that app has something new (eumail: a mail that came while it was in another
+   tab; the `badge` of the family's tab words), until the person chooses it. The orb is eu-look's EuOrb (cream →
+   ArcHigh → GoldBright → AmberGlow, 33 stops). OVER THE TAB'S ICON (Jim, 2026-12-02: "put the orb over the logo icon of
+   the website. like eumeter does with apps"): as eumeter's app icon wears it (ui-core PanelCard, NotificationDot at the
+   icon's top end), at the icon's top right corner, its glow spilling past the icon; the same size whether the tab is
+   pinned or not, chosen or not, under the pointer or not, and the ✕ stays the ✕. With Firefox's own tabs too. (The id
+   twice: it outranks the strip's own rules.) */
+#tabbrowser-tabs#tabbrowser-tabs .tabbrowser-tab[eu-badge] .tab-icon-stack { position: relative !important; overflow: visible !important; }
+#tabbrowser-tabs#tabbrowser-tabs .tabbrowser-tab[eu-badge] .tab-icon-stack::after {
+  content: "" !important; display: block !important; position: absolute !important; pointer-events: none !important;
+  width: 16px !important; height: 16px !important; inset-inline-end: -6px !important; top: -6px !important; z-index: 2 !important;
+  background: radial-gradient(circle closest-side, rgba(255,246,200,1.000) 0%, rgba(255,241,174,1.000) 3.125%, rgba(254,236,149,1.000) 6.25%, rgba(254,230,123,1.000) 9.375%, rgba(254,225,98,1.000) 12.5%, rgba(253,220,72,1.000) 15.62%, rgba(252,215,54,1.000) 18.75%, rgba(250,211,56,1.000) 21.88%, rgba(248,208,59,0.959) 25%, rgba(245,204,61,0.894) 28.12%, rgba(243,200,64,0.825) 31.25%, rgba(240,197,66,0.755) 34.38%, rgba(238,193,69,0.685) 37.5%, rgba(235,189,71,0.615) 40.62%, rgba(233,185,74,0.548) 43.75%, rgba(231,181,72,0.483) 46.88%, rgba(229,177,66,0.421) 50%, rgba(227,172,60,0.364) 53.12%, rgba(226,168,54,0.310) 56.25%, rgba(224,163,48,0.262) 59.38%, rgba(222,159,43,0.218) 62.5%, rgba(220,155,37,0.179) 65.62%, rgba(218,150,31,0.145) 68.75%, rgba(217,146,25,0.116) 71.88%, rgba(215,141,19,0.090) 75%, rgba(213,137,13,0.069) 78.12%, rgba(212,134,10,0.051) 81.25%, rgba(212,134,10,0.037) 84.38%, rgba(212,134,10,0.025) 87.5%, rgba(212,134,10,0.016) 90.62%, rgba(212,134,10,0.009) 93.75%, rgba(212,134,10,0.004) 96.88%, rgba(212,134,10,0.000) 100%) center / 16px 16px no-repeat !important;
+}
+@media (prefers-color-scheme: light) {
+  #tabbrowser-tabs#tabbrowser-tabs .tabbrowser-tab[eu-badge] .tab-icon-stack::after { filter: drop-shadow(0 0 1px rgba(138, 85, 0, 0.9)); }
+}
+
+/* AN APP'S TAB (docs/SHARED_TABS.md §18): the bar says the app's name (EubrowserTabs `bar`); the identity chip says
+   nothing of Firefox there (it would read "Firefox" for eubrowser's own pages). */
+#urlbar[eu-app] #identity-icon-label { display: none !important; }
+
+/* THE FIRST FRAME (docs/SHARED_TABS.md §18, "loads one way then corrects"): on the dark look the page area showed
+   Firefox's cold grey for a moment before a page (eubrowser's own new tab, an app's tab, a site) drew itself; the
+   family's ground there now. Any page paints over it as soon as it draws. */
+@media (-moz-content-prefers-color-scheme: dark) {
+  :root:not([privatebrowsingmode="temporary"]) { --tabpanel-background-color: #14110E !important; }
+}

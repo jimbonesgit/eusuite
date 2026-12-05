@@ -137,7 +137,7 @@ fun WindowDestinationDialog(
                     .verticalScroll(rememberScrollState()),
             ) {
                 if (onRename != null) {
-                    androidx.compose.material3.OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = renameState.value,
                         onValueChange = { v -> renameState.value = v },
                         singleLine = true,
@@ -152,7 +152,7 @@ fun WindowDestinationDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (newDrawerHint != null && onPickNewDrawer != null) {
-                    androidx.compose.material3.OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = newName,
                         onValueChange = { v -> newNameState.value = v },
                         singleLine = true,

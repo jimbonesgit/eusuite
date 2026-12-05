@@ -35,12 +35,81 @@ import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import layer  # noqa: E402
+import layer_undo  # noqa: E402 (2026-12-02, the save point)
 
 BUS = "com.eumeter.euoffice"
 
 
+# Pass 11: what the Save As of a new document proposes (qt/Bridge.cpp, before promptSaveLocation)
+EU_SAVE_HELPERS = r"""// euoffice (pass 11): the folder a document was last saved to (save.ini beside RecentDocuments.conf)
+static QString euSaveIni()
+{
+    return QString::fromStdString(Poco::Path(Desktop::getConfigPath()).append("save.ini").toString());
+}
+static QString euLastSaveFolder()
+{
+    const QString was = QSettings(euSaveIni(), QSettings::IniFormat).value("lastFolder").toString();
+    if (!was.isEmpty() && QFileInfo(was).isDir() && !was.startsWith(QDir::tempPath()))
+        return was;
+    const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    return !documents.isEmpty() && QFileInfo(documents).isDir() ? documents : QDir::homePath();
+}
+static void euSetLastSaveFolder(const QString& folder)
+{
+    if (folder.isEmpty() || folder.startsWith(QDir::tempPath()))
+        return;
+    QSettings(euSaveIni(), QSettings::IniFormat).setValue("lastFolder", folder);
+}
+// a name from the document's first line (a text document, exported as plain text beside it, the document
+// keeping its own identity); else the name it has ("Untitled")
+static QString euFirstLine(COKitDocument* doc, COKitDocumentType type, const QString& fallback)
+{
+    if (!doc || type != COKitDocumentType::TEXT)
+        return fallback;
+    QTemporaryDir dir;
+    if (!dir.isValid())
+        return fallback;
+    const QString txt = dir.filePath("first.txt");
+    if (!doc->saveAs(QUrl::fromLocalFile(txt).toString().toUtf8().constData(), "txt", "UTF8"))
+        return fallback;
+    QFile in(txt);
+    if (!in.open(QIODevice::ReadOnly))
+        return fallback;
+    for (QString line : QString::fromUtf8(in.read(64 * 1024)).split('\n'))
+    {
+        line = line.simplified();
+        line.remove(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|\\x00-\\x1F]")));
+        line = line.trimmed();
+        if (line.startsWith(QChar(0xFEFF)))
+            line.remove(0, 1);
+        if (line.isEmpty())
+            continue;
+        if (line.size() > 60)
+        {
+            line.truncate(60);
+            const int space = line.lastIndexOf(' ');
+            if (space > 20)
+                line.truncate(space);
+        }
+        while (line.endsWith('.') || line.endsWith(' '))
+            line.chop(1);
+        return line.isEmpty() ? fallback : line;
+    }
+    return fallback;
+}
+
+"""
+
+
 def main(src):
     t = layer.Tree(src)
+    # pass 13 (Jim 2026-11-30, the mouse and selection): edits of files other lists also patch
+    # ride at the end of those lists (layer_mouse.py, docs/EUOFFICE_MOUSE.md)
+    t.extra = {}
+    # and layer_undo.py (2026-12-02: undo back to the saved state is no change)
+    for more in (layer.layer_mouse.EDITS, layer.layer_show.EDITS, layer_undo.EDITS):  # and layer_show.py (pass 13b)
+        for rel, edits in more.items():
+            t.extra.setdefault(rel, []).extend(edits)
     if not os.path.isdir(os.path.join(t.src, "qt")):
         sys.exit(f"no Collabora qt app at {t.src}/qt (see euoffice/CLAUDE.md)")
     t.patch("qt/DBusService.cpp", [
@@ -48,6 +117,26 @@ def main(src):
          f'constexpr const char* SERVICE_NAME = "{BUS}"; // euoffice'),
         ("own bus path", 'constexpr const char* OBJECT_PATH = "/com/collaboraoffice/Office";',
          'constexpr const char* OBJECT_PATH = "/com/eumeter/euoffice"; // euoffice'),
+        ("a new document opens from its private working copy, its first save a Save As (WebView.cpp, pass 11)",
+         "        Poco::URI newDocumentURI(Poco::Path(path.toStdString()));\n",
+         "        Poco::URI newDocumentURI(Poco::Path(path.toStdString()));\n"
+         "        // euoffice (pass 11): no file in Documents and none in the recent list until it is saved\n"
+         "        const QString euStage = QDir(QDir::tempPath()).filePath(\"euoffice-new-\" + QString::number(QCoreApplication::applicationPid()));\n"
+         "        if (path.startsWith(euStage + \"/\"))\n        {\n"
+         "            WebView* euView = WebView::openTemplateAsNewDocument(Application::getProfile(), newDocumentURI);\n"
+         "            QFile::remove(path);\n            QDir().rmdir(euStage);\n"
+         "            if (!euView)\n            {\n"
+         "                QMessageBox::warning(nullptr, QObject::tr(\"New Document Error\"), QObject::tr(\"Could not create a new document.\"));\n"
+         "                return false;\n            }\n"
+         "            // the working copy is removed with its tab; the app quitting with the tab open removes it too\n"
+         "            // and those of a run that ended without removing them (a crash): its pid is gone\n"
+         "            for (const QFileInfo& d : QDir(QDir::tempPath()).entryInfoList({ \"euoffice-*-*\" }, QDir::Dirs | QDir::NoDotAndDotDot))\n            {\n"
+         "                const QString pid = d.fileName().section('-', 1, 1);\n"
+         "                bool number = false;\n                pid.toLongLong(&number);\n"
+         "                if (number && !QFileInfo::exists(\"/proc/\" + pid))\n                    QDir(d.absoluteFilePath()).removeRecursively();\n            }\n"
+         "            if (TabbedWindow* euWindow = TabbedWindow::getOrCreate(Application::getProfile()))\n                euWindow->activateWindow();\n"
+         "            return true;\n        }\n"),
+        ("… its headers", "#include <QFile>\n", "#include <QCoreApplication>\n#include <QDir>\n#include <QFile>\n"),
     ])
     t.patch("qt/DBusService.hpp", [
         ("own bus interface", 'Q_CLASSINFO("D-Bus Interface", "com.collaboraoffice.Office")',
@@ -74,6 +163,11 @@ def main(src):
          '    QApplication app(argc, argv);\n'),
         ("own X11 instance name: not handed to other programs", '    auto const ret = app.exec();\n',
          '    qunsetenv("RESOURCE_NAME"); // euoffice: the first window is up, Qt has read it\n'
+         '    // euoffice (pass 11): the working copies of new documents left by a run that has ended (its pid is gone)\n'
+         '    for (const QFileInfo& euDir : QDir(QDir::tempPath()).entryInfoList({ "euoffice-*-*" }, QDir::Dirs | QDir::NoDotAndDotDot))\n'
+         '    {\n        bool euNumber = false;\n        const QString euPid = euDir.fileName().section(QLatin1Char(\'-\'), 1, 1);\n'
+         '        euPid.toLongLong(&euNumber);\n'
+         '        if (euNumber && !QFileInfo::exists("/proc/" + euPid))\n            QDir(euDir.absoluteFilePath()).removeRecursively();\n    }\n'
          '    auto const ret = app.exec();\n'),
         ("own desktop file", 'QGuiApplication::setDesktopFileName("com.collaboraoffice.Office");',
          'QGuiApplication::setDesktopFileName("euoffice"); // euoffice'),
@@ -113,7 +207,7 @@ def main(src):
          "Desktop::getDarkMode().value_or(true) /* euoffice: dark unless light was chosen */"),
         # Jim 2026-11-24: "tabs and the top bar … could be combined"
         ("one bar: the strip is always there, as the title bar", "    _shellView->setVisible(_tabs.size() > 1);\n",
-         "    _shellView->setVisible(TabbedWindow::euOneBar() ? !_window->isFullScreen() : _tabs.size() > 1); // euoffice\n"),
+         "    _shellView->setVisible(!_window->isFullScreen()); // euoffice: always, with its +, the title bar ours or the system's (pass 8)\n"),
         ("one bar: told to the strip's page", '                               currentTheme() == QStringLiteral("dark") ? "true" : "false");\n    // The tabs run',
          '                               currentTheme() == QStringLiteral("dark") ? "true" : "false");\n'
          '    if (TabbedWindow::euOneBar()) // euoffice\n        stripUrl.addQueryParameter("titleBar", "true");\n    // The tabs run'),
@@ -155,6 +249,68 @@ def main(src):
         ("the start screen goes at once: it holds nothing to ask its page about",
          "    if (!wv->isReadyToClose() && !wv->isViewDiscarded())\n    {\n        // The tab was closed",
          "    if (!wv->isStarterScreen() && !wv->isReadyToClose() && !wv->isViewDiscarded()) // euoffice\n    {\n        // The tab was closed"),
+        # Pass 9 (Jim 2026-11-27: "closed a tab ... whole app went black. wont even close. totally
+        # unresponsive"). A close was handed to the document's page and waited for its answer
+        # (CLOSE_WINDOW / CLOSE_CANCELLED) with no end: a page that does not answer, or whose prompt
+        # cannot be seen, held the tab and with it the window (the window's close is the same chain),
+        # while Qt itself stayed idle, so the desktop never offered to stop it. Now the tab is put in
+        # front first (its prompt is seen), the page must answer within 4 s, and asking a second time
+        # while the page has given no answer offers to close it anyway; either way the document's
+        # unsaved state goes to a recovery copy (Bridge EURESCUE), offered at once in the other tabs.
+        ("a close the page does not answer cannot hold the tab or the window",
+         "        LOG_TRC(\"TabManager::closeTab: save-if-dirty round-trip\");\n        wv->saveAndClose();\n        return;\n",
+         "        LOG_TRC(\"TabManager::closeTab: save-if-dirty round-trip\");\n"
+         "        if (euWatchClose(tabId)) // euoffice\n            return;\n"
+         "        wv->saveAndClose();\n        return;\n"),
+        ("… a tab whose close was cancelled is asked anew next time",
+         "    raw->setOnCloseCancelled([this]() { _closingAll = false; });\n",
+         "    raw->setOnCloseCancelled([this, raw]() { _closingAll = false; _euCloseAsked.erase(tabIdForWebView(raw)); }); // euoffice\n"),
+        ("… a rescued tab's copy is offered in the tabs left",
+         "    wv->sendCollabBye();\n    detachAt(it);\n",
+         "    wv->sendCollabBye();\n    _euCloseAsked.erase(tabId); // euoffice\n"
+         "    const bool euRescued = _euRescued.erase(tabId) > 0;\n    detachAt(it);\n"
+         "    if (euRescued)\n        for (Entry& e : _tabs)\n"
+         "            e.webView->evalJS(\"window.euRecoverOffer && window.euRecoverOffer();\");\n"),
+        ("… how", "void TabManager::requestCloseAll()\n{\n",
+         "// euoffice: true when the close was taken over here (the page was asked a second time in vain)\n"
+         "bool TabManager::euWatchClose(int tabId)\n{\n"
+         "    auto it = findTab(tabId);\n"
+         "    if (it == _tabs.end() || it->webView->isViewDiscarded() || !it->webView->webEngineView())\n        return false;\n"
+         "    // the page's prompt is seen: its tab in front\n"
+         "    if (tabId != _activeTabId)\n        activateTab(tabId);\n"
+         "    auto asked = _euCloseAsked.find(tabId);\n"
+         "    if (asked != _euCloseAsked.end() && asked->second.elapsed() > 3000)\n    {\n"
+         "        const QString name = it->webView->documentTitle();\n"
+         "        QMessageBox box(QMessageBox::Warning, tr(\"Close %1?\").arg(name),\n"
+         "                        tr(\"Closing \\\"%1\\\" is still waiting for an answer. Close it now?\").arg(name), QMessageBox::NoButton, _window);\n"
+         "        box.setInformativeText(tr(\"What it has not saved is kept in a recovery copy, offered as soon as it is closed.\"));\n"
+         "        QPushButton* close = box.addButton(tr(\"Close now\"), QMessageBox::DestructiveRole);\n"
+         "        box.addButton(tr(\"Wait\"), QMessageBox::RejectRole);\n"
+         "        box.exec();\n"
+         "        if (box.clickedButton() == close)\n            euRescue(tabId);\n"
+         "        else if (findTab(tabId) != _tabs.end())\n            _euCloseAsked[tabId].start(); // asked again from now\n"
+         "        return true;\n    }\n"
+         "    if (asked == _euCloseAsked.end())\n        _euCloseAsked[tabId].start();\n"
+         "    auto answered = std::make_shared<bool>(false);\n"
+         "    it->webView->webEngineView()->page()->runJavaScript(QStringLiteral(\"1\"), [answered](const QVariant&) { *answered = true; });\n"
+         "    QPointer<TabManager> self(this);\n"
+         "    QTimer::singleShot(4000, this, [self, tabId, answered]() {\n"
+         "        if (self && !*answered && self->findTab(tabId) != self->_tabs.end())\n"
+         "        {\n            LOG_WRN(\"euoffice: tab \" << tabId << \" did not answer its close within 4 s\");\n"
+         "            self->euRescue(tabId);\n        }\n    });\n"
+         "    return false;\n}\n\n"
+         "// euoffice: the tab goes; what it had not saved is written to a recovery copy first (Bridge EURESCUE)\n"
+         "void TabManager::euRescue(int tabId)\n{\n"
+         "    auto it = findTab(tabId);\n    if (it == _tabs.end())\n        return;\n"
+         "    _euCloseAsked.erase(tabId);\n    _euRescued.insert(tabId);\n"
+         "    WebView* wv = it->webView.get();\n    Bridge* bridge = nullptr;\n"
+         "    if (wv->webEngineView() && wv->webEngineView()->page()->webChannel())\n"
+         "        bridge = qobject_cast<Bridge*>(wv->webEngineView()->page()->webChannel()->registeredObjects().value(QStringLiteral(\"bridge\")));\n"
+         "    if (bridge)\n        bridge->cool(QStringLiteral(\"EURESCUE\")); // asks the close again once the copy is written\n"
+         "    else\n    {\n        wv->markReadyToClose();\n        closeTab(tabId);\n    }\n}\n\n"
+         "void TabManager::requestCloseAll()\n{\n"),
+        ("… its headers", "#include <QMenu>\n#include <QMouseEvent>\n",
+         "#include <QMenu>\n#include <QMessageBox>\n#include <QPushButton>\n#include <QWebChannel>\n#include <QWebEnginePage>\n#include <memory>\n#include \"bridge.hpp\"\n#include <QMouseEvent>\n"),
         # Jim 2026-11-24: "make sure can navigate between tabs"
         ("Ctrl+Tab goes round the tabs", "void TabManager::requestCloseAll()\n{\n",
          "void TabManager::euCycleTab(int by) // euoffice\n{\n    const int count = tabCount();\n    if (count < 2)\n        return;\n"
@@ -166,6 +322,10 @@ def main(src):
         ("one bar (TabManager.cpp)", "    void showTabContextMenu(int tabId, int x, int y);\n",
          "    void euWindow(const QString& what); // euoffice\n    void showTabContextMenu(int tabId, int x, int y);\n"),
         ("one bar (TabManager.cpp)", "    int _hoverCardTabId = -1;\n", "    int _hoverCardTabId = -1;\n    bool _euFree = false; // euoffice: the pointer is on the strip's free part\n"),
+        ("a close the page does not answer (TabManager.cpp)", "    void focusActiveDocument();\n",
+         "    void focusActiveDocument();\n    bool euWatchClose(int tabId); // euoffice\n    void euRescue(int tabId);\n"
+         "    std::map<int, QElapsedTimer> _euCloseAsked; // a close handed to the page, since when\n    std::set<int> _euRescued;\n"),
+        ("… their headers", "#include <memory>\n", "#include <map> // euoffice\n#include <memory>\n#include <set>\n"),
     ])
     t.patch("qt/WebView.cpp", [
         ("dark by default: documents and the start screen",
@@ -179,7 +339,7 @@ def main(src):
         # LC_PAPER (glibc gives its width in mm, as i18nutil's PaperInfo reads it): Letter where it is
         # 216 mm wide, else A4. The blanks are A4; their Letter twins lie beside them.
         ("paper by locale: the header", "#include <algorithm>\n#include <cctype>\n",
-         "#include <algorithm>\n#include <cctype>\n#include <langinfo.h> // euoffice: the paper of new documents\n#include <locale.h>\n"),
+         "#include <algorithm>\n#include <cctype>\n#include <langinfo.h> // euoffice: the paper of new documents\n#include <locale.h>\n#include <QCoreApplication>\n"),
         ("paper by locale: the test",
          "/// Resolve the template to copy.",
          "/// euoffice: whether the person's locale prints on US Letter (LC_PAPER), as the engine decides\n"
@@ -206,6 +366,59 @@ def main(src):
         ("new documents: Word name", 'extension = "odt";', 'extension = "docx";', 2),
         ("new documents: PowerPoint name", 'extension = "odp";', 'extension = "pptx";'),
         ("new documents: Excel name", 'extension = "ods";', 'extension = "xlsx";'),
+        # Pass 11 (Jim 2026-11-28: "saving an untitled previously unsaved thing also should prompt the save as,
+        # as most standards do"): a new document has no file until it is saved. Its copy is made in a staging
+        # folder of the app's own (temporary), named "Untitled", and DBusService.cpp opens it as upstream opens
+        # a template: from a private working copy, its first save a Save As. Intro documents keep upstream's way.
+        ("… a working copy's folder carries the app's pid, so one left by an ended run is known",
+         "    auto workingDir = std::make_unique<QTemporaryDir>();\n",
+         "    auto workingDir = std::make_unique<QTemporaryDir>(QDir(QDir::tempPath()).filePath( // euoffice\n"
+         "        \"euoffice-\" + QString::number(QCoreApplication::applicationPid()) + \"-XXXXXX\"));\n"),
+        ("a new document has no file until it is saved: staged, not written to Documents",
+         "    const bool reuseCopy = bUsedRequestedTemplate && isIntroDocument(templatePathObj);\n",
+         "    const bool reuseCopy = bUsedRequestedTemplate && isIntroDocument(templatePathObj);\n"
+         "    if (!reuseCopy) // euoffice (pass 11)\n    {\n"
+         "        documentsDir = QDir(QDir::tempPath()).filePath(\"euoffice-new-\" + QString::number(QCoreApplication::applicationPid()));\n"
+         "        QDir().mkpath(documentsDir);\n"
+         "        if (basename.empty())\n            docNamePrefix = QObject::tr(\"Untitled\");\n"
+         "    }\n"),
+        # Pass 8 (Jim 2026-11-25): "easily switchable which screen as which" — the screen the show was
+        # last swapped to is kept (window.ini, showScreen) and taken whenever it is connected
+        ("which screen shows the slides: kept", "void showWindowFullScreenOnScreen(QWidget* pWindow, QScreen* pScreen)\n",
+         "// euoffice: the screen the slides go on, by its name, as last chosen\n"
+         "QString euShowScreenFile()\n{\n"
+         "    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + \"/euoffice/window.ini\";\n}\n"
+         "QString euShowScreenName() { return QSettings(euShowScreenFile(), QSettings::IniFormat).value(\"showScreen\").toString(); }\n"
+         "void euSetShowScreenName(const QString& name)\n{\n"
+         "    QSettings settings(euShowScreenFile(), QSettings::IniFormat);\n    settings.setValue(\"showScreen\", name);\n}\n\n"
+         "void showWindowFullScreenOnScreen(QWidget* pWindow, QScreen* pScreen)\n"),
+        ("… taken when the show starts", "    QScreen* presenterScreen = externalScreen ? externalScreen : laptopScreen;\n",
+         "    QScreen* presenterScreen = externalScreen ? externalScreen : laptopScreen;\n"
+         "    QScreen* euConsoleScreen = laptopScreen; // euoffice\n"
+         "    if (externalScreen)\n    {\n"
+         "        const QString want = euShowScreenName();\n"
+         "        for (QScreen* screen : screens)\n            if (!want.isEmpty() && screen->name() == want)\n                presenterScreen = screen;\n"
+         "        if (presenterScreen == laptopScreen)\n            euConsoleScreen = externalScreen;\n    }\n"),
+        ("… the console on the other", "            showWindowFullScreenOnScreen(consoleWindow, laptopScreen);\n",
+         "            showWindowFullScreenOnScreen(consoleWindow, euConsoleScreen); // euoffice\n"),
+        ("… swapped with no show running: the next show goes on the other screen",
+         "void CODAWebEngineView::exchangeMonitors()\n{\n    QMainWindow* presenterFSWindow = _presentationView ? _presentationView->mainWindow() : nullptr;\n    if (!presenterFSWindow)\n        return;\n",
+         "void CODAWebEngineView::exchangeMonitors()\n{\n    QMainWindow* presenterFSWindow = _presentationView ? _presentationView->mainWindow() : nullptr;\n"
+         "    if (!presenterFSWindow) // euoffice\n    {\n"
+         "        const QList<QScreen*> all = QApplication::screens();\n"
+         "        if (all.size() < 2)\n            return;\n"
+         "        const QString want = euShowScreenName();\n"
+         "        int now = -1;\n"
+         "        for (int i = 0; i < all.size(); ++i)\n            if (all[i]->name() == want)\n                now = i;\n"
+         "        if (now < 0) // as arrangePresentationWindows: the first screen that is not the main one\n"
+         "            for (int i = all.size() - 1; i >= 0; --i)\n                if (all[i] != QGuiApplication::primaryScreen())\n                    now = i;\n"
+         "        euSetShowScreenName(all[(now + 1) % all.size()]->name());\n"
+         "        return;\n    }\n"),
+        ("… and swapped while it runs",
+         "    showWindowFullScreenOnScreen(presenterFSWindow, screens[newPresentationScreen]);\n    if (consoleWindow)\n        showWindowFullScreenOnScreen(consoleWindow, screens[newConsoleScreen]);\n",
+         "    showWindowFullScreenOnScreen(presenterFSWindow, screens[newPresentationScreen]);\n    if (consoleWindow)\n        showWindowFullScreenOnScreen(consoleWindow, screens[newConsoleScreen]);\n"
+         "    euSetShowScreenName(screens[newPresentationScreen]->name()); // euoffice\n"),
+        ("… its header", "#include <QScreen>\n", "#include <QScreen>\n#include <QSettings> // euoffice\n"),
         # Only the BLANK documents become Office files. A gallery template (Business Letter, CV …,
         # .odt/.odp) or an intro document (.ods/.odp) is copied byte for byte, so its name keeps its
         # own format: an .odt copied as "CV.docx" would be OpenDocument inside a Word name, saved
@@ -275,10 +488,11 @@ def main(src):
          'constexpr int kEuEdge = 4;\n'
          'bool TabbedWindow::euOneBar()\n{\n    static const bool one = !qEnvironmentVariableIsSet("EUOFFICE_SYSTEM_TITLEBAR")\n'
          '        && !QSettings(euWindowFile(), QSettings::IniFormat).value("systemTitleBar").toBool();\n    return one;\n}\n\n'
-         'void TabbedWindow::euEdges()\n{\n    if (!euOneBar() || !centralWidget() || !centralWidget()->layout())\n        return;\n'
+         'void TabbedWindow::euEdges()\n{\n    if (_manager) // the tabs are there unless the window fills the screen, whichever title bar\n        _manager->shellWidget()->setVisible(!isFullScreen());\n'
+         '    if (!euOneBar() || !centralWidget() || !centralWidget()->layout())\n        return;\n'
          '    const int edge = isMaximized() || isFullScreen() ? 0 : kEuEdge;\n'
          '    centralWidget()->layout()->setContentsMargins(edge, edge, edge, edge);\n'
-         '    if (_manager)\n        _manager->shellWidget()->setVisible(!isFullScreen());\n}\n\n'
+         '}\n\n'
          'bool TabbedWindow::eventFilter(QObject* obj, QEvent* e)\n{\n'
          '    if (obj == centralWidget() && (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress))\n    {\n'
          '        const auto* mouse = static_cast<QMouseEvent*>(e);\n        const QPoint at = mouse->position().toPoint();\n'
@@ -343,6 +557,11 @@ def main(src):
         ("the Open tab's folders: the places and a folder's files",
          '    else if (message == "uno .uno:Open")\n',
          layer.layer_use.BRIDGE_FOLDERS + layer.layer_use.BRIDGE_RECOVERY + '    else if (message == "uno .uno:Open")\n'),
+        # pass 8: the show buttons open the presenter's view when a second screen is there (branding.js)
+        ("how many screens", '    else if (tokens.equals(0, "EXCHANGEMONITORS"))\n',
+         '    else if (message == "EUSCREENS") // euoffice\n        return QString::number(QApplication::screens().size());\n'
+         + layer.layer_use.BRIDGE_PASS9 + layer.layer_use.BRIDGE_PASS10 +
+         '    else if (tokens.equals(0, "EXCHANGEMONITORS"))\n'),
         ("crash-recovery copies: where they are", "    void closeStarterScreen(QPointer<WebView> starter)\n",
          layer.layer_use.BRIDGE_RECOVERY_HELPERS + "    void closeStarterScreen(QPointer<WebView> starter)\n"),
         ("… gone when the document is closed (saved, or not saved by choice)",
@@ -352,8 +571,39 @@ def main(src):
          '        coda::openFiles(QStringList() << absolutePath, displayUri);\n\n        LOG_INF("opendoc: opened file: "',
          '        coda::openFiles(QStringList() << absolutePath, displayUri);\n        closeStarterScreen(_owner); // euoffice\n\n        LOG_INF("opendoc: opened file: "'),
         ("… their headers", '#include <QFileDialog>\n',
+         '#include <malloc.h>\n#include <thread>\n#include <QDBusConnection>\n#include <QDBusInterface>\n#include <QDBusMessage>\n#include <QDBusVariant>\n#include <QElapsedTimer>\n#include <QHash>\n#include <QPointer>\n#include <QTimer>\n#include <memory>\n'
          '#include <QCoreApplication>\n#include <QDateTime>\n#include <QDir>\n#include <QFile>\n#include <QFileDialog>\n#include <QFileInfo>\n#include <QJsonArray>\n'
-         '#include <QJsonDocument>\n#include <QJsonObject>\n#include <QSet>\n#include <QStandardPaths>\n#include <QUrl>\n'),
+         '#include <QJsonDocument>\n#include <QJsonObject>\n#include <QRegularExpression>\n#include <QSaveFile>\n#include <QSettings>\n#include <QTemporaryDir>\n#include <QSet>\n#include <QStandardPaths>\n#include <QUrl>\n'),
+        # Pass 11: the Save As of a document that has no file yet proposes a name from its first line (a text;
+        # the others "Untitled") in the folder last saved to, else Documents; any other Save As proposes the
+        # document's own folder (upstream proposed the home folder for every one).
+        ("the save window's folder and name: helpers", "void Bridge::promptSaveLocation(std::function<void(const std::string&, const std::string&)> callback)\n",
+         EU_SAVE_HELPERS + "void Bridge::promptSaveLocation(std::function<void(const std::string&, const std::string&)> callback)\n"),
+        ("… the name and the folder proposed",
+         "    const QString baseName = docInfo.completeBaseName().isEmpty()\n"
+         "                               ? QStringLiteral(\"document\")\n"
+         "                               : docInfo.completeBaseName();\n",
+         "    QString baseName = docInfo.completeBaseName().isEmpty()\n"
+         "                               ? QStringLiteral(\"document\")\n"
+         "                               : docInfo.completeBaseName();\n"
+         "    QString euFolder = docInfo.absolutePath(); // euoffice (pass 11)\n"
+         "    if (_requiresSaveAs)\n    {\n"
+         "        baseName = euFirstLine(loKitDoc, docType, baseName);\n"
+         "        euFolder = euLastSaveFolder();\n    }\n"),
+        ("… in that folder", "        QDir::home().filePath(suggestedName),\n", "        QDir(euFolder).filePath(suggestedName), // euoffice\n"),
+        ("… a Save As given up from a close leaves the document open, the close not waiting on it",
+         "    dialog->setAcceptMode(QFileDialog::AcceptSave);\n    dialog->setAttribute(Qt::WA_DeleteOnClose);\n",
+         "    dialog->setAcceptMode(QFileDialog::AcceptSave);\n    dialog->setAttribute(Qt::WA_DeleteOnClose);\n"
+         "    QObject::connect(dialog, &QFileDialog::rejected, [self = QPointer<Bridge>(this)]() // euoffice\n    {\n"
+         "        if (!self)\n            return;\n"
+         "        self->_saveInFlight = false; // no save runs: a close does not wait for one\n"
+         "        self->evalJS(\"if (window.app && app.map) { app.map._euSaving = false; app.map._euCloseAfterSave = false; \"\n"
+         "                     \"if (app.map._pendingNativeSave === 'close') { app.map._pendingNativeSave = null; \"\n"
+         "                     \"window.postMobileMessage('CLOSE_CANCELLED'); } }\");\n    });\n"),
+        ("… and the folder chosen is the next one proposed",
+         "                     [callback, formats](const QString& destPath)\n                     {\n",
+         "                     [callback, formats](const QString& destPath)\n                     {\n"
+         "                         euSetLastSaveFolder(QFileInfo(destPath).absolutePath()); // euoffice\n"),
         ("save as window: the document's own format is proposed first",
          '    const auto formats = getSaveAsFormats(docType);\n',
          '    auto formats = getSaveAsFormats(docType);\n'
@@ -370,6 +620,25 @@ def main(src):
          '            }\n'
          '    }\n'),
     ])
+    # pass 10: the recent list leaves out what is no use to open, and can be cleaned (layer_use.py)
+    t.patch("common/RecentFiles.cpp", layer.layer_use.RECENT_FILES_CPP)
+    # pass 10 (Jim 2026-11-28: "why is euoffice so consistently acting like things need to be ballooned"): a
+    # selection's handles at the system's size (12 CSS px were 1.7x LibreOffice's at GNOME's 133%); and the menus'
+    # key labels follow Ctrl+Shift+V = paste the text alone (layer_use.KEY_EDITS). The desktop tree builds only
+    # the desktop app, so these apply to it alone.
+    t.patch("browser/src/app/HandleLook.ts", [
+        ("handles at the system's size", "\tpublic static size: number = 12;\n",
+         "\tpublic static size: number = 8; // euoffice: LibreOffice's on GNOME (was 12)\n"),
+    ])
+    t.patch("browser/src/control/jsdialog/Util.Shortcuts.ts", [
+        ("Ctrl+Shift+V pastes the text alone; Paste Special is Ctrl+Alt+Shift+V (the labels; unoshortcuts.ts is generated)",
+         "\t\t// Aliases: non-UNO IDs that resolve to a UNO command's shortcut.\n",
+         "\t\t// euoffice: the desktop app's paste keys (layer_use.KEY_EDITS)\n"
+         "\t\tshortcutMap.set('.uno:PasteUnformatted', 'Ctrl+Shift+V');\n"
+         "\t\tshortcutMap.set('.uno:PasteSpecial', 'Ctrl+Alt+Shift+V');\n\n"
+         "\t\t// Aliases: non-UNO IDs that resolve to a UNO command's shortcut.\n"),
+    ])
+    t.patch("common/RecentFiles.hpp", layer.layer_use.RECENT_FILES_HPP)
     layer.lay_office_first(t)
     # Excel's Enter keys in a sheet: Alt+Enter a new line in the cell, Ctrl+Enter fills the selection
     layer.lay_excel_enter(t)
@@ -436,6 +705,10 @@ def main(src):
     # change bars in the margin, as Word's Simple Markup (docs/EUOFFICE.md §14.1).
     layer.lay_simple_markup(t)
     layer.lay_pptx_fidelity(t)
+    # pass 13: the files only layer_mouse.py edits (the others took theirs in t.patch above)
+    layer.layer_mouse.lay(t)
+    layer.layer_show.lay(t)  # pass 13b: the show, tables, defaults, animations, pictures
+    layer_undo.lay(t)  # 2026-12-02: undo or redo back to the saved state counts as no change (the orb goes)
     print(f"euoffice desktop layer laid ({t.changed} file(s) written).")
 
 

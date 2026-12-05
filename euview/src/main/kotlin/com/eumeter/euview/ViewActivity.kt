@@ -135,7 +135,7 @@ class ViewActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        com.eumeter.look.euBarsAtStart(this)
         super.onCreate(savedInstanceState)
         settings = SettingsStore(this)
         Pictures.install()
@@ -181,10 +181,8 @@ class ViewActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
             // Status / navigation bar icons follow euview's theme, not only the system's.
-            LaunchedEffect(dark) {
-                val style = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }
+            // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
+            com.eumeter.look.EuBars(this@ViewActivity, dark)
             // FULL SCREEN (a video asked, or picture-in-picture): the system bars step aside, swiped back
             // in for a moment; a landscape video asked for from upright turns the window.
             val immersive = playerHost.fullscreen || playerHost.inPip || pictureHost.full

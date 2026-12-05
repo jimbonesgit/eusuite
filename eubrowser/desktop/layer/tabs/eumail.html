@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- about:eumail: eumail's tab in eubrowser (EubrowserTabs.sys.mjs). eumail's own window
+     stands over this page while the tab is open; this is what shows when it can't. -->
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<title>eumail</title>
+<link rel="icon" id="icon">
+<style>
+  html, body { height: 100%; margin: 0; background: light-dark(#F5EFE6, #14110E); color: light-dark(#1A130A, #E4DACD); font: 15px system-ui, sans-serif; }
+  body { display: grid; place-content: center; text-align: center; gap: 14px; }
+  p { margin: 0; max-width: 34em; color: light-dark(#5E544A, #9A8878); user-select: text; }
+  button { justify-self: center; font: inherit; padding: 8px 18px; border: none; border-radius: 999px; background: light-dark(#EBDDC3, #3A2A10); color: light-dark(#5E3A00, #F0C27A); cursor: pointer; }
+  button:hover { background: light-dark(#E2CFA9, #4A3714); }
+</style>
+<p id="says">eumail is shown here.</p>
+<button id="open" type="button">Open eumail</button>
+<script src="resource://eubrowser-tabs/eumail.js"></script>

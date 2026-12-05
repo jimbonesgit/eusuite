@@ -147,15 +147,25 @@ data class MetricForm(
     val showValue: Boolean = true,
     /** Backup writes this metric's history as a readable exports/ file. */
     val exportAsFile: Boolean = false,
+    /** How the tile shows itself (TileChannels.kt). The default is today's tile and writes nothing. */
+    val tileChannels: TileChannels = TileChannels.DEFAULT,
+    /**
+     * The goal built in the GoalBuilder (ui/goal), as its stored JSON; null =
+     * the simple goal fields above are the goal. While it is set the engine
+     * follows it and not them; they are still written, so "Use a simple goal
+     * instead" gives back the goal that was there. Text and not a tree, so a
+     * goal a newer build wrote is carried through to the letter.
+     */
+    val goalExprJson: String? = null,
 
     /**
      * Config keys this form does not model, carried through untouched.
      *
      * [toConfigJson] builds the config from the fields above, so anything it
      * has no field for was silently DELETED the moment a metric was edited —
-     * on both platforms, since this codec is shared. `goalExpr` is the live
-     * example: nothing authors one yet (docs/GOALBUILDER_SPEC.md is unbuilt)
-     * but the evaluator already honours it, so the first goal ever built
+     * on both platforms, since this codec is shared. `goalExpr` was the live
+     * example until it got a field of its own ([goalExprJson]): the evaluator
+     * honoured it before anything authored one, so the first goal ever built
      * would have been erased by the next visit to the editor.
      *
      * Populated by [metricFormOf] and re-emitted by [toConfigJson]. Keys the
@@ -363,6 +373,8 @@ fun MetricForm.toConfigJson(): String {
     if (displayName.isNotBlank()) obj.put("displayName", displayName.trim())
     if (!showValue) obj.put("showValue", false)
     if (exportAsFile) obj.put("exportAsFile", true)
+    if (!tileChannels.isDefault) obj.put(TileChannels.KEY, tileChannels.toJson())
+    goalExprJson?.let { g -> runCatching { JSONObject(g) }.getOrNull()?.let { obj.put(GOAL_EXPR_KEY, it) } }
     // Round-tripped whenever SET — it is only read when the metric resets,
     // but writing it conditionally meant "switch reset to never, save,
     // switch back" silently ate the configured value.
@@ -413,8 +425,11 @@ private val KNOWN_CONFIG_KEYS: Set<String> = setOf(
     "resetMode", "resetValue", "entryBehavior", "periodHours", "periodResetAnchor",
     "goalPeriodMode", "goalPeriodHours", "goalPeriodAnchor",
     // presentation
-    "displayName", "showValue", "exportAsFile",
+    "displayName", "showValue", "exportAsFile", TileChannels.KEY,
 )
+
+/** The config key of a built goal (docs/GOAL_LOGIC_SPEC.md); the evaluator reads the same one. */
+private const val GOAL_EXPR_KEY = "goalExpr"
 
 /** Numeric-family goal keys. [scaleThresholdBy] converts the entered unit to
  *  the stored one (durations are typed in minutes, stored in seconds). */
@@ -590,6 +605,8 @@ fun metricFormOf(
 
         // Anything this form has no field for rides along so that saving the
         // metric does not delete it — see [MetricForm.unknownConfigKeys].
+        tileChannels = TileChannels.fromJson(cfg.optJSONObject(TileChannels.KEY)),
+        goalExprJson = cfg.optJSONObject(GOAL_EXPR_KEY)?.toString(),
         unknownConfigKeys = unknownConfigKeysOf(config),
     )
 }
@@ -607,6 +624,10 @@ fun unknownConfigKeysOf(config: String?): Map<String, Any> {
     return buildMap {
         for (key in cfg.keys()) {
             if (key in KNOWN_CONFIG_KEYS) continue
+            // The built goal is the form's own ([MetricForm.goalExprJson]) when it
+            // is an object; anything else under that key is not ours to read and
+            // rides through like every other unknown.
+            if (key == GOAL_EXPR_KEY && cfg.opt(key) is JSONObject) continue
             put(key, cfg.get(key))
         }
     }

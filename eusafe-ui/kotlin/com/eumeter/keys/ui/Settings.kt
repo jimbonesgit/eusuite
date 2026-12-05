@@ -64,7 +64,7 @@ fun SettingsScreen(model: LockModel, back: () -> Unit, go: (Route) -> Unit = {})
             p.fillName?.let { name -> NavRow(name, (if (p.fillOn()) "On. " else "Off. ") + p.fillAbout) { go(Route.Fill()) } }
             NavRow("Bring in passwords", "From 1Password, Bitwarden, a browser, or an eusafe export") { go(Route.Import()) }
             NavRow("Export", "Take everything out: a file for another password manager, or an encrypted copy") { go(Route.Export) }
-            if (model.protect != null) NavRow("Protect", "Backups of eumeter, eumessages and euweather that only your 24 words open") { go(Route.Protect) }
+            if (model.protect != null) NavRow("Protect", "Backups of eumeter, eumessages and euweather that only your 24 words open") { go(Route.Protect()) }
         }
         HorizontalDivider()
         com.eumeter.look.EuThemeRow(device = p.deviceWord)

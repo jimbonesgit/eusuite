@@ -69,7 +69,7 @@ const val FOLD_PREVIEW = 8
 @Composable
 fun FoldSearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Find by name or place") {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,

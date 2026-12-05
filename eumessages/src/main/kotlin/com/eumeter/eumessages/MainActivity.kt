@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        com.eumeter.look.euBarsAtStart(this)
         super.onCreate(savedInstanceState)
         val store = Store.get(this)
         Notifier.attach(this)
@@ -211,10 +211,8 @@ class MainActivity : ComponentActivity() {
             val look by Look.state.collectAsState()
             // the clock and battery at the top follow the app's own dark or light, not the phone's
             val dark = isDark(look)
-            LaunchedEffect(dark) {
-                val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }
+            // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
+            com.eumeter.look.EuBars(this@MainActivity, dark)
             EuTheme(look) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
@@ -630,6 +628,9 @@ private fun Inbox(
     val grid = look.home == 1 && picking == null && !filtered && !searching && !onEmailSide
     // the grid's edit mode and picker, shared with this bar: Done stands here, where eumeter's home header has it
     val gridState = remember { GridHomeState() }
+    // EACH SIDE ITS OWN SCROLL (Messages | Email, and a search's finds): one list shared by them took the place one had
+    // been read to into the other, and back (Jim, 2026-11-27: "jumping between tabs … jumps between scroll levels")
+    val sideLists = List(3) { androidx.compose.foundation.lazy.rememberLazyListState() }
     if (!grid && gridState.arranging) gridState.arranging = false
 
     Column(Modifier.fillMaxSize()) {
@@ -759,7 +760,8 @@ private fun Inbox(
                 }
                 Spacer(Modifier.height(24.dp))
             }
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            // (a list per side, keyed: a state swapped under one list while a fling still ran could spin)
+            else -> androidx.compose.runtime.key(if (query.isNotBlank()) 2 else if (onEmailSide) 1 else 0) { LazyColumn(Modifier.fillMaxSize(), state = sideLists[if (query.isNotBlank()) 2 else if (onEmailSide) 1 else 0]) {
                 if (!access) item("access") { AccessLost(askAccess, smsApp = Sms.isDefault(context)) }
                 if (picking == null) items(hiding, key = { "hid" + it.pkg }) { s ->
                     val app = appLabel(context, s.pkg)
@@ -791,7 +793,7 @@ private fun Inbox(
                         ConvRow(store, h, showSource = source == null, selection, picking == null, pick, unsent = h.conv.id in unsent) { if (h.snippet != null && asked.isNotBlank()) openFound(h.conv.id, asked) else open(h.conv.id) }
                     }
                 }
-            }
+            } }
         }
     }
 }
@@ -1476,7 +1478,8 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
                         // the day, said quietly between its messages
                         Text(l.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    is Line.Bubble -> BubbleRow(
+                    // a call: one line with its app's door, never a bubble (shared/Calls.kt)
+                    is Line.Bubble -> if (l.m.call != null) CallRow(store, conv, l.m) else BubbleRow(
                         store, l, picked == l.m.id, { picked = if (picked == l.m.id) -1 else l.m.id }, doors,
                         find = if (finding) find else "", found = finding && current == i,
                         retry = {
@@ -1634,7 +1637,7 @@ private fun threadPage(context: Context, page: Store.Page, group: Boolean, asked
             if (newDay) { add(Line.Day(dayLabel(context, m.time))); day = d }
             val prev = ms.getOrNull(i - 1)?.takeIf { !newDay }
             val next = ms.getOrNull(i + 1)?.takeIf { dayOf(it.time) == d }
-            fun same(o: Msg?) = o != null && o.out == m.out && o.sender == m.sender
+            fun same(o: Msg?) = o != null && o.out == m.out && o.sender == m.sender && o.call == null && m.call == null
             add(Line.Bubble(m, showSender = group && !m.out && !same(prev), first = !same(prev), last = !same(next) || next!!.time - m.time > 5 * 60_000, reactions = reactions[m.id].orEmpty()))
         }
     }.asReversed()
@@ -2181,6 +2184,15 @@ private fun ComputerSettings(store: Store) {
         else chips.say("Android didn't allow eumessages to use Bluetooth devices, so the link stays off. It can be allowed in the phone's Settings › Apps › eumessages.")
     }
     Text("Computer", style = MaterialTheme.typography.titleMedium)
+    // eusync's Nearby, when it is on, carries the messages instead of this link (Link, riding): looked at again on opening
+    LaunchedEffect(Unit) { Link.recheck() }
+    if (remember(state) { Link.riding }) {
+        SelectionContainer {
+            Text("eusync's Nearby is on, so messages go to the computer through it (eusync › Settings › Nearby, Messages switched on at both ends). The switch below is for when eusync's Nearby is off.",
+                Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted)
+        }
+        if (state.isNotBlank()) SelectionContainer { Text(state, Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted) }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             "Link with eumessages on your computer, over Bluetooth. Messages show there, and what you write there is sent from this phone.",
@@ -2201,7 +2213,7 @@ private fun ComputerSettings(store: Store) {
                 if (addr == peer) { store.linkPeer = ""; Link.stop() } else { store.linkPeerName = name; store.linkPeer = addr; Link.start(context) }
             }
         }
-        if (state.isNotBlank() && peer.isNotBlank()) SelectionContainer { Text(state, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted) }
+        if (state.isNotBlank() && peer.isNotBlank() && !Link.riding) SelectionContainer { Text(state, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted) }
     }
     Spacer(Modifier.height(20.dp))
 }

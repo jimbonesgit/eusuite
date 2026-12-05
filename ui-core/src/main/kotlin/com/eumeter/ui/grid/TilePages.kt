@@ -188,6 +188,8 @@ fun rememberGridUndo(): GridUndoState {
 class TileGridScrolls {
     private val byPage = HashMap<Int, ScrollState>()
     fun of(page: Int): ScrollState = byPage.getOrPut(page) { ScrollState(0) }
+    /** [page] begins scrolled to [value] (a screen come back to: drawn there from its first frame, not jumped to after). */
+    fun startAt(page: Int, value: Int): TileGridScrolls { if (value > 0 && page !in byPage) byPage[page] = ScrollState(value); return this }
 }
 
 @Composable

@@ -52,7 +52,8 @@ class PlacePagePreview {
     private val t0 = LocalDateTime.of(2026, 11, 22, 0, 0)
     private val place = Place("Saint-Rémy-de-Provence", "Bouches-du-Rhône, France", 43.79, 4.83)
 
-    private fun forecast(): Forecast {
+    /** [snowy]: the second day's wet hours fall as snow (code 73, 1.0 cm an hour = all of their 1.4 mm), the first day's as rain and snow. */
+    private fun forecast(snowy: Boolean = false): Forecast {
         val n = 8 * 24
         fun wave(i: Int) = (7 + 6 * sin(2 * PI * ((i % 24) - 9) / 24.0) - i / 60.0).toFloat()
         val h = Hourly(
@@ -64,10 +65,13 @@ class PlacePagePreview {
             wind = FloatArray(n) { 22f + it % 9 }, gusts = FloatArray(n) { 48f }, windDir = FloatArray(n) { 315f },
             cloud = FloatArray(n) { 100f }, pressure = FloatArray(n) { 1023.6f }, humidity = FloatArray(n) { 100f },
             dew = FloatArray(n) { -10.4f }, uv = FloatArray(n) { if (it % 24 in 9..15) 10.6f else 0f }, isDay = BooleanArray(n) { it % 24 in 8..16 },
+            snow = FloatArray(n) { if (!snowy) Float.NaN else if (it in 60..70) 1.0f else if (it in 14..19) 0.5f else 0f },
         )
+        if (snowy) for (i in 60..70) h.code[i] = 73
         val days = List(8) { d ->
             Day(t0.toLocalDate().plusDays(d.toLong()), if (d == 0 || d == 2) 61 else 3, 13f - d, -12f + d, if (d == 0 || d == 2) 12.4f else 0f, if (d == 0 || d == 2) 100f else 15f,
-                t0.plusDays(d.toLong()).withHour(7).withMinute(41), t0.plusDays(d.toLong()).withHour(16).withMinute(12), 48f)
+                t0.plusDays(d.toLong()).withHour(7).withMinute(41), t0.plusDays(d.toLong()).withHour(16).withMinute(12), 48f,
+                snow = if (!snowy) Float.NaN else if (d == 2) 8.6f else if (d == 0) 3.0f else 0f)
         }
         return Forecast(zone, h, days, 0L)
     }
@@ -78,11 +82,13 @@ class PlacePagePreview {
         val now = t0.plusHours(10).plusMinutes(30).atZone(zone).toInstant().toEpochMilli()
         val n = f.hourly.size
         // plain (as first opened) · every line and the models on · an hour looked at, in the widest units
-        for (shot in listOf("plain", "full", "hour")) {
+        for (shot in listOf("plain", "full", "hour", "snow")) {
             val home = kotlin.io.path.createTempDirectory("euweather-place").toFile()
             val store = Store(DeskEnv(home), java.util.Locale.GERMANY)
-            val st = PlaceState().apply { forecast = f }
-            if (shot != "plain") {
+            val st = PlaceState().apply { forecast = if (shot == "snow") forecast(snowy = true) else f }
+            // snow: the second day opened and an hour of its snow looked at
+            if (shot == "snow") { st.cursor = 64; st.openDays = setOf(t0.toLocalDate().plusDays(2)) }
+            if (shot != "plain" && shot != "snow") {
                 for (l in Line.entries) if (l != Line.SPREAD) store.setLine(l, true)
                 st.runs = Model.entries.mapIndexed { k, m -> ModelRun(m, FloatArray(n) { f.hourly.temp[it] + k - 2 }, FloatArray(n) { f.hourly.rain[it] * (1 + k / 3f) }) }
                 st.air = Air(FloatArray(n) { 105f }, FloatArray(n) { 30f }, FloatArray(n) { 40f }, FloatArray(n) { 20f }, FloatArray(n) { 60f })
@@ -94,7 +100,7 @@ class PlacePagePreview {
                 CompositionLocalProvider(LocalDark provides true, LocalHost provides host) {
                     com.eumeter.look.EuFamily(true) {
                         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            PlacePagePreview(place, f, now, store, st)
+                            PlacePagePreview(place, st.forecast!!, now, store, st)
                         }
                     }
                 }
@@ -105,6 +111,36 @@ class PlacePagePreview {
             scene.close()
             home.deleteRecursively()
         }
+    }
+
+    /**
+     * QUICK SEARCH (2026-11-26): the bar of a place looked at, not saved, and the search with the places looked
+     * at lately — as the first page shows it where there is no "Here". Into place-find.png.
+     */
+    @Test fun find() {
+        val dir = File("../euweather/build/preview").apply { mkdirs() }
+        val home = kotlin.io.path.createTempDirectory("euweather-place").toFile()
+        val store = Store(DeskEnv(home), java.util.Locale.GERMANY)
+        store.add(Place("Lyon", "Auvergne-Rhône-Alpes, France", 45.76, 4.84))
+        store.noteFound(place); store.noteFound(Place("Lyon", "Auvergne-Rhône-Alpes, France", 45.76, 4.84)); store.noteFound(Place("Tromsø", "Troms, Norway", 69.65, 18.96))
+        val host = DeskHost(DeskBack(), store)
+        val scene = ImageComposeScene(width = 2 * 360, height = 2 * 640, density = Density(2f, 1.3f)) {
+            CompositionLocalProvider(LocalDark provides true, LocalHost provides host) {
+                com.eumeter.look.EuFamily(true) {
+                    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        androidx.compose.foundation.layout.Column {
+                            PeekBar(place, "Not saved · Bouches-du-Rhône, France · Updated 14:05", onBack = {}, onSave = {}, onSearch = {}, gear = { IconBtn(com.eumeter.euweather.core.Glyph.GEAR, "Settings", onClick = {}) })
+                            QuickSearch(store, FindState(), onPick = {}, offerLocation = true)
+                        }
+                    }
+                }
+            }
+        }
+        var t = 0L
+        repeat(8) { scene.render(t); t += 50_000_000L }
+        File(dir, "place-find.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+        scene.close()
+        home.deleteRecursively()
     }
 
     /**
@@ -146,6 +182,53 @@ class PlacePagePreview {
             var t = 0L
             repeat(12) { scene.render(t); t += 50_000_000L }
             File(dir, "place-$shot.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+            scene.close()
+            home.deleteRecursively()
+        }
+    }
+
+    /**
+     * EVERY TILE ITS OWN PLACE (2026-12-03): the page's own graph big at the top, then the now of two other saved
+     * places side by side and a third's days — on a wide window and on a narrow phone (the side-by-side tiles one
+     * under another there); and the same being arranged, the tiles named with their places. Into
+     * place-mixed-wide.png, place-mixed-phone.png, place-mixed-arranging.png.
+     */
+    @Test fun mixed() {
+        val dir = File("../euweather/build/preview").apply { mkdirs() }
+        val f = forecast()
+        val now = t0.plusHours(10).plusMinutes(30).atZone(zone).toInstant().toEpochMilli()
+        val lyon = Place("Lyon", "France", 45.76, 4.84)
+        val oslo = Place("Oslo", "Norway", 59.91, 10.75)
+        for (shot in listOf("wide", "phone", "arranging")) {
+            val home = kotlin.io.path.createTempDirectory("euweather-place").toFile()
+            val store = Store(DeskEnv(home), java.util.Locale.GERMANY)
+            store.add(place); store.add(lyon); store.add(oslo)
+            val A = com.eumeter.euweather.core.Arrangement
+            var c = mapOf("graph" to com.eumeter.ui.filesmanager.FolderLayout.Cell(0, 0, 8, 7))
+            c = A.added(c, A.keyOf(com.eumeter.euweather.core.PageTile.HEAD, lyon.page)); c = A.added(c, A.keyOf(com.eumeter.euweather.core.PageTile.HEAD, oslo.page))
+            c = A.resized(c, A.keyOf(com.eumeter.euweather.core.PageTile.HEAD, lyon.page), 4, com.eumeter.euweather.core.PageTile.HEAD.rows, 976f)
+            c = A.resized(c, A.keyOf(com.eumeter.euweather.core.PageTile.HEAD, oslo.page), 4, com.eumeter.euweather.core.PageTile.HEAD.rows, 976f)
+            c = A.moved(c, A.keyOf(com.eumeter.euweather.core.PageTile.HEAD, oslo.page), 4, c.getValue(A.keyOf(com.eumeter.euweather.core.PageTile.HEAD, lyon.page)).row)
+            c = A.added(c, A.keyOf(com.eumeter.euweather.core.PageTile.DAYS, oslo.page))
+            store.arrange(c)
+            // the other places' forecasts, made from the same one shifted (nothing fetched)
+            fun shifted(by: Float) = forecast().let { g -> for (i in 0 until g.hourly.size) g.hourly.temp[i] += by; g }
+            val others = mapOf(lyon.page to PlaceState().apply { forecast = shifted(4f) }, oslo.page to PlaceState().apply { forecast = shifted(-9f) })
+            val st = PlaceState().apply { forecast = f }
+            val host = DeskHost(DeskBack(), store)
+            val (w, h) = when (shot) { "wide" -> 1000 to 1500; else -> 360 to 2200 }
+            val scene = ImageComposeScene(width = 2 * w, height = 2 * h, density = Density(2f, if (shot == "wide") 1f else 1.3f)) {
+                CompositionLocalProvider(LocalDark provides true, LocalHost provides host) {
+                    com.eumeter.look.EuFamily(true) {
+                        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            PlacePagePreview(place, f, now, store, st, arranging = shot == "arranging", others = others)
+                        }
+                    }
+                }
+            }
+            var t = 0L
+            repeat(12) { scene.render(t); t += 50_000_000L }
+            File(dir, "place-mixed-$shot.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
             scene.close()
             home.deleteRecursively()
         }

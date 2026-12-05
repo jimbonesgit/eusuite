@@ -95,18 +95,18 @@ class ReminderManagerHarnessTest {
     }
 
     /** THE PLAIN CASE, every way of finishing the time field. (Done sits at
-     *  y=304: the one-off's always-present day line, 2026-10-09, is 40px
+     *  y=287: the one-off's always-present day line, 2026-10-09, is 40px
      *  under the time row.) */
     @Test
     fun `a time added to a fresh reminder is kept`() {
         val steps = mapOf<String, Rig.() -> Unit>(
-            "enter" to { settle(700); click(50f, 215f); frames(50); type("5pm"); enter() },
-            "inside the debounce" to { click(50f, 215f); frames(16); type("5pm"); enter() },
-            "done, no enter" to { settle(700); click(50f, 215f); frames(50); type("5pm"); click(845f, 304f) },
+            "enter" to { settle(700); click(50f, 199f); frames(50); type("5pm"); enter() },
+            "inside the debounce" to { click(50f, 199f); frames(16); type("5pm"); enter() },
+            "done, no enter" to { settle(700); click(50f, 199f); frames(50); type("5pm"); click(845f, 287f) },
             "tab" to { settle(700); type("\t"); frames(50); type("5pm"); enter() },
             "closed and reopened" to {
-                settle(700); click(845f, 304f); frames(100); click(200f, 85f); frames(100)
-                click(50f, 215f); frames(50); type("5pm"); enter(); frames(100); click(845f, 304f)
+                settle(700); click(845f, 287f); frames(100); click(200f, 85f); frames(100)
+                click(50f, 199f); frames(50); type("5pm"); enter(); frames(100); click(845f, 287f)
             },
         )
         for ((name, step) in steps) {
@@ -182,14 +182,14 @@ class ReminderManagerHarnessTest {
             r.frames(300)
             r.click(200f, 85f); r.frames(200)          // open the row
             r.shot("lag-0-open")
-            r.click(50f, 215f); r.frames(50)           // the time field
+            r.click(50f, 199f); r.frames(50)           // the time field
             r.type("5pm"); r.frames(100)
             r.type("\n"); r.frames(100)
             val sent = writes.toList()
             // The echoes now arrive, oldest first.
             for (w in sent) { items.value = w; r.frames(120) }
             r.shot("lag-1-echoed")
-            r.click(845f, 304f); r.frames(300)         // Done
+            r.click(845f, 287f); r.frames(300)         // Done
             r.shot("lag-2-done")
             val finalWrite = writes.last().single()
             assertEquals("writes: " + writes.map { it.single().schedule.time }, "17:00", finalWrite.schedule.time)
@@ -209,7 +209,7 @@ class ReminderManagerHarnessTest {
         try {
             r.frames(300)
             r.click(90f, 147f); r.frames(100)                 // Add reminder: a new row, open
-            r.click(50f, 283f); r.frames(50); r.type("5pm"); r.enter(); r.frames(100)   // its time first
+            r.click(50f, 267f); r.frames(50); r.type("5pm"); r.enter(); r.frames(100)   // its time first
             r.visible.value = false; r.frames(100)            // …left to check something
             r.s.editRow(T.METRICS, r.uid) {
                 put("config", """{"reminderMode":"manager","reminders":[{"text":"water plants","none":true,"armed":true},{"text":"from the phone","anchor":"09:00","armed":true}]}""")
@@ -234,7 +234,7 @@ class ReminderManagerHarnessTest {
                 put("config", """{"reminderMode":"manager","reminders":[{"text":"water plants","none":true,"armed":true},{"text":"from the phone","anchor":"09:00","armed":true}]}""")
             }
             r.frames(100)
-            r.click(50f, 215f); r.frames(50); r.type("5pm"); r.enter(); r.settle(700); r.shot("merge-3-open")
+            r.click(50f, 199f); r.frames(50); r.type("5pm"); r.enter(); r.settle(700); r.shot("merge-3-open")
             val now = r.stored()
             assertEquals(listOf("water plants", "from the phone"), now.map { it.text })
             assertEquals("17:00", now[0].schedule.time)

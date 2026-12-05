@@ -50,7 +50,7 @@ fun CabinetSearchField(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusAsks) { focus.requestFocus() }
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,

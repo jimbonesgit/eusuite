@@ -64,6 +64,10 @@ interface MetricDao {
     @Query("SELECT uid FROM metrics WHERE id = :id")
     suspend fun getUid(id: Long): String?
 
+    /** Every live metric's id and uid, for naming metrics portably in one read. */
+    @Query("SELECT id, uid FROM metrics WHERE deletedAt IS NULL")
+    suspend fun idUids(): List<MetricIdUid>
+
     /** A live metric by its sync identity (joined pages name their original by uid). */
     @Query("SELECT * FROM metrics WHERE uid = :uid AND deletedAt IS NULL LIMIT 1")
     suspend fun getByUidLive(uid: String): MetricEntity?
@@ -106,3 +110,6 @@ interface MetricDao {
     suspend fun setArchived(id: Long, archived: Boolean) =
         setArchivedRaw(id, archived, SyncStamp.now(), SyncStamp.writerId)
 }
+
+/** A metric's id on this device beside its portable uid. */
+data class MetricIdUid(val id: Long, val uid: String)

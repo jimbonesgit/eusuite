@@ -363,8 +363,8 @@ private fun RichDocView(doc: RichDoc, source: FileSource, docx: ByteArray?, onDo
                 Box {
                     TextButton(onClick = { menu = true }) { EuLabel("Save a copy") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { EuLabel("As text") }, onClick = { save(false) })
-                        DropdownMenuItem(text = { EuLabel("As markdown") }, onClick = { save(true) })
+                        com.eumeter.look.EuMenuItem(text = { EuLabel("As text") }, onClick = { save(false) })
+                        com.eumeter.look.EuMenuItem(text = { EuLabel("As markdown") }, onClick = { save(true) })
                     }
                 }
             }
@@ -411,7 +411,7 @@ private fun PartChooser(titles: List<String>, current: Int, onPick: (Int) -> Uni
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 titles.forEachIndexed { i, t ->
-                    DropdownMenuItem(text = { EuLabel(t, color = if (i == current) MaterialTheme.colorScheme.primary else Color.Unspecified) }, onClick = { menu = false; onPick(i) })
+                    com.eumeter.look.EuMenuItem(text = { EuLabel(t, color = if (i == current) MaterialTheme.colorScheme.primary else Color.Unspecified) }, onClick = { menu = false; onPick(i) })
                 }
             }
         }
@@ -619,9 +619,9 @@ private fun ArchiveView(source: FileSource, bytes: ByteArray, entries: List<Arch
                         var menu by remember(e.path) { mutableStateOf(false) }
                         IconButton(onClick = { menu = true }, enabled = busy == null) { Icon(EuIcons.More, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { EuLabel("Open") }, onClick = { menu = false; open() })
+                            com.eumeter.look.EuMenuItem(text = { EuLabel("Open") }, onClick = { menu = false; open() })
                             platform.saveCopy?.let { copy ->
-                                DropdownMenuItem(text = { EuLabel("Save a copy…") }, onClick = { menu = false; take { copy(e.name, "application/octet-stream", it) } })
+                                com.eumeter.look.EuMenuItem(text = { EuLabel("Save a copy…") }, onClick = { menu = false; take { copy(e.name, "application/octet-stream", it) } })
                             }
                         }
                     }

@@ -166,8 +166,7 @@ fun BooleanPanelContent(
     var pressedFalse by remember { mutableStateOf(false) }
     var pressedTrue  by remember { mutableStateOf(false) }
 
-    Surface(
-        shape    = MaterialTheme.shapes.medium,
+    TileSurface(
         color    = backgroundColor,
         modifier = modifier.fillMaxSize(),
     ) {

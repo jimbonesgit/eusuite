@@ -108,6 +108,7 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
             i to i.associate { a -> a.name to runner.platform.offers(a) }
         }
         installed = inst
+        lookedInstalled = true
         offers = off
         withContext(Dispatchers.IO) {
             runner.update { st ->
@@ -115,6 +116,19 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
             }
         }
         state = runner.state
+    }
+
+    /** True once [installed] has been read at least once (by [look] or [lookInstalled]). */
+    var lookedInstalled by mutableStateOf(false); private set
+
+    /**
+     * Only what is installed here — no app asked what it offers, nothing written (home's and
+     * the welcome's record card: they need to know whether eumeter is on this device, no more).
+     */
+    fun lookInstalled() = scope.launch {
+        val i = withContext(Dispatchers.IO) { runCatching { runner.platform.installed() }.getOrDefault(emptyList()) }
+        installed = i
+        lookedInstalled = true
     }
 
     /** The page is left: what was listed is no longer New. */

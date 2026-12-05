@@ -12,6 +12,11 @@ import com.eumeter.ui.files.core.RecordMap.Model
  *   "room:<uid>"     a room: the same, for the room's record
  *   "cab:<uid>"      inside a cabinet or drawer
  *   "tidy"           tidy up, and "tidy:<group>" for each of its groups
+ *   "sessions:<uid>" a room's sessions (rooms with sessions on), newest first
+ *   "session:<uid>"  one session: when it ran, and what was written in it
+ *   "per:<uid>"      one thing's sessions: its versions (entries) grouped by
+ *                    the session they were written in, and whether it is
+ *                    empty now because no session is open
  *   ("home:<rec>", "cabs:<rec>", "rooms:<rec>": the old separate lists,
  *   still answered for a place remembered from before, never linked to)
  *
@@ -38,6 +43,9 @@ object RecordNav {
     fun cab(uid: String) = "cab:$uid"
     fun rooms(rec: String) = "rooms:$rec"
     fun room(uid: String) = "room:$uid"
+    fun sessions(roomUid: String) = "sessions:$roomUid"
+    fun session(uid: String) = "session:$uid"
+    fun per(thingUid: String) = "per:$thingUid"
     const val TIDY = "tidy"
     val TIDY_GROUPS = listOf("archived", "removed", "notile", "doorless", "empty", "leftover")
 
@@ -45,7 +53,11 @@ object RecordNav {
      * [SECTION]: a kind's plain header (always open); [GROUP]: a folded section's header,
      * whose rows show only while it is open (the home-only controls).
      */
-    enum class RowKind { PLACE, THING, CABINET, ROOM, REMOVED, GROUP, SECTION }
+    enum class RowKind { PLACE, THING, CABINET, ROOM, REMOVED, GROUP, SECTION,
+        /** One sitting of a room ([RecordMap.Session]): it opens what was written in it. */
+        SESSION,
+        /** A plain line about the place itself ("No session open now — …"): nothing to select or act on. */
+        STATUS }
 
     /**
      * WHAT A PLACE HOLDS, BY KIND (docs/EUFILES_RECORD_OPS.md §7.3; Jim, 2026-11-21:
@@ -67,7 +79,8 @@ object RecordNav {
         else -> Shelf.TRACKING
     }
     /** A place row's picture. */
-    enum class Glyph { HOME, CABINETS, CABINET, UNSORTED, ROOMS, ROOM, TIDY, ARCHIVED, REMOVED, NOTILE, DOORLESS, EMPTY, LEFTOVER }
+    enum class Glyph { HOME, CABINETS, CABINET, UNSORTED, ROOMS, ROOM, TIDY, ARCHIVED, REMOVED, NOTILE, DOORLESS, EMPTY, LEFTOVER,
+        SESSIONS, SESSION, SESSION_OPEN, IDLE }
 
     data class Row(
         val key: String,
@@ -109,22 +122,152 @@ object RecordNav {
     internal fun thingRow(m: Model, t: RecordMap.Thing, where: Boolean): Row {
         val kind = shelfOf(t.type)
         val note = kind == Shelf.NOTES
+        // IN A ROOM WITH SESSIONS a thing is told by its sessions: how many it was written in, and whether it is
+        // empty now because none is open (Jim, 2026-11-26: "no awareness like no session active so currently empty")
+        val room = if (kind == Shelf.CONTROLS) null else m.sessionRoom(t)
+        val sessions = if (room != null) t.sessionUids.size else 0
         return Row(
             "t:" + t.uid, RowKind.THING, t.name.ifBlank { "Untitled" },
             listOfNotNull(
                 // a note's icon says note or to-do; the other kinds mix, so their word leads
                 if (note && !where) null else t.noun.replaceFirstChar { it.uppercase() },
                 if (where) m.whereOf(t.record, t.drawerUid) else null,
+                if (room != null && sessions > 0) counted(sessions, "session") else null,
                 when {
                     kind == Shelf.CONTROLS -> null
                     note -> counted(t.entries, "version")
                     else -> counted(t.entries, "entry", "entries")
                 },
+                if (room != null) nowWords(room, t, note) else null,
                 if (t.archived) "archived" else if (!m.hasTile(t) && kind != Shelf.CONTROLS) "no tile" else null,
             ),
-            t.changed, t.type, item = thingItem(t), archived = t.archived,
+            t.changed, t.type,
+            // in a room with sessions, a tap shows its sessions here; eumeter's editor would show only what is there now
+            opens = if (room != null && (sessions > 0 || room.sessions.isNotEmpty())) per(t.uid) else null,
+            item = thingItem(t), archived = t.archived,
             whenWord = when { kind == Shelf.CONTROLS -> null; note -> "edited"; t.entries > 0 -> "last"; else -> "made" },
         )
+    }
+
+    /** What a thing in a room with sessions holds NOW, as a few words; null when there is nothing to say. */
+    private fun nowWords(room: RecordMap.Room, t: RecordMap.Thing, note: Boolean): String? {
+        val open = room.openSessions
+        if (open.isNotEmpty()) {
+            val n = open.sumOf { t.bySession[it.uid]?.count ?: 0 }
+            return if (n > 0) "this session: " + counted(n, if (note) "version" else "entry", if (note) "versions" else "entries")
+            else if (t.emptyNow) "empty in this session so far" else null
+        }
+        return if (t.emptyNow) "empty now — no session open" else null
+    }
+
+    // ── sessions: when, how long, by whom ──
+
+    /** "2026/11/24 14:02" (the date alone while the clock is hidden — eu-common HiddenClock). */
+    fun whenWords(ms: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
+        com.eumeter.common.HiddenClock.dateTime(com.eumeter.common.EuDate.date(ms, java.util.TimeZone.getTimeZone(zone)), clock(ms, zone), " ")
+
+    private fun clock(ms: Long, zone: java.time.ZoneId) =
+        java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+
+    /** "1 h 8 min", "12 min", "under a minute". */
+    fun spanWords(ms: Long): String {
+        val min = ms / 60_000
+        return when {
+            min < 1 -> "under a minute"
+            min < 60 -> "$min min"
+            else -> "${min / 60} h" + (if (min % 60 > 0) " ${min % 60} min" else "")
+        }
+    }
+
+    /** "on Pixel", "Anna · on Pixel"; null when the registry doesn't say. */
+    private fun byWords(s: RecordMap.Session): String? =
+        listOfNotNull(s.person, s.device?.let { "on $it" }).joinToString(" · ").ifEmpty { null }
+
+    /** A session's line of facts: how long it ran (or "open now"), paused, by whom. */
+    private fun sessionFacts(s: RecordMap.Session, now: Long, saysOpen: Boolean = true): List<String> = listOfNotNull(
+        // under a title that already says it is open, only how long and whether paused
+        if (s.open) (if (saysOpen) (if (s.pausedSince != null) "open now, paused · " else "open now · ") else if (s.pausedSince != null) "paused · " else "") +
+            spanWords(s.ranMs(now)) + " so far"
+        else s.endedAt?.let { e -> spanWords(s.ranMs(now)) + com.eumeter.common.HiddenClock.phrase(" · until " + clock(e, java.time.ZoneId.systemDefault())) },
+        s.pausedMs.takeIf { it >= 60_000 && !s.open }?.let { "paused " + spanWords(it) },
+        byWords(s),
+    )
+
+    /** A session as a row: when it began, its facts, and how much was written in it. */
+    private fun sessionRow(m: Model, s: RecordMap.Session, now: Long, written: Int? = null, word: Pair<String, String> = "thing" to "things"): Row {
+        val n = written ?: m.things.count { s.uid in it.sessionUids }
+        return Row("s:" + s.uid, RowKind.SESSION, whenWords(s.startedAt),
+            sessionFacts(s, now) + listOf(if (n == 0) "nothing written" else counted(n, word.first, word.second)),
+            glyph = if (s.open) Glyph.SESSION_OPEN else Glyph.SESSION, opens = session(s.uid))
+    }
+
+    /** The line at the top of a room with sessions: is one open now, and what that means for what it shows. */
+    private fun roomStatus(r: RecordMap.Room, now: Long): Row {
+        val open = r.openSessions
+        return if (open.isNotEmpty()) {
+            val s = open.first()
+            Row("i:room:" + r.uid, RowKind.STATUS, if (open.size > 1) "${open.size} sessions open now" else "Session open now",
+                listOf("since " + whenWords(s.startedAt)) + sessionFacts(s, now, saysOpen = false), glyph = Glyph.SESSION_OPEN)
+        } else Row("i:room:" + r.uid, RowKind.STATUS, "No session open now",
+            listOfNotNull(
+                if (r.cleanSlate) "its notes and counts are empty until the next one starts" else null,
+                r.sessions.firstOrNull()?.let { "last one " + whenWords(it.startedAt) },
+            ), glyph = Glyph.IDLE)
+    }
+
+    /** A room's way to its sessions, beside its contents. */
+    private fun sessionsPlaceRow(r: RecordMap.Room) = Row("p:" + sessions(r.uid), RowKind.PLACE, "Sessions",
+        listOfNotNull(counted(r.sessions.size, "session"), r.sessions.firstOrNull()?.let { "last " + whenWords(it.startedAt) }),
+        glyph = Glyph.SESSIONS, opens = sessions(r.uid))
+
+    /** What a room with sessions shows above its contents: whether one is open now, and its sessions. */
+    private fun roomHead(m: Model, rec: String, now: Long): List<Row> {
+        // a room that never held one says nothing of sessions (sleek until asked)
+        val r = m.roomBy[rec]?.takeIf { it.usesSessions && it.sessions.isNotEmpty() } ?: return emptyList()
+        return listOf(roomStatus(r, now)) + if (r.sessions.isNotEmpty()) listOf(sessionsPlaceRow(r)) else emptyList()
+    }
+
+    /** One thing's sessions (§ "per:"): itself, what it holds now, then each session it was written in, newest first. */
+    private fun perRows(m: Model, t: RecordMap.Thing, now: Long): List<Row> {
+        val room = m.sessionRoom(t) ?: return listOf(thingRow(m, t, false).copy(opens = null))
+        val note = shelfOf(t.type) == Shelf.NOTES
+        val word = if (note) "version" to "versions" else "entry" to "entries"
+        val open = room.openSessions
+        val inOpen = open.sumOf { t.bySession[it.uid]?.count ?: 0 }
+        val status = when {
+            open.isNotEmpty() && inOpen > 0 -> Row("i:per:" + t.uid, RowKind.STATUS, "Session open now",
+                listOf("written in it: " + counted(inOpen, word.first, word.second)), glyph = Glyph.SESSION_OPEN)
+            open.isNotEmpty() -> Row("i:per:" + t.uid, RowKind.STATUS, "Session open now",
+                listOf(if (t.emptyNow) "nothing written in it yet — empty so far" else "nothing written in it yet"), glyph = Glyph.SESSION_OPEN)
+            t.emptyNow -> Row("i:per:" + t.uid, RowKind.STATUS, "No session open now",
+                listOf("empty until the next one" + (if (t.entries > 0) " — what was written is kept with each session below" else "")), glyph = Glyph.IDLE)
+            else -> Row("i:per:" + t.uid, RowKind.STATUS, "No session open now",
+                listOf("shows what was written last"), glyph = Glyph.IDLE)
+        }
+        val sessions = room.sessions.filter { (t.bySession[it.uid]?.count ?: 0) > 0 || it.open }
+            .map { s -> sessionRow(m, s, now, t.bySession[s.uid]?.count ?: 0, word) }
+        val outside = t.bySession[""]?.takeIf { it.count > 0 }?.let { o ->
+            Row("o:" + t.uid, RowKind.STATUS, "Outside sessions", listOf(counted(o.count, word.first, word.second), "last " + whenWords(o.newest)), glyph = Glyph.IDLE)
+        }
+        return listOf(thingRow(m, t, false).copy(opens = null), status) +
+            (if (sessions.isEmpty()) emptyList() else listOf(Row("s:per:${t.uid}", RowKind.SECTION, "Sessions", listOf(sessions.size.toString()))) + sessions) +
+            listOfNotNull(outside)
+    }
+
+    /** One session (§ "session:"): when it ran, then what was written in it, by kind. */
+    private fun sessionRows(m: Model, s: RecordMap.Session, now: Long): List<Row> {
+        val head = Row("i:session:" + s.uid, RowKind.STATUS, if (s.open) "Open now" else "Ended",
+            listOf("began " + whenWords(s.startedAt)) + sessionFacts(s, now, saysOpen = false), glyph = if (s.open) Glyph.SESSION_OPEN else Glyph.SESSION)
+        val written = m.things.filter { (it.bySession[s.uid]?.count ?: 0) > 0 }
+        if (written.isEmpty()) return listOf(head, Row("i:none:" + s.uid, RowKind.STATUS, "Nothing written in it", emptyList(), glyph = Glyph.IDLE))
+        val rows = m.ordered(written, RecordMap.surfaceKey(s.roomUid, null)).map { t ->
+            val n = t.bySession[s.uid]?.count ?: 0
+            val note = shelfOf(t.type) == Shelf.NOTES
+            val r = thingRow(m, t, false)
+            r.copy(facts = listOf(counted(n, if (note) "version" else "entry", if (note) "versions" else "entries") + " in this session"),
+                changed = t.bySession[s.uid]?.newest ?: r.changed)
+        }
+        return listOf(head) + byKind("session:${s.uid}", emptyList(), emptyList(), rows)
     }
 
     private fun cabinetRow(m: Model, c: RecordMap.Cabinet, where: Boolean): Row {
@@ -154,6 +297,7 @@ object RecordNav {
                     else -> null
                 },
                 if (!r.deleted) counted(things, "thing") else null,
+                if (!r.deleted && r.usesSessions) (if (r.openSessions.isNotEmpty()) "session open now" else if (r.sessions.isNotEmpty()) counted(r.sessions.size, "session") else null) else null,
                 r.parentRoom?.let { p -> "in " + (m.roomBy[p]?.name ?: "a room") },
             ),
             r.updatedAt, glyph = Glyph.ROOM, opens = if (r.deleted) null else room(r.uid), item = if (r.deleted) null else roomItem(r), archived = r.archived,
@@ -173,12 +317,12 @@ object RecordNav {
      * order: where each tile or door stands (page, row, column), then the most recently
      * changed, names only to break a tie.
      */
-    fun homeRows(m: Model, rec: String): List<Row> {
+    fun homeRows(m: Model, rec: String, now: Long = System.currentTimeMillis()): List<Row> {
         val surface = RecordMap.surfaceKey(rec.ifEmpty { null }, null)
         val things = m.ordered(homeThings(m, rec), surface).map { thingRow(m, it, false) }
         val cabs = m.orderedCabinets(m.topCabinets(rec)).map { cabinetRow(m, it, false) }
         val rooms = m.orderedRooms(m.roomsIn(rec)).map { roomRow(m, it) }
-        return byKind("rec:$rec", cabs, rooms, things)
+        return roomHead(m, rec, now) + byKind("rec:$rec", cabs, rooms, things)
     }
 
     /**
@@ -251,7 +395,10 @@ object RecordNav {
         else -> "Old default cabinets, notes never written in, things filed in a cabinet that's gone"
     }
 
-    fun rows(m: Model, place: String): List<Row> = when {
+    fun rows(m: Model, place: String, now: Long = System.currentTimeMillis()): List<Row> = when {
+        place.startsWith("sessions:") -> m.roomBy[place.removePrefix("sessions:")]?.let { r -> listOf(roomStatus(r, now)) + r.sessions.map { sessionRow(m, it, now) } }.orEmpty()
+        place.startsWith("session:") -> m.sessionBy[place.removePrefix("session:")]?.let { sessionRows(m, it, now) }.orEmpty()
+        place.startsWith("per:") -> m.thingBy[place.removePrefix("per:")]?.let { perRows(m, it, now) }.orEmpty()
         place == TOP -> homeRows(m, "") + listOf(
             place(TIDY, "Tidy up", Glyph.TIDY, listOf(counted(TIDY_GROUPS.sumOf { tidyCount(m, it) }, "thing") + " to look at"), TIDY))
         place.startsWith("home:") -> place.removePrefix("home:").let { rec -> m.ordered(homeThings(m, rec), RecordMap.surfaceKey(rec.ifEmpty { null }, null)).map { thingRow(m, it, false) } }
@@ -262,7 +409,7 @@ object RecordNav {
             byKind("cab:${c.uid}", drawers, emptyList(), things, cabinetsTitle = "Drawers")
         }.orEmpty()
         place.startsWith("rooms:") -> m.orderedRooms(m.roomsIn(place.removePrefix("rooms:"))).map { roomRow(m, it) }
-        place.startsWith("room:") -> place.removePrefix("room:").let { uid -> if (uid in m.roomBy) homeRows(m, uid) else emptyList() }
+        place.startsWith("room:") -> place.removePrefix("room:").let { uid -> if (uid in m.roomBy) homeRows(m, uid, now) else emptyList() }
         place == TIDY -> TIDY_GROUPS.map { g -> place("$TIDY:$g", tidyTitle(g), tidyGlyph(g), listOf(counted(tidyCount(m, g), "thing"), tidyBlurb(g)), "$TIDY:$g") }
         place == "$TIDY:archived" -> m.archived.map { thingRow(m, it, true) }
         place == "$TIDY:notile" -> m.noTile.map { thingRow(m, it, true) }
@@ -285,7 +432,18 @@ object RecordNav {
         place.startsWith("room:") -> m?.roomBy?.get(place.removePrefix("room:"))?.name?.ifBlank { "Room" } ?: "Room"
         place == TIDY -> "Tidy up"
         place.startsWith("$TIDY:") -> tidyTitle(place.removePrefix("$TIDY:"))
+        place.startsWith("sessions:") -> "Sessions"
+        place.startsWith("session:") -> m?.sessionBy?.get(place.removePrefix("session:"))?.let { "Session " + whenWords(it.startedAt) } ?: "Session"
+        place.startsWith("per:") -> m?.thingBy?.get(place.removePrefix("per:"))?.name?.ifBlank { "Untitled" } ?: "Note"
         else -> "eumeter"
+    }
+
+    /** The quiet line under a place's title, where it says more than a count: whose sessions, where a thing lives. */
+    fun subtitle(m: Model, place: String): String? = when {
+        place.startsWith("sessions:") -> m.roomBy[place.removePrefix("sessions:")]?.name?.ifBlank { "Room" }
+        place.startsWith("session:") -> m.sessionBy[place.removePrefix("session:")]?.let { s -> m.roomBy[s.roomUid]?.name?.ifBlank { "Room" } }
+        place.startsWith("per:") -> m.thingBy[place.removePrefix("per:")]?.let { t -> m.whereOf(t.record, t.drawerUid) }
+        else -> null
     }
 
     /** The place above [place] (Up); null above the top. */
@@ -303,6 +461,12 @@ object RecordNav {
         place.startsWith("room:") -> m?.roomBy?.get(place.removePrefix("room:"))?.let { recordPlace(it.parentRoom.orEmpty()) } ?: TOP
         place == TIDY -> TOP
         place.startsWith("$TIDY:") -> TIDY
+        place.startsWith("sessions:") -> room(place.removePrefix("sessions:"))
+        place.startsWith("session:") -> m?.sessionBy?.get(place.removePrefix("session:"))?.let { sessions(it.roomUid) } ?: TOP
+        // a thing's sessions sit where the thing is housed: its cabinet, else its record's home
+        place.startsWith("per:") -> m?.thingBy?.get(place.removePrefix("per:"))?.let { t ->
+            t.drawerUid?.takeIf { it in m.cabinetBy }?.let { cab(it) } ?: recordPlace(t.record)
+        } ?: TOP
         else -> TOP
     }
 

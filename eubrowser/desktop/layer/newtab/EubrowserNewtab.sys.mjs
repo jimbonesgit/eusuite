@@ -481,6 +481,17 @@ export function onOpen(actor, data) {
   return true;
 }
 
+/** "Bring in a window" (docs/SHARED_TABS.md §22): eubrowser's list of the other programs' windows, opened over the button
+ *  ([data]: its place in the page); the one picked becomes this tab (EubrowserWindows). */
+export function onWindows(actor, data) {
+  if (!mine(actor)) return false;
+  const win = windowOf(actor), browser = actor.browsingContext.top.embedderElement;
+  const n = v => (Number.isFinite(v) ? Math.max(0, Math.min(10000, v)) : 0);
+  if (!win || !browser) return false;
+  try { return ChromeUtils.importESModule("resource://eubrowser-tabs/EubrowserWindows.sys.mjs").menuAt(win, browser, n(data?.x), n(data?.y)); }
+  catch (e) { console.error("eubrowser new tab: windows", e); return false; }
+}
+
 /** A search shortcut was pressed: the address bar starts a search with that engine, as from Firefox's own page (PlacesFeed.fillSearchTopSiteTerm). */
 export async function onFill(actor, data) {
   if (!mine(actor)) return false;

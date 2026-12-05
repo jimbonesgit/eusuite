@@ -129,7 +129,7 @@ fun CabinetsScreen(
             onDismissRequest = { renameItem = null },
             title = { Text("Rename cabinet") },
             text = {
-                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
+                com.eumeter.look.EuOutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().onEnterKey {
                         CabinetOps.renameDrawer(store, uidOf(item), name); renameItem = null
                     })

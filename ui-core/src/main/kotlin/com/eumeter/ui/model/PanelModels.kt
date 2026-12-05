@@ -68,6 +68,9 @@ data class PanelMetric(
     val editLockMode: String? = null,
     /** Minutes an entry stays editable after it was logged. Null = 5. */
     val editGraceMinutes: Int? = null,
+    /** The metric's portable name, the same on every device; null where the
+     *  host has not filled it in (the phone names its metrics by Room id). */
+    val uid: String? = null,
 )
 
 /** One recorded value. */
@@ -173,6 +176,12 @@ data class PanelWithContent(
     val metricDimState: Map<Long, Boolean> = emptyMap(),
     /** Layer-2 panel goal, when displayConfig carries a `panelGoalExpr`. */
     val panelGoalResult: GoalResult? = null,
+    /**
+     * Per-metric fill (docs/TILE_COLOUR_CHANNELS.md): the tile body painted
+     * to a fraction from one edge. Only metrics whose person turned a fill on
+     * have a key; every other tile draws as it always has.
+     */
+    val metricFill: Map<Long, TileFill> = emptyMap(),
 )
 
 /** All metric IDs in this panel and recursively in all nested child panels. */

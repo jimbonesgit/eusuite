@@ -77,7 +77,8 @@ internal fun PanelSettingsDialog(
     allMetrics: List<PanelMetric>,
     onDismiss: () -> Unit,
     onDisplayConfigChange: (String) -> Unit,
-    onDelete: () -> Unit,
+    /** Null where the tile's settings are opened from somewhere a tile is not removed from (Manage goals). */
+    onDelete: (() -> Unit)?,
     onDuplicate: (() -> Unit)? = null,
 ) {
     val panel = panelWithMetrics.panel
@@ -174,7 +175,7 @@ internal fun PanelSettingsDialog(
 
                 if (isCompound) {
                     SheetSection(title = "Shared front page") {
-                        OutlinedTextField(
+                        com.eumeter.look.EuOutlinedTextField(
                             value         = panelName,
                             onValueChange = { panelName = it; pushDisplayConfig() },
                             label         = { Text("Drawer name (optional)") },
@@ -212,6 +213,12 @@ internal fun PanelSettingsDialog(
                     }
                     HorizontalDivider()
                     SheetSection(title = "Goal state") {
+                        // A BUILT GOAL (docs/GOAL_LOGIC_SPEC.md Part 10.8): with one the
+                        // tile follows it, and the rule chips step aside until "Use the
+                        // rule instead". It is one key of the stored config, written at
+                        // once like every other choice here.
+                        val builtGoal = com.eumeter.ui.goal.storedGoalJson(panel.displayConfig, com.eumeter.ui.goal.PANEL_GOAL_KEY)
+                        if (builtGoal == null) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
                                 "any"          to "Any",
@@ -242,6 +249,18 @@ internal fun PanelSettingsDialog(
                                 onRemove  = null,
                             )
                         }
+                        } // no built goal
+                        com.eumeter.ui.goal.GoalField(
+                            goalJson   = builtGoal,
+                            onChange   = { e ->
+                                onDisplayConfigChange(com.eumeter.ui.goal.withStoredGoal(panel.displayConfig, e, com.eumeter.ui.goal.PANEL_GOAL_KEY))
+                            },
+                            owner      = remember(panelWithMetrics) { com.eumeter.ui.goal.goalOwnerOf(panelWithMetrics) },
+                            seed       = { com.eumeter.ui.goal.TileRule.asExpr(panelWithMetrics) },
+                            // The tile as it stands was judged by the engine already; a goal still being edited is not judged here.
+                            result     = { e -> if (com.eumeter.ui.goal.readableGoal(builtGoal) == e) com.eumeter.ui.goal.GoalNow.read(panelWithMetrics) else null },
+                            simpleWord = "Use the rule instead",
+                        )
                         Spacer(Modifier.height(4.dp))
                         SwitchRow(
                             label           = "Partial illumination",
@@ -547,7 +566,7 @@ internal fun PanelSettingsDialog(
                 // and what it leaves behind; the note itself is only ever
                 // deleted from the metric editor.
                 val inDrawer = panel.drawerUid != null
-                TextButton(
+                if (onDelete != null) TextButton(
                     onClick  = { onDelete(); onDismiss() },
                     modifier = Modifier.align(Alignment.End),
                 ) {
@@ -673,7 +692,7 @@ private fun RuleGroupEditor(
                     onDismissRequest = { showPicker = false },
                 ) {
                     metrics.forEach { m ->
-                        DropdownMenuItem(
+                        com.eumeter.look.EuMenuItem(
                             text    = { Text(text = m.label(), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             onClick = {
                                 showPicker = false
@@ -716,7 +735,7 @@ internal fun DrawerSettingsDialog(
                 if (drawer == null) {
                     Text("This $kind door leads to a $kind that is no longer in the cabinet.")
                 } else {
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = name, onValueChange = { name = it },
                         label = { Text("Name") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(),

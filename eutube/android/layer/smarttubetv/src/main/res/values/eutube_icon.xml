@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ground of eutube's launcher icon: #0D0A08, the ground every family mark sits on (not a tone of
+     the palette: the app's own grounds are the palette's warm greys, eutube/docs/layer.md). -->
+<resources>
+    <color name="eutube_icon_ground">#0D0A08</color>
+</resources>

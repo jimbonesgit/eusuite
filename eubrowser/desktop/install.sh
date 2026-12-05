@@ -11,6 +11,14 @@
 # rerun only to lay a changed layer, launcher or icon — it leaves an
 # engine that is already there alone. --engine fetches it afresh.
 #
+# A RUNNING eubrowser IS LEFT ALONE (docs/DESKTOP_UPDATES.md): the new layer,
+# helpers and any engine fetched with --engine are made in $APP/next, and
+# the launcher puts them in place at the next start with nothing of
+# eubrowser's running (eumessages' unseen instance included). With nothing
+# running that happens before this script ends. Only what changed is staged.
+# The launcher, icons and menu entry are replaced at once (renamed over:
+# nothing running reads them again).
+#
 # The download is checked against Mozilla's published SHA-256 for that
 # exact file before anything is unpacked (scripts/mozilla-engine.sh).
 set -euo pipefail
@@ -19,23 +27,28 @@ APP="${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}"
 FX_LANG="${EUBROWSER_LANG:-en-US}"
 FORCE=0; [ "${1:-}" = "--engine" ] && FORCE=1
 
+# What this run puts on is made here first; then only what differs from what
+# is installed is kept, and moved into $APP/next (a newer run's copy of a
+# thing replaces an older one still waiting there: newest wins).
+NEW="$APP/next.new"; rm -rf "$NEW"; mkdir -p "$NEW"
+
 if [ "$FORCE" = 1 ] || [ ! -x "$APP/firefox/firefox" ]; then
-  if pgrep -f "^$APP/firefox/firefox" >/dev/null; then
-    echo "eubrowser is running — close it before replacing its engine." >&2; exit 1
-  fi
   # scripts/mozilla-engine.sh: Mozilla's newest release, checked against
-  # Mozilla's SHA256SUMS before it is unpacked (shared with eumail).
-  ver=$(../../scripts/mozilla-engine.sh firefox "$APP/firefox" latest "$FX_LANG" | tail -1)
+  # Mozilla's SHA256SUMS before it is unpacked (shared with eumail). The
+  # first engine goes straight in (nothing can be running without one).
+  to="$APP/firefox"; [ -x "$APP/firefox/firefox" ] && to="$NEW/firefox"
+  ver=$(../../scripts/mozilla-engine.sh firefox "$to" latest "$FX_LANG" | tail -1)
   echo "engine: Firefox $ver"
 fi
 
 # The layer: a mirror of ./layer (a file removed from the repo goes from the install too).
-rm -rf "$APP/layer"; cp -r layer "$APP/layer"
-
-install -Dm755 eubrowser "$HOME/.local/bin/eubrowser"
-install -Dm644 carry_over.py "$APP/carry_over.py"
-install -Dm644 eumeter_outbox.py "$APP/eumeter_outbox.py"
-install -Dm644 eubrowser_options.py "$APP/eubrowser_options.py"
+cp -r layer "$NEW/layer"
+install -Dm644 carry_over.py "$NEW/carry_over.py"
+install -Dm644 eumeter_outbox.py "$NEW/eumeter_outbox.py"
+install -Dm644 eubrowser_options.py "$NEW/eubrowser_options.py"
+# the launcher: renamed over the old one (a launcher still running keeps reading its own copy)
+mkdir -p "$HOME/.local/bin"
+install -m755 eubrowser "$HOME/.local/bin/.eubrowser.new" && mv -f "$HOME/.local/bin/.eubrowser.new" "$HOME/.local/bin/eubrowser"
 
 # Icons, from the one mark (eubrowser/art/mark.xml).
 python3 ../art/build_icon.py --out ../art/out >/dev/null
@@ -43,10 +56,25 @@ for s in 16 32 48 64 128 256 512; do
   install -Dm644 "../art/out/eubrowser-$s.png" "$HOME/.local/share/icons/hicolor/${s}x${s}/apps/eubrowser.png"
 done
 # The same mark for eubrowser's own new tab (layer/newtab: the tab's icon, and the mark tile a person can add).
-install -Dm644 ../art/out/eubrowser-128.png "$APP/layer/newtab/mark.png"
+install -Dm644 ../art/out/eubrowser-128.png "$NEW/layer/newtab/mark.png"
 mkdir -p "$HOME/.local/share/applications"
 sed "s#@BIN@#$HOME/.local/bin/eubrowser#g" eubrowser.desktop > "$HOME/.local/share/applications/eubrowser.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 
-echo "installed: eubrowser ($("$APP/firefox/firefox" --version 2>/dev/null || echo engine))"
+# Keep what changed, hand it to the launcher, and let it put it in place now if nothing runs.
+mkdir -p "$APP/next"
+for item in "$NEW"/*; do
+  name=${item##*/}
+  if [ "$name" != firefox ] && diff -rq --no-dereference "$item" "$APP/$name" >/dev/null 2>&1; then
+    rm -rf "$item" "$APP/next/$name"     # the same as installed: nothing to wait for
+  else
+    rm -rf "$APP/next/$name"; mv "$item" "$APP/next/$name"
+  fi
+done
+rmdir "$NEW"; rmdir "$APP/next" 2>/dev/null || true
+if "$HOME/.local/bin/eubrowser" --apply-pending; then
+  echo "installed: eubrowser ($("$APP/firefox/firefox" --version 2>/dev/null || echo engine))"
+else
+  echo "eubrowser is open: it will update when it next closes (the new version is put in place at its next start)."
+fi

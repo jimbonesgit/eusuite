@@ -108,7 +108,7 @@ internal fun InboxSelectionBar(
             DropdownMenu(expanded = notifying, onDismissRequest = { notifying = false }) {
                 for ((state, label) in NotifyChoices.map { it.first to it.second }) {
                     val all = picked.isNotEmpty() && picked.all { it.notify == state }
-                    DropdownMenuItem({ Text(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
+                    com.eumeter.look.EuMenuItem({ Text(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
                         { notifying = false; each(end = false) { store.setNotify(it.id, state) } })
                 }
             }
@@ -121,9 +121,9 @@ internal fun InboxSelectionBar(
         Box {
             EuIconAction(Icons.Outlined.MoreVert, "More", { more = true }, tooltip = tip)
             DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                if (anyUnread && anyRead) DropdownMenuItem({ Text("Mark unread") }, { more = false; markUnread() })
-                if (picked.isNotEmpty()) DropdownMenuItem({ Text(if (allPinned) "Unpin" else "Pin") }, { more = false; val on = !allPinned; each(end = false) { store.setPinned(it.id, on) } })
-                if (pickedMail.size == 1 && picked.isEmpty()) DropdownMenuItem({ Text("Open in eumail") }, { more = false; selection.clear(); mail?.open(pickedMail[0]) })
+                if (anyUnread && anyRead) com.eumeter.look.EuMenuItem({ Text("Mark unread") }, { more = false; markUnread() })
+                if (picked.isNotEmpty()) com.eumeter.look.EuMenuItem({ Text(if (allPinned) "Unpin" else "Pin") }, { more = false; val on = !allPinned; each(end = false) { store.setPinned(it.id, on) } })
+                if (pickedMail.size == 1 && picked.isEmpty()) com.eumeter.look.EuMenuItem({ Text("Open in eumail") }, { more = false; selection.clear(); mail?.open(pickedMail[0]) })
             }
         }
     }

@@ -462,3 +462,24 @@ eumessages and euweather, Settings › Protect; [EUSAFE_PROTECT.md](EUSAFE_PROTE
 and the sealed-record codec, built but not deployed ([RECORD_SEAL.md](RECORD_SEAL.md)).
 Mark: **L2, chosen by Jim 2026-11-19** (candidates L1–L6 in `docs/marks/eulock-candidates.svg`)
 provisionally until Jim picks.
+
+**Added 2026-11-26 — the record at the front** (Jim: "eusafe should
+probably right at front welcome tell users about how to secure their record
+… beside the password manager"). Compiled, unit-tested and rendered
+(`PhoneFlowTest` pictures `record-*.png`), not yet on a device.
+- **Welcome** leads with "Keep your eumeter record safe" (only where Protect
+  exists and eumeter is installed): what it is (a locked copy a day, kept a
+  year, that only the 24 words open), the state now (not backed up by eusafe,
+  no recovery words yet) and one button, "Protect my record", whose one
+  set-up step ends on Protect instead of an editor (door `protect`). The two
+  passwords doors follow. This replaces the 2026-11-17 rule that no record
+  door is shown: Protect is real now. Sealing the record where it lives is
+  still not built (RECORD_SEAL.md) and the card says so, behind "What it
+  doesn't do yet".
+- **Home** starts with "Your eumeter record": backed up or not (last time,
+  where, or the failure), recovery words written or not, "Sealed where it
+  lives: not yet", and ONE next step — switch Protect on, see what's wrong,
+  then write the words (home's own words task waits while the card asks for
+  them). All done, it is one quiet row leading to Protect.
+- Under the name on the welcome and lock pages: "keep thy secrets"
+  (`EuApps.EUSAFE.motto`).

@@ -97,7 +97,7 @@ class ExploreScreensPreview {
                 com.eumeter.look.EuFamily(true) {
                     androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.background) { Column {
                         TopBarPreview("Saint-Rémy-de-Provence", "Updated 14:05", 7)
-                        TopBarPreview("Map", "Radar anywhere · the next hour · satellite", 7)
+                        TopBarPreview("Map", "Radar anywhere · the next hour · satellite", 7, place = false)
                     } }
                 }
             }

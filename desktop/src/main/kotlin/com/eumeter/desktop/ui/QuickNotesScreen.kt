@@ -168,7 +168,7 @@ fun QuickNotesScreen(store: DesktopStore) {
         // Composer — capture first.
         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp)) {
             Column(Modifier.padding(12.dp)) {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
                     label = { Text("quick note") },
@@ -191,7 +191,7 @@ fun QuickNotesScreen(store: DesktopStore) {
         }
         Spacer(Modifier.height(12.dp))
 
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = query,
             onValueChange = { query = it },
             placeholder = { Text("Search notes and tags…") },
@@ -425,7 +425,7 @@ private fun QuickNoteDialog(
                 if (find.isOpen) {
                     com.eumeter.ui.note.NoteFindReader(shownText, find, Modifier.fillMaxWidth())
                 } else if (editing) {
-                    OutlinedTextField(
+                    com.eumeter.look.EuOutlinedTextField(
                         value = field,
                         onValueChange = { field = it; text = it.text },
                         singleLine = false,

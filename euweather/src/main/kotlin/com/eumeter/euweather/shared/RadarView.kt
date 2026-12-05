@@ -1,6 +1,13 @@
 package com.eumeter.euweather
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -101,37 +108,76 @@ private val tileBytes = object : LinkedHashMap<String, ByteArray>(256, 0.75f, tr
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean = size > 240
 }
 
-private suspend fun tile(url: String): ByteArray? {
+/** A tile's bytes; throws with the reason when it couldn't be had (said on the page: [NoPicture], [Picture.why]). */
+private suspend fun tile(url: String): ByteArray {
     synchronized(tileBytes) { tileBytes[url] }?.let { return it }
-    val b = withContext(Dispatchers.IO) { runCatching { OpenMeteo.getBytes(url) }.getOrNull() } ?: return null
+    val b = withContext(Dispatchers.IO) { OpenMeteo.getBytes(url) }
     synchronized(tileBytes) { tileBytes[url] = b }
     return b
 }
 
-/** One radar picture of a patch: its nine tiles decoded (null where one couldn't be had), and their pixels for reading. */
-private class Picture(val frame: RadarFrame, val tiles: List<ImageBitmap?>, val pixels: IntArray, val n: Int)
+/**
+ * One radar picture of a patch: its nine tiles decoded (null where one couldn't be had), and their pixels for
+ * reading. [missing] of them couldn't be had, for [why] — that part of the picture is blank, which is not "dry".
+ */
+internal class Picture(val frame: RadarFrame, val tiles: List<ImageBitmap?>, val pixels: IntArray, val n: Int, val missing: Int = 0, val why: String? = null)
 
-private suspend fun picture(host: WeatherHost, frame: RadarFrame, patch: Patch): Picture? {
+/** No tile of a picture could be had; [why] in a person's words ("no connection", "the service answered 403"). */
+internal class NoPicture(val why: String) : Exception(why)
+
+/**
+ * The picture of [frame] over [patch]. Until 2026-12-04 a tile that failed was dropped without a word and a
+ * picture with none came back as nothing: the page then showed an empty square and, under it, at most "couldn't
+ * be had" (Jim, on the desktop: "absolutely nothin visible"). Now every failure keeps its reason: all tiles
+ * failed throws [NoPicture] with it, some failed says how many and why ([Picture.missing]).
+ */
+internal suspend fun picture(host: WeatherHost, frame: RadarFrame, patch: Patch): Picture {
     val t = patch.tilePx; val n = patch.px
     val bitmaps = ArrayList<ImageBitmap?>()
     val pixels = IntArray(n * n)
-    var got = 0
+    var got = 0; var wanted = 0
+    var why: String? = null
     val buf = IntArray(t * t)
     for (ty in 0 until patch.tiles) for (tx in 0 until patch.tiles) {
-        val bytes = if (patch.y0 + ty !in 0 until (1 shl patch.z)) null else tile(tileUrl(frame.tiles, patch.z, patch.x0 + tx, patch.y0 + ty))
+        // above or below the map's edge there is no tile to ask for
+        if (patch.y0 + ty !in 0 until (1 shl patch.z)) { bitmaps += null; continue }
+        wanted++
+        val bytes = try {
+            tile(tileUrl(frame.tiles, patch.z, patch.x0 + tx, patch.y0 + ty))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            why = OpenMeteo.whyFailed(e); null
+        }
         val img = bytes?.let { b -> withContext(Dispatchers.Default) { host.decodeImage(b) } }
-        bitmaps += img
-        if (img != null && img.width == t && img.height == t) {
-            withContext(Dispatchers.Default) { img.readPixels(buf, 0, 0, t, t) }
+        if (bytes != null && (img == null || img.width <= 0 || img.height <= 0)) why = "the service sent something that is not a picture"
+        val ok = img?.takeIf { it.width > 0 && it.height > 0 }
+        bitmaps += ok
+        if (ok != null) {
+            // A tile of another size than asked for (the service's larger ones) is drawn to fit and read by its nearest
+            // pixels, as the phone's map does (MapScreen `mosaic`); it used to be dropped here without a word.
+            withContext(Dispatchers.Default) {
+                val w = ok.width; val h = ok.height
+                if (w == t && h == t) ok.readPixels(buf, 0, 0, t, t)
+                else {
+                    val src = IntArray(w * h)
+                    ok.readPixels(src, 0, 0, w, h)
+                    for (y in 0 until t) for (x in 0 until t) buf[y * t + x] = src[(y * h / t) * w + x * w / t]
+                }
+            }
             for (y in 0 until t) System.arraycopy(buf, y * t, pixels, (ty * t + y) * n + tx * t, t)
             got++
         }
     }
-    return if (got == 0) null else Picture(frame, bitmaps, pixels, n)
+    if (got == 0) throw NoPicture(why ?: "there is no radar tile for this spot")
+    return Picture(frame, bitmaps, pixels, n, wanted - got, why)
 }
 
 /** The frame list, asked once per few minutes per session (shared by every radar view). */
 private var framesKept: Pair<Long, List<RadarFrame>>? = null
+
+/** Everything kept of the radar let go (a test starts each look with nothing kept). */
+internal fun forgetRadar() { synchronized(tileBytes) { tileBytes.clear() }; framesKept = null }
 
 private suspend fun frames(): List<RadarFrame> {
     framesKept?.let { (at, fs) -> if (System.currentTimeMillis() - at < 5 * 60_000L && fs.isNotEmpty()) return fs }
@@ -154,7 +200,9 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
     var index by remember(place.key) { mutableIntStateOf(-1) }
     var shown by remember(place.key) { mutableStateOf<Picture?>(null) }
     var older by remember(place.key) { mutableStateOf<Picture?>(null) }
+    // why there is no frame list, and why the picture asked for last couldn't be had: two requests, two reasons
     var problem by remember { mutableStateOf<String?>(null) }
+    var noPicture by remember(place.key) { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf(false) }
     var asked by remember { mutableIntStateOf(0) }
 
@@ -171,21 +219,28 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                problem = "The radar couldn't be reached (" + OpenMeteo.whyFailed(e) + ")."
+                problem = "The radar's list of pictures couldn't be had: " + OpenMeteo.whyFailed(e) + "."
             }
             delay(5 * 60_000L)
         }
     }
     val frame = list.getOrNull(index)
-    LaunchedEffect(frame?.time, place.key) {
+    LaunchedEffect(frame?.time, place.key, asked) {
         val f = frame ?: return@LaunchedEffect
-        val p = try { picture(host, f, patch) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-        if (p == null) problem = "The radar picture couldn't be had." else shown = p
+        try {
+            shown = picture(host, f, patch)
+            noPicture = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            noPicture = "The radar picture of ${clockOfFrame(f, zone, host.is24Hour)} couldn't be had: " + ((e as? NoPicture)?.why ?: OpenMeteo.whyFailed(e)) + "."
+        }
     }
     // The motion: the newest picture against one about half an hour before it.
     LaunchedEffect(list.lastOrNull()?.time, place.key) {
         val newest = list.lastOrNull() ?: return@LaunchedEffect
         val before = list.lastOrNull { newest.time - it.time >= 25 * 60 } ?: return@LaunchedEffect
+        // (an extra: without it there is no motion to say, and nothing is said of it)
         older = try { picture(host, before, patch) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
     }
     LaunchedEffect(playing, list.size) {
@@ -208,9 +263,14 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
 
     val tm = rememberTextMeasurer()
     val colors = graphColors()
+    // what stands in the picture's own place while there is none: why not, or that it is on its way
+    val failed = problem ?: noPicture
     Column(Modifier.fillMaxWidth()) {
-        // The picture, square, the place at its middle.
-        Canvas(Modifier.fillMaxWidth().widthIn(max = 520.dp).aspectRatio(1f).padding(horizontal = 8.dp)) {
+        // The picture, square, the place at its middle. No wider than 520 dp: the limit stands BEFORE the fill (after
+        // it, it limited nothing: in a wide window on the desktop the square was as wide as the window and so as
+        // high, taller than the window, and every word under it — also why there was no picture — was out of sight).
+        Box(Modifier.widthIn(max = 520.dp).fillMaxWidth().aspectRatio(1f).padding(horizontal = 8.dp)) {
+        Canvas(Modifier.fillMaxSize()) {
             drawRect(scheme.surfaceVariant.copy(alpha = 0.35f))
             val mpp = patch.metresPerPixel(place.lat)
             val halfPx = (RADAR_KM * 1000.0 / mpp).toFloat()           // patch pixels from the middle to the edge
@@ -252,6 +312,24 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
                 drawText(n, topLeft = Offset(size.width - n.size.width - 4.dp.toPx(), 4.dp.toPx()))
             }
         }
+        // NEVER AN EMPTY SQUARE WITHOUT A WORD (Jim, 2026-12-04): no picture says why, in the picture's place, with
+        // the way to ask again; on its way says so; and a picture with no rain on it says that this is the answer.
+        if (pic == null) Column(
+            Modifier.align(Alignment.Center).padding(horizontal = 24.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surface.copy(alpha = 0.92f)).padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (failed == null) Text("Getting the radar…", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            else {
+                SelectionContainer { Text(failed, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, textAlign = TextAlign.Center) }
+                Text("Nothing is drawn: that is no picture, not a dry sky.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                FilledTonalButton(onClick = { asked++ }) { EuLabel("Try again") }
+            }
+        } else if (read?.nearestKm?.isNaN() == true && pic.missing == 0) Text(
+            "No rain on the radar within $RADAR_KM km",
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).clip(RoundedCornerShape(8.dp)).background(scheme.surface.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+        )
+        }
         // The time, and a slider through the last two hours.
         fun clockOf(seconds: Long): String = Instant.ofEpochSecond(seconds).atZone(zone ?: ZoneId.systemDefault()).let { clockText(it.hour, it.minute, host.is24Hour) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -269,6 +347,10 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
                     Text("Radar at ${clockOf(frame.time)}" + if (ago <= 0) "" else com.eumeter.look.EuClock.ago(" · measured $ago min ago"), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 read?.let { r -> Text(radarWords(r, store), style = MaterialTheme.typography.bodyMedium) }
+                // part of the picture missing: said with its count and reason, since blank there is not dry
+                pic?.takeIf { it.missing > 0 }?.let { p ->
+                    Text("${p.missing} of the picture's ${p.tiles.size} tiles couldn't be had" + (p.why?.let { " ($it)" } ?: "") + ": that part is blank, not dry.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
                 motion?.let { (m, sp) ->
                     Text(
                         if (m.dx == 0 && m.dy == 0) "The rain hasn't measurably moved over the last ${((newestPic!!.frame.time - older!!.frame.time) / 60)} minutes."
@@ -277,8 +359,8 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                     )
                 }
-                problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
-                if (pic == null && problem == null) Text("Getting the radar…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                // with a picture shown (an earlier one), why the one asked for is not; without one it stands in the picture's place
+                if (pic != null) failed?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
                 Text(
                     "Measured, not forecast: what national weather radars saw falling, every ten minutes over the last two hours. " +
                         "Empty is not always dry — radar overshoots low drizzle, is blocked by mountains and does not reach much of the sea and many countries. " +
@@ -301,6 +383,10 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
         }
     }
 }
+
+/** A frame's time as the page says times, in the place's zone. */
+private fun clockOfFrame(f: RadarFrame, zone: ZoneId?, h24: Boolean): String =
+    Instant.ofEpochSecond(f.time).atZone(zone ?: ZoneId.systemDefault()).let { clockText(it.hour, it.minute, h24) }
 
 /** What the pixels say, in words: "Rain over 12% of the ground within 25 km; the nearest 8 km west." */
 private fun radarWords(r: RadarRead, store: Store): String = when {
@@ -345,7 +431,7 @@ internal fun RadarPage(store: Store, start: Place?, zoneOf: (Place) -> ZoneId?) 
             for (p in store.places) FilterChip(selected = place?.key == p.key, onClick = { place = p; found = null }, label = { EuLabel(p.name, Modifier.widthIn(max = 180.dp)) })
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 query, { query = it }, Modifier.weight(1f), singleLine = true, label = { EuLabel("Any town or city") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
             )

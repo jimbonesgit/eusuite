@@ -33,6 +33,7 @@ import java.time.LocalDateTime
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -231,6 +232,10 @@ fun Meteogram(
                         if (v.isNaN() || v <= 0f) continue
                         val gap = if (step > 4f) 1f else 0f
                         drawRect(colors.rain.copy(alpha = 0.7f), Offset(x(i.toFloat()) - step + gap, yRain(v)), Size(step - 2 * gap, mainH - yRain(v)))
+                        // What of it fell as SNOW (its water, on the same mm scale): the bar's top part, pale — the bar's
+                        // height is still all that fell, so rain and snow add up to it (core/Words.kt snowWater).
+                        val sw = min(v, snowWater(h.snow.getOrElse(i) { Float.NaN }))
+                        if (sw >= 0.05f) drawRect(snowTint(colors.rain), Offset(x(i.toFloat()) - step + gap, yRain(v)), Size(step - 2 * gap, yRain(v - sw) - yRain(v)))
                     }
                     // Each model's rain: the outline its own bars would have.
                     for (m in models) {
@@ -463,6 +468,9 @@ private class MeteoGeo {
 private class StripGeo(val top: Float, val y: ((Float) -> Float)?, val a: FloatArray, val rest: String, val at: (Int) -> String)
 
 /** A small sun on its horizon with a tick above it (rising) or below the disc's top (setting) — the mark for sunrise and sunset. */
+/** Snow on the rain bars: the rain's own blue taken most of the way to white, so it reads as the same bar's other kind. */
+fun snowTint(rain: Color): Color = androidx.compose.ui.graphics.lerp(rain, Color.White, 0.6f).copy(alpha = 0.9f)
+
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.sunMark(c: Offset, r: Float, up: Boolean, color: Color) {
     val w = r * 0.28f
     drawArc(color, 180f, 180f, false, Offset(c.x - r * 0.62f, c.y - r * 0.62f + r * 0.5f), Size(r * 1.24f, r * 1.24f), style = Stroke(w))

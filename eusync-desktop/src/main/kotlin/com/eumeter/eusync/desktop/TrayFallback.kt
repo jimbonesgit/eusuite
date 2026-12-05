@@ -197,7 +197,8 @@ object TrayFallback {
 
     private fun <T : Library> load(cls: Class<T>, vararg names: String): T? {
         for (name in names) {
-            runCatching { return Native.load(name, cls) }
+            // held for the program's life: a freed handle under the starting tray is a native crash (seen in euweather)
+            runCatching { return Native.load(name, cls).also { keep += it } }
         }
         return null
     }

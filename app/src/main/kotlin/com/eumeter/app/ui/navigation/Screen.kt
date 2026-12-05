@@ -47,6 +47,8 @@ sealed class Screen(val route: String) {
     // ── Settings sub-routes ──────────────────────────────────────────────────
     data object ManageTags : Screen("settings/tags")
     data object ManageCabinets : Screen("settings/cabinets")
+    /** Every goal in the record, by where things live (ui-core goal/ManageGoals). */
+    data object ManageGoals : Screen("settings/goals")
 
     // ── Routines (docs/ROUTINES.md) ──────────────────────────────────────────
     /** Settings › Routines: every routine, in the order they were made. */

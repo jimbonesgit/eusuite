@@ -743,3 +743,70 @@ eufiles `EufilesActivity` (the menu items only). Tests: `FamilyClockTest`,
 `ClockConfigTest`, `EuPinTest` (new), `TimerLinkTest` (new, eutime and
 eutime-desktop), `LeftoverTest`, `RepairOrphansTest`, `ClockDeskHomeTest`,
 `ClockDeskRowsTest` (new).
+
+## 12. A timer on the grid stays (2026-11-26)
+
+Jim, 2026-11-26: "I add a timer to the grid but as soon as I reset it's
+f***in gone? … What good is a grid of timers that resets itself every time a
+timer ends? — same point … for all places it's relevant."
+
+**Cause.** The row of lengths on the Timers page ("Start once 5 min…") and
+the sheet's "Start once" ran a ONE-OFF countdown (§11: eutime's own engine,
+nothing in eumeter). It showed as a tile on the grid while it ran
+(`timersOf`: a quick item only while it has a run), and Reset, Off after the
+ring, or Stop ended the run and dropped it from the own book, so the tile
+went. A timer made with **Add** (kept) never went; the one-off was the
+default way to start one, and nothing on the grid told them apart but a small
+"Once". Two lesser causes of "my grid rearranges itself": a kept own timer
+running beside eumeter was listed under its RUN's id (so its tile moved and,
+reset, came back as another), and every write of the arrangement kept only
+the tiles on screen (a tile missing for a moment — every eumeter timer on
+the desktop while eumeter desktop is closed — lost its place for good).
+
+**The rule now: a tile on a grid is the person's and stays until they delete
+it.** Ending, ringing out, Off and Reset bring it back to rest at its length.
+
+- **A length started on the Timers page is kept on the grid** (`Clocks.
+  startOnGrid`): the timer of that length (and name) resting on the grid
+  starts (`TimerShelf.resting`), so a second tap on "5 min" starts the same
+  tile, not another; with none at rest, a new one is kept (`keepOnGrid`,
+  `TimerDef.here`) and starts. It is eutime's OWN, eumeter there or not, so a
+  tap still makes nothing in the person's record (§11), and it is never
+  handed over (`TimerShelf.toHandOver`). The row reads "Start"; the sheet's
+  buttons are **Add** (kept, at rest) and **Start** (kept, running).
+- **Removing:** Delete on the timer's page, or Remove in the grid's
+  arranging mode (asked first). Its place is forgotten with it.
+- **Still a one-off:** only a timer started from OUTSIDE the page — the
+  system's "set a timer" (`SystemDoors`, `Act.QUICK`). Its tile says "Once"
+  and goes when it is done; its page says so and offers **Keep on this page**
+  (the running one-off becomes a kept timer, run and all).
+- **The arrangement keeps absent tiles' places** (`ClockGrid.keptWith`), for
+  timers and stopwatches alike; a one-off's place is never written unless it
+  is moved by hand, and is dropped once it has gone.
+- **Old "Quick timer" metrics** (eumeter TIMER metrics eutime made before
+  2026-11-22): listed as one-offs, they were hidden from eutime's grid while
+  at rest and could be neither edited nor deleted there. ui-core
+  `ClockConfig.itemOf` no longer marks them quick: they show as ordinary
+  timers, to keep or delete. Their `euclockQuick` mark still keeps them off
+  eumeter's home.
+
+**Checked, unchanged (they never deleted on reset):** eumeter's own timer
+tiles (phone `TimerEngine` / desktop `DesktopTimers`: Stop, Discard and Off
+end the run, the metric and its tile stay; only an archived metric's run is
+dropped); kept timers eumeter holds (the door's `discard` ends the run
+only); stopwatches (Reset keeps the stopwatch, core `WatchBook.reset`);
+alarms (a one-shot disarms and stays); reminders (a passed single reminder
+is archived only when its "clear when passed" option was switched on, off by
+default); euhome hosts no timer tiles.
+
+**Not recoverable:** one-off tiles that already went were never stored as
+timers; nothing of them is left to restore. Their places in the
+arrangement were already dropped by the old writes, so nothing half-deleted
+is left there either.
+
+**Built (2026-11-26), compiled and unit-tested, never run on a device:**
+eutime core `TimerShelf` (`here`, `keptHere`, `toHandOver`, `resting`);
+shared `Clocks` (`keepOnGrid`, `startOnGrid`, `withOwnLeftovers(kept)`),
+`ClockGrid` (`keptWith`, `onRemove`, `fleeting`), `TimersTab`; phone
+`Ringing`, desktop `DeskClocks`; ui-core `ClockConfig.itemOf`. Tests:
+`KeptOnGridTest` (new; eutime and eutime-desktop), `ClockConfigTest`.

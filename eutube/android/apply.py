@@ -1,0 +1,435 @@
+#!/usr/bin/env python3
+"""Lays eutube's layer over SmartTube's source.
+
+    python3 apply.py [<SmartTube source tree>]     (default: ../../../eutube-smarttube)
+
+eutube is SmartTube (github.com/yuliskov/SmartTube, MIT) with a thin layer of
+ours (Jim, 2026-12-04: "clone it to be our own version to play with and
+customize but their root for sure"). This script IS that layer: it first
+returns the SmartTube tree to exactly the pinned upstream commit, then makes
+each change below. Moving to a new SmartTube release is therefore: change the
+pin below, run this again, mend whatever edit says SmartTube moved, build.
+
+Every edit names the exact text it expects and fails loudly if that text is
+missing or ambiguous, so a release that moved something stops the build here
+with the name of the edit to look at, instead of quietly producing an app
+that is half SmartTube.
+
+The layer, to start with, is identity and look only:
+  - its own app id (com.eumeter.eutube), so it installs beside a real SmartTube
+  - the name "eutube" in the system and in every text the app shows
+  - no SmartTube logo anywhere; eutube's own mark, T7 (Jim, 2026-12-04), as the launcher icon,
+    the TV-channel picture and, beside the name, on the TV banner
+  - the family's colours as one more colour scheme, "eumeter", the default
+    (tones read from eu-look's EuPalette.kt at apply time); SmartTube's own
+    schemes stay selectable
+  - no self-update: built from SmartTube's own F-Droid flavour, which has no
+    update address and no crash reporting, and the updater is stopped as well
+  - About says what eutube is built on, links SmartTube's project and shows
+    its licence
+  - THE PHONE INTERFACE (Jim, 2026-12-04: "eutube would love to make the mobile
+    version 100p amazing"): a module of our own, layer/eutubephone, laid beside
+    SmartTube's modules and built into the app; it is the launcher entry on a
+    phone, SmartTube's own interface stays the entry on a TV. Plan and stages:
+    eutube/docs/phone.md. EUTUBE_PHONE=0 lays everything but this.
+"""
+import os, re, shutil, struct, subprocess, sys, zlib
+
+# THE PIN. SmartTube tag 32.87 (2026-12-01), the newest tag when eutube started. Tags without a
+# trailing "s" are SmartTube's beta line ("32.80s" was the newest stable-marked tag); beta is the
+# line Jim uses. The two submodules are pinned by that commit itself; recorded to notice a change.
+PIN_TAG = "32.87"
+PIN = "81ddec7b24860f1720778c23683c5df1bea47042"
+PIN_SUBMODULES = {
+    "MediaServiceCore": "04c8dff1c433a31590953d3e667ab62cb978bb84",
+    "SharedModules": "3ba376dd50714984705314680d9a28a24c06a96d",
+}
+
+APP_ID = "com.eumeter.eutube"
+NAME = "eutube"
+MARK = "mark-T7.xml"                        # eutube/art: the mark Jim chose (2026-12-04), the one source of every picture of it
+FLAVOUR = "stfdroid"                        # SmartTube's own flavour without updater or crash reporting
+# The phone interface (see "THE PHONE INTERFACE" below). One flag: off = SmartTube as a TV app only, as before.
+PHONE = os.environ.get("EUTUBE_PHONE", "1") != "0"
+PHONE_MODULE = "eutubephone"
+
+here = os.path.dirname(os.path.abspath(__file__))
+repo = os.path.abspath(os.path.join(here, "..", ".."))
+layer = os.path.join(here, "layer")
+PALETTE = os.path.join(repo, "eu-look", "kotlin", "com", "eumeter", "look", "EuPalette.kt")
+
+
+def stop(msg):
+    sys.exit(f"eutube layer: {msg}")
+
+
+def git(src, *args, capture=False):
+    r = subprocess.run(["git", "-C", src, *args], check=True, text=True, capture_output=capture)
+    return r.stdout.strip() if capture else None
+
+
+def reset(src):
+    """Back to what SmartTube shipped at the pin: tracked files restored, files we added removed.
+    Ignored files (build output, Gradle's caches) are left, so a rebuild stays incremental."""
+    try:
+        git(src, "cat-file", "-e", PIN + "^{commit}")
+    except subprocess.CalledProcessError:
+        stop(f"the pinned commit {PIN} ({PIN_TAG}) is not in {src}. Run eutube/fetch.sh.")
+    git(src, "checkout", "-q", "--force", "--detach", PIN)
+    git(src, "clean", "-fdq")
+    git(src, "submodule", "update", "--init", "--recursive", "--force", "-q")
+    git(src, "submodule", "foreach", "--recursive", "-q", "git checkout -q --force HEAD && git clean -fdq")
+    for path, want in PIN_SUBMODULES.items():
+        got = git(os.path.join(src, path), "rev-parse", "HEAD", capture=True)
+        if got != want:
+            stop(f"submodule {path} is at {got}, the pin expects {want}. Update PIN_SUBMODULES with the pin.")
+    if git(src, "status", "--porcelain", capture=True):
+        stop("the SmartTube tree is not clean after the reset.")
+
+
+def palette():
+    """The family's tones, from the one place they are written (eu-look EuPalette.kt)."""
+    text = open(PALETTE, encoding="utf-8").read()
+    tones = {m.group(1): "#" + m.group(2).upper() for m in re.finditer(r"val (\w+) = Color\(0x([0-9A-Fa-f]{8})\)", text)}
+    if len(tones) < 10: stop(f"could not read the family palette from {PALETTE}.")
+    return tones
+
+
+def png(path, w, h, rgba):
+    """A flat one-colour PNG (no library needed)."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    raw = (b"\x00" + bytes(rgba) * w) * h
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) \
+        + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    open(path, "wb").write(data)
+
+
+def png_size(path):
+    head = open(path, "rb").read(24)
+    if head[:8] != b"\x89PNG\r\n\x1a\n": stop(f"{path} is not a PNG any more. SmartTube changed here.")
+    return struct.unpack(">II", head[16:24])
+
+
+_STRING = re.compile(r'<!--.*?-->|(<string\s[^>]*>)(.*?)(</string>)', re.S)
+
+
+def main(src):
+    src = os.path.abspath(src)
+    if not os.path.isfile(os.path.join(src, "smarttubetv", "build.gradle")) or not os.path.isdir(os.path.join(src, ".git")):
+        stop(f"not a SmartTube source tree: {src} (run eutube/fetch.sh)")
+    if os.path.commonpath([src, repo]) == repo:
+        stop("the SmartTube tree must live OUTSIDE this repo (eutube/CLAUDE.md).")
+    print(f"eutube layer over SmartTube {PIN_TAG} ({PIN[:10]}) at {src}")
+    reset(src)
+
+    def edit(rel, name, old, new, count=1):
+        """Replace `old`, which must occur exactly `count` times in `rel`."""
+        path = os.path.join(src, rel); text = open(path, encoding="utf-8").read()
+        n = text.count(old)
+        if n != count: stop(f"edit '{name}' expected its text {count}× in {rel}, found {n}. SmartTube changed here.")
+        open(path, "w", encoding="utf-8").write(text.replace(old, new))
+        print("  ·", name)
+
+    def must(rel, name, text, present=True):
+        got = text in open(os.path.join(src, rel), encoding="utf-8").read()
+        if got != present: stop(f"check '{name}' failed in {rel}. SmartTube changed here.")
+
+    # ── IDENTITY ──────────────────────────────────────────────────────────────────────────────
+    # Its own app id, on SmartTube's F-Droid flavour, so eutube installs beside any real SmartTube
+    # (org.smarttube.beta / .stable, app.smarttube.fdroid) and never over one.
+    gradle = "smarttubetv/build.gradle"
+    edit(gradle, "app id", 'applicationId "app.smarttube.fdroid"', f'applicationId "{APP_ID}"')
+    edit(gradle, "apk file name", 'def project = "SmartTube"', f'def project = "{NAME}"')
+    # The search provider's authority is written out per flavour (SmartTube's own note: "values
+    # linked with applicationId"); it must follow the id or two installs would collide.
+    lb = f"leanbackassistant/src/{FLAVOUR}/res"
+    edit(f"{lb}/values/strings.xml", "search authority",
+         '<string name="search_authority">app.smarttube.fdroid.search_provider</string>',
+         f'<string name="search_authority">{APP_ID}.search_provider</string>')
+    edit(f"{lb}/xml/searchable.xml", "search authority (searchable)",
+         'android:searchSuggestAuthority="app.smarttube.fdroid.search_provider"', f'android:searchSuggestAuthority="{APP_ID}.search_provider"')
+    edit(f"{lb}/xml/searchable.xml", "search authority (intent data)",
+         'android:searchSuggestIntentData="content://app.smarttube.fdroid.search_provider/video"',
+         f'android:searchSuggestIntentData="content://{APP_ID}.search_provider/video"')
+    must(f"leanbackassistant/src/{FLAVOUR}/AndroidManifest.xml", "provider authority follows the app id",
+         'android:authorities="${applicationId}.search_provider"')
+
+    # The name, lowercase like the family.
+    names = f"smarttubetv/src/{FLAVOUR}/res/values/strings.xml"
+    edit(names, "name", '<string translatable="false" name="app_name"><![CDATA[SmartTube F-Droid]]></string>',
+         f'<string translatable="false" name="app_name"><![CDATA[{NAME}]]></string>')
+    edit(names, "name on the home screen", '<string translatable="false" name="browse_title"><![CDATA[SmartTube F-Droid]]></string>',
+         f'<string translatable="false" name="browse_title"><![CDATA[{NAME}]]></string>')
+
+    # ...and in every text the app shows, in every language: SmartTube's translations name the app
+    # in sentences ("Afslut SmartTube"). Only <string> bodies are touched; addresses and the backup
+    # folder ("SmartTubeBackup", so a SmartTube backup can be restored into eutube) are not strings
+    # of this kind and stay.
+    swept = files = 0
+    for module in ("common/src/main", "smarttubetv/src/main", f"smarttubetv/src/{FLAVOUR}",
+                   "leanbackassistant/src/main", f"leanbackassistant/src/{FLAVOUR}"):
+        res = os.path.join(src, module, "res")
+        for d in sorted(os.listdir(res)):
+            f = os.path.join(res, d, "strings.xml")
+            if not (d == "values" or d.startswith("values-")) or not os.path.isfile(f): continue
+            text = open(f, encoding="utf-8").read(); n = 0
+            def one(m):
+                nonlocal n
+                if not m.group(1) or "SmartTube" not in m.group(2): return m.group(0)
+                n += 1
+                return m.group(1) + m.group(2).replace("SmartTube", NAME) + m.group(3)
+            out = _STRING.sub(one, text)
+            if n: open(f, "w", encoding="utf-8").write(out); swept += n; files += 1
+            if "SmartTube" in re.sub(r"<!--.*?-->", "", out, flags=re.S):
+                stop(f"'SmartTube' is still in {f} outside a plain <string>. SmartTube changed here.")
+    if swept < 10: stop(f"the name sweep changed only {swept} texts. SmartTube changed here.")
+    print(f"  · the name in every text ({swept} texts in {files} files)")
+
+    # ── NO SELF-UPDATE ────────────────────────────────────────────────────────────────────────
+    # SmartTube updates itself: AppUpdatePresenter hands the flavour's `update_urls` (a JSON on
+    # SmartTube's GitHub releases) to SharedModules' AppUpdateChecker, which downloads SmartTube's
+    # APK and opens the installer; checked at every start (BootDialogPresenter) and from About and
+    # the video menu. That APK is SmartTube's, under SmartTube's id and key: it could never replace
+    # eutube, but eutube must not fetch or offer it either. Three stops:
+    #  1. the build is the F-Droid flavour, which has NO update address (checked here);
+    #  2. the updater is given no addresses whatever the resources say;
+    #  3. asked to check, it finishes at once.
+    # eutube is updated by building a newer SmartTube with this layer (eutube/CLAUDE.md).
+    if os.path.exists(os.path.join(src, "common", "src", FLAVOUR)):
+        stop(f"common/src/{FLAVOUR} now exists: the F-Droid flavour may have gained an update address. SmartTube changed here.")
+    live = re.sub(r"<!--.*?-->", "", open(os.path.join(src, "common/src/main/res/values/update_urls.xml"), encoding="utf-8").read(), flags=re.S)
+    if "<item>" in live: stop("common/src/main/res/values/update_urls.xml now carries an update address. SmartTube changed here.")
+    must(gradle, "no crash reporting in the F-Droid flavour", "stfdroidImplementation('com.google.firebase", present=False)
+    upd = "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/dialogs/AppUpdatePresenter.java"
+    edit(upd, "updater: no addresses", "mUpdateManifestUrls = context.getResources().getStringArray(R.array.update_urls);",
+         "mUpdateManifestUrls = new String[0]; // eutube: never SmartTube's update channel (eutube/android/apply.py)")
+    edit(upd, "updater: a check ends at once",
+         "    public void start(boolean forceCheck) {\n        mIsForceCheck = forceCheck;\n",
+         "    public void start(boolean forceCheck) {\n        mIsForceCheck = forceCheck;\n\n"
+         "        if (mUpdateManifestUrls.length == 0) { // eutube: nothing to check, nothing fetched\n"
+         "            onFinish();\n            return;\n        }\n")
+
+    # ── ABOUT: THE CREDIT ─────────────────────────────────────────────────────────────────────
+    # An app id SmartTube does not know gets its short About ("<name> MOD": update switch, update
+    # check, voice-search bridge). Here: the plain name, the two update entries replaced by what
+    # eutube is built on, a link to SmartTube's project and SmartTube's licence text (the MIT
+    # licence asks that its notice go with every copy). The bridge entry is SmartTube's and stays.
+    about = "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/AboutSimpleSettingsPresenter.java"
+    edit(about, "about: plain name", 'getContext().getString(R.string.app_name) + " MOD",', "getContext().getString(R.string.app_name),")
+    edit(about, "about: the credit in place of the update entries",
+         "        appendAutoUpdateSwitch(settingsPresenter);\n\n        appendUpdateCheckButton(settingsPresenter);\n",
+         "        appendUpstreamCredit(settingsPresenter); // eutube\n")
+    edit(about, "about: the credit itself",
+         "    private void appendInstallBridge(AppDialogPresenter settingsPresenter) {",
+         "    // eutube: built on SmartTube. This credit, the link and the licence text must stay (eutube/CLAUDE.md).\n"
+         "    private void appendUpstreamCredit(AppDialogPresenter settingsPresenter) {\n"
+         "        java.util.List<OptionItem> credit = new java.util.ArrayList<>();\n"
+         "        credit.add(UiOptionItem.from(getContext().getString(R.string.eutube_credit_line)));\n"
+         "        credit.add(UiOptionItem.from(getContext().getString(R.string.eutube_credit_source),\n"
+         "                option -> com.liskovsoft.smartyoutubetv2.common.utils.Utils.openLink(getContext(),\n"
+         "                        com.liskovsoft.smartyoutubetv2.common.utils.Utils.toQrCodeLink(getContext().getString(R.string.eutube_upstream_url)))));\n"
+         "        settingsPresenter.appendStringsCategory(getContext().getString(R.string.eutube_credit_title), credit);\n"
+         "\n"
+         "        StringBuilder licence = new StringBuilder();\n"
+         "        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(\n"
+         "                getContext().getResources().openRawResource(R.raw.smarttube_license), \"UTF-8\"))) {\n"
+         "            String line;\n"
+         "            while ((line = reader.readLine()) != null) {\n"
+         "                licence.append(line).append('\\n');\n"
+         "            }\n"
+         "        } catch (java.io.IOException e) {\n"
+         "            licence.append(\"MIT License. Copyright (c) 2020-present yuliskov. https://github.com/yuliskov/SmartTube/blob/master/LICENSE\");\n"
+         "        }\n"
+         "        settingsPresenter.appendLongTextCategory(getContext().getString(R.string.eutube_credit_licence), UiOptionItem.from(licence.toString()));\n"
+         "    }\n\n"
+         "    private void appendInstallBridge(AppDialogPresenter settingsPresenter) {")
+    # SmartTube's licence, as shipped at the pin, into the app.
+    raw = os.path.join(src, "common/src/main/res/raw"); os.makedirs(raw, exist_ok=True)
+    licence = open(os.path.join(src, "LICENSE"), encoding="utf-8").read()
+    if "MIT License" not in licence or "yuliskov" not in licence: stop("SmartTube's LICENSE is no longer the MIT text. STOP and read it (eutube/CLAUDE.md).")
+    if os.path.exists(os.path.join(raw, "smarttube_license.txt")): stop("res/raw/smarttube_license.txt already exists upstream. SmartTube changed here.")
+    shutil.copyfile(os.path.join(src, "LICENSE"), os.path.join(raw, "smarttube_license.txt"))
+    print("  · SmartTube's licence text in the app")
+
+    # ── THE FAMILY'S COLOURS ──────────────────────────────────────────────────────────────────
+    # One more colour scheme, "eumeter", added LAST (SmartTube stores the chosen scheme as its
+    # place in this list, so a restored SmartTube backup keeps the scheme the person chose) and
+    # made the default for a fresh install. Dark, as everything in the family by default. The
+    # styles are layer/smarttubetv/.../eutube_theme.xml; the tones come from eu-look.
+    ui = "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/MainUIData.java"
+    text = open(os.path.join(src, ui), encoding="utf-8").read()
+    schemes = text.count("mColorSchemes.add(new ColorScheme(")
+    if schemes != 8: stop(f"SmartTube now has {schemes} colour schemes, the layer expects 8. SmartTube changed here.")
+    edit(ui, "colour scheme: eumeter",
+         '                "App.Theme.Leanback.Blue.OLED.Browse",\n                "App.Theme.Leanback.Blue.Preferences",\n                mContext));\n',
+         '                "App.Theme.Leanback.Blue.OLED.Browse",\n                "App.Theme.Leanback.Blue.Preferences",\n                mContext));\n'
+         '        // eutube: the family\'s colours, last so SmartTube\'s stored places keep their meaning.\n'
+         '        mColorSchemes.add(new ColorScheme(\n'
+         '                R.string.color_scheme_eumeter,\n'
+         '                "App.Theme.Eutube.Player",\n'
+         '                "App.Theme.Eutube.Browse",\n'
+         '                "App.Theme.Eutube.Preferences",\n'
+         '                mContext));\n')
+    edit(ui, "colour scheme: eumeter by default", "mColorSchemeIndex = Helpers.parseInt(split, 3, 1);",
+         f"mColorSchemeIndex = Helpers.parseInt(split, 3, {schemes}); // eutube: the family's scheme unless the person chose another")
+    for attr in ("brandColor", "brandAccentColor", "shelfBackground", "cardDefaultBackground", "cardSelectedBackground", "cardProgressStyle", "appLogo"):
+        must("smarttubetv/src/main/res/values/styles.xml", f"theme attribute {attr}", f'<attr name="{attr}" format="reference"/>')
+
+    # Our own files, laid at the same paths; {{Tone}} filled from the family palette.
+    tones = palette(); laid = 0
+    # Asked of SmartTube's commit, not of the disk: our own module's build output survives the reset.
+    if git(src, "ls-tree", "--name-only", PIN, PHONE_MODULE, capture=True): stop(f"SmartTube now has a folder named {PHONE_MODULE}. SmartTube changed here.")
+    for root, dirs, fs in os.walk(layer):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for f in fs:
+            rel = os.path.relpath(os.path.join(root, f), layer); dst = os.path.join(src, rel)
+            if not PHONE and rel.split(os.sep)[0] == PHONE_MODULE: continue
+            if os.path.exists(dst): stop(f"layer file {rel} would overwrite a SmartTube file. SmartTube changed here.")
+            body = open(os.path.join(root, f), encoding="utf-8").read()
+            if f.endswith(".xml"):   # tones are asked for in resources only
+                def tone(m):
+                    if m.group(1) not in tones: stop(f"{rel} asks for the tone {m.group(1)}, which eu-look's EuPalette.kt no longer has.")
+                    return tones[m.group(1)]
+                body = re.sub(r"\{\{(\w+)\}\}", tone, body)
+            os.makedirs(os.path.dirname(dst), exist_ok=True); open(dst, "w", encoding="utf-8").write(body); laid += 1
+    print(f"  · {laid} layer files laid (tones from eu-look: ground {tones['BackgroundDeep']}, amber {tones['AmberGlow']})")
+
+    # ── NO SMARTTUBE LOGO; THE MARK ───────────────────────────────────────────────────────────
+    # SmartTube's logo must not ship as ours. eutube's mark is T7 (Jim, 2026-12-04: the tube set
+    # in outline, its aerials in dots, play on the screen), eutube/art/mark-T7.xml, and every
+    # picture of it comes from that one file:
+    #  - the launcher icon, the alternative icon: icon/app_icon_320.png, the mark on the family's
+    #    rounded #0D0A08 tile, drawn by make_icon.py with scripts/family_icons.py as every family
+    #    icon is. Same size as SmartTube's files, so nothing else moves;
+    #  - from Android 8 the launcher takes an adaptive icon instead (the layer's
+    #    mipmap-anydpi-v26/app_icon.xml: the ground, and the vector itself as the foreground, laid
+    #    here as mipmap-anydpi-v26/eutube_mark.xml: beside the icon and NOT in a drawable folder,
+    #    where SmartTube's build would also draw it as PNGs for Android before 7, and that drawing
+    #    loses the gradient: seen in the first APK). SmartTube has no adaptive icon; this is a
+    #    file of ours under the name its manifest already asks for (@mipmap/app_icon);
+    #  - the TV-channel picture: icon/generic_channels_300.png, the same on a full square;
+    #  - THE TV BANNER: banner/*.png, the mark and beside it the word "eutube" in plain type,
+    #    drawn by make_banner.py.
+    # The logo in the corner of SmartTube's home screen stays empty (not asked for).
+    clear = (0, 0, 0, 0); n = 0
+    def flat(rel, colour):
+        nonlocal n
+        path = os.path.join(src, rel)
+        if not os.path.isfile(path): stop(f"SmartTube's {rel} is gone. SmartTube changed here.")
+        png(path, *png_size(path), colour); n += 1
+    def ours(rel, folder, stem):
+        """Our picture over SmartTube's, which must still be the size ours was drawn at."""
+        nonlocal n
+        path = os.path.join(src, rel)
+        if not os.path.isfile(path): stop(f"SmartTube's {rel} is gone. SmartTube changed here.")
+        size = png_size(path); mine = os.path.join(here, folder, f"{stem}_{size[0]}.png")
+        if not os.path.isfile(mine) or png_size(mine) != size:
+            stop(f"SmartTube's {rel} is now {size[0]}×{size[1]}; eutube/android/{folder} has no {stem} of that size "
+                 f"(make_icon.py, make_banner.py). SmartTube changed here.")
+        shutil.copyfile(mine, path); n += 1
+    for base in ("smarttubetv/src/main/res/mipmap-nodpi", f"smarttubetv/src/{FLAVOUR}/res/mipmap-nodpi"):
+        ours(f"{base}/app_icon.png", "icon", "app_icon")
+        ours(f"{base}/app_banner.png", "banner", "app_banner")
+        for logo in ("app_logo.png", "app_logo_semi_grey.png", "app_logo_semi_red.png"): flat(f"{base}/{logo}", clear)
+    ours("smarttubetv/src/main/res/mipmap-nodpi/app_icon_alt.png", "icon", "app_icon")
+    ours(f"smarttubetv/src/{FLAVOUR}/res/mipmap-nodpi-v30/app_icon.png", "icon", "app_icon")
+    ours("leanbackassistant/src/main/res/drawable/generic_channels.png", "icon", "generic_channels")
+    ours(f"leanbackassistant/src/{FLAVOUR}/res/drawable/generic_channels.png", "icon", "generic_channels")
+    # The adaptive icon's foreground: the mark's vector as it is (108 units, sized to the family standard).
+    must("smarttubetv/src/main/AndroidManifest.xml", "the app's icon is still @mipmap/app_icon", 'android:icon="@mipmap/app_icon"')
+    if not os.path.isfile(os.path.join(src, "smarttubetv/src/main/res/mipmap-anydpi-v26/app_icon.xml")):
+        stop("the layer's adaptive icon (mipmap-anydpi-v26/app_icon.xml) was not laid.")
+    mark = os.path.join(src, "smarttubetv/src/main/res/mipmap-anydpi-v26/eutube_mark.xml")
+    if os.path.exists(mark): stop("mipmap-anydpi-v26/eutube_mark.xml already exists upstream. SmartTube changed here.")
+    body = open(os.path.join(here, "..", "art", MARK), encoding="utf-8").read()
+    if 'android:viewportWidth="108"' not in body or "<path" not in body: stop(f"eutube/art/{MARK} is not a 108-unit vector any more.")
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    open(mark, "w", encoding="utf-8").write(re.sub(r"<!--.*?-->", f"<!-- eutube's mark (T7, Jim 2026-12-04). Laid by eutube/android/apply.py from eutube/art/{MARK}: do not edit. -->", body, count=1, flags=re.S))
+    n += 1
+    # Loud if SmartTube adds another picture of its logo to what we build. app_icon.xml and eutube_mark.xml are ours (the adaptive icon).
+    known = {"app_icon.png", "app_icon_alt.png", "app_banner.png", "app_logo.png", "app_logo_semi_grey.png", "app_logo_semi_red.png", "app_logo_none.png"}
+    for base in ("smarttubetv/src/main/res", f"smarttubetv/src/{FLAVOUR}/res"):
+        for d in os.listdir(os.path.join(src, base)):
+            if d.startswith("mipmap"):
+                extra = set(os.listdir(os.path.join(src, base, d))) - known - ({"app_icon.xml", "eutube_mark.xml"} if d == "mipmap-anydpi-v26" else set())
+                if extra: stop(f"new pictures in {base}/{d}: {sorted(extra)}. Look at them: SmartTube's logo must not ship. SmartTube changed here.")
+    print(f"  · {n} pictures: SmartTube's logo replaced by eutube's mark (T7) as icon, adaptive icon, TV-channel picture and on the TV banner; the corner logo empty")
+
+    # ── THE PHONE INTERFACE ───────────────────────────────────────────────────────────────────
+    # SmartTube is a TV app: its screens are AndroidX leanback, moved by a remote, and its README
+    # says touch is not supported. eutube on a phone is a touch interface of OUR OWN over
+    # SmartTube's data layer (MediaServiceCore) and player engine (common/exoplayer), neither of
+    # which is changed: the module layer/eutubephone, laid above with the other layer files.
+    # What SmartTube's own files need for it is exactly this:
+    #  1. the module is named to Gradle and built into the app (F-Droid flavour only);
+    #  2. the app may be installed where there is no leanback (a phone): "required" → false;
+    #  3. ONE icon per launcher. Ours (PhoneHomeActivity) is the ordinary launcher's entry and
+    #     hands over to SmartTube's interface at once on a TV or a screen without touch;
+    #     SmartTube's start keeps the TV launcher's entry (LEANBACK_LAUNCHER) and everything else
+    #     it answers to (links, search, share).
+    # Not touched: SmartTube's "alternative app icon" (an alias, off unless the person turns it on
+    # in SmartTube's settings; on a phone it would be a second icon opening the TV interface).
+    if PHONE:
+        edit("settings.gradle", "phone: the module is named", "include ':smarttubetv', ':common',", f"include ':{PHONE_MODULE}', ':smarttubetv', ':common',")
+        edit(gradle, "phone: built into the app", "    implementation project(':doubletapplayerview')\n",
+             "    implementation project(':doubletapplayerview')\n"
+             f"    {FLAVOUR}Implementation project(':{PHONE_MODULE}') // eutube: the phone interface (eutube/android/layer/{PHONE_MODULE})\n")
+        manifest = "smarttubetv/src/main/AndroidManifest.xml"
+        edit(manifest, "phone: installs without leanback",
+             '        android:name="android.software.leanback"\n        android:required="true" />',
+             '        android:name="android.software.leanback"\n        android:required="false" />')
+        # SmartTube's TV-channels module says "required" too, and when manifests are merged one
+        # "true" wins: both must say false or the built app still asks for leanback.
+        edit("leanbackassistant/src/main/AndroidManifest.xml", "phone: installs without leanback (TV channels module)",
+             '        android:name="android.software.leanback"\n        android:required="true" />',
+             '        android:name="android.software.leanback"\n        android:required="false" />')
+        must(manifest, "touch is already optional", '        android:name="android.hardware.touchscreen"\n        android:required="false" />')
+        edit(manifest, "phone: one launcher icon, ours",
+             '                <category android:name="android.intent.category.DEFAULT"/>\n'
+             '                <category android:name="android.intent.category.LAUNCHER" />\n'
+             '                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />\n',
+             '                <category android:name="android.intent.category.DEFAULT"/>\n'
+             '                <!-- eutube: the ordinary launcher\'s entry is the phone interface, which hands over to this one on a TV -->\n'
+             '                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />\n')
+        # Our launcher entry names SmartTube's start by name (it cannot see the class): keep them in step.
+        must(manifest, "SmartTube's start is still where the phone entry sends a TV",
+             'android:name="com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"')
+        home = open(os.path.join(layer, PHONE_MODULE, "src/main/java/com/eumeter/eutube/phone/ui/PhoneHomeActivity.kt"), encoding="utf-8").read()
+        if '"com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"' not in home: stop("PhoneHomeActivity.TV_ENTRY no longer names SmartTube's start.")
+        # The engine classes the phone player builds, as SmartTube's TV player does: loud if one moves.
+        for cls in ("exoplayer/controller/ExoPlayerController", "exoplayer/other/ExoPlayerInitializer",
+                    "exoplayer/versions/renderer/CustomOverridesRenderersFactory", "exoplayer/versions/selector/RestoreTrackSelector"):
+            if not os.path.isfile(os.path.join(src, "common/src/main/java/com/liskovsoft/smartyoutubetv2/common", cls + ".java")):
+                stop(f"SmartTube's {cls} is gone; the phone player (layer/{PHONE_MODULE}/…/data/PhonePlayback.kt) is built on it. SmartTube changed here.")
+        # The remote (layer/…/core/LoungeWire.kt) says the commands SmartTube's receiver listens for and
+        # reads the reports it writes: loud if their side of those words moves. No edit of theirs.
+        lounge = "MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/lounge"
+        for word in ("setPlaylist", "play", "pause", "seekTo", "setVolume", "next", "previous", "stopVideo"):
+            must(f"{lounge}/models/commands/CommandItem.java", f"remote: the receiver still hears '{word}'", f'"{word}"')
+        for word in ("nowPlaying", "onStateChange", "onVolumeChanged", "req0__sc", "req0_videoId", "req0_currentTime", "req0_duration", "req0_state", "req0_volume"):
+            must(f"{lounge}/CommandParams.java", f"remote: the receiver still reports '{word}'", f'"{word}"')
+        must(f"{lounge}/BindParams.java", "remote: the lounge is still where it was", '"https://www.youtube.com/api/lounge/bc/bind"')
+        must(f"{lounge}/InfoManager.java", "remote: a screen's token is still asked for the same way", '"https://www.youtube.com/api/lounge/pairing/get_lounge_token_batch"')
+        # A thing from one of the person's own sources plays through their engine by its address.
+        must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/controller/ExoPlayerController.java",
+             "sources: the engine still opens a plain address", "public void openUrlList(List<String> urlList)")
+        # The TV's end of our own carrier has one way in: a button at the end of SmartTube's own
+        # "Remote control" settings, opening our screen by name (common cannot see the class).
+        remote_settings = "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/RemoteControlSettingsPresenter.java"
+        edit(remote_settings, "carrier: 'Remote control from eutube' in the remote control settings",
+             "        appendRemoveAllDevicesButton(settingsPresenter);\n",
+             "        appendRemoveAllDevicesButton(settingsPresenter);\n"
+             "        // eutube: our own carrier's screen (eutube/android/layer/eutubephone, tv/TvCarrierActivity)\n"
+             "        settingsPresenter.appendSingleButton(UiOptionItem.from(\"Remote control from eutube\", option -> {\n"
+             "            try { getContext().startActivity(new android.content.Intent().setClassName(getContext(), \"com.eumeter.eutube.phone.tv.TvCarrierActivity\").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { }\n"
+             "        }));\n")
+        # What the TV's carrier calls of SmartTube's: loud if one moves.
+        must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/PlaybackPresenter.java", "the player is opened by id as the carrier does", "public void openVideo(String videoId, boolean finishOnEnded, long timeMs, boolean incognito)")
+        must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/VideoLoaderController.java", "next is still loadNext", "public void loadNext()")
+        print("  · the phone interface is in")
+    print("eutube layer laid.")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(repo, "..", "eutube-smarttube"))

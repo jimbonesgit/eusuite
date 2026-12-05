@@ -87,8 +87,7 @@ fun SurveyPanelContent(
         Modifier.combinedClickable(onClick = onOpenSurvey, onDoubleClick = onViewData, onLongClick = onLongPress)
     }
 
-    Surface(
-        shape    = MaterialTheme.shapes.medium,
+    TileSurface(
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()

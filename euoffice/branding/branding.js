@@ -473,7 +473,7 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
 	}
 	setInterval(tick, 4000);
 
-	async function offer() {
+	async function offer(live) {
 		if (!window.ThisIsTheQtApp || !window.postMobileCall || !document.body) return;
 		var list;
 		try { list = JSON.parse(await window.postMobileCall('EURECOVERLIST')); } catch (e) { return; }
@@ -482,7 +482,7 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
 		box.className = 'eu-recover';
 		var head = document.createElement('div');
 		head.className = 'eu-add-head';
-		head.textContent = 'Not saved when euoffice last closed';
+		head.textContent = live ? 'Not saved when its tab was closed' : 'Not saved when euoffice last closed';
 		box.appendChild(head);
 		list.forEach(function (it) {
 			var row = document.createElement('div');
@@ -509,7 +509,12 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
 		box.appendChild(later);
 		document.body.appendChild(box);
 	}
-	window.addEventListener('load', function () { setTimeout(offer, 1500); });
+	window.addEventListener('load', function () { setTimeout(function () { offer(false); }, 1500); });
+	/* pass 9: a tab closed because its page did not answer: its copy is offered at once in the tabs left (TabManager) */
+	window.euRecoverOffer = function () {
+		document.querySelectorAll('.eu-recover').forEach(function (x) { x.remove(); });
+		offer(true);
+	};
 })();
 
 /* ── The notes under the slide, as in PowerPoint (Jim 2026-11-24) ──
@@ -719,8 +724,10 @@ window.euMedia = function (what) {
 				k.textContent = p.filePath.replace(/\/$/, '');
 				x.appendChild(k);
 				x.onclick = function (e) { e.stopPropagation(); close(); b.openRecentDocument(p.uri); };
+				if (window.euRecent) x.appendChild(window.euRecent.cross(p.uri, function () { x.remove(); })); // pass 10
 				r.appendChild(x);
 			});
+			if (window.euRecent) r.appendChild(window.euRecent.clearButton());
 		}).catch(function (e) { console.error('euoffice: recent', e); });
 		var first = menu.querySelector('button');
 		if (first) first.focus();
@@ -747,4 +754,463 @@ window.euMedia = function (what) {
 		e.stopPropagation();
 	}, true);
 	window.addEventListener('blur', close);
+})();
+
+/* ── How many screens (pass 8, Jim 2026-11-25) ──
+ * With a second screen connected, the show buttons open the show on one screen and the presenter's view
+ * on the other, whatever the one-screen choice (docdispatcher, layer_use.py); Qt says how many (Bridge.cpp). */
+(function () {
+	async function ask() {
+		if (!window.ThisIsTheQtApp || !window.postMobileCall) return;
+		try { window.euScreens = parseInt(await window.postMobileCall('EUSCREENS'), 10) || 1; } catch (e) { /* one */ }
+	}
+	setTimeout(ask, 1500);
+	setInterval(ask, 5000);
+	window.addEventListener('focus', ask);
+})();
+
+/* ── Pass 9 (Jim 2026-11-27): "mouse size and default zoom … a bit massive and cartoony, cursor blinking also",
+ * "opens really zoomed in", "jumping between tabs … jumps between scroll levels" ──
+ * The caret blinks as GNOME's own text fields do (its cursor-blink, cursor-blink-time, and still after
+ * cursor-blink-timeout seconds without typing), and the I-beam takes GNOME's pointer size, read through the
+ * portal, never written (Bridge EUCARET). A document opens at 100% at most in Writer (narrower where the page
+ * would not fit), the slide fitted in Impress, 100% in Calc; a zoom the person chooses is remembered for that
+ * kind of document. Each tab keeps its zoom and place when another is in front, also when its view was dropped
+ * and built again (Bridge EUVIEWSTATE). A tab in the background frees its off-screen tiles after 30 s. */
+(function () {
+	/* ThisIsTheQtApp is set after this file runs: asked when it matters */
+	if (!window.addEventListener || /android|iphone|ipad/i.test(navigator.userAgent)) return;
+	var gnome = { 'cursor-blink': true, 'cursor-blink-time': 1200, 'cursor-blink-timeout': 10, 'cursor-size': 24 };
+	var typed = Date.now();
+	function look() {
+		/* pass 10: the pointer over text is the system's own I-beam (cursor: text), at the system's size.
+		   The page's policy (style-src 'self') ignores a <style> element (pass 9's never applied): a
+		   constructed sheet is not one. */
+		var text = '.blinking-cursor { animation-duration: ' + Math.max(200, +gnome['cursor-blink-time'] || 1200) + 'ms !important; }\n' +
+			'html.eu-caret-still .blinking-cursor { animation: none !important; }\n';
+		try {
+			if (!look.sheet) {
+				look.sheet = new CSSStyleSheet();
+				document.adoptedStyleSheets = document.adoptedStyleSheets.concat([look.sheet]);
+			}
+			look.sheet.replaceSync(text);
+		} catch (e) { /* the defaults */ }
+	}
+	function still() {
+		var timeout = (+gnome['cursor-blink-timeout'] || 10) * 1000;
+		var on = !gnome['cursor-blink'] || Date.now() - typed > timeout;
+		document.documentElement.classList.toggle('eu-caret-still', on);
+	}
+	['keydown', 'pointerdown'].forEach(function (t) {
+		window.addEventListener(t, function () { typed = Date.now(); still(); }, { capture: true, passive: true });
+	});
+	setInterval(still, 1000);
+	look();
+	setTimeout(async function () {
+		try {
+			var got = JSON.parse(await window.postMobileCall('EUCARET'));
+			Object.keys(got || {}).forEach(function (k) { gnome[k] = got[k]; });
+		} catch (e) { /* GNOME's defaults */ }
+		look();
+		still();
+	}, 300);
+
+	function map() { return window.app && window.app.map; }
+	function kind() {
+		var d = map() && map()._docLayer;
+		if (!d) return '';
+		return d.isWriter() ? 'writer' : d.isCalc() ? 'calc' : d.isImpress() ? 'impress' : d.isDraw() ? 'draw' : '';
+	}
+	function zoomTo(z) { if (window.app.zoomControl) window.app.zoomControl.zoomTo(z, undefined, false); }
+	function layout() { return window.app.activeDocument && window.app.activeDocument.activeLayout; }
+	function state() {
+		var l = layout(), m = map();
+		if (!l || !m || !l.viewedRectangle) return null;
+		return { z: m.getZoom(), x: l.viewedRectangle.pX1, y: l.viewedRectangle.pY1, part: m.getCurrentPartNumber() };
+	}
+	function restore(s) {
+		var m = map(), l = layout();
+		if (!s || !m || !l) return;
+		if (kind() !== 'writer' && s.part !== undefined && m.getCurrentPartNumber() !== s.part) m.setPart(s.part);
+		if (m.getZoom() !== s.z) zoomTo(s.z);
+		setTimeout(function () {
+			var now = state();
+			if (now && (Math.abs(now.x - s.x) > 2 || Math.abs(now.y - s.y) > 2)) layout().scrollTo(s.x, s.y);
+		}, 120);
+	}
+	/* Pass 10 (Jim 2026-11-28: "always opening files back to cartoony levels of zoom like 150 … even on the
+	   same files I previously zoomed out"). The zoom is the document's own: a document opens at the zoom it was
+	   last left at, kept by its path in the app's settings (~/.config/euoffice/zoom.json, Bridge EUZOOM), so
+	   across tabs and restarts. One never zoomed opens at 100% at most in Writer (the page's width when that is
+	   narrower), the slide fitted in Impress (upstream's fit, which follows the window until the person zooms),
+	   100% in Calc. Nothing afterwards moves a kept zoom: upstream's refits (a resize, a panel, comments, the
+	   view put back after a reattach) are handed the kept zoom, and any other change the person did not make is
+	   undone. (Pass 9's one zoom per kind of document is no longer read: a new document opens at the default.) */
+	var userZoomUntil = 0, settled = false, kept = null, fixed = 0;
+	function intent() { userZoomUntil = Date.now() + 1500; }
+	function byPerson() { return Date.now() < userZoomUntil; }
+	window.addEventListener('wheel', function (e) { if (e.ctrlKey) intent(); }, { capture: true, passive: true });
+	window.addEventListener('keydown', function (e) {
+		if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].indexOf(e.key) >= 0) intent();
+	}, true);
+	window.addEventListener('pointerdown', function (e) {
+		if (e.target && e.target.closest && e.target.closest('[id*="zoom"], [class*="zoom"]')) intent();
+	}, true);
+	window.euZoomInfo = function () { return { fixed: fixed, zoom: map() && map().getZoom(), settled: settled }; };
+	function keep(z) {
+		fixed = z;
+		if (window.ThisIsTheQtApp && z > 0) window.postMobileMessage('EUZOOM ' + z);
+	}
+	function guard(d) {
+		/* the person's commands (menus, keys, the status bar's list) zoom through zoomTo(…, true) */
+		var zc = window.app.zoomControl, zoomTo0 = zc.zoomTo;
+		zc.zoomTo = function (z, anchor, animate) {
+			if (animate === true) intent();
+			return zoomTo0.apply(this, arguments);
+		};
+		var disp = window.app.dispatcher;
+		if (disp && typeof disp.dispatch === 'function') {
+			var dispatch0 = disp.dispatch;
+			disp.dispatch = function (action) {
+				if (typeof action === 'string' && /zoom/i.test(action)) intent();
+				return dispatch0.apply(this, arguments);
+			};
+		}
+		/* upstream's fits: a kept zoom stays; Writer's own never goes above 100% */
+		var fit0 = d._fitWidthZoom, max0 = d._getMaxZoom;
+		d._fitWidthZoom = function () {
+			if (fixed && !byPerson() && !this.isCalc() && !this.isDraw() && !this._isMultiPageView() &&
+				window.app.activeDocument && window.app.activeDocument.fileSize.x) {
+				this._firstFitDone = true;
+				if (map().getZoom() !== fixed) window.app.activeDocument.activeLayout.applyZoom(fixed);
+				return;
+			}
+			return fit0.apply(this, arguments);
+		};
+		d._getMaxZoom = function () {
+			return this.isWriter() && !byPerson() ? 10 : max0.apply(this, arguments);
+		};
+	}
+	function hook() {
+		var m = map(), d = m && m._docLayer;
+		if (!m || !m.on || !d || !window.app.zoomControl || hook.done) return !!hook.done;
+		hook.done = true;
+		guard(d);
+		m.on('zoomend', function () {
+			var z = m.getZoom();
+			if (byPerson()) {
+				keep(z);
+				return;
+			}
+			/* a change nobody asked for (a late fit, a position put back): the kept zoom again */
+			if (fixed && z !== fixed && !(m.slideShow && m.slideShow._fullscreen))
+				setTimeout(function () { if (!byPerson() && m.getZoom() !== fixed) zoomTo(fixed); }, 0);
+		});
+		function opened() {
+			if (opened.done) return;
+			opened.done = true;
+			setTimeout(async function () {
+				var was = '', mine = '';
+				try { was = await window.postMobileCall('EUVIEWSTATE'); } catch (x) { /* none */ }
+				try { mine = await window.postMobileCall('EUZOOM'); } catch (x) { /* none */ }
+				var z = parseFloat(mine);
+				if (byPerson()) { /* the person zoomed already: theirs */ }
+				else if (was) {
+					var st = JSON.parse(was);
+					fixed = z > 0 ? z : 0;
+					restore(st); /* a view built again: where it was */
+				} else if (z > 0) {
+					fixed = z;
+					if (m.getZoom() !== z) zoomTo(z);
+				} else if (kind() === 'writer' && m.getZoom() > 10) zoomTo(10); /* 100% at most */
+				setTimeout(function () { settled = true; }, 1500);
+			}, 300);
+		}
+		m.on('docloaded', function (e) { if (e && e.status) opened(); });
+		if (m._docLoaded) opened();
+		return true;
+	}
+	var tries = setInterval(function () { if (hook() || ++tries.n > 600) clearInterval(tries); }, 100);
+	tries.n = 0;
+	/* each tab keeps its zoom and place while another is in front */
+	var trim = null;
+	document.addEventListener('visibilitychange', function () {
+		if (!settled) return;
+		if (document.visibilityState === 'hidden') {
+			kept = state();
+			if (kept && window.ThisIsTheQtApp) window.postMobileMessage('EUVIEWSTATE ' + JSON.stringify(kept));
+			clearTimeout(trim);
+			trim = setTimeout(function () {
+				var d = map() && map()._docLayer;
+				if (document.visibilityState === 'hidden' && d && d._onDocumentBlur) d._onDocumentBlur();
+				if (document.visibilityState === 'hidden' && window.ThisIsTheQtApp) window.postMobileMessage('EUTRIM');
+			}, 30000);
+		} else {
+			clearTimeout(trim);
+			var s = kept;
+			if (!s) return;
+			setTimeout(function () { restore(s); }, 60);
+			setTimeout(function () { restore(s); }, 600);
+		}
+	});
+})();
+
+/* ── Pass 10 (Jim 2026-11-28) ──
+ * Sizes (handles, caret, pointer) and Ctrl+Shift+V: desktop/apply.py, layer_use.py, branding.css.
+ * "recent files mostly just shows dead stuff": the list leaves those out (common/RecentFiles.cpp); each entry
+ * of the start screen and of the File menu can be removed from the list, and "Clear N missing" drops the
+ * entries left out for good. */
+window.euRecent = {
+	remove: function (uri) { return Promise.resolve(window.postMobileCall('EURECENT remove ' + uri)); },
+	hidden: function () { return Promise.resolve(window.postMobileCall('EURECENT hidden')).then(function (x) { return parseInt(x, 10) || 0; }); },
+	clear: function () { return Promise.resolve(window.postMobileCall('EURECENT clear')).then(function (x) { return parseInt(x, 10) || 0; }); },
+	/* the small × that takes an entry off the list */
+	cross: function (uri, gone) {
+		var x = document.createElement('span');
+		x.className = 'eu-recent-remove';
+		x.setAttribute('role', 'button');
+		x.setAttribute('tabindex', '0');
+		x.title = 'Remove from list';
+		x.setAttribute('aria-label', 'Remove from list');
+		x.textContent = '×';
+		function act(e) {
+			e.preventDefault();
+			e.stopPropagation();
+			window.euRecent.remove(uri).then(gone);
+		}
+		x.addEventListener('click', act, true);
+		x.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') act(e); }, true);
+		return x;
+	},
+	/* "Clear N missing", shown only when the list leaves something out */
+	clearButton: function (done) {
+		var b = document.createElement('button');
+		b.className = 'eu-recent-clear';
+		b.style.display = 'none';
+		window.euRecent.hidden().then(function (k) {
+			if (!k) return;
+			b.textContent = 'Clear ' + k + ' missing';
+			b.title = 'Take the entries whose files are gone, temporary or empty off the list';
+			b.style.display = '';
+		});
+		b.addEventListener('click', function (e) {
+			e.preventDefault();
+			e.stopPropagation();
+			window.euRecent.clear().then(function () { b.remove(); if (done) done(); });
+		}, true);
+		return b;
+	},
+};
+
+/* the start screen's list: a × on each row, "Clear N missing" under the list */
+(function () {
+	if (!window.MutationObserver || !document.addEventListener) return;
+	function dress(table) {
+		if (table.dataset.eu) return;
+		table.dataset.eu = '1';
+		Promise.resolve(window.postMobileCall('GETRECENTDOCS')).then(function (list) {
+			var docs = JSON.parse(list || '[]');
+			table.querySelectorAll('.backstage-recent-document-row').forEach(function (row) {
+				var cell = row.querySelector('[id^="backstage-recent-document-"]');
+				var i = cell ? parseInt(cell.id.replace('backstage-recent-document-', ''), 10) : -1;
+				var doc = docs[i];
+				var time = row.querySelector('.backstage-recent-document-time-cell');
+				if (!doc || !time) return;
+				time.appendChild(window.euRecent.cross(doc.uri, function () { row.remove(); }));
+			});
+			table.parentNode.insertBefore(window.euRecent.clearButton(), table.nextSibling);
+		}).catch(function (e) { console.error('euoffice: recent', e); });
+	}
+	new MutationObserver(function () {
+		if (!window.ThisIsTheQtApp) return;
+		document.querySelectorAll('.backstage-recent-documents-table:not([data-eu])').forEach(dress);
+	}).observe(document.documentElement, { childList: true, subtree: true });
+})();
+
+/* ── Pass 11 (Jim 2026-11-28: "saving an untitled previously unsaved thing also should prompt the save as") ──
+ * A new document has no file until it is saved: its first save is a Save As (qt: WebView.cpp, DBusService.cpp,
+ * Bridge.cpp). When that save was asked by closing ("Save changes?" › Save), the close goes on once the
+ * document is saved where the person chose (the Save As reloads it from there). */
+(function () {
+	if (!window.addEventListener || /android|iphone|ipad/i.test(navigator.userAgent)) return;
+	var openedAs = null, n = 0;
+	var t = setInterval(function () {
+		var m = window.app && window.app.map;
+		if (!m || !m.on) { if (++n > 600) clearInterval(t); return; }
+		clearInterval(t);
+		m.on('docloaded', function (e) { if (e && e.status) openedAs = m.options.doc; });
+		m.on('postMessage', function (e) {
+			if (!window.ThisIsTheQtApp || !e || e.msgId !== 'Action_Save_Resp' || !e.args || !e.args.success) return;
+			if (m._pendingNativeSave !== 'close' || !openedAs || m.options.doc === openedAs) return;
+			m._pendingNativeSave = null;
+			m.once('docloaded', function () {
+				setTimeout(function () { window.postMobileMessage('CLOSE_WINDOW'); }, 300);
+			});
+		});
+	}, 100);
+})();
+
+/* ── Pass 12 (Jim 2026-11-29): "the cursor indicator of current position invisible again … remember users will
+ * use both dark and light slide background in both dark and light mode" ──
+ * Collabora draws the caret as a DOM bar over the document canvas, coloured by --color-cursor-blink-background
+ * (black in the light theme, white in the dark). That assumes the page follows the theme; a slide keeps its own
+ * colours, so the theme's colour vanishes on half of them. Here the same variable is set on our own caret from the
+ * canvas pixels around it (the canvas holds the slide, the page and the text selection): the colour with the
+ * better contrast against the median of them (the WCAG crossover, relative luminance 0.18), and, where more
+ * than a fifth of them are close to that colour (a busy picture: 27-30% measured on stripes; text beside the
+ * caret 7-13%), a one-device-pixel edge of the other. The pixels: 12 CSS px each side, the caret's height.
+ * Read while the caret shows: when it moves (the overlay's style changes) and every 300 ms (what is drawn
+ * under it changes). branding.css: width and the variable. */
+(function () {
+	if (!window.addEventListener || /android|iphone|ipad/i.test(navigator.userAgent)) return;
+	function lum(r, g, b) {
+		function c(v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+		return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+	}
+	function contrast(a, b) { return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+	var last = '';
+	function tint() {
+		var caret = document.querySelector('.cursor-overlay .leaflet-cursor.blinking-cursor');
+		var canvas = document.getElementById('document-canvas');
+		if (!caret || !canvas || document.visibilityState === 'hidden') return;
+		var c = caret.getBoundingClientRect(), k = canvas.getBoundingClientRect();
+		if (!c.height || !k.width || !k.height) return;
+		var sx = canvas.width / k.width, sy = canvas.height / k.height;
+		var x0 = Math.max(0, Math.floor((c.left - 12 - k.left) * sx)), x1 = Math.min(canvas.width, Math.ceil((c.right + 12 - k.left) * sx));
+		var y0 = Math.max(0, Math.floor((c.top - k.top) * sy)), y1 = Math.min(canvas.height, Math.ceil((c.bottom - k.top) * sy));
+		if (x1 - x0 < 1 || y1 - y0 < 1) return;
+		var d;
+		try { d = canvas.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data; } catch (e) { return; }
+		var ls = [];
+		for (var i = 0; i < d.length; i += 4) if (d[i + 3] > 0) ls.push(lum(d[i], d[i + 1], d[i + 2]));
+		if (!ls.length) return;
+		ls.sort(function (a, b) { return a - b; });
+		var dark = ls[ls.length >> 1] > 0.18; /* a light ground: a black caret */
+		var mine = dark ? 0 : 1, poor = 0;
+		for (var j = 0; j < ls.length; ++j) if (contrast(ls[j], mine) < 2) ++poor;
+		var edge = poor > ls.length * 0.2;
+		var key = (dark ? 'b' : 'w') + (edge ? 'e' : '');
+		if (key === last && caret.style.getPropertyValue('--color-cursor-blink-background')) return;
+		last = key;
+		caret.style.setProperty('--color-cursor-blink-background', dark ? '#000' : '#fff');
+		if (edge)
+			caret.style.setProperty('--eu-caret-edge', '0 0 0 ' + (1 / (window.devicePixelRatio || 1)) + 'px ' + (dark ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.85)'));
+		else
+			caret.style.removeProperty('--eu-caret-edge');
+	}
+	var queued = false;
+	function soon() {
+		if (queued) return;
+		queued = true;
+		requestAnimationFrame(function () { queued = false; tint(); });
+	}
+	var watched = null;
+	var watch = new MutationObserver(soon);
+	setInterval(function () {
+		var overlay = document.querySelector('.cursor-overlay');
+		if (overlay && overlay !== watched) {
+			watch.disconnect();
+			watch.observe(overlay, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+			watched = overlay;
+		}
+		var caret = overlay && overlay.querySelector('.leaflet-cursor.blinking-cursor:not(.blinking-cursor-hidden)');
+		if (caret) tint();
+	}, 300);
+})();
+
+/* ── Pass 13 (Jim 2026-11-30): a click into a number field on the ribbon takes all of it ──
+ * "clicking in font size area should select all, quickly clicking there and typing 12 making it 12 not
+ * 1812". PowerPoint (and every Office field) selects the whole value when the field is entered with the
+ * mouse, so typing replaces it. Upstream's comboboxes and spin fields put the caret where the click
+ * landed. Here: the first press into a field of the tabbed toolbar, the sidebar or a dialog that holds a
+ * value (a combobox's entry, a spin field, a number field) selects it all; a second press, once inside,
+ * places the caret as usual. Text-only fields (search, names) are left as they are. */
+(function () {
+	function valueField(el) {
+		if (!el || el.tagName !== 'INPUT') return false;
+		if (el.type === 'number') return true;
+		if (el.type !== 'text' && el.type !== '') return false;
+		if (!el.closest('#toolbar-wrapper, .notebookbar, #sidebar-dock-wrapper, .jsdialog-container, .ui-dialog, .jsdialog-window')) return false;
+		return !!el.closest('.ui-combobox, .spinfieldcontainer, .ui-spinfield, [id*="fontsize"], [id*="FontHeight"]') || el.classList.contains('spinfield');
+	}
+	var entering = null;
+	document.addEventListener('mousedown', function (e) {
+		var el = e.target;
+		entering = valueField(el) && document.activeElement !== el ? el : null;
+	}, true);
+	document.addEventListener('mouseup', function (e) {
+		var el = entering;
+		entering = null;
+		if (!el || e.target !== el) return;
+		e.preventDefault();
+		try { el.select(); } catch (err) { /* not selectable */ }
+		// some fields set their caret after the click: select again once they have
+		setTimeout(function () { if (document.activeElement === el) try { el.select(); } catch (err) { /* */ } }, 0);
+	}, true);
+})();
+
+/* ── Pass 13: a click that did not move after a right click runs nothing in its menu ──
+ * Jim: "right click left click without moving mouse gives a paste. shouldnt do anything if mouse didnt
+ * move". The menu opens a few pixels off the pointer (layer_mouse.py), but near the window's edges it is
+ * moved back under it. Here a press on an entry of the right-click menu is ignored while the pointer is
+ * still where the right click was (2 px); the menu stays open. */
+(function () {
+	var at = null;
+	document.addEventListener('contextmenu', function (e) { at = [e.clientX, e.clientY]; }, true);
+	document.addEventListener('mousemove', function (e) {
+		if (at && (Math.abs(e.clientX - at[0]) > 2 || Math.abs(e.clientY - at[1]) > 2)) at = null;
+	}, true);
+	['mousedown', 'mouseup', 'click'].forEach(function (kind) {
+		document.addEventListener(kind, function (e) {
+			if (!at || e.button !== 0) return;
+			if (!e.target.closest || !e.target.closest('#jsd-context-menu-dropdown')) { at = null; return; }
+			e.preventDefault();
+			e.stopPropagation();
+		}, true);
+	});
+})();
+
+/* ── Set Transparent Color (pass 13b; PowerPoint: Picture Format › Color › Set Transparent Color) ──
+ * The Picture tab's button arms a pick: the next click on the slide reads the colour drawn there (the document
+ * canvas's own pixel) and the engine makes that colour of the chosen picture transparent
+ * (.uno:EuTransparentColor, layer_show.py). Esc, or a click outside the slide, gives up. */
+(function () {
+	var armed = null;
+	function stop() {
+		if (!armed) return;
+		var canvas = document.getElementById('document-canvas');
+		if (canvas) canvas.style.cursor = armed.cursor;
+		document.removeEventListener('pointerdown', armed.down, true);
+		document.removeEventListener('keydown', armed.key, true);
+		armed = null;
+	}
+	window.euPickTransparent = function () {
+		var canvas = document.getElementById('document-canvas');
+		if (!canvas || !window.app || !app.map) return;
+		stop();
+		armed = { cursor: canvas.style.cursor };
+		armed.down = function (e) {
+			if (e.button !== 0) return;
+			var c = document.getElementById('document-canvas');
+			if (!c || e.target !== c) { stop(); return; }
+			e.preventDefault();
+			e.stopPropagation();
+			e.stopImmediatePropagation();
+			var k = c.getBoundingClientRect();
+			var x = Math.floor((e.clientX - k.left) * c.width / k.width), y = Math.floor((e.clientY - k.top) * c.height / k.height);
+			var d = null;
+			try { d = c.getContext('2d').getImageData(x, y, 1, 1).data; } catch (err) { d = null; }
+			stop();
+			if (!d || d[3] === 0) return;
+			app.map.sendUnoCommand('.uno:EuTransparentColor', {
+				Red: { type: 'unsigned long', value: d[0] },
+				Green: { type: 'unsigned long', value: d[1] },
+				Blue: { type: 'unsigned long', value: d[2] }
+			});
+		};
+		armed.key = function (e) { if (e.key === 'Escape') { e.preventDefault(); stop(); } };
+		document.addEventListener('pointerdown', armed.down, true);
+		document.addEventListener('keydown', armed.key, true);
+		canvas.style.cursor = 'crosshair';
+	};
 })();

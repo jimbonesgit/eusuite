@@ -6,6 +6,8 @@ import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.draganddrop.dragData
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -155,15 +157,44 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     // (looked for, not run: starting it held the first window up)
     override val deletesToTrash: Boolean = onPath("gio")
     override val canShare = false
+    /** eusync's Nearby carries files to the phone (docs/DEVICE_LINK.md L2): asked now and every half minute. */
+    private var nearbyFiles by mutableStateOf(false)
+    init {
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            while (true) {
+                nearbyFiles = File("/opt/eusync/bin/eusync").exists() && runCatching { com.eumeter.desk.DeskNearby.offers(com.eumeter.common.LinkFrames.FILE) }.getOrDefault(false)
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+    }
+    override val sendAcrossLabel: String? get() = if (nearbyFiles) "Send to phone" else null
+    override fun sendAcross(items: List<Item>) {
+        val paths = items.filter { it.loc.root == "fs" && !it.isDir }.map { it.loc.path }
+        if (paths.isEmpty()) { problem = "Only files on this computer can be sent to the phone."; return }
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val why = runCatching { com.eumeter.desk.DeskNearby.sendFiles(paths) }.getOrElse { "eusync didn't answer." }
+            if (why != null) problem = why
+            else lastNote = if (paths.size == 1) "Sending “${File(paths[0]).name}” to the phone…" else "Sending ${paths.size} files to the phone…"
+        }
+    }
     /** eusync installed (its .deb): only then is "Back up with eusync" offered. */
     override val eusyncHere: Boolean get() = File("/opt/eusync/bin/eusync").exists()
 
     init {
-        refresh()
+        // THE WINDOW FIRST, THEN THE REST (Jim, 2026-11-30: "takes a really long time to open sometimes"): reading every
+        // linked folder through (and backing up what changed, and writing the lists to the eumeter folder) ran at once at
+        // every start, beside the first folder's listing and the window's first frames, on the same disk. It waits a few
+        // seconds now; the folder in view is read first, and the walk follows.
+        scope.launch { kotlinx.coroutines.delay(if (deskFolders.isEmpty() && eumeter == null) 0L else START_WALK_MS); refresh() }
         // the kinds' tables are read once, ahead of the first listing that needs them
         scope.launch(Dispatchers.IO) { MimeTable.system }
         scope.launch(Dispatchers.IO) { followGnome() }
     }
+
+    /** True while one of this program's windows is the one in use: the side list's lookers-out slow down when none is. */
+    private fun inUse(): Boolean = runCatching { java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow != null }.getOrDefault(true)
+
+    override fun watch(loc: Loc, onChange: () -> Unit): AutoCloseable? = if (loc.root != "fs") null else FolderWatch.follow(File(loc.path), onChange)
 
     private fun onPath(cmd: String) = System.getenv("PATH").orEmpty().split(':').any { it.isNotBlank() && File(it, cmd).canExecute() }
 
@@ -174,10 +205,14 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val file = GnomePlaces.bookmarksFile(home)
         val stars = GnomePlaces.starsDir(home)
         var seenMarks = -1L; var seenStars = -1L; var asked = false; var turn = 0
+        // told at once when GNOME's bookmarks or stars change (FolderWatch); the look below is then only now and then
+        val told = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val watched = listOfNotNull(file.parentFile, stars).mapNotNull { d -> FolderWatch.follow(d) { told.trySend(Unit) } }
         while (true) {
             val m = file.lastModified() + file.length()
             // (also looked at now and then: a bookmarked folder may be made or go without the file changing)
             if (m != seenMarks || turn++ % 5 == 0) { seenMarks = m; readGnomeBookmarks() }
+            if (!asked) kotlinx.coroutines.delay(START_WALK_MS / 2)   // the stars' copy waits for the window to be up
             val s = listOf("meta.db", "meta.db-wal").sumOf { File(stars, it).let { f -> f.lastModified() + f.length() } }
             if (!asked || s != seenStars) {
                 GnomePlaces.readStars(stars, File(home, ".cache/eufiles/gnome-stars"))?.let { l ->
@@ -186,7 +221,9 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                 }
                 asked = true; seenStars = s
             }
-            kotlinx.coroutines.delay(2000)
+            // followed by inotify: a look every half minute is enough (a bookmarked folder made or gone); else every two
+            // seconds while a window is in use, ten while none is
+            kotlinx.coroutines.withTimeoutOrNull(if (watched.size == 2) 30_000L else if (inUse()) 2000L else 10_000L) { told.receive() }
         }
     }
     private fun readGnomeBookmarks() {
@@ -641,7 +678,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                     val h = homeRoot.copy(freeBytes = home.usableSpace, totalBytes = home.totalSpace)
                     if (h != homeRoot) homeRoot = h
                 }
-                kotlinx.coroutines.delay(2000)
+                // every two seconds while a window is in use (a stick plugged in shows at once), ten while none is
+                kotlinx.coroutines.delay(if (inUse()) 2000 else 10_000)
             }
         }
     }
@@ -830,26 +868,55 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             .map { f -> Item(Loc("fs", f.absolutePath), f.name, false, f.length(), f.lastModified(), mimeOf(f)) }.toList()
     }
 
-    /** The desktop's thumbnail cache first (videos, PDFs — whatever the system already drew), else the picture itself, read small. */
+    /**
+     * The desktop's thumbnail cache first (whatever the system or eufiles already drew); else the picture itself, read
+     * small, or the system's thumbnailer for its kind (a video, a PDF, a font — SystemThumbs); what is made is kept in
+     * that cache for next time and for GNOME's Files. Shown no bigger than [px].
+     */
     override suspend fun thumbnail(item: Item, px: Int): androidx.compose.ui.graphics.ImageBitmap? = withContext(Dispatchers.IO) {
         val f = File(item.loc.path).takeIf { it.isFile } ?: return@withContext null
         val md5 = java.security.MessageDigest.getInstance("MD5").digest(f.toPath().toUri().toString().toByteArray())
             .joinToString("") { "%02x".format(it) }
+        val cache = File(home, ".cache/thumbnails")
         for (size in listOf(if (px > 128) "large" else "normal", "normal", "large", "x-large")) {
-            val t = File(home, ".cache/thumbnails/$size/$md5.png")
-            if (t.isFile && t.lastModified() >= f.lastModified()) return@withContext runCatching { javax.imageio.ImageIO.read(t)?.toComposeImageBitmap() }.getOrNull()
+            val t = File(cache, "$size/$md5.png")
+            if (t.isFile && t.lastModified() >= f.lastModified()) return@withContext runCatching { javax.imageio.ImageIO.read(t)?.let { fit(it, px) }?.toComposeImageBitmap() }.getOrNull()
         }
-        if (com.eumeter.ui.files.FileKinds.of(f.name, item.mime) != com.eumeter.ui.files.FileKind.IMAGE || f.length() > 64L shl 20) return@withContext null
-        runCatching {
+        // the cache's own files are never thumbnailed
+        if (f.absolutePath.startsWith(cache.absolutePath + "/")) return@withContext null
+        val size = SystemThumbs.sizeFor(px)
+        val kind = com.eumeter.ui.files.FileKinds.of(f.name, item.mime)
+        val made = (if (kind == com.eumeter.ui.files.FileKind.IMAGE && f.length() <= 64L shl 20) runCatching {
             javax.imageio.ImageIO.createImageInputStream(f).use { iis ->
                 val r = javax.imageio.ImageIO.getImageReaders(iis).asSequence().firstOrNull() ?: return@runCatching null
                 try {
                     r.input = iis
-                    val step = maxOf(1, minOf(r.getWidth(0), r.getHeight(0)) / px)
-                    r.read(0, r.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }).toComposeImageBitmap()
+                    // read a step at a time: the longer side still at least the cache's size
+                    val step = maxOf(1, maxOf(r.getWidth(0), r.getHeight(0)) / size)
+                    SystemThumbs.bounded(r.read(0, r.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }), size)
                 } finally { r.dispose() }
             }
-        }.getOrNull()
+        }.getOrNull() else null) ?: SystemThumbs.make(f, item.mime, size)?.let { SystemThumbs.bounded(it, size) } ?: return@withContext null
+        SystemThumbs.save(made, f, File(cache, "${SystemThumbs.dirFor(size)}/$md5.png"))
+        fit(made, px).toComposeImageBitmap()
+    }
+
+    /**
+     * A picture made no bigger than it is shown ([px] on its shorter side): the system's large thumbnails are 256 to 1024
+     * pixels and a picture read a step at a time can come out at nearly twice the size asked; each was kept whole.
+     */
+    private fun fit(img: java.awt.image.BufferedImage, px: Int): java.awt.image.BufferedImage {
+        val short = minOf(img.width, img.height)
+        if (short <= px * 5 / 4 || px <= 0) return img
+        val w = maxOf(1, img.width * px / short); val h = maxOf(1, img.height * px / short)
+        val out = java.awt.image.BufferedImage(w, h, if (img.colorModel.hasAlpha()) java.awt.image.BufferedImage.TYPE_INT_ARGB else java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = out.createGraphics()
+        try {
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+            g.setRenderingHint(java.awt.RenderingHints.KEY_RENDERING, java.awt.RenderingHints.VALUE_RENDER_QUALITY)
+            g.drawImage(img, 0, 0, w, h, null)
+        } finally { g.dispose() }
+        return out
     }
 
     override val canNewFile = true
@@ -874,6 +941,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     override val canTerminal = true
     override val keepsTabs = true
+    /** Set by the window: its own close (Main.kt). */
+    override var closeWindow: (() -> Unit)? = null
     override val widthCursor = androidx.compose.ui.input.pointer.PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.E_RESIZE_CURSOR))
 
     /** "Put on home": eumeter's family socket takes it and asks there. Offered while eumeter runs. */
@@ -1143,13 +1212,10 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val f = deskFolders.firstOrNull { it.uid == place.source.uid }?.let { File(it.path, place.entry.path) } ?: return null
         return Item(Loc("fs", f.absolutePath), f.name, false, place.entry.size, place.entry.modified, place.entry.mime)
     }
-    /** What eufiles itself is dragging just now, and since when — to tell its own drops from another app's. */
-    @Volatile private var dragging: Set<String> = emptySet()
-    @Volatile private var draggingAt = 0L
-
     /**
-     * SOMEWHERE TO DROP (DropRules decides): from eufiles itself or another app. The drop's action tells Ctrl: the
-     * desktop makes a drag a move unless Ctrl turns it into a copy.
+     * SOMEWHERE TO DROP (DropRules decides): from eufiles itself or another app. eufiles' own drag reads the keys
+     * held itself (FileDrag.keys: Ctrl copies, Shift moves). Another app's drag says them only as its action: GNOME's
+     * apps suggest copy, and move only with Shift held, so a move from another app is taken as Shift.
      */
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
     @Composable override fun dropTarget(into: Loc, onHover: (Boolean) -> Unit, onDrop: (com.eumeter.ui.filesmanager.Dropped) -> Boolean): androidx.compose.ui.Modifier {
@@ -1167,10 +1233,11 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                         .filter { it.exists() || Files.isSymbolicLink(it.toPath()) }
                     if (files.isEmpty()) return false
                     val paths = files.mapTo(HashSet()) { it.absolutePath }
-                    val ours = paths == dragging && System.currentTimeMillis() - draggingAt < 120_000
-                    val ctrl = event.action == androidx.compose.ui.draganddrop.DragAndDropTransferAction.Copy
+                    val ours = FileDrag.active && paths == FileDrag.paths
+                    val keys = if (ours) FileDrag.keys()
+                        else com.eumeter.ui.filesmanager.DropRules.Keys(shift = event.action == androidx.compose.ui.draganddrop.DragAndDropTransferAction.Move)
                     val items = files.map { f -> Item(Loc("fs", f.absolutePath), f.name, f.isDirectory, if (f.isDirectory) 0 else f.length(), f.lastModified()) }
-                    return drop.value(com.eumeter.ui.filesmanager.Dropped(items, fromEufiles = ours, keys = com.eumeter.ui.filesmanager.DropRules.Keys(ctrl = ctrl && ours)))
+                    return drop.value(com.eumeter.ui.filesmanager.Dropped(items, fromEufiles = ours, keys = keys))
                 }
             }
         }
@@ -1179,36 +1246,55 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
 
     /**
-     * Drag files: to a folder, tab or place in eufiles, or out to other apps (a file manager, an email, an editor),
-     * offered as a plain file list. Copy or move, as the desktop's drags are (Ctrl copies).
+     * Drag files: to a folder, tab or place in eufiles, or out to other apps — attached to an email, put in a
+     * document or a slide, uploaded by a page, copied by a file manager (FileDrag: what they read, the picture beside
+     * the pointer, copy unless Shift moves, as GNOME's apps drag). Several selected go together.
      */
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
-    @Composable override fun dragSource(items: () -> List<Item>): androidx.compose.ui.Modifier =
-        androidx.compose.ui.Modifier.dragAndDropSource(drawDragDecoration = {}) {
+    @Composable override fun dragSource(items: () -> List<Item>): androidx.compose.ui.Modifier {
+        // the card is drawn in the window's own colours and type, when the drag starts
+        val colors = androidx.compose.material3.MaterialTheme.colorScheme
+        val type = androidx.compose.material3.MaterialTheme.typography
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val look by androidx.compose.runtime.rememberUpdatedState(Triple(colors, type, density))
+        return androidx.compose.ui.Modifier.dragAndDropSource(drawDragDecoration = {}) {
             // A DRAG STARTS ONCE THE POINTER HAS REALLY MOVED (8 dp). Compose's own drag starts a mouse drag within a pixel, so a
             // click with the least tremble in it became a drag that went nowhere, and the file was never opened.
-            detectFileDrag {
-                val files = items().map { File(it.loc.path) }.filter { it.exists() || Files.isSymbolicLink(it.toPath()) }
+            detectFileDrag { ctrl, shift ->
+                val things = items()
+                val files = things.map { File(it.loc.path) }.filter { it.exists() || Files.isSymbolicLink(it.toPath()) }
                 if (files.isNotEmpty()) {
-                    dragging = files.mapTo(HashSet()) { it.absolutePath }; draggingAt = System.currentTimeMillis()
-                    startTransfer(androidx.compose.ui.draganddrop.DragAndDropTransferData(
-                        transferable = androidx.compose.ui.draganddrop.DragAndDropTransferable(FileListTransfer(files)),
-                        supportedActions = listOf(androidx.compose.ui.draganddrop.DragAndDropTransferAction.Move,
-                            androidx.compose.ui.draganddrop.DragAndDropTransferAction.Copy),
-                    ))
+                    val (c, t, d) = look
+                    val card = runCatching { FileDrag.card(things, c, t.bodyMedium, t.labelMedium, measurer, d) }.getOrNull()
+                    FileDrag.starting(files, ctrl, shift)
+                    val began = runCatching {
+                        startTransfer(androidx.compose.ui.draganddrop.DragAndDropTransferData(
+                            transferable = androidx.compose.ui.draganddrop.DragAndDropTransferable(FileListTransfer(files)),
+                            // all three offered, so Shift (move) and Ctrl+Shift (link) work anywhere; FileDrag makes copy the suggestion
+                            supportedActions = listOf(androidx.compose.ui.draganddrop.DragAndDropTransferAction.Copy,
+                                androidx.compose.ui.draganddrop.DragAndDropTransferAction.Move,
+                                androidx.compose.ui.draganddrop.DragAndDropTransferAction.Link),
+                        ))
+                    }.isSuccess
+                    if (began) FileDrag.started(card, d.density) else FileDrag.abandoned()
                 }
             }
         }
+    }
 
-    private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectFileDrag(start: () -> Unit) {
+    private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectFileDrag(start: (ctrl: Boolean, shift: Boolean) -> Unit) {
         val slop = 8 * density
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
             while (true) {
-                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                val e = awaitPointerEvent()
+                val c = e.changes.firstOrNull { it.id == down.id } ?: break
                 if (!c.pressed || c.isConsumed) break
-                if ((c.position - down.position).getDistance() > slop) { c.consume(); start(); break }
+                if ((c.position - down.position).getDistance() > slop) {
+                    c.consume(); start(e.keyboardModifiers.isCtrlPressed, e.keyboardModifiers.isShiftPressed); break
+                }
             }
         }
     }
@@ -1274,6 +1360,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     companion object {
         private const val DAY_MS = 24L * 60 * 60 * 1000
         private const val VERSION_DAYS = 30L
+        /** How long the first walk of the linked folders waits after the start: the window and its first folder come first. */
+        private const val START_WALK_MS = 4_000L
         private const val MASS_MIN = 200
         private const val MANIFEST = ".eufiles-backup.jsonl"
     }
@@ -1295,16 +1383,4 @@ fun pickDir(title: String): String? {
     }
     val ch = javax.swing.JFileChooser().apply { fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY; dialogTitle = title }
     return if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile.absolutePath else null
-}
-
-/** The AWT shape other desktop apps understand for "these files". */
-private class FileListTransfer(private val files: List<File>) : java.awt.datatransfer.Transferable {
-    private val uriList = java.awt.datatransfer.DataFlavor("text/uri-list;class=java.lang.String")
-    override fun getTransferDataFlavors() = arrayOf(java.awt.datatransfer.DataFlavor.javaFileListFlavor, uriList)
-    override fun isDataFlavorSupported(f: java.awt.datatransfer.DataFlavor) = f in transferDataFlavors
-    override fun getTransferData(f: java.awt.datatransfer.DataFlavor): Any = when (f) {
-        java.awt.datatransfer.DataFlavor.javaFileListFlavor -> files
-        uriList -> files.joinToString("\r\n") { it.toURI().toString() }
-        else -> throw java.awt.datatransfer.UnsupportedFlavorException(f)
-    }
 }

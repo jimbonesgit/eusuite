@@ -322,23 +322,39 @@ html[dir='rtl'] #toolbar-mobile-back.editmode-off {
 /* ── 2026-11-24 (Jim, on the installed app) ────────────────────────────── */
 /* The text caret: upstream draws it white in the dark theme, on the document's white page.
  * Black with a thin light edge: seen on any page or picture. */
+/* Pass 10 (Jim 2026-11-28: "why is euoffice so consistently acting like things need to be ballooned"):
+ * the caret is the system's width (GTK draws one logical pixel; this is 1.5 CSS px = 2 device px at
+ * GNOME's 133%) and shows on any page by inverting what is under it, as LibreOffice's does: no halo
+ * (did not work in Collabora's DOM; replaced in pass 12, below).
+ * The pointer over text is the system's own I-beam (the drawn one of passes 1-9 was 1.6x its height
+ * and twice its width at 133%). */
 @keyframes eu-blink {
-	from, to { background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8); }
-	50% { background: transparent; box-shadow: none; }
+	from, to { opacity: 1; }
+	50% { opacity: 0; }
 }
-.leaflet-cursor {
-	background: #000;
-	box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+/* Pass 12 (Jim 2026-11-29: "the cursor indicator of current position invisible again"): pass 10's
+ * difference blend never reached the slide. The caret sits in its own stacking context (.leaflet-cursor-
+ * container, position absolute, z-index 1000) above the tile canvas, so it blended with nothing and drew
+ * plain white: gone on a white slide or page. In Collabora's model the caret is a DOM bar over a canvas
+ * and takes its colour from --color-cursor-blink-background (black in the light theme, white in the dark,
+ * which assumes the page follows the theme; a slide keeps its own colours). branding.js (pass 12) sets
+ * that same variable on our own caret from the canvas pixels under it: black over light, white over
+ * dark; over a busy picture a one-device-pixel edge of the other colour is added. Same width as pass 10. */
+.leaflet-cursor.blinking-cursor {
+	width: 1.5px !important;
+	background: var(--color-cursor-blink-background) !important;
+	box-shadow: var(--eu-caret-edge, none) !important;
 }
 .blinking-cursor {
 	animation-name: eu-blink;
 }
-/* The mouse over text: an I-beam with both a dark line and a light edge, whatever the system's
- * pointer theme (a white one vanishes on a white page). */
-#document-canvas[style*="cursor: text"],
-.leaflet-interactive[style*="cursor: text"] {
-	cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3.5c1.6 0 3 .7 3 2 0-1.3 1.4-2 3-2M12 5.5v13M9 20.5c1.6 0 3-.7 3-2 0 1.3 1.4 2 3 2' stroke='%23fff' stroke-width='4'/%3E%3Cpath d='M9 3.5c1.6 0 3 .7 3 2 0-1.3 1.4-2 3-2M12 5.5v13M9 20.5c1.6 0 3-.7 3-2 0 1.3 1.4 2 3 2' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E") 12 12, text !important;
-}
+/* The start screen at the system's proportions: a header bar's height, sidebar rows as GNOME's
+ * (icon beside the word), list rows one line of padding (were 48, 92 and 62 px). */
+.backstage-header { height: 36px; }
+.backstage-sidebar { width: 9rem; }
+.backstage-sidebar-item { flex-direction: row !important; justify-content: flex-start !important; gap: 10px !important; padding: 7px 12px !important; }
+.backstage-sidebar-icon, .backstage-sidebar-icon svg { width: 22px !important; height: 22px !important; min-width: 22px !important; }
+.backstage-recent-document-name-cell, .backstage-recent-document-time-cell { padding-top: 7px; padding-bottom: 7px; }
 /* Sizes: the tabs, the toolbar's words and the panels' titles one step down (desktop). */
 @media (min-width: 900px) {
 	:root {
@@ -409,6 +425,24 @@ html[dir='rtl'] #toolbar-mobile-back.editmode-off {
 /* The animation pane: more rows in sight, the chosen one plain to see, its pictures drawn light. */
 #CustomAnimationsPanel .ui-treeview-entry { min-height: 24px !important; height: 24px; flex-shrink: 0; padding-block: 0 !important; border-radius: 6px; }
 #CustomAnimationsPanel #custom_animation_list .ui-treeview-expander-column { display: none; }
+/* Pass 8 (Jim 2026-11-25): a text box's paragraphs, one after another, are one row with a chevron, as in
+   PowerPoint; opened, each paragraph stands indented under it and can be dragged alone (CustomAnimationList.cxx) */
+#CustomAnimationsPanel #custom_animation_list .ui-treeview-expandable > .ui-treeview-expander-column {
+	display: flex; width: 16px; min-width: 16px; align-items: center; justify-content: center; cursor: pointer; margin-inline-end: 2px;
+}
+#CustomAnimationsPanel #custom_animation_list .ui-treeview-expandable > .ui-treeview-expander-column > .ui-treeview-expander {
+	display: block; width: 16px; height: 16px; position: relative;
+}
+#CustomAnimationsPanel #custom_animation_list .ui-treeview-expandable > .ui-treeview-expander-column > .ui-treeview-expander::before {
+	content: '\203A' !important; background: none !important; -webkit-mask: none !important; mask: none !important;
+	position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+	font: bold 16px/16px var(--cool-font); color: var(--color-primary); transition: transform 0.12s;
+}
+#CustomAnimationsPanel #custom_animation_list .ui-treeview-expandable[aria-expanded='true'] > .ui-treeview-expander-column > .ui-treeview-expander::before {
+	transform: rotate(90deg);
+}
+#CustomAnimationsPanel #custom_animation_list .ui-treeview-entry[aria-level='2'] { padding-inline-start: 34px !important; }
+#CustomAnimationsPanel #custom_animation_list .ui-treeview-entry[aria-level='1']:not(.ui-treeview-expandable) { padding-inline-start: 26px !important; }
 #CustomAnimationsPanel #custom_animation_list .ui-treeview-entry { padding-inline: 8px !important; }
 #CustomAnimationsPanel .ui-treeview-entry.selected,
 #CustomAnimationsPanel .ui-treeview-entry.selected:hover {
@@ -476,3 +510,143 @@ body:has(.eu-add-menu) .cooltip-text { display: none !important; }
 .eu-file-menu button:hover, .eu-file-menu button:focus-visible { background: var(--color-background-hover) !important; color: var(--color-primary); outline: none; }
 .eu-file-menu button small { color: var(--color-text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; max-width: 180px; }
 .eu-file-menu hr { border: 0; border-top: 1px solid var(--color-toolbar-border); margin: 6px 4px; width: auto; }
+
+/* Pass 8 (Jim 2026-11-25): a text box being resized shows its new frame (ShapeHandlesSection), never
+   its text stretched; the text is wrapped anew when the drag ends */
+#canvas-container .eu-scaling-text text { visibility: hidden !important; }
+
+/* ── THE FAMILY'S TABS (2026-11-27) ──────────────────────────────────────────
+ * One tab look for every app of the family (tester: "the tab consistency can
+ * 100% be improved … consistency is bigger than any existing one being
+ * prioritized"). The numbers are eu-look's EuTabs (EuTabStrip.kt), which
+ * eumeter, eufiles and euview draw with FamilyTabs; this dresses the window's
+ * HTML strip (upstream qtapp-tabstrip.css, which loads this file after its
+ * own) to the same: the band in `surface`; tabs 120 px wide, 32 px tall under
+ * a 4 px band (the Qt shell's 36), no gaps, a short line between two; the
+ * chosen tab the page's colour with 8 px top corners and 8 px feet curving
+ * out into the page (upstream's own shape, kept — it is the one the family
+ * took); `labelMedium` words (12 px, 500); a ✕ on every tab while there are
+ * two or more, a round 18 px ground under the pointer; a round 26 px +.
+ * Scoped to the strip's page (#strip is the tab list): the editor reads this
+ * file too. Delete the block to bring upstream's strip back.
+ */
+body:has(> #strip[role='tablist']) {
+	--strip-background: var(--color-background-dark); /* surface, both themes */
+	--strip-hover: var(--eu-tab-hover);
+	--eu-tab-hover: #EBE3D5;                          /* surfaceContainerHigh (light) */
+	--eu-tab-line: #D3C8B6;                           /* outlineVariant (light) */
+}
+[data-theme='dark'] body:has(> #strip[role='tablist']) {
+	--eu-tab-hover: #2E2820;
+	--eu-tab-line: #332C26;
+}
+#strip[role='tablist'] {
+	--tab-radius: 8px;
+	padding-top: 4px;
+	padding-inline-start: 10px;
+}
+#strip[role='tablist'] > .tab {
+	flex: 0 0 120px;
+	min-width: 120px;
+	max-width: 120px;
+	color: var(--color-text-light);
+}
+#strip[role='tablist'] > .tab + .tab {
+	background-image: linear-gradient(var(--eu-tab-line) 0 0);
+}
+#strip[role='tablist'] > .tab.active,
+#strip[role='tablist'] > .tab.active + .tab,
+#strip[role='tablist'] > .tab:hover,
+#strip[role='tablist'] > .tab:hover + .tab {
+	background-image: none;
+}
+#strip[role='tablist'] > .tab:hover:not(.active) {
+	background-color: var(--eu-tab-hover);
+	--close-color: transparent;
+}
+#strip[role='tablist'] > .tab.active {
+	flex: 0 0 calc(120px + 2 * var(--tab-radius));
+	min-width: calc(120px + 2 * var(--tab-radius));
+	max-width: calc(120px + 2 * var(--tab-radius));
+	color: var(--color-main-text);
+	--close-color: transparent;
+}
+#strip[role='tablist'] > .tab .content {
+	padding-inline: 12px 26px;
+}
+#strip[role='tablist'] > .tab.active .content {
+	padding: 0 calc(var(--tab-radius) + 26px) 0 calc(var(--tab-radius) + 12px);
+}
+/* no kind picture: the family's tabs are words (and at 120 px the name needs the room) */
+#strip[role='tablist'] > .tab .icon {
+	display: none;
+}
+#strip[role='tablist'] > .tab .title {
+	font-size: 12px;
+	font-weight: 500;
+	letter-spacing: 0.04em;
+}
+#strip[role='tablist'] > .tab .close {
+	visibility: visible;
+	width: 18px;
+	height: 18px;
+	inset-inline-end: 4px;
+	color: inherit;
+	background: transparent;
+	font-size: 15px;
+}
+#strip[role='tablist'] > .tab.active .close {
+	inset-inline-end: calc(var(--tab-radius) + 4px);
+}
+#strip[role='tablist'] > .tab .close:hover {
+	background: rgba(128, 128, 128, 0.25);
+	color: var(--color-main-text);
+}
+/* one tab: no ✕ (the family's rule: the last tab stays) */
+#strip[role='tablist']:not(:has(> .tab + .tab)) > .tab .close {
+	visibility: hidden;
+}
+/* Pass 12 (Jim 2026-11-29: "tabs also should have indicator like in powerpoint when a document is unsaved, we
+ * can use the classic eumeter orb"): upstream already marks a tab whose document has unsaved changes (the
+ * engine's .uno:ModifiedStatus → WebView::onDocumentModifiedStatusChanged → the tab's `modified`, drawn by
+ * tabstrip.js as `.title.modified`, upstream's own sign a trailing " *"). The sign is the family's orb (eu-look
+ * EuOrb.kt: cream → ArcHigh → GoldBright → AmberGlow, alpha 1.25·exp(-3.2t²)(1-t²), 33 stops) in the ✕'s place,
+ * as editors do (also with one tab, which has no ✕); the ✕ comes back while the pointer is on the tab. A save
+ * clears it. Undoing back to the saved text does what the engine says, which is what the close asks by too: since
+ * 2026-12-02 (layer_undo.py, the save point) Writer, Calc and Impress all call the document unchanged there (orb
+ * gone, close asks nothing). */
+#strip[role='tablist'] > .tab .title.modified::after {
+	content: none;
+}
+#strip[role='tablist'] > .tab:has(.title.modified):not(:hover) .close {
+	visibility: visible;
+	color: transparent;
+	--eu-orb: radial-gradient(circle closest-side, rgba(255,246,200,1.000) 0%, rgba(255,241,174,1.000) 3.125%, rgba(254,236,149,1.000) 6.25%, rgba(254,230,123,1.000) 9.375%, rgba(254,225,98,1.000) 12.5%, rgba(253,220,72,1.000) 15.62%, rgba(252,215,54,1.000) 18.75%, rgba(250,211,56,1.000) 21.88%, rgba(248,208,59,0.959) 25%, rgba(245,204,61,0.894) 28.12%, rgba(243,200,64,0.825) 31.25%, rgba(240,197,66,0.755) 34.38%, rgba(238,193,69,0.685) 37.5%, rgba(235,189,71,0.615) 40.62%, rgba(233,185,74,0.548) 43.75%, rgba(231,181,72,0.483) 46.88%, rgba(229,177,66,0.421) 50%, rgba(227,172,60,0.364) 53.12%, rgba(226,168,54,0.310) 56.25%, rgba(224,163,48,0.262) 59.38%, rgba(222,159,43,0.218) 62.5%, rgba(220,155,37,0.179) 65.62%, rgba(218,150,31,0.145) 68.75%, rgba(217,146,25,0.116) 71.88%, rgba(215,141,19,0.090) 75%, rgba(213,137,13,0.069) 78.12%, rgba(212,134,10,0.051) 81.25%, rgba(212,134,10,0.037) 84.38%, rgba(212,134,10,0.025) 87.5%, rgba(212,134,10,0.016) 90.62%, rgba(212,134,10,0.009) 93.75%, rgba(212,134,10,0.004) 96.88%, rgba(212,134,10,0.000) 100%);
+	background: var(--eu-orb);
+	background-size: 16px 16px;
+	background-position: center;
+	background-repeat: no-repeat;
+}
+/* On the light theme's near-white tab the orb's cream heart and thin rim fade into the ground: the same orb over
+ * a small disc of the palette's AmberGlowDim (#8A5500), which gives it an edge there (seen live). */
+:root:not([data-theme='dark']) #strip[role='tablist'] > .tab:has(.title.modified):not(:hover) .close {
+	background-image: var(--eu-orb), radial-gradient(circle closest-side, rgba(138, 85, 0, 0.6) 0 40%, rgba(138, 85, 0, 0) 56%);
+}
+#strip[role='tablist'] > #new-tab {
+	flex: 0 0 26px;
+	width: 26px;
+	height: 26px;
+	margin: 0 4px 0 6px;
+	color: var(--color-text-light);
+	font-size: 18px;
+}
+#strip[role='tablist'] > #new-tab::before {
+	background: var(--eu-tab-line);
+}
+
+/* Pass 10: the recent list's own controls (start screen, File menu) */
+.eu-recent-remove { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-inline-start: 10px; border-radius: 6px; color: var(--color-text-lighter, inherit); opacity: 0; cursor: pointer; font-size: 15px; line-height: 1; vertical-align: middle; }
+.backstage-recent-document-row:hover .eu-recent-remove, .eu-file-menu button:hover .eu-recent-remove, .eu-recent-remove:focus-visible { opacity: 0.8; }
+.eu-recent-remove:hover { opacity: 1; background: var(--color-background-dark); }
+.eu-recent-clear { margin: 8px 12px; border: 1px solid var(--color-toolbar-border); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; }
+.eu-file-menu .eu-recent-clear { width: auto !important; margin: 6px 10px !important; padding: 3px 10px !important; }

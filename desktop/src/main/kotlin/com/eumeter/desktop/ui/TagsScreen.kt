@@ -92,7 +92,7 @@ fun TagsScreen(store: DesktopStore) {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                OutlinedTextField(
+                com.eumeter.look.EuOutlinedTextField(
                     value = newTagText,
                     onValueChange = { newTagText = it },
                     placeholder = { Text("Tag name") },
@@ -189,7 +189,7 @@ private fun TagListItem(
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     ) {
         if (editing) {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = editText,
                 onValueChange = { editText = it },
                 singleLine = true,

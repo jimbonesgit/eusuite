@@ -7,7 +7,7 @@
  * travel; what they may do is decided on the window side.
  */
 
-const NAMES = ["Load", "Save", "Search", "Pin", "Unpin", "Edit", "Dismiss", "Undismiss", "Open", "Fill", "Folder"];
+const NAMES = ["Load", "Save", "Search", "Pin", "Unpin", "Edit", "Dismiss", "Undismiss", "Open", "Fill", "Folder", "Windows"];
 
 export class EubrowserNewtabChild extends JSWindowActorChild {
   handleEvent(e) {

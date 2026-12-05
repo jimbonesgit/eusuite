@@ -389,10 +389,10 @@ function unknownLabel(p) {
  * starts LOW (a strip at the bottom, nothing behind it blocked): tapping another place
  * swaps what it shows, with no closing step in between.
  *
- * opts: { query, units, areaName, full, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks, go }
+ * opts: { query, units, areaName, full, onClose, onToggle, onShare, onOpenOnComputer, onCopyAndOpen, onOpenUrl, geoLinks, go }
  * `go` (optional) is "Getting there", the first thing in the details — see goSection.
  */
-export function renderPlaceCard(container, result, { query, units, areaName, full = false, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks = false, go = null, likelyHere = [], hoursNote = '', here = [], saved = false, onSave = null, onCopyCoords = null, now = undefined, departures = null, compare = null }) {
+export function renderPlaceCard(container, result, { query, units, areaName, full = false, onClose, onToggle, onShare, onOpenOnComputer = null, onCopyAndOpen, onOpenUrl, geoLinks = false, go = null, likelyHere = [], hoursNote = '', here = [], saved = false, onSave = null, onCopyCoords = null, now = undefined, departures = null, compare = null }) {
   const p = result.place;
   const g = p.google || {};
   const stale = result.stale;
@@ -447,6 +447,8 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
         ...lbl(stripMode === 'bike' ? 'bike' : stripMode === 'transit' ? 'transit' : 'walk', (go.transitPlan?.busy || go.route?.busy) ? 'Finding…' : routeShown ? `${toMinutes(routeShown.seconds)} min` : 'Route')) : null,
       el('a', { class: `btn ${go ? 'text' : 'tonal'} with-icon`, dataset: { act: 'maps', how: handoff.how }, href: handoff.url, target: '_blank', rel: 'noopener', title: 'Open in Google Maps' }, ...lbl('openInNew', 'Google Maps')),
       el('button', { type: 'button', class: 'icon-btn', dataset: { act: 'share' }, 'aria-label': 'Share', title: 'Share', onClick: () => onShare?.(p) }, icon('share')),
+      // "Open on computer" (eusync's Nearby, Android app only): there only while it can go
+      onOpenOnComputer ? el('button', { type: 'button', class: 'icon-btn', dataset: { act: 'computer' }, 'aria-label': 'Open on computer', title: 'Open on computer', onClick: () => onOpenOnComputer(p) }, icon('openInNew')) : null,
       el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'more' }, 'aria-expanded': String(!!full), title: full ? 'Less' : 'More about this place', onClick: () => onToggle?.() }, ...lbl(full ? 'down' : 'up', full ? 'Less' : 'More')),
     ),
     el('div', { class: 'sheet-body card-details' },

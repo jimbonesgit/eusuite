@@ -173,6 +173,14 @@ class ClockConfigTest {
         assertEquals(0, ClockConfig.snoozesInNote(null))
     }
 
+    @Test fun `an old Quick timer metric is listed as a timer to keep or delete, never as a one-off that hides at rest`() {
+        val old = """{"timerMode":"countdown","timerSecs":300,"${FamilyClock.QUICK_KEY}":true}"""
+        val i = ClockConfig.itemOf("q", Kind.TIMER, "Quick timer", old, 0, 0, 1)
+        assertFalse(i.quick); assertEquals(300L, i.timerSecs)
+        // still kept off eumeter's home by its mark
+        assertTrue(FamilyClock.homeUnasked(old))
+    }
+
     @Test fun `summary describes plain times and counts the rest`() {
         assertEquals("Weekdays 07:30 · 1 other time", ClockConfig.summary(listOf(Time(7, 30, setOf(1, 2, 3, 4, 5))), 1))
         assertEquals("No time set", ClockConfig.summary(emptyList(), 0))

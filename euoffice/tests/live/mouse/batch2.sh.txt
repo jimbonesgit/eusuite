@@ -1,0 +1,24 @@
+# batch2.sh: pass 13's live checks on my build (bundle + engine), real pointer; results to batch2.txt and b2_*.png
+cd ~/Documents/GitHub/euoffice-collabora/perf/mouse
+export ENG=~/Documents/GitHub/euoffice-collabora/src/engine/instdir/program
+S(){ node q.mjs '__euState()' | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k:d.get(k) for k in ["cursor","under","caret","sel","rect","ctx","type","ids","frames","tab"]})'; }
+R(){ node q.mjs "JSON.stringify((app.definitions.graphicSelection.extraInfo&&app.definitions.graphicSelection.extraInfo.ObjectRectangles||[]).map(r=>r.slice(0,4).map(v=>Math.round(v/app.twipsToPixels/567*100)/100)))"; }
+P(){ python3 ptr.py "$@"; }
+crop(){ python3 -c "from PIL import Image; Image.open('$1').crop(($2)).save('$1'.replace('.png','_c.png'))"; }
+H(){ bash handles.sh | grep "$1 " | cut -d' ' -f2-; }
+bash ../mouse/run.sh mine ~/Documents/GitHub/euoffice-collabora/perf/home/Documents/mouse_test.pptx 22
+node q.mjs "$(cat probe.js)"; node q.mjs "[...document.querySelectorAll('button')].filter(b=>/^\s*(Skip|Later)\s*$/.test(b.textContent)).forEach(x=>x.click()); 1"
+echo "== multi"; P k ffe1 c $(bash at.sh 6 7) w 0.5 down ffe3 c $(bash at.sh 15 6.5) up ffe3 w 0.8; S; P s $PWD/b2_multi.png; crop b2_multi.png 400,500,1300,760
+read X Y <<< "$(H shape-handle-7)"; echo "corner at $X $Y"; P d $X $Y $(echo "$X+44"|bc) $(echo "$Y+22"|bc) w 1.2; S; R
+P k ffe1 k ffe3+7a w 1.2; echo "undo"; R
+echo "== nudge"; P k ffe1 k ff1b w 0.3 c $(bash at.sh 22.5 6.5) w 0.6; S; P k ffe1 k ff53 w 0.25 k ff53 w 0.25 k ff53 w 0.25 k ff53 w 0.25 k ff53 w 0.4; S; P k ffe1 k ffe3+7a w 1; echo "after one undo"; S; P k ffe1 k ffe3+7a w 1; echo "after two undos"; S
+echo "== paste"; P k ffe1 k ff1b w 0.3 c $(bash at.sh 22.5 6.5) w 0.6 k ffe3+63 w 0.6 k ffe3+76 w 1.5; S; node q.mjs "app.map.setPart(1); 1"; sleep 1.5; P k ffe1 k ffe3+76 w 1.5; S; P k ffe1 k ffe3+7a w 1; node q.mjs "app.map.setPart(0); 1"; sleep 1.5; P k ffe1 k ffe3+7a w 1
+echo "== overflow"; node q.mjs "app.map.setPart(1); 1"; sleep 1.5; P k ffe1 k ff1b w 0.3 d 362 468 485 468 $PWD/b2_overflow.png w 0.8; S; crop b2_overflow.png 400,500,1000,700
+echo "== edit handles"; node q.mjs "app.map.setPart(0); 1"; sleep 1.5; P k ffe1 k ff1b w 0.3 c $(bash at.sh 7 12.7) w 0.8; S; P s $PWD/b2_edit.png; crop b2_edit.png 400,700,1300,920
+read X Y <<< "$(H shape-handle-7)"; P d $X $Y $(echo "$X+40"|bc) $(echo "$Y+20"|bc) w 1; S
+echo "== rotation pointer"; read X Y <<< "$(H shape-handle-rotation)"; P m 900 300 m $X $Y w 0.6 s $PWD/b2_rot.png; S; crop b2_rot.png "int($X*4/3)-60,int($Y*4/3)-60,int($X*4/3)+60,int($Y*4/3)+60"
+echo "== context menu"; N0=$(node q.mjs "app.definitions.graphicSelection.extraInfo ? 1 : 0"); P k ffe1 k ff1b w 0.3 k ff1b w 0.3 c $(bash at.sh 22.5 6.5) w 0.5 k ffe3+63 w 0.5 k ff1b; read X Y <<< "$(bash at.sh 32 17.5)"; P r $X $Y w 0.8 s $PWD/b2_menu.png c $X $Y w 1.2 s $PWD/b2_menu_after.png; P c $(bash at.sh 22.5 6.5) w 0.6; R
+echo "== crop"; node q.mjs "app.map.setPart(4); 1"; sleep 1.5; P k ffe1 k ff1b w 0.3 c $(bash at.sh 14 9) w 0.6; node q.mjs "app.map.sendUnoCommand('.uno:Crop'); 1"; sleep 1; S
+read X Y <<< "$(H shape-handle-4)"; P d $X $Y $(echo "$X-60"|bc) $Y $PWD/b2_crop1.png w 1.2 s $PWD/b2_crop1_up.png; S
+read X Y <<< "$(H shape-handle-4)"; P d $X $Y $(echo "$X+120"|bc) $Y $PWD/b2_crop2.png w 1.2 s $PWD/b2_crop2_up.png; S
+echo done

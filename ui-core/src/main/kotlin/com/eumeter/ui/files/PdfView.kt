@@ -326,7 +326,7 @@ private fun GoToPage(count: Int, current: Int, onDismiss: () -> Unit, go: (Int) 
         onDismissRequest = onDismiss,
         title = { Text("Go to page") },
         text = {
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = text, onValueChange = { text = it.filter(Char::isDigit).take(6) },
                 singleLine = true, label = { Text("1 – $count") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

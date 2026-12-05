@@ -115,6 +115,12 @@ interface FilesHost {
      */
     val canOpenWith: Boolean get() = false
     fun shareItems(items: List<Item>) {}
+    /**
+     * The person's other device by eusync's Nearby (docs/DEVICE_LINK.md L2): "Send to computer" on the phone,
+     * "Send to phone" on the computer; null while Nearby doesn't carry files here (then nothing is offered).
+     */
+    val sendAcrossLabel: String? get() = null
+    fun sendAcross(items: List<Item>) {}
     fun newFolder(dir: Loc, name: String) {}
     /** Copy (or move) [items] into [into]; never over an existing name. */
     fun paste(items: List<Item>, into: Loc, move: Boolean) {}
@@ -229,6 +235,8 @@ interface FilesHost {
     val systemStarred: List<Bookmark> get() = emptyList()
     /** The open tabs are kept and reopened, and the strip always shows (a computer). */
     val keepsTabs: Boolean get() = false
+    /** The last tab's ✕: what closing the window does (a computer); null where the last tab stays (the phone). */
+    val closeWindow: (() -> Unit)? get() = null
     /** The pointer over an edge that drags sideways; null where there is none. */
     val widthCursor: androidx.compose.ui.input.pointer.PointerIcon? get() = null
 
@@ -250,6 +258,12 @@ interface FilesHost {
     fun locOfPath(text: String): Loc? = null
     /** Something that changes when [loc]'s contents do (a folder's modified time), so open listings follow changes made elsewhere. */
     fun changeStamp(loc: Loc): Long? = null
+    /**
+     * Told the moment [loc]'s contents change (a file made, gone, renamed or written — the desktop's inotify, as GNOME's
+     * Files follows a folder), [onChange] called from any thread; close the handle to stop. Null where it can't be
+     * followed so (a network place): the open listing then looks at [changeStamp] every few seconds instead.
+     */
+    fun watch(loc: Loc, onChange: () -> Unit): AutoCloseable? = null
     /** Open a terminal in [dir] (desktop). */
     fun openTerminal(dir: Loc) {}
     val canTerminal: Boolean get() = false

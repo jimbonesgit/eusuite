@@ -15,4 +15,6 @@
     <string name="eu_share">共有</string>
     <!-- Settings › Theme: the family's three words, Dark · Light · As the phone (eu-look EuTheme); the app module reads it -->
     <string name="eu_theme_as_phone">端末と同じ</string>
+    <!-- Opening a document from another app: the phone too full for the editor's copy (EuofficeOpen.java) -->
+    <string name="eu_open_no_space">この文書を開くための空き容量が足りません。必要: %1$s、空き: %2$s。</string>
 </resources>

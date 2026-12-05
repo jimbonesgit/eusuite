@@ -45,6 +45,23 @@ object Upcoming {
     fun next(listing: FamilyClock.Listing?, now: Long): Occurrence? =
         listing?.items.orEmpty().flatMap { nexts(it) }.filter { it.at >= now }.minWithOrNull(compareBy({ it.at }, { it.title.lowercase() }))
 
+    /**
+     * OVERDUE, NEVER NEXT YEAR (Jim, 2026-11-30): a dated one-off whose
+     * moment has passed is still to be done — the moment it was for, or
+     * null (a repeat, a one-off that is only a time of day, or still ahead).
+     * eumeter takes a reminder out of its list once it is marked done, so
+     * one still listed with a passed day is overdue.
+     */
+    fun overdueAt(t: FamilyClock.Time?, now: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Long? {
+        if (t == null || !t.once) return null
+        val day = t.date ?: return null
+        val at = runCatching {
+            val p = day.split("-").map { it.trim().toInt() }
+            java.util.Calendar.getInstance(zone).apply { clear(); set(p[0], p[1] - 1, p[2], t.hour, t.minute, 0) }.timeInMillis
+        }.getOrNull() ?: return null
+        return at.takeIf { it <= now }
+    }
+
     private fun hhmm(at: Long, zone: java.util.TimeZone): String {
         val c = java.util.Calendar.getInstance(zone).apply { timeInMillis = at }
         return "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))

@@ -58,13 +58,40 @@ const val EXTRA_ROWS_MAX = 6
  * tiles). A tile that is not in the map is not on the page — and is listed to
  * be put back. Pure: cells in, cells out.
  *
- * The functions here know nothing of places: the store keeps one
+ * EVERY TILE HAS ITS PLACE (Jim, 2026-12-03: "each tile to be for its own
+ * location … current location graph big center than like other fav places
+ * just current temp or other metrics as a grid below it"). A tile is kept
+ * under its kind's key ("graph") while it shows the page's own place — every
+ * arrangement made before is that, unchanged — or under the kind's key and a
+ * saved place's page id ("head@52.52_13.40", "graph@here": [keyOf]) while it
+ * shows that place, on whichever page it stands. So one page may hold tiles
+ * of several places, each kind at most once per place. Kept in the very
+ * lines it always was (FolderLayout's, the name after the tab): nothing to
+ * migrate; an older euweather reading a tile of another place skips it.
+ *
+ * The functions here know nothing of the saved places: the store keeps one
  * arrangement for every place and, where the person asked, one for a page
- * of its own (shared/Store.kt).
+ * of its own, and takes a removed place's tiles off them (shared/Store.kt).
  */
 object Arrangement {
-    /** Every tile, in the suggested order: tile i is box i for the placement rules. */
-    val keys: List<String> = PageTile.entries.map { it.key }
+    /** Between a tile's kind and the page id of the place it shows. */
+    const val AT = '@'
+
+    /** The tile kept as [key]: its kind, or null for none there is. */
+    fun tileOf(key: String): PageTile? = PageTile.of(key.substringBefore(AT))
+
+    /** The page id of the place the tile kept as [key] shows; null = the page's own place. */
+    fun placeOf(key: String): String? = key.substringAfter(AT, "").ifEmpty { null }
+
+    /** The key of [t] showing the place of page [page] (null: the page's own place). */
+    fun keyOf(t: PageTile, page: String?): String = if (page == null) t.key else "${t.key}$AT$page"
+
+    /** A tile's id on the grids (the edit grid, the page's layout): the same for the same tile, whatever else is on the page. */
+    fun idOf(key: String): Long = key.hashCode().toLong() and 0x7fffffffL
+
+    /** The tiles of [cells] in a fixed order (the kinds in the suggested order, the page's own place first): the placement rules' order. */
+    fun order(cells: Map<String, Cell>): List<String> =
+        cells.keys.filter { tileOf(it) != null }.sortedWith(compareBy({ tileOf(it)!!.ordinal }, { placeOf(it) ?: "" }))
 
     /** The suggested arrangement: every tile, the full width, in the order of the page as it has always been. */
     val suggested: Map<String, Cell> = run {
@@ -80,9 +107,11 @@ object Arrangement {
     fun rowsFor(t: PageTile, asked: Int): Int =
         if (t == PageTile.GRAPH) asked.coerceIn(GRAPH_ROWS_MIN, GRAPH_ROWS_MAX) else asked.coerceIn(t.rows, t.rows + EXTRA_ROWS_MAX)
 
-    /** The rows the person has given [t] beyond the suggested ones (none for the graph: its rows are its plot's height). */
-    fun extraRows(cells: Map<String, Cell>, t: PageTile): Int =
-        if (t == PageTile.GRAPH) 0 else ((cells[t.key]?.rowSpan ?: t.rows) - t.rows).coerceIn(0, EXTRA_ROWS_MAX)
+    /** The rows the person has given the tile [key] beyond the suggested ones (none for the graph: its rows are its plot's height). */
+    fun extraRows(cells: Map<String, Cell>, key: String): Int {
+        val t = tileOf(key) ?: return 0
+        return if (t == PageTile.GRAPH) 0 else ((cells[key]?.rowSpan ?: t.rows) - t.rows).coerceIn(0, EXTRA_ROWS_MAX)
+    }
 
     /** The fewest columns [t] may take on a grid [widthDp] wide: never narrower than it can be read. */
     fun minCols(t: PageTile, widthDp: Float): Int =
@@ -97,10 +126,10 @@ object Arrangement {
     fun normal(cells: Map<String, Cell>): Map<String, Cell> {
         val known = LinkedHashMap<String, Cell>()
         for ((k, c) in cells) {
-            val t = PageTile.of(k) ?: continue
+            val t = tileOf(k) ?: continue
             known[k] = FolderLayout.clamp(c.copy(rowSpan = rowsFor(t, c.rowSpan), page = 0))
         }
-        val present = keys.filter { it in known }
+        val present = order(known)
         val placed = FolderLayout.place(present, known)
         val up = GridEdit.closeEmptyRows(FolderLayout.boxes(present, placed))
         val out = LinkedHashMap<String, Cell>()
@@ -110,16 +139,15 @@ object Arrangement {
 
     /** [key] dropped at ([col], [row]): eumeter's move, the tiles it covers bumped to the nearest free cells. */
     fun moved(cells: Map<String, Cell>, key: String, col: Int, row: Int): Map<String, Cell> {
-        val present = keys.filter { it in cells }
-        return normal(FolderLayout.dropped(present, cells, key, col, row))
+        return normal(FolderLayout.dropped(order(cells), cells, key, col, row))
     }
 
     /** [key] resized to [colSpan] × [rowSpan], within its limits ([minCols] on a grid [widthDp] wide, [rowsFor]). */
     fun resized(cells: Map<String, Cell>, key: String, colSpan: Int, rowSpan: Int, widthDp: Float): Map<String, Cell> {
-        val t = PageTile.of(key) ?: return cells
+        val t = tileOf(key) ?: return cells
         val me = cells[key] ?: return cells
         val cs = colSpan.coerceIn(minCols(t, widthDp), GRID_COLUMNS)
-        val present = keys.filter { it in cells }
+        val present = order(cells)
         // Narrower than the grid from a column it no longer fits at: clamp moves it left (FolderLayout.clamp).
         return normal(FolderLayout.resized(present, cells + (key to me.copy(col = me.col.coerceAtMost(GRID_COLUMNS - cs))), key, cs, rowsFor(t, rowSpan)))
     }
@@ -127,15 +155,36 @@ object Arrangement {
     /** [key] taken off the page; what stood under it closes up. */
     fun removed(cells: Map<String, Cell>, key: String): Map<String, Cell> = normal(cells - key)
 
-    /** [key] put back: at the foot of the page, the full width, to be moved from there. */
+    /** [key] put back (or added: a tile of another place): at the foot of the page, the full width, to be moved from there. */
     fun added(cells: Map<String, Cell>, key: String): Map<String, Cell> {
-        val t = PageTile.of(key) ?: return cells
+        val t = tileOf(key) ?: return cells
         if (key in cells) return cells
         return normal(cells + (key to Cell(0, FolderLayout.rows(cells), GRID_COLUMNS, t.rows)))
     }
 
-    /** The tiles that are not on the page, in the suggested order. */
-    fun off(cells: Map<String, Cell>): List<PageTile> = PageTile.entries.filter { it.key !in cells }
+    /**
+     * The tile [key] made to show the place of page [page] instead (null: the page's own place), where it stands and
+     * at its size. Unchanged when that place already has a tile of that kind here.
+     */
+    fun retargeted(cells: Map<String, Cell>, key: String, page: String?): Map<String, Cell> {
+        val t = tileOf(key) ?: return cells
+        val c = cells[key] ?: return cells
+        val to = keyOf(t, page)
+        if (to == key || to in cells) return cells
+        val out = LinkedHashMap<String, Cell>()
+        for ((k, v) in cells) if (k == key) out[to] = c else out[k] = v
+        return normal(out)
+    }
+
+    /** [cells] without the tiles showing the place of page [page] (the place was removed); what stood under them closes up. */
+    fun withoutPlace(cells: Map<String, Cell>, page: String): Map<String, Cell> =
+        if (cells.keys.none { placeOf(it) == page }) cells else normal(cells.filterKeys { placeOf(it) != page })
+
+    /** The tiles of the page's own place that are not on the page, in the suggested order. */
+    fun off(cells: Map<String, Cell>): List<PageTile> = offFor(cells, null)
+
+    /** The tiles of the place of page [page] (null: the page's own) that are not on the page, in the suggested order. */
+    fun offFor(cells: Map<String, Cell>, page: String?): List<PageTile> = PageTile.entries.filter { keyOf(it, page) !in cells }
 
     // ── Kept as one string: nothing at all while the page is the suggested one (so the suggestion can
     // still be bettered for whoever never arranged), "-" for a page with nothing on it, else FolderLayout's lines. ──
@@ -158,9 +207,9 @@ object Arrangement {
      * suggested arrangement comes back as it is at any width: the page as it
      * has always been. In reading order.
      */
-    fun drawn(cells: Map<String, Cell>, widthDp: Float): Map<PageTile, Cell> {
-        val all = cells.mapNotNull { (k, c) -> PageTile.of(k)?.let { it to c } }.sortedWith(compareBy({ it.second.row }, { it.second.col }))
-        val out = LinkedHashMap<PageTile, Cell>()
+    fun drawn(cells: Map<String, Cell>, widthDp: Float): Map<String, Cell> {
+        val all = cells.mapNotNull { (k, c) -> tileOf(k)?.let { k to c } }.sortedWith(compareBy({ it.second.row }, { it.second.col }))
+        val out = LinkedHashMap<String, Cell>()
         var shift = 0       // the rows that bands taken apart above have added
         var i = 0
         while (i < all.size) {
@@ -168,11 +217,11 @@ object Arrangement {
             var j = i + 1
             while (j < all.size && all[j].second.row < end) { end = maxOf(end, all[j].second.row + all[j].second.rowSpan); j++ }
             val band = all.subList(i, j)
-            if (band.any { (t, c) -> c.colSpan < minCols(t, widthDp) }) {
+            if (band.any { (k, c) -> c.colSpan < minCols(tileOf(k)!!, widthDp) }) {
                 var row = all[i].second.row + shift
-                for ((t, c) in band) { out[t] = Cell(0, row, GRID_COLUMNS, c.rowSpan); row += c.rowSpan }
+                for ((k, c) in band) { out[k] = Cell(0, row, GRID_COLUMNS, c.rowSpan); row += c.rowSpan }
                 shift = row - end
-            } else for ((t, c) in band) out[t] = c.copy(row = c.row + shift)
+            } else for ((k, c) in band) out[k] = c.copy(row = c.row + shift)
             i = j
         }
         return out

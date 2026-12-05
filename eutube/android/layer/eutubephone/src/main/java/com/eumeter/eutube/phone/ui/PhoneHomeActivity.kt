@@ -1,0 +1,342 @@
+package com.eumeter.eutube.phone.ui
+
+import android.app.Activity
+import android.app.UiModeManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Typeface
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.eumeter.eutube.phone.R
+import com.eumeter.eutube.phone.core.Card
+import com.eumeter.eutube.phone.core.HomeModel
+import com.eumeter.eutube.phone.core.HomeState
+import com.eumeter.eutube.phone.core.PhoneData
+import com.eumeter.eutube.phone.core.Arrangement
+import com.eumeter.eutube.phone.core.OpenIn
+import com.eumeter.eutube.phone.core.Place
+import com.eumeter.eutube.phone.core.Section
+import com.eumeter.eutube.phone.core.Shape
+import com.eumeter.eutube.phone.core.Source
+import com.eumeter.eutube.phone.core.SourceKind
+import com.eumeter.eutube.phone.core.SourceModel
+import com.eumeter.eutube.phone.core.SourceState
+import com.eumeter.eutube.phone.core.Sources
+import com.eumeter.eutube.phone.data.PhoneStore
+import com.eumeter.eutube.phone.data.SmartTubeData
+import com.eumeter.eutube.phone.data.WebFetch
+import com.eumeter.eutube.phone.ui.Look.show
+
+/**
+ * eutube on a phone: home. A bar (the name, refresh, search), the sections as chips, and the
+ * open section's shelves from SmartTube's data layer: rows that scroll sideways, or one grid when
+ * the section is a single run of videos. Every rule is core/HomeModel; this only draws its state.
+ * After YouTube's sections come the person's own sources (core/Sources.kt, core/SourceModel), each
+ * a chip like the rest, and a last chip to add or arrange them.
+ *
+ * It is the app's launcher entry. On a TV, or anything without a touch screen, it hands over at
+ * once to SmartTube's own interface, which is made for a remote.
+ */
+class PhoneHomeActivity : Activity() {
+    private lateinit var model: HomeModel
+    private lateinit var list: RecyclerView
+    private lateinit var spinner: ProgressBar
+    private lateinit var message: TextView
+    private lateinit var again: TextView
+    private lateinit var outside: TextView
+    private lateinit var chips: LinearLayout
+    private lateinit var sources: Sources
+    private lateinit var sourceModel: SourceModel
+    /** The source open instead of one of YouTube's sections; null while a section is. */
+    private var openSource: Source? = null
+    private var section = Section.HOME
+    private lateinit var store: PhoneStore
+    private lateinit var arrangement: Arrangement
+    private lateinit var inside: TextView
+    /** How the open place draws its shelves (core/Arrangement.kt); the person's choice per place. */
+    private var shape = Shape.AUTO
+    private var nothingShown = false
+    private var arrangedAs: String? = null
+    private val shelves = ShelfAdapter(::play) { model.reachedEnd(it) }
+    private lateinit var grid: CardAdapter
+    private var showingGrid = false
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        if (isTv(this)) {
+            startActivity(Intent().setClassName(packageName, TV_ENTRY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish()
+            return
+        }
+        grid = CardAdapter(wide = true, cardWidth = ViewGroup.LayoutParams.MATCH_PARENT, onOpen = ::play)
+        setContentView(build())
+        val data: PhoneData = dataFor(this)
+        model = HomeModel(data, ::draw)
+        store = PhoneStore(this)
+        sources = Sources(store)
+        arrangement = Arrangement(store)
+        arrangedAs = store.read(Arrangement.KEY)
+        sourceModel = SourceModel(fetchOverride ?: WebFetch, ::drawSource)
+        val shown = arrangement.shown(sources.list)
+        val savedKey = saved?.getString(KEY_SOURCE)?.let { "s:$it" } ?: saved?.getString(KEY_SECTION)?.let { "y:$it" }
+        openPlace(shown.firstOrNull { it.key == savedKey } ?: shown.firstOrNull())
+    }
+
+    /** A place of home as the person arranged it; null when they hid every one. */
+    private fun openPlace(place: Place?, visit: Boolean = false) {
+        nothingShown = place == null
+        shape = place?.shape ?: Shape.AUTO
+        when {
+            place?.source != null -> { open(place.source); if (visit) visit(place.source) }
+            place?.section != null -> open(place.section)
+            else -> { model.close(); sourceModel.close(); openSource = null; drawChips(); drawNothing() }
+        }
+    }
+
+    private fun drawNothing() {
+        spinner.show(false); list.show(false); again.show(false); outside.show(false); inside.show(false)
+        message.show(true)
+        message.text = getString(R.string.eutubephone_all_hidden)
+    }
+
+    /** A page source tapped: it opens where the person said that source opens; "ask" leaves both buttons on screen. */
+    private fun visit(source: Source) {
+        if (source.kind != SourceKind.PAGE) return
+        when (source.open) {
+            OpenIn.HERE -> PhonePageActivity.open(this, source.address, source.name)
+            OpenIn.BROWSER -> Look.openOutside(this, source.address)
+            // Asked each time: a small chooser, and nothing opens until the person chose.
+            OpenIn.ASK -> android.app.AlertDialog.Builder(this).setTitle(source.name)
+                .setItems(arrayOf<CharSequence>(getString(R.string.eutubephone_open_in_eutube), getString(R.string.eutubephone_open_in_my_browser))) { _, which ->
+                    if (which == 0) PhonePageActivity.open(this, source.address, source.name) else Look.openOutside(this, source.address)
+                }.show()
+        }
+    }
+
+    private fun open(wanted: Section) {
+        sourceModel.close()
+        openSource = null
+        section = wanted
+        drawChips()
+        model.open(wanted)
+    }
+
+    private fun open(source: Source) {
+        model.close()
+        openSource = source
+        drawChips()
+        sourceModel.open(source)
+    }
+
+    /** Back from the sources screen: the list may have changed under the chips, or under what is open. */
+    override fun onResume() {
+        super.onResume()
+        if (!::sources.isInitialized) return
+        val before = sources.list
+        sources = Sources(store)
+        board?.fill()                                 // back from the list screen: the tiles as they now are
+        val arranged = store.read(Arrangement.KEY)
+        if (sources.list == before && arranged == arrangedAs) return
+        arrangedAs = arranged
+        // What is open stays open if it is still shown, as it now is; otherwise the first place shown.
+        val shown = arrangement.shown(sources.list)
+        val key = openSource?.let { Arrangement.key(it) } ?: Arrangement.key(section)
+        val still = shown.firstOrNull { it.key == key }?.takeIf { !nothingShown }
+        if (still != null && still.source == openSource && still.shape == shape) drawChips() else openPlace(still ?: shown.firstOrNull())
+    }
+
+    // ── arranging home, on home ──
+    private var board: ArrangeBoard? = null
+
+    /** Home becomes a board of tiles, one per place, until Done (ui/ArrangeBoard). */
+    private fun arrange() {
+        if (board != null) return
+        val made = ArrangeBoard(this, arrangement, { sources.list }, { place -> place.source?.name ?: getString(SECTION_NAMES.getValue(place.section!!)) }) { arranged() }
+        board = made
+        addContentView(made, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        made.post { made.fill() }
+    }
+
+    private fun arranged() {
+        val made = board ?: return
+        board = null
+        (made.parent as? ViewGroup)?.removeView(made)
+        onResume()                                    // home as it now is arranged
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() { val made = board; if (made != null) made.back() else super.onBackPressed() }
+
+    private fun refresh() { if (openSource != null) sourceModel.refresh() else model.refresh() }
+
+    private fun build(): View {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
+
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Look.dp(context, 16), 0, Look.dp(context, 4), 0) }
+        // The name in plain type: there is no eutube mark yet.
+        bar.addView(Look.text(this, 20f).apply { text = applicationInfo.loadLabel(packageManager); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(Look.icon(this, R.drawable.eutubephone_tv, R.string.eutubephone_play_on_tv) { startActivity(Intent(this, PhoneRemoteActivity::class.java)) })
+        bar.addView(Look.icon(this, R.drawable.eutubephone_refresh, R.string.eutubephone_refresh) { refresh() })
+        bar.addView(Look.icon(this, R.drawable.eutubephone_search, R.string.eutubephone_search) { startActivity(Intent(this, PhoneSearchActivity::class.java)) })
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 56)))
+
+        chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(Look.dp(context, 12), Look.dp(context, 4), Look.dp(context, 12), Look.dp(context, 8)) }
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val body = FrameLayout(this)
+        list = RecyclerView(this).apply { clipToPadding = false; setPadding(0, 0, 0, Look.dp(context, 24)) }
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+                val manager = view.layoutManager as? GridLayoutManager ?: return
+                // More of a grid is more of its one shelf; a grid made of several shelves (the person's choice) shows what arrived.
+                if (showingGrid && openSource == null && (model.state as? HomeState.Shown)?.shelves?.size == 1 && manager.findLastVisibleItemPosition() >= grid.itemCount - 4) model.reachedEnd(0)
+            }
+        })
+        body.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        spinner = ProgressBar(this)
+        body.addView(spinner, FrameLayout.LayoutParams(Look.dp(this, 40), Look.dp(this, 40), Gravity.CENTER))
+        val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(Look.dp(context, 32), 0, Look.dp(context, 32), 0) }
+        message = Look.text(this, 16f, R.color.eutubephone_text_muted).apply { gravity = Gravity.CENTER; setTextIsSelectable(true) }
+        again = Look.button(this, getString(R.string.eutubephone_try_again)) { refresh() }
+        outside = Look.button(this, getString(R.string.eutubephone_open_in_browser)) { openSource?.let { Look.openOutside(this, it.address) } }
+        outside.show(false)
+        inside = Look.button(this, getString(R.string.eutubephone_open_here)) { openSource?.let { PhonePageActivity.open(this, it.address, it.name) } }
+        inside.show(false)
+        stack.addView(message)
+        stack.addView(again, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhoneHomeActivity, 16) })
+        stack.addView(inside, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhoneHomeActivity, 16) })
+        stack.addView(outside, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhoneHomeActivity, 12) })
+        body.addView(stack, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        return root
+    }
+
+    /** YouTube's sections, then the person's sources in their order, then the chip that adds and arranges them. */
+    private fun drawChips() {
+        chips.removeAllViews()
+        fun add(chip: View) = chips.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Look.dp(this@PhoneHomeActivity, 8); topMargin = Look.dp(this@PhoneHomeActivity, 6); bottomMargin = Look.dp(this@PhoneHomeActivity, 6) })
+        val arrange = { arrange() }
+        for (place in arrangement.shown(sources.list)) {
+            val on = !nothingShown && (if (place.source != null) openSource?.id == place.source.id else openSource == null && place.section == section)
+            val label = place.source?.name ?: getString(SECTION_NAMES.getValue(place.section!!))
+            // A tap opens the place (a page source again opens its page); holding any chip arranges home.
+            add(Look.chip(this, label, on) { if (!on || place.source?.kind == SourceKind.PAGE) openPlace(place, visit = true) }.apply { setOnLongClickListener { arrange(); true } })
+        }
+        add(Look.chip(this, "+", false) { startActivity(Intent(this, PhoneSourcesActivity::class.java)) }.apply { contentDescription = getString(R.string.eutubephone_sources_title) })
+        add(Look.chip(this, getString(R.string.eutubephone_arrange), false) { arrange() })
+    }
+
+    private fun draw(state: HomeState) {
+        if (openSource != null || nothingShown) return
+        outside.show(false); inside.show(false)
+        spinner.show(state is HomeState.Loading)
+        message.show(state is HomeState.Empty || state is HomeState.Failed)
+        again.show(state is HomeState.Failed)
+        list.show(state is HomeState.Shown)
+        when (state) {
+            is HomeState.Shown -> if (Arrangement.asGrid(shape, state.shelves.size, state.arriving)) drawGrid(if (state.shelves.size == 1) state.shelves[0].cards else com.eumeter.eutube.phone.core.newCards(emptyList(), state.shelves.flatMap { it.cards })) else drawRows(state)
+            is HomeState.Empty -> message.text = getString(R.string.eutubephone_nothing_here)
+            is HomeState.Failed -> message.text = state.message
+            HomeState.Loading -> Unit
+        }
+    }
+
+    /** One of the person's sources: its entries as one grid of cards, or what can be said and done instead. */
+    private fun drawSource(state: SourceState) {
+        val source = openSource ?: return
+        spinner.show(state is SourceState.Loading)
+        list.show(state is SourceState.Shown)
+        message.show(state !is SourceState.Loading && state !is SourceState.Shown)
+        again.show(state is SourceState.Failed)
+        outside.show(state is SourceState.Failed || state is SourceState.NotAFeed || state is SourceState.Page)
+        inside.show(state is SourceState.NotAFeed || state is SourceState.Page)
+        when (state) {
+            is SourceState.Shown -> drawGrid(state.cards)
+            SourceState.Empty -> message.text = getString(R.string.eutubephone_nothing_here)
+            SourceState.NotAFeed -> message.text = getString(R.string.eutubephone_not_a_feed, source.address)
+            is SourceState.Failed -> message.text = state.message
+            SourceState.Page -> message.text = getString(R.string.eutubephone_page_source, source.name, source.address)
+            SourceState.Loading -> Unit
+        }
+    }
+
+    private fun drawRows(state: HomeState.Shown) {
+        if (showingGrid || list.adapter !== shelves) {
+            showingGrid = false
+            list.layoutManager = LinearLayoutManager(this)
+            list.adapter = shelves
+        }
+        shelves.show(state.shelves)
+    }
+
+    private fun drawGrid(cards: List<Card>) {
+        if (!showingGrid || list.adapter !== grid) {
+            showingGrid = true
+            list.layoutManager = GridLayoutManager(this, columns())
+            list.adapter = grid
+        }
+        grid.show(cards)
+    }
+
+    /** As many columns as fit at a card's comfortable width: one on a phone held upright, more turned or on a tablet. */
+    private fun columns(): Int = (resources.configuration.screenWidthDp / 300).coerceAtLeast(1)
+
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        (list.layoutManager as? GridLayoutManager)?.spanCount = columns()
+    }
+
+    private fun play(card: Card) = PhonePlayerActivity.open(this, card)
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        if (::model.isInitialized) { out.putString(KEY_SECTION, section.name); openSource?.let { out.putString(KEY_SOURCE, it.id) } }
+    }
+
+    override fun onDestroy() {
+        if (::model.isInitialized) { model.close(); sourceModel.close() }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val KEY_SECTION = "section"
+        private const val KEY_SOURCE = "source"
+        /** SmartTube's own start, by name: this module is below theirs and cannot name the class. */
+        const val TV_ENTRY = "com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
+
+        private val SECTION_NAMES = mapOf(
+            Section.HOME to R.string.eutubephone_section_home, Section.TRENDING to R.string.eutubephone_section_trending,
+            Section.MUSIC to R.string.eutubephone_section_music, Section.NEWS to R.string.eutubephone_section_news,
+            Section.GAMING to R.string.eutubephone_section_gaming, Section.LIVE to R.string.eutubephone_section_live,
+            Section.SPORTS to R.string.eutubephone_section_sports)
+
+        fun sectionName(section: Section): Int = SECTION_NAMES.getValue(section)
+
+        /** A fake can be put here by a test or a preview; null = SmartTube's services. */
+        @JvmStatic var dataOverride: PhoneData? = null
+        fun dataFor(context: Context): PhoneData = dataOverride ?: SmartTubeData(context)
+        /** The same for the person's own sources; null = the network. */
+        @JvmStatic var fetchOverride: com.eumeter.eutube.phone.core.SourceFetch? = null
+
+        /** A TV, a TV box, or a screen that cannot be touched: SmartTube's remote-driven interface is the right one. */
+        fun isTv(context: Context): Boolean {
+            val pm = context.packageManager
+            val mode = (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType
+            return mode == Configuration.UI_MODE_TYPE_TELEVISION || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        }
+    }
+}

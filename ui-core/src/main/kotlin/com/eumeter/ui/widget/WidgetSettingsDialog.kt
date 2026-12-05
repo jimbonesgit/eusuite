@@ -183,7 +183,7 @@ fun WorldClockPicker(onPick: (WorldZones.Zone) -> Unit) {
     var query by remember { mutableStateOf("") }
     val shown = remember(query) { WorldZones.search(query).take(200) }
     Column(Modifier.fillMaxWidth()) {
-        OutlinedTextField(
+        com.eumeter.look.EuOutlinedTextField(
             value = query, onValueChange = { query = it }, singleLine = true,
             label = { Text("City") }, placeholder = { Text("Tokyo") }, modifier = Modifier.fillMaxWidth(),
         )

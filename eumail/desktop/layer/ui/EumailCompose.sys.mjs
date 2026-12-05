@@ -18,6 +18,8 @@
  * Loaded by EumailUi.sys.mjs, which hands over its small helpers (setup()).
  */
 
+import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
+
 const P = {
   pane: "eumail.compose.pane",
   replies: "eumail.compose.pane_replies",
@@ -284,6 +286,7 @@ class Pane {
     this.subjectIn.addEventListener("input", () => this.retitle());
     this.toIn.addEventListener("input", () => this.retitle());
     this.fromSel.addEventListener("change", () => { this.signature(); this.changed(); });
+    root.addEventListener("focusin", ev => { if (ev.target != this.fromSel) { try { this.freshIdentities(); } catch (e) {} } });
     this.quoteBtn.addEventListener("click", () => this.showQuote());
     this.sendBtn.addEventListener("click", () => this.send());
     this.laterBtn.addEventListener("click", () => this.laterMenu());
@@ -306,6 +309,7 @@ class Pane {
       }
     });
     for (const input of [this.toIn, this.ccIn, this.bccIn]) suggest(this, input);
+    caretKeys(this.editor);
     this.laterBtn.hidden = !H.pref(P.later, true);
   }
 
@@ -317,6 +321,44 @@ class Pane {
   get identity() {
     const key = this.fromSel.value;
     return this.identities().find(i => i.key == key) || this.identities()[0] || null;
+  }
+
+  /** Thunderbird's own identities of the account written from ("Manage Identities…" in its account settings): an
+   *  address added there is in From at once (each pane looks again when it is next used). */
+  addAddress() {
+    const { MailServices } = lazy();
+    const i = this.identity;
+    const account = (i && MailServices.accounts.accounts.find(a => a.identities.includes(i))) || MailServices.accounts.defaultAccount;
+    if (!account) { this.note("No account yet: add one in Account settings.", "error"); return; }
+    const top = this.win;
+    try { top.MsgAccountManager("am-main.xhtml", account.incomingServer); } catch (e) { H.report("account settings", e); return; }
+    // the account's page has Thunderbird's "Manage Identities…"; open it for the person when the page is there
+    let tries = 0;
+    const look = () => {
+      if (++tries > 40) return;
+      try {
+        const tabmail = top.document.getElementById("tabmail");
+        const tab = tabmail.tabInfo.find(t => t.browser && t.browser.currentURI && t.browser.currentURI.spec == "about:accountsettings");
+        const frame = tab && tab.browser.contentDocument.getElementById("contentFrame");
+        const page = frame && frame.contentWindow;
+        if (page && page.document.readyState == "complete" && /am-main\.xhtml/.test(page.location.href) && typeof page.manageIdentities == "function"
+          && page.gAccount && page.gAccount.key == account.key) {
+          page.manageIdentities();
+          return;
+        }
+      } catch (e) {}
+      top.setTimeout(look, 250);
+    };
+    top.setTimeout(look, 250);
+  }
+
+  /** From again, if the addresses changed since (one added in Thunderbird's identities). */
+  freshIdentities() {
+    const keys = this.identities().map(i => i.key).join(" ");
+    if (keys == [...this.fromSel.options].map(o => o.value).join(" ")) return;
+    const plain = this.plain;
+    this.setIdentities(this.identity);
+    this.plain = plain; this.fmtBtn.hidden = plain;   // the person's choice of plain or rich stays
   }
 
   setIdentities(chosen) {
@@ -747,6 +789,8 @@ class Pane {
       for (const h of [...tf.messages].slice(-12).reverse()) items.push(["Insert template: " + (h.mime2DecodedSubject || "No subject"), () => this.insertTemplate(h).catch(e => this.note("The template could not be read: " + reason(e), "error"))]);
     }
     items.push(["Save as a template", () => this.saveTemplate().catch(() => {})]);
+    // Gmail's "Send mail as": another address is added in Thunderbird's own identities of the account
+    items.push([this.identities().length < 2 ? "Send from another address…" : "Add an address to send from…", () => this.addAddress()]);
     menu(this.doc, items).openPopup(this.moreBtn, "before_end", 0, 0, false, false);
   }
 
@@ -1191,9 +1235,97 @@ export function mentionsAttachment(text) {
   return words.split(",").map(w => w.trim()).filter(Boolean).some(w => new RegExp("(^|[^\\p{L}])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^\\p{L}])", "iu").test(mine));
 }
 
-// ── addresses as you type: the address books and the collected addresses ────────────────────
+// ── the caret keys in the text ───────────────────────────────────────────────────────────────
+// WHY (Jim 2026-12-03: "arrow keys in navigating compose in eumail … do not work at all"; measured on 161 with
+// compose_test.py). The text is an editable <div> in Thunderbird's main window, a chrome document. There Gecko does
+// not take the focused editable for an editor when a caret key comes: it runs the window's own caret-browsing
+// commands, which move the caret and then "move the focus to the caret" (MOVEFOCUS_CARET), and the focus lands on the
+// first button of the window (the side bar's pinned button). So the first ←, →, ↑, ↓, Home, End, Page Up/Down,
+// Ctrl+← … moved the caret once and threw the keyboard out of the mail; every key after it went elsewhere. Any
+// editable <div> in that window does the same (tried with a bare one); <input>s and Shift+keys (selecting) are not
+// touched. Here the keys that would collapse the caret are done by the selection itself (Selection.modify, the same
+// moves Gecko's own editor makes), before the window can see them; Shift, typing, Backspace/Delete stay Gecko's.
+/** Where the caret is on screen ({top, bottom}), or null when nothing near it has a box to measure. */
+function caretBox(sel, doc) {
+  const real = r => r && (r.height > 0 || r.width > 0 || r.top != 0 || r.left != 0) ? r : null;
+  const range = sel.getRangeAt(0);
+  let r = real(range.getClientRects()[0]) || real(range.getBoundingClientRect());
+  if (r) return r;
+  const node = sel.focusNode, at = sel.focusOffset;
+  if (node.nodeType == 3) {
+    // the character after the caret, or the one before it
+    const probe = doc.createRange();
+    if (at < node.length) { probe.setStart(node, at); probe.setEnd(node, at + 1); r = real(probe.getClientRects()[0]); }
+    if (!r && at > 0) { probe.setStart(node, at - 1); probe.setEnd(node, at); const rs = probe.getClientRects(); r = real(rs[rs.length - 1]); }
+    return r || real(node.parentNode.getBoundingClientRect());
+  }
+  // an element: the child the caret stands before (a <br> on an empty line), else the one before, else itself if it is a line
+  const kids = node.childNodes;
+  for (const k of [kids[at], kids[at - 1]]) {
+    if (!k) continue;
+    if (k.nodeType == 1) { r = real(k.getClientRects()[0]) || real(k.getBoundingClientRect()); }
+    else if (k.nodeType == 3 && k.length) { const probe = doc.createRange(); probe.selectNodeContents(k); const rs = probe.getClientRects(); r = real(k === kids[at] ? rs[0] : rs[rs.length - 1]); }
+    if (r) return r;
+  }
+  return null;
+}
+
+function caretKeys(editor) {
+  const doc = editor.ownerDocument, win = doc.defaultView;
+  const lines = () => {
+    const lh = parseFloat(win.getComputedStyle(editor).lineHeight) || 20;
+    return Math.max(1, Math.floor((editor.clientHeight || 200) / lh) - 1);
+  };
+  editor.addEventListener("keydown", ev => {
+    if (ev.defaultPrevented || ev.shiftKey || ev.altKey || ev.metaKey || ev.isComposing) return;
+    const sel = win.getSelection();
+    if (!sel || !sel.rangeCount || !editor.contains(sel.focusNode)) return;
+    const ctrl = ev.ctrlKey;
+    // the first or last place for the caret: inside the first or last line, not before it
+    const edge = start => {
+      const w = doc.createTreeWalker(editor, 5 /* elements and text */, { acceptNode: n => (n.nodeType == 3 || n.localName == "br" ? 1 : 3) });
+      let n = null;
+      if (start) n = w.nextNode(); else { for (let x = w.nextNode(); x; x = w.nextNode()) n = x; }
+      if (!n) { sel.collapse(editor, start ? 0 : editor.childNodes.length); return; }
+      if (n.nodeType == 3) sel.collapse(n, start ? 0 : n.length);
+      else sel.collapse(n.parentNode, [...n.parentNode.childNodes].indexOf(n));
+    };
+    const move = (dir, unit, times = 1) => { for (let i = 0; i < times; i++) sel.modify("move", dir, unit); };
+    switch (ev.key) {
+      case "ArrowLeft": move("left", ctrl ? "word" : "character"); break;
+      case "ArrowRight": move("right", ctrl ? "word" : "character"); break;
+      case "ArrowUp": move("backward", "line"); break;
+      case "ArrowDown": move("forward", "line"); break;
+      case "Home": if (ctrl) edge(true); else move("backward", "lineboundary"); break;
+      case "End": if (ctrl) edge(false); else move("forward", "lineboundary"); break;
+      case "PageUp": move("backward", "line", lines()); break;
+      case "PageDown": move("forward", "line", lines()); break;
+      default: return;
+    }
+    ev.preventDefault();
+    // The caret kept in sight when the text scrolls, and ONLY then (Jim 2026-12-04: "even if cursor in view any
+    // time tap an arrow key itll jump you around … only scroll force like that from arrow keys when not already in
+    // view"). The jump: a collapsed range on an empty line, or at the start of one, has no box at all, and
+    // getBoundingClientRect answers 0,0,0,0, which read as "far above the text" and scrolled by the editor's own
+    // distance from the top of the window. So the caret's place is measured from something that has a box (caretBox),
+    // and when nothing has one the scroll is left alone.
+    try {
+      const r = caretBox(sel, doc), box = editor.getBoundingClientRect();
+      if (r) {
+        if (r.top < box.top) editor.scrollTop -= box.top - r.top;
+        else if (r.bottom > box.bottom) editor.scrollTop += r.bottom - box.bottom;
+      }
+    } catch (e) {}
+  });
+}
+
+// ── addresses as you type: the people written with, and the address books ─────────────────────
+// As Gmail (Jim 2026-12-03: "'to' and cc/bcc should provide suggestions, of course"): the people the person has
+// corresponded with (Thunderbird's index, ranked by how much and how recently: EumailSearch.people, the search box's
+// own ranking) first, then address-book entries not among them; name and address on each line; after every comma;
+// ↑ ↓ choose, Enter or Tab take, Esc closes; a click takes. Addresses already in the field are not offered again.
 function suggest(pane, input) {
-  let list = null, items = [], index = -1, book = null;
+  let list = null, items = [], index = -1, book = null, asked = 0;
   const close = () => { if (list) { list.remove(); list = null; } items = []; index = -1; };
   const pick = item => {
     const parts = input.value.split(",");
@@ -1202,6 +1334,7 @@ function suggest(pane, input) {
     close();
     pane.changed(); pane.retitle();
     input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
   };
   const load = () => {
     if (book) return book;
@@ -1218,6 +1351,8 @@ function suggest(pane, input) {
     } catch (e) { H.report("address book", e); }
     return book;
   };
+  // the address books change rarely; read them again the next time the field is used
+  input.addEventListener("focus", () => { book = null; });
   const draw = () => {
     if (!items.length) return close();
     if (!list) {
@@ -1226,23 +1361,58 @@ function suggest(pane, input) {
     }
     list.replaceChildren();
     items.forEach((it, n) => {
-      const row = H.el(pane.doc, "div", { class: "ec-suggestion" + (n == index ? " on" : ""), role: "option" });
-      row.textContent = it.name ? `${it.name} <${it.email}>` : it.email;
+      const row = H.el(pane.doc, "div", { class: "ec-suggestion" + (n == index ? " on" : ""), role: "option", title: it.email });
+      if (it.name && it.name.toLowerCase() != it.email.toLowerCase()) {
+        const name = H.el(pane.doc, "span", { class: "ec-s-name" }); name.textContent = it.name;
+        const addr = H.el(pane.doc, "span", { class: "ec-s-addr" }); addr.textContent = it.email;
+        row.append(name, addr);
+      } else {
+        row.textContent = it.email;
+      }
       row.addEventListener("mousedown", ev => { ev.preventDefault(); pick(it); });
       list.appendChild(row);
     });
+    const on = list.children[index];
+    if (on) on.scrollIntoView({ block: "nearest" });
   };
-  input.addEventListener("input", () => {
-    const word = input.value.split(",").pop().trim().toLowerCase();
-    if (word.length < 2) return close();
-    items = load().filter(a => a.email.toLowerCase().includes(word) || a.name.toLowerCase().includes(word)).slice(0, 8);
+  const has = (word, it) => {
+    const w = word.toLowerCase();
+    return it.email.toLowerCase().includes(w) || it.name.toLowerCase().split(/\s+/).some(p => p.startsWith(w)) || it.name.toLowerCase().startsWith(w);
+  };
+  const refresh = async () => {
+    const word = input.value.split(",").pop().trim();
+    const me = ++asked;
+    if (!word) return close();
+    const taken = new Set();
+    try { for (const a of lazy().MailServices.headerParser.makeFromDisplayAddress(input.value.split(",").slice(0, -1).join(","))) if (a.email) taken.add(a.email.toLowerCase()); } catch (e) {}
+    let written = [];
+    try { written = await Search.people(word, 8); } catch (e) { H.report("compose people", e); }
+    if (me != asked) return;   // the person typed on meanwhile
+    const out = [], seen = new Set(taken);
+    const cards = new Map(load().map(c => [c.email.toLowerCase(), c]));
+    for (const p of written) {
+      const k = String(p.addr).toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      // the person's own card names them as the person chose
+      out.push({ name: (cards.get(k) && cards.get(k).name) || p.name || "", email: p.addr });
+    }
+    for (const c of load()) {
+      if (out.length >= 8) break;
+      const k = c.email.toLowerCase();
+      if (seen.has(k) || !has(word, c)) continue;
+      seen.add(k);
+      out.push(c);
+    }
+    items = out.slice(0, 8);
     index = items.length ? 0 : -1;
     draw();
-  });
+  };
+  input.addEventListener("input", () => { refresh().catch(e => H.report("compose suggest", e)); });
   input.addEventListener("keydown", ev => {
-    if (!list) return;
+    if (!list || ev.isComposing) return;
     if (ev.key == "ArrowDown" || ev.key == "ArrowUp") { ev.preventDefault(); index = (index + (ev.key == "ArrowDown" ? 1 : items.length - 1)) % items.length; draw(); }
-    else if ((ev.key == "Enter" || ev.key == "Tab") && index >= 0 && !ev.ctrlKey) { ev.preventDefault(); pick(items[index]); }
+    else if ((ev.key == "Enter" || ev.key == "Tab") && index >= 0 && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) { ev.preventDefault(); pick(items[index]); }
     else if (ev.key == "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); }
   });
   input.addEventListener("blur", () => pane.win.setTimeout(close, 150));

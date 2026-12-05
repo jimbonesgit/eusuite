@@ -195,12 +195,16 @@ fun Warning(text: String) = SelectionContainer {
     )
 }
 
-/** The family mark's colours on the name — the real mark is chosen by Jim. */
+/** The family mark's colours on the name — the real mark is chosen by Jim. Its line under it is the family's (EuApps). */
 @Composable
 fun Wordmark() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(18.dp).background(BrandBrush, RoundedCornerShape(5.dp)))
-        Text("eusafe", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(18.dp).background(BrandBrush, RoundedCornerShape(5.dp)))
+            Text("eusafe", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        }
+        Text(com.eumeter.common.EuApps.EUSAFE.motto, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 28.dp))
     }
 }
 
@@ -241,7 +245,7 @@ private object HiddenWords : VisualTransformation {
 @Composable
 fun WordsField(value: String, onChange: (String) -> Unit, label: String, minLines: Int = 4) {
     var show by remember { mutableStateOf(false) }
-    OutlinedTextField(
+    com.eumeter.look.EuOutlinedTextField(
         value = value, onValueChange = onChange, label = { Label(label) }, minLines = minLines,
         modifier = Modifier.fillMaxWidth(),
         visualTransformation = if (show) VisualTransformation.None else HiddenWords,
@@ -265,8 +269,10 @@ fun WordsFeedback(text: String) {
 
 /**
  * The first page: what eusafe is in a sentence, then its doors — each one a
- * thing it does for the person, with one tap to start. Only doors that work
- * are here (locking eumeter's record is not built: docs/EUSAFE.md §8.5–8.7).
+ * thing it does for the person, with one tap to start. Keeping eumeter's
+ * record safe leads (2026-11-26, [RecordWelcome]: Protect's sealed backups and
+ * the words — sealing the record in place is not built and is said to be not
+ * yet), beside the passwords. Only doors that work are here.
  */
 @Composable
 fun WelcomeScreen(model: LockModel) {
@@ -277,6 +283,7 @@ fun WelcomeScreen(model: LockModel) {
         Text("The safe of the eu family.", style = MaterialTheme.typography.titleLarge)
         Hint("One place for everything you want kept locked. It stays on this $d, and only you can open it.")
         Spacer(Modifier.height(4.dp))
+        RecordWelcome(model)
         Door(Icons.Outlined.Key, "Keep passwords",
             "Your logins and one-time codes, filled in for you in ${model.platform.fillWhere}.") { model.begin(EntryVersion.KIND_LOGIN) }
         Door(Icons.Outlined.Shield, "Keep something safe",
@@ -377,7 +384,7 @@ fun ConfirmScreen(phrase: Phrase, onBack: () -> Unit, onConfirmed: () -> Unit) {
         Text("Type these four words", style = MaterialTheme.typography.titleLarge)
         Hint("From your paper, not from memory. This shows the paper can be read when you need it.")
         positions.forEachIndexed { i, pos ->
-            OutlinedTextField(
+            com.eumeter.look.EuOutlinedTextField(
                 value = typed.value[i], onValueChange = { v -> typed.value = typed.value.toMutableList().also { it[i] = v }; wrong = null },
                 label = { Label("Word ${pos + 1}") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password),

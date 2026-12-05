@@ -82,11 +82,28 @@ class PhoneHost(private val ctx: Context, private val store: Store? = null) : We
         // the family's ways onto a grid (eu-seam EuPin.ways): one item where eumeter is the home app (or absent),
         // "Add to eumeter" and "Add to home" where eumeter is installed but another launcher is the home
         val ways = com.eumeter.seam.EuPin.ways(ctx)
-        for (way in ways) DropdownMenuItem(text = { EuLabel(if (ways.size == 1) "Put on home screen" else way.label) }, onClick = {
+        for (way in ways) com.eumeter.look.EuMenuItem(text = { EuLabel(if (ways.size == 1) "Put on home screen" else way.label) }, onClick = {
             close()
             com.eumeter.seam.EuPin.ask(ctx, way, placeLink(place), place.name, R.mipmap.ic_launcher)
         })
-        if (ways.isNotEmpty()) HorizontalDivider()
+        // "Open on computer" (docs/DEVICE_LINK.md L1): the place's family link opened by euweather there, carried by
+        // eusync's Nearby; shown only while eusync has "Open on the other device" on
+        val nearby by androidx.compose.runtime.produceState(false) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.eumeter.seam.EuNearby.offers(ctx, com.eumeter.common.LinkFrames.OPEN) }.getOrDefault(false)
+            }
+        }
+        if (nearby) com.eumeter.look.EuMenuItem(text = { EuLabel("Open on computer") }, onClick = {
+            close()
+            val link = placeLink(place).format()
+            Thread {
+                val why = com.eumeter.seam.EuNearby.openOnComputer(ctx, link, place.name)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(ctx, why ?: "Opened on your computer", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }.start()
+        })
+        if (ways.isNotEmpty() || nearby) HorizontalDivider()
     }
 
     @Composable override fun HistoryFollow(store: Store) {
@@ -174,7 +191,19 @@ class PhoneHost(private val ctx: Context, private val store: Store? = null) : We
 }
 
 /** The phone's store: its SharedPreferences ("euweather"), files/, the carry folder (eu-seam EuCarry) and the background refresh. */
-fun Store(ctx: Context): Store = Store(PhoneStoreEnv(ctx))
+fun Store(ctx: Context): Store = Store(PhoneStoreEnv(ctx), simRegion(ctx))
+
+/**
+ * The country the phone is in by its SIM or network ("DE"), for the units
+ * until they are chosen: a real region, unlike the language setting (often
+ * English (United States) wherever the phone is). null without either — the
+ * home place then decides (Store.autoUnits). No permission is needed.
+ */
+private fun simRegion(ctx: Context): java.util.Locale? = runCatching {
+    val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager ?: return null
+    val cc = tm.networkCountryIso?.takeIf { it.length == 2 } ?: tm.simCountryIso?.takeIf { it.length == 2 } ?: return null
+    java.util.Locale("", cc.uppercase(java.util.Locale.ROOT))
+}.getOrNull()
 
 private class PhoneStoreEnv(private val ctx: Context) : StoreEnv {
     override val prefs: StorePrefs = PhonePrefs(ctx.getSharedPreferences("euweather", Context.MODE_PRIVATE))

@@ -69,6 +69,14 @@ object DesktopNotifs {
         shown[metricId]?.notifId?.let { Bus.close(it) }
     }
 
+    /** [metricId]'s firing was answered or done with, here or elsewhere
+     *  (ReminderTicker.answeredElsewhere): its notification is withdrawn
+     *  from the system's list and its dot goes at once. */
+    fun answered(metricId: Long) {
+        withdraw(metricId)
+        synchronized(lock) { if (metricId in shown) shown = shown - metricId }
+    }
+
     private fun idFor(tag: String, id: Int) = synchronized(lock) {
         if (tag.isEmpty()) return@synchronized
         val e = shown.entries.firstOrNull { it.value.fireUid == tag } ?: return@synchronized

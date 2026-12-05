@@ -22,6 +22,8 @@ kotlin {
     jvmToolchain(17)
     // shared with the phone module as source (see the note at the top)
     sourceSets["main"].kotlin.srcDir("../eutime/src/main/kotlin/com/eumeter/euclock/core")
+    // the family's desktop look: tabs shared between the apps (docs/SHARED_TABS.md §14)
+    sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
     sourceSets["main"].kotlin.srcDir("../eutime/src/main/kotlin/com/eumeter/euclock/shared")
     // the phone's JVM tests of core/ run here too (the very same files)
     sourceSets["test"].kotlin.srcDir("../eutime/src/test/kotlin")

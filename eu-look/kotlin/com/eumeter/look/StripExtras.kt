@@ -17,10 +17,33 @@ import androidx.compose.ui.geometry.Rect
  * what is only a desktop's lives in eu-look/desktop.
  */
 class StripExtras {
-    /** One guest: another app's tab shown here. */
-    data class Guest(val id: String, val title: String, val asleep: Boolean = false)
+    companion object { val NONE: () -> List<Pair<String, () -> Unit>> = { emptyList() } }
+
+    /** One guest: another app's tab shown here. [owner]: whose (its icon shows, as a site's in a browser tab); [badge]: it has something new (the family's orb). */
+    data class Guest(val id: String, val title: String, val asleep: Boolean = false, val owner: String = "", val badge: Boolean = false,
+                     /** One of the owner's own tabs that never closes: no ✕ (while others are there). */
+                     val fixed: Boolean = false,
+                     /** Another program's window held here (docs/SHARED_TABS.md §21): its program's icon, a file ([windowIcon] draws it). */
+                     val iconFile: String? = null)
+
+    /** The icon of a family app, by name, for its guest tabs (a desktop's: eu-look/desktop HostTabs); null: none. */
+    var guestIcon: @Composable (String) -> androidx.compose.ui.graphics.painter.Painter? by mutableStateOf({ _ -> null })
 
     var guests by mutableStateOf<List<Guest>>(emptyList())
+
+    /** A program's icon from its file, for a tab holding its window (a desktop's: eu-look/desktop HostTabs); null: none. */
+    var windowIcon: @Composable (String) -> androidx.compose.ui.graphics.painter.Painter? by mutableStateOf({ _ -> null })
+
+    /**
+     * A WINDOW DRAGGED OVER THE STRIP (docs/SHARED_TABS.md §22): where the pointer is, in the window's pixels from its left
+     * (null: none is). The strip shows where it would go and says it in [incomingAt] (the place among the guests).
+     */
+    var incoming by mutableStateOf<Float?>(null)
+    var incomingAt = 0
+
+    /** More for the strip's +, under a right click and the tabs' "Bring in a window…" (the open windows to bring in). */
+    var plusMenu: () -> List<Pair<String, () -> Unit>> = NONE
+    var plusMenuOpen by mutableStateOf(false)
     /** The guest in view, or null: one of the app's own tabs. */
     var shown by mutableStateOf<String?>(null)
     var onPick: (String) -> Unit = {}
@@ -29,6 +52,10 @@ class StripExtras {
     /** The right-click menu of a guest, and of the app's own tab at an index. Empty: none. */
     var guestMenu: (String) -> List<Pair<String, () -> Unit>> = { emptyList() }
     var ownMenu: (Int) -> List<Pair<String, () -> Unit>> = { emptyList() }
+    /** The app's own tab at an index as a family link (what opens it again elsewhere), and its title; null: it can't be handed over. Set by the screen that owns the tabs. */
+    var ownLink: (Int) -> Pair<String, String>? = { null }
+    /** Closes the app's own tab at an index (it has gone to another app). */
+    var ownClose: (Int) -> Unit = {}
     /** A menu is open: a guest's page, which is a window of its own, stands aside for it. */
     var menuOpen by mutableStateOf(false)
 

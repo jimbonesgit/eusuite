@@ -181,14 +181,9 @@ object WriterNames {
      * The writer id a journal file belongs to: `journal/<writerId>.jsonl`.
      * Null when [path] is not a journal.
      */
-    fun writerOfJournal(path: String): String? {
-        if (!path.contains("journal/")) return null
-        val name = path.substringAfterLast('/')
-        if (!name.endsWith(".jsonl")) return null
-        return name.removeSuffix(".jsonl")
-            // A conflict copy keeps the writer id, with the marker appended.
-            .substringBefore(".conflict-")
-            .substringBefore(".sync-conflict-")
-            .takeIf { it.isNotBlank() }
-    }
+    fun writerOfJournal(path: String): String? =
+        // One rule, DeviceRoster's: a sealed segment (`<writer>.<stamp>.jsonl`)
+        // used to read as a writer called "<writer>.<stamp>", a phantom
+        // device per segment (2026-11-26).
+        DeviceRoster.writerOfJournal(path)
 }

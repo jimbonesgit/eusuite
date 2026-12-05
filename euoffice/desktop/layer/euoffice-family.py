@@ -20,7 +20,7 @@ Started by the launcher beside the editor (--while-pid: it leaves when the
 editor does). When another live copy already answers on the socket it
 leaves at once; a socket nobody answers on is a dead copy's and is taken.
 """
-import json, os, socket, stat, subprocess, sys, threading, time, urllib.parse
+import json, os, re, socket, stat, subprocess, sys, threading, time, urllib.parse
 
 APP = "euoffice"
 VERSION = 1
@@ -54,6 +54,40 @@ def kind(name):
     return "other"
 
 
+FRESH = re.compile(r"(Untitled|Text Document|Presentation|Spreadsheet|Drawing|Sans titre|Unbenannt|無題)( \([0-9]+\))?\.[A-Za-z]+")
+
+
+def hidden(uri):
+    """As the app's own list (common/RecentFiles.cpp, pass 10): a file gone, temporary, a lock file, or a new
+    document never saved is left out."""
+    if not uri.startswith("file://"):
+        return False
+    path = urllib.parse.unquote(urllib.parse.urlparse(uri).path)
+    try:
+        st = os.stat(path)
+    except OSError:
+        return True
+    if not os.path.isfile(path) or not os.access(path, os.R_OK):
+        return True
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    tmp = os.environ.get("TMPDIR", "")
+    for d in ["/tmp", "/var/tmp", "/dev/shm", cache] + ([tmp] if tmp else []):
+        if path.startswith(d.rstrip("/") + "/"):
+            return True
+    name = os.path.basename(path)
+    if name.startswith(".~lock.") or name.startswith("~$"):
+        return True
+    if not FRESH.fullmatch(name):
+        return False
+    born = getattr(st, "st_birthtime", None)
+    if born is None:  # Linux: os.stat has no birth time; stat(1) reads it (statx)
+        try:
+            born = float(subprocess.run(["stat", "-c", "%.3W", path], capture_output=True, text=True, timeout=2).stdout.strip() or 0)
+        except Exception:
+            born = 0
+    return bool(born > 0 and st.st_mtime - born < 3)
+
+
 def recent(limit=15):
     """Collabora's RecentDocuments.conf: per entry, a line `uri[\\tdisplayUri]`, then a line with its time."""
     out = []
@@ -66,6 +100,8 @@ def recent(limit=15):
         if not first:
             break
         uri, _, shown = first.partition("\t")
+        if hidden(uri):
+            continue
         name = urllib.parse.unquote((shown or uri).rstrip("/").rsplit("/", 1)[-1])
         out.append({"uri": uri, "name": name, "kind": kind(name),
                     "link": "eu://euoffice/doc/" + urllib.parse.quote(uri, safe="") + "?label=" + urllib.parse.quote(name)})

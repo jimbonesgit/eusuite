@@ -22,6 +22,7 @@ const ITEMS = [
   ["options", "eubrowser options…", "Every eubrowser switch, in one window"],
   ["carry-over", "Bring over from Firefox…", "Copy your Firefox bookmarks, logins, extensions and settings into eubrowser"],
   ["ad-blocker", "Add an ad blocker…", "Opens the add-on's page in a new tab"],
+  ["open-on-phone", "Open on phone", "Opens this page on your phone, through eusync's Nearby (docs/DEVICE_LINK.md)"],
 ];
 
 let started = false;
@@ -100,7 +101,32 @@ function act(win, what) {
     run(file, ["--options"]);
   } else if (what === "carry-over" && file) {
     carryOver(win, file);
+  } else if (what === "open-on-phone") {
+    openOnPhone(win);
   }
+}
+
+/* "Open on phone": the page in front, handed to eusync's Nearby on this computer (its family socket,
+ * `linkSend` on the `open` channel); the phone shows it as a notification that opens it in the person's
+ * own browser there. eusync says why when it can't (Nearby off, the phone not linked, the switch off). */
+async function openOnPhone(win) {
+  const url = win.gBrowser.currentURI?.spec || "";
+  const title = win.gBrowser.selectedBrowser?.contentTitle || "";
+  let why = "";
+  if (!/^https?:\/\//i.test(url)) why = "Only web pages can be opened on the phone.";
+  else {
+    try {
+      const { Nearby } = ChromeUtils.importESModule("resource://eubrowser-eulock/EulockFill.sys.mjs");
+      const r = await Nearby.ask({ op: "linkSend", ch: "open", frame: { ch: "open", url, title } });
+      if (!r.ok) why = r.why || (r.error === "unreachable" || r.error === "timeout"
+        ? "eusync isn't running on this computer. Nearby lives in eusync › Settings › Nearby."
+        : "It could not be sent.");
+    } catch (e) {
+      console.error("eubrowser: open on phone", e);
+      why = "It could not be sent.";
+    }
+  }
+  if (why) Services.prompt.alert(win, "Open on phone", why);
 }
 
 function carryOver(win, file) {
