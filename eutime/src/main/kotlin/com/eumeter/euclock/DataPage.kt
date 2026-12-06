@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.LocalContext
  * answers through its door, and Android's share sheet for the CSV.
  */
 @Composable
-fun ColumnScope.DataPage(store: ClockStore, prefs: Prefs, eumeter: Boolean?, onBack: () -> Unit, say: (String) -> Unit = {}) {
+fun ColumnScope.DataPage(store: ClockStore, prefs: Prefs, eumeter: Boolean?, onBack: () -> Unit, say: (String) -> Unit = {}, openRun: ((String) -> Unit)? = null) {
     val ctx = LocalContext.current
     val book by store.keeper.history.collectAsState()
     val watches by store.keeper.book.collectAsState()
@@ -30,5 +30,7 @@ fun ColumnScope.DataPage(store: ClockStore, prefs: Prefs, eumeter: Boolean?, onB
                 .onFailure { say("The rows couldn't be handed on: ${it.message ?: "nothing on this phone takes them"}.") }
         },
         onBack = onBack,
+        openRun = openRun,
+        backWhile = { on, back -> androidx.activity.compose.BackHandler(enabled = on, onBack = back) },
     )
 }

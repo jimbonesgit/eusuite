@@ -32,7 +32,7 @@ import android.os.VibratorManager
  *    phone's default alarm, its ringtone, its notification sound, then a
  *    generated tone that needs no file at all;
  *  - an alarm volume turned down to nothing is lifted for the ring, put back after;
- *  - it vibrates on its own as well;
+ *  - it vibrates on its own as well, unless that is switched off in Settings (Prefs.ringVibrate);
  *  - unanswered, it rings for [MAX_RING_MS] (an hour) and is then written off as missed;
  *  - START_REDELIVER_INTENT: a ring whose process is killed mid-ring is started again;
  *  - [playing] tells the guard and the ring screen whether anything is sounding.
@@ -133,10 +133,10 @@ class RingService : Service() {
     private fun vibrate() = runCatching {
         val v = if (Build.VERSION.SDK_INT >= 31) (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
             else @Suppress("DEPRECATION") (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
-        if (!v.hasVibrator()) return@runCatching
+        if (!com.eumeter.euclock.core.RingVibration.vibrates(Prefs(this).ringVibrate, v.hasVibrator())) return@runCatching
         vibrator = v
         @Suppress("DEPRECATION")
-        v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 500, 700, 1_200), 0),
+        v.vibrate(VibrationEffect.createWaveform(com.eumeter.euclock.core.RingVibration.PATTERN, com.eumeter.euclock.core.RingVibration.REPEAT_FROM),
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
     }
 

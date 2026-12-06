@@ -240,15 +240,22 @@ Each step only after the one before is trusted:
 
 - Tink (or another vetted library) for the public-key parts, when they come
   (v1 needs none, see §6).
-- eusafe's mark (the build carries a placeholder padlock), from candidate
-  sheets as for every family app.
 - Phone lock depth: an honest gate (proposed) or a database per room.
 - Whether a locked room's name may sit in the main record and show on its
   door, or the door says "Locked room".
 - What a locked room's reminder notification says (proposed: "Reminder in
   <room>" with no text).
-- Desktop: system keyring, a typed passphrase (needs Argon2), or both.
-- The autofill role for eusafe on the phone (§8.4), when the vault gets there.
+
+Answered since, kept here so nobody asks again:
+
+- **The mark: L2**, chosen by Jim 2026-11-19 (candidates L1–L6 in
+  `docs/marks/eulock-candidates.svg`).
+- **Desktop unlocking: a typed passphrase of eusafe's own** (at least 8
+  characters; PBKDF2-HMAC-SHA256, so no Argon2 and no system keyring), by the
+  unlocking rule built 2026-11-22 (§13, "Unlocking").
+- **The autofill role on the phone: yes, and built**: Android's autofill
+  service, off until the person turns it on, offered after the first login is
+  saved and as a row in Settings (§13, "Filling in other apps" and "First run").
 
 Until this is built and trusted, eumeter must keep advising against putting
 truly sensitive content in any record.
@@ -460,8 +467,7 @@ on a real phone.
 **Added 2026-11-18 — Protect** (sealed versioned backups of eumeter,
 eumessages and euweather, Settings › Protect; [EUSAFE_PROTECT.md](EUSAFE_PROTECT.md) §5)
 and the sealed-record codec, built but not deployed ([RECORD_SEAL.md](RECORD_SEAL.md)).
-Mark: **L2, chosen by Jim 2026-11-19** (candidates L1–L6 in `docs/marks/eulock-candidates.svg`)
-provisionally until Jim picks.
+Mark: **L2, chosen by Jim 2026-11-19** (candidates L1–L6 in `docs/marks/eulock-candidates.svg`).
 
 **Added 2026-11-26 — the record at the front** (Jim: "eusafe should
 probably right at front welcome tell users about how to secure their record

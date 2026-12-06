@@ -44,6 +44,7 @@ dependencies {
     implementation project(':mediaserviceinterfaces')
     implementation project(':youtubeapi')
     implementation project(':exoplayer-library-core')
+    implementation project(':exoplayer-library-ui') // SubtitleView, for captions; already part of SmartTube's build
 
     implementation 'io.reactivex.rxjava2:rxandroid:' + rxAndroidVersion
     implementation 'io.reactivex.rxjava2:rxjava:' + rxJavaVersion

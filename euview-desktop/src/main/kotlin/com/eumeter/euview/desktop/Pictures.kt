@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -179,6 +180,17 @@ class PictureCtl {
         if (next == goal || scale == least && goal <= least || scale == most && goal >= most) gliding = false
         return gliding
     }
+    // ── a moving picture (animated GIF / WebP; Animation.kt) ────────────────
+    /** The picture on show moves. */
+    var animated by mutableStateOf(false)
+        internal set
+    /** It plays unless paused (the bar's Pause, or P); every picture opens playing. */
+    var playing by mutableStateOf(true)
+    /** The frame on show (0 for a still picture). */
+    var frame by androidx.compose.runtime.mutableIntStateOf(0)
+        internal set
+    fun togglePlaying() { if (animated) playing = !playing }
+
     /** "100%", "37%": the picture's own pixels against the screen's. */
     val percent: Int get() = if (natural > 0f) Math.round(scale / natural * 100f) else 100
     val atFit: Boolean get() = scale == 1f
@@ -189,8 +201,9 @@ class PictureCtl {
  * A PICTURE, FOR A MOUSE (the phone's is Telephoto, for fingers): the wheel
  * zooms about the pointer, a drag moves it, a double click goes between
  * fitted and its own pixels; under it one line of worded buttons — the
- * folder's previous and next picture, Fit, 100%, Full screen — each with
- * its key in a tooltip. In full screen the picture is alone.
+ * folder's previous and next picture, Pause / Play for a moving one, Fit,
+ * 100%, Full screen — each with its key in a tooltip. An animated GIF or
+ * WebP plays (Animation.kt). In full screen the picture is alone.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -198,11 +211,40 @@ fun DeskPicture(win: Win, source: FileSource, modifier: Modifier = Modifier) {
     // (a picture inside an archive is not the window's own file: no folder to walk, nothing rewritten)
     val own = source is PathSource && win.source === source
     val version = if (own) win.pictureVersion else 0
+    // a moving picture (animated GIF / WebP) comes with its frames; a still one, and one too large to play, without
+    var anim by remember(source, version) { mutableStateOf<DeskAnimation?>(null) }
     val decoded by produceState<Result<DeskImages.Decoded?>?>(null, source, version) {
         value = null
-        value = withContext(Dispatchers.IO) { runCatching { DeskImages.decodeFull(source.read(MAX_PICTURE_BYTES)) } }
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = source.read(MAX_PICTURE_BYTES)
+                DeskImages.decodeFull(bytes).also { d -> if (d != null && d.bitmap.width == d.fullWidth) anim = DeskAnimation.of(bytes) }
+            }
+        }
     }
     val ctl = win.picture
+    val moving = anim
+    // THE FRAME ON SHOW. It plays by default; Pause (the bar, or P) holds it where it is. While this tab is not the
+    // one shown, or the window is minimised, nothing runs at all: no timer, no decoding, and it goes on from where it was.
+    var frame by remember(moving) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var played by remember(moving) { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val onShow = pictureOnShow(win)
+    LaunchedEffect(moving) { ctl.animated = moving != null; ctl.playing = true; ctl.frame = 0 }
+    androidx.compose.runtime.DisposableEffect(moving) { onDispose { moving?.close() } }
+    LaunchedEffect(moving, ctl.playing, onShow) {
+        if (moving == null || !ctl.playing || !onShow) return@LaunchedEffect
+        val from = played; val t0 = System.nanoTime()
+        fun now() = from + (System.nanoTime() - t0) / 1_000_000L
+        while (true) {
+            val at = now()
+            played = at
+            val i = moving.clock.frameAt(at)
+            withContext(Dispatchers.Default) { moving.frame(i) }?.let { frame = it; ctl.frame = i }
+            // asleep until the next frame is due (a frame late is skipped, never queued); at rest once it has played its count
+            val next = moving.clock.nextChange(at) ?: break
+            kotlinx.coroutines.delay((next - now()).coerceAtLeast(1L))
+        }
+    }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val r = decoded
@@ -225,7 +267,7 @@ fun DeskPicture(win: Win, source: FileSource, modifier: Modifier = Modifier) {
                     if (open != null && source is PathSource) FilledTonalButton(onClick = { open(source) }) { EuLabel("Open with…") }
                 }
                 else -> BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().semantics { contentDescription = source.name }, contentAlignment = Alignment.Center) {
-                    val bmp = pic.bitmap
+                    val bmp = frame ?: pic.bitmap
                     val vw = constraints.maxWidth.toFloat()
                     val vh = constraints.maxHeight.toFloat()
                     val (fw, fh) = ZoomMath.fit(bmp.width.toFloat(), bmp.height.toFloat(), vw, vh)
@@ -268,6 +310,28 @@ fun DeskPicture(win: Win, source: FileSource, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Is this window's picture where a person can see it: its tab the one shown (every tab stays composed, Main.kt
+ * Tabs), or its page lent to another app's window, and euview's window not minimised. A moving picture runs
+ * only then.
+ */
+@Composable
+private fun pictureOnShow(win: Win): Boolean {
+    val current = Session.current
+    val tabShown = current == null || current === win || win.lentTo != null
+    val awt = win.awt as? java.awt.Frame
+    var minimised by remember(awt) { mutableStateOf(awt != null && awt.extendedState and java.awt.Frame.ICONIFIED != 0) }
+    androidx.compose.runtime.DisposableEffect(awt) {
+        val l = object : java.awt.event.WindowAdapter() {
+            override fun windowIconified(e: java.awt.event.WindowEvent?) { minimised = true }
+            override fun windowDeiconified(e: java.awt.event.WindowEvent?) { minimised = false }
+        }
+        awt?.addWindowListener(l)
+        onDispose { awt?.removeWindowListener(l) }
+    }
+    return tabShown && !minimised
+}
+
 @Composable
 private fun PictureBar(win: Win, own: Boolean, shown: Boolean) {
     val ctl = win.picture
@@ -282,6 +346,11 @@ private fun PictureBar(win: Win, own: Boolean, shown: Boolean) {
             Tool("Previous", "Previous picture in the folder (Left arrow)", enabled = FolderWalk.step(album, cur.file, false) != null) { win.step(false) }
             Text(FolderWalk.place(album, cur.file), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
             Tool("Next", "Next picture in the folder (Right arrow)", enabled = FolderWalk.step(album, cur.file, true) != null) { win.step(true) }
+            Box(Modifier.padding(horizontal = 8.dp))
+        }
+        // a moving picture: it plays by default, and stops where it is on Pause
+        if (ctl.animated) {
+            Tool(if (ctl.playing) "Pause" else "Play", if (ctl.playing) "Hold the animation where it is (P)" else "Let the animation run (P)", enabled = shown) { ctl.togglePlaying() }
             Box(Modifier.padding(horizontal = 8.dp))
         }
         Tool("Fit", "Fit the window (Ctrl+0)", enabled = shown && !ctl.atFit) { ctl.fit() }

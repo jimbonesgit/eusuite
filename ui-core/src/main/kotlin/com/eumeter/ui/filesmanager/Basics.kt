@@ -245,6 +245,14 @@ internal class UiPrefs(private val lib: FilesHost) {
 
     /** The side list's order as the person left it (row ids, [SideOrder]); null = the suggested order. */
     var sideOrder by mutableStateOf(readIds("side.order")); private set
+    // ── LEFT OUT OF RECENT, here only ([RecentHidden]): the system's list and the files stay as they are ──
+    var recentHidden by mutableStateOf(RecentHidden.decode(lib.pref("recent.hidden"))); private set
+    private fun keepRecentHidden(l: List<String>) { recentHidden = l; lib.setPref("recent.hidden", RecentHidden.encode(l)) }
+    /** [i] no longer shows in Recent; Undo (and Ctrl+Z) shows it again. */
+    fun hideFromRecent(i: Item) {
+        keepRecentHidden(RecentHidden.hide(recentHidden, i))
+        did("Removed “${i.name}” from Recent (the file stays where it is)", redo = { keepRecentHidden(RecentHidden.hide(recentHidden, i)) }) { keepRecentHidden(RecentHidden.show(recentHidden, i)) }
+    }
     fun orderSide(ids: List<String>?) { sideOrder = ids; lib.setPref("side.order", ids?.let { JSONArray(it).toString() }) }
 
     fun isBookmarked(loc: Loc) = bookmarks.any { it.loc == loc }

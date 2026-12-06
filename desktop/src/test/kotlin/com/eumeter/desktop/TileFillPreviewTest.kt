@@ -136,6 +136,53 @@ class TileFillPreviewTest {
         }
     }
 
+    /**
+     * Compound tiles: untouched (as ever), and with a look of their own. build/icon-preview/compound-tile-look.png,
+     * with the tile settings' section beside them.
+     */
+    @Test fun compoundTiles() {
+        fun goal(id: Long, name: String) = PanelMetric(id, name, PanelInputType.NUMERIC, uid = "u$id", config = "{\"resetMode\":\"none\",\"goalCount\":10}")
+        val members = listOf(goal(1, "Steps"), goal(2, "Water"), goal(3, "Sleep"))
+        // 8, 6 and 10 of 10: the tile's own goal (all of them) stands at 0.6 and is not met.
+        val entries = members.flatMap { m -> (1..listOf(8, 6, 10)[(m.id - 1).toInt()]).map { i ->
+            PanelEntry(id = m.id * 100 + i, metricId = m.id, timestamp = now - i * 60_000L, valueNumeric = 1.0)
+        } }
+        fun tile(id: Long, name: String, ch: TileChannels?, style: String = "") = PanelWithContent(
+            PanelBox(id, 0, 0, 2, 2, displayConfig = TileChannels.write("{\"panelName\":\"$name\"$style}", ch ?: TileChannels.DEFAULT)),
+            members, metricPositions = members.associate { it.id to it.id.toInt() },
+        )
+        val tiles = listOf(
+            tile(11, "Untouched", null),
+            tile(12, "Bar", TileChannels(TileChannel(on = false), TileChannel(on = true))),
+            tile(13, "Colour by entries", TileChannels(TileChannel(follow = TileSource.Count(48.0)))),
+            tile(14, "Both, from below", TileChannels(TileChannel(follow = TileSource.Of("u1", TileSource.Goal)), TileChannel(on = true, from = FillFrom.BOTTOM))),
+            tile(15, "Icons, a bar", TileChannels(TileChannel(on = false), TileChannel(on = true, follow = TileSource.Of("u2", TileSource.Goal))), ",\"frontStyle\":\"icons\""),
+        )
+        val panels = enrichPanels(tiles, entries, now, publishChoices = false)
+        // The untouched tile takes no path; the others carry what their person set, from the tile's own goal.
+        org.junit.Assert.assertNull(panels[0].tileLook)
+        org.junit.Assert.assertEquals(tiles[0].panel.displayConfig, "{\"panelName\":\"Untouched\"}")
+        org.junit.Assert.assertEquals(0.6f, panels[1].tileLook!!.fill!!.fraction, 0.001f)
+        org.junit.Assert.assertEquals(1f, panels[1].tileLook!!.saturation!!, 0f)
+        org.junit.Assert.assertEquals(0.5f, panels[2].tileLook!!.saturation!!, 0.001f)   // 24 entries of 48
+        org.junit.Assert.assertEquals(0.8f, panels[3].tileLook!!.saturation!!, 0.001f)   // one member's progress
+        org.junit.Assert.assertFalse(panels.any { it.compoundSatisfied })
+        shot("compound-tile-look.png", 760, 760) {
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    panels.forEach { p -> Box(Modifier.size(132.dp, 132.dp)) { card(p) } }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    listOf(panels[0], panels[3]).forEach { p ->
+                        Column(Modifier.width(340.dp).verticalScroll(rememberScrollState())) {
+                            com.eumeter.ui.panel.CompoundTileLookEditor(p.panel.displayConfig, p.panel.id, {})
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun shot(name: String, w: Int, h: Int, content: @androidx.compose.runtime.Composable () -> Unit) {
         val scene = ImageComposeScene(width = 2 * w, height = 2 * h, density = Density(2f)) {
             com.eumeter.look.EuFamily(dark = true) { androidx.compose.material3.Surface(color = Color(0xFF14110E)) { content() } }

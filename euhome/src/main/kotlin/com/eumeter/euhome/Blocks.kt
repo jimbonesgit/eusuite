@@ -99,7 +99,8 @@ object Blocks {
             val b = book(ctx)
             ended = b.reconcile(System.currentTimeMillis())
             if (ended.isNotEmpty()) save(ctx, b)
-            b.rows(from, to)
+            // euhome's own test of blocking is not a routine's block: never a row in eumeter's record
+            b.rows(from, to).filterNot(BlockTrial::isTrialRow)
         }
         if (ended.isNotEmpty()) changed(ctx, ended)
         return out
@@ -342,6 +343,33 @@ object Blocks {
             lookingAgain = false
             runCatching { pending(app).forEach { notify(app, it) } }
         }, BlockWords.SETTLE_MS + 1_000L)
+    }
+
+    // ── The test of blocking (BlockTrial) ─────────────────────────────────
+
+    /** An app the test can run on: its package and the name the phone shows. */
+    class TrialApp(val pkg: String, val name: String)
+
+    /**
+     * The apps a test can block, as the phone lists them (those with an icon
+     * of their own, but for the essentials and the family), and the sample
+     * it runs on unless another is chosen: a calculator, a calendar, a
+     * gallery or a music app where the phone names one. Not on the main thread.
+     */
+    fun trialApps(ctx: Context): Pair<List<TrialApp>, TrialApp?> {
+        val pm = ctx.packageManager
+        val ess = essentials(ctx)
+        val launchable = runCatching {
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.activityInfo.packageName }.distinct()
+        }.getOrDefault(emptyList())
+        val apps = launchable.filter { BlockTrial.sample(listOf(it), emptyList(), ess) != null }.mapNotNull { p ->
+            runCatching { TrialApp(p, pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString()) }.getOrNull()
+        }
+        val preferred = listOf(Intent.CATEGORY_APP_CALCULATOR, Intent.CATEGORY_APP_CALENDAR, Intent.CATEGORY_APP_GALLERY, Intent.CATEGORY_APP_MUSIC).flatMap { c ->
+            runCatching { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(c), 0).map { it.activityInfo.packageName } }.getOrDefault(emptyList())
+        }
+        val sample = BlockTrial.sample(apps.map { it.pkg }, preferred, ess)
+        return apps to apps.firstOrNull { it.pkg == sample }
     }
 
     // ── What still opens (the block screen, U108) ─────────────────────────

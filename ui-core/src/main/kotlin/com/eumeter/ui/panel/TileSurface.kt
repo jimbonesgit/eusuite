@@ -72,6 +72,36 @@ fun TileSurface(
     }
 }
 
+/**
+ * THE BODY OF A COMPOUND TILE: [TileSurface] with the tile's own look handed
+ * in, since a compound has no single metric to carry it. The look stops at
+ * this body: what is drawn inside (the tiles it holds) keeps its own. With no
+ * look this is the plain Surface the face always was.
+ */
+@Composable
+fun CompoundTileSurface(
+    color: Color,
+    fill: TileFillLook?,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (fill == null) {
+        Surface(shape = MaterialTheme.shapes.medium, color = color, modifier = modifier, content = content)
+        return
+    }
+    CompositionLocalProvider(LocalTileFill provides fill) {
+        TileSurface(color, modifier) { CompositionLocalProvider(LocalTileFill provides null, content = content) }
+    }
+}
+
+/**
+ * A compound tile's colour: [plain] (what its goal alone gives, as always)
+ * unless its person set the colour to follow something else, and then the
+ * place between unlit and its own colour that the look says.
+ */
+fun compoundTileColor(look: com.eumeter.ui.model.TileLook?, plain: Color, unlit: Color, own: Color): Color =
+    look?.saturation?.let { lerp(unlit, own, it.coerceIn(0f, 1f)) } ?: plain
+
 /** The filled part of a body of [size]: from one edge to [fraction] of the way across. */
 private fun filledPart(size: Size, fraction: Float, from: FillFrom): Rect {
     val w = size.width * fraction
@@ -127,7 +157,7 @@ fun Modifier.tileBacking(color: Color): Modifier {
  * warm grey does), and otherwise the plain colour pulled back toward the
  * fill only as far as needed.
  */
-internal fun restColor(fill: Color, plain: Color): Color {
+fun restColor(fill: Color, plain: Color): Color {
     val tone = contrastingContentColor(fill)
     if (contrastingContentColor(plain) == tone) return plain
     var lo = 0f   // known to read (the fill itself)

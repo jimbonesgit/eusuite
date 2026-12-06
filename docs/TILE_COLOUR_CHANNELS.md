@@ -1,7 +1,8 @@
 # eumeter: tile colour as separate channels
 
-Status: **built 2026-12-04, the composer 2026-12-05** (section 7 says what is built and what
-is next; compiled and unit-tested, not yet seen on a phone or desktop). It takes over from the
+Status: **built 2026-12-04, the composer 2026-12-05, compound tiles, the
+home-screen widget's bar and metrics on no tile 2026-12-06** (section 7 says
+what is built and what is next; compiled and unit-tested, never on a device). It takes over from the
 "Noted for later" section at the end of `docs/SATURATION_SPEC.md`
 (2026-09-23), which first recorded fill and saturation as two channels.
 
@@ -215,8 +216,8 @@ phone or the desktop):
   setting means the same on every device. Both engines apply looks in a second
   pass (`applyTileLooks`) once every goal is known. The shelf gains a group
   "Another tile", listing the tiles of the home being shown in place order
-  (home, then page, row, column), searchable. Limit: a metric that is on no
-  tile of the home being shown cannot be followed yet.
+  (home, then page, row, column), searchable. (A metric that is on no
+  tile: added 2026-12-06, below.)
 - **The information tile** (Jim: "a tile type thats like placeholder and
   just informative"): `WidgetKind.INFO`, a WIDGET metric, so it records
   nothing, never appears in the log or reports, and a tap does nothing. Its
@@ -274,17 +275,69 @@ yet seen running on a phone or the desktop):
   (`:ui-core`), `TileComposerPreviewTest` (`:desktop`), which writes
   `desktop/build/icon-preview/tile-composer-*.png`.
 
+**Added 2026-12-06** (compiled and unit-tested, the screens drawn off-screen;
+never on a device):
+
+- **A compound tile's own look.** Its tile settings (phone and desktop) gain
+  the same "Tile look" section under "Partial illumination", with the same
+  composer (`CompoundTileLookEditor` in `TileLookEditor.kt`). The look is
+  kept under `tileChannels` in the tile's displayConfig, beside its built
+  goal; put back to plain, the key is removed. An untouched compound tile
+  takes none of this and is drawn exactly as before (unlit, its colour, or
+  the 30% step). With a look: the colour lies between unlit and the tile's
+  own colour, and the bar is painted on the tile's body (front page and the
+  sliding pages' body), the tiles inside keeping their own looks.
+  What the ingredients mean on a compound tile: goal progress and goal
+  reached are the tile's own goal (its built goal if it has one, else its
+  rule); logged this period is the tile's own; freshness, value, total and
+  entries are read over the entries of everything it holds, in the period of
+  the tile's own config; one member's progress is "of another tile". The
+  look never changes whether the tile, or anything in it, counts as done.
+  Code: `tilePanelLook`, `tilePanelLiveOf` in `TileChannels.kt`;
+  `PanelWithContent.tileLook`; `CompoundTileSurface` in `TileSurface.kt`.
+- **The Android home-screen widget** (`PanelWidget`, and `MetricWidget`
+  through the same cell). A cell already took its colour from the look; it
+  now paints the bar too, from the chosen edge, with the same rest colour as
+  the tile in the app. Glance cannot paint a rectangle to a fraction, so the
+  body is a one-line picture stretched over the cell (`tileFillStrip`). A
+  cell with no bar is drawn by the code it always was. The widget shows a
+  compound tile as its metrics' cells under its name, so a compound's own
+  look has no face there. A look that follows the clock alone moves on the
+  widget only when the widget is next refreshed.
+- **Following a metric that is on no tile.** "Of another tile" now reaches
+  any metric of the record. The shelf (settings and composer) lists the
+  tiles first, in place order, under "Another tile", then a closed group
+  "Not on a tile" in the record's own order (never by name unless the list
+  is sorted so); search covers both. Archived metrics, standing notes and
+  tiles that record nothing are not offered. Such a metric is judged as a
+  tile of its own would be, by the same engine, and only when a look reads
+  it (`TileOthers`; the phone loads the record's metrics only when some
+  look follows one that is on no tile).
+- **In the composer, "A goal of its own" is carried from the shelf** like
+  any ingredient: where it is let go the goal builder opens, and what is
+  built lands there (onto a card, the composer then asks how the two are put
+  together). Tapping it works as before.
+- Fixed on the way: what the look editor offers ("Another tile") was
+  replaced by whichever engine pass ran last, so opening Manage goals on the
+  phone, or the metrics list on the desktop, changed it. Only the home's own
+  pass sets it now (`enrichPanels(publishChoices = …)`).
+- Tests: `TileCompoundAndOffTileTest` (`:ui-core`);
+  `TileFillPreviewTest.compoundTiles` (writes
+  `desktop/build/icon-preview/compound-tile-look.png`) and two more cases in
+  `TileComposerPreviewTest` (`tile-composer-not-on-a-tile.png`,
+  `tile-composer-goal-carried.png`).
+
 **Not built yet:**
 
-1. A **compound tile's** own channels (its face still shows
-   `compoundSaturation`), and the Android home-screen widget
-   (`PanelWidget`), which draws tiles by its own means.
-2. Following a metric that is on no tile.
-3. "A goal of its own" on an information tile (it has no metric of its own to
-   judge; it follows other tiles' goals instead).
-4. In the composer: the tile at the top as each kind of tile's own face;
-   carrying "a goal of its own" from the shelf (it is tapped, built, then
-   held); a card inside "of another tile" is changed in its row, not carried.
+1. "A goal of its own" on an information tile, and on a compound tile's look
+   (an information tile has no metric of its own to judge; a compound tile's
+   own goal is built in its settings and followed as "goal progress").
+2. Following a compound tile as a whole from another tile (a look can follow
+   any metric, not yet a tile's own goal).
+3. In the composer: the tile at the top as each kind of tile's own face (a
+   compound's is shown as a plain body with its two colours); a card inside
+   "of another tile" is changed in its row, not carried.
+4. The home-screen widget has no slow redraw for looks that follow the clock.
 
 ## 8. Settled by Jim (2026-12-04)
 

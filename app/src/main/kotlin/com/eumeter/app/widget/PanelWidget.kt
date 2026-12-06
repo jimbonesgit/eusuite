@@ -53,6 +53,8 @@ import com.eumeter.ui.theme.BackgroundDeep
 import com.eumeter.ui.theme.OnSurfaceWarm
 import com.eumeter.app.ui.completeColor
 import com.eumeter.ui.util.contrastingContentColor
+import com.eumeter.ui.model.isHorizontal
+import androidx.compose.ui.graphics.toArgb
 import com.eumeter.app.ui.incompleteColor
 import com.eumeter.app.ui.label
 import dagger.hilt.EntryPoint
@@ -255,6 +257,28 @@ internal fun WidgetMetricCell(
         else               -> metric.incompleteColor()
     }
     val fg = contrastingContentColor(bg)
+    // THE BAR (docs/TILE_COLOUR_CHANNELS.md), for a metric whose person turned
+    // one on: the cell's body is the tile's colour from the chosen edge to the
+    // fraction and the plain colour beyond, as the tile in the app is. Glance
+    // cannot paint a rectangle to a fraction, so the body is a one-line
+    // picture stretched over the cell. Every other cell is drawn as before.
+    val fill = owner?.metricFill?.get(metric.id)
+    if (fill != null) {
+        val rest = com.eumeter.ui.panel.restColor(bg, metric.incompleteColor())
+        Box(modifier = modifier.background(ColorProvider(rest)).cornerRadius(10.dp).clickable(metric.widgetCellAction())) {
+            androidx.glance.Image(
+                provider = androidx.glance.ImageProvider(widgetFillBitmap(fill, bg.toArgb(), rest.toArgb())),
+                contentDescription = null,
+                contentScale = androidx.glance.layout.ContentScale.FillBounds,
+                modifier = GlanceModifier.fillMaxSize(),
+            )
+            Column(
+                modifier = GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { WidgetCellText(owner, metric, fg, big) }
+        }
+        return
+    }
 
     Column(
         modifier = modifier
@@ -263,7 +287,19 @@ internal fun WidgetMetricCell(
             .clickable(metric.widgetCellAction())
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-    ) {
+    ) { WidgetCellText(owner, metric, fg, big) }
+}
+
+/** A filled cell's body: one line of pixels along the way the bar grows, stretched over the cell. */
+internal fun widgetFillBitmap(fill: com.eumeter.ui.model.TileFill, filled: Int, rest: Int): android.graphics.Bitmap {
+    val strip = com.eumeter.ui.model.tileFillStrip(fill)
+    val pixels = IntArray(strip.size) { if (strip[it]) filled else rest }
+    return if (fill.from.isHorizontal) android.graphics.Bitmap.createBitmap(pixels, strip.size, 1, android.graphics.Bitmap.Config.ARGB_8888)
+    else android.graphics.Bitmap.createBitmap(pixels, 1, strip.size, android.graphics.Bitmap.Config.ARGB_8888)
+}
+
+@Composable
+private fun WidgetCellText(owner: PanelWithMetrics?, metric: Metric, fg: androidx.compose.ui.graphics.Color, big: Boolean) {
         Text(
             text     = metric.label(),
             maxLines = 1,
@@ -281,7 +317,6 @@ internal fun WidgetMetricCell(
                 fontWeight = FontWeight.Medium,
             ),
         )
-    }
 }
 
 private fun safeCfg(config: String?): JSONObject =

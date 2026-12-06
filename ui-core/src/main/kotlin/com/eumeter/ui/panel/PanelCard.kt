@@ -360,8 +360,12 @@ private fun CompoundSlidingPanel(
         try { JSONObject(displayConfig).optBoolean("partialIllumination", true) }
         catch (_: Exception) { true }
     }
+    // The tile's own look (docs/TILE_COLOUR_CHANNELS.md): null on every
+    // compound tile whose person never set one, which is drawn as always.
+    val ownLook = panelWithMetrics.tileLook
+    val ownFill = ownLook?.fill?.let { TileFillLook(it, com.eumeter.ui.theme.TileGround.unlit) }
     val bgColor by animateColorAsState(
-        targetValue   = when {
+        targetValue   = compoundTileColor(ownLook, own = satisfiedColor, unlit = com.eumeter.ui.theme.TileGround.unlit, plain = when {
             partialIllumination -> when {
                 !panelWithMetrics.compoundSatisfied          -> com.eumeter.ui.theme.TileGround.unlit
                 panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
@@ -371,7 +375,7 @@ private fun CompoundSlidingPanel(
                 panelWithMetrics.compoundActiveThisPeriod -> satisfiedColor
                 else                                      -> com.eumeter.ui.theme.TileGround.unlit
             }
-        },
+        }),
         animationSpec = tween(300),
         label         = "compound_bg",
     )
@@ -481,9 +485,9 @@ private fun CompoundSlidingPanel(
             }
         }
         val nothing: () -> Unit = remember { {} }
-        Surface(
-            shape    = MaterialTheme.shapes.medium,
+        CompoundTileSurface(
             color    = bgColor,
+            fill     = ownFill,
             modifier = Modifier.fillMaxSize().padding(top = stackTop, end = stackSide)
                 .panelGestures(key = panelWithMetrics.panel.id) { event ->
                 // Compound sliding panel: only edit-mode is meaningful at the
@@ -1143,8 +1147,12 @@ internal fun CompoundFrontFace(
         try { JSONObject(displayConfig).optBoolean("partialIllumination", true) }
         catch (_: Exception) { true }
     }
+    // The tile's own look (docs/TILE_COLOUR_CHANNELS.md): null on every
+    // compound tile whose person never set one, which is drawn as always.
+    val ownLook = panelWithMetrics.tileLook
+    val ownFill = ownLook?.fill?.let { TileFillLook(it, com.eumeter.ui.theme.TileGround.unlit) }
     val bgColor by animateColorAsState(
-        targetValue   = when {
+        targetValue   = compoundTileColor(ownLook, own = satisfiedColor, unlit = com.eumeter.ui.theme.TileGround.unlit, plain = when {
             partialIllumination -> when {
                 !panelWithMetrics.compoundSatisfied          -> com.eumeter.ui.theme.TileGround.unlit
                 panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
@@ -1154,7 +1162,7 @@ internal fun CompoundFrontFace(
                 panelWithMetrics.compoundActiveThisPeriod -> satisfiedColor
                 else                                      -> com.eumeter.ui.theme.TileGround.unlit
             }
-        },
+        }),
         animationSpec = tween(300),
         label         = "compound_front_bg",
     )
@@ -1168,9 +1176,9 @@ internal fun CompoundFrontFace(
     val frontHost = com.eumeter.ui.widget.LocalWidgetHost.current
     val drawerToFront = LocalDrawerToFront.current
 
-    Surface(
-        shape    = MaterialTheme.shapes.medium,
+    CompoundTileSurface(
         color    = bgColor,
+        fill     = ownFill,
         modifier = modifier.fillMaxSize()
             .panelGestures(key = panelWithMetrics.panel.id to "front") { event ->
                 if (frontPressCue) frontPressed = event is PanelGestureEvent.Down
@@ -1212,7 +1220,7 @@ internal fun CompoundFrontFace(
                     else -> MiniContentsGrid(panelWithMetrics, contentColor, Modifier.fillMaxSize())
                 }
             }
-            return@Surface
+            return@CompoundTileSurface
         }
         // THE ICONS PAGE (Jim, 2026-10-30: the front page as a "name list
         // (current behaviour) or mini icon grid"): the drawer's name over
@@ -1229,7 +1237,7 @@ internal fun CompoundFrontFace(
                 Spacer(Modifier.height(6.dp))
                 MiniContentsGrid(panelWithMetrics, contentColor, Modifier.fillMaxWidth().weight(1f), maxCell = 44.dp)
             }
-            return@Surface
+            return@CompoundTileSurface
         }
         val scrollState = rememberScrollState()
         val noScrollPropagation = remember {
@@ -1511,8 +1519,9 @@ internal fun CompoundFrontFace(
                     }
                 }
             }
-            // Overflow fade — hints that more rows exist below
-            if (scrollState.value < scrollState.maxValue) {
+            // Overflow fade — hints that more rows exist below. (Not over a
+            // bar: the body under it is then two colours, and one fade would smear them.)
+            if (ownFill == null && scrollState.value < scrollState.maxValue) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)

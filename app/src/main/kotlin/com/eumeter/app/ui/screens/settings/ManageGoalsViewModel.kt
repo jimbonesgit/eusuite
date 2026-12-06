@@ -85,6 +85,8 @@ class ManageGoalsViewModel @Inject constructor(
                 PanelWithContent(PanelBox(id = -(i + 1L), gridCol = 0, gridRow = i), listOf(m), metricPositions = mapOf(m.id to 0))
             },
             shared,
+            // Not the home's pass: what the tile look editor offers stays the home's.
+            publishChoices = false,
         )
         looseTiles.forEach { out += it to "No tile" }
         State(out, goalRows(out), shared)

@@ -66,6 +66,13 @@ there is nothing to sort, as GNOME's empty page has none).
 
 ## 3. What GNOME's Files still does better (not done this round)
 
+Done since (2026-12-06; compiled and unit-tested, never on a screen; docs/FILES_ROADMAP.md §9.2–9.3 has each in full):
+~~Move to… / Copy to… with a folder chooser~~ (a row's and the selection's menu; the window's `Paster` does the putting,
+so its ask, progress and Undo are the paste's), ~~Remove from Recent~~ (out of eufiles' list only, said on the row, with
+Undo; the system's list and the file are untouched), ~~a tab's own menu~~ (Duplicate, Close, Close other tabs, before
+"Move to <app>"), ~~search by kind and by date~~ (chips under the search field; GNOME's "What" and "When", without its
+"last opened", which no host here can tell).
+
 - **Loading in batches.** GNOME's Files shows a huge folder's first hundred files while it reads the rest; eufiles
   reads the whole folder (20,000 files ≈ 0.6 s here) and then shows it. `FilesHost.list` would need to stream.
 - **Rename in place.** GNOME's Files renames in a small popover at the file; eufiles uses a dialog (same picking).

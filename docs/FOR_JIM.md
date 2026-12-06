@@ -1,58 +1,188 @@
 # Things only you can do
 
-Everything that's waiting on you, in one place, in the order I'd do it.
-Each step says what to run or tap, and what you should see.
-Tick things off here (or tell me) and I'll keep this list up to date.
+Everything that is waiting on you, in one place: what to install and try,
+then every open decision across the family, then the longer jobs (publishing
+eumaps, the long builds, linking Signal). Tick things off here or tell me and
+I keep the list current.
 
-Last updated 2026-11-22.
+Last updated 2026-12-06. What "built" means below: compiled and tested off
+the device (unit tests, screens drawn and driven off screen). Unless a line
+says otherwise, nothing here has been seen on your phone, TV or in a real
+window.
 
 ---
 
-## 0. The rename: eulock is eusafe, euclock is eutime (2026-11-22)
+## 0. Install and try (in the order I would do it)
 
-Built and unit-tested, not run on a device or installed.
+### On the computer
 
-- **Computer:** run `./install-desktop.sh eusafe eutime` (or the whole
-  family; the old words `eulock` / `euclock` still work as arguments). It
-  stops the old programs, installs `eusafe` and `eutime`, and removes the old
-  packages `eulock` and `euclock` (the program only), saying so. Then start
-  eusafe and eutime from the menu: at first start each renames its old
-  folders (`~/.config/eulock` → `~/.config/eusafe`, `~/.local/share/eulock` →
-  `~/.local/share/eusafe`, the same for euclock → eutime). You should see
-  your vault and your stopwatches exactly as before. If a window says there
-  are folders under both names, nothing was moved: tell me.
-- **eubrowser on the computer:** reinstall it in the same go
-  (`./install-desktop.sh eubrowser`) and restart it: its filling now looks
-  for eusafe (`$XDG_RUNTIME_DIR/eusafe/agent.sock`). The connection you
-  allowed and its switches are kept.
-- **Phone:** run `./install-phone.sh` for the WHOLE family once (eumeter and
-  eutime talk through a door named for the app, so both must be the new
-  build; one without the other falls back to "eumeter isn't on this phone").
-  eusafe and eutime update in place: same vault, same alarms, same icon
-  position, the fingerprint and PIN, the autofill choice and the launcher
-  shortcuts all stand. Only the name under the icon changes.
-- Old `eu://euclock/…` links (tiles, notes) still open eutime. Nothing in
-  the record is rewritten.
+    cd ~/Documents/GitHub/measure
+    ./install-desktop.sh eumeter euweather eumail eustudio euview eufiles eutime
 
-## 1. Picks and decisions (a minute each)
+Start each from the menu afterwards. What is new in each:
 
-Settled 2026-11-21 (built): euview marks up PDFs; euview may keep playing
-audio behind the lock screen (asked once, never again if you say no); room
-captures go to the main record by default; routines have "Run now" and a
-home tile; Done on an early "also" nudge leaves the real reminder coming;
-eusafe keeps an unsaved entry through the 30 s lock; live feeds start with
-the biggest cities, then Germany and Europe (§2); euweather's rain cut-off
-is a setting. Routines' app blocks (built, `docs/ROUTINES.md` §8): Android's
-Settings always opens, so euhome can always be switched off; a firm block's
-emergency end counts down first, 1, 5 or 15 minutes as the step says (1 by default); and a block can let calls and
-messages from chosen people and groups through ("only Family"), with
-everyone else's held quietly until it ends.
+| App | What to look at |
+|---|---|
+| **eumeter** | A metric's settings › Tile look › More › **Open the composer**: drag ingredients onto Colour and Bar, onto a card (it asks how to join), off to remove; every drag has a tap. A compound tile now has the same Tile look. "Another tile" also lists metrics that are **Not on a tile**. Settings › Manage goals. A routine can start **when a timer ends, when a reminder is marked done, or when something is recorded** (the trigger editor's chips; "Only if latest value is over N" gives a level). An alarm's ring sound is a row in the plain form, no longer behind More. On a metric's data page, tap any figure, bar or square for the entries behind it. |
+| **euweather** | The three fixes from 4 December. |
+| **eumail** | The arrow keys no longer jump the list. An older update was also waiting; it goes in with this one. |
+| **eustudio** | First install. A sound comes out when you play (never heard yet). Then: the microphone (hum a line), a MIDI keyboard if you have one, the computer's keys as a piano, dragging notes. New: redo, several notes at once (Shift or Ctrl), copy and paste, a velocity lane, Listen before keeping a take, Export, deleting a pattern or an instrument. |
+| **euview** | An animated GIF or WebP plays, with Pause (key P). |
+| **eufiles** | A row's menu: **Move to…** and **Copy to…** with a folder chooser (Undo as for a paste). A Recent row: Remove from Recent. Right-click a tab: Duplicate, Close, Close others. Under the search field: chips for kind and date. |
+| **eutime** | Data: tap any figure, tag bar or square of the week for the rows behind it. The metronome's tick is rebuilt to be heard over music. |
 
-Still open:
+### On the phone
 
-| What | Where to look | What I need |
+    ./install-phone.sh
+
+The whole family in one go (eumeter and its companions talk through doors
+named for the app, so they should be the same build). Then:
+
+| App | What to look at |
+|---|---|
+| **eumeter** | The same tile work as on the computer: Tile look, the composer by finger, a compound tile's look, an information tile, Manage goals. A home-screen widget of a tile with a bar should show the bar. A metric's data page: tap any figure, bar or square for the entries behind it; a row's pencil opens the entry. The new routine triggers (a timer ends, a reminder done, something recorded). An alarm's ring sound in the plain form. |
+| **eutime** | Your three points of 6 December: **Data** (tap any figure, bar or square: the rows behind it, how it was worked out, a kept run opens); the tab words fit their tabs; the **metronome** is much louder (tell me if it is harsh, or still not enough), with a switch "Lower other sound while it ticks", off unless you turn it on. Also Settings › What rings › Vibrate when ringing (shown only when eumeter is not installed). |
+| **euhome** | In settings: the battery row, **Test blocking** (a real 20-second block on a sample app), **Turn everything off**. |
+| **euview** | A picture's ⋮ › **Crop…**; Save asks before writing over the original, Save a copy sits beside it. |
+| **eumessages** | Settings › Mirror: tap either half of the top sentence, any square, the night line or an app's bar for the arrivals behind it; a row opens its conversation. |
+| **euview** (settings) | Settings are in three groups with search. |
+| **eumail** | Rebuilt today (`eumail/android/out/eumail.apk`): Undo after delete and after send, send later, push on by default, the "checks every…" line. First run ever of these. |
+| **eusync + eumessages** | The device link over Bluetooth (`docs/DEVICE_LINK.md` §7 has the walk): pair, send a link, the clipboard, a file, a one-time code. Never run over real Bluetooth. |
+
+### eutube (phone and TV, not in the install scripts)
+
+    adb install -r eutube/android/out/eutube-arm64-v8a.apk
+
+It has never been opened on any device. On the phone: browse, search, play;
+in the player the top-right button holds Quality, Speed, Captions, When it
+ends and Skip marked parts; previous and next sit beside play; a headset
+button should pause it. Then the TV and phone test:
+`eutube/docs/remote.md` §10. Send me both logs afterwards.
+
+### eureferences (a terminal, two minutes)
+
+`docs/EUREFERENCES.md` › "Running the check". With Zotero 7 open and its
+"Allow other applications on this computer to communicate with Zotero"
+ticked, adding `--zotero` reads your library from your own computer. That
+would be its first real run: I have never called your Zotero.
+
+---
+
+## 1. Decisions
+
+Each line says what happens if you say nothing. Answer by number
+("T2 join, H4 yes") or in your own words.
+
+### eumeter tiles (`docs/TILE_COLOUR_CHANNELS.md`)
+
+| # | Question | If you say nothing |
 |---|---|---|
-| **euoffice: what to change after a first try** | `docs/EUOFFICE.md` §6 | nothing until you've used it |
+| T1 | An ingredient dropped on a channel's heading: replace what the channel followed, or join it? | Replaces; Undo brings it back. |
+| T2 | Offer standing notes under "Not on a tile"? | No: metrics only. |
+| T3 | On a compound tile, "entries / total / freshness" read all its metrics together. Right meaning? | Yes; one member alone is "of another tile". |
+| T4 | Should the home-screen widget show a compound tile's own look? | Not now: the widget has no compound face. |
+| T5 | Data page, yes/no metrics: "yes for / no for" counts from the newest entry, so an entry repeating the answer restarts it. Count from when the answer last changed? | Unchanged; the sentence behind the figure says so. |
+| T6 | Data page, by period: "Last" was showing the period's oldest entry; it now shows the newest. Right? | Newest. |
+| T7 | The same "rows behind" for a session's "During it" line and for period reports (about half a day each)? | Not built. |
+
+### eutube (`docs/EUTUBE.md` "Open questions", `eutube/docs/remote.md` §7 and §12, `eutube/docs/sources.md` §6)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| U1 | After the first run, what next: settings and menus, sign-in with subscriptions and history, or background play and picture-in-picture? | The plan's order: settings, then sign-in, then background play, then the home grid of tiles. |
+| U2 | Keep SmartTube's defaults on the phone: the next video plays by itself, and SponsorBlock is on (it asks SponsorBlock's server about each video opened)? | Kept; both are one tap in the player. |
+| U3 | The remote: any http(s) media address over our own carrier, or YouTube only? The pairing code compared, not typed? Pairing only while the TV's settings are open? The TV announcing itself on the network while on? | As built: any address, compared, settings open, announces. |
+| U4 | Should the link to a TV stay while the phone does other things? Should the computer be a remote too? | Stays (a notification with controls); computer: not built. |
+| U5 | Your own sources: fetch only when opened, or also in the background? http as well as https? A "Follow" button that adds a channel's feed? | Only when opened; http accepted; no Follow button yet. |
+| U6 | May a phone open the TV interface from a setting (phone plugged into a television)? | No setting. |
+| U7 | The mark also in the corner of SmartTube's home screen? SmartTube's donation addresses in About? Keep "Enable voice search" (it installs SmartTube's bridge app)? | Corner empty; About as it is; voice search kept. |
+| U8 | How it is given out, and under which key. | Not given out. |
+
+### eustudio (`docs/EUSTUDIO.md`)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| S1 | A plain click on a note: choose it, or remove it as now? | Removes, as before; choosing is Shift or Ctrl. |
+| S2 | The helper inside the window (start one, show its words, hand it what is selected), or only beside it? | Only beside it. |
+| S3 | What next: the editor as tiles, effects, audio tracks, drawing a melody, a phone version? | Nothing until you have heard it. |
+
+### eureferences (`docs/EUREFERENCES.md`)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| R1 | May the first real `--zotero` run be made on your Zotero (read-only, your own computer)? | I never run it; you can. |
+| R2 | Which public sources to check works against, and does Crossref get a contact address (theirs is faster with one)? | None contacted; no address sent. |
+| R3 | Styles written by hand (six now), or read from CSL style files as Zotero does? | By hand. |
+| R4 | Our own library: a new store, or the family's list of works shared with eubooks? | Not built; libraries are files (BibTeX, CSL-JSON, RIS) or Zotero. |
+| R5 | Where it shows first: euoffice, or a small window of its own? | Nowhere yet. |
+
+### euhome and routines (`docs/ROUTINES.md` §11.1a)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| H1 | "Turn everything off" also switches off the lock / power-menu service, which watches nothing? | Yes: the name says everything. |
+| H2 | "Turn everything off" is refused while a block runs? | Yes, or it would be a way round the block. |
+| H3 | Test blocking opens the sample app itself? | Yes: 20 seconds is too short to find it by hand. |
+| H4 | eumeter's own End still ends a gentle block at once. Close it the way euhome's is closed? | Left as it is. |
+| H5 | "When something is recorded" and the other new triggers fire only on the device where it happened, not for entries arriving by sync. Right? | Yes, or a sync would set off a burst of routines. |
+| H6 | An entry a routine records may start another routine (never itself, at most 4 deep). Or should routine-written entries start nothing? | Chaining kept. |
+| H7 | More triggers: a metric crossing a level as its own trigger, "any metric recorded", entering or leaving a room, euhome's first unlock, weather from euweather. | Not built. |
+
+### eutime
+
+| # | Question | If you say nothing |
+|---|---|---|
+| C0 | An alarm's "More" no longer lists Ring sound, now that its row is always in view. Keep a second entry there anyway? | Kept out. |
+| C1 | Keep every stopwatch run by default? You said "sure" on 21 November, and earlier "don't need history of every stopwatch and timer by default". | Off by default; the switch is there. |
+
+### euview and eufiles
+
+| # | Question | If you say nothing |
+|---|---|---|
+| V1 | A cropped JPEG is written once at quality 95 and keeps dates, camera, shot and place, not maker notes. Fine? | Yes. |
+| V2 | euview: write access to the Places folders, so pictures there can be deleted and rotated in place? | No extra access. |
+| V3 | eufiles: 7z / RAR and the like (needs a library); double-click to open; "Open with" default. | Not built. |
+| V5 | eufiles: Remove from Recent hides the row in eufiles only and never rewrites the system's own recent list. Fine? Move to… / Copy to… sit in the row menu's main part, not behind More. Fine? | Both as built. |
+| V4 | The seven older questions on device folders, Drive and Dropbox: `docs/FILES_ROADMAP.md` §8. | Nothing built on them. |
+
+### eusafe and locked rooms (`docs/EUSAFE.md` §12)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| L1 | How deep the phone's lock goes: an honest gate, or a database per room? | Locked rooms stay unbuilt. |
+| L2 | May a locked room's name show on its door, or does the door say "Locked room"? | — |
+| L3 | A locked room's reminder says "Reminder in <room>" with no text? | — |
+| L4 | A vetted library (Tink) for the public-key parts, when they come. This also holds back the device link's unlock and no-server sync. | Not built. |
+| L5 | "Make new recovery words" needs its own design: wanted? | Only "Show my recovery words". |
+
+### eubooks (`docs/EUBOOKS.md`)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| B1 | A real export from you (one book's Export notebook from the Kindle app, and My Clippings.txt if you have an e-reader) would settle most open points. | Tested on invented samples only. |
+| B2 | Watch Downloads by default on the desktop for people who chose a Kindle app? | Off until switched on. |
+| B3 | A helper you run in your own browser on your own notebook page, to save every book's highlights at once? | Not built. |
+| B4 | The library's place: `~/Documents/eubooks/`? | That place. |
+
+### eumessages, eumail, euoffice, euweather
+
+| # | Question | If you say nothing |
+|---|---|---|
+| M1 | With Signal linked, Signal and eumessages both notify for a one-to-one text: silence which? | Both notify. |
+| M2 | eumail phone: switch push on for accounts that already exist? Ask for "Alarms & reminders" (send later to the minute)? | New accounts only; not asked. |
+| M3 | eumail's own Google sign-in (about 20 minutes in Google's console), or app passwords? | App password. |
+| M4 | euoffice: Excel's three conversion switches; which of `docs/EUOFFICE.md` §6 to take after a first try. | Upstream's behaviour. |
+| M5 | euweather phone: the order of the page with location off; the graph sits about a screen down (the Now block could fold). | As built. |
+
+### The family as a whole
+
+| # | Question | If you say nothing |
+|---|---|---|
+| F1 | One shared runtime, one class archive and process groups for the desktop apps: decided 27 November (`docs/SHARED_RUNTIME.md`), not built; it is large and touches every package. Build it now? | Each app keeps its own runtime. |
+| F2 | Should eumeter know people, or only hold links to eumessages threads? A calendar as a family app? (`docs/INTEGRATION.md` §11) | Neither built. |
+| F3 | Device link: one computer, or several? | One. |
+| F4 | Grouped settings in eusafe and euhome too? | Left as they are. |
+| F5 | Published builds and an update channel for eubrowser, eumail, euoffice, eutube (under jimbonesgit). The biggest missing piece for anyone but you. | Not published. |
 
 ---
 
@@ -182,8 +312,10 @@ once you publish, a newer bake reaches phones without a new app.
 
 ## 3. Build eumail and try it (about 30–60 minutes, mostly waiting)
 
-eumail is Thunderbird for Android with our layer on top. It has never been
-built yet. Its source lives beside this repo, not in it.
+eumail is Thunderbird for Android with our layer on top. Its source lives
+beside this repo, not in it. **Built again on 2026-12-06** with every phone
+round laid since (`eumail/android/out/eumail.apk`): `./install-phone.sh eumail`
+is all that is left. To rebuild after a later round:
 
     cd ~/Documents/GitHub/measure
     eumail/fetch.sh                 # downloads Thunderbird's source to ../eumail-thunderbird/src
@@ -229,7 +361,8 @@ switch to a way without that line).
 euoffice is Collabora Office with our layer (`euoffice/CLAUDE.md`). Its
 source is already fetched beside the repo (`../euoffice-collabora/`, 4.2 GB,
 with the French, Japanese and German translations and the two extra fonts).
-It has never been built. Each build compiles Collabora's LibreOffice engine,
+Both are built (desktop .deb of 2026-12-02, installed; the phone APK). A
+later round that changes the engine needs the build again. Each build compiles Collabora's LibreOffice engine,
 so it is long, big and hungry. **Run one at a time, and not while other big
 builds run** (the machine has 30 GB of RAM; an engine link plus Gradle
 builds ran it out of memory on 2026-11-20).

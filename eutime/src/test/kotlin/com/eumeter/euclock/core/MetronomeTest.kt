@@ -90,7 +90,7 @@ class MetronomeTest {
         val buf = ShortArray(Beat.RATE * 11)
         s.fill(buf)
         assertEquals(3L, s.beats)                               // at 0 s, 5 s, 10 s
-        val tick = Beat.RATE * 30 / 1000
+        val tick = Beat.RATE * Beat.TICK_MS / 1000
         assertTrue((tick until Beat.RATE * 5).all { buf[it].toInt() == 0 })
         assertTrue(buf[Beat.RATE * 5 + 10].toInt() != 0)
         assertTrue(buf[Beat.RATE * 10 + 10].toInt() != 0)
@@ -115,9 +115,12 @@ class MetronomeTest {
 
     @Test fun `the tick is short, starts and ends at nothing, and the volume scales it`() {
         val tick = Beat.tick()
-        assertEquals(Beat.RATE * 30 / 1000, tick.size)
+        assertEquals(Beat.RATE * Beat.TICK_MS / 1000, tick.size)
         assertEquals(0f, tick.first(), 0f); assertEquals(0f, tick.last(), 1e-6f)
-        assertTrue(tick.maxOf { abs(it) } in 0.3f..0.9f)
+        assertTrue(tick.maxOf { abs(it) } in 0.9f..1f)
+        // heard over music: most of its first 15 ms sits near full scale (the old tick's energy was a thirtieth of this)
+        val early = tick.take(Beat.RATE * 15 / 1000)
+        assertTrue(kotlin.math.sqrt(early.sumOf { (it * it).toDouble() } / early.size) > 0.6)
         fun peak(volume: Float) = ShortArray(2000).also { TickStream(volume = volume).fill(it) }.maxOf { abs(it.toInt()) }
         assertEquals(0, peak(0f))
         assertTrue(peak(1f) > 3 * peak(0.5f))

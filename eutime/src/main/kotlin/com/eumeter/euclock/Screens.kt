@@ -147,6 +147,13 @@ fun SettingsPage(
                 onClear = { timerSound = ""; Prefs(ctx).timerSound = "" },
             )
         }
+        if (eumeter == false) {
+            // eutime's own ring only: with eumeter on the phone, eumeter rings and this would do nothing
+            var vibrate by remember { mutableStateOf(Prefs(ctx).ringVibrate) }
+            Spacer(Modifier.height(8.dp))
+            EuSwitchRow("Vibrate when ringing", vibrate, onChange = { vibrate = it; Prefs(ctx).ringVibrate = it },
+                about = "Alarms and timers that eutime rings")
+        }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, OwnEngine.get(ctx).logText().lines().takeLast(400).reversed().joinToString("\n"))

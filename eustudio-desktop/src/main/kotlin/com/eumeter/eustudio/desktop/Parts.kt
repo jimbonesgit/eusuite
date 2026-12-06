@@ -26,6 +26,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -47,6 +50,19 @@ fun Modifier.press(
     onDown: (at: Offset, secondary: Boolean) -> Boolean,
     onMove: (at: Offset) -> Unit,
     onUp: (moved: Boolean) -> Unit,
+): Modifier = pressWith({ at, secondary, _ -> onDown(at, secondary) }, onMove, onUp)
+
+/** Which of the keys that change what a press means were held when it began. */
+class Mods(val shift: Boolean, val ctrl: Boolean) {
+    val any: Boolean get() = shift || ctrl
+}
+
+/** [press], for a canvas where Shift or Ctrl held at the press means something else (choosing notes). */
+@Composable
+fun Modifier.pressWith(
+    onDown: (at: Offset, secondary: Boolean, mods: Mods) -> Boolean,
+    onMove: (at: Offset) -> Unit,
+    onUp: (moved: Boolean) -> Unit,
 ): Modifier {
     val down by rememberUpdatedState(onDown)
     val move by rememberUpdatedState(onMove)
@@ -59,7 +75,8 @@ fun Modifier.press(
                 if (e.type != PointerEventType.Press) continue
                 val c0 = e.changes.firstOrNull() ?: continue
                 val start = c0.position
-                if (!down(start, e.buttons.isSecondaryPressed)) continue
+                val k = e.keyboardModifiers
+                if (!down(start, e.buttons.isSecondaryPressed, Mods(k.isShiftPressed, k.isCtrlPressed || k.isMetaPressed))) continue
                 c0.consume()
                 var moved = false
                 while (true) {

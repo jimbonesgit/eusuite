@@ -68,6 +68,11 @@ class Prefs(ctx: Context) {
         get() = p.getString("timerSound", "").orEmpty()
         set(v) = p.edit().putString("timerSound", v).apply()
 
+    /** eutime's OWN ring vibrates as well as sounds (Settings › What rings; on unless switched off — core/RingVibration). */
+    var ringVibrate: Boolean
+        get() = com.eumeter.euclock.core.RingVibration.on(if (p.contains(com.eumeter.euclock.core.RingVibration.KEY)) p.getBoolean(com.eumeter.euclock.core.RingVibration.KEY, true) else null)
+        set(v) = p.edit().putBoolean(com.eumeter.euclock.core.RingVibration.KEY, v).apply()
+
     /** The metronome's interval last used (µs between ticks) and its volume (0..1): this phone's, nothing more is kept of it. */
     var metronomeMicros: Long
         get() = p.getLong("metronomeMicros", com.eumeter.euclock.core.Beat.DEFAULT_MICROS).takeIf { com.eumeter.euclock.core.Beat.inRange(it) } ?: com.eumeter.euclock.core.Beat.DEFAULT_MICROS
@@ -75,6 +80,10 @@ class Prefs(ctx: Context) {
     var metronomeVolume: Float
         get() = p.getFloat("metronomeVolume", 0.7f).coerceIn(0f, 1f)
         set(v) = p.edit().putFloat("metronomeVolume", v).apply()
+    /** "Lower other sound while it ticks": off unless switched on. */
+    var metronomeQuieten: Boolean
+        get() = p.getBoolean("metronomeQuieten", false)
+        set(v) = p.edit().putBoolean("metronomeQuieten", v).apply()
 
     /** The tab eutime opens on. */
     var tab: String

@@ -141,6 +141,14 @@ class BlockedActivity : ComponentActivity() {
     /** The way on: the home screen from a blocked app; back to euhome's page when it opened this screen for the block itself. */
     private fun leave() { if (pkg.isBlank()) finish() else goHome() }
 
+    /** From a TEST of blocking (BlockTrial): back to euhome's page, on App blocking, where the result is said. */
+    private fun backToEuhome() {
+        runCatching {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.EXTRA_ASK, "block"))
+        }
+        finish()
+    }
+
     private fun phone() {
         // no phone app answers (a tablet): say so and stay, rather than close onto nothing
         if (runCatching { startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) finish()
@@ -189,7 +197,11 @@ class BlockedActivity : ComponentActivity() {
                 Spacer(Modifier.height(24.dp))
                 // the app the person came for, one tap away (it used to offer Home only)
                 val canOpen = remember(pkg) { forApp && runCatching { packageManager.getLaunchIntentForPackage(pkg) }.getOrNull() != null }
-                if (canOpen) {
+                if (block != null && BlockTrial.isTrial(block) && forApp) {
+                    // the test is over: its result is on euhome's page
+                    FilledTonalButton(onClick = ::backToEuhome, modifier = Modifier.fillMaxWidth()) { EuLabel("Back to euhome") }
+                    if (canOpen) TextButton(onClick = { openApp(name) }) { EuLabel("Open $name") }
+                } else if (canOpen) {
                     FilledTonalButton(onClick = { openApp(name) }, modifier = Modifier.fillMaxWidth()) { EuLabel("Open $name") }
                     TextButton(onClick = ::goHome) { EuLabel("Home") }
                 } else FilledTonalButton(onClick = ::leave) { EuLabel(if (forApp) "Home" else "Back to euhome") }
@@ -210,6 +222,7 @@ class BlockedActivity : ComponentActivity() {
             Spacer(Modifier.height(8.dp))
             Text(
                 when {
+                    BlockTrial.isTrial(block) -> "This is the test, and this screen is the answer: blocking works. The test ends by itself."
                     block.firm && forApp -> "It opens again ${Blocks.atEnd(until)}. Calls, texts and alarms work as always."
                     block.firm -> "A firm block: it ends ${Blocks.atEnd(until)}. Calls, texts and alarms work as always."
                     forApp -> "Take a breath. If you still need it, it can open in a moment."
@@ -232,7 +245,10 @@ class BlockedActivity : ComponentActivity() {
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(28.dp))
-            FilledTonalButton(onClick = ::leave, modifier = Modifier.fillMaxWidth()) { EuLabel(if (forApp) "Home" else "Back to euhome") }
+            if (BlockTrial.isTrial(block) && forApp) {
+                FilledTonalButton(onClick = ::backToEuhome, modifier = Modifier.fillMaxWidth()) { EuLabel("Back to euhome") }
+                TextButton(onClick = ::goHome) { EuLabel("Home") }
+            } else FilledTonalButton(onClick = ::leave, modifier = Modifier.fillMaxWidth()) { EuLabel(if (forApp) "Home" else "Back to euhome") }
             if (forApp) TextButton(onClick = ::phone) { EuLabel("Phone") }
             Spacer(Modifier.height(16.dp))
             if (!block.firm) {

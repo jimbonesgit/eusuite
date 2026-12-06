@@ -88,9 +88,9 @@ class TileComposerPreviewTest {
         File(dir, name).writeBytes(scene.render(nanos).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
     }
 
-    private fun shot(name: String, w: Int, h: Int, dialect: PointerDialect, board: TileChannels, metricId: Long? = 1) {
+    private fun shot(name: String, w: Int, h: Int, dialect: PointerDialect, board: TileChannels, metricId: Long? = 1, list: Boolean = false) {
         val scene = ImageComposeScene(width = 2 * w, height = 2 * h, density = Density(2f)) {
-            Framed(dialect, list = false) {
+            Framed(dialect, list = list) {
                 TileComposer(board, {}, Color(0xFFD4860A), Color(0xFF3A3530), "Steps", unit = "steps", metricId = metricId, liveOf = { live(it) })
             }
         }
@@ -150,12 +150,12 @@ class TileComposerPreviewTest {
         fun zone(channel: Int) = drag.zones().first { it.channel == channel }
     }
 
-    private fun stage(w: Int, h: Int, dialect: PointerDialect, start: TileChannels, act: Stage.() -> Unit) {
+    private fun stage(w: Int, h: Int, dialect: PointerDialect, start: TileChannels, goalOwner: com.eumeter.ui.goal.GoalOwner? = null, act: Stage.() -> Unit) {
         var board by mutableStateOf(start)
         val drag = TileDragState()
         val scene = ImageComposeScene(width = w, height = h, density = Density(1f)) {
             Framed(dialect, list = true) {
-                TileComposer(board, { board = it }, Color(0xFFD4860A), Color(0xFF3A3530), "Steps", unit = "steps", metricId = 1, drag = drag, liveOf = { live(it) })
+                TileComposer(board, { board = it }, Color(0xFFD4860A), Color(0xFF3A3530), "Steps", unit = "steps", metricId = 1, goalOwner = goalOwner, drag = drag, liveOf = { live(it) })
             }
         }
         try {
@@ -223,6 +223,46 @@ class TileComposerPreviewTest {
             carry("met", Offset(second.left + 120f, second.top + 3f), PointerType.Mouse)
             assertEquals(TileSource.AllOf(listOf(a, TileSource.GoalMet, b, c)), board().fill!!.follow)
         }
+    }
+
+    @Test fun `a goal of its own is carried from the shelf and built where it is let go`() {
+        // The bar already follows goal progress: an ordinary "goal progress" let go there would change nothing and is
+        // not offered, but a goal still to be built is, and nothing changes until it has been built.
+        val start = TileChannels(null, TileChannel(on = true))
+        stage(1040, 900, PointerDialect.Mouse, start, goalOwner = com.eumeter.ui.goal.goalOwnerOf(steps)) {
+            val bar = zone(BAR)
+            val at = Offset(bar.left + 60f, bar.top + 14f)
+            carry("goal", at, PointerType.Mouse, release = false)
+            assertEquals(null, drag.drop)
+            letGo(at, PointerType.Mouse)
+            carry(com.eumeter.ui.panel.TILE_SHELF_GOAL_KEY, at, PointerType.Mouse, release = false)
+            assertEquals(TileDrop.Wire(BAR), drag.drop)
+            assertEquals(true, (drag.carried as com.eumeter.ui.model.TileCarried.New).toBuild)
+            letGo(at, PointerType.Mouse)
+            assertEquals(start, board())   // the goal builder is open; the board waits for it
+            save(scene, "tile-composer-goal-carried.png", nowMs * 1_000_000L)
+        }
+        // Without a metric to judge a goal on (an information tile), the shelf has no such row to carry.
+        stage(1040, 900, PointerDialect.Mouse, start) {
+            assertEquals(null, drag.gripCentre(com.eumeter.ui.panel.TILE_SHELF_GOAL_KEY))
+        }
+    }
+
+    @Test fun `the shelf offers the tiles and then the metrics that are on no tile`() {
+        val sleep = PanelMetric(3, "Sleep", PanelInputType.NUMERIC, uid = "u3", unit = "h", config = """{"goalValue":8,"resetMode":"fixed"}""")
+        val all = entries + PanelEntry(id = 300, metricId = 3, timestamp = now - 5 * 3_600_000L, valueNumeric = 6.0)
+        // The home's pass with the whole record handed over, as the desktop's does.
+        val home = enrichPanels(panels, all, now, others = listOf(sleep, steps, water))
+        val offered = kotlinx.coroutines.runBlocking { com.eumeter.ui.model.TileChoices.source!!.invoke() }
+        assertEquals(listOf("Steps", "Water", "Sleep"), offered.map { it.name })
+        assertEquals(listOf(true, true, false), offered.map { it.onTile })
+        // Steps' bar following Sleep, which is on no tile: read from the record, 6 of 8.
+        val follows = steps.copy(config = TileChannels.write(steps.config, TileChannels(fill = TileChannel(on = true, follow = TileSource.Of("u3", TileSource.Goal)))))
+        val drawn = enrichPanels(listOf(PanelWithContent(PanelBox(1, 0, 0, 2, 1), listOf(follows))), all, now, others = listOf(sleep, steps, water))
+        assertEquals(0.75f, drawn.single().metricFill[1L]!!.fraction, 0.001f)
+        assertNotNull(home)
+        shot("tile-composer-not-on-a-tile.png", 1040, 900, PointerDialect.Mouse,
+            TileChannels(null, TileChannel(on = true, follow = TileSource.Of("u3", TileSource.Goal))), list = true)
     }
 
     @Test fun `the live tile reads the metric's own entries`() {

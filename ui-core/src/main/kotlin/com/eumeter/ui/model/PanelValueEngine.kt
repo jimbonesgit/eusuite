@@ -65,12 +65,21 @@ fun isEntryInCurrentPeriod(
  *
  * [allEntries] must be every entry for the metrics involved — the engine
  * needs history, not just the latest, to judge periods and goals.
+ *
+ * [others] is every metric of the record, for a tile look that follows a
+ * metric sitting on no tile (TileSource.Of): such a metric is judged as a
+ * tile of its own would be, only when a look reads it. [publishChoices] is
+ * for the home's own pass alone: it leaves what the look editor offers
+ * (TileChoices). A pass over anything else (one metric judged for a goal,
+ * the metrics list) says false, or the editor would offer that instead.
  */
 fun enrichPanels(
     panels: List<PanelWithContent>,
     allEntries: List<PanelEntry>,
     now: Long = System.currentTimeMillis(),
     goalExprEvaluator: GoalExprEvaluator = GoalExprEvaluator(),
+    others: List<PanelMetric> = emptyList(),
+    publishChoices: Boolean = true,
 ): List<PanelWithContent> {
     val entriesByMetric = allEntries.groupBy { it.metricId }
     val latestByMetric = entriesByMetric.mapValues { (_, entries) ->
@@ -81,9 +90,19 @@ fun enrichPanels(
     // draws: the compound aggregation and panel goals above keep the goal's
     // own saturation, so a look chosen for one tile never changes whether
     // another counts as done.
-    TileChoices.source = { tileChoicesOf(enriched) }
-    tileLiveOf(enriched, { entriesByMetric[it] ?: emptyList() }, goalExprEvaluator).let { live -> TileChoices.live = { live(it) } }
-    return applyTileLooks(enriched, { entriesByMetric[it] ?: emptyList() }, now, goalExprEvaluator)
+    val entriesOf: (Long) -> List<PanelEntry> = { entriesByMetric[it] ?: emptyList() }
+    val loose = if (others.isEmpty()) null else TileOthers(others) { m ->
+        enrichOne(
+            PanelWithContent(PanelBox(-1, 0, 0), listOf(m), metricPositions = mapOf(m.id to 0)),
+            now, entriesByMetric, latestByMetric, goalExprEvaluator,
+        )
+    }
+    if (publishChoices) {
+        TileChoices.source = { tileChoicesOf(enriched, others) }
+        tileLiveOf(enriched, entriesOf, goalExprEvaluator, loose).let { live -> TileChoices.live = { live(it) } }
+        tilePanelLiveOf(enriched, entriesOf, goalExprEvaluator, loose).let { live -> TileChoices.livePanel = { live(it) } }
+    }
+    return applyTileLooks(enriched, entriesOf, now, goalExprEvaluator, others = loose)
 }
 
     private fun enrichOne(

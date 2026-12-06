@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -148,68 +151,134 @@ fun EuviewGear(controls: EuviewControls, withWrap: Boolean) {
     }
 }
 
+/**
+ * SETTINGS, ORGANISED (FAM-6, eu-look EuSettings; 2026-12-06): three groups
+ * under a search, each its own page, as euweather and eufiles have them.
+ * Every section and row is the one that stood in the single column before:
+ * none removed, none renamed, none with another default. Back steps out of
+ * a group's page (or a search) first, then leaves the settings.
+ */
 @Composable
 fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier, library: Library? = null) {
     val s = store.current
-    Column(modifier.fillMaxSize()) {
-        EuTopBar("Settings", onBack)
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+    val pages = com.eumeter.look.rememberEuSettingsState()
+    // composed inside the settings, so it is asked before the Back that closes them (ViewActivity)
+    androidx.activity.compose.BackHandler(enabled = pages.open != null || pages.query.isNotEmpty()) { pages.back() }
+    val gap = @Composable { androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp)) }
+    val groups = listOf(
+        com.eumeter.look.EuSettingsGroup(
+            "look", "Look", "Dark or light, tones, the accent colour.", SettingsGlyphs.Look,
+            listOf(
+                com.eumeter.look.EuSetting("Theme", "dark light system appearance tones"),
+                com.eumeter.look.EuSetting("Accent", "colour color amber"),
+            ),
         ) {
-            Section("Theme") {
-                Chips(ThemeMode.entries, s.theme, { it.label }) { v -> store.update { it.copy(theme = v) } }
-                com.eumeter.look.EuTonesRow()
+            com.eumeter.look.EuSettingAnchor("Theme") {
+                Section("Theme") {
+                    Chips(ThemeMode.entries, s.theme, { it.label }) { v -> store.update { it.copy(theme = v) } }
+                    com.eumeter.look.EuTonesRow()
+                }
             }
-            Section("Accent") {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Accent.entries.forEach { a ->
-                        val chosen = a == s.accent
-                        Box(
-                            Modifier.size(36.dp)
-                                .then(if (chosen) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                                .padding(4.dp)
-                                .background(if (dark) a.dark else a.light, CircleShape)
-                                .selectable(selected = chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { store.update { it.copy(accent = a) } }
-                                .semantics { contentDescription = a.label + " accent" },
-                        )
+            gap()
+            com.eumeter.look.EuSettingAnchor("Accent") {
+                Section("Accent") {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Accent.entries.forEach { a ->
+                            val chosen = a == s.accent
+                            Box(
+                                Modifier.size(36.dp)
+                                    .then(if (chosen) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                                    .padding(4.dp)
+                                    .background(if (dark) a.dark else a.light, CircleShape)
+                                    .selectable(selected = chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { store.update { it.copy(accent = a) } }
+                                    .semantics { contentDescription = a.label + " accent" },
+                            )
+                        }
                     }
                 }
             }
-            Section("Text size") {
-                Chips(TextSize.entries, s.textSize, { it.label }) { v -> store.update { it.copy(textSize = v) } }
-                Text(
-                    // the sample line is euview's own (eumeter's is "know thyself"; Jim, 2026-11-26)
-                    com.eumeter.common.EuApps.EUVIEW.motto.replaceFirstChar { it.uppercase() } + ".",
-                    style = MaterialTheme.typography.bodyLarge.let { st -> st.copy(fontSize = st.fontSize * s.textSize.scale) },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "reading", "Reading", "Text size, wrapping long lines, how wide a page reads.", Icons.AutoMirrored.Outlined.List,
+            listOf(
+                com.eumeter.look.EuSetting("Text size", "font bigger smaller large small"),
+                com.eumeter.look.EuSetting("Wrap long lines in code and data", "wrap code csv json"),
+                com.eumeter.look.EuSetting("Reading width (markdown)", "narrow wide column notes"),
+            ),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Text size") {
+                Section("Text size") {
+                    Chips(TextSize.entries, s.textSize, { it.label }) { v -> store.update { it.copy(textSize = v) } }
+                    Text(
+                        // the sample line is euview's own (eumeter's is "know thyself"; Jim, 2026-11-26)
+                        com.eumeter.common.EuApps.EUVIEW.motto.replaceFirstChar { it.uppercase() } + ".",
+                        style = MaterialTheme.typography.bodyLarge.let { st -> st.copy(fontSize = st.fontSize * s.textSize.scale) },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+            gap()
+            com.eumeter.look.EuSettingAnchor("Wrap long lines in code and data") {
+                EuSwitchRow(
+                    "Wrap long lines in code and data", s.wrapCode, { v -> store.update { it.copy(wrapCode = v) } },
+                    Modifier.widthIn(max = 720.dp), about = "Plain text always opens wrapped.",
                 )
             }
-            EuSwitchRow(
-                "Wrap long lines in code and data", s.wrapCode, { v -> store.update { it.copy(wrapCode = v) } },
-                Modifier.widthIn(max = 720.dp), about = "Plain text always opens wrapped.",
-            )
-            Section("Reading width (markdown)") {
-                Chips(ReadingWidth.entries, s.readingWidth, { it.label }) { v -> store.update { it.copy(readingWidth = v) } }
+            gap()
+            com.eumeter.look.EuSettingAnchor("Reading width (markdown)") {
+                Section("Reading width (markdown)") {
+                    Chips(ReadingWidth.entries, s.readingWidth, { it.label }) { v -> store.update { it.copy(readingWidth = v) } }
+                }
             }
-            EuSwitchRow(
-                "Play as soon as it opens", s.playOnOpen, { v -> store.update { it.copy(playOnOpen = v) } },
-                Modifier.widthIn(max = 720.dp), about = "A sound or video you open starts by itself. Off: it waits for Play.",
-            )
+        },
+        com.eumeter.look.EuSettingsGroup(
+            "opening", "Opening and playing", "What plays by itself, playing in the background" + (if (library != null) ", recent files." else "."), PlayerGlyphs.Play,
+            listOfNotNull(
+                com.eumeter.look.EuSetting("Play as soon as it opens", "autoplay sound video start"),
+                com.eumeter.look.EuSetting("Keep playing in the background", "audio lock screen leave pause"),
+                if (library != null) com.eumeter.look.EuSetting("Remember recent files", "recents history start screen forget") else null,
+            ),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Play as soon as it opens") {
+                EuSwitchRow(
+                    "Play as soon as it opens", s.playOnOpen, { v -> store.update { it.copy(playOnOpen = v) } },
+                    Modifier.widthIn(max = 720.dp), about = "A sound or video you open starts by itself. Off: it waits for Play.",
+                )
+            }
+            gap()
             // asked once, the first time something played as euview was left; changed here at any time after
-            EuSwitchRow(
-                "Keep playing in the background", s.backgroundPlay == BackgroundPlay.ON,
-                { v -> store.update { it.copy(backgroundPlay = if (v) BackgroundPlay.ON else BackgroundPlay.OFF) } },
-                Modifier.widthIn(max = 720.dp),
-                about = "Sound, and a video's sound, go on when you leave euview or lock the phone, with play, pause and " +
-                    "10-second skips on the lock screen. Off: a video pauses when you leave, as before.",
-            )
-            if (library != null) EuSwitchRow(
-                "Remember recent files", library.keepRecents, { v -> library.changeKeepRecents(v) },
-                Modifier.widthIn(max = 720.dp), about = "On the start screen, with small pictures, on this phone only. Off forgets them.",
-            )
-        }
+            com.eumeter.look.EuSettingAnchor("Keep playing in the background") {
+                EuSwitchRow(
+                    "Keep playing in the background", s.backgroundPlay == BackgroundPlay.ON,
+                    { v -> store.update { it.copy(backgroundPlay = if (v) BackgroundPlay.ON else BackgroundPlay.OFF) } },
+                    Modifier.widthIn(max = 720.dp),
+                    about = "Sound, and a video's sound, go on when you leave euview or lock the phone, with play, pause and " +
+                        "10-second skips on the lock screen. Off: a video pauses when you leave, as before.",
+                )
+            }
+            if (library != null) {
+                gap()
+                com.eumeter.look.EuSettingAnchor("Remember recent files") {
+                    EuSwitchRow(
+                        "Remember recent files", library.keepRecents, { v -> library.changeKeepRecents(v) },
+                        Modifier.widthIn(max = 720.dp), about = "On the start screen, with small pictures, on this phone only. Off forgets them.",
+                    )
+                }
+            }
+        },
+    )
+    com.eumeter.look.EuSettingsPages(groups, pages, onBack, modifier)
+}
+
+/** The settings groups' icons that Material's core set lacks (euview carries no icon library, as [PlayerGlyphs]). */
+private object SettingsGlyphs {
+    /** Look: a disc, half light and half dark. */
+    val Look: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+        androidx.compose.ui.graphics.vector.ImageVector.Builder("Look", 24.dp, 24.dp, 24f, 24f).addPath(
+            androidx.compose.ui.graphics.vector.addPathNodes("M12,2a10,10 0,1 0,0 20a10,10 0,1 0,0 -20zM12,4a8,8 0,0 1,0 16z"),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
+        ).build()
     }
 }
 

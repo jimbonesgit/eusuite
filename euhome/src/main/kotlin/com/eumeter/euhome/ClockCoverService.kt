@@ -284,6 +284,9 @@ class ClockCoverService : AccessibilityService() {
         }.getOrDefault(false)
 
         /** On must mean working (BlockWords): switched on in Android's settings AND connected here. */
+        /** "Turn everything off" (OffPlan): switches itself off in Android's settings; false when not connected. */
+        fun switchOff(): Boolean = instance?.let { runCatching { it.disableSelf() }.isSuccess } ?: false
+
         fun state(context: Context): BlockWords.Service = BlockWords.service(enabled(context), instance != null, BlockService.processAgeMs())
     }
 }

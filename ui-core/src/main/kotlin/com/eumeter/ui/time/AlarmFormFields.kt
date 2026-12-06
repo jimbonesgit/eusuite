@@ -24,7 +24,7 @@ import com.eumeter.look.EuSwitch
 import com.eumeter.ui.util.AlarmEditItem
 import com.eumeter.ui.util.firstAlarmTime
 
-/** The platform's ring-sound row: the setting, a pick, and the ✕ (back to random, row back into More). */
+/** The platform's ring-sound row: the setting, a pick, and the ✕ (back to the default, Random; the row stays in view). */
 typealias RingSoundSlot = @Composable (sound: String, onPick: (String) -> Unit, onClear: () -> Unit) -> Unit
 
 /**
@@ -40,9 +40,16 @@ const val ALARM_FORM_FOOTER_EUMETER =
 
 /**
  * THE ALARM'S FIELDS — the QUICK ALARM (Jim, 2026-09-23, 10-02): an
- * optional name, the time with its repeat, and snooze in view; message and
- * ring sound behind the time's "More", each with a ✕ that clears it and puts
- * it back there.
+ * optional name, the time with its repeat, the ring sound as one quiet row
+ * and snooze in view; the message behind the time's "More", with a ✕ that
+ * clears it and puts it back there.
+ *
+ * THE RING SOUND IS IN VIEW (U116, 2026-12-06; it was behind "More"): what
+ * an alarm sounds like is not a rarity, and behind "More" it read as "there
+ * is one sound". It is the row it always was (the words "Ring sound" and the
+ * sound's name, "Random" untouched), so the plain form gains one line and no
+ * field. Its ✕ goes back to Random and the row stays. "More" no longer lists
+ * it: an entry there could only show a row already on screen.
  *
  * ONE EDITOR FOR ONE ALARM (Jim, 2026-11-20: alarms "are shared and the
  * same"): eumeter's metric editor and eutime's editor both draw THIS, so the
@@ -69,17 +76,10 @@ fun AlarmFormFields(
 ) {
     // NAME AND SNOOZE ARE IN VIEW (Jim, 2026-10-02: a hidden name read
     // as "names aren't possible", and snooze is not a rarity). The message
-    // and the sound come from More, and each carries a ✕ that clears it and
-    // puts it back there — nothing More opens is out of reach afterwards.
-    var revealed by remember {
-        mutableStateOf(buildSet {
-            if (message.isNotBlank()) add("message")
-            if (sound.isNotBlank()) add("sound")
-        })
-    }
-    val more = listOf("message" to "Message on ring", "sound" to "Ring sound")
-        .filter { it.first !in revealed && (it.first != "sound" || soundRow != null) }
-        .map { (key, label) -> label to { revealed = revealed + key } }
+    // comes from More and carries a ✕ that clears it and puts it back there
+    // — nothing More opens is out of reach afterwards. The sound is in view.
+    var revealed by remember { mutableStateOf(alarmFormRevealed(message)) }
+    val more = alarmFormMore(revealed).map { (key, label) -> label to { revealed = revealed + key } }
     // The automatic name is not a name the person gave: the field shows it empty.
     val autoNamed = name.isBlank() || isAutoAlarmNameFor(name, firstAlarmTime(items))
     Spacer(Modifier.height(4.dp))
@@ -115,11 +115,9 @@ fun AlarmFormFields(
     }
 
     // ── Ring sound: system alarm-sound library + custom file ────────────────
-    if ("sound" in revealed && soundRow != null) soundRow(
-        sound,
-        onSound,
-        { revealed = revealed - "sound"; onSound("") },
-    )
+    // In view wherever the host has a picker (a desktop has none: the
+    // library lives on the phone that rings).
+    if (soundRow != null) soundRow(sound, onSound, { onSound("") })
 
     // ── Snooze: its own switch; the minutes are typed freely ─────────────
     // The switch used to BE "is the field non-blank", so clearing the
@@ -172,10 +170,18 @@ fun AlarmFormFields(
     )
 }
 
+/** What a fresh alarm form shows beyond the plain fields: the message, only when there is one. */
+internal fun alarmFormRevealed(message: String): Set<String> =
+    if (message.isNotBlank()) setOf("message") else emptySet()
+
+/** What "More" still offers (key to label), in order: all that isn't shown. The ring sound is never here: it is in view. */
+internal fun alarmFormMore(revealed: Set<String>): List<Pair<String, String>> =
+    listOf("message" to "Message on ring").filter { it.first !in revealed }
+
 /**
  * A TIMER'S FIELDS with its ring sound — the alarm form's shape: an optional
- * name, the length in view, the ring sound behind "More" (only a countdown
- * rings). eumeter's metric editor and eutime's editor both draw this
+ * name, the length and, for a countdown, the ring sound in view as one quiet
+ * row (U116, as the alarm's; only a countdown rings). eumeter's metric editor and eutime's editor both draw this
  * (moved from eumeter's ManageScreen TimerTypeFields, 2026-11-20).
  */
 @Composable
@@ -191,7 +197,6 @@ fun TimerFormWithSound(
     soundRow: RingSoundSlot? = LocalRingSoundRow.current,
 ) {
     val countdown = mode == TIMER_MODE_COUNTDOWN
-    var soundShown by remember { mutableStateOf(sound.isNotBlank()) }
     TimerFormFields(
         name     = name,
         onName   = onName,
@@ -199,12 +204,7 @@ fun TimerFormWithSound(
         onMode   = onMode,
         length   = length,
         onLength = onLength,
-        // Only a countdown rings; a stopwatch has no sound to choose.
-        extras   = if (countdown && !soundShown && soundRow != null) listOf("Ring sound" to { soundShown = true }) else emptyList(),
     )
-    if (countdown && soundShown && soundRow != null) soundRow(
-        sound,
-        onSound,
-        { soundShown = false; onSound("") },
-    )
+    // Only a countdown rings; a stopwatch has no sound to choose.
+    if (countdown && soundRow != null) soundRow(sound, onSound, { onSound("") })
 }

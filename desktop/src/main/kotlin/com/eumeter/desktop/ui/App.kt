@@ -800,6 +800,16 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         com.eumeter.desktop.FamilyDoor.routines = routineEngine
         onDispose { if (com.eumeter.desktop.FamilyDoor.routines === routineEngine) com.eumeter.desktop.FamilyDoor.routines = null }
     }
+    // EUMETER'S OWN EVENTS start routines (docs/ROUTINES.md §11.1, R3): a timer ending, a reminder
+    // marked done, an entry recorded here. Asked at once whether anything wants it (most entries start
+    // nothing), then run off the thread that told, as a routine's tile runs.
+    if (!store.roomMode) androidx.compose.runtime.DisposableEffect(routineEngine) {
+        val listener: (com.eumeter.desktop.store.DesktopRoutineEvents.Event) -> Unit = { e ->
+            if (routineEngine.wanted(e)) kotlin.concurrent.thread(isDaemon = true, name = "routine-event") { runCatching { routineEngine.onEvent(e) } }
+        }
+        com.eumeter.desktop.store.DesktopRoutineEvents.listener = listener
+        onDispose { if (com.eumeter.desktop.store.DesktopRoutineEvents.listener === listener) com.eumeter.desktop.store.DesktopRoutineEvents.listener = null }
+    }
     LaunchedEffect(routineEngine) {
         while (true) {
             runCatching { withContext(Dispatchers.IO) { routineEngine.tick() } }

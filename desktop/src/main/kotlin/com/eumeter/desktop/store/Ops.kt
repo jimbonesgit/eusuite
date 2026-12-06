@@ -511,6 +511,19 @@ object Ops {
          *  devices writing the same occurrence write the same row. Null = new. */
         uid: String? = null,
     ): JSONObject = store.newRow(T.ENTRIES) {
+        logEntryFields(store, metric, valueNumeric, valueInt, valueBool, valueText, note, timestamp, isBackfill, uid)
+    }.also { row ->
+        // "When something is recorded" (routines, R3): told once the row is in. Never throws.
+        DesktopRoutineEvents.tell(DesktopRoutineEvents.Event.Recorded(
+            store, metric.optString("uid"), row.optString("uid"), row.optLong("timestamp"), isBackfill,
+        ))
+    }
+
+    private fun JSONObject.logEntryFields(
+        store: DesktopStore, metric: JSONObject,
+        valueNumeric: Double?, valueInt: Long?, valueBool: Boolean?, valueText: String?,
+        note: String?, timestamp: Long?, isBackfill: Boolean, uid: String?,
+    ) {
         stampCapture()
         uid?.let { put("uid", it) }
         timestamp?.let { put("timestamp", it) }

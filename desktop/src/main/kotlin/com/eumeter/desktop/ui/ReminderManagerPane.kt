@@ -111,6 +111,11 @@ internal fun ReminderManagerPane(
                         put("inRoomOnly", false)
                     }
                     entryUid
+                }.also { done ->
+                    // "When a reminder is marked done" (routines, R3). Never throws.
+                    if (done != null) com.eumeter.desktop.store.DesktopRoutineEvents.tell(
+                        com.eumeter.desktop.store.DesktopRoutineEvents.Event.ReminderDone(store, uid, done, System.currentTimeMillis()),
+                    )
                 }
             },
             onRestore = { entryUid ->

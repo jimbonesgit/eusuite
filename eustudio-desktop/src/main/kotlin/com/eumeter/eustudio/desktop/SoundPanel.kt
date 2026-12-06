@@ -61,6 +61,7 @@ fun SoundPanel(s: Studio, modifier: Modifier = Modifier) {
     val t = s.track
     if (t == null) { Text("Choose a track, or add one with + above.", modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); return }
     var asking by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             StudioField(s, t.name, "Track", 170.dp) { v -> if (v.isNotBlank()) s.setTrack(t.copy(name = v.trim())) }
@@ -71,6 +72,7 @@ fun SoundPanel(s: Studio, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Played by", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             for (i in p.instruments.values) FilterChip(i.id == t.instrument, { s.setTrack(t.copy(instrument = i.id)) }, { EuLabel(i.name) })
+            if (s.instrument != null) TextButton({ deleting = true }) { EuLabel("Delete instrument…", color = MaterialTheme.colorScheme.error) }
         }
         when (val i = s.instrument) {
             is WaveInstrument -> WaveEditor(s, i)
@@ -83,6 +85,13 @@ fun SoundPanel(s: Studio, modifier: Modifier = Modifier) {
         title = "Remove ${t.name}?", confirm = "Remove", destructive = true,
         text = "The track and what is placed on it go from the timeline. Its instrument and patterns stay in the project.",
         onConfirm = { asking = false; s.removeTrack(t.id) }, onDismiss = { asking = false },
+    )
+    // the instrument itself, out of the project: asked first with all that goes with it, and Undo is offered after
+    val inst = s.instrument
+    if (deleting && inst != null) EuConfirm(
+        title = "Delete the instrument ${inst.name}?", confirm = "Delete", destructive = true,
+        text = com.eumeter.eustudio.Removal.askInstrument(p, inst.id),
+        onConfirm = { deleting = false; s.deleteInstrument(inst.id) }, onDismiss = { deleting = false },
     )
 }
 

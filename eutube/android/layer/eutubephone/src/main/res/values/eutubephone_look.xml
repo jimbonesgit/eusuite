@@ -34,6 +34,16 @@
         <item name="android:navigationBarColor">@android:color/black</item>
     </style>
 
+    <!-- A sheet from the bottom edge: the player's choosers. -->
+    <style name="Eutube.Phone.Sheet" parent="android:Theme.Material.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:colorAccent">@color/eutubephone_amber</item>
+        <item name="android:textColorPrimary">@color/eutubephone_text</item>
+    </style>
+
     <string name="eutubephone_search">Search</string>
     <string name="eutubephone_search_hint">Search videos</string>
     <string name="eutubephone_refresh">Refresh</string>
@@ -203,4 +213,26 @@
     <string name="eutubephone_found_linked_tv">Connect to %1$s  ·  %2$s</string>
     <string name="eutubephone_notifications_off">Notifications are off for eutube, so the linked TV\'s controls do not show while the app is away. The link itself works.</string>
     <string name="eutubephone_notifications_settings">Notification settings</string>
+
+    <!-- The player to SmartTube's standard (eutube/docs/phone.md, stage 2) -->
+    <string name="eutubephone_playback_settings">Playback settings</string>
+    <string name="eutubephone_quality">Quality</string>
+    <string name="eutubephone_sound_only">Sound only</string>
+    <string name="eutubephone_speed">Speed</string>
+    <string name="eutubephone_captions">Captions</string>
+    <string name="eutubephone_off">Off</string>
+    <string name="eutubephone_on">On</string>
+    <string name="eutubephone_nothing_to_choose">Nothing to choose from yet</string>
+    <string name="eutubephone_at_end">When it ends</string>
+    <string name="eutubephone_end_all">Play the next</string>
+    <string name="eutubephone_end_one">Play it again</string>
+    <string name="eutubephone_end_pause">Stop</string>
+    <string name="eutubephone_end_close">Close the player</string>
+    <string name="eutubephone_end_shuffle">Shuffle</string>
+    <string name="eutubephone_end_list">Next in the playlist</string>
+    <string name="eutubephone_end_reverse_list">Playlist backwards</string>
+    <string name="eutubephone_segments">Skip marked parts (SponsorBlock)</string>
+    <string name="eutubephone_skip_segment">Skip: %1$s</string>
+    <string name="eutubephone_skipped_segment">Skipped: %1$s</string>
+    <string name="eutubephone_up_next">Next: %1$s</string>
 </resources>

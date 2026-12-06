@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class PhoneMetronome private constructor(private val app: Context) : Metronome {
     private val prefs = Prefs(app)
-    private val _state = MutableStateFlow(MetronomeState(micros = prefs.metronomeMicros, volume = prefs.metronomeVolume))
+    private val _state = MutableStateFlow(MetronomeState(micros = prefs.metronomeMicros, volume = prefs.metronomeVolume, quieten = prefs.metronomeQuieten))
     override val state: StateFlow<MetronomeState> = _state
     /** The sound being written while it runs (the service's). */
     @Volatile internal var stream: TickStream? = null
@@ -63,6 +63,32 @@ class PhoneMetronome private constructor(private val app: Context) : Metronome {
         stream?.setVolume(v)
     }
 
+    override val canQuieten: Boolean get() = true
+
+    override fun setQuieten(on: Boolean) {
+        _state.value = _state.value.copy(quieten = on); prefs.metronomeQuieten = on
+        if (stream != null) duck(on)
+    }
+
+    private var ducking: android.media.AudioFocusRequest? = null
+
+    /**
+     * Asks the other players to go quieter ([on]) or gives the sound back.
+     * Only ever with the person's switch on: the plain metronome asks for
+     * nothing and leaves other sound as it is. "May duck" is the gentlest ask
+     * Android has; a player that cannot go quieter pauses instead.
+     */
+    @Synchronized internal fun duck(on: Boolean) {
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        ducking?.let { runCatching { am.abandonAudioFocusRequest(it) } }; ducking = null
+        if (!on) return
+        val req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            .setOnAudioFocusChangeListener { }     // losing it changes nothing: the ticks carry on, as they always did
+            .build()
+        if (runCatching { am.requestAudioFocus(req) }.getOrNull() == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) ducking = req
+    }
+
     companion object {
         @Volatile private var it: PhoneMetronome? = null
         fun get(ctx: Context): PhoneMetronome = it ?: synchronized(this) { it ?: PhoneMetronome(ctx.applicationContext).also { m -> it = m } }
@@ -77,7 +103,8 @@ class PhoneMetronome private constructor(private val app: Context) : Metronome {
  *  - NO DRIFT: the ticks are samples written into one continuous sound
  *    stream at their own frames (core [TickStream]); the silence between
  *    them is written too. Nothing is timed by delays.
- *  - OVER OTHER SOUND: it plays as ordinary media and never asks for the
+ *  - OVER OTHER SOUND: it plays as ordinary media and, unless the person
+ *    switched on "Lower other sound while it ticks", never asks for the
  *    audio focus, so music, a podcast or a video carries on untouched and the
  *    ticks are mixed over it. Its volume (the page's slider) is its loudness
  *    beside them; the phone's media volume moves both together.
@@ -105,6 +132,7 @@ class MetronomeService : Service() {
         val s = m.state.value
         val stream = TickStream(Beat.RATE, s.micros, s.volume)
         m.stream = stream
+        if (s.quieten) m.duck(true)
         wake = runCatching {
             (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eutime:metronome")
                 .apply { setReferenceCounted(false); acquire() }
@@ -142,7 +170,7 @@ class MetronomeService : Service() {
 
     private fun end(problem: String?) {
         running = false
-        PhoneMetronome.get(this).let { it.stream = null; it.stopped(problem) }
+        PhoneMetronome.get(this).let { it.stream = null; it.duck(false); it.stopped(problem) }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }

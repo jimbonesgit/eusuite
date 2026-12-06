@@ -1,5 +1,7 @@
 package com.eumeter.look
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,7 +50,11 @@ object EuWeekHoursData {
 }
 
 @Composable
-fun EuWeekHours(grid: Array<DoubleArray>, modifier: Modifier = Modifier) {
+fun EuWeekHours(
+    grid: Array<DoubleArray>, modifier: Modifier = Modifier,
+    /** A tap on a square: its day (Monday = 0) and hour. Null (the default) leaves the drawing as it always was. */
+    onHour: ((day: Int, hour: Int) -> Unit)? = null,
+) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val peak = grid.maxOf { row -> row.max() }.takeIf { it > 0 } ?: 1.0
     val accent = MaterialTheme.colorScheme.primary
@@ -58,7 +64,10 @@ fun EuWeekHours(grid: Array<DoubleArray>, modifier: Modifier = Modifier) {
             Modifier.fillMaxWidth().padding(vertical = 1.5.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(name, Modifier.width(38.dp), style = MaterialTheme.typography.labelMedium, color = muted)
-            Canvas(Modifier.weight(1f).height(16.dp)) {
+            Canvas(Modifier.weight(1f).height(16.dp).then(
+                if (onHour == null) Modifier else Modifier.pointerInput(d, onHour) {
+                    detectTapGestures { at -> onHour(d, (at.x / (size.width / 24f)).toInt().coerceIn(0, 23)) }
+                })) {
                 val w = size.width / 24f
                 for (h in 0 until 24) {
                     val n = grid[d][h]

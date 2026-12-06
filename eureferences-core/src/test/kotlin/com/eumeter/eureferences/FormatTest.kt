@@ -79,7 +79,8 @@ class FormatTest {
         for (style in Style.values()) for (w in listOf(article, two)) {
             val back = RefList.parse(Formatter.entry(w, style, 1)).work
             val what = "${style.label}: ${Formatter.entry(w, style, 1)}"
-            assertEquals(what, w.authors.map { it.family }, back.authors.map { it.family })
+            // (MLA names the first of three and writes "et al.": the list it wrote is cut, and read back as cut)
+            if (back.etAl) assertEquals(what, w.authors[0].family, back.authors.single().family) else assertEquals(what, w.authors.map { it.family }, back.authors.map { it.family })
             assertEquals(what, w.year, back.year)
             assertEquals(what, w.title, back.title)
             assertEquals(what, w.container, back.container)
@@ -95,6 +96,6 @@ class FormatTest {
 
     @Test fun `style names as typed`() {
         assertEquals(Style.APA7, Style.of("apa")); assertEquals(Style.APA7, Style.of("APA 7")); assertEquals(Style.CHICAGO, Style.of("Chicago author-date"))
-        assertEquals(Style.IEEE, Style.of("ieee")); assertEquals(null, Style.of("mla"))
+        assertEquals(Style.IEEE, Style.of("ieee")); assertEquals(Style.MLA, Style.of("mla")); assertEquals(null, Style.of("oscola"))
     }
 }

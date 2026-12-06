@@ -98,6 +98,8 @@ class ViewActivity : ComponentActivity() {
     private var pictureInfo by mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null)
     /** "Delete…" on a picture: waiting on the ask. */
     private var askDelete by mutableStateOf<UriSource?>(null)
+    /** "Crop…" on a picture: the crop screen lies over it (PictureCrop.kt). */
+    private var cropping by mutableStateOf<UriSource?>(null)
     /** "Save a copy": the bytes waiting for the place the person chooses. */
     private var copyToSave: ByteArray? = null
     /** Who waits to hear whether the copy was written (the office editor: its edits are then kept). */
@@ -321,6 +323,17 @@ class ViewActivity : ComponentActivity() {
                                     }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
                                 },
                                 dismissButton = { TextButton(onClick = { pending = null; pendingAlbum = null }) { EuLabel("Keep editing") } },
+                            )
+                        }
+                    }
+                    // CROP lies over the picture, as Settings lie over a file: Back or its arrow returns to the picture as it was
+                    cropping?.let { pic ->
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            PictureCropScreen(
+                                pic,
+                                onSave = { frame, over, done -> saveCrop(pic, frame, over, done) },
+                                onClose = { cropping = null },
+                                modifier = Modifier.safeDrawingPadding(),
                             )
                         }
                     }
@@ -599,6 +612,8 @@ class ViewActivity : ComponentActivity() {
             if (src.uri.scheme == "content") add("Use as…" to { useAs(src) })
             add("Rotate right$how" to { rotate(src, clockwise = true) })
             add("Rotate left$how" to { rotate(src, clockwise = false) })
+            // beside Rotate: a frame to drag; it asks before the original is written over, and offers a copy beside that
+            add("Crop…" to { pictureHost.full = false; cropping = src })
             // only where it can work: a picture lent to look at is deleted in the app that holds it
             if (src.writable) add("Delete…" to { askDelete = src })
         }
@@ -624,6 +639,25 @@ class ViewActivity : ComponentActivity() {
                     if (copy == null) { pictureHost.rewritten(src.uri.toString()); chips.say("Turned: ${src.name} itself was changed.") }
                     else saveCopyAs(src.name, copy, null)
                 }.onFailure { e -> chips.say(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't turn ${src.name}.") }
+            }
+        }.start()
+    }
+
+    /**
+     * The crop screen's Save: the cut is made off the main thread, then written over the picture itself
+     * ([over]; the screen has asked) or handed to the system's save-as. [done] hears whether it was kept.
+     */
+    private fun saveCrop(src: UriSource, frame: Crop.Frame, over: Boolean, done: (Boolean) -> Unit) {
+        Thread {
+            val r = runCatching {
+                val bytes = PictureActs.crop(this, src, frame)
+                if (over) { src.write(bytes); null } else bytes
+            }
+            runOnUiThread {
+                r.onSuccess { copy ->
+                    if (copy == null) { pictureHost.rewritten(src.uri.toString()); chips.say("Cropped: ${src.name} itself was changed."); done(true) }
+                    else saveCopyAs(src.name, copy, done)
+                }.onFailure { e -> chips.say(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't crop ${src.name}."); done(false) }
             }
         }.start()
     }

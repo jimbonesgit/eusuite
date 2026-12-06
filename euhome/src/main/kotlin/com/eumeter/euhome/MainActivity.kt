@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -114,6 +116,21 @@ class MainActivity : ComponentActivity() {
     private var endingId by mutableStateOf<String?>(null)
     private var endingFrom by mutableStateOf(0L)
 
+    // ── The test of blocking (BlockTrial), the battery row, "Turn everything off" (OffPlan) ──
+    /** Android leaves euhome alone in the background (PowerManager.isIgnoringBatteryOptimizations: readable with no permission). */
+    private var batteryFree by mutableStateOf(true)
+    /** The apps a test can run on and the sample (Blocks.trialApps), looked up once the App blocking section needs them. */
+    private var trialApps by mutableStateOf<List<Blocks.TrialApp>?>(null)
+    private var trialSample by mutableStateOf<Blocks.TrialApp?>(null)
+    /** The app the person chose for the test instead of the sample (its package; "" = the sample). */
+    private var trialChosen by mutableStateOf("")
+    /** The test last run: its block's id and the app's name, so its result is still said after it ended. */
+    private var trialId by mutableStateOf<String?>(null)
+    private var trialName by mutableStateOf("")
+    private var trialAsk by mutableStateOf(false)
+    private var trialPick by mutableStateOf(false)
+    private var offAsk by mutableStateOf(false)
+
     /** The section a link or a status row asked for: scrolled to and lit for a moment (U45). */
     private var focus by mutableStateOf<String?>(null)
     private var focusNonce by mutableStateOf(0)
@@ -145,6 +162,9 @@ class MainActivity : ComponentActivity() {
             releasingId = savedInstanceState.getInt("releasingId")
             endingId = savedInstanceState.getString("endingId")
             endingFrom = savedInstanceState.getLong("endingFrom")
+            trialId = savedInstanceState.getString("trialId")
+            trialName = savedInstanceState.getString("trialName").orEmpty()
+            trialChosen = savedInstanceState.getString("trialChosen").orEmpty()
         }
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
@@ -167,6 +187,9 @@ class MainActivity : ComponentActivity() {
         outState.putInt("releasingId", releasingId)
         outState.putString("endingId", endingId)
         outState.putLong("endingFrom", endingFrom)
+        outState.putString("trialId", trialId)
+        outState.putString("trialName", trialName)
+        outState.putString("trialChosen", trialChosen)
     }
 
     override fun onResume() {
@@ -189,6 +212,7 @@ class MainActivity : ComponentActivity() {
         contactsOn = People.allowed(this)
         screenOn = CallGate.held(this)
         if (contactsOn) People.forget()
+        batteryFree = runCatching { getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) }.getOrNull() != false
         live()
         // blocking in use: its notification's channel exists, so Android can ask here (once) whether euhome may post it
         if (block != Service.OFF || blocks.isNotEmpty()) Blocks.prepareChannel(this)
@@ -253,6 +277,8 @@ class MainActivity : ComponentActivity() {
             "through" -> "through"
             // a running block's notification (U107): the blocks at the top
             "blocks" -> "blocks"
+            // "Turn everything off"
+            "off" -> "off"
             // "…and in other apps (euhome)" turned on under eumeter's Hide the clock, or euhome's own notification
             "clock" -> "clock"
             else -> return
@@ -395,6 +421,66 @@ class MainActivity : ComponentActivity() {
         Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")),
         Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS),
     )
+
+    /**
+     * Android's battery optimisation list (U: "battery-optimisation guidance"). Opening the LIST needs no
+     * permission; euhome never asks Android to exempt it (that request needs one, and it holds none for this).
+     */
+    private fun batterySettings() = open(
+        "Settings › Apps › euhome › Battery (on some phones: Settings › Battery › Battery optimisation)",
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+    )
+
+    /**
+     * THE TEST (BlockTrial): a real block on [app] for a few seconds, through the book, the service and the
+     * block screen, and [app] opened at once so the answer shows by itself. Its result is read from the
+     * block's own count of stopped opens ([live] each second, and on every return).
+     */
+    private fun startTrial(app: Blocks.TrialApp) {
+        val a = runCatching { Blocks.start(this, BlockTrial.block(app.pkg, System.currentTimeMillis())) }.getOrNull()
+        val b = a?.block
+        if (a?.ok != true || b == null) { chips.say("The test didn't start. Nothing was blocked."); return }
+        trialId = b.id; trialName = app.name
+        live()
+        val launch = runCatching { packageManager.getLaunchIntentForPackage(app.pkg) }.getOrNull()
+        if (launch == null || runCatching { startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure)
+            chips.say("${app.name} didn't open from here. Open it yourself within ${BlockTrial.SECONDS} seconds: euhome's block screen should come up instead.")
+    }
+
+    /** What "Turn everything off" would do now (OffPlan), from where each thing stands. */
+    private fun offPlan(): OffPlan.Plan = OffPlan.of(block, clock, lock, notifsOn, usageOn, screenOn, contactsOn, dndOn)
+
+    /** The act: euhome's own services switch themselves off; for the rest Android's first page opens, and the section lists what is left. */
+    private fun turnEverythingOff() {
+        val plan = offPlan()
+        val off = ArrayList<OffPlan.Part>(); val failed = ArrayList<OffPlan.Part>()
+        for (part in plan.own) {
+            val ok = when (part) {
+                OffPlan.Part.BLOCK -> BlockService.switchOff()
+                OffPlan.Part.CLOCK -> ClockCoverService.switchOff()
+                OffPlan.Part.LOCK -> LockService.switchOff()
+                else -> false
+            }
+            (if (ok) off else failed) += part
+        }
+        live()
+        chips.say(OffPlan.said(off, failed, plan.android))
+        focusOn("off")
+        (failed + plan.android).firstOrNull()?.let(::openOff)
+    }
+
+    /** Android's page where [part] is switched off. */
+    private fun openOff(part: OffPlan.Part) = when (part) {
+        OffPlan.Part.BLOCK -> accessibility(BlockService::class.java, "euhome · App blocking")
+        OffPlan.Part.CLOCK -> accessibility(ClockCoverService::class.java, "euhome · Hide the clock")
+        OffPlan.Part.LOCK -> accessibility(LockService::class.java, "euhome")
+        OffPlan.Part.NOTIFS -> notifAccess()
+        OffPlan.Part.USAGE -> usageAccess()
+        OffPlan.Part.SCREENING -> open("Settings › Apps › Default apps › Caller ID & spam app: choose another app, or None", Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        OffPlan.Part.CONTACTS -> appInfo()
+        OffPlan.Part.DND -> dndAccess()
+    }
 
     private fun openEumeter() {
         val launch = runCatching { packageManager.getLaunchIntentForPackage(EuApps.EUMETER.androidPackage!!) }.getOrNull()
@@ -607,6 +693,57 @@ class MainActivity : ComponentActivity() {
                                 "Android opens euhome's own notification settings: switch “All euhome notifications” on.",
                             ) { ownNotifications() }
                         }
+                        // IS IT STILL THERE LATER: Android's battery optimisation, said as it stands, and the way to its list
+                        Gap(12)
+                        Stand(if (batteryFree) Mark.ON else Mark.OFF, BatteryWords.line(batteryFree))
+                        TextButton(onClick = { batterySettings() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Battery optimisation settings") }
+                        if (!batteryFree) Hint(BatteryWords.HINT)
+                        // DOES IT WORK: a short real block on one app (BlockTrial); only once blocking is switched on
+                        if (block != Service.OFF) {
+                            LaunchedEffect(Unit) {
+                                if (trialApps == null) {
+                                    val (apps, sample) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        runCatching { Blocks.trialApps(applicationContext) }.getOrDefault(emptyList<Blocks.TrialApp>() to null)
+                                    }
+                                    trialSample = sample; trialApps = apps
+                                }
+                            }
+                            val app = trialApps?.firstOrNull { it.pkg == trialChosen } ?: trialSample
+                            val trial = trialId?.let { id -> remember(id, now) { Blocks.get(this@MainActivity, id) } }
+                            val running = trial != null && !trial.finished && now < trial.endAt
+                            Gap(12)
+                            if (app != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    FilledTonalButton(enabled = !running, onClick = { trialAsk = true }) { EuLabel("Test blocking…") }
+                                    Spacer(Modifier.width(12.dp))
+                                    TextButton(enabled = !running, onClick = { trialPick = true }) { EuLabel("On ${app.name}") }
+                                }
+                                Hint("Blocks ${app.name} for ${BlockTrial.SECONDS} seconds and opens it, so you see whether euhome's block screen comes up. It ends by itself. Tap the app's name to test on another.")
+                            } else if (trialApps != null) Hint("No app on this phone can be blocked for a test: only essentials and the family's own apps are installed.")
+                            if (trial != null) SelectionContainer {
+                                val outcome = BlockTrial.outcome(trial.attempts, trial.endAt, now)
+                                Text(
+                                    BlockTrial.line(trialName, trial.attempts, trial.endAt, now, block),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = when (outcome) {
+                                        BlockTrial.Outcome.WORKED -> MaterialTheme.colorScheme.primary
+                                        BlockTrial.Outcome.WAITING -> MaterialTheme.colorScheme.onSurface
+                                        BlockTrial.Outcome.FAILED -> MaterialTheme.colorScheme.error
+                                    },
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                            }
+                            if (trialAsk && app != null) com.eumeter.look.EuConfirm(
+                                title = "Test blocking on ${app.name}?",
+                                confirm = "Test",
+                                text = "euhome blocks ${app.name} for ${BlockTrial.SECONDS} seconds and opens it. If blocking works, euhome's block screen comes up instead of ${app.name}; " +
+                                    "“Back to euhome” on it brings you here, where the result is said. If ${app.name} simply opens, come back here to read why. " +
+                                    "The test ends by itself, blocks nothing else, and isn't written to eumeter's record.",
+                                onConfirm = { trialAsk = false; startTrial(app) },
+                                onDismiss = { trialAsk = false },
+                            )
+                            if (trialPick) TrialPick(trialApps.orEmpty(), app?.pkg, onPick = { trialChosen = it.pkg; trialPick = false }, onDismiss = { trialPick = false })
+                        }
                         // U109: nothing here makes a block; say where one is made
                         InEumeter("Blocks are made in eumeter › Settings › Routines: add a “Block apps” step to a routine. What runs shows at the top of this page.", button = true)
                         About(
@@ -790,6 +927,36 @@ class MainActivity : ComponentActivity() {
                             About("Widgets from other apps (music playing, a calendar) on eumeter's home are held here, so eumeter itself holds no widget access.")
                         } else Stand(Mark.OFF, "Widgets from other apps on eumeter's home need Android 11 or newer.")
                     }
+                    // ONE ACT FOR EVERYTHING THAT WATCHES OR BLOCKS (OffPlan). It asks first and names each part;
+                    // what only Android's settings can switch off is listed as that, each with its own way there.
+                    Sect("off") {
+                        EuSection("Turn everything off")
+                        Gap(8)
+                        val plan = offPlan()
+                        when {
+                            plan.nothingOn -> Stand(Mark.OFF, "Nothing is on: euhome watches nothing and blocks nothing.")
+                            blocks.isNotEmpty() -> Stand(Mark.OFF, OffPlan.BLOCK_RUNNING)
+                            else -> {
+                                Text("Switches off, in one act, everything euhome does that watches or blocks. It asks first, and names each thing.", style = MaterialTheme.typography.bodyMedium)
+                                Gap(8)
+                                FilledTonalButton(onClick = { offAsk = true }) { EuLabel("Turn everything off…") }
+                            }
+                        }
+                        // WHAT ONLY ANDROID CAN SWITCH OFF, while any of it is on: said as that, each one press from its page
+                        if (plan.android.isNotEmpty()) {
+                            Gap(8)
+                            Text("Still on, and only Android's settings can switch these off:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            for (part in plan.android) Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                SelectionContainer(Modifier.weight(1f)) {
+                                    Column {
+                                        Text(part.label, style = MaterialTheme.typography.bodyMedium)
+                                        Text(part.where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                TextButton(onClick = { openOff(part) }) { EuLabel("Open") }
+                            }
+                        }
+                    }
                     // EUMETER'S ROOMS: a room's "notifications only in the bell" is carried
                     // out here (Bell.kt) — no switch: the room's own is the consent.
                     Sect("look") {
@@ -820,6 +987,13 @@ class MainActivity : ComponentActivity() {
                 onDismiss = { releasingId = 0 },
             )
         }
+        if (offAsk) com.eumeter.look.EuConfirm(
+            title = "Turn everything off?",
+            confirm = "Turn off",
+            text = OffPlan.ask(offPlan()),
+            onConfirm = { offAsk = false; turnEverythingOff() },
+            onDismiss = { offAsk = false },
+        )
         blocks.firstOrNull { it.id == endingId }?.let { b ->
             EndGentleAsk(
                 b, pauseFrom = endingFrom,
@@ -853,6 +1027,38 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Gap(dp: Int) = Spacer(Modifier.height(dp.dp))
+
+    /**
+     * The app a test of blocking runs on: the apps that can be blocked, as the phone lists them, narrowed by
+     * typing. The list scrolls inside the dialog; the one in use is in the accent.
+     */
+    @Composable
+    private fun TrialPick(apps: List<Blocks.TrialApp>, current: String?, onPick: (Blocks.TrialApp) -> Unit, onDismiss: () -> Unit) {
+        var find by rememberSaveable { mutableStateOf("") }
+        val shown = remember(apps, find) { if (find.isBlank()) apps else apps.filter { it.name.contains(find.trim(), ignoreCase = true) } }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Test blocking on") },
+            text = {
+                Column {
+                    com.eumeter.look.EuOutlinedTextField(value = find, onValueChange = { find = it }, singleLine = true, placeholder = { Text("Find an app") }, modifier = Modifier.fillMaxWidth())
+                    Gap(8)
+                    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().height(280.dp)) {
+                        items(shown.size, key = { shown[it].pkg }) { i ->
+                            val a = shown[i]
+                            Text(
+                                a.name, style = MaterialTheme.typography.bodyLarge,
+                                color = if (a.pkg == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.fillMaxWidth().clickable { onPick(a) }.padding(vertical = 10.dp),
+                            )
+                        }
+                    }
+                    if (shown.isEmpty()) Text("No app by that name can be blocked for a test.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+        )
+    }
 
     /** A capability and where it stands; a tap goes to its section. */
     @Composable

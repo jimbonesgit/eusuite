@@ -46,7 +46,11 @@ import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.ui.data.DataAgg
+import com.eumeter.ui.data.DataBehindInput
+import com.eumeter.ui.data.DataBehindPage
+import com.eumeter.ui.data.DataFigure
 import com.eumeter.ui.data.DataGrouping
+import com.eumeter.ui.data.dataBehind
 import com.eumeter.ui.data.MetricDataView
 import com.eumeter.ui.data.buildBuckets
 import com.eumeter.ui.data.dataViewFor
@@ -81,6 +85,12 @@ fun MetricDataScreen(
     onBack: () -> Unit,
     /** The Log, narrowed to this metric — the phone's "Timeline" button. */
     onOpenTimeline: (metricUid: String) -> Unit = {},
+    /**
+     * The way out of the entries behind a figure while they are shown, else
+     * null: the app's back button closes them before it leaves the page
+     * (MetricsScreen hands it on, as it does its own sub-screens).
+     */
+    onInnerBackChange: ((() -> Unit)?) -> Unit = {},
 ) {
     val revision by store.revision.collectAsState()
 
@@ -186,10 +196,46 @@ fun MetricDataScreen(
         )
     }
 
+    // THE ENTRIES BEHIND A FIGURE (2026-12-06): every figure, bar, square and
+    // line of the view opens what it was worked out from, in the page's
+    // place (ui-core DataBehind.kt chooses them, DataBehindPage shows them,
+    // one page for the phone and here). What was tapped is kept, not the
+    // answer, so an entry edited from that list is at once the entry shown.
+    val view = dataViewFor(
+        isAlarm = isAlarm, isNumeric = isNumeric, isBool = isBool,
+        isTextual = isTextual, grouping = grouping, isEvent = isEvent,
+    )
+    var figure by remember(metricUid) { mutableStateOf<DataFigure?>(null) }
+    androidx.compose.runtime.DisposableEffect(figure != null) {
+        onInnerBackChange(if (figure != null) ({ figure = null }) else null)
+        onDispose { onInnerBackChange(null) }
+    }
+    // Kept across the visit to the entries, so Back lands where the tap was.
+    val scroll = rememberScrollState()
+    figure?.let { f ->
+        val behind = remember(f, view, panelEntries, grouping, agg, goal, duration, dayOffsetMs, weekStartDay, periodInfo) {
+            dataBehind(f, DataBehindInput(view, panelEntries, grouping, agg, goal, duration, dayOffsetMs, weekStartDay, periodInfo))
+        }
+        val tzIds = remember(entries) { entries.associate { it.optString("uid") to it.strOrNull("tzId") } }
+        DataBehindPage(
+            behind = behind,
+            duration = duration,
+            alarm = isAlarm,
+            onBack = { figure = null },
+            whenText = { e -> entryWhenText(e.timestamp, e.tzOffsetMin, tzIds[e.uid]) },
+            modifier = Modifier.padding(horizontal = 16.dp),
+            annotationOf = { e -> annotations[e.id]?.optString("text") },
+            // The list's own editor, for the entries the list offers it for.
+            canOpen = { !isAlarm },
+            onOpenEntry = { e -> editing = entries.firstOrNull { it.optString("uid").isNotBlank() && it.optString("uid") == e.uid } },
+        )
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(horizontal = 16.dp),
     ) {
         // ── Header ────────────────────────────────────────────────────────
@@ -292,16 +338,14 @@ fun MetricDataScreen(
         // The per-type views live in :ui-core (MetricDataViews.kt) so the
         // phone and the desktop show the SAME reading of the same history.
         MetricDataView(
-            view = dataViewFor(
-                isAlarm = isAlarm, isNumeric = isNumeric, isBool = isBool,
-                isTextual = isTextual, grouping = grouping, isEvent = isEvent,
-            ),
+            view = view,
             entries = panelEntries,
             buckets = buckets,
             agg = agg,
             goal = goal,
             unit = unit,
             duration = duration,
+            onFigure = { figure = it },
         )
 
         Spacer(Modifier.height(14.dp))
@@ -419,6 +463,9 @@ private fun JSONObject.toPanelEntry(metricId: Long) = PanelEntry(
     isBackfill = optBoolean("isBackfill"),
     tags = strOrNull("tags"),
     tzOffsetMin = opt("tzOffsetMin")?.takeIf { !isNull("tzOffsetMin") }?.let { (it as? Number)?.toInt() },
+    // For the entries behind a figure: which stored row an entry is, and its lock.
+    uid = strOrNull("uid"),
+    editLockedAt = optLong("editLockedAt", 0L).takeIf { it > 0L },
 )
 
 // ── Entry rows — the phone's EntryRow ─────────────────────────────────────────
@@ -468,11 +515,7 @@ private fun EntryRow(
                 modifier = Modifier
                     .let { if (editable) it.clickable { onEdit() }.handCursor() else it }
                     .padding(end = 12.dp, top = 2.dp),
-                text = run {
-                    val base = showAt(ts, tzOffsetMin, "MMM d, HH:mm")
-                    val here = java.time.ZonedDateTime.now().offset.totalSeconds / 60
-                    if (tzOffsetMin != null && tzOffsetMin != here) "$base (${zoneShortLabel(e.strOrNull("tzId"), tzOffsetMin)})" else base
-                },
+                text = entryWhenText(ts, tzOffsetMin, e.strOrNull("tzId")),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (editable) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -524,6 +567,13 @@ private fun EntryRow(
             }
         }
     }
+}
+
+/** An entry's moment as this page writes it: at the recorded offset, and saying so when that is not this machine's. */
+private fun entryWhenText(ts: Long, tzOffsetMin: Int?, tzId: String?): String {
+    val base = showAt(ts, tzOffsetMin, "MMM d, HH:mm")
+    val here = java.time.ZonedDateTime.now().offset.totalSeconds / 60
+    return if (tzOffsetMin != null && tzOffsetMin != here) "$base (${zoneShortLabel(tzId, tzOffsetMin)})" else base
 }
 
 /** "JST" when the zone is known, else the offset "+09:00" — never a guess. */

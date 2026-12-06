@@ -182,10 +182,12 @@ fun MetricsScreen(
     // actually open, so it is cleared the moment the sub-screen closes.
     val leaveData = dataUid
     val leaveEditor = editingForm
+    // The data view's own way out of the entries behind a figure, while it shows them: back closes those first.
+    var dataInner by remember { mutableStateOf<(() -> Unit)?>(null) }
     androidx.compose.runtime.DisposableEffect(leaveData, leaveEditor != null) {
         onInnerBackChange(
             when {
-                leaveData != null -> ({ dataUid = null })
+                leaveData != null -> ({ dataInner?.invoke() ?: run { dataUid = null } })
                 leaveEditor != null -> ({ editingForm = null; editingUid = null })
                 else -> null
             },
@@ -194,7 +196,7 @@ fun MetricsScreen(
     }
 
     dataUid?.let { uid ->
-        MetricDataScreen(store, uid, onBack = { dataUid = null }, onOpenTimeline = onOpenTimeline)
+        MetricDataScreen(store, uid, onBack = { dataUid = null }, onOpenTimeline = onOpenTimeline, onInnerBackChange = { dataInner = it })
         return
     }
     reminderUid?.let { uid ->

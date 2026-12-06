@@ -51,6 +51,12 @@ class Resolver(private val library: ReferenceLibrary) {
                 library.byKey(ref.key)?.let { return Resolution.One(it) }
                 return Matcher.keyAsCitation(ref)?.let { resolve(it, strict = false) } ?: Resolution.None
             }
+            CiteKind.AUTHOR_PAGE -> {
+                // no year to go by: the names must fit one work whole, with the short title when one was given
+                val short = Names.fold(ref.title)
+                val whole = library.works().filter { Matcher.fit(ref, it) == Matcher.Fit.FULL && (short.isEmpty() || (Names.fold(it.title) + " ").startsWith("$short ")) }
+                return when (whole.size) { 0 -> Resolution.None; 1 -> Resolution.One(whole[0]); else -> Resolution.Several(whole) }
+            }
             CiteKind.AUTHOR_DATE -> {}
         }
         val fits = library.works().map { it to Matcher.fit(ref, it) }.filter { it.second != Matcher.Fit.NONE }

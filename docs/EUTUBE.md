@@ -1,13 +1,16 @@
 # eutube — notes
 
-Status: **layer built, phone interface stage 1 built, never run**
-(2026-12-04). `eutube/` holds a thin layer over SmartTube 32.87 (their
+Status: **layer built, phone interface stage 1 and the first half of stage
+2 built, never run** (2026-12-06). `eutube/` holds a thin layer over SmartTube 32.87 (their
 source beside this repo, not in it). One debug APK holds both faces:
 SmartTube's TV interface in the family's colours, and a touch interface of
 our own for phones (browse, play, search, no account yet; since the third
 pass also the phone as a TV's remote, and the person's own sources beside
-YouTube). It builds, and its rules pass 240 tests on the JVM (fake data, and for
-our own carrier a real socket on 127.0.0.1).
+YouTube; since the sixth pass the phone player goes on where a video was
+left, plays the next, offers quality, speed, captions and SponsorBlock over
+SmartTube's own settings, and publishes a media session). It builds, and its
+rules pass 310 tests on the JVM (fake data, and for our own carrier a real
+socket on 127.0.0.1).
 **It has not been installed or opened on any device: no screen of it has
 been seen.**
 **Mark: T7 (Jim, 2026-12-04)**, wired in as the launcher icon and on the
@@ -71,8 +74,8 @@ edit by edit, is `eutube/docs/layer.md`.
   `com.eumeter.eutube`, label "eutube", version 32.87, the eumeter colours
   and the empty update list are in it, signed with the Android debug key).
 - **Not done**: the home grid (plan in `eutube/docs/home-grid.md`), anything
-  through the family seam, a media session check for eumusic, a release
-  build. **Nothing has been seen running.**
+  through the family seam, a media session check for eumusic (the phone player has one since
+  2026-12-06, below), a release build. **Nothing has been seen running.**
 
 ### Jim's answers (2026-12-04) and the second pass
 
@@ -260,6 +263,34 @@ like everything else never run on a device:
 
 240 JVM tests pass; the APKs build.
 
+### The sixth pass: the phone player to SmartTube's standard (2026-12-06)
+
+The plan's next stage that needed no decision. In full:
+`eutube/docs/phone.md` §4b. It builds, its rules are tested on the JVM with
+fake data, and it has never been installed or opened on any device.
+
+- **A media session** for the phone player (title, channel, the card's
+  picture, length, place, speed; play, pause, seek, next, previous, stop),
+  through the platform's own `MediaSession`. Active only while the player's
+  screen is up; no notification, no service, no permission, nothing new in
+  the manifest.
+- **Resume, next and previous, "when it ends", quality, speed, captions,
+  SponsorBlock**, each over SmartTube's own store, setting, engine or
+  service client, so the TV face and the phone face remember the same.
+  Touch: previous and next beside play, and one button that opens a sheet
+  for the rest.
+- **Not by the planned road yet**: the player is not SmartTube's
+  `PlaybackView`, because their controller chain needs their dialogs
+  (stage 3) and starts their cast receiver by itself. What their
+  controllers decide is written again as tested rules that name them;
+  their recovery from a failing stream is still missing.
+- **New requests, as SmartTube's TV face makes them**: a video's details
+  when it is opened, and, while SmartTube's SponsorBlock switch is on
+  (their default), that video's marked parts from SponsorBlock's server.
+  YouTube's own watch history is not written.
+
+70 more tests, 310 in all; the APKs build.
+
 ### The self-updater
 
 SmartTube checks a JSON on its own GitHub releases at every start and offers
@@ -390,6 +421,11 @@ the mark; beta or stable either way.
     linked TVs left out of the settings file; forget/remove asking AND
     offering Undo.
 13. **After the first TV + phone test** (remote.md §10): send both logs.
+14. **The phone player's defaults are SmartTube's** (phone.md §4b): the
+    next video plays by itself at the end, and SponsorBlock is on, which
+    asks SponsorBlock's server about each YouTube video opened. Both are
+    one tap in the player's sheet. Keep SmartTube's defaults on the phone,
+    or start a phone with either off?
 
 ## Still to settle
 
@@ -397,10 +433,15 @@ the mark; beta or stable either way.
   from the Play Store; that is separate from the Play Store plans for the
   rest of the family (`project_play_store_readiness`). Any public source goes
   under jimbonesgit, never the private account.
-- **eumusic** controls whatever plays through the system's media controls;
-  eutube should publish a proper media session so its tile there works like
-  any other player's. (SmartTube's TV player builds one, `PlaybackFragment`
-  with `MediaSessionConnector`; the phone player does not yet. eumusic is
-  for the same device; what carries control to another device is
-  `eutube/docs/remote.md` §4.)
+- **eumusic** controls whatever plays through the system's media controls.
+  Both players now publish a media session: SmartTube's TV player
+  (`PlaybackFragment` with `MediaSessionConnector`) and, since 2026-12-06,
+  the phone player (`data/PlayerSession`, rules in `core/SessionRules`:
+  title, channel, picture, place, speed; play, pause, seek, next,
+  previous). Never tried against anything that reads sessions. The phone's
+  is active only while the player's screen is up, so eumusic's tile can
+  control it then and not start it from behind; that, and the phone's own
+  media card, come with the playback notification of background play
+  (`eutube/docs/phone.md` stage 6). (eumusic is for the same device; what
+  carries control to another device is `eutube/docs/remote.md` §4.)
 - Mark: T7 (Jim, 2026-12-04), chosen from a candidate sheet beside the family.

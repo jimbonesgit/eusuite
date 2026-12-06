@@ -235,6 +235,8 @@ interface FilesHost {
     val systemStarred: List<Bookmark> get() = emptyList()
     /** The open tabs are kept and reopened, and the strip always shows (a computer). */
     val keepsTabs: Boolean get() = false
+    /** A tab's own menu (a computer): the manager fills it, the host's strip menu shows it ([TabActs]). Null where tabs have no menu. */
+    val tabActs: TabActs? get() = null
     /** The last tab's ✕: what closing the window does (a computer); null where the last tab stays (the phone). */
     val closeWindow: (() -> Unit)? get() = null
     /** The pointer over an edge that drags sideways; null where there is none. */

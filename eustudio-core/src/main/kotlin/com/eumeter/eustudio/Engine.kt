@@ -188,6 +188,24 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
 
     fun resetPeak() { peak = 0f }
 
+    // A recording played as itself, beside whatever else sounds: listening back to a take before anything is made of it.
+    // Past the master and its ceiling, so it is heard as it was recorded; handed over whole, nothing copied or allocated here.
+    @Volatile private var nextListen: FloatArray? = null
+    @Volatile private var stopListen = false
+    private var listen: FloatArray? = null
+    private var listenPos = 0
+    /** Frames left of the short fade a stop ends with; 0 while it plays on. */
+    private var listenFade = 0
+    /** A recording given to [listen] is still sounding. */
+    @Volatile var listening = false
+        private set
+
+    /** Plays [mono] (one channel, at this engine's rate) once from its start, in both ears. A second call starts over with the new one. */
+    fun listen(mono: FloatArray) { stopListen = false; listening = true; nextListen = mono }
+
+    /** Ends it, over a few milliseconds so the cut is not a click. */
+    fun stopListening() { stopListen = true }
+
     /** Where the transport is, in beats. */
     val positionBeats: Double get() = positionFrames / beatFrames
 
@@ -349,6 +367,27 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
         nowMaster = s.masterGain
         peak = top
 
+        nextListen?.let { nextListen = null; listen = it; listenPos = 0; listenFade = 0; listening = true }
+        val heard = listen
+        if (heard == null) stopListen = false
+        else {
+            if (stopListen) { stopListen = false; if (listenFade == 0) listenFade = LISTEN_FADE }
+            var o = off
+            for (i in 0 until n) {
+                if (listenPos >= heard.size) { listen = null; break }
+                var y = heard[listenPos++]
+                if (listenFade > 0) {
+                    listenFade--
+                    y *= listenFade.toFloat() / LISTEN_FADE
+                    if (listenFade == 0) listenPos = heard.size
+                }
+                out[o] = (out[o] + y).coerceIn(-1f, 1f); out[o + 1] = (out[o + 1] + y).coerceIn(-1f, 1f)
+                o += 2
+            }
+            if (listenPos >= heard.size) listen = null
+            if (listen == null && nextListen == null) listening = false
+        }
+
         // the piece is over when its last placement has ended and its last note has died away
         if (play && !looping && pos >= s.endFrame && !transportSounding) playing = false
         positionFrames = pos
@@ -495,6 +534,7 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
         const val BLOCK = 256
         private const val RING = 256
         private const val END_FADE = 96.0
+        private const val LISTEN_FADE = 256
         const val CEILING_KNEE = 0.8f
         private val NO_TABLE = FloatArray(Wavetable.SIZE + 1)
     }
@@ -532,6 +572,15 @@ object Render {
     }
 
     fun project(project: Project, folder: File?, sampleRate: Int = 44100): Rendered = score(Score.build(project, folder, sampleRate))
+
+    /** What a render gave, in words: its length and how loud it got (said so that something is turned down instead of leaving the ceiling to squash it). */
+    fun said(r: Rendered): String =
+        "${Json.number(Math.round(r.seconds * 100.0) / 100.0)} seconds, loudest sample ${Json.number(Math.round(r.peak * 1000.0) / 1000.0)}" + when {
+            r.peak > 1f -> " (too loud: the master's ceiling is squashing it; lower a gain)"
+            r.peak > Engine.CEILING_KNEE -> " (loud: the peaks are being rounded off by the master's ceiling)"
+            r.peak == 0f -> " (silent)"
+            else -> ""
+        }
 
     fun toWav(project: Project, folder: File?, out: File, sampleRate: Int = 44100): Rendered {
         val r = project(project, folder, sampleRate)

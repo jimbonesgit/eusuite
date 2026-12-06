@@ -1008,6 +1008,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     fun arrivals(since: Long): List<Pair<Long, String>> = readableDatabase.rawQuery(
         "SELECT m.time, c.pkg FROM msg m JOIN conv c ON c.id=m.conv WHERE m.out=0 AND m.time>=?" + kindClause("c.kind"), arrayOf(since.toString()),
     ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) } }
+    /** The same arrivals, each with its conversation (for the rows behind the mirror's figures). */
+    fun arrivalRows(since: Long): List<Arrival> = readableDatabase.rawQuery(
+        "SELECT m.time, c.pkg, c.id, c.title FROM msg m JOIN conv c ON c.id=m.conv WHERE m.out=0 AND m.time>=?" + kindClause("c.kind"), arrayOf(since.toString()),
+    ).use { c -> buildList { while (c.moveToNext()) add(Arrival(c.getLong(0), c.getString(1), c.getLong(2), c.getString(3))) } }
     fun arrivalConversations(since: Long): Int = readableDatabase.rawQuery("SELECT COUNT(DISTINCT m.conv) FROM msg m JOIN conv c ON c.id=m.conv WHERE m.out=0 AND m.time>=?" + kindClause("c.kind"), arrayOf(since.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     // ── the grid ────────────────────────────────────────────────────────────

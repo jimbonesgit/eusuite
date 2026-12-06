@@ -188,6 +188,7 @@ fun PanelWithMetrics.toPanelWithContent(): PanelWithContent = PanelWithContent(
     metricDimState          = metricDimState,
     panelGoalResult         = panelGoalResult?.toShared(),
     metricFill              = metricFill,
+    tileLook                = tileLook,
     // A compound tile with a built goal is drawn by it: the engine works it out
     // beside the rule and leaves the choice to whoever draws (ui-core goal/GoalRecord).
 ).followingTileGoal()

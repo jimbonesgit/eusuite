@@ -336,6 +336,7 @@ fun RoutineEditorScreen(
     var alsoMenu by remember { mutableStateOf(false) }
     /** A further trigger being made (-1) or changed (its place in [Routine.more]). */
     var editingTrigger by remember { mutableStateOf<Pair<Int, RoutineTrigger>?>(null) }
+    var pickRecordedAlso by remember { mutableStateOf(false) }
     /** Choosing the room whose session's start (true) or end (false) calls this routine. */
     var pickRoomCall by remember { mutableStateOf<Boolean?>(null) }
     var pickCaller by remember { mutableStateOf(false) }
@@ -430,6 +431,10 @@ fun RoutineEditorScreen(
                     DropdownMenu(expanded = alsoMenu, onDismissRequest = { alsoMenu = false }) {
                         com.eumeter.look.EuMenuItem(text = { EuLabel("At a time") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Time(17, 0) })
                         com.eumeter.look.EuMenuItem(text = { EuLabel("When an alarm is turned off") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Alarm(null) })
+                        // eumeter's own events (R3)
+                        com.eumeter.look.EuMenuItem(text = { EuLabel("When a timer ends") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Timer(null) })
+                        com.eumeter.look.EuMenuItem(text = { EuLabel("When a reminder is marked done") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Reminder(null) })
+                        if (choices.any { Routines.recordable(it.type) }) com.eumeter.look.EuMenuItem(text = { EuLabel("When something is recorded") }, onClick = { alsoMenu = false; pickRecordedAlso = true })
                         if (familyOffers.isNotEmpty()) com.eumeter.look.EuMenuItem(text = { EuLabel("From an app") }, onClick = {
                             alsoMenu = false
                             familyOffers.firstOrNull { it.triggers.isNotEmpty() }?.let { o ->
@@ -569,6 +574,13 @@ fun RoutineEditorScreen(
             dismissButton = { TextButton(onClick = { editingTrigger = null }) { EuLabel("Cancel") } },
         )
     }
+    // "Also when something is recorded": the metric first (there is no "any"), then it is a trigger like the others
+    if (pickRecordedAlso) MetricPickDialog(
+        title = "When what is recorded?",
+        choices = remember(choices) { choices.filter { Routines.recordable(it.type) } },
+        onPick = { c -> draft = d.withTriggers(listOf(d.trigger) + d.more + RoutineTrigger.Recorded(c.uid)); pickRecordedAlso = false },
+        onDismiss = { pickRecordedAlso = false },
+    )
     pickRoomCall?.let { start ->
         RoomPickDialog(
             title = if (start) "When a session starts in" else "When a session ends in",
@@ -643,6 +655,9 @@ internal fun TriggerFields(
     allowHand: Boolean,
 ) {
     var pickAlarm by remember { mutableStateOf(false) }
+    var pickTimer by remember { mutableStateOf(false) }
+    var pickReminder by remember { mutableStateOf(false) }
+    var pickRecorded by remember { mutableStateOf(false) }
     var pickFamily by remember { mutableStateOf(false) }
     var pickParam by remember { mutableStateOf<com.eumeter.common.FamilyTriggers.Param?>(null) }
     Column {
@@ -656,6 +671,23 @@ internal fun TriggerFields(
             selected = t is RoutineTrigger.Alarm,
             onClick = { if (t !is RoutineTrigger.Alarm) onChange(RoutineTrigger.Alarm(null)) },
             label = { EuLabel("When an alarm is turned off") },
+        )
+        // EUMETER'S OWN EVENTS (R3), after the two that were always here.
+        FilterChip(
+            selected = t is RoutineTrigger.Timer,
+            onClick = { if (t !is RoutineTrigger.Timer) onChange(RoutineTrigger.Timer(null)) },
+            label = { EuLabel("When a timer ends") },
+        )
+        FilterChip(
+            selected = t is RoutineTrigger.Reminder,
+            onClick = { if (t !is RoutineTrigger.Reminder) onChange(RoutineTrigger.Reminder(null)) },
+            label = { EuLabel("When a reminder is marked done") },
+        )
+        // it needs its metric (there is no "anything recorded"): the chip opens the chooser
+        if (t is RoutineTrigger.Recorded || choices.any { Routines.recordable(it.type) }) FilterChip(
+            selected = t is RoutineTrigger.Recorded,
+            onClick = { pickRecorded = true },
+            label = { EuLabel("When something is recorded") },
         )
         // Another family app's trigger (R2): only when an installed app offers one.
         if (familyOffers.isNotEmpty() || t is RoutineTrigger.Family) FilterChip(
@@ -697,6 +729,40 @@ internal fun TriggerFields(
             }
             Text(
                 host.alarmNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is RoutineTrigger.Timer -> {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { pickTimer = true }, modifier = Modifier.fillMaxWidth()) {
+                EuLabel(t.timerUid?.let { names[it] ?: "A timer no longer here" } ?: "Any timer")
+            }
+            Text(
+                "Runs on ${host.device} when a countdown started on it reaches zero. A timer stopped early, or a stopwatch, doesn't start it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is RoutineTrigger.Reminder -> {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { pickReminder = true }, modifier = Modifier.fillMaxWidth()) {
+                EuLabel(t.reminderUid?.let { uid -> names[uid]?.let { "Reminders in $it" } ?: "Reminders no longer here" } ?: "Any reminder")
+            }
+            Text(
+                "Runs on ${host.device} when a reminder is marked done on it. Bringing the reminder back afterwards doesn't undo what the routine did.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is RoutineTrigger.Recorded -> {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { pickRecorded = true }, modifier = Modifier.fillMaxWidth()) {
+                EuLabel(names[t.metricUid] ?: "Something no longer here")
+            }
+            Text(
+                "Runs on ${host.device} each time a new entry is recorded on it, by hand or by a routine; an entry added for the past doesn't start it. " +
+                    "For a level (“only when it is over 7”), add it under More › Only if.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -746,6 +812,34 @@ internal fun TriggerFields(
             onExtraTop = { onChange(RoutineTrigger.Alarm(null)); pickAlarm = false },
             onPick = { c -> onChange(RoutineTrigger.Alarm(c.uid)); pickAlarm = false },
             onDismiss = { pickAlarm = false },
+        )
+    }
+    if (pickTimer) {
+        MetricPickDialog(
+            title = "Which timer?",
+            choices = remember(choices) { choices.filter { it.type == PanelInputType.TIMER } },
+            extraTop = "Any timer",
+            onExtraTop = { onChange(RoutineTrigger.Timer(null)); pickTimer = false },
+            onPick = { c -> onChange(RoutineTrigger.Timer(c.uid)); pickTimer = false },
+            onDismiss = { pickTimer = false },
+        )
+    }
+    if (pickReminder) {
+        MetricPickDialog(
+            title = "Reminders kept where?",
+            choices = remember(choices) { choices.filter { it.type == PanelInputType.REMINDER } },
+            extraTop = "Any reminder",
+            onExtraTop = { onChange(RoutineTrigger.Reminder(null)); pickReminder = false },
+            onPick = { c -> onChange(RoutineTrigger.Reminder(c.uid)); pickReminder = false },
+            onDismiss = { pickReminder = false },
+        )
+    }
+    if (pickRecorded) {
+        MetricPickDialog(
+            title = "When what is recorded?",
+            choices = remember(choices) { choices.filter { Routines.recordable(it.type) } },
+            onPick = { c -> onChange(RoutineTrigger.Recorded(c.uid)); pickRecorded = false },
+            onDismiss = { pickRecorded = false },
         )
     }
     if (pickFamily) {

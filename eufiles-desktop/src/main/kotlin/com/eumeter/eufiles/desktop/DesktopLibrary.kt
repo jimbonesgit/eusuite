@@ -941,6 +941,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     override val canTerminal = true
     override val keepsTabs = true
+    /** A tab's right-click menu: the manager fills it, Main.kt's strip menu shows it. */
+    override val tabActs = com.eumeter.ui.filesmanager.TabActs()
     /** Set by the window: its own close (Main.kt). */
     override var closeWindow: (() -> Unit)? = null
     override val widthCursor = androidx.compose.ui.input.pointer.PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.E_RESIZE_CURSOR))

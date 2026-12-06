@@ -422,7 +422,7 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                         pickNote = if (s.shared is Shared.Files) "Pick a conversation: its own app opens with ${(s.shared as Shared.Files).files.let { f -> if (f.size == 1) "“${f[0].name}”" else "the ${f.size} files" }} attached, and you send it there." else null)
                     is Scr.Thread -> Thread(store, s.id, threadFind, threadOpening, { openThread(it) }) { threadId = -1 }
                     Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }, at = settingsAt) { settings = false; settingsAt = 0 }
-                    Scr.Mirror -> Mirror(store) { mirror = false }
+                    Scr.Mirror -> Mirror(store, open = { openThread(it) }) { mirror = false }
                     Scr.Compose -> NewMessage(store, { composing = false; openThread(it) }, startWithMail = newMail) { composing = false }
                     Scr.Home -> Inbox(
                         store, access, askAccess, { openThread(it) }, { settings = true },

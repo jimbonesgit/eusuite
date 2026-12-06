@@ -87,6 +87,10 @@ class DesktopTimers(
         due.forEach { run ->
             val at = run.dueAt ?: now
             val name = record(run.copy(finishedAt = at), endedAt = at)
+            // "When a timer ends" (routines, R3): the engine itself leaves a long-past end alone. Never throws.
+            find { it.renderId == run.metricId }?.let { (s, m) ->
+                DesktopRoutineEvents.tell(DesktopRoutineEvents.Event.TimerEnded(s, m.optString("uid"), at))
+            }
             // A countdown that finished long ago (the app was closed) is
             // recorded but not announced: the moment has passed.
             if (now - at <= STALE_MS) {

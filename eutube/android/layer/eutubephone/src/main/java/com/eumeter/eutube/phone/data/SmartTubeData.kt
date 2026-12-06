@@ -4,6 +4,7 @@ import android.content.Context
 import com.eumeter.eutube.phone.core.Cancel
 import com.eumeter.eutube.phone.core.Card
 import com.eumeter.eutube.phone.core.PhoneData
+import com.eumeter.eutube.phone.core.Resume
 import com.eumeter.eutube.phone.core.Section
 import com.eumeter.eutube.phone.core.Shelf
 import com.liskovsoft.mediaserviceinterfaces.ContentService
@@ -28,6 +29,7 @@ import io.reactivex.disposables.Disposable
  */
 class SmartTubeData(context: Context) : PhoneData {
     init { boot(context.applicationContext) }
+    private val watched = Watched(context)
 
     private val content: ContentService get() = YouTubeServiceManager.instance().contentService
 
@@ -77,7 +79,8 @@ class SmartTubeData(context: Context) : PhoneData {
             thumbnail = item.cardImageUrl,
             badge = item.badgeText?.takeIf { it.isNotBlank() },
             live = item.isLive,
-            watchedPercent = item.percentWatched.coerceIn(0, 100),
+            // How far it was watched: YouTube's own figure, or this device's (SmartTube's state store, which the player writes), whichever is further.
+            watchedPercent = maxOf(item.percentWatched, Resume.percent(watched.place(id))).coerceIn(0, 100),
         )
     }
 

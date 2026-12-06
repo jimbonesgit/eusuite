@@ -26,11 +26,26 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import com.eumeter.eutube.phone.R
+import com.eumeter.eutube.phone.core.AtEnd
 import com.eumeter.eutube.phone.core.Card
+import com.eumeter.eutube.phone.core.Choice
+import com.eumeter.eutube.phone.core.Choices
+import com.eumeter.eutube.phone.core.EndMode
+import com.eumeter.eutube.phone.core.GoBack
+import com.eumeter.eutube.phone.core.KeepClock
 import com.eumeter.eutube.phone.core.Phase
 import com.eumeter.eutube.phone.core.PlayerModel
 import com.eumeter.eutube.phone.core.PlayerUi
+import com.eumeter.eutube.phone.core.Resume
+import com.eumeter.eutube.phone.core.Segment
+import com.eumeter.eutube.phone.core.SegmentMove
+import com.eumeter.eutube.phone.core.SegmentWatch
+import com.eumeter.eutube.phone.core.SessionRules
+import com.eumeter.eutube.phone.core.UpNext
 import com.eumeter.eutube.phone.data.PhonePlayback
+import com.eumeter.eutube.phone.data.PlayerSession
+import com.eumeter.eutube.phone.data.Watched
+import com.google.android.exoplayer2.ui.SubtitleView
 import com.eumeter.eutube.phone.ui.Look.show
 
 /**
@@ -38,6 +53,13 @@ import com.eumeter.eutube.phone.ui.Look.show
  * Turned (or the full-screen button): the picture alone, edge to edge. Tap for the controls, drag
  * the bar to seek, double tap a side to skip ten seconds, double tap the middle to play or pause.
  * The rules are core/PlayerModel; the engine is SmartTube's (data/PhonePlayback).
+ *
+ * To SmartTube's standard (eutube/docs/phone.md, stage 2): a video opened again goes on where it
+ * was left, previous and next sit beside play, the next video follows by SmartTube's own "when it
+ * ends" setting, and one button opens quality, speed, captions, that setting and SponsorBlock.
+ * Every one of those is kept in SmartTube's own stores (data/Watched), so the TV face of the app
+ * and this one remember the same; the rules are core/Watching and core/Segments. The player also
+ * says what it plays to the system (data/PlayerSession, core/SessionRules).
  */
 class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     private lateinit var model: PlayerModel
@@ -58,12 +80,32 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     private lateinit var author: TextView
     private lateinit var description: TextView
     private val clock = Handler(Looper.getMainLooper())
-    private val tick = object : Runnable { override fun run() { model.tick(); clock.postDelayed(this, 250) } }
+    private val tick = object : Runnable { override fun run() { model.tick(); watchOver(); clock.postDelayed(this, 250) } }
     private var videoWidth = 16
     private var videoHeight = 9
     private var resumeOnStart = false
     private lateinit var card: Card
     private lateinit var tvTitle: TextView
+    private lateinit var captions: SubtitleView
+    private lateinit var previous: ImageButton
+    private lateinit var next: ImageButton
+    private lateinit var marks: MarksView
+    private lateinit var skipPart: TextView
+    private lateinit var said: TextView
+    private lateinit var upNext: TextView
+    private lateinit var watched: Watched
+    private var session: PlayerSession? = null
+    private val keepClock = KeepClock(SystemClock::elapsedRealtime)
+    /** What YouTube says plays after this one; null until SmartTube's service answered, or when there is nothing. */
+    private var nextUp: Card? = null
+    private var channelId: String? = null
+    private var watch: SegmentWatch? = null
+    private var skipTo = 0L
+    private var saidUntil = 0L
+    /** The stream is open, so its place is real: before that nothing is kept, or an old place would be lost. */
+    private var loaded = false
+    private var speedChosenHere = false
+    private var visible = false
     private val touchOnly = ArrayList<View>()
     /** A TV, or anything else without a touch screen: the remote's keys are the controls. */
     private val onTv: Boolean by lazy {
@@ -85,8 +127,17 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         title.text = intent.getStringExtra(EXTRA_TITLE)
         author.text = intent.getStringExtra(EXTRA_SUBTITLE)
         description.text = card.description
-        playback = PhonePlayback(this, surface, this, getString(R.string.eutubephone_cannot_play))
+        watched = Watched(this)
+        playback = PhonePlayback(this, surface, captions, this, getString(R.string.eutubephone_cannot_play))
         model = PlayerModel(playback, SystemClock::elapsedRealtime, ::draw)
+        session = PlayerSession(this, object : PlayerSession.Asked {
+            override fun play() = remotePlay(true)
+            override fun pause() = remotePlay(false)
+            override fun seekTo(positionMs: Long) = remoteSeek(positionMs)
+            override fun next() = goNext()
+            override fun previous() = goPrevious()
+            override fun stop() = finish()
+        })
         if (onTv) {
             // A TV: the title on the picture, play/pause takes the remote's focus, and what only a finger can use leaves.
             tvTitle.text = card.title
@@ -100,7 +151,64 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         draw(model.ui)
         arrange(resources.configuration)
         showing = this
-        if (fromSource) playback.openUrl(mediaUrl!!, card.title) else playback.open(videoId, card.title)
+        load(card.copy(thumbnail = intent.getStringExtra(EXTRA_THUMBNAIL)), fromTrail = false)
+    }
+
+    /** Plays [next] in this player: the first video, and each one that follows it. */
+    private fun load(next: Card, fromTrail: Boolean) {
+        keepPlace()
+        card = next
+        loaded = false; speedChosenHere = false
+        nextUp = null; channelId = null
+        watch = null; marks.set(emptyList()); skipTo = 0
+        title.text = card.title; author.text = card.subtitle; description.text = card.description
+        if (onTv) tvTitle.text = card.title
+        about.scrollTo(0, 0)
+        model.onLoading()
+        if (card.fromSource) playback.openUrl(card.mediaUrl!!, card.title)
+        else { Watched.trail.opened(card, fromTrail); watched.newVideo(); playback.open(card) }
+        session?.picture(card.thumbnail)
+        drawAround()
+    }
+
+    /** Where this video is, kept in SmartTube's own store (YouTube's videos; a source's entry has no id of theirs). */
+    private fun keepPlace() {
+        if (!loaded || !::card.isInitialized || card.fromSource) return
+        val video = playback.video ?: return
+        Resume.toKeep(playback.positionMs, playback.durationMs, playback.live, playback.speed)?.let { watched.keep(video, it) }
+        keepClock.kept()
+    }
+
+    private fun goNext() {
+        if (card.fromSource) return
+        (UpNext.next(Watched.trail.next(), nextUp) as? AtEnd.Play)?.let { load(it.card, it.fromQueue) }
+    }
+
+    private fun goPrevious() {
+        when (val back = UpNext.previous(playback.positionMs, if (card.fromSource) null else Watched.trail.previous())) {
+            GoBack.Restart -> { playback.seekTo(0); if (model.ui.phase == Phase.ENDED) playback.play() }
+            is GoBack.Play -> load(back.card, fromTrail = true)
+            GoBack.Nothing -> Unit
+        }
+    }
+
+    private val hasNext: Boolean get() = !card.fromSource && (Watched.trail.next() != null || nextUp != null)
+    private val hasPrevious: Boolean get() = !card.fromSource && Watched.trail.previous() != null
+
+    /** What stands around the picture and is not the model's: next and previous, the line that names what follows, the session. */
+    private fun drawAround() {
+        val failed = model.ui.phase == Phase.FAILED      // the message has the middle of the picture then
+        next.show(!onTv && hasNext && !failed)
+        previous.show(!onTv && !card.fromSource && !failed)
+        val following = if (card.fromSource) null else (Watched.trail.next() ?: nextUp)
+        upNext.show(following != null)
+        val line = following?.let { getString(R.string.eutubephone_up_next, it.title) }
+        if (line != null && upNext.text.toString() != line) upNext.text = line
+        publish()
+    }
+
+    private fun publish() {
+        session?.publish(SessionRules.of(model.ui, card, playback.speed, hasNext, hasPrevious, visible))
     }
 
     private fun build(): View {
@@ -113,6 +221,9 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
 
         skipBack = flash(Gravity.START); skipForward = flash(Gravity.END)
         stage.addView(skipBack); stage.addView(skipForward)
+        // Captions, at the picture's own scale and in the phone's caption style.
+        captions = SubtitleView(this)
+        stage.addView(captions, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         spinner = ProgressBar(this)
         stage.addView(spinner, FrameLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48), Gravity.CENTER))
 
@@ -124,6 +235,14 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         playPause = Look.icon(this, R.drawable.eutubephone_pause, R.string.eutubephone_pause, android.R.color.white) { model.playPause() }
         playPause.scaleX = 1.6f; playPause.scaleY = 1.6f
         controls.addView(playPause, FrameLayout.LayoutParams(Look.dp(this, 64), Look.dp(this, 64), Gravity.CENTER))
+        // Previous and next beside play, and one button for everything that is chosen rather than pressed.
+        previous = Look.icon(this, R.drawable.eutubephone_previous, R.string.eutubephone_previous, android.R.color.white) { goPrevious(); model.showControls() }
+        next = Look.icon(this, R.drawable.eutubephone_next, R.string.eutubephone_next, android.R.color.white) { goNext() }
+        controls.addView(previous, FrameLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48), Gravity.CENTER).apply { marginEnd = Look.dp(this@PhonePlayerActivity, 96) })
+        controls.addView(next, FrameLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48), Gravity.CENTER).apply { marginStart = Look.dp(this@PhonePlayerActivity, 96) })
+        controls.layoutDirection = View.LAYOUT_DIRECTION_LTR      // previous is on the left of play in every language, as on any player
+        controls.addView(Look.icon(this, R.drawable.eutubephone_tune, R.string.eutubephone_playback_settings, android.R.color.white) { showSettings() }.also { touchOnly += it },
+            FrameLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48), Gravity.TOP or Gravity.RIGHT).apply { setMargins(0, Look.dp(this@PhonePlayerActivity, 4), Look.dp(this@PhonePlayerActivity, 4), 0) })
         error = Look.text(this, 15f).apply { gravity = Gravity.CENTER; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(Look.dp(context, 24), 0, Look.dp(context, 24), 0) }
         controls.addView(error, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
@@ -139,11 +258,21 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
             })
         }
         foot.addView(position)
-        foot.addView(bar, LinearLayout.LayoutParams(0, Look.dp(this, 48), 1f))
+        // The bar, with SponsorBlock's marked parts drawn along it in SmartTube's colours.
+        marks = MarksView(this)
+        val barBox = FrameLayout(this)
+        barBox.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        barBox.addView(marks, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 3), Gravity.CENTER_VERTICAL).apply { leftMargin = bar.paddingLeft; rightMargin = bar.paddingRight })
+        foot.addView(barBox, LinearLayout.LayoutParams(0, Look.dp(this, 48), 1f))
         foot.addView(duration)
         foot.addView(Look.icon(this, R.drawable.eutubephone_fullscreen, R.string.eutubephone_fullscreen, android.R.color.white) { toggleFullScreen() }.also { touchOnly += it })
         controls.addView(foot, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 48), Gravity.BOTTOM))
         stage.addView(controls, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // Above the controls, so they can be pressed whether the controls show or not: the offer to skip a marked part, and what was skipped.
+        skipPart = Look.button(this, "") { if (skipTo > 0) playback.seekTo(skipTo) }.apply { setTextColor(Color.WHITE); background = Look.rounded(0xCC000000.toInt(), Look.dp(context, 24).toFloat(), Look.dp(context, 1), Look.color(context, R.color.eutubephone_amber)); visibility = View.GONE }
+        stage.addView(skipPart, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, Look.dp(this@PhonePlayerActivity, 12), Look.dp(this@PhonePlayerActivity, 56)) })
+        said = flash(Gravity.CENTER_HORIZONTAL).apply { (layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; (layoutParams as FrameLayout.LayoutParams).topMargin = Look.dp(context, 12); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f) }
+        stage.addView(said)
 
         // Taps anywhere on the picture that no control took. The controls' own buttons and the bar take theirs first.
         val taps = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -170,6 +299,13 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         card.link?.let { link -> acts.addView(Look.button(this, getString(R.string.eutubephone_open_in_browser)) { playback.pause(); Look.openOutside(this, link) }) }
         if (acts.childCount > 0) words.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(acts) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhonePlayerActivity, 14) })
+        upNext = Look.text(this, 14f, R.color.eutubephone_text_muted, lines = 2).apply {
+            minHeight = Look.dp(context, 48); gravity = Gravity.CENTER_VERTICAL
+            background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Look.color(context, R.color.eutubephone_overlay)), null, Look.rounded(-1, Look.dp(context, 8).toFloat()))
+            setOnClickListener { goNext() }
+            visibility = View.GONE
+        }
+        words.addView(upNext, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhonePlayerActivity, 8) })
         words.addView(description, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhonePlayerActivity, 16) })
         about.addView(words)
         root.addView(about, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -205,6 +341,73 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         // The screen stays awake while something is playing, and only then.
         if (ui.phase == Phase.PLAYING || ui.phase == Phase.BUFFERING) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (::watched.isInitialized) drawAround()
+    }
+
+    // ── the choosers: one button, one sheet, each line leading to its own ──
+    private fun showSettings() {
+        model.showControls()
+        val rows = ArrayList<Sheet.Row>()
+        val qualities = Choices.tracks(playback.tracks(PhonePlayback.Kind.VIDEO), getString(R.string.eutubephone_sound_only))
+        val languages = Choices.tracks(playback.tracks(PhonePlayback.Kind.CAPTIONS), getString(R.string.eutubephone_off))
+        rows += Sheet.Row(getString(R.string.eutubephone_quality), Choices.chosenLabel(qualities)) { choose(R.string.eutubephone_quality, qualities) { playback.choose(PhonePlayback.Kind.VIDEO, it) } }
+        rows += Sheet.Row(getString(R.string.eutubephone_speed), Choices.speedLabel(playback.speed)) {
+            choose(R.string.eutubephone_speed, Choices.speeds(watched.speedSteps(), playback.speed)) { hundredths ->
+                val speed = hundredths / 100f
+                speedChosenHere = true
+                playback.setSpeed(speed)
+                watched.speedChosen(channelId, speed)
+                publish()
+            }
+        }
+        rows += Sheet.Row(getString(R.string.eutubephone_captions), Choices.chosenLabel(languages)) { choose(R.string.eutubephone_captions, languages) { playback.choose(PhonePlayback.Kind.CAPTIONS, it) } }
+        if (!card.fromSource) {
+            val mode = watched.endMode
+            rows += Sheet.Row(getString(R.string.eutubephone_at_end), endName(mode)) {
+                val modes = if (mode in EndMode.OFFERED) EndMode.OFFERED else EndMode.OFFERED + mode
+                choose(R.string.eutubephone_at_end, modes.map { Choice(it.code, endName(it), it == mode) }) { watched.endMode = EndMode.of(it) }
+            }
+            rows += Sheet.Row(getString(R.string.eutubephone_segments), getString(if (watched.blocking) R.string.eutubephone_on else R.string.eutubephone_off)) {
+                watched.blocking = !watched.blocking
+                if (watched.blocking && loaded) playback.askSegments(watched.blockedCategories())
+                else { playback.dropSegments(); watch = null; marks.set(emptyList()); skipTo = 0; skipPart.show(false) }
+            }
+        }
+        Sheet.show(this, getString(R.string.eutubephone_playback_settings), rows)
+    }
+
+    private fun choose(title: Int, choices: List<Choice>, onChosen: (key: Int) -> Unit) {
+        if (choices.isEmpty()) { android.widget.Toast.makeText(this, R.string.eutubephone_nothing_to_choose, android.widget.Toast.LENGTH_SHORT).show(); return }
+        Sheet.show(this, getString(title), choices.map { choice -> Sheet.Row(choice.label, chosen = choice.chosen) { onChosen(choice.key) } })
+    }
+
+    private fun endName(mode: EndMode): String = getString(when (mode) {
+        EndMode.ALL -> R.string.eutubephone_end_all
+        EndMode.ONE -> R.string.eutubephone_end_one
+        EndMode.PAUSE -> R.string.eutubephone_end_pause
+        EndMode.CLOSE -> R.string.eutubephone_end_close
+        EndMode.SHUFFLE -> R.string.eutubephone_end_shuffle
+        EndMode.LIST -> R.string.eutubephone_end_list
+        EndMode.REVERSE_LIST -> R.string.eutubephone_end_reverse_list
+    })
+
+    /** Four times a second while the screen is up: SponsorBlock's parts, the place kept now and then. */
+    private fun watchOver() {
+        val now = SystemClock.elapsedRealtime()
+        val ui = model.ui
+        val move = watch?.takeIf { loaded && ui.scrubMs == null }?.at(playback.positionMs, playback.durationMs, playback.speed, ui.phase == Phase.PLAYING) ?: SegmentMove.None
+        when (move) {
+            is SegmentMove.Skip -> {
+                playback.seekTo(move.toMs)
+                if (move.say) { said.text = getString(R.string.eutubephone_skipped_segment, watched.name(move.category)); saidUntil = now + 2_500 }
+            }
+            is SegmentMove.Offer -> { skipTo = move.toMs; skipPart.text = getString(R.string.eutubephone_skip_segment, watched.name(move.category)) }
+            SegmentMove.None -> Unit
+        }
+        if (move !is SegmentMove.Offer) skipTo = 0
+        skipPart.show(skipTo > 0 && !onTv)
+        said.show(now < saidUntil)
+        if (keepClock.due(ui.phase == Phase.PLAYING)) keepPlace()
     }
 
     // ── upright and turned ──
@@ -259,9 +462,50 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
 
     // ── what the engine says ──
     override fun playing() = model.onPlaying()
-    override fun paused() = model.onPaused()
+    override fun paused() { model.onPaused(); keepPlace() }
     override fun buffering() = model.onBuffering()
-    override fun ended() = model.onEnded()
+
+    /** The end: SmartTube's "when it ends" setting decides (core/UpNext). */
+    override fun ended() {
+        model.onEnded()
+        keepPlace()
+        if (card.fromSource || !visible) return
+        when (val then = UpNext.atEnd(watched.endMode, Watched.trail.next(), nextUp, watched.queueKeepsMode)) {
+            AtEnd.Replay -> { playback.seekTo(0); playback.play() }
+            AtEnd.Close -> finish()
+            is AtEnd.Play -> load(then.card, then.fromQueue)
+            AtEnd.Stay -> Unit
+        }
+    }
+
+    /** The stream is open: go on where this video was left, at the speed SmartTube's settings say, and ask for SponsorBlock's parts if they are on. */
+    override fun loaded() {
+        loaded = true
+        keepClock.kept()
+        if (card.fromSource) return
+        val kept = watched.place(card.videoId)
+        Resume.startAt(kept, playback.live, watched.remembersShort)?.let { playback.seekTo(it) }
+        if (!speedChosenHere) playback.setSpeed(Resume.startSpeed(kept, watched.speedPerVideo, watched.rememberedSpeed(channelId), playback.live))
+        if (watched.blocking && !watched.channelExcluded(channelId)) playback.askSegments(watched.blockedCategories())
+        publish()
+    }
+
+    override fun details(next: Card?, channelId: String?) {
+        nextUp = next
+        this.channelId = channelId
+        playback.captionsFor(channelId)
+        // Their speed kept per channel, and channels they left out of SponsorBlock, are only known now.
+        if (loaded && !speedChosenHere) playback.setSpeed(Resume.startSpeed(watched.place(card.videoId), watched.speedPerVideo, watched.rememberedSpeed(channelId), playback.live))
+        if (watched.channelExcluded(channelId)) { playback.dropSegments(); watch = null; marks.set(emptyList()) }
+        drawAround()
+    }
+
+    override fun segments(segments: List<Segment>) {
+        if (!watched.blocking || watched.channelExcluded(channelId)) return
+        val found = SegmentWatch(segments, watched::act, watched.ignoredMs, watched.skipOnce)
+        watch = found.takeIf { !it.isEmpty }
+        marks.set(found.marks(playback.durationMs) { watched.marked(it) }.map { MarksView.Mark(it.start, it.end, watched.colour(it.category)) })
+    }
     override fun failed(message: String) = model.onFailed(message)
     override fun videoSize(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
@@ -269,8 +513,8 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         arrange(resources.configuration)
     }
     override fun about(title: String?, author: String?, description: String?) {
-        if (!title.isNullOrBlank()) this.title.text = title
-        if (!author.isNullOrBlank()) this.author.text = author
+        if (!title.isNullOrBlank()) { this.title.text = title; if (card.title.isBlank()) card = card.copy(title = title) }
+        if (!author.isNullOrBlank()) { this.author.text = author; if (card.subtitle.isBlank()) card = card.copy(subtitle = author) }
         if (!description.isNullOrBlank()) this.description.text = description
     }
 
@@ -279,6 +523,8 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         super.onStart()
         if (!::model.isInitialized) return
         clock.post(tick)
+        visible = true
+        publish()
         if (resumeOnStart) { resumeOnStart = false; playback.play() }
     }
 
@@ -287,6 +533,11 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
             clock.removeCallbacks(tick)
             resumeOnStart = model.ui.offersPause
             playback.pause()
+            // Leaving: the place is kept and written at once, and the session stands down (nothing plays in the background yet).
+            keepPlace()
+            watched.writeNow()
+            visible = false
+            publish()
         }
         super.onStop()
     }
@@ -324,7 +575,8 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
 
     override fun onDestroy() {
         if (showing === this) showing = null
-        if (::playback.isInitialized) playback.release()
+        if (::playback.isInitialized) { keepPlace(); playback.release() }
+        session?.release(); session = null
         super.onDestroy()
     }
 
@@ -342,10 +594,11 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         private const val EXTRA_LINK = "eutube.link"
         private const val EXTRA_DESCRIPTION = "eutube.description"
         private const val EXTRA_FROM_SOURCE = "eutube.fromSource"
+        private const val EXTRA_THUMBNAIL = "eutube.thumbnail"
 
         fun intent(context: Context, card: Card): Intent = Intent(context, PhonePlayerActivity::class.java)
             .putExtra(EXTRA_ID, card.videoId).putExtra(EXTRA_TITLE, card.title).putExtra(EXTRA_SUBTITLE, card.subtitle)
-            .putExtra(EXTRA_URL, card.mediaUrl).putExtra(EXTRA_LINK, card.link).putExtra(EXTRA_DESCRIPTION, card.description.take(4000)).putExtra(EXTRA_FROM_SOURCE, card.fromSource)
+            .putExtra(EXTRA_URL, card.mediaUrl).putExtra(EXTRA_LINK, card.link).putExtra(EXTRA_DESCRIPTION, card.description.take(4000)).putExtra(EXTRA_FROM_SOURCE, card.fromSource).putExtra(EXTRA_THUMBNAIL, card.thumbnail)
 
         /**
          * A card tapped anywhere. What can be played is played here; a thing from a source whose
@@ -359,5 +612,23 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
             } else context.startActivity(intent(context, card))
         }
 
+    }
+}
+
+/** Thin coloured stretches along the seek bar: the parts of the video SponsorBlock marks. It takes no touch. */
+internal class MarksView(context: Context) : View(context) {
+    class Mark(val start: Float, val end: Float, val colour: Int)
+
+    private var marks: List<Mark> = emptyList()
+    private val paint = android.graphics.Paint()
+
+    fun set(next: List<Mark>) { marks = next.filter { it.colour != 0 }; invalidate() }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val w = width.toFloat()
+        for (mark in marks) {
+            paint.color = mark.colour
+            canvas.drawRect(w * mark.start, 0f, maxOf(w * mark.end, w * mark.start + 2f), height.toFloat(), paint)
+        }
     }
 }

@@ -1,16 +1,25 @@
 # eustudio — notes
 
-Status: **first pass built** (2026-12-04, the same day Jim said to start).
+Status: **first pass built** (2026-12-04, the same day Jim said to start),
+**second pass 2026-12-06**: a `.deb` and its line in `install-desktop.sh`, and
+the window's plainest gaps (redo; several notes at once with copy, cut, paste,
+delete and moving together; velocity in the grid; listening back to a take;
+export from the window; deleting a pattern or an instrument).
 `eustudio-core` (the project format, three instruments, the engine, hum to
-notes, tap to rhythm, the command-line tools) with 44 unit tests passing;
-`eustudio-desktop`, a first window, with one off-screen test of the real
-screens passing. **Seen**: the screens drawn off screen, and the real window
+notes, tap to rhythm, the edits to several notes, the command-line tools) with
+60 unit tests passing; `eustudio-desktop`, one window, with 5 off-screen
+tests of the real screens passing, driven by real pointer and key events.
+**Seen**: the screens drawn off screen, and (first pass) the real window
 opened once on this computer on a hand-written project, where it took up two
 files changed under it and said so. **Not yet tried by anyone**: hearing it
 (the output line opened and ran, nothing was played through it), the
 microphone, a MIDI device, the computer's keys as a piano, typing in its
-fields, dragging in the real window.
-**Mark: S6 (Jim, 2026-12-04)**, the window's icon. Not in `install-desktop.sh`, never committed. Not the same app as
+fields, dragging in the real window, the system's save dialog for an export,
+the installed `.deb` (it was built and looked into, never installed or
+started from the menu). Everything of the second pass is **built and tested
+off screen; never heard, never seen in the real window**.
+**Mark: S6 (Jim, 2026-12-04)**, the window's icon and the launcher's.
+Installed with `./install-desktop.sh eustudio`. Not the same app as
 eumusic (`docs/EUMUSIC.md`), which controls what other apps play; eustudio is
 for making music.
 
@@ -47,7 +56,7 @@ for making music.
   from: the project is a set of plain files the helper can read and edit, and
   the editor shows the result.
 
-## What is built (first pass, 2026-12-04)
+## What is built (first pass 2026-12-04, second pass 2026-12-06)
 
 Two modules, registered in `settings.gradle.kts`.
 
@@ -90,6 +99,14 @@ Depends only on `eu-common` (the family's safe write). Package
 - **Two hands on one project** (`Merge.three`): when the files changed while
   an edit was being made in the window, each piece (a pattern, an instrument,
   each of project.json's values) is taken from whoever changed it.
+- **Edits to several notes, and taking a piece out** (`Edits.kt`, second
+  pass): what a band holds, a group moved together (it stops whole at the
+  pattern's edges; on a kit a row is a piece), velocity on the chosen notes,
+  copy and paste (a paste leaves out what would never sound or is already
+  there, and says how many), a pattern or an instrument removed with what
+  cannot stay without it and the words of the question asked first, and the
+  undo/redo stacks. The engine can also play a recording as itself beside
+  the piece (`Engine.listen`: a take heard back), outside any render.
 - **Tools without the window** (`Tool.kt`), for a helper to check its work:
   `validate`, `describe`, `render`, `new`. Built once as a jar
   (`scripts/gb :eustudio-core:toolJar`), then
@@ -99,10 +116,14 @@ Depends only on `eu-common` (the family's safe write). Package
 
 ### `eustudio-desktop` (Compose for Desktop, the family look from `eu-look`)
 
-Started with `scripts/gb :eustudio-desktop:run` (a folder may be given:
-`--args="/path/to/project"`). Dark by default, amber accent; the window
-reopens where it was left (`eu-desk` `WindowMemory`). The window's icon is
-the mark (below). No tray, no `.deb`.
+Installed with `./install-desktop.sh eustudio` (a `.deb` with a menu entry
+"eustudio" and the mark as its icon, built like eutime's and eubooks': the
+desktop entry named for the window's class, staged and installed when the
+app is not running, docs/DESKTOP_UPDATES.md; the no-argument run includes
+it). While developing: `scripts/gb :eustudio-desktop:run` (a folder may be
+given: `--args="/path/to/project"`). Dark by default, amber accent; the
+window reopens where it was left (`eu-desk` `WindowMemory`). No tray, as
+eutime and eubooks have none: it is a window that is opened and closed.
 
 - **Open or make a project**: a name and "New project" makes a folder in
   `~/Music/eustudio/`; "Open a project folder…" is the system's own dialog.
@@ -113,7 +134,8 @@ the mark (below). No tray, no `.deb`.
   pattern Tune: 3 → 5 notes"). A file that cannot be read is said there
   with its line; that one piece is silent until the file is whole again, and
   the window never writes over it. Undo (Ctrl+Z) steps back over a helper's
-  change like any other.
+  change like any other; **Redo** (Ctrl+Shift+Z or Ctrl+Y, and the arrow
+  beside Undo) does again what was undone, until a new act is made.
 - **Timeline**: tracks as rows (mute, solo, add), patterns as blocks with
   their notes in small; drag to move (to another row too), drag the right
   edge to repeat or cut, double-click a row to place the chosen pattern,
@@ -122,6 +144,33 @@ the mark (below). No tray, no `.deb`.
 - **Notes** (the pattern grid): click to write a note (it sounds), click a
   note to remove it, drag to move, drag its end for length; grid of 1/4 to
   1/32 and triplets; on a kit the rows are its pieces.
+- **Several notes at once** (second pass; all of the above still works as
+  it did): with Shift or Ctrl held, a click on a note adds it to the chosen
+  ones or drops it, and a drag from an empty place draws a band that takes
+  what it touches (with notes already chosen, it adds to them). While notes
+  are chosen the pattern's row is the family's selection bar ("3 selected":
+  copy, cut, paste, remove, and the cross to choose none). A chosen note
+  dragged takes the others along. Ctrl+C, Ctrl+X, Ctrl+V, Delete, Ctrl+A
+  (all), Escape (none). A paste goes after what was copied, so a phrase
+  copied and pasted repeats in time, and each further paste follows the
+  last; into another pattern it goes where it was copied from; what was cut
+  goes back where it was. Notes are chosen by what they are (a note has no
+  id in its file), so two notes alike in everything are chosen together.
+- **Velocity** (second pass): a lane under the grid, a stem per note as high
+  as it is played hard; a press or a stroke across the lane sets it for the
+  notes at that place in time, or only for the chosen ones when some are
+  chosen; the value is said beside it.
+- **Deleting a pattern or an instrument** (second pass): the bin beside the
+  pattern's name; "Delete instrument…" on the Sound tab. Each asks first and
+  says what goes with it (a pattern's blocks on the timeline; an
+  instrument's tracks and what is placed on them; a sampler's recording
+  stays in the folder), removes the file, and the line at the foot offers
+  Undo beside "Pattern Tune deleted".
+- **Export** (second pass): the arrow in the top bar asks where with the
+  system's own save dialog (zenity, kdialog, or Swing's), then writes the
+  whole piece as a WAV file, the very render the `render` tool makes, and
+  says its length and how loud it got. A piece too long for the program's
+  memory is refused in words.
 - **Sound**: the drawn wave (a canvas: draw one cycle with the pointer and
   hear it at once from the keys; Sine, Triangle, Ramp, Square, Soft, Smooth
   it), its envelope, filter and optional drawn loudness; a sampler's part,
@@ -132,6 +181,8 @@ the mark (below). No tray, no `.deb`.
   the piece plays"; the microphone (`javax.sound.sampled`): a take becomes
   **notes from a hum**, **a rhythm from taps** (with the tapped tempo
   offered), or **an instrument** (a sampler tuned to the note it heard).
+  Before any of those, **Listen** plays the take back as it was recorded
+  (second pass); recording again stops it, so the microphone never hears it.
 - **Work with a helper**: a panel with the project folder's path and the
   FORMAT.md path (both selectable, each with Copy), and one sentence: a
   helper such as Claude Code opened in that folder can read and change the
@@ -181,8 +232,9 @@ cost of ours. Still open:
   `eustudio-desktop/src/main/resources/eustudio-icon.png`, the family's
   tile, written by `python3 scripts/family_icons.py lay eustudio` and set in
   `Main.kt` as the other desktop apps set theirs. Compiled; not seen on a
-  running window. Still open: the installer line, a `.deb` with its
-  launcher icon, a tray.
+  running window. The same file is the launcher's icon in the `.deb`
+  (second pass). No tray: none was asked for, and its nearest siblings
+  (eutime, eubooks) have none.
 - **The editor as tiles** ("navigable, customisable", the grid principle):
   this pass is one fixed window (timeline above; Notes, Sound, Play and
   record below). Making its parts tiles of eumeter's edit grid is not begun.
@@ -197,10 +249,16 @@ cost of ours. Still open:
 - **Family plumbing left out on purpose in this pass**: the family socket
   and shared tabs (`eu-desk`, docs/SHARED_TABS.md), the theme and tones
   settings rows (it is always dark, following the tide), a data page.
-- **Not built**: redo; copy and paste of notes; choosing several notes;
-  velocity editing in the grid (velocity is in the files and is drawn, a
-  helper can set it); listening back to a take before using it; export from
-  the window (the `render` tool does it); effects (reverb, delay); more than
-  one time signature or tempo in a piece; audio tracks (a long recording
-  played as itself is a sampler note for now); deleting an instrument or a
-  pattern from the window (the files can be deleted by hand).
+- **A plain click on a note still removes it**, as in the first pass, and
+  choosing needs Shift or Ctrl (a new way was put beside the old one, not
+  in its place). If a plain click should choose instead (and removing be
+  the right button and Delete only), that is Jim's call.
+- **Left for later in what the second pass built**: the notes copied are
+  not on the system's clipboard (they cannot be pasted into a text, or
+  between two eustudio windows); a paste always lands by rule (after the
+  last, or where it was copied from), never at a place pointed to; several
+  blocks on the timeline cannot be chosen together; a take is listened to
+  whole, with no place shown in it; export writes WAV only, the whole piece.
+- **Not built**: effects (reverb, delay); more than one time signature or
+  tempo in a piece; audio tracks (a long recording played as itself is a
+  sampler note for now).

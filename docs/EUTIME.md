@@ -137,11 +137,11 @@ Family; logged through LogMetricEntryUseCase, which decides the room); and
 | Edit through eumeter's editor, or eutime's richer one | built: eutime's alarm and timer editor IS eumeter's (the shared fields below), writes through eumeter, plus the On switch; "Edit in eumeter" / "Manage in eumeter" / "Data in eumeter" open eumeter. A single reminder: words + one time in eutime; a set: eumeter's manager |
 | Way in from eumeter | editor's "In eutime" (double-tap stays history, Jim 2026-11-20) |
 | Timers: several at once, presets, countdowns that ring (C4) | built (Timers tab: presets, other length + keep as preset, pause / +1 min / stop / Off); with eumeter they are eumeter TIMER metrics ringing through its alarm path |
-| Standalone plain alarm and timer engine | built (`OwnEngine`, `RingService`, `RingActivity`, `BootReceiver`): exact `setAlarmClock`, foreground ring service with a sound chain to a generated tone, volume lift, vibration, 1 h cap then missed, guard signal + screen restart a silent ring, Off/Snooze stop the service first, boot restore, `alarm.log` (Settings › Share alarm log). Stands aside (schedules nothing) when eumeter answers, and hands its alarms and running countdowns over |
+| Standalone plain alarm and timer engine | built (`OwnEngine`, `RingService`, `RingActivity`, `BootReceiver`): exact `setAlarmClock`, foreground ring service with a sound chain to a generated tone, volume lift, vibration (Settings › "Vibrate when ringing", on unless switched off; 2026-12-06, U114), 1 h cap then missed, guard signal + screen restart a silent ring, Off/Snooze stop the service first, boot restore, `alarm.log` (Settings › Share alarm log). Stands aside (schedules nothing) when eumeter answers, and hands its alarms and running countdowns over |
 | Clock face in the family look, other time zones | built (Clock tab) |
 | Desktop (C5) | built 2026-11-20, compiled, never run: `eutime-desktop/` (see §7) |
 
-Open: the mark C2 is still the launcher icon from C0.
+The launcher icon is the mark C2 (`eutime/src/main/res/drawable/ic_launcher_foreground.xml`; the candidates stay in `eutime/art/`).
 
 ### 6.1 One alarm, one editor, one sound (2026-11-20)
 
@@ -179,7 +179,11 @@ Message on ring, Ring sound with Random, Snooze on/off and its minutes;
 eumeter's own checks on save (`alarmItemsProblem`) and its auto-name ("Alarm
 07:30"). eutime adds On (eumeter's tile does that on its home). Timers:
 name, countdown / stopwatch, length, Ring sound. Nothing that eumeter's alarm
-editor has is out of reach in eutime. A reminder SET is still edited in
+editor has is out of reach in eutime. **The ring sound is in view** (U116,
+2026-12-06; compiled and unit-tested, never on a device): one quiet row
+("Ring sound" and the sound's name, Random until chosen) in the plain form
+of an alarm and of a countdown, in both apps, where it used to wait behind
+"More"; the message still does. A reminder SET is still edited in
 eumeter's manager (eutime arms its lines).
 
 **Standalone** (no eumeter): an own alarm is now eumeter's config (`alarms`,
@@ -270,9 +274,9 @@ given to eumeter metrics (`DeskGive.kt`). **`clock-use`:** eutime desktop
 answers `use` on its socket while "Let eumeter record these" is on (off by
 default; `DeskUse`); eumeter desktop asks hourly, a day at a time, and
 seals the phone's files (`clock-use/<writer>/<date>.csv`, same metrics and
-uids; `desktop/store/DesktopFamilyUse.kt`). Left: eumeter desktop's `open`
-ignores `do=reminders` / `do=edit` (it shows the item); see
-`docs/DESKTOP_PARITY.md`.
+uids; `desktop/store/DesktopFamilyUse.kt`). eumeter desktop's `open`
+follows `do=edit` (its own editor for the item) and `do=reminders` (a
+reminder's manager), as the phone does (`desktop/ui/HomeScreen.kt`).
 
 ## 8. Redesign (2026-11-21): things you keep, not runs you file
 
@@ -810,3 +814,24 @@ shared `Clocks` (`keepOnGrid`, `startOnGrid`, `withOwnLeftovers(kept)`),
 `ClockGrid` (`keptWith`, `onRemove`, `fleeting`), `TimersTab`; phone
 `Ringing`, desktop `DeskClocks`; ui-core `ClockConfig.itemOf`. Tests:
 `KeptOnGridTest` (new; eutime and eutime-desktop), `ClockConfigTest`.
+
+## Round of 2026-12-06 (Jim, from the phone)
+
+Compiled and unit-tested (`:eutime:testDebugUnitTest` 129, `:eutime-desktop:test`), never on a device.
+
+- **"data tab completely frustrating and uninteractable, curious about stuff it's saying and no way to get yet more
+  info".** Every figure, tag bar, square of the week, laps line and week line on the data page now opens **the rows
+  behind it**: what the figure is, a sentence on how it was worked out, how many rows and their total, then each row
+  (what it was called, what it was, when, its tags). A kept run opens its own page from there; the share button exports
+  just those rows. Phone and desktop (shared `ClockData.kt`); the choice of rows is plain and tested against the page's
+  own arithmetic (`core/Behind.kt`, `BehindTest`). The week drawing took a tap through eu-look's `EuWeekHours(onHour =)`,
+  off unless asked for, so eumeter's and eumessages' drawings are unchanged (and can take the same later).
+- **"metronome word goes off screen edge".** The tab words are drawn a step smaller until they fit their tab, never cut
+  or wrapped (`App.kt` `FitLabel`).
+- **"metronome needs to be way louder … on max it's drowned out by music at any volume".** A sample cannot pass full
+  scale, so the tick itself was rebuilt (`core/Metronome.kt` `Beat.tick`): 2, 3 and 4 kHz where the ear is keenest
+  instead of a lone 1.2 kHz, driven into a soft limit so its first hundredths of a second sit at full scale, 60 ms long
+  instead of 30: about thirty times the energy at the same slider, on the phone and the desktop. Beside it, on the phone,
+  a switch **Lower other sound while it ticks** (off by default: his first words for it were "over other sound without
+  pausing or quietening it"), which asks Android's other players to go quieter while it runs.
+  Not heard yet: whether the new tick is loud enough, and whether it is too harsh.

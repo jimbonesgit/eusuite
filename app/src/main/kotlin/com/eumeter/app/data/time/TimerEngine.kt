@@ -224,6 +224,10 @@ class TimerEngine @Inject constructor(
         }
         val length = formatTimerClock((run.targetMs ?: 0L) / 1000L)
         AlarmLog.append(context, "timer: '${metric.name}' $length finished — ringing")
+        // "When a timer ends" (routines, R3). Never waits, never throws; the ring below does not depend on it.
+        com.eumeter.app.data.routine.RoutineEvents.tell(
+            com.eumeter.app.data.routine.RoutineEvents.Event.TimerEnded(metricId, run.finishedAt ?: now),
+        )
         alarmEngine.get().ringTimer(metricId, metric.name.ifBlank { "Timer" }, metric.config, length)
     }
 

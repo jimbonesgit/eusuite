@@ -182,6 +182,12 @@ data class PanelWithContent(
      * have a key; every other tile draws as it always has.
      */
     val metricFill: Map<Long, TileFill> = emptyMap(),
+    /**
+     * A COMPOUND tile's own look, when its person set one (`tileChannels` in
+     * its displayConfig). Null for every other tile: the face is then drawn
+     * from the goal exactly as it always was.
+     */
+    val tileLook: TileLook? = null,
 )
 
 /** All metric IDs in this panel and recursively in all nested child panels. */
@@ -209,4 +215,28 @@ data class RoomDoorInfo(
     val sessionPaused: Boolean = false,
     /** Other people's sessions running here at the same time (shared rooms; view only). */
     val othersRunning: Int = 0,
+)
+
+// The tile look's plain values (docs/TILE_COLOUR_CHANNELS.md). Here, not in TileChannels.kt, because eutime,
+// eumessages, eufiles and euweather compile this file alone and must not pull in eumeter's goal engine.
+
+/** Which edge a fill grows from. The person's choice; left is the default. */
+enum class FillFrom(val key: String, val label: String) {
+    LEFT("left", "Left to right"),
+    RIGHT("right", "Right to left"),
+    BOTTOM("bottom", "Bottom to top"),
+    TOP("top", "Top to bottom");
+
+    companion object {
+        fun of(key: String?): FillFrom = entries.firstOrNull { it.key == key } ?: LEFT
+    }
+}
+
+/** What a tile's fill is right now: how far, and from which edge. */
+data class TileFill(val fraction: Float, val from: FillFrom = FillFrom.LEFT)
+
+/** The channel values for one tile. A null member leaves that channel as the engine drew it. */
+data class TileLook(
+    val saturation: Float? = null,
+    val fill: TileFill? = null,
 )

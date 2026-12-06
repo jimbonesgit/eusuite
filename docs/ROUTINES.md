@@ -12,7 +12,10 @@ Alarms are only one possible trigger. Two examples:
   survey is asked → the day's business news is presented.
 
 R1 (time and alarm triggers, Record and Ask) is built; triggers from any
-family app are built as well (§7). Neither has run on a phone yet.
+family app are built as well (§7); eumeter's own events as triggers (a timer
+ends, a reminder is marked done, something is recorded: §11.1a, 2026-12-06)
+are built on the phone and the desktop. Compiled and unit-tested; none of it
+has run on a phone yet.
 
 Where they are managed: the gear on eumeter's home › **Manage routines**
 (beside Manage surveys and Manage tags; Jim, 2026-11-22), and Settings ›
@@ -93,7 +96,7 @@ just wrote.
 |---|---|
 | R1 | Model and sync, the routine editor (Settings › Routines, plus "Make a routine" from an alarm's or metric's settings), time and alarm triggers, the Record and Ask consequences |
 | R2 | Present (the morning page as an ordinary page on a trigger) and Change the home |
-| R3 | Room, metric, timer and reminder triggers; guards |
+| R3 | Room, metric, timer and reminder triggers; guards. **Built:** a room's session calling a routine (§11.3), guards as "Only if" (§11.2), and a timer ending, a reminder marked done, a metric recorded (§11.1a). **Not built:** entering or leaving a room without a session; a value crossing a level as a trigger of its own (it is "recorded" + "Only if" today) |
 | R4 | Family triggers and faces: euhome's first unlock, euweather's condition windows, eumessages' waiting count; later places and calendar |
 
 R1 alone already covers the morning case: alarm off → "awake" true → the
@@ -479,7 +482,10 @@ wins as a whole):
 "trigger":  {"kind":"time","at":"17:00","days":[1,2,3,4,5,6,7]},
 "triggers": [ {"kind":"time","at":"17:00","days":[1,2,3,4,5,6,7]},
               {"kind":"alarm","alarm":"*","on":"off"},
-              {"kind":"family","app":"eutime","trigger":"stop","params":{}} ],
+              {"kind":"family","app":"eutime","trigger":"stop","params":{}},
+              {"kind":"timer","timer":"<uid>","on":"end"},
+              {"kind":"reminder","reminder":"*","on":"done"},
+              {"kind":"metric","metric":"<uid>","on":"record"} ],
 "onlyIf":   {"all":[ {"kind":"days","days":[1,2,3,4,5]},
                      {"any":[ {"kind":"metric","metric":"<uid>","of":"latest","is":"true"},
                               {"not":{"kind":"session","room":"any"}} ]} ]},
@@ -506,7 +512,10 @@ wins as a whole):
 | Another family app, over the seam: eutime's stopwatch, eumaps' arrive/leave (§7) | **built** | the routine's `triggers` |
 | A room's session starting or ending | **built** (§11.3) | the **room's** house rules |
 | Another routine ("then run Evening") | **built** | the **other routine's** step `{"kind":"run","routine":uid}` |
-| A timer ending, a reminder marked done, a metric recorded or crossing a level | not built (R3) | |
+| A timer ending: one timer, or any (§11.1a) | **built** 2026-12-06 | the routine's `triggers` |
+| A reminder marked done: one list of reminders, or any (§11.1a) | **built** 2026-12-06 | the routine's `triggers` |
+| A metric recorded (§11.1a) | **built** 2026-12-06 | the routine's `triggers` |
+| A metric crossing a level, a boolean turning true, a goal met or missed | not built as triggers. "Recorded" + "Only if its latest value is over N / is yes" (§11.2) covers "at this level"; the *crossing* (was under, now over) is not told apart | |
 | Entering or leaving a room (no session) | not built | |
 | Weather: "rain in the next hour", "below 0°" | not built | **euweather** must offer the trigger (§7's mechanism) and judge it itself: eumeter has no internet and never will |
 | Location while the map is closed | not built | **eumaps** and a decision of Jim's: background location or geofencing (§7, open point 1). eumeter takes no location permission |
@@ -525,6 +534,52 @@ firing starts the routine when any of its triggers names it
 (`Routines.timeSlots`, `startedByAlarm`, `matchesFire`). A cycling text
 (§4) counts the firing days of the routine's one time trigger as before;
 with several triggers, or none, it counts calendar days.
+
+**11.1a eumeter's own events (built 2026-12-06; compiled and unit-tested,
+never on a device).** Three triggers for things that happen inside eumeter.
+Each names its item by uid, chosen in the family's chooser (one fold per
+place, in the order tiles live, with search; never A–Z):
+
+| Trigger | Stored | Starts the routine when | Slot (what its rows' uids derive from) |
+|---|---|---|---|
+| When a timer ends | `{"kind":"timer","timer":"<uid>"\|"*","on":"end"}` | that timer's countdown (or any timer's) reaches zero. Not a countdown stopped early, not a stopwatch | `tm@<timer uid>@<the instant it was due>` |
+| When a reminder is marked done | `{"kind":"reminder","reminder":"<uid>"\|"*","on":"done"}` | a reminder kept in that list (or any) is marked done: the manager's check, or Done on its notification when that takes it out of the set | `rd@<the completion row's uid>` |
+| When something is recorded | `{"kind":"metric","metric":"<uid>","on":"record"}` | a new entry of that metric is written on this device, by hand or by a routine. Yes/no, number, text, multiple choice, survey and duration metrics; not a note or to-do list (every save of the text is a row), not an alarm, timer or reminder (they have their own triggers) | `m@<the entry's uid>` |
+
+- **Where they fire.** On the device where the thing happens: the phone's
+  `RoutineEvents` is told by the timer engine, the reminder engine and the
+  one use case every live capture goes through; the desktop's
+  `DesktopRoutineEvents` by its timers, its reminder manager's Done and
+  `Ops.logEntry`. An entry that arrives by sync starts nothing (the device
+  where it was written already ran the routine, and what the routine
+  recorded syncs like any row). A backfilled entry starts nothing, nor one
+  dated more than half an hour away from now, nor a timer whose end is told
+  more than half an hour late.
+- **Same path as every firing** (`fire`): "Only if" is judged once, after the
+  entry is in the record, so *"and its value is at least N"* is the
+  routine's condition on that metric's latest value (§11.2), with nothing
+  new stored; "has not run today" makes it once a day at most. Only general
+  routines and general items (§5.3).
+- **It cannot loop.** A routine's own Record step writes an entry, and that
+  entry may start routines too ("when Awake is recorded → …" should work
+  whoever recorded it). It does so *inside the same firing*, carrying the
+  firing's callers exactly as "Run another routine" does: an entry a routine
+  wrote starts only routines that are not already running in this firing and
+  no deeper than 4 (`Routines.startedByRecordIn`, `mayRun`). So "when Water
+  is recorded, record Water" runs once per entry made by hand, and a ring
+  (A records Y, B on Y records X, A on X …) stops where it would close. The
+  row's uid is derived, so the same event told twice is still one row.
+  Started by a metric, a routine's Ask for that same metric is skipped
+  (`Routines.askSkipped`): the answer would start it again.
+- **An older build.** Its reader knows `time`, `alarm`, `hand` and `family`;
+  any other kind is kept as it came, shown as "A trigger this version can't
+  run", never fired, and written back untouched when the routine is edited
+  there (the rule above, tested: `RoutineEventTriggersTest`). The same is
+  done here for a later build's *moment* of a known kind (`"on":"start"`,
+  `"on":"cross"`): it is not read as the moment this build knows.
+- **Not built:** "any metric recorded" (it would fire all day); a level
+  crossing as a trigger of its own; these events in a room's own routines
+  (routines are general).
 
 **Location and weather** never come from eumeter itself. When they are
 built they arrive as triggers from the app that has the access, vetted at

@@ -107,7 +107,8 @@ internal fun startChat(context: Context, pkg: String, addr: String, text: String
 
 /** Messaging apps asked about even before a first message from them has been seen. */
 private val knownApps = listOf("com.whatsapp", "com.whatsapp.w4b", SIGNAL, "org.telegram.messenger", "com.google.android.apps.messaging")
-private val faces = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+/** The picker's faces decoded lately: at most 200 of them and 6 MB in all (FaceCache; it was a map that only grew). */
+private val faces = FaceCache<String, ImageBitmap>(maxCount = 200, maxBytes = 6L shl 20) { it.width.toLong() * it.height * 4 }
 
 @Composable
 private fun ShortcutFace(s: Shortcut) {

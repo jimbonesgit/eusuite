@@ -6,13 +6,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -27,39 +20,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
-
-/** The computer's keys as a piano: the home row is the white keys from C, the row above it the black ones. */
-private val PIANO = mapOf(
-    Key.A to 0, Key.W to 1, Key.S to 2, Key.E to 3, Key.D to 4, Key.F to 5, Key.T to 6, Key.G to 7,
-    Key.Y to 8, Key.H to 9, Key.U to 10, Key.J to 11, Key.K to 12, Key.O to 13, Key.L to 14,
-)
-
-/** Keys that are down, and the note each one started (the octave may change while it is held). */
-private val keysDown = HashMap<Key, Int>()
-
-private fun keys(s: Studio, e: KeyEvent): Boolean {
-    if (s.project == null || s.typing) return false
-    if (e.isCtrlPressed || e.isMetaPressed) {
-        if (e.type == KeyEventType.KeyDown && e.key == Key.Z) { s.undo(); return true }
-        return false
-    }
-    PIANO[e.key]?.let { step ->
-        if (e.type == KeyEventType.KeyDown) {
-            // a held key repeats: only its first press is a note
-            if (e.key !in keysDown) { val pitch = (s.octave + 1) * 12 + step; keysDown[e.key] = pitch; s.noteOn(pitch) }
-        } else if (e.type == KeyEventType.KeyUp) keysDown.remove(e.key)?.let { s.noteOff(it) }
-        return true
-    }
-    if (e.type != KeyEventType.KeyDown) return false
-    when (e.key) {
-        Key.Spacebar -> s.togglePlay()
-        Key.Z -> s.octave = maxOf(0, s.octave - 1)
-        Key.X -> s.octave = minOf(8, s.octave + 1)
-        Key.Delete, Key.Backspace -> s.placed?.let { s.removePlacement(it) } ?: return false
-        else -> return false
-    }
-    return true
-}
 
 fun main(args: Array<String>) {
     val studio = Studio(CoroutineScope(SupervisorJob() + Dispatchers.Main))
@@ -88,7 +48,8 @@ fun main(args: Array<String>) {
                     size = DpSize(o.width.dp, o.height.dp),
                 )
             },
-            onPreviewKeyEvent = { e -> keys(studio, e) },
+            // every key of the window (Keys.kt), wherever the focus is
+            onPreviewKeyEvent = { e -> studioKeys(studio, e) },
         ) {
             DisposableEffect(window) { val m = WindowMemory.follow(window, "eustudio"); onDispose { m.close() } }
             EuFamily(euDark()) {

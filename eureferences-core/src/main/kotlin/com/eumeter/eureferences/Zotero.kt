@@ -1,0 +1,140 @@
+package com.eumeter.eureferences
+
+import java.net.ConnectException
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpConnectTimeoutException
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+
+/** What Zotero said to one request: the HTTP status, the body, and the `Total-Results` header when it sent one. */
+class ZoteroAnswer(val status: Int, val body: String, val totalResults: Int? = null)
+
+/**
+ * One request to the person's own Zotero. Null means nothing answered at that address (Zotero is not running).
+ * The library below is written against this and nothing else, so tests hand it fixtures and never open a
+ * connection; [ZoteroLocal] is the one implementation that does.
+ */
+fun interface ZoteroFetch {
+    fun get(address: String): ZoteroAnswer?
+}
+
+/** Why the person's Zotero could not be read, with a message that can be shown as it is. */
+class ZoteroUnavailable(val why: Why, message: String) : Exception(message) {
+    enum class Why {
+        /** Nothing answers on Zotero's port: Zotero is not open. */
+        NOT_RUNNING,
+        /** Zotero is open, but "Allow other applications on this computer to communicate with Zotero" is off. */
+        NOT_ALLOWED,
+        /** Something answers on the port but has no library API: a Zotero older than 7. */
+        NO_LOCAL_API,
+        /** Any other answer the program does not understand. */
+        UNEXPECTED,
+    }
+}
+
+/**
+ * The person's own Zotero, read live: one more [ReferenceLibrary]. This is the connection euoffice uses
+ * (docs/EUOFFICE.md §4.1), not a second design: Zotero 7's local API on the same computer,
+ * `http://localhost:23119/api/`, user id 0, no key, open once the person has ticked "Allow other applications on
+ * this computer to communicate with Zotero". Nothing leaves the computer, and nothing is ever written to Zotero.
+ *
+ * The library is read once, a page at a time, when it is opened, and held; [refresh] reads it again. Items come
+ * as CSL-JSON (`format=csljson`), which [CslJson] reads. A work's [Work.key] is what Zotero gave as the item's
+ * id (the item's own address in Zotero, which a host needs to write a live Zotero field), or its citation key
+ * when the item has one; [byKey] also finds an item by the last part of that address ("ABCD2345").
+ *
+ * Written from Zotero's documentation and tested on hand-written fixtures in its shape only: it has never
+ * spoken to a real Zotero.
+ */
+class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private var held: ListLibrary) : ReferenceLibrary {
+    private var short: Map<String, Work> = shortKeys(held)
+
+    override fun works(): List<Work> = held.works()
+    override fun byKey(key: String): Work? = held.byKey(key) ?: short[key.trim().lowercase()]
+    override fun byDoi(doi: String): Work? = held.byDoi(doi)
+    override fun search(query: String): List<Work> = held.search(query)
+
+    /** Reads the library again. Throws [ZoteroUnavailable] and keeps what it had when Zotero cannot be read. */
+    fun refresh() {
+        held = ListLibrary(readAll(fetch))
+        short = shortKeys(held)
+    }
+
+    companion object {
+        /** The one address of the connection, the same constant as euoffice's `LOCAL` (euoffice/branding/branding.js). */
+        const val BASE = "http://localhost:23119/api/"
+        const val PAGE = 100
+        // A library of more pages than this is not a library; the stop is against an answer that never ends.
+        private const val MAX_PAGES = 5000
+
+        /** The request euoffice makes to see whether Zotero is there: a plain GET with no headers of its own. */
+        fun probeAddress(): String = BASE + "users/0/items/top?limit=1&v=3"
+
+        /** One page of the person's top-level items as CSL-JSON, oldest first so that a page never shifts while it is read. */
+        fun pageAddress(start: Int, limit: Int = PAGE): String = BASE + "users/0/items/top?format=csljson&sort=dateAdded&direction=asc&limit=$limit&start=$start&v=3"
+
+        /** Opens the person's Zotero and reads the library. Throws [ZoteroUnavailable] with a plain message when it cannot. */
+        fun open(fetch: ZoteroFetch = ZoteroLocal): ZoteroLibrary = ZoteroLibrary(fetch, ListLibrary(readAll(fetch)))
+
+        /** Whether Zotero would answer, without reading the library: null when it would, else why not. */
+        fun unavailable(fetch: ZoteroFetch = ZoteroLocal): ZoteroUnavailable? =
+            try { ask(fetch, probeAddress()); null } catch (e: ZoteroUnavailable) { e }
+
+        private fun ask(fetch: ZoteroFetch, address: String): ZoteroAnswer {
+            val answer = try { fetch.get(address) } catch (e: java.io.IOException) {
+                throw ZoteroUnavailable(ZoteroUnavailable.Why.UNEXPECTED, "Zotero could not be read: ${e.message ?: "the connection failed"}.")
+            } ?: throw ZoteroUnavailable(ZoteroUnavailable.Why.NOT_RUNNING, "Zotero is not running on this computer (nothing answered at localhost:23119). Open Zotero and try again.")
+            return when (answer.status) {
+                200 -> answer
+                403 -> throw ZoteroUnavailable(ZoteroUnavailable.Why.NOT_ALLOWED, "Zotero is open but does not let other programs read the library. In Zotero: Settings › Advanced › tick \"Allow other applications on this computer to communicate with Zotero\", then try again.")
+                404 -> throw ZoteroUnavailable(ZoteroUnavailable.Why.NO_LOCAL_API, "Something answered at localhost:23119, but not with a library. Reading the library this way needs Zotero 7 or later.")
+                else -> throw ZoteroUnavailable(ZoteroUnavailable.Why.UNEXPECTED, "Zotero answered ${answer.status}, which this program does not understand.")
+            }
+        }
+
+        /** Every page, until the count Zotero gave in `Total-Results` is reached or, when it gave none, a page comes back short. */
+        private fun readAll(fetch: ZoteroFetch): List<Work> {
+            val out = ArrayList<Work>()
+            var start = 0
+            for (page in 0 until MAX_PAGES) {
+                val answer = ask(fetch, pageAddress(start))
+                val items = try {
+                    val root = Json.parse(answer.body)
+                    if (root is List<*>) root else Json.list(Json.obj(root)?.get("items"))
+                } catch (e: Json.Bad) {
+                    throw ZoteroUnavailable(ZoteroUnavailable.Why.UNEXPECTED, "Zotero's answer could not be read (${e.message}).")
+                }
+                // a note or an attachment standing alone has neither a title nor an author: not a work to cite
+                out += CslJson.works(items).filter { it.title.isNotEmpty() || it.authors.isNotEmpty() }
+                if (items.isEmpty()) break
+                start += items.size
+                val total = answer.totalResults
+                if (total != null && start >= total) break
+                if (total == null && items.size < PAGE) break
+            }
+            return out
+        }
+
+        private fun shortKeys(l: ListLibrary): Map<String, Work> =
+            l.works().filter { it.key.contains("/items/") }.associateBy { it.key.substringAfterLast('/').lowercase() }
+    }
+}
+
+/**
+ * The one place a request to Zotero leaves the program, and it only goes to this computer: an address that does
+ * not start with [ZoteroLibrary.BASE] is refused. A plain GET, as euoffice's: no key, nothing about the person.
+ * Uses `java.net.http`, which Android lacks; Zotero's local API is a desktop matter in any case.
+ */
+object ZoteroLocal : ZoteroFetch {
+    override fun get(address: String): ZoteroAnswer? {
+        require(address.startsWith(ZoteroLibrary.BASE)) { "not Zotero's local address: $address" }
+        val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).followRedirects(HttpClient.Redirect.NEVER).build()
+        val request = HttpRequest.newBuilder(URI.create(address)).timeout(Duration.ofSeconds(60)).header("User-Agent", "eureferences").GET().build()
+        val answer = try { client.send(request, HttpResponse.BodyHandlers.ofString()) }
+        catch (e: ConnectException) { return null }
+        catch (e: HttpConnectTimeoutException) { return null }
+        return ZoteroAnswer(answer.statusCode(), answer.body(), answer.headers().firstValue("Total-Results").orElse(null)?.trim()?.toIntOrNull())
+    }
+}

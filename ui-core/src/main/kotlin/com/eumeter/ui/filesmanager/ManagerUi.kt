@@ -333,6 +333,18 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
         if (i < current) current--; current = current.coerceIn(0, tabs.lastIndex)
     }
     fun reopenTab(): Boolean { val t = closedTabs.removeLastOrNull() ?: return false; tabs.add(t); current = tabs.lastIndex; return true }
+    // A TAB'S OWN MENU (a computer's right click on a tab; TabActs): a twin beside it, close it, close the others.
+    // Closed tabs come back one at a time with Ctrl+Shift+T, as after a ✕, and the note says so.
+    lib.tabActs?.let { acts -> androidx.compose.runtime.SideEffect {
+        acts.count = { tabs.size }
+        acts.duplicate = { i -> if (i in tabs.indices) { tabs.add(i + 1, Tab(tabs[i].pane.twin())); current = i + 1 } }
+        acts.close = { i -> if (i in tabs.indices) closeTab(i) }
+        acts.closeOthers = { keep ->
+            val going = TabActs.others(tabs.size, keep)
+            going.forEach { closeTab(it) }
+            if (going.isNotEmpty()) lib.lastNote = TabActs.closedNote(going.size)
+        }
+    } }
     // THE NAVIGATION DRAWER on a narrow window (its state here: Back closes it first)
     val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
     val drawerScope = androidx.compose.runtime.rememberCoroutineScope()

@@ -174,7 +174,7 @@ fun ringSoundName(context: Context, sound: String, library: List<Pair<String, St
  * THE RING SOUND ROW — one picker for everything that rings (an alarm, a
  * timer's countdown): Random first (the default), the phone's default
  * alarm, its alarm-sound library with a preview on each pick, or a file.
- * The ✕ goes back to the default and puts the row back behind "More".
+ * The ✕ goes back to the default (Random); the row stays in view (U116).
  * [preview] plays a sound once (null = the phone's default alarm);
  * [stopPreview] stops it.
  */
@@ -311,7 +311,7 @@ fun RingSoundRow(
                 )
             }
         }
-        // Back to the default (random), and the sound back into More.
+        // Back to the default (random).
         IconButton(onClick = { onClear() }) {
             Icon(Icons.Outlined.Close, contentDescription = "Back to the default sound")
         }

@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.eumeter.common.FamilyClock
 import com.eumeter.euclock.core.SystemAsk
 import com.eumeter.look.EuChipHost
@@ -222,7 +223,7 @@ fun ClockApp(
                 is Page.Timer -> TimerPage(p.uid, listing, eumeter, ringing, onEdit = { page = Page.Edit(it, it.kind, from = p) }, onBack = { back() }, onStarted = { maybeAsk() },
                     say = { chips.say(it) })
                 Page.Settings -> SettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, store, eumeter, onBack = { back() })
-                Page.Data -> DataPage(store, prefs, eumeter, onBack = { back() }, say = { chips.say(it) })
+                Page.Data -> DataPage(store, prefs, eumeter, onBack = { back() }, say = { chips.say(it) }, openRun = { page = Page.Run(it) })
                 is Page.Reopen -> EuTopBar(if (p.kind == FamilyClock.Kind.TIMER) "Timer" else if (p.kind == FamilyClock.Kind.REMINDER) "Reminder" else "Alarm", onBack = { page = Page.Home })
                 is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true && !ringing.isOwn(p.item?.uid), ringing, editorPlace, onBack = { back() })
                 Page.Home -> {
@@ -276,7 +277,7 @@ fun ClockApp(
                         for (t in Tab.entries) NavigationBarItem(
                             selected = tab == t, onClick = { pickTab(t) },
                             icon = { Icon(when (t) { Tab.CLOCK -> Icons.Outlined.Schedule; Tab.ALARMS -> Icons.Outlined.Alarm; Tab.TIMERS -> Icons.Outlined.HourglassBottom; Tab.STOPWATCH -> Icons.Outlined.Timer; Tab.METRONOME -> Icons.Outlined.MusicNote }, contentDescription = null) },
-                            label = { Text(t.label, maxLines = 1, softWrap = false) },
+                            label = { FitLabel(t.label) },
                         )
                     }
                 }
@@ -297,4 +298,20 @@ fun ClockApp(
         onConfirm = { askNotify = false; prefs.askedNotifications = true; askAndroid.launch(Manifest.permission.POST_NOTIFICATIONS) },
         onDismiss = { askNotify = false; prefs.askedNotifications = true },
     )
+}
+
+
+/**
+ * A tab's word, whole and inside its tab (Jim, 2026-12-06: "metronome word
+ * goes off screen edge"): five tabs leave each about 70 dp, and the long words
+ * ("Metronome", "Stopwatch") ran past it at the edge of the screen. The word
+ * is drawn a step smaller until it fits, never cut and never wrapped.
+ */
+@Composable
+private fun FitLabel(text: String) {
+    val base = androidx.compose.material3.LocalTextStyle.current
+    var size by remember(text, base.fontSize) { mutableStateOf(if (base.fontSize.value.isNaN()) 12.sp else base.fontSize) }
+    Text(text, maxLines = 1, softWrap = false, fontSize = size, letterSpacing = 0.sp,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+        onTextLayout = { if (it.didOverflowWidth && size.value > 8f) size = (size.value - 0.5f).sp })
 }

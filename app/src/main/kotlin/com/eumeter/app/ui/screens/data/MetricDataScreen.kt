@@ -5,8 +5,12 @@ import com.eumeter.look.euBarBleed
 import com.eumeter.app.ui.toPanelEntry
 import com.eumeter.app.ui.toPanelInputType
 import com.eumeter.ui.data.DataAgg
+import com.eumeter.ui.data.DataBehindInput
+import com.eumeter.ui.data.DataBehindPage
 import com.eumeter.ui.data.DataBucket
+import com.eumeter.ui.data.DataFigure
 import com.eumeter.ui.data.DataGrouping
+import com.eumeter.ui.data.dataBehind
 import com.eumeter.ui.data.GoalInfo
 import com.eumeter.ui.data.MetricDataView
 import com.eumeter.ui.data.MetricPeriodInfo
@@ -348,9 +352,43 @@ fun MetricDataScreen(
     var editingId  by remember { mutableStateOf<Long?>(null) }
     var deletingId by remember { mutableStateOf<Long?>(null) }
 
+    // THE ENTRIES BEHIND A FIGURE (2026-12-06): every figure, bar, square and
+    // line of the view opens what it was worked out from, in the page's
+    // place (ui-core DataBehind.kt chooses them, DataBehindPage shows them,
+    // one page for the phone and the desktop). What was tapped is kept, not
+    // the answer, so an entry edited from that list is at once the entry
+    // shown. Back closes it first (the page asks through OnDismissRequest).
+    val view = dataViewFor(
+        isAlarm = isAlarm, isNumeric = isNumeric, isBool = isBool,
+        isTextual = isTextual, grouping = grouping, isEvent = isEvent,
+    )
+    var figure by remember(m?.id) { mutableStateOf<DataFigure?>(null) }
+    // Kept across the visit to the entries, so Back lands where the tap was.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val shownFigure = figure
+    if (shownFigure != null && m != null) {
+        val behind = remember(shownFigure, view, panelEntries, grouping, agg, goal, duration, dayOffsetMs, weekStartDay, periodInfo) {
+            dataBehind(shownFigure, DataBehindInput(view, panelEntries, grouping, agg, goal, duration, dayOffsetMs, weekStartDay, periodInfo))
+        }
+        val tzIds = remember(entries) { entries.associate { it.id to it.tzId } }
+        DataBehindPage(
+            behind = behind,
+            duration = duration,
+            alarm = isAlarm,
+            onBack = { figure = null },
+            whenText = { e -> entryWhenText(e.timestamp, e.tzOffsetMin, tzIds[e.id]) },
+            modifier = Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
+            barModifier = Modifier.euBarBleed(),
+            annotationOf = { e -> annotations[e.id]?.text },
+            // The list's own editor, for the entries the list offers it for.
+            canOpen = { !isAlarm },
+            onOpenEntry = { e -> editingId = e.id },
+        )
+    } else
     // Lazy, so only the rows on screen compose; everything above the rows is
     // an item of the same list, so the page still scrolls as one.
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
@@ -491,16 +529,14 @@ fun MetricDataScreen(
                 // The per-type views live in :ui-core (MetricDataViews.kt) so the
                 // desktop shows the SAME reading of the same history.
                 MetricDataView(
-                    view = dataViewFor(
-                        isAlarm = isAlarm, isNumeric = isNumeric, isBool = isBool,
-                        isTextual = isTextual, grouping = grouping, isEvent = isEvent,
-                    ),
+                    view = view,
                     entries = panelEntries,
                     buckets = buckets,
                     agg = agg,
                     goal = goal,
                     unit = m.unit,
                     duration = duration,
+                    onFigure = { figure = it },
                 )
 
                 Spacer(Modifier.height(14.dp))
@@ -645,6 +681,13 @@ private fun PlaceholderBlock(modifier: Modifier) {
 
 // ── Entry rows ────────────────────────────────────────────────────────────────
 
+/** An entry's moment as this page writes it: at the recorded offset, and saying so when that is not this phone's. */
+private fun entryWhenText(ts: Long, tzOffsetMin: Int?, tzId: String?): String {
+    val base = com.eumeter.app.domain.showAtRecordedOffset(ts, tzOffsetMin, "MMM d, HH:mm", "MMM d").substringBeforeLast(' ')
+    val away = tzOffsetMin != null && tzOffsetMin != com.eumeter.app.domain.currentTzOffsetMin(ts)
+    return if (away) "$base (${com.eumeter.app.domain.zoneShortLabel(tzId, tzOffsetMin, ts)})" else base
+}
+
 @Composable
 private fun EntryRow(
     metric    : Metric,
@@ -686,14 +729,7 @@ private fun EntryRow(
                 // Entries from a different zone say so explicitly:
                 // "Jul 12, 14:30 (+09:00)" — offset, not an acronym (acronyms
                 // are ambiguous and not derivable from a stored offset).
-                text     = run {
-                    val base = com.eumeter.app.domain.showAtRecordedOffset(
-                        e.timestamp, e.tzOffsetMin, "MMM d, HH:mm", "MMM d",
-                    ).substringBeforeLast(' ')
-                    val away = e.tzOffsetMin != null &&
-                        e.tzOffsetMin != com.eumeter.app.domain.currentTzOffsetMin(e.timestamp)
-                    if (away) "$base (${com.eumeter.app.domain.zoneShortLabel(e.tzId, e.tzOffsetMin, e.timestamp)})" else base
-                },
+                text     = entryWhenText(e.timestamp, e.tzOffsetMin, e.tzId),
                 style    = MaterialTheme.typography.labelSmall,
                 color    = if (onEdit != null && metric.inputType != Metric.InputType.ALARM)
                                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)

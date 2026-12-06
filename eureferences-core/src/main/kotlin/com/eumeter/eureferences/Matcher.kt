@@ -134,11 +134,45 @@ object Matcher {
         return ref.copy(kind = CiteKind.AUTHOR_DATE, authors = listOf(m.groupValues[1]), year = m.groupValues[2].toInt(), suffix = m.groupValues[3])
     }
 
+    private val notMla = setOf("author-date", "vancouver", "ieee")
+    private val mlaHeadings = setOf("works cited", "cited works", "work cited", "ouvrages cites")
+
+    /**
+     * What the list and the library know, for the readings of [InText] that are only safe with it: family names
+     * of several words, which `@name` is a key, and whether this is an MLA document (a list that is not numbered,
+     * has no entry in an author–date, Vancouver or IEEE shape, and either an MLA-shaped entry or MLA's heading).
+     */
+    internal fun hints(section: ReferenceSection?, entries: List<RefEntry>, library: ReferenceLibrary?, roundNumbers: Boolean): ReadHints {
+        val families = HashSet<String>()
+        fun add(w: Work) { for (p in w.authors) { val f = Names.fold(p.family); if (f.contains(' ')) families += f } }
+        entries.forEach { add(it.work) }
+        library?.works()?.forEach(::add)
+        val known: (String) -> Boolean = { key ->
+            library?.byKey(key) != null || keyAsCitation(CiteRef(0, 0, key, CiteKind.KEY, key = key))?.let { r ->
+                entries.any { e -> e.work.authors.firstOrNull()?.let { Names.sameFamily(r.authors[0], it.family) || Names.nearFamily(r.authors[0], it.family) } == true }
+            } == true
+        }
+        val heading = section?.let { Names.fold(it.heading.trim('#', '*', '_', ' ', ':')) } ?: ""
+        val mla = entries.isNotEmpty() && entries.none { it.label != null || it.shape in notMla } && (entries.any { it.shape == "mla" } || mlaHeadings.any { heading.endsWith(it) })
+        return ReadHints(
+            families = families, keyKnown = known,
+            roundNumbers = if (roundNumbers) entries.mapNotNull { it.label }.toSet() else null,
+            authorPage = if (mla) entries.map { it.work } else null,
+        )
+    }
+
     fun check(text: String, library: ReferenceLibrary? = null): DocumentReport {
         val section = RefList.find(text)
         val entries = if (section == null) emptyList() else RefList.entries(text, section)
         // the list's own labels and years are not citations
-        val citations = InText.read(text).filter { c -> section == null || c.end <= section.headingStart || c.start >= section.end }
+        fun inBody(c: Citation) = section == null || c.end <= section.headingStart || c.start >= section.end
+        val hints = hints(section, entries, library, roundNumbers = false)
+        var citations = InText.read(text, hints).filter(::inBody)
+        // Numbers in round brackets are only looked for in a document whose list is numbered and which cites in no
+        // square bracket: a text that writes [1] means something else by "(1)".
+        if (entries.any { it.label != null } && citations.none { it.kind == CiteKind.NUMBERED && it.text.startsWith("[") }) {
+            citations = InText.read(text, hints(section, entries, library, roundNumbers = true)).filter(::inBody)
+        }
         val links = LinkedHashMap<CiteRef, RefEntry>()
         val issues = ArrayList<Issue>()
         val unlisted = ArrayList<CiteRef>()
@@ -187,7 +221,28 @@ object Matcher {
             missing(ref, if (otherYear.isEmpty()) "$shown has no entry" else "$shown has no entry; the list has the same names under " + otherYear.joinToString(", ") { (it.work.year?.toString() ?: "n.d.") + it.work.yearSuffix })
         }
 
+        // MLA: names and a page, no year to go by. A short title, when given, chooses among works by the same names.
+        fun authorPage(ref: CiteRef) {
+            val short = Names.fold(ref.title)
+            val fits = entries.map { it to fit(ref, it.work) }.filter { it.second != Fit.NONE && (short.isEmpty() || (Names.fold(it.first.work.title) + " ").startsWith("$short ")) }
+            val full = fits.filter { it.second == Fit.FULL }.map { it.first }
+            val loose = fits.filter { it.second != Fit.FULL }
+            when {
+                full.size == 1 -> links[ref] = full[0]
+                full.size > 1 -> issues += Issue(IssueKind.AMBIGUOUS, "${ref.shown()} fits ${full.size} entries: " + full.joinToString("; ") { name(it) } + " (MLA tells them apart with a short title)", ref, full)
+                loose.size == 1 -> {
+                    val (e, how) = loose[0]
+                    links[ref] = e
+                    issues += if (how == Fit.NEAR) Issue(IssueKind.AUTHOR_SPELLING, "${ref.shown()} is listed as ${name(e)}: a name is spelled differently", ref, listOf(e))
+                    else Issue(IssueKind.AUTHORS_DIFFER, "${ref.shown()} is listed as ${name(e)} (${e.work.authors.size} author${if (e.work.authors.size == 1) "" else "s"}${if (e.work.etAl) " and more" else ""}): the citation names them differently", ref, listOf(e))
+                }
+                loose.size > 1 -> issues += Issue(IssueKind.AMBIGUOUS, "${ref.shown()} fits ${loose.size} entries: " + loose.joinToString("; ") { name(it.first) }, ref, loose.map { it.first })
+                else -> missing(ref, "${ref.shown()} has no entry")
+            }
+        }
+
         for (c in citations) for (ref in c.refs) when (ref.kind) {
+            CiteKind.AUTHOR_PAGE -> authorPage(ref)
             CiteKind.NUMBERED -> {
                 val e = if (anyLabel) entries.firstOrNull { it.label == ref.number } else entries.getOrNull(ref.number!! - 1)
                 if (e != null) links[ref] = e else missing(ref, "[${ref.number}] has no entry" + if (entries.isNotEmpty()) " (the list has ${entries.size})" else "")

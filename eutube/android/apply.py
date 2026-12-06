@@ -399,9 +399,11 @@ def main(src):
         if '"com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"' not in home: stop("PhoneHomeActivity.TV_ENTRY no longer names SmartTube's start.")
         # The engine classes the phone player builds, as SmartTube's TV player does: loud if one moves.
         for cls in ("exoplayer/controller/ExoPlayerController", "exoplayer/other/ExoPlayerInitializer",
-                    "exoplayer/versions/renderer/CustomOverridesRenderersFactory", "exoplayer/versions/selector/RestoreTrackSelector"):
+                    "exoplayer/versions/renderer/CustomOverridesRenderersFactory", "exoplayer/versions/selector/RestoreTrackSelector",
+                    # their stores the phone player reads and writes (layer/…/data/Watched.kt): resume, quality/speed/captions, SponsorBlock
+                    "app/models/playback/service/VideoStateService", "prefs/PlayerData", "prefs/PlayerTweaksData", "prefs/SponsorBlockData"):
             if not os.path.isfile(os.path.join(src, "common/src/main/java/com/liskovsoft/smartyoutubetv2/common", cls + ".java")):
-                stop(f"SmartTube's {cls} is gone; the phone player (layer/{PHONE_MODULE}/…/data/PhonePlayback.kt) is built on it. SmartTube changed here.")
+                stop(f"SmartTube's {cls} is gone; the phone player (layer/{PHONE_MODULE}/…/data/PhonePlayback.kt, Watched.kt) is built on it. SmartTube changed here.")
         # The remote (layer/…/core/LoungeWire.kt) says the commands SmartTube's receiver listens for and
         # reads the reports it writes: loud if their side of those words moves. No edit of theirs.
         lounge = "MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/lounge"

@@ -83,12 +83,14 @@ fun TileLookEditor(
     goalOwner: com.eumeter.ui.goal.GoalOwner? = null,
     /** The metric on this device, for the composer's live tile; null = the goal owner's, when it has one. */
     metricId: Long? = null,
+    /** The tile as it stands now, asked by [metricId]; a metric's by default (a compound tile hands in its own). */
+    liveOf: (suspend (Long) -> com.eumeter.ui.model.TileLive?)? = TileChoices.live,
 ) {
     // The other tiles a look may follow, in place order, read when this opens.
     val choices by produceState(emptyList<TileChoice>()) { value = runCatching { TileChoices.source?.invoke() }.getOrNull() ?: emptyList() }
     CompositionLocalProvider(LocalTileChoices provides choices, LocalTileGoalOwner provides goalOwner) {
         TileLookEditorBody(channels, onChange, completeColor, incompleteColor, name, unit, valueRange, modifier, startOpen,
-            metricId ?: goalOwner?.owner?.id?.takeIf { it > 0 })
+            metricId ?: goalOwner?.owner?.id?.takeIf { it > 0 }, liveOf)
     }
 }
 
@@ -113,6 +115,7 @@ private fun TileLookEditorBody(
     modifier: Modifier,
     startOpen: Boolean,
     metricId: Long?,
+    liveOf: (suspend (Long) -> com.eumeter.ui.model.TileLive?)?,
 ) {
     val nameOf = nameOfTile()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -126,7 +129,7 @@ private fun TileLookEditorBody(
     if (composing) TileComposerDialog(
         initial = channels, onDismiss = { composing = false }, onDone = { composing = false; onChange(it) },
         completeColor = completeColor, incompleteColor = incompleteColor, name = name, unit = unit, valueRange = valueRange,
-        metricId = metricId, goalOwner = LocalTileGoalOwner.current,
+        metricId = metricId, goalOwner = LocalTileGoalOwner.current, liveOf = liveOf,
     )
 
     fun set(satOn: Boolean, fillOn: Boolean) = onChange(
@@ -400,7 +403,8 @@ private fun IngredientChooser(
                 Ingredient(BUILD_GOAL, "Goal", "A goal of its own", "Built for this look only; the metric's own goal stays as it is") { TileSource.Goal } +
                 own.drop(2)
         } + choices.map { c ->
-            Ingredient("of:" + c.uid, "Another tile", c.name, c.place + " · follows its goal; change what of it after choosing") {
+            // The tiles in place order, then the record's metrics that are on no tile, each in its own closed group.
+            Ingredient("of:" + c.uid, otherGroup(c), c.name, otherDetail(c, "after choosing")) {
                 TileSource.Of(c.uid, TileSource.Goal)
             }
         }
@@ -433,6 +437,42 @@ private fun IngredientChooser(
             maxHeight = 280.dp,
         ) { ing -> FoldRow(ing.name, ing.detail, onClick = { if (ing.key == BUILD_GOAL) onBuildGoal?.invoke() else onPick(ing.make()) }) }
     }
+}
+
+/** The shelf group another metric is offered under: with the tiles, or with the metrics that are on no tile. */
+internal fun otherGroup(c: TileChoice): String = if (c.onTile) "Another tile" else com.eumeter.ui.model.TILE_PLACE_NONE
+
+/** A tile is said with where it sits; a metric on no tile has nowhere to say (its group says so already). */
+internal fun otherDetail(c: TileChoice, whenChanged: String): String =
+    (if (c.onTile) c.place + " · follows" else "Follows") + " its goal; change what of it " + whenChanged
+
+/**
+ * A COMPOUND TILE'S OWN LOOK, in its tile settings on the phone and the
+ * desktop: the same editor and composer every tile has. The look is kept in
+ * the tile's displayConfig under `tileChannels` (beside its built goal), and
+ * a tile put back to plain has the key removed. Its two colours are the ones
+ * its face has always had: unlit, and its own colour.
+ */
+@Composable
+fun CompoundTileLookEditor(
+    displayConfig: String,
+    /** The compound tile's panel on this device, for the composer's live tile. */
+    panelId: Long,
+    onDisplayConfigChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cfg = remember(displayConfig) { runCatching { org.json.JSONObject(displayConfig) }.getOrDefault(org.json.JSONObject()) }
+    val channels = remember(displayConfig) { TileChannels.fromJson(cfg.optJSONObject(TileChannels.KEY)) }
+    TileLookEditor(
+        channels = channels,
+        onChange = { onDisplayConfigChange(TileChannels.write(displayConfig, it)) },
+        completeColor = com.eumeter.ui.util.parseColorOrDefault(cfg.optString("colorHex", ""), com.eumeter.ui.theme.AmberGlow),
+        incompleteColor = com.eumeter.ui.theme.TileGround.unlit,
+        name = cfg.optString("panelName", ""),
+        modifier = modifier,
+        metricId = panelId.takeIf { it > 0 },
+        liveOf = TileChoices.livePanel,
+    )
 }
 
 /** The kinds of tile whose body the channels draw on (those built on [TileSurface]). */

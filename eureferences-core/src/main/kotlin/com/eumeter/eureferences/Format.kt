@@ -6,7 +6,9 @@ enum class Style(val label: String, val numeric: Boolean) {
     HARVARD("Harvard", false),
     CHICAGO("Chicago author-date", false),
     VANCOUVER("Vancouver", true),
-    IEEE("IEEE", true);
+    IEEE("IEEE", true),
+    /** MLA 9: "(Tanaka 14)" in the text, a list under "Works Cited". */
+    MLA("MLA 9", false);
 
     companion object {
         /** "apa", "APA 7", "chicago", "ieee"… as a person would type it. */
@@ -18,6 +20,25 @@ enum class Style(val label: String, val numeric: Boolean) {
                 n.startsWith("chicago") -> CHICAGO
                 n.startsWith("vancouver") -> VANCOUVER
                 n.startsWith("ieee") -> IEEE
+                n.startsWith("mla") -> MLA
+                else -> null
+            }
+        }
+    }
+}
+
+/** How a numeric style sets its numbers in the text: [1], (1) or ¹. IEEE writes the first; Vancouver journals use any of the three. */
+enum class NumberForm {
+    SQUARE, ROUND, SUPERSCRIPT;
+
+    companion object {
+        /** "square", "round", "superscript" (or "brackets", "parentheses", "super") as a person would type it. */
+        fun of(name: String): NumberForm? {
+            val n = Names.fold(name).replace(" ", "")
+            return when {
+                n.startsWith("sq") || n.startsWith("bracket") -> SQUARE
+                n.startsWith("round") || n.startsWith("paren") -> ROUND
+                n.startsWith("sup") -> SUPERSCRIPT
                 else -> null
             }
         }
@@ -25,10 +46,59 @@ enum class Style(val label: String, val numeric: Boolean) {
 }
 
 /**
- * Writes a work as a citation and as a reference-list entry. Plain text only: the italics a style asks for
- * (journal and book titles) are a matter for whoever puts the text into a document, see docs/EUREFERENCES.md.
+ * Text with the stretches a style sets in italics (journal and book titles): [italics] are ranges of [text].
+ * It commits to no format: a host writes the ranges as its own italics (a document's character format, HTML,
+ * Markdown). [text] is always exactly the plain-text output.
+ */
+data class Styled(val text: String, val italics: List<IntRange> = emptyList()) {
+    /** The text cut into runs, each wholly italic or wholly not, in order. */
+    fun runs(): List<Pair<String, Boolean>> {
+        val out = ArrayList<Pair<String, Boolean>>()
+        var at = 0
+        for (r in italics.sortedBy { it.first }) {
+            if (r.first > at) out += text.substring(at, r.first) to false
+            out += text.substring(r.first, r.last + 1) to true
+            at = r.last + 1
+        }
+        if (at < text.length) out += text.substring(at) to false
+        return out
+    }
+
+    operator fun plus(other: Styled): Styled = Styled(text + other.text, italics + other.italics.map { (it.first + text.length)..(it.last + text.length) })
+    operator fun plus(plain: String): Styled = Styled(text + plain, italics)
+
+    companion object {
+        fun join(parts: List<Styled>, separator: String): Styled {
+            var out = Styled("")
+            parts.forEachIndexed { i, p -> out = (if (i == 0) out else out + separator) + p }
+            return out
+        }
+    }
+}
+
+/**
+ * Writes a work as a citation and as a reference-list entry. [entry] gives plain text; [entryStyled] gives the
+ * same text with the italics a style asks for (journal and book titles) marked as ranges, for a host that can
+ * write them.
  */
 object Formatter {
+    // The writers below mark italics with two private-use characters; [entry] takes them out, [entryStyled] turns them into ranges.
+    private const val IO = ''
+    private const val IC = ''
+    private fun ital(s: String): String = if (s.isEmpty()) "" else IO + s.replace(IO.toString(), "").replace(IC.toString(), "") + IC
+    private fun unmarked(s: String): String = s.replace(IO.toString(), "").replace(IC.toString(), "")
+    private fun styled(s: String): Styled {
+        val sb = StringBuilder(s.length)
+        val ranges = ArrayList<IntRange>()
+        var open = -1
+        for (c in s) when (c) {
+            IO -> open = sb.length
+            IC -> { if (open in 0 until sb.length) ranges += open until sb.length; open = -1 }
+            else -> sb.append(c)
+        }
+        return Styled(sb.toString(), ranges)
+    }
+
     // ---- in the text ---------------------------------------------------------------------------------------------
 
     /** The names as a citation gives them: "Smith", "Smith & Jones", "Smith et al.". [narrative] is the form inside a sentence. */
@@ -37,6 +107,7 @@ object Formatter {
         if (a.isEmpty()) return if (w.title.isEmpty()) "Anon." else "“" + w.title.split(' ').take(4).joinToString(" ").trimEnd(',', ':', '.') + "”"
         val f = a.map { it.family }
         val and = if (style == Style.APA7 && !narrative) "&" else "and"
+        // (MLA, like APA, names two and writes "et al." from three)
         val listAll = when (style) { Style.APA7 -> 2; Style.HARVARD, Style.CHICAGO -> 3; else -> 2 }
         return when {
             w.etAl || f.size > listAll -> f[0] + " et al."
@@ -52,15 +123,46 @@ object Formatter {
      * One reference as it goes inside a bracket, without the bracket: "Smith, 2019, p. 4" or, for a numeric style,
      * "3". [letter] overrides the work's own year letter (a document decides its a's and b's).
      */
-    fun inText(w: Work, style: Style, number: Int? = null, locator: String = "", letter: String? = null): String {
+    fun inText(w: Work, style: Style, number: Int? = null, locator: String = "", letter: String? = null, withTitle: Boolean = false): String {
+        // MLA: the names and the bare page, "Tanaka 14"; a short title only when two cited works share the names
+        if (style == Style.MLA) return authorsInText(w, style) + (if (withTitle && w.authors.isNotEmpty()) ", " + shortTitle(w) else "") + barePages(locator).let { if (it.isEmpty()) "" else " $it" }
         val loc = if (locator.isBlank()) "" else ", ${locator.trim()}"
         if (style.numeric) return (number?.toString() ?: "?") + loc
         val gap = if (style == Style.CHICAGO) " " else ", "
         return authorsInText(w, style) + gap + year(w, letter) + loc
     }
 
-    /** The whole bracket around references already written by [inText]. */
-    fun bracket(parts: List<String>, style: Style): String = if (style.numeric) "[" + parts.joinToString(", ") + "]" else "(" + parts.joinToString("; ") + ")"
+    /** The whole bracket around references already written by [inText]. A numeric style takes its [form]: [1], (1) or ¹. */
+    fun bracket(parts: List<String>, style: Style, form: NumberForm = NumberForm.SQUARE): String =
+        if (style.numeric) numberBracket(parts.joinToString(", "), form) else "(" + parts.joinToString("; ") + ")"
+
+    private const val SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+
+    /**
+     * Numbers (already grouped by [numbers]) set as [form] asks: "[1–3, 5]", "(1–3, 5)" or "¹⁻³,⁵". Superscript
+     * has no way to carry a page, so anything but numbers ("3, p. 14") falls back to round brackets.
+     */
+    fun numberBracket(inner: String, form: NumberForm = NumberForm.SQUARE): String = when (form) {
+        NumberForm.SQUARE -> "[$inner]"
+        NumberForm.ROUND -> "($inner)"
+        NumberForm.SUPERSCRIPT -> if (inner.isNotEmpty() && inner.all { it.isDigit() || it in ", –-" }) inner.replace(" ", "").map { c -> if (c.isDigit()) SUP[c - '0'] else if (c == ',') ',' else '⁻' }.joinToString("") else "($inner)"
+    }
+
+    /** MLA gives the page bare: "p. 14" → "14", "pp. 12–15" → "12–15". Anything else ("ch. 2") is kept as written. */
+    fun barePages(locator: String): String = locator.trim().replace(Regex("""^(?:pp?\.|S\.)\s*"""), "")
+
+    /** The other way, for a page that came from an MLA citation: "14" → "p. 14", "12–15" → "pp. 12–15". */
+    fun pageWord(locator: String): String {
+        val l = locator.trim()
+        if (l.isEmpty() || !l[0].isDigit()) return l
+        return (if (l.any { it in "-–—," }) "pp. " else "p. ") + l
+    }
+
+    /** MLA's short title: the title up to its first break, four words at most; in quotation marks for an article or a chapter. */
+    fun shortTitle(w: Work): String {
+        val short = w.title.split(Regex("""[:.?!;—–(]""")).first().trim().split(' ').filter { it.isNotEmpty() }.take(4).joinToString(" ").trimEnd(',')
+        return if (w.kind() == "article" || w.kind() == "chapter") "“$short”" else short
+    }
 
     /** Numbers as a numeric style groups them: 1, 2, 3, 5 → "1–3, 5". */
     fun numbers(ns: List<Int>): String {
@@ -77,29 +179,48 @@ object Formatter {
     }
 
     /** The name in the sentence, the rest in a bracket: "Smith and Jones (2019, p. 4)", or "Smith and Jones [3]". */
-    fun narrative(w: Work, style: Style, number: Int? = null, locator: String = "", letter: String? = null): String {
+    fun narrative(w: Work, style: Style, number: Int? = null, locator: String = "", letter: String? = null, form: NumberForm = NumberForm.SQUARE): String {
         val loc = if (locator.isBlank()) "" else ", ${locator.trim()}"
         // numbered styles name one or two authors in the sentence and write "et al." from three
         val names = authorsInText(w, if (style.numeric) Style.APA7 else style, narrative = true)
-        return if (style.numeric) "$names [${number ?: "?"}$loc]" else "$names (${year(w, letter)}$loc)"
+        // MLA has no year to put in the bracket: the name alone, or the name and its page, "Tanaka (14)"
+        if (style == Style.MLA) return names + barePages(locator).let { if (it.isEmpty()) "" else " ($it)" }
+        if (!style.numeric) return "$names (${year(w, letter)}$loc)"
+        val set = numberBracket("${number ?: "?"}$loc", form)
+        // a superscript sits on the name with no gap
+        return if (set.isNotEmpty() && set[0] in SUP) names + set else "$names $set"
     }
 
     // ---- in the list ---------------------------------------------------------------------------------------------
 
-    /** The entry for the reference list. Numeric styles take their [number] in front. */
-    fun entry(w: Work, style: Style, number: Int? = null, letter: String? = null): String = when (style) {
+    /** The entry for the reference list, as plain text. Numeric styles take their [number] in front. */
+    fun entry(w: Work, style: Style, number: Int? = null, letter: String? = null): String = unmarked(marked(w, style, number, letter))
+
+    /**
+     * The same entry with its italics: the journal (in APA with its volume), the title of a book, a report or a
+     * thesis, the book a chapter sits in. Vancouver sets nothing in italics. [Styled.text] is exactly [entry].
+     */
+    fun entryStyled(w: Work, style: Style, number: Int? = null, letter: String? = null): Styled = styled(marked(w, style, number, letter))
+
+    private fun marked(w: Work, style: Style, number: Int?, letter: String?): String = when (style) {
         Style.APA7 -> apa(w, letter)
         Style.HARVARD -> harvard(w, letter)
         Style.CHICAGO -> chicago(w, letter)
         Style.VANCOUVER -> (if (number != null) "$number. " else "") + vancouver(w)
         Style.IEEE -> (if (number != null) "[$number] " else "") + ieee(w)
+        Style.MLA -> mla(w)
     }
+
+    /** True for an article or a chapter, whose own title is set upright (the journal or the book is what is italic). */
+    private fun part(w: Work) = w.kind() == "article" || w.kind() == "chapter"
+    private fun ownTitle(w: Work) = if (part(w)) w.title else ital(w.title)
 
     /** The order of an author–date list: first author, then the others, then the year, then the title. */
     fun sortKey(w: Work): String = (w.authors.joinToString(" ") { Names.familyCore(it.family) + " " + Names.fold(it.given) }.ifEmpty { Names.fold(w.title) }) +
         " " + (w.year ?: 9999) + w.yearSuffix + " " + Names.fold(w.title)
 
-    private fun stop(s: String): String = if (s.isEmpty() || s.last() in ".?!") s else "$s."
+    // (the full stop goes after the end of an italic stretch, never inside it)
+    private fun stop(s: String): String = s.trimEnd(IC).let { bare -> if (bare.isEmpty() || bare.last() in ".?!") s else "$s." }
     private fun ordinal(e: String): String {
         val n = e.trim().toIntOrNull() ?: return e.trim()
         val end = if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
@@ -124,17 +245,18 @@ object Formatter {
         val date = "(${year(w, letter)})."
         val ed = if (w.edition.isNotEmpty()) " (${ordinal(w.edition)} ed.)" else ""
         val sb = StringBuilder()
-        if (names.isEmpty()) sb.append(stop(w.title)).append(' ').append(date) else sb.append(stop(names)).append(' ').append(date).append(' ').append(stop(w.title + if (w.kind() == "article" || w.kind() == "chapter") "" else ed))
+        if (names.isEmpty()) sb.append(stop(ownTitle(w))).append(' ').append(date) else sb.append(stop(names)).append(' ').append(date).append(' ').append(stop(ownTitle(w) + if (part(w)) "" else ed))
         when (w.kind()) {
             "article" -> {
-                var j = w.container
-                if (w.volume.isNotEmpty()) j += ", ${w.volume}" + (if (w.issue.isNotEmpty()) "(${w.issue})" else "")
+                // APA sets the journal and its volume in italics, the issue and the pages upright
+                var j = ital(w.container + if (w.volume.isNotEmpty()) ", ${w.volume}" else "")
+                if (w.volume.isNotEmpty() && w.issue.isNotEmpty()) j += "(${w.issue})"
                 if (w.pages.isNotEmpty()) j += ", ${w.pages}"
                 sb.append(' ').append(stop(j))
             }
             "chapter" -> {
                 val eds = w.editors.map { initialsFirst(it) }
-                var c = "In " + (if (eds.isEmpty()) "" else join(eds, "&", oxford = eds.size > 2) + (if (eds.size == 1) " (Ed.), " else " (Eds.), ")) + w.container
+                var c = "In " + (if (eds.isEmpty()) "" else join(eds, "&", oxford = eds.size > 2) + (if (eds.size == 1) " (Ed.), " else " (Eds.), ")) + ital(w.container)
                 val bits = listOfNotNull(if (w.edition.isNotEmpty()) "${ordinal(w.edition)} ed." else null, if (w.pages.isNotEmpty()) "pp. ${w.pages}" else null)
                 if (bits.isNotEmpty()) c += " (" + bits.joinToString(", ") + ")"
                 sb.append(' ').append(stop(c))
@@ -150,12 +272,12 @@ object Formatter {
     private fun harvard(w: Work, letter: String?): String {
         val names = join(w.authors.map { invInitials(it, gap = "") }, "and", oxford = false) + etAlTail(w, " ")
         val sb = StringBuilder()
-        sb.append(if (names.isEmpty()) w.title else names).append(" (${year(w, letter)})")
+        sb.append(if (names.isEmpty()) ownTitle(w) else names).append(" (${year(w, letter)})")
         val place = listOf(w.place, w.publisher).filter { it.isNotEmpty() }.joinToString(": ")
         when (w.kind()) {
             "article" -> {
                 if (names.isNotEmpty()) sb.append(" ‘${w.title}’,")
-                var j = " " + w.container
+                var j = " " + ital(w.container)
                 if (w.volume.isNotEmpty()) j += ", ${w.volume}" + (if (w.issue.isNotEmpty()) "(${w.issue})" else "")
                 if (w.pages.isNotEmpty()) j += ", pp. ${w.pages}"
                 sb.append(stop(j))
@@ -163,13 +285,13 @@ object Formatter {
             "chapter" -> {
                 if (names.isNotEmpty()) sb.append(" ‘${w.title}’,")
                 val eds = w.editors.map { invInitials(it, gap = "") }
-                sb.append(" in ").append(if (eds.isEmpty()) "" else join(eds, "and", oxford = false) + (if (eds.size == 1) " (ed.) " else " (eds.) ")).append(stop(w.container))
+                sb.append(" in ").append(if (eds.isEmpty()) "" else join(eds, "and", oxford = false) + (if (eds.size == 1) " (ed.) " else " (eds.) ")).append(stop(ital(w.container)))
                 if (place.isNotEmpty()) sb.append(' ').append(place)
                 if (w.pages.isNotEmpty()) sb.append(if (place.isNotEmpty()) ", " else " ").append("pp. ${w.pages}")
                 if (place.isNotEmpty() || w.pages.isNotEmpty()) sb.append('.')
             }
             else -> {
-                if (names.isNotEmpty()) sb.append(' ').append(stop(w.title))
+                if (names.isNotEmpty()) sb.append(' ').append(stop(ital(w.title)))
                 if (w.edition.isNotEmpty()) sb.append(" ${ordinal(w.edition)} edn.")
                 if (place.isNotEmpty()) sb.append(' ').append(stop(place))
             }
@@ -186,12 +308,12 @@ object Formatter {
         val list = shown.mapIndexed { i, p -> if (i == 0 && !p.literal && p.given.isNotBlank()) "${p.family}, ${p.given}" else full(p) }
         val names = if (a.size > 10 || w.etAl) list.joinToString(", ") + ", et al." else join(list, "and", oxford = list.size >= 2)
         val sb = StringBuilder()
-        if (names.isEmpty()) sb.append(stop(w.title)).append(" ${year(w, letter)}.") else sb.append(stop(names)).append(" ${year(w, letter)}.")
+        if (names.isEmpty()) sb.append(stop(ownTitle(w))).append(" ${year(w, letter)}.") else sb.append(stop(names)).append(" ${year(w, letter)}.")
         val place = listOf(w.place, w.publisher).filter { it.isNotEmpty() }.joinToString(": ")
         when (w.kind()) {
             "article" -> {
                 if (names.isNotEmpty()) sb.append(" “${stop(w.title)}”")
-                var j = " " + w.container
+                var j = " " + ital(w.container)
                 if (w.volume.isNotEmpty()) j += " ${w.volume}"
                 if (w.issue.isNotEmpty()) j += " (${w.issue})"
                 if (w.pages.isNotEmpty()) j += (if (w.volume.isNotEmpty() || w.issue.isNotEmpty()) ": " else ", ") + w.pages
@@ -199,14 +321,14 @@ object Formatter {
             }
             "chapter" -> {
                 if (names.isNotEmpty()) sb.append(" “${stop(w.title)}”")
-                var c = " In ${w.container}"
+                var c = " In ${ital(w.container)}"
                 if (w.editors.isNotEmpty()) c += ", edited by " + join(w.editors.map(::full), "and", oxford = w.editors.size > 2)
                 if (w.pages.isNotEmpty()) c += ", ${w.pages}"
                 sb.append(stop(c))
                 if (place.isNotEmpty()) sb.append(' ').append(stop(place))
             }
             else -> {
-                if (names.isNotEmpty()) sb.append(' ').append(stop(w.title))
+                if (names.isNotEmpty()) sb.append(' ').append(stop(ital(w.title)))
                 if (w.edition.isNotEmpty()) sb.append(" ${ordinal(w.edition)} ed.")
                 if (place.isNotEmpty()) sb.append(' ').append(stop(place))
             }
@@ -258,21 +380,21 @@ object Formatter {
         if (names.isNotEmpty()) sb.append(names).append(", ")
         when (w.kind()) {
             "article" -> {
-                sb.append(quoted).append(' ').append(w.container)
+                sb.append(quoted).append(' ').append(ital(w.container))
                 if (w.volume.isNotEmpty()) sb.append(", vol. ${w.volume}")
                 if (w.issue.isNotEmpty()) sb.append(", no. ${w.issue}")
                 if (w.pages.isNotEmpty()) sb.append(if (w.pages.contains('–')) ", pp. ${w.pages}" else ", p. ${w.pages}")
                 sb.append(", $y")
             }
             "chapter" -> {
-                sb.append(quoted).append(" in ").append(w.container)
+                sb.append(quoted).append(" in ").append(ital(w.container))
                 if (w.editors.isNotEmpty()) sb.append(", ").append(join(w.editors.map(::initialsFirst), "and", oxford = w.editors.size > 2)).append(if (w.editors.size == 1) ", Ed." else ", Eds.")
                 if (place.isNotEmpty()) sb.append(if (w.editors.isNotEmpty()) " " else ". ").append(place)
                 sb.append(", $y")
                 if (w.pages.isNotEmpty()) sb.append(if (w.pages.contains('–')) ", pp. ${w.pages}" else ", p. ${w.pages}")
             }
             else -> {
-                sb.append(w.title)
+                sb.append(ital(w.title))
                 if (w.edition.isNotEmpty()) sb.append(", ${ordinal(w.edition)} ed")
                 sb.append(if (place.isNotEmpty()) ". $place, $y" else ", $y")
             }
@@ -280,6 +402,48 @@ object Formatter {
         if (w.doi.isNotEmpty()) sb.append(", doi: ${w.doi}")
         sb.append('.')
         if (w.doi.isEmpty() && w.url.isNotEmpty()) sb.append(" [Online]. Available: ${w.url}")
+        return sb.toString().trim()
+    }
+
+    // MLA 9. Titles are written as the library has them: MLA's capitals for every main word are not put on by rule.
+    private fun mla(w: Work): String {
+        fun full(p: Person) = if (p.literal || p.given.isBlank()) p.family else "${p.given} ${p.family}"
+        fun inverted(p: Person) = if (p.literal || p.given.isBlank()) p.family else "${p.family}, ${p.given}"
+        val a = w.authors
+        // one name, two names, and from three the first and "et al."
+        val names = when {
+            a.isEmpty() -> ""
+            a.size == 1 && !w.etAl -> inverted(a[0])
+            a.size == 2 && !w.etAl -> inverted(a[0]) + ", and " + full(a[1])
+            else -> inverted(a[0]) + ", et al."
+        }
+        val pages = if (w.pages.isEmpty()) "" else (if (w.pages.contains('–')) "pp. " else "p. ") + w.pages
+        val year = w.year?.toString() ?: ""
+        val sb = StringBuilder()
+        if (names.isNotEmpty()) sb.append(stop(names)).append(' ')
+        val rest: List<String>
+        when (w.kind()) {
+            "article" -> {
+                sb.append("“${stop(w.title)}”")
+                rest = listOf(ital(w.container), if (w.volume.isNotEmpty()) "vol. ${w.volume}" else "", if (w.issue.isNotEmpty()) "no. ${w.issue}" else "", year, pages)
+            }
+            "chapter" -> {
+                sb.append("“${stop(w.title)}”")
+                rest = listOf(
+                    ital(w.container), if (w.editors.isEmpty()) "" else "edited by " + join(w.editors.map(::full), "and", oxford = w.editors.size > 2),
+                    if (w.edition.isNotEmpty()) "${ordinal(w.edition)} ed." else "", w.publisher, year, pages,
+                )
+            }
+            else -> {
+                sb.append(stop(ital(w.title)))
+                // a body that publishes its own report is named once, as the author
+                val publisher = if (w.authors.any { it.literal && Names.fold(it.family) == Names.fold(w.publisher) }) "" else w.publisher
+                rest = listOf(if (w.edition.isNotEmpty()) "${ordinal(w.edition)} ed." else "", publisher, year)
+            }
+        }
+        val tail = rest.filter { it.isNotEmpty() }.joinToString(", ")
+        if (tail.isNotEmpty()) sb.append(' ').append(stop(tail))
+        if (link(w).isNotEmpty()) sb.append(' ').append(stop(link(w)))
         return sb.toString().trim()
     }
 }

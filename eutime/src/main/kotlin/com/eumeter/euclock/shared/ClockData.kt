@@ -1,6 +1,7 @@
 package com.eumeter.euclock
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.common.ClockUse
 import com.eumeter.common.FamilyClock
 import com.eumeter.common.UseRows
+import com.eumeter.euclock.core.Behind
+import com.eumeter.euclock.core.Behinds
 import com.eumeter.euclock.core.Book
 import com.eumeter.euclock.core.ClockRows
 import com.eumeter.euclock.core.TimeText
@@ -80,6 +83,10 @@ fun ColumnScope.ClockDataPage(
     /** The rows as one CSV file, to send or save. */
     onExport: (csv: String) -> Unit,
     onBack: () -> Unit,
+    /** Opens a kept run's own page, by its id; null where there is no such page. */
+    openRun: ((id: String) -> Unit)? = null,
+    /** The device's Back while the rows behind a figure are shown (the phone hands in its BackHandler). */
+    backWhile: @Composable (enabled: Boolean, onBack: () -> Unit) -> Unit = { _, _ -> },
 ) {
     val c = MaterialTheme.colorScheme
     val rows = remember(book, own, watches) { ClockRows.all(book, own, watches) }
@@ -91,24 +98,35 @@ fun ColumnScope.ClockDataPage(
             val now = System.currentTimeMillis(); runCatching { answersFrom(now - 56 * 86_400_000L, now) }.getOrDefault(emptyList())
         }
     }
+    // THE ROWS BEHIND A FIGURE (2026-12-06): everything on the page opens what it was worked out from
+    var behind by remember { mutableStateOf<Behind?>(null) }
+    backWhile(behind != null) { behind = null }
+    behind?.let { b ->
+        BehindPage(b, onBack = { behind = null }, onExport = onExport,
+            openRun = openRun?.let { open -> { start: Long -> book.runs.firstOrNull { it.started == start }?.let { open(it.id) } } },
+            canOpen = { start -> openRun != null && book.runs.any { it.started == start } })
+        return
+    }
     EuTopBar("Data", onBack = onBack) {
         IconButton(onClick = { onExport(UseRows.file(rows)) }) { Icon(EuIcons.Share, contentDescription = "Export the rows (CSV)") }
     }
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
         SelectionContainer {
             Column {
+                Text("Tap any figure, bar or square to see the rows behind it.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Stat("runs", s.runs.toString())
-                    Stat("on the watch", TimeText.length(s.runSecs * 1000))
-                    Stat("laps", s.laps.toString())
-                    if (s.timers > 0) Stat("own timers", s.timers.toString())
+                    Stat("runs", s.runs.toString()) { behind = Behinds.runs(rows) }
+                    Stat("on the watch", TimeText.length(s.runSecs * 1000)) { behind = Behinds.onTheWatch(rows) }
+                    Stat("laps", s.laps.toString()) { behind = Behinds.laps(rows) }
+                    if (s.timers > 0) Stat("own timers", s.timers.toString()) { behind = Behinds.timers(rows) }
                 }
                 Spacer(Modifier.height(20.dp))
                 EuSection("Time per tag", "A run with several tags counts to each")
                 Spacer(Modifier.height(6.dp))
                 val top = s.perTag.maxOfOrNull { it.second }?.takeIf { it > 0 } ?: 1L
                 if (s.perTag.isEmpty()) Text("No runs yet.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                for ((tag, secs) in s.perTag) Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                for ((tag, secs) in s.perTag) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = Behinds.tag(rows, tag) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(tag.ifBlank { "untagged" }, Modifier.width(110.dp), style = MaterialTheme.typography.bodyMedium,
                         color = if (tag.isBlank()) c.onSurfaceVariant else c.onSurface, maxLines = 1)
                     Box(Modifier.weight(1f).height(14.dp)) {
@@ -130,13 +148,14 @@ fun ColumnScope.ClockDataPage(
                     Spacer(Modifier.height(20.dp))
                     EuSection("When you start", "Each square an hour of the week, fuller where more time was started")
                     Spacer(Modifier.height(6.dp))
-                    EuWeekHours(EuWeekHoursData.of(s.starts) { i -> s.startZones[i] })
+                    EuWeekHours(EuWeekHoursData.of(s.starts) { i -> s.startZones[i] }, onHour = { d, h -> behind = Behinds.hour(rows, d, h) })
                 }
                 if (s.lapsPerRun.any { it.second > 0 }) {
                     Spacer(Modifier.height(20.dp))
                     EuSection("Laps per run")
                     for ((start, n) in s.lapsPerRun.filter { it.second > 0 }.takeLast(12).reversed()) Text(
                         com.eumeter.look.EuClock.fullDate(start, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(start))) + " — $n ${if (n == 1) "lap" else "laps"}",
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = Behinds.lapsOf(rows, start) }.padding(vertical = 5.dp),
                         style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(20.dp))
@@ -145,10 +164,10 @@ fun ColumnScope.ClockDataPage(
                     val rung = answers.filter { it.outcome != "did-not-ring" }
                     val on = rung.filter { it.answered }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Stat("rings", rung.size.toString())
-                        Stat("answered", on.size.toString())
-                        Stat("missed", (rung.size - on.size).toString())
-                        Stat("snoozes", rung.sumOf { it.snoozes }.toString())
+                        Stat("rings", rung.size.toString()) { behind = Behinds.eumeter(answers, "rings") }
+                        Stat("answered", on.size.toString()) { behind = Behinds.eumeter(answers, "answered") }
+                        Stat("missed", (rung.size - on.size).toString()) { behind = Behinds.eumeter(answers, "missed") }
+                        Stat("snoozes", rung.sumOf { it.snoozes }.toString()) { behind = Behinds.eumeter(answers, "snoozes") }
                     }
                     on.mapNotNull { it.latencySecs }.takeIf { it.isNotEmpty() }?.let {
                         Text("Answered in ${TimeText.length(it.average().toLong() * 1000)} on average", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
@@ -163,13 +182,15 @@ fun ColumnScope.ClockDataPage(
                     if (eumeter == true) Spacer(Modifier.height(16.dp))
                     EuSection(if (eumeter == true) "Alarm answers (eutime's own, where it rang alone)" else "Alarm answers (eutime's own)")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Stat("answered", s.answered.toString())
-                        Stat("missed", s.missed.toString())
-                        Stat("snoozes", s.snoozes.toString())
-                        s.meanAnswerSecs?.let { Stat("to answer", TimeText.length(it * 1000)) }
+                        Stat("answered", s.answered.toString()) { behind = Behinds.ownAnswered(rows) }
+                        Stat("missed", s.missed.toString()) { behind = Behinds.ownMissed(rows) }
+                        Stat("snoozes", s.snoozes.toString()) { behind = Behinds.ownSnoozes(rows) }
+                        s.meanAnswerSecs?.let { Stat("to answer", TimeText.length(it * 1000)) { behind = Behinds.ownToAnswer(rows) } }
                     }
                     for ((week, t) in s.alarmWeeks.takeLast(8).reversed()) Text(
-                        "Week of $week — ${t.first} answered, ${t.second} missed, ${t.third} snoozes", style = MaterialTheme.typography.bodySmall)
+                        "Week of $week — ${t.first} answered, ${t.second} missed, ${t.third} snoozes",
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { behind = Behinds.ownWeek(rows, week) }.padding(vertical = 5.dp),
+                        style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -180,9 +201,73 @@ fun ColumnScope.ClockDataPage(
 }
 
 @Composable
-private fun Stat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Stat(label: String, value: String, onClick: (() -> Unit)? = null) {
+    Column(Modifier.clip(RoundedCornerShape(8.dp)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleMedium)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+
+private fun whenText(at: Long): String =
+    com.eumeter.look.EuClock.fullDate(at, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at)))
+
+/** What one row was, in words: its kind and its length or count. */
+private fun rowWhat(r: UseRows.Row): String = when (r.kind) {
+    ClockUse.RUN -> "Run · ${TimeText.length(r.value * 1000)} on the watch"
+    ClockUse.LAP -> "Lap · ${TimeText.length(r.value * 1000)}"
+    ClockUse.TIMER -> "Timer · ${TimeText.length(r.value * 1000)}"
+    ClockUse.ANSWER -> "Answered after ${TimeText.length(r.value * 1000)}"
+    ClockUse.MISSED -> "Missed"
+    ClockUse.SNOOZE -> if (r.value > 1) "Snoozed ${r.value} times" else "Snoozed"
+    else -> r.kind
+}
+
+/**
+ * THE ROWS BEHIND A FIGURE, as a page of their own in the data page's place:
+ * what the figure is, how it was worked out, how many rows and their total,
+ * then each row (when, what it was called, what it was, its tags). A kept
+ * run opens its own page; the share button exports just these rows.
+ */
+@Composable
+private fun ColumnScope.BehindPage(b: Behind, onBack: () -> Unit, onExport: (String) -> Unit, openRun: ((start: Long) -> Unit)?, canOpen: (start: Long) -> Boolean) {
+    val c = MaterialTheme.colorScheme
+    EuTopBar(b.title, onBack = onBack) {
+        if (b.rows.isNotEmpty()) IconButton(onClick = { onExport(UseRows.file(b.rows.sortedBy { it.start })) }) { Icon(EuIcons.Share, contentDescription = "Export these rows (CSV)") }
+    }
+    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+        SelectionContainer {
+            Column {
+                Text(b.how, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Text(buildString {
+                    append(if (b.count == 1) "1 row" else "${b.count} rows")
+                    b.totalSecs?.let { append(" · ${TimeText.length(it * 1000)} in all") }
+                }, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                if (b.count == 0) Text("Nothing here yet.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                for (r in b.rows) {
+                    val opens = r.kind == ClockUse.RUN && openRun != null && canOpen(r.start)
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                        .then(if (opens) Modifier.clickable { openRun?.invoke(r.start) } else Modifier).padding(vertical = 7.dp)) {
+                        Text(r.label.ifBlank { ClockUse.label(r.kind) }, style = MaterialTheme.typography.bodyLarge)
+                        Text(rowWhat(r) + (ClockUse.tagsOf(r.subject).takeIf { it.isNotEmpty() }?.let { " · " + it.joinToString(", ") } ?: ""),
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text(whenText(r.start) + (if (r.end > r.start && r.kind != ClockUse.SNOOZE) " to " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.end)) else "") +
+                            (if (opens) " · opens the run" else ""), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    }
+                }
+                for (a in b.answers) Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                    Text(a.name.ifBlank { "Alarm" }, style = MaterialTheme.typography.bodyLarge)
+                    Text(buildString {
+                        append(if (a.answered) "Answered" else "Missed")
+                        a.latencySecs?.takeIf { a.answered }?.let { append(" after ${TimeText.length(it * 1000)}") }
+                        if (a.snoozes > 0) append(" · snoozed ${a.snoozes} ${if (a.snoozes == 1) "time" else "times"}")
+                    }, style = MaterialTheme.typography.bodyMedium)
+                    Text(whenText(a.at), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                }
+            }
+        }
     }
 }

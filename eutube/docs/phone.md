@@ -232,14 +232,86 @@ it was not leaned on for view tests. `PhoneHomeActivity.dataOverride`
 exists so a later instrumented or Robolectric test, or a preview build, can
 put `FakeData` behind the real screens.
 
+## 4b. Stage 2, first half: the player to SmartTube's standard (built 2026-12-06)
+
+It builds, its rules are tested on the JVM with fake data, and it has
+**never been installed or opened on any device**. No request was made to
+YouTube, SponsorBlock or any other service from the machine it was written
+on.
+
+**How, and why not yet as §3 says.** §3's route is the phone player
+becoming SmartTube's `PlaybackView`, so their controller chain runs behind
+it. Read closely, that chain cannot be attached to a touch screen yet
+without things nobody asked for: its controllers open their choices and
+confirmations through `AppDialogPresenter` (a leanback screen until stage
+3), ask `ViewManager` whether "the player" is in front (it knows only the
+Activity registered for `PlaybackView`, the TV's), and one of them
+(`RemoteController`) starts SmartTube's cast receiver whenever the chain
+starts. So this half takes the other honest road: **SmartTube's own stores,
+settings, engine and service clients, used directly**, with the deciding
+that their controllers do written again as small pure rules that name the
+method they follow. Both faces of the app therefore share one memory.
+Their recovery when a stream fails (`ErrorFixerController`) is still
+missing; it comes with `PlaybackView` after stage 3.
+
+| What | SmartTube's part, used as it is | Ours |
+|---|---|---|
+| **Resume** | `VideoStateService`, their state store: read when the stream is open, written on pause, at the end, on leaving, on "next", and every 30 s while playing; written to disk at once on leaving | `core/Watching.kt` `Resume` (after `VideoStateController.resetPositionIfNeeded` / `savePosition`): watched to within 3 s of the end starts again; under six minutes starts again unless their "remember short videos" is on; live never. Cards show how far this device watched (the amber bar) |
+| **Next, previous, what happens at the end** | `PlayerData.getPlaybackMode` (their "when it ends": default *play the next*), `PlayerTweaksData.isQueueRespectsPlaybackMode`, `MediaItemService.getMetadataObserve` for what YouTube says follows | `UpNext` (after `VideoLoaderController.applyPlaybackMode`, `SuggestionsController.getNext`), `Trail` (what was played this run, for previous and forward again). Previous past ten seconds goes to the start |
+| **Quality** | the engine's own list and titles (`ExoPlayerController.getVideoFormats`, `selectFormat`); remembered in `PlayerData` exactly as `HQDialogController.persistFormat` does; restored before each stream as `VideoStateController.restoreFormats` does | `Choices.tracks` |
+| **Speed** | `ExoPlayerController.setSpeed`; their list of speeds (short or long by their setting); remembered through `PlayerData.setSpeed` under their "remember speed" settings (off by default: each video starts at 1×) | `Choices.speeds`, `Resume.startSpeed` |
+| **Captions** | the engine's subtitle tracks, `PlayerData` (the language kept, "only on channels where I turned them on") | drawn by ExoPlayer's `SubtitleView` at the picture's own scale in the phone's caption style (Android's accessibility settings). Their `SubtitleManager` is not used: its text size is a TV's (30sp). Its mending of repeated lines in automatic captions is kept, as `CaptionLines` |
+| **SponsorBlock** | MediaServiceCore's client (`getSponsorSegmentsObserve`), every setting in `SponsorBlockData` (on/off, categories, the action per category, colours, "ignore shorter than", "don't skip again", channels left out), their words for the categories | `core/Segments.kt` `SegmentWatch` (after `SponsorBlockController.findMatchedSegments` / `applyActions`). Their "show a dialog" is, on a phone, a button on the picture for as long as the part lasts; "skip with a message" says "Skipped: …" for a moment; the bar is marked in their colours |
+| **Media session** | none (their TV player's `MediaSessionConnector` lives in the leanback fragment) | `core/SessionRules.kt`, `data/PlayerSession.kt`: the platform's own `MediaSession`, as `LinkService` already uses. Title, channel, the card's picture, length, place and speed; play, pause, seek, next, previous, stop |
+
+**Controls** (`ui/PhonePlayerActivity`, `ui/Sheet.kt`): previous and next
+beside play (48dp); one button, top right, opens a sheet from the bottom
+edge with five lines, each showing its present value and leading to its own
+chooser: Quality, Speed, Captions, When it ends, Skip marked parts
+(SponsorBlock). Under the title, "Next: …" names what follows and plays it.
+A thing from one of the person's own sources gets quality, speed and
+captions; the rest is YouTube's.
+
+**What the media session is and is not.** It is active only while the
+player's screen is up, because nothing plays in the background yet: a
+headset's or a car's buttons, the system's media keys and any app that
+reads media sessions (the planned eumusic) see and control it. It has no
+notification, no service and no manifest entry, and needs no permission.
+The phone's own media card (the one in the notification shade) appears only
+with a playback notification, which is stage 6 with background play.
+
+**New for the app** (each is what SmartTube's TV face already does for
+every video): opening a YouTube video on the phone now also asks SmartTube's
+service for that video's details (what follows it), and, while SmartTube's
+SponsorBlock switch is on (their default), asks SponsorBlock's server which
+parts of that video are marked. With "When it ends" at *play the next*
+(their default) the next video starts by itself; it stops when the screen
+is left. YouTube's own watch history is **not** written (their
+`MediaServiceManager.updateHistory`): the phone has no sign-in yet.
+
+**Tests**: `ResumeTest` 14, `UpNextTest` 10, `TrailTest` 6, `ChoicesTest`
+7, `CaptionLinesTest` 5, `SegmentsTest` 15, `SessionRulesTest` 13: 70 more,
+**310** in all. Not covered, compiled only: `data/Watched`,
+`data/PlayerSession`, the additions to `data/PhonePlayback`, the sheet and
+every control.
+
+**Not done, by name**: sound-track choice (the engine lists them; no line
+for it yet); likes and subscribe (sign-in, stage 4); suggestions under the
+player as a list (only the one that follows is named); chapters; their
+sleep timer, zoom, pitch and buffer settings (stage 3's settings pages);
+resume for a source's own media (their store is keyed by YouTube's ids);
+adding to the queue from a card ("Play next").
+
 ## 5. The stages to "as good as the TV app, on a phone"
 
 1. **Browse, play, search with no account.** Built, above. First thing to
    do with it: run it on a phone and mend what the first real run shows.
-2. **The player becomes SmartTube's `PlaybackView`** (§3). Brings their
-   loader and recovery, SponsorBlock, resume and history, next video and
-   autoplay, suggestions under the player, speed. Then our controls gain
-   the buttons that go with them: quality, speed, captions, like, subscribe.
+2. **The player to SmartTube's standard.** First half built (§4b): resume,
+   next and previous and their "when it ends", quality, speed, captions,
+   SponsorBlock, a media session, all over SmartTube's own stores and
+   engine. Second half, after stage 3: the player becomes SmartTube's
+   `PlaybackView` (§3), which brings their loader's recovery, YouTube's
+   watch history, suggestions under the player; then like and subscribe.
 3. **`AppDialogView` for touch**: one bottom-sheet renderer for
    SmartTube's option lists. Unlocks every settings page, the video
    long-press menu, quality/audio/subtitle choice, the account chooser.
@@ -249,9 +321,9 @@ put `FakeData` behind the real screens.
 5. **Channels and playlists**: `ChannelView` / `ChannelUploadsView`; cards
    for creators and playlists; subscribe; search inside a channel. Links
    and shares from other apps open in the phone interface.
-6. **Background play and picture-in-picture**: a media session and a
-   playback notification (what eumusic's tile needs,
-   docs/EUTUBE.md), audio with the screen off, PiP on leaving the player,
+6. **Background play and picture-in-picture**: a playback notification
+   beside the media session that exists (§4b), with the foreground-service
+   permission that needs; audio with the screen off, PiP on leaving the player,
    the mini player while browsing. SmartTube has
    `BackgroundPlaybackService` and builds a media session in its TV
    fragment; the phone needs its own wiring of both.
@@ -277,9 +349,12 @@ put `FakeData` behind the real screens.
   started (`SmartTubeData.boot` copies what their splash screen does
   first; the rest of their start-up is not run from the phone entry).
 - **The service is a moving target.** YouTube changes; SmartTube answers
-  with a release, often within days. Stage 1's player has none of their
-  recovery, so until stage 2 it is the part most likely to stop working
-  between releases.
+  with a release, often within days. The phone player still has none of
+  their recovery (§4b), so until it is their `PlaybackView` it is the part
+  most likely to stop working between releases.
+- **A phone is given a TV's defaults.** Quality starts from SmartTube's
+  own default for the device (up to 4K where the phone can decode it),
+  whatever the screen; the person's choice is then remembered.
 - **Signing in as a TV on a phone.** SmartTube identifies itself to
   YouTube as a TV client. Whether that is accepted the same from a phone,
   and whether formats offered to a "TV" suit a phone screen and battery,

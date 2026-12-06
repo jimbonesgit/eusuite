@@ -138,7 +138,23 @@ fun buildBuckets(
     dayOffsetMs: Long = 0L,
     weekStartDay: Int = Calendar.MONDAY,
     period: MetricPeriodInfo = MetricPeriodInfo("none", null, null),
-): List<DataBucket> {
+): List<DataBucket> = bucketEntries(entries, grouping, dayOffsetMs, weekStartDay, period).map { it.bucket }
+
+/** A bucket and the very entries that were filed in it, oldest first. */
+data class BucketEntries(val bucket: DataBucket, val entries: List<PanelEntry>)
+
+/**
+ * [buildBuckets] with each bucket's entries kept beside it: the one place
+ * that files an entry in a bucket, so the rows behind a bar (DataBehind.kt)
+ * are the rows the bar was worked out from.
+ */
+fun bucketEntries(
+    entries: List<PanelEntry>,
+    grouping: DataGrouping,
+    dayOffsetMs: Long = 0L,
+    weekStartDay: Int = Calendar.MONDAY,
+    period: MetricPeriodInfo = MetricPeriodInfo("none", null, null),
+): List<BucketEntries> {
     if (grouping == DataGrouping.RAW) return emptyList()
     val subDaily = grouping == DataGrouping.PERIOD &&
         (period.rollingWindowMs ?: Long.MAX_VALUE) < 24 * 3_600_000L
@@ -168,16 +184,24 @@ fun buildBuckets(
             }
             bucketStart(ts, grouping, dayOffsetMs, weekStartDay, period)
         }
-        .map { (start, es) ->
-            DataBucket(
-                startMs = start,
-                label = fmt.format(Date(start)),
-                values = es.mapNotNull { it.valueNumeric ?: it.valueInt?.toDouble() },
-                count = es.size,
-                yesCount = es.count { it.valueBool == true },
+        .map { (start, unordered) ->
+            // Oldest first inside the bucket, whatever order the caller holds
+            // its entries in: both hosts hand them over NEWEST first, and
+            // "Last" read the last of that list, which was the period's
+            // OLDEST entry (found 2026-12-06 while writing what "Last" means).
+            val es = unordered.sortedBy { it.timestamp }
+            BucketEntries(
+                DataBucket(
+                    startMs = start,
+                    label = fmt.format(Date(start)),
+                    values = es.mapNotNull { it.valueNumeric ?: it.valueInt?.toDouble() },
+                    count = es.size,
+                    yesCount = es.count { it.valueBool == true },
+                ),
+                es,
             )
         }
-        .sortedBy { it.startMs }
+        .sortedBy { it.bucket.startMs }
 }
 
 /**
@@ -314,13 +338,18 @@ fun goalInfoOf(config: String?): GoalInfo? {
 fun <T> timeWeights(pairs: List<Pair<Long, T>>, now: Long = System.currentTimeMillis()): Map<T, Long> {
     if (pairs.isEmpty()) return emptyMap()
     val out = mutableMapOf<T, Long>()
-    pairs.zipWithNext().forEach { (a, b) ->
-        out[a.second] = (out[a.second] ?: 0L) + (b.first - a.first).coerceAtLeast(0L)
-    }
-    val last = pairs.last()
-    out[last.second] = (out[last.second] ?: 0L) + (now - last.first).coerceAtLeast(0L)
+    val held = holds(pairs.map { it.first }, now)
+    pairs.forEachIndexed { i, p -> out[p.second] = (out[p.second] ?: 0L) + held[i] }
     return out
 }
+
+/**
+ * How long each of [times] (in order) held: to the next one, the last to
+ * [now]. The one rule [timeWeights] adds up, kept apart so the rows behind a
+ * time-weighted figure can say how long each entry stood.
+ */
+fun holds(times: List<Long>, now: Long = System.currentTimeMillis()): List<Long> =
+    times.indices.map { i -> ((if (i < times.lastIndex) times[i + 1] else now) - times[i]).coerceAtLeast(0L) }
 
 /** "3d 4h" / "5h 12m" / "42m" — humanised span for state durations. */
 fun formatStateSpan(ms: Long): String {
@@ -351,12 +380,10 @@ fun alarmStatsOf(
     entries: List<PanelEntry>,
     zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
 ): AlarmStats {
-    val answered = entries.filter {
-        it.valueText == "off" || (it.valueText == null && (it.valueInt != null || it.valueNumeric != null))
-    }
-    val latencies = answered.mapNotNull { it.valueInt ?: it.valueNumeric?.toLong() }
+    val answered = entries.filter(::isAnsweredRing)
+    val latencies = answered.mapNotNull(::ringLatencySecs)
     val offMinutes = answered.mapNotNull { e ->
-        val lat = e.valueInt ?: e.valueNumeric?.toLong() ?: return@mapNotNull null
+        val lat = ringLatencySecs(e) ?: return@mapNotNull null
         val cal = Calendar.getInstance(zone).apply { timeInMillis = e.timestamp + lat * 1000L }
         cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     }
@@ -369,21 +396,47 @@ fun alarmStatsOf(
     )
 }
 
+/** A ring that was turned off (the rule [alarmStatsOf] counts "answered" by). */
+fun isAnsweredRing(e: PanelEntry): Boolean =
+    e.valueText == "off" || (e.valueText == null && (e.valueInt != null || e.valueNumeric != null))
+
+/** Seconds a ring rang before it was turned off, when the entry says. */
+fun ringLatencySecs(e: PanelEntry): Long? = e.valueInt ?: e.valueNumeric?.toLong()
+
+/** An entry's number, whichever column holds it. */
+fun numberOf(e: PanelEntry): Double? = e.valueNumeric ?: e.valueInt?.toDouble()
+
+// The entries each series below is read from, in time order. The series are
+// these entries' (time, value) pairs and nothing else, so a figure worked out
+// from a series and the rows shown behind it (DataBehind.kt) are the same rows.
+
+/** The entries [numericSeries] reads. */
+fun numericEntries(entries: List<PanelEntry>): List<PanelEntry> =
+    entries.loggedOnly().filter { numberOf(it) != null }
+
+/** The entries [booleanSeries] reads. */
+fun booleanEntries(entries: List<PanelEntry>): List<PanelEntry> =
+    entries.loggedOnly().filter { it.valueBool != null }
+
+/** The entries [textSeries] reads. */
+fun textEntries(entries: List<PanelEntry>): List<PanelEntry> =
+    entries.loggedOnly().filter { !it.valueText.isNullOrBlank() }
+
+/** A yes/no EVENT metric's answers, oldest first (each entry an answer of its own). */
+fun eventBooleans(entries: List<PanelEntry>): List<PanelEntry> =
+    entries.sortedBy { it.timestamp }.filter { it.valueBool != null }
+
 /** Numeric values in time order, resets and summaries excluded. */
 fun numericSeries(entries: List<PanelEntry>): List<Pair<Long, Double>> =
-    entries.loggedOnly().mapNotNull { e ->
-        (e.valueNumeric ?: e.valueInt?.toDouble())?.let { e.timestamp to it }
-    }
+    numericEntries(entries).map { it.timestamp to numberOf(it)!! }
 
 /** Boolean states in time order. */
 fun booleanSeries(entries: List<PanelEntry>): List<Pair<Long, Boolean>> =
-    entries.loggedOnly().mapNotNull { e -> e.valueBool?.let { e.timestamp to it } }
+    booleanEntries(entries).map { it.timestamp to it.valueBool!! }
 
 /** Text values in time order, blanks excluded. */
 fun textSeries(entries: List<PanelEntry>): List<Pair<Long, String>> =
-    entries.loggedOnly().mapNotNull { e ->
-        e.valueText?.takeIf { it.isNotBlank() }?.let { e.timestamp to it }
-    }
+    textEntries(entries).map { it.timestamp to it.valueText!! }
 
 /** A running total — each entry lifts the line by its own value. */
 fun cumulative(values: List<Double>): List<Double> {

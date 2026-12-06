@@ -88,6 +88,13 @@ class BlockService : AccessibilityService() {
          */
         fun state(context: Context): BlockWords.Service = BlockWords.service(enabled(context), instance != null, processAgeMs())
 
+        /**
+         * "Turn everything off" (OffPlan): a connected accessibility service may switch ITSELF off —
+         * its switch in Android's settings goes off, and it is on again only when the person turns it on there.
+         * False when it isn't connected: then only Android's settings can.
+         */
+        fun switchOff(): Boolean = instance?.let { runCatching { it.disableSelf() }.isSuccess } ?: false
+
         /** How long this process has lived: Android connects an enabled service a moment after a start. */
         fun processAgeMs(): Long = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
     }

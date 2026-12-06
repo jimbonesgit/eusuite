@@ -90,7 +90,12 @@ class LogMetricEntryUseCase @Inject constructor(
             uid = uid,
             basedOnUids = basedOnUids,
         )
-        return metricRepository.insertEntry(entry)
+        val id = metricRepository.insertEntry(entry)
+        // "When something is recorded" (routines, R3): told once the row is in. Never waits, never throws.
+        com.eumeter.app.data.routine.RoutineEvents.tell(
+            com.eumeter.app.data.routine.RoutineEvents.Event.Recorded(metricId, id, uid, entry.timestamp, isBackfill),
+        )
+        return id
     }
 
     /** True when [metricId] sits on any panel of [roomId] that is not a

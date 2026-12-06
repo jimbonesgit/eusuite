@@ -9,18 +9,23 @@ import com.eumeter.eustudio.Describe
 import com.eumeter.eustudio.DrumInstrument
 import com.eumeter.eustudio.Engine
 import com.eumeter.eustudio.Heard
+import com.eumeter.eustudio.History
 import com.eumeter.eustudio.Hum
 import com.eumeter.eustudio.Ids
 import com.eumeter.eustudio.Instrument
 import com.eumeter.eustudio.LoopRange
 import com.eumeter.eustudio.Merge
 import com.eumeter.eustudio.Note
+import com.eumeter.eustudio.NoteClip
+import com.eumeter.eustudio.NoteEdits
 import com.eumeter.eustudio.NoteTake
 import com.eumeter.eustudio.Pattern
 import com.eumeter.eustudio.Placement
 import com.eumeter.eustudio.Problem
 import com.eumeter.eustudio.Project
 import com.eumeter.eustudio.ProjectFiles
+import com.eumeter.eustudio.Removal
+import com.eumeter.eustudio.Render
 import com.eumeter.eustudio.SamplerInstrument
 import com.eumeter.eustudio.Score
 import com.eumeter.eustudio.SoundBank
@@ -89,13 +94,20 @@ class Studio(
         private set
     var canUndo by mutableStateOf(false)
         private set
+    var canRedo by mutableStateOf(false)
+        private set
+    /** The last act took something out of the project: the line at the foot offers Undo beside what it says. */
+    var offerUndo by mutableStateOf(false)
+        private set
+    /** The note grid is what is shown: its keys (choose all, copy, paste, Delete on the chosen notes) apply. */
+    var notesShown by mutableStateOf(true)
 
     /** The files as this window last read or wrote them: what a later change on disk is compared with. */
     private var saved: Project? = null
     @Volatile private var stamp = ""
     /** The project as it was when the drag in progress began. */
     private var before: Project? = null
-    private val history = ArrayDeque<Project>()
+    private val history = History<Project>()
 
     val track: Track? get() = project?.track(trackId)
     val pattern: Pattern? get() = project?.patterns?.get(patternId)
@@ -129,7 +141,8 @@ class Studio(
         if (p == null) { line = loaded.errors.firstOrNull()?.toString() ?: "${dir.path} is not a project"; return }
         engine.stop(); engine.allNotesOff(); engine.seekBeats(0.0)
         folder = dir; project = p; saved = p; problems = loaded.errors
-        history.clear(); canUndo = false; before = null
+        history.clear(); canUndo = false; canRedo = false; offerUndo = false; before = null
+        chosenNotes = emptySet(); notesShown = true
         trackId = p.tracks.firstOrNull()?.id
         placed = null
         patternId = p.arrangement.firstOrNull { it.track == trackId }?.pattern ?: p.patterns.keys.firstOrNull()
@@ -153,8 +166,8 @@ class Studio(
     }
 
     fun close() {
-        engine.stop(); engine.allNotesOff()
-        folder = null; project = null; saved = null; line = ""
+        engine.stop(); engine.allNotesOff(); engine.stopListening()
+        folder = null; project = null; saved = null; line = ""; offerUndo = false
     }
 
     fun lookForMidi() {
@@ -190,11 +203,10 @@ class Studio(
         val was = before
         before = null
         if (was == null || was == p) return
-        history.addLast(was)
-        while (history.size > 200) history.removeFirst()
-        canUndo = true
+        history.did(was)
+        canUndo = true; canRedo = false; offerUndo = false
         // the line said what the last act was; a new act makes it old
-        if (line == "Undone") line = ""
+        if (line == "Undone" || line == "Redone") line = ""
         try {
             // the files changed while this edit was being made: both are kept, piece by piece (Merge)
             val base = saved
@@ -216,13 +228,25 @@ class Studio(
     }
 
     fun undo() {
-        val dir = folder ?: return
         if (before != null) commit()
-        val to = history.removeLastOrNull() ?: return
-        canUndo = history.isNotEmpty()
+        val now = project ?: return
+        step(history.undo(now) ?: return, "Undone")
+    }
+
+    /** What was last undone, done again (Ctrl+Shift+Z, Ctrl+Y). A new act in between leaves nothing to redo. */
+    fun redo() {
+        if (before != null) commit()
+        val now = project ?: return
+        step(history.redo(now) ?: return, "Redone")
+    }
+
+    /** The project becomes [to], an earlier or later state of itself, and the files with it. */
+    private fun step(to: Project, said: String) {
+        val dir = folder ?: return
+        canUndo = history.canUndo; canRedo = history.canRedo; offerUndo = false
         project = to
         engine.setScore(Score.build(to, dir, engine.sampleRate, bank))
-        try { ProjectFiles.write(dir, to, saved); saved = to; stamp = ProjectFiles.stamp(dir); line = "Undone" }
+        try { ProjectFiles.write(dir, to, saved); saved = to; stamp = ProjectFiles.stamp(dir); line = said }
         catch (e: Exception) { line = "Could not save: ${e.message}" }
         keepSelection()
     }
@@ -240,7 +264,7 @@ class Studio(
         if (p == null) { line = "The files changed and cannot be read: " + (problems.firstOrNull()?.toString() ?: ""); return }
         val old = project
         val said = if (old != null && old != p) Describe.changes(old, p) else null
-        if (old != null && old != p) { history.addLast(old); canUndo = true }
+        if (old != null && old != p) { history.did(old); canUndo = true; canRedo = false; offerUndo = false }
         project = p; saved = p
         // always: a recording replaced under the same name changes the sound and nothing in the project
         engine.setScore(Score.build(p, dir, engine.sampleRate, bank))
@@ -254,6 +278,8 @@ class Studio(
         if (p.track(trackId) == null) trackId = p.tracks.firstOrNull()?.id
         if (patternId !in p.patterns) patternId = p.arrangement.firstOrNull { it.track == trackId }?.pattern ?: p.patterns.keys.firstOrNull()
         if (placed != null && placed !in p.arrangement) placed = null
+        // of the chosen notes, those that are still there
+        if (chosenNotes.isNotEmpty()) { val there = pattern?.notes?.toSet().orEmpty(); chosenNotes = chosenNotes.filterTo(LinkedHashSet()) { it in there } }
     }
 
     // ── the transport ────────────────────────────────────────────────────
@@ -275,6 +301,8 @@ class Studio(
         playing = now
         val b = engine.positionBeats
         if (b != beat) beat = b
+        val l = engine.listening
+        if (l != listening) listening = l
     }
 
     // ── notes played by hand ─────────────────────────────────────────────
@@ -406,6 +434,139 @@ class Studio(
 
     fun setLoop(range: LoopRange?) = edit { it.copy(loop = range) }
 
+    // ── several notes at once ────────────────────────────────────────────
+
+    private var chosenNotes by mutableStateOf<Set<Note>>(emptySet())
+    private var chosenIn: String? = null
+
+    /** The notes chosen in the pattern shown (by what they are: a note has no id in its file). Another pattern shown, none are. */
+    val chosen: Set<Note> get() = if (chosenIn == patternId) chosenNotes else emptySet()
+
+    fun choose(notes: Set<Note>) { chosenIn = patternId; chosenNotes = notes }
+    fun clearChosen() = choose(emptySet())
+
+    /** The grid's rows from the top: a kit's pieces, or every note from C8 down to C1. */
+    fun shownPitches(): List<Int> = (instrument as? DrumInstrument)?.pieces?.map { it.pitch }?.sortedDescending() ?: (108 downTo 24).toList()
+
+    /** Every note of the pattern that the grid shows (one on a pitch the kit has no piece for cannot be seen, so it is not taken). */
+    fun chooseAll() {
+        val pat = pattern ?: return
+        val shown = shownPitches().toSet()
+        choose(pat.notes.filterTo(LinkedHashSet()) { it.pitch in shown })
+    }
+
+    /** What was copied or cut, until something else is. */
+    var clip by mutableStateOf<NoteClip?>(null)
+        private set
+    /** Where the next paste goes, and in which pattern that holds. */
+    private var pasteIn: String? = null
+    private var pasteAt = 0.0
+
+    private fun notes(n: Int) = if (n == 1) "1 note" else "$n notes"
+
+    fun copyChosen() {
+        val c = NoteEdits.clip(chosen, grid, patternId) ?: return
+        // pasted in the same pattern they go after themselves, so a phrase copied and pasted repeats in time
+        clip = c; pasteIn = patternId; pasteAt = c.origin + c.span
+        line = "${notes(c.notes.size)} copied"
+    }
+
+    fun cutChosen() {
+        val pat = pattern ?: return
+        val c = NoteEdits.clip(chosen, grid, pat.id) ?: return
+        // what was cut goes back where it was, unless it is pasted elsewhere
+        clip = c; pasteIn = pat.id; pasteAt = c.origin
+        setPattern(pat.copy(notes = NoteEdits.without(pat.notes, chosen)))
+        clearChosen()
+        line = "${notes(c.notes.size)} cut"
+    }
+
+    fun deleteChosen() {
+        val pat = pattern ?: return
+        val gone = chosen
+        if (gone.isEmpty()) return
+        val left = NoteEdits.without(pat.notes, gone)
+        setPattern(pat.copy(notes = left))
+        clearChosen()
+        line = "${notes(pat.notes.size - left.size)} removed"
+    }
+
+    /** What was copied, into the pattern shown: after the last paste there, or where it was copied from in a pattern it has not been pasted into yet. */
+    fun paste() {
+        val p = project ?: return
+        val pat = pattern ?: return
+        val c = clip ?: return
+        val at = if (pasteIn == pat.id) pasteAt else c.origin
+        val r = NoteEdits.paste(pat.notes, c, at, pat.length)
+        if (r.pasted.isEmpty()) {
+            line = if (r.beyond > 0) "No room in ${pat.name} from ${Describe.barBeat(p, at)}: make the pattern longer (Bars) and paste again"
+            else { pasteIn = pat.id; pasteAt = at + c.span; "Those notes are already there" }
+            return
+        }
+        setPattern(pat.copy(notes = r.notes))
+        choose(r.pasted)
+        pasteIn = pat.id; pasteAt = at + c.span
+        line = "${notes(r.pasted.size)} pasted at ${Describe.barBeat(p, at)}" +
+            (if (r.beyond > 0) "; ${r.beyond} did not fit in the pattern (make it longer in Bars)" else "") +
+            (if (r.doubles > 0) "; ${r.doubles} already there" else "")
+    }
+
+    // ── taking a piece out ───────────────────────────────────────────────
+
+    /** The pattern goes from the project with the blocks that play it, and its file from the folder. Asked first by the screen; Undo is offered after. */
+    fun deletePattern(id: String) {
+        val pat = project?.patterns?.get(id) ?: return
+        edit { Removal.pattern(it, id) }
+        keepSelection()
+        line = "Pattern ${pat.name} deleted"; offerUndo = true
+    }
+
+    /** The instrument goes with the tracks it plays and what is placed on them; its file goes from the folder (a recording it played stays). */
+    fun deleteInstrument(id: String) {
+        val inst = project?.instruments?.get(id) ?: return
+        engine.allNotesOff(); held.clear()
+        edit { Removal.instrument(it, id) }
+        keepSelection()
+        line = "Instrument ${inst.name} deleted"; offerUndo = true
+    }
+
+    // ── the piece as a sound file ────────────────────────────────────────
+
+    var exporting by mutableStateOf(false)
+        private set
+    /** How the person is asked where to save: the system's own dialog (the tests answer for it). */
+    var askSave: (suggested: File, onChosen: (File) -> Unit) -> Unit = ::chooseSaveFile
+
+    /** Asks where, then writes the whole piece there as a WAV file. */
+    fun exportAsk() {
+        val dir = folder?.absoluteFile ?: return
+        if (exporting) return
+        // beside the project's folder, under its name: the project folder itself holds only the project
+        askSave(File(dir.parentFile ?: dir, dir.name + ".wav")) { export(it) }
+    }
+
+    /** The whole piece as it stands in the window, to [target] (16-bit stereo; the same render as the `render` tool). Away from the window's thread. */
+    fun export(target: File) {
+        val p = project ?: return
+        val dir = folder
+        val named = target.name.lowercase().endsWith(".wav")
+        val out = if (named) target else File(target.absoluteFile.parentFile, target.name + ".wav")
+        // the dialog asked about replacing the name that was typed, not the one with .wav added
+        if (!named && out.exists()) { line = "${out.path} is already there: choose it by its full name to replace it"; return }
+        // the whole piece is held as samples while it is written: one too long for this program's memory is said, not tried
+        val minutes = (p.endBeats / p.tempo).coerceAtLeast(0.0)
+        if (minutes * 60 * engine.sampleRate * 16 > Runtime.getRuntime().maxMemory() * 0.6) {
+            line = "This piece (${num(minutes)} minutes) is too long to export from the window: the render tool does it (see FORMAT.md)"; return
+        }
+        exporting = true
+        line = "Exporting…"
+        scope.launch {
+            val r = withContext(Dispatchers.Default) { runCatching { Render.toWav(p, dir, out) } }
+            exporting = false
+            line = r.fold({ "Exported ${out.path}: ${Render.said(it)}" }, { "Could not export to ${out.path}: ${it.message ?: it.javaClass.simpleName}" })
+        }
+    }
+
     // ── from the microphone ──────────────────────────────────────────────
 
     var recording by mutableStateOf(false)
@@ -413,7 +574,25 @@ class Studio(
     /** The last take, until something is made of it or it is let go. */
     var lastTake by mutableStateOf<FloatArray?>(null)
 
-    fun record() { lastTake = null; tappedTempo = null; mic.start(); recording = true }
+    /** The last take is being played back. */
+    var listening by mutableStateOf(false)
+        private set
+
+    // the microphone must not hear the last take played back
+    fun record() { engine.stopListening(); lastTake = null; tappedTempo = null; mic.start(); recording = true }
+
+    /** The last take as it was recorded, once, through the same way out as everything else; nothing is made of it yet. */
+    fun listenToTake() {
+        val t = lastTake ?: return
+        if (!quiet) audio.start()
+        engine.listen(t)
+        listening = true
+    }
+
+    fun stopListening() = engine.stopListening()
+
+    /** The take is let go (or something was made of it). */
+    fun dropTake() { engine.stopListening(); lastTake = null }
 
     fun stopRecording() {
         val samples = mic.stop()

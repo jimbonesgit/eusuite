@@ -39,7 +39,8 @@ internal fun EndGentleAsk(block: AppBlocks.Block, pauseFrom: Long, onEnd: () -> 
         title = { Text("End “${block.routineName}” now?") },
         text = {
             Text(
-                "Everything it keeps closed opens again, and eumeter's record will say this block was ended early. " +
+                if (BlockTrial.isTrial(block)) "The test stops here. Left alone, it ends by itself in a few seconds."
+                else "Everything it keeps closed opens again, and eumeter's record will say this block was ended early. " +
                     "Left alone, it ends by itself at ${Blocks.hhmm(block.endAt)}.",
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             )

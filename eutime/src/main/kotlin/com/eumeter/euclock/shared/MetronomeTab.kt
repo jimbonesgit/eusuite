@@ -55,6 +55,9 @@ interface Metronome {
     fun setInterval(micros: Long)
     /** 0..1, beside whatever else is sounding. */
     fun setVolume(volume: Float)
+    /** Whether this device can ask other sound to go quieter while it ticks (the phone can). */
+    val canQuieten: Boolean get() = false
+    fun setQuieten(on: Boolean) {}
 }
 
 /**
@@ -105,8 +108,14 @@ fun ColumnScope.MetronomeTab(metronome: Metronome, onStarted: () -> Unit = {}) {
         Column(Modifier.widthIn(max = 360.dp)) {
             EuLabel("Volume", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
             Slider(value = s.volume, onValueChange = { metronome.setVolume(it) }, valueRange = 0f..1f)
-            Text("It plays over whatever else is sounding and leaves that as it is. Nothing is recorded.",
+            Text(if (s.quieten) "It plays over whatever else is sounding. Nothing is recorded."
+                else "It plays over whatever else is sounding and leaves that as it is. Nothing is recorded.",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            if (metronome.canQuieten) {
+                Spacer(Modifier.height(8.dp))
+                com.eumeter.look.EuSwitchRow("Lower other sound while it ticks", s.quieten, { metronome.setQuieten(it) },
+                    about = "Music and videos are asked to go quieter while the metronome runs, and come back when it stops. Some apps pause instead.")
+            }
         }
     }
 }

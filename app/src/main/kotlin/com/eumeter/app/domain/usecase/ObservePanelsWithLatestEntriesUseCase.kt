@@ -17,6 +17,8 @@ import com.eumeter.app.domain.repository.PanelRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import com.eumeter.app.ui.toPanelMetric
 import com.eumeter.app.data.local.entity.asEntry
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -50,29 +52,48 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
         enriched: List<PanelWithMetrics>,
         entriesByMetric: Map<Long, List<MetricEntry>>,
         now: Long,
+        /** A metric that is on no tile, judged by this engine as a tile of its own would be. */
+        enrichLoose: (Metric) -> PanelWithMetrics,
     ): List<PanelWithMetrics> {
         val key = com.eumeter.ui.model.TileChannels.KEY
+        // A metric's look is in its config; a compound tile's own look is in its displayConfig.
         fun any(p: PanelWithMetrics): Boolean =
-            p.metrics.any { it.config?.contains(key) == true } || p.childPanels.any(::any)
+            p.panel.displayConfig.contains(key) || p.metrics.any { it.config?.contains(key) == true } || p.childPanels.any(::any)
         if (enriched.none(::any)) return enriched
         // A metric is named across devices by its uid; the domain model does not carry it.
         val uids = metricRepository.getMetricUids()
         val entryCache = HashMap<Long, List<com.eumeter.ui.model.PanelEntry>>()
+        val shared = enriched.map { it.toPanelWithContent() }
+        // The record's other metrics are read only when some look follows one that is on no tile.
+        val others = if (com.eumeter.ui.model.tilesFollowOffTile(shared) { uids[it.id] }) tileOthers(enrichLoose, activeOnly = false) else null
         val looked = com.eumeter.ui.model.applyTileLooks(
-            panels = enriched.map { it.toPanelWithContent() },
+            panels = shared,
             entriesOf = { id -> entryCache.getOrPut(id) { (entriesByMetric[id] ?: emptyList()).map { it.toPanelEntry() } } },
             now = now,
             goalExprEvaluator = tileEvaluator,
             uidOf = { uids[it.id] },
+            others = others,
         )
         fun back(mine: PanelWithMetrics, theirs: com.eumeter.ui.model.PanelWithContent): PanelWithMetrics =
-            if (theirs.metricFill.isEmpty() && theirs.metricSaturation == mine.metricSaturation && mine.childPanels.none(::any)) mine
+            if (theirs.metricFill.isEmpty() && theirs.tileLook == null && theirs.metricSaturation == mine.metricSaturation && mine.childPanels.none(::any)) mine
             else mine.copy(
                 metricSaturation = theirs.metricSaturation,
                 metricFill = theirs.metricFill,
+                tileLook = theirs.tileLook,
                 childPanels = mine.childPanels.zip(theirs.childPanels).map { (m, t) -> back(m, t) },
             )
         return enriched.zip(looked).map { (m, t) -> back(m, t) }
+    }
+
+    /**
+     * Every metric of the record in the order they were made, for a tile look
+     * that follows one sitting on no tile (ui-core TileOthers). Each is judged
+     * only when a look reads it, by this engine, as a tile of its own.
+     */
+    private suspend fun tileOthers(enrichLoose: (Metric) -> PanelWithMetrics, activeOnly: Boolean): com.eumeter.ui.model.TileOthers {
+        val all = (if (activeOnly) metricRepository.observeActive() else metricRepository.observeAll()).first().sortedBy { it.id }
+        val byId = all.associateBy { it.id }
+        return com.eumeter.ui.model.TileOthers(all.map { it.toPanelMetric() }) { pm -> byId[pm.id]?.let { enrichLoose(it).toPanelWithContent() } }
     }
 
     operator fun invoke(): Flow<List<PanelWithMetrics>> =
@@ -604,9 +625,18 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 
             val enriched = panels.map { pwm -> enrichPanel(pwm) }
             // What another tile's look may follow (the look editor asks when opened).
+            val enrichLoose: (Metric) -> PanelWithMetrics = { m ->
+                enrichPanel(PanelWithMetrics(
+                    com.eumeter.app.domain.model.Panel(id = -1, gridCol = 0, gridRow = 0), listOf(m), metricPositions = mapOf(m.id to 0),
+                ))
+            }
             com.eumeter.ui.model.TileChoices.source = {
                 val uids = metricRepository.getMetricUids()
-                com.eumeter.ui.model.tileChoicesOf(enriched.map { it.toPanelWithContent() }) { uids[it.id] }
+                // The tiles in place order, then the record's live metrics that are on no tile.
+                com.eumeter.ui.model.tileChoicesOf(
+                    enriched.map { it.toPanelWithContent() },
+                    metricRepository.observeActive().first().sortedBy { it.id }.map { it.toPanelMetric() },
+                ) { uids[it.id] }
             }
             // A metric as it stands now, for the composer's live tile: nothing is
             // converted until a composer asks, and then only that metric's entries.
@@ -617,9 +647,21 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     enriched.map { it.toPanelWithContent() },
                     { m -> cache.getOrPut(m) { (entriesByMetric[m] ?: emptyList()).map { it.toPanelEntry() } } },
                     tileEvaluator,
+                    tileOthers(enrichLoose, activeOnly = false),
                 ) { uids[it.id] }(id)
             }
-            withTileLooks(enriched, entriesByMetric, now)
+            // The same for a compound tile, by its panel's id.
+            com.eumeter.ui.model.TileChoices.livePanel = { id ->
+                val uids = metricRepository.getMetricUids()
+                val cache = HashMap<Long, List<com.eumeter.ui.model.PanelEntry>>()
+                com.eumeter.ui.model.tilePanelLiveOf(
+                    enriched.map { it.toPanelWithContent() },
+                    { m -> cache.getOrPut(m) { (entriesByMetric[m] ?: emptyList()).map { it.toPanelEntry() } } },
+                    tileEvaluator,
+                    tileOthers(enrichLoose, activeOnly = false),
+                ) { uids[it.id] }(id)
+            }
+            withTileLooks(enriched, entriesByMetric, now, enrichLoose)
         }
             // REUSE WHAT DID NOT CHANGE. Every emission is compared to the
             // last one twice — by the StateFlow it lands in and by Compose

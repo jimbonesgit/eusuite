@@ -1058,15 +1058,27 @@ had only a long press has a menu; every app has launcher shortcuts.
   stopwatch and timer by default".
 - **U102** eumaps' interface in other languages: about 600 strings in 8
   files; several days plus the translations.
-- **U114, U116** a vibration setting (lives in the ring service) and ring
-  sound out from behind "More" (eumeter's shared alarm fields); a number
-  keyboard for the full editor's time box (ui-core's `QuietField`).
-- euview: crop and "set as" for pictures, CSV cell editing, a larger edit
-  limit. Desktop euview: audio / video, HEIC / AVIF, animated pictures.
-- euhome: a "test blocking" button, battery-optimisation guidance, one "turn
-  everything off". eumeter's own End for a gentle block still ends it at
-  once (it is in `app/`), and eumeter's words for a stalled blocking service
-  still say "switched off".
+- A number keyboard for the full editor's time box (ui-core's
+  `QuietField`). (**U114**, the vibration setting, is built: 2026-12-06,
+  eutime Settings › "Vibrate when ringing", eutime's own ring only.
+  **U116** is built, 2026-12-06, compiled and unit-tested, never on a
+  device: the ring sound is one quiet row in the plain form of an alarm and
+  of a countdown, in eumeter's editor and eutime's, wherever the host has a
+  picker; its ✕ goes back to Random. "More" no longer lists it, since its
+  entry could only show a row already on screen; the message stays behind
+  "More".)
+- euview: CSV cell editing, a larger edit limit. Desktop euview: audio /
+  video, HEIC / AVIF. (Built 2026-12-06: picture crop on the phone; animated
+  GIF / WebP playing on the desktop. "Use as…" was already there.)
+- euhome: eumeter's own End for a gentle block still ends it at once (it is
+  in `app/`). (Built 2026-12-06, compiled and unit-tested, never on a phone:
+  eumeter's routine note now tells a blocking service that is switched on
+  but not answering from one that is off, and says to switch “euhome · App
+  blocking” off and on again under Accessibility: `Routines.blockNotKeptNote`,
+  from euhome's answer and the Accessibility switch eumeter already reads.)
+  (Built 2026-12-06, compiled and unit-tested, never run on a
+  phone: "Test blocking…" and the battery-optimisation row under App
+  blocking, and "Turn everything off" at the foot of euhome's page.)
 - Part 6 (expected and absent) is otherwise as listed.
 
 ### Waiting on Jim

@@ -169,7 +169,8 @@ private fun run(args: Array<String>) = application {
             // a folder's tab dragged out of the strip, or "Move to…": it goes to that family app (docs/SHARED_TABS.md §13)
             extras.ownDrag = { i -> Modifier.tabDragOut("own$i", { extras.ownLink(i)?.let { (link, title) -> ownerTabs.drag(ownerTabs.idOf(link), link, title) } }, me = "eufiles") {
                 extras.dragsEnded++ } }
-            extras.ownMenu = { i -> moveTo(i, extras, host) + if (!com.eumeter.desk.X11.possible()) emptyList() else listOf((if (oneBar.value) "Use the system's title bar" else "Tabs in the title bar") to {
+            // a tab's own acts first (Duplicate, Close, Close other tabs: ui-core TabActs), then where it may go
+            extras.ownMenu = { i -> host.tabActs.menu(i) + moveTo(i, extras, host) + if (!com.eumeter.desk.X11.possible()) emptyList() else listOf((if (oneBar.value) "Use the system's title bar" else "Tabs in the title bar") to {
                 com.eumeter.desk.BarPref.set("eufiles", system = oneBar.value); hostTabs?.givingBack(); remade.value = true; oneBar.value = !oneBar.value }) }
             if (oneBar.value) { extras.bar = com.eumeter.look.desk.EuWindowBar.mover(window); extras.end = { com.eumeter.look.desk.EuWindowButtons(window, close) } }
             onDispose { if (hostTabs === tabsHere) hostTabs = null; tabsHere.stop() }

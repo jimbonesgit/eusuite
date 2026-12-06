@@ -590,6 +590,14 @@ fun PanelEditSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // The tile's own colour and bar (docs/TILE_COLOUR_CHANNELS.md): the editor every tile has.
+                    // Written on its own, as the built goal is; untouched, nothing is stored and the face is as ever.
+                    Spacer(Modifier.height(8.dp))
+                    com.eumeter.ui.panel.CompoundTileLookEditor(
+                        displayConfig = panel.displayConfig,
+                        panelId = panel.id,
+                        onDisplayConfigChange = onDisplayConfigChange,
+                    )
                 }
                 HorizontalDivider()
             }

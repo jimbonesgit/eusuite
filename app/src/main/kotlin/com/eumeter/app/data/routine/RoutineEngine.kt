@@ -62,6 +62,14 @@ import javax.inject.Singleton
  * on two devices, records one row — and a ledger of firings already run
  * keeps a re-delivery from asking twice.
  *
+ * EUMETER'S OWN EVENTS (R3): a timer's countdown ending, a reminder marked
+ * done, an entry recorded reach this engine through [RoutineEvents], told
+ * by the paths where they happen on this phone. Each is its own slot (the
+ * timer and its end, the completion row, the entry). An entry a routine
+ * itself records may start routines too, inside the same firing and under
+ * its guard (Routines.startedByRecordIn): never the one that wrote it,
+ * never round a ring, never deeper than "run another routine" goes.
+ *
  * NOTHING DESTROYS (§5.4): a routine only adds entries and asks.
  */
 @Singleton
@@ -81,6 +89,7 @@ class RoutineEngine @Inject constructor(
 
     init {
         AlarmAnswers.listener = { answer -> scope.launch { runCatching { onAlarmAnswered(answer) } } }
+        RoutineEvents.listener = { event -> if (wanted(event)) scope.launch { runCatching { onEvent(event) } } }
     }
 
     /** From app start: arm the next signal, and re-arm whenever the routines change. */
@@ -277,6 +286,66 @@ class RoutineEngine @Inject constructor(
         }
     }
 
+    /** Could [e] start anything? Judged from memory alone, on the teller's thread: most entries start nothing and cost nothing. */
+    private fun wanted(e: RoutineEvents.Event): Boolean {
+        // a routine's own row is followed inside its firing ([record]), where its callers are known
+        if (e is RoutineEvents.Event.Recorded && (e.isBackfill || SyncStamp.isRoutineUid(e.uid))) return false
+        return store.routines.value.any { r ->
+            r.enabled && r.isGeneral && r.triggers.any { t ->
+                when (e) {
+                    is RoutineEvents.Event.TimerEnded -> t is RoutineTrigger.Timer
+                    is RoutineEvents.Event.ReminderDone -> t is RoutineTrigger.Reminder
+                    is RoutineEvents.Event.Recorded -> t is RoutineTrigger.Recorded
+                }
+            }
+        }
+    }
+
+    /**
+     * A timer ended, a reminder was marked done, something was recorded
+     * (R3): the routines it starts run through [fire], like any other
+     * firing. Only what is in the general record starts one (§5.3), and
+     * nothing long past (a signal that came very late, a row dated another
+     * day): the half hour a late time slot gets.
+     */
+    private suspend fun onEvent(e: RoutineEvents.Event) = mutex.withLock {
+        val now = System.currentTimeMillis()
+        val zone = zone()
+        when (e) {
+            is RoutineEvents.Event.TimerEnded -> {
+                if (now - e.endAt > LATE_LIMIT_MS) return@withLock
+                val (metric, uid) = generalOf(e.metricId) ?: return@withLock
+                if (metric.inputType != Metric.InputType.TIMER) return@withLock
+                val date = Instant.ofEpochMilli(e.endAt).atZone(zone).toLocalDate()
+                store.routines.value.filter { Routines.startedByTimer(it, uid) }
+                    .forEach { r -> runCatching { fire(r, e.endAt, date, Routines.timerSlotLabel(uid, e.endAt), direct = MainActivity.inFront) } }
+            }
+            is RoutineEvents.Event.ReminderDone -> {
+                val (metric, uid) = generalOf(e.metricId) ?: return@withLock
+                if (metric.inputType != Metric.InputType.REMINDER) return@withLock
+                val date = Instant.ofEpochMilli(e.at).atZone(zone).toLocalDate()
+                store.routines.value.filter { Routines.startedByReminder(it, uid) }
+                    .forEach { r -> runCatching { fire(r, e.at, date, Routines.reminderSlotLabel(e.entryUid), direct = MainActivity.inFront) } }
+            }
+            is RoutineEvents.Event.Recorded -> {
+                if (!Routines.recordFires(e.isBackfill, e.at, now, LATE_LIMIT_MS)) return@withLock
+                val metricUid = catalog.uidOf(e.metricId) ?: return@withLock
+                if (store.routines.value.none { Routines.startedByRecord(it, metricUid) }) return@withLock
+                val (metric, _) = catalog.generalMetric(metricUid) ?: return@withLock
+                if (!Routines.recordable(panelType(metric))) return@withLock
+                val entryUid = e.uid ?: metricRepository.getEntryById(e.entryId)?.uid ?: return@withLock
+                val date = Instant.ofEpochMilli(e.at).atZone(zone).toLocalDate()
+                Routines.startedByRecordIn(store.routines.value, metricUid, emptyList())
+                    .forEach { r -> runCatching { fire(r, e.at, date, Routines.recordSlotLabel(entryUid), direct = MainActivity.inFront, startedBy = metricUid) } }
+            }
+        }
+    }
+
+    private suspend fun generalOf(metricId: Long): Pair<Metric, String>? = catalog.generalMetric(catalog.uidOf(metricId))
+
+    private fun panelType(m: Metric): com.eumeter.ui.model.PanelInputType =
+        runCatching { com.eumeter.ui.model.PanelInputType.valueOf(m.inputType.name) }.getOrDefault(com.eumeter.ui.model.PanelInputType.SPACER)
+
     /**
      * Runs [routine]'s steps in order for one firing. [direct] = eumeter is
      * in front (an alarm was just answered on its screen).
@@ -286,10 +355,12 @@ class RoutineEngine @Inject constructor(
      * that it was looked at. [byHand] (Run now, its tile) runs regardless:
      * the press is the person's own word. A routine another one runs
      * ([chain] = its callers) is judged like any other firing.
+     * [startedBy]: the metric whose being recorded began this firing (R3),
+     * so an Ask for that very metric is skipped (Routines.askSkipped).
      */
     private suspend fun fire(
         routine: Routine, at: Long, date: LocalDate, slot: String, direct: Boolean,
-        byHand: Boolean = false, chain: List<String> = emptyList(),
+        byHand: Boolean = false, chain: List<String> = emptyList(), startedBy: String? = null,
     ) {
         if (!byHand && routine.onlyIf != null && !com.eumeter.ui.routine.Conditions.holds(routine.onlyIf, facts(routine, at))) return
         com.eumeter.ui.routine.RoutineRuns.mark(routine.uid, System.currentTimeMillis())
@@ -299,10 +370,10 @@ class RoutineEngine @Inject constructor(
                 // RUN ANOTHER ROUTINE (§11.1): on, general, still here; never one already running in this firing, never too deep.
                 is RoutineStep.Run -> runCatching {
                     if (Routines.mayRun(here, step.routineUid)) store.get(step.routineUid)?.takeIf { it.enabled && it.isGeneral }
-                        ?.let { fire(it, at, date, slot, direct, byHand = false, chain = here) }
+                        ?.let { fire(it, at, date, slot, direct, byHand = false, chain = here, startedBy = startedBy) }
                 }
-                is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot) }
-                is RoutineStep.Ask -> runCatching { ask(routine, step, slot, direct) }
+                is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot, direct, here) }
+                is RoutineStep.Ask -> runCatching { if (!Routines.askSkipped(step, startedBy)) ask(routine, step, slot, direct) }
                 is RoutineStep.BlockApps -> runCatching { block(routine, step, at, slot) }
                 is RoutineStep.HideClock -> runCatching { hideClock(step, at) }
                 is RoutineStep.Unknown -> Unit
@@ -389,16 +460,20 @@ class RoutineEngine @Inject constructor(
         val reply = com.eumeter.app.data.launcher.Euhome.startBlock(context, b)
         val title = routine.name.ifBlank { "Routine" }
         val id = (("block" + routine.uid + step.id).hashCode() and 0x0FFFFFFF) or 0x20000000
-        val why = when {
-            reply == null -> "Blocking apps needs euhome, which isn't on this phone (or is too old)."
-            !reply.getBoolean("ready", false) -> "euhome's App blocking is switched off, so nothing was blocked. Turn it on in euhome."
-            else -> null
-        }
+        // off, and on-but-not-answering (Android dropped the service), are two things with two remedies (Routines.blockNotKeptNote)
+        val ready = reply?.getBoolean("ready", false) == true
+        val why = Routines.blockNotKeptNote(
+            reached = reply != null, ready = ready,
+            switchedOn = !ready && reply != null && com.eumeter.app.data.launcher.Euhome.blockingOn(context),
+        )
         if (why != null) postRoutineNote(context, id, "$title: apps not blocked", why)
     }
 
-    private suspend fun record(routine: Routine, step: RoutineStep.Record, at: Long, date: LocalDate, slot: String) {
-        val (metric, _) = catalog.generalMetric(step.metricUid) ?: return
+    private suspend fun record(
+        routine: Routine, step: RoutineStep.Record, at: Long, date: LocalDate, slot: String,
+        direct: Boolean = false, chain: List<String> = listOf(routine.uid),
+    ) {
+        val (metric, metricUid) = catalog.generalMetric(step.metricUid) ?: return
         val uid = SyncStamp.routineFireUid(routine.uid, step.id, slot)
         if (metricRepository.getEntryByUidIncludingDeleted(uid) != null) return
         val v = RoutineValues.valueFor(step, metric, routine, at, date, zone()) { metricRepository.getLatestEntry(metric.id) }
@@ -413,6 +488,15 @@ class RoutineEngine @Inject constructor(
             resolvedSession = ResolvedSession(null),
         )
         store.addRecent(RoutineStore.Recent(routine.uid, uid, metric.name.ifBlank { "Metric" }, v.describe, System.currentTimeMillis()))
+        // WHAT A ROUTINE RECORDS MAY START ROUTINES (R3), here, inside this
+        // firing, where its callers are known: never one already running in
+        // it (so never this one again), never too deep. The row was written
+        // once (the check above), so this is reached once per firing.
+        if (Routines.recordable(panelType(metric))) {
+            Routines.startedByRecordIn(store.routines.value, metricUid, chain).forEach { r ->
+                runCatching { fire(r, at, date, Routines.recordSlotLabel(uid), direct, chain = chain, startedBy = metricUid) }
+            }
+        }
     }
 
     private suspend fun ask(routine: Routine, step: RoutineStep.Ask, slot: String, direct: Boolean) {

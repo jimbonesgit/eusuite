@@ -1,14 +1,18 @@
 # eureferences — notes
 
 Status: **the core is built and unit-tested; nothing else exists**
-(2026-12-04). `eureferences-core` is a plain-Kotlin module with no screen: it
-reads citations and reference lists by rule, matches them both ways, holds a
-library (BibTeX, CSL-JSON, RIS files), resolves loose references, writes five
-styles and proposes corrections. Tested only by its own unit tests on invented
-samples (90 tests, `scripts/gb :eureferences-core:test`), never on a real
+(2026-12-04, second round 2026-12-06). `eureferences-core` is a plain-Kotlin
+module with no screen: it reads citations and reference lists by rule, matches
+them both ways, holds a library (BibTeX, CSL-JSON, RIS files, or the person's
+Zotero read live), resolves loose references, writes six styles (with their
+italics marked for a host that can set them), proposes corrections, and
+writes a library back out as CSL-JSON or BibTeX. Tested only by its own unit
+tests on invented samples and hand-written fixtures (123 tests,
+`scripts/gb :eureferences-core:test`), never against a real Zotero or a real
 manuscript. Not built: any app or screen, the euoffice integration, the
-Google Docs and Word add-ons, a live Zotero connection. The Crossref client is
-written but has never spoken to Crossref (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
+Google Docs and Word add-ons, a library store of our own. The Crossref client
+and the Zotero library are written but have never spoken to Crossref or to
+Zotero (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
 growing dots ("i like r14, is clever"), chosen from round 2
 (`docs/marks/eureferences-candidates-2.png`; he took none of round 1, R1 to
 R8: "always some icon element, some dots playing a role"). Its source is
@@ -52,7 +56,7 @@ which work is meant and puts it right, in the text and in the bibliography.
   add-ons for Google Docs and Word, because the matching is useful to people
   who will never use the rest of the family.
 
-## What is built (2026-12-04)
+## What is built (2026-12-04, 2026-12-06)
 
 `eureferences-core/` (package `com.eumeter.eureferences`), pure JVM, no
 dependencies at all (it has its own small JSON reader), so euoffice, a desktop
@@ -62,27 +66,40 @@ app or a phone app can each take it as it is. Rules only, no AI.
 |---|---|
 | `Model.kt` | `Person`, `Work` (authors, year, title, container, volume, issue, pages, DOI, URL, publisher…). |
 | `Names.kt` | Names made comparable: accents, particles (van, de, von), ü = ue, a "near miss" (a letter or two off); author lists in every common order. |
-| `InText.kt` | Citations in running text: author–date in brackets and in the sentence ("Smith and Jones (2019, p. 4)"), several per bracket, 2019a/b, numbered ([1], [2–4], [1, 3], [3, p. 14], superscripts, ^1), keys (`@smith2019`, `[@a; @b, p. 4]`, `\cite{a,b}`). |
+| `InText.kt` | Citations in running text: author–date in brackets and in the sentence ("Smith and Jones (2019, p. 4)"), several per bracket, 2019a/b, numbered ([1], [2–4], [1, 3], [3, p. 14], superscripts, ^1), keys (`@smith2019`, `[@a; @b, p. 4]`, `\cite{a,b}`). With what the list and the library know (`ReadHints`, filled in by the matcher), also: numbers in round brackets "(1)", "(2–4)", "(3, p. 14)"; MLA's "(Tanaka 14)", "(Brandt, Ledger 201)", "(Tanaka)" and the page alone "(14)"; a family name of several words in the sentence ("García Márquez (2019)"); and an `@name` in prose only when it is a known key. See "What is only read with the list to go by". |
 | `RefList.kt` | Finds the list under its heading (English, French, German, Japanese) and reads each entry into fields: APA, Harvard, Chicago author-date, Vancouver, IEEE, MLA; an unknown shape gives what could be found plus the raw text. |
-| `Matcher.kt` | Citation → entry and entry → citations, and the report (below). |
-| `Library.kt` | `ReferenceLibrary` (works, by key, by DOI, by words), `ListLibrary`, importers `BibTex`, `CslJson` (what Zotero exports), `Ris`. |
+| `Matcher.kt` | Citation → entry and entry → citations, and the report (below). It works out what the reader may safely read from the list it found (`hints`). |
+| `Library.kt` | `ReferenceLibrary` (works, by key, by DOI, by words), `ListLibrary` (`load` and `save` a file by its ending), importers `BibTex`, `CslJson` (what Zotero exports), `Ris`; writers `CslJson.write` and `BibTex.write`, each read back to the same works. |
+| `Zotero.kt` | `ZoteroLibrary`: the person's own Zotero as a `ReferenceLibrary`, read live from Zotero's local API through an injected `ZoteroFetch`; `ZoteroUnavailable` says in plain words why it could not be read; `ZoteroLocal` is the one fetch that opens the localhost connection. |
+| `Json.kt` | The core's own small JSON reader and writer (no dependency). |
 | `Resolver.kt` | A loose reference ("Smith 2019", a key, a DOI, a few title words) → the one work, or the candidates when unsure. |
-| `Format.kt` | A work as a citation and as a list entry in APA 7, Harvard, Chicago author-date, Vancouver, IEEE. |
-| `Corrections.kt` | `propose(text, library, style)` → a list of edits (span, old, new, reason); `apply(text, edits)` applies exactly the edits passed in and refuses stale or overlapping ones. Nothing is ever applied by itself. |
+| `Format.kt` | A work as a citation and as a list entry in APA 7, Harvard, Chicago author-date, MLA 9, Vancouver, IEEE. `entry` is plain text; `entryStyled` is the same text as a `Styled` (text + the ranges in italics). `NumberForm`: a numeric style's numbers as [1], (1) or ¹. |
+| `Corrections.kt` | `propose(text, library, style, numberForm)` → a list of edits (span, old, new, reason, and the italics of the new text); `apply(text, edits)` applies exactly the edits passed in and refuses stale or overlapping ones. Nothing is ever applied by itself. |
 | `Lookup.kt` | `WorkLookup` (by DOI; by title + author + year), `Compare` (differences → proposed field corrections, taken one by one), `CrossrefLookup` for api.crossref.org. |
-| `Check.kt` | The check from a terminal. |
+| `Check.kt` | The check from a terminal (`runCheck` is the same without the terminal, for tests). |
 
 ### Running the check
 
     scripts/gb :eureferences-core:jar
     java -cp eureferences-core/build/libs/eureferences-core.jar:<kotlin-stdlib.jar> \
-      com.eumeter.eureferences.CheckKt <text file> [library.bib|.json|.ris] \
-      [--style=apa|harvard|chicago|vancouver|ieee] [--entries]
+      com.eumeter.eureferences.CheckKt <text file> [library.bib|.json|.ris | --zotero] \
+      [--style=apa|harvard|chicago|mla|vancouver|ieee] \
+      [--numbers=square|round|superscript] [--entries]
 
 It prints the report; with a library, also the corrections it would propose
-(it never changes the file and never touches a network). `--entries` lists
-every entry as the fields it was read into, to see what the rules made of it.
-The text file is plain text or Markdown: reading .docx/.odt is the host's job.
+(it never changes the file). `--entries` lists every entry as the fields it
+was read into, to see what the rules made of it. `--numbers` says how a
+numeric style sets its numbers, [1], (1) or ¹; without it, numbers already in
+the text stay as written and new ones go in square brackets. The text file is
+plain text or Markdown: reading .docx/.odt is the host's job.
+
+**The network.** The check opens no connection of any kind, with one
+exception that has to be asked for by name: `--zotero` takes the library
+from the person's own Zotero on the same computer (localhost only, read
+only; next section) instead of from a file. Without that word nothing is
+ever asked of Zotero, and no public service is asked anything in any case.
+If Zotero is closed, or its switch is off, the check says so and stops.
+`--zotero` has never been run: see the honest note below.
 
 ### What each line of the report means
 
@@ -102,31 +119,137 @@ The text file is plain text or Markdown: reading .docx/.odt is the host's job.
 
 ### Zotero, and the one connection
 
-Today the Zotero route is a file: Zotero's own export (CSL JSON, BibTeX or
-RIS) read into a `ListLibrary`. No live connector is written. euoffice
-(`docs/EUOFFICE.md` §4, §4.1) talks to the person's own Zotero on the same
-computer: Zotero 7's local API at `http://localhost:23119/api/`, user id `0`,
+Two routes, the same works either way. **A file**: Zotero's own export (CSL
+JSON, BibTeX or RIS) read into a `ListLibrary`. **Live** (written
+2026-12-06): `ZoteroLibrary`, one more `ReferenceLibrary`, over the
+connection euoffice already uses (`docs/EUOFFICE.md` §4, §4.1), not a second
+design: Zotero 7's local API at `http://localhost:23119/api/`, user id `0`,
 no key, once "Allow other applications on this computer to communicate with
-Zotero" is on; with Zotero's web API and the person's key as the fallback;
-citations stored in the document as Zotero's own fields. A live library here
-should be one more `ReferenceLibrary` over that same local API (its items
-come as CSL-JSON with `format=csljson`, which `CslJson` already reads), and
-the corrections should be able to write Zotero's fields in euoffice rather
-than plain text, so a document stays live for Zotero's Word and LibreOffice
-plugins. That is one connection for both, not a second.
+Zotero" is on. Nothing leaves the computer and nothing is written to Zotero.
+
+- **What it asks.** `GET users/0/items/top?format=csljson&sort=dateAdded&direction=asc&limit=100&start=N&v=3`,
+  a page of 100 at a time, until the count in Zotero's `Total-Results`
+  header is reached (or, if Zotero sends none, until a page comes back
+  short). Plain requests with no key and no header of ours but a generic
+  program name, as euoffice's probe (`items/top?limit=1&v=3`, which
+  `ZoteroLibrary.unavailable` also asks). Items come as CSL-JSON, which
+  `CslJson` already reads; a note or attachment standing alone is skipped.
+- **Read once, then held.** `ZoteroLibrary.open(fetch)` reads the library and
+  keeps it; `refresh()` reads it again and keeps the old one if Zotero has
+  gone. Only the person's own library (`users/0`), not group libraries.
+- **A work's key** is the item's citation key when Zotero gives one, else
+  what Zotero gives as the item's id (the item's own address,
+  `http://zotero.org/users/…/items/ABCD2345`), which is what a host needs to
+  write a live Zotero field; `byKey("ABCD2345")` finds it too.
+- **When it cannot be read**, `ZoteroUnavailable` carries a reason and a
+  sentence to show as it is: Zotero is not running (nothing answers); the
+  allow-other-applications switch is off (Zotero answers 403), with where
+  the switch is; something answers but has no library API (404: a Zotero
+  older than 7); anything else.
+- **The fetch is injected** (`ZoteroFetch`: an address in, status + body +
+  `Total-Results` out, null for "nothing answered"). Tests pass hand-written
+  fixtures in Zotero's shape. `ZoteroLocal` is the one real fetch; it refuses
+  any address that is not `http://localhost:23119/api/…`, and the only thing
+  that ever calls it is the check with `--zotero` (or a host that chooses to).
+
+**Honest note.** This was written from Zotero's documentation and from what
+euoffice's notes say of the same API, and tested on invented fixtures only.
+It has never spoken to a real Zotero: that Zotero answers `format=csljson`
+on the local API as `{"items": […]}`, that it sends `Total-Results` there,
+that a closed switch is a 403, and what exactly an item's `id` looks like are
+all still to be seen on the first real run (`--zotero`, on Jim's word).
+Zotero's web API with the person's key (euoffice's fallback) is not wired in
+here; it would be one more `ZoteroFetch`.
+
+Still to do on the euoffice side, not here: the corrections writing Zotero's
+own fields in the document rather than plain text, so a document stays live
+for Zotero's Word and LibreOffice plugins. One connection for both.
+
+### A library of our own: what exists, what is Jim's call
+
+No store is built: whether the "homebrew" library is a new store or the
+family's list of works shared with eubooks is not settled (below). What
+exists whatever he decides is the way in and out: `ListLibrary.load(file)`
+and `ListLibrary.save(file)` (`.bib` as BibTeX, anything else as CSL-JSON),
+on `CslJson.write` and `BibTex.write`. A library written to CSL-JSON and
+read back is the same works, field for field (the year letter goes in CSL's
+`year-suffix`, "author list cut short" in CSL's `custom` object); BibTeX
+likewise, except that a work with no key is given one ("okafor2019") and a
+work of no stated type is written `@misc`.
+
+### Italics, without choosing a format
+
+`Formatter.entryStyled` gives an entry as a `Styled`: the plain text, exactly
+as `entry` gives it, and the ranges of it a style sets in italics (the
+journal, in APA with its volume; the title of a book, report or thesis; the
+book a chapter sits in; nothing in Vancouver). `Styled.runs()` gives the same
+as pieces, each italic or not. Every `Edit` that writes an entry carries the
+italics of its new text (`Edit.italics`, `Edit.styled()`), so euoffice or an
+add-on can set real italics and a plain-text host can ignore them. Citations
+in the text carry none (an MLA short title of a book would want them: not
+done).
+
+### What is only read with the list to go by
+
+Some shapes are citations in one document and ordinary prose in another, so
+the reader is only allowed them when the document's own list (or the
+library) says so. `InText.read(text)` alone reads none of these;
+`Matcher.check` works out the permission and passes it on.
+
+- **Numbers in round brackets**, "(1)", "(2–4)", "(1, 3)", "(3, p. 14)":
+  only when the list is numbered, the document cites in no square bracket,
+  and every number in the bracket is a label of the list. Even then a
+  bracket is left alone when it stands like something else: an item of an
+  enumeration ("three reasons: (1) cost, (2) time and (3) trust"), the
+  number of an equation, figure, table or step, the start of a line, a line
+  with an "=" in it, or stuck to a word ("f(1)"). The price of that care: a
+  real citation in one of those places (at the start of a hard-wrapped line,
+  or "(1)" straight after a comma and before a word) is not read, and its
+  entry shows up as never cited.
+- **MLA's name and page**, "(Tanaka 14)", "(Brandt and Tanaka 3–5)", "(Okafor
+  et al. 45)", with a short title "(Brandt, Ledger 201)", with no page
+  "(Tanaka)", and the page alone "(14)" when the sentence names exactly one
+  first author of the list: only against an MLA list (not numbered, no entry
+  in an author–date, Vancouver or IEEE shape, and an MLA-shaped entry or the
+  heading Works Cited), and only when the name is the family name of a first
+  author in it. "(Table 4)", "(May 12)", "(Leeds 2)" are not citations. The
+  price: an MLA citation of a work the list lacks is not seen at all, so it
+  is not reported as missing.
+- **A family name of several words in the sentence**, "García Márquez
+  (2019)", "Northern Rivers Health Organization (2020)": read whole only
+  when the list or the library has exactly that family name (accents or
+  not); otherwise the last word is the name, as before.
+- **An `@name` in prose** is a cite key only when the library has the key or
+  it reads as a name and year of the list ("@okafor2019" beside an Okafor
+  entry). `[@key]` and `\cite{key}` are always keys. With no list and no
+  library, a bare `@name` is nobody's key.
 
 ### Known limits (honest list)
 
-- Heuristics, tested on invented samples only. Real lists will show shapes
-  the rules misread; `--entries` is there to find them.
-- Not read: footnote styles (Chicago notes, OSCOLA), MLA's author–page
-  citations "(Smith 45)", numbers in round brackets "(1)". MLA is read in a
-  list but not written.
-- An `@name` in prose that is not an address is taken for a cite key.
-- Two-word family names without a particle are read inside brackets but not
-  in the sentence form ("García Márquez (2019)" reads as Márquez).
-- Output is plain text: no italics (journal and book titles), and Vancouver
-  journal names are not abbreviated (that needs a list of abbreviations).
+- Heuristics, tested on invented samples and hand-written fixtures only,
+  never against a real Zotero or a real manuscript. Real lists will show
+  shapes the rules misread; `--entries` is there to find them.
+- Footnote styles (Chicago notes, OSCOLA) are neither read nor written, on
+  purpose. In plain text a footnote is a mark and a note somewhere else, a
+  later note is "Ibid." or a short form that only means something by its
+  place in the order of notes, and the note itself is the host's object
+  (euoffice's footnote, Word's). Doing it by rule on plain text would be
+  guessing. It belongs with the euoffice side, where footnotes are real.
+- The careful readings have their price, each named under "What is only
+  read with the list to go by": a round-bracket number where an enumeration
+  would stand, and an MLA citation of a work missing from the list, are not
+  seen. A one-digit page alone, "(5)", is not read either.
+- MLA: titles are written as the library has them (MLA's capitals for every
+  main word are not put on by rule), page ranges are written in full, and a
+  second work by the same author keeps the name rather than "---". When
+  another style is turned into MLA the list's heading is left as it is.
+- A superscript number cannot carry a page: asked for superscripts, a
+  citation with a page is written "(2, p. 14)".
+- Italics are marked for list entries only, and Vancouver journal names are
+  not abbreviated (that needs a list of abbreviations).
+- The Zotero library reads the person's own library only (no group
+  libraries), holds it in memory until `refresh()`, and uses `java.net.http`
+  like the Crossref client (a desktop matter in any case).
 - Japanese is best effort: 田中（2019） and （田中, 2019） are read and matched
   to 田中太郎; full-width punctuation inside entries is not.
 - Converting between a numbered and an author–date style proposes the whole
@@ -142,7 +265,8 @@ plugins. That is one connection for both, not a second.
   on public services from Jim's machine while developing:
   `feedback_no_automated_hits_on_public_services`).
 - Whether the "homebrew" library is a new store or simply the family's own
-  list of works shared with eubooks.
+  list of works shared with eubooks. (Reading and writing it as a CSL-JSON
+  or BibTeX file is done either way.)
 - One matching engine in plain Kotlin shared by euoffice and the desktop, and
   what the Google Docs and Word add-ons would need instead (those run in the
   hosts' own add-on systems).
@@ -163,8 +287,11 @@ Raised by the build:
   linked to that entry and reported; a proposal then follows the library. If
   the library is the thing that is wrong, the proposal is wrong too: the
   reason line always says what was changed.
-- Numbered styles are written `[1]` for both IEEE and Vancouver (Vancouver
-  also allows `(1)` and superscripts).
+- Numbered styles are written `[1]` unless asked otherwise (`NumberForm`,
+  `--numbers=`): `(1)` and superscripts are there for Vancouver. Which is
+  the default for Vancouver on screen is open.
+- The first real run against Zotero (`--zotero`) is Jim's to make or to
+  order; until then the live library is fixtures only.
 - In a document, "(Brandt, 2021)" is taken as the work by Brandt alone when
   the library has one, even if it also has Brandt & Tanaka 2021; typed loosely
   ("Brandt 2021") the same case gives both as candidates.

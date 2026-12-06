@@ -155,6 +155,148 @@ object PictureActs {
         }
     }
 
+    // ── crop ────────────────────────────────────────────────────────────────
+
+    /** A picture read for the crop screen: [bitmap] upright and no bigger than the screen needs; [width] × [height] its own size as shown. */
+    class CropLook(val bitmap: Bitmap, val width: Int, val height: Int)
+
+    /** How the camera says the picture was held (EXIF, 1..8); 1 where the file says nothing. */
+    private fun orientationOf(bytes: ByteArray): Int = runCatching {
+        ExifInterface(java.io.ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL).takeIf { it in 1..8 } ?: ExifInterface.ORIENTATION_NORMAL
+
+    /** [bmp] as it is shown under EXIF [orientation] (the matrix the viewer's own decode uses). */
+    private fun upright(bmp: Bitmap, orientation: Int): Bitmap {
+        val m = android.graphics.Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+            else -> return bmp
+        }
+        return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+    }
+
+    private fun cropBytes(src: UriSource): ByteArray {
+        val size = src.size
+        if (size != null && size > MAX_TURN_BYTES) throw IOException("This picture is too big to crop here (${com.eumeter.ui.files.humanSize(size)}).")
+        val bytes = try { src.read(MAX_TURN_BYTES + 1) } catch (e: Exception) { throw IOException("euview can no longer read this picture.") }
+        if (bytes.isEmpty() || bytes.size > MAX_TURN_BYTES) throw IOException("This picture can't be cropped here.")
+        when (format(bytes)) {
+            "jpeg", "png" -> Unit
+            "webp" -> if (android.os.Build.VERSION.SDK_INT < 30) throw IOException("This phone can't rewrite a WebP picture without loss. Open with… another app crops it.")
+            else -> throw IOException("euview crops JPEG, PNG and WebP pictures. For this one, Open with… another app.")
+        }
+        return bytes
+    }
+
+    /** The picture for the crop screen, sampled down to about [maxSide] on its long side. Throws with words to show. Blocking. */
+    fun cropLook(src: UriSource, maxSide: Int = 2048): CropLook {
+        val bytes = cropBytes(src)
+        val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
+        if (b.outWidth <= 0 || b.outHeight <= 0) throw IOException("This picture can't be read.")
+        val o = orientationOf(bytes)
+        var sample = 1
+        while (maxOf(b.outWidth, b.outHeight) / sample > maxSide) sample *= 2
+        try {
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: throw IOException("This picture can't be read.")
+            val (w, h) = Crop.shownSize(b.outWidth, b.outHeight, o)
+            return CropLook(upright(bmp, o), w, h)
+        } catch (e: OutOfMemoryError) {
+            throw IOException("This picture is too large for the phone's memory to crop.")
+        }
+    }
+
+    /**
+     * The picture's bytes cut down to [frame] (Crop: fractions of the
+     * picture as shown). Only the kept part is decoded, at full size, so a
+     * big photo costs the memory of its crop, not of itself. A JPEG is
+     * written as a JPEG again (its pixels are re-encoded once, at high
+     * quality; the cut is stored upright) and KEEPS what its EXIF said: when,
+     * the camera and the shot, the place. A PNG or WebP is written without
+     * loss, as Rotate writes it. The caller writes the result over the file,
+     * after asking, or as a copy. Throws with words to show. Blocking.
+     */
+    fun crop(ctx: Context, src: UriSource, frame: Crop.Frame): ByteArray {
+        val bytes = cropBytes(src)
+        val kind = format(bytes)
+        val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
+        if (b.outWidth <= 0 || b.outHeight <= 0) throw IOException("This picture can't be read.")
+        val o = orientationOf(bytes)
+        val (sw, sh) = Crop.shownSize(b.outWidth, b.outHeight, o)
+        val part = Crop.stored(Crop.pixels(frame, sw, sh), o, b.outWidth, b.outHeight)
+        if (part.w.toLong() * part.h > MAX_TURN_PIXELS) throw IOException("What is kept is still too large to crop here. Make the frame smaller, or Open with… another app.")
+        try {
+            val rect = android.graphics.Rect(part.x, part.y, part.x + part.w, part.y + part.h)
+            @Suppress("DEPRECATION")
+            val region = android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+            val cut = try { region.decodeRegion(rect, BitmapFactory.Options()) } finally { region.recycle() }
+                ?: throw IOException("This picture can't be read.")
+            val out = upright(cut, o)
+            val os = java.io.ByteArrayOutputStream()
+            @Suppress("NewApi")
+            val ok = when (kind) {
+                "jpeg" -> out.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, os)
+                "webp" -> out.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, os)
+                else -> out.compress(Bitmap.CompressFormat.PNG, 100, os)
+            }
+            if (!ok) throw IOException("The cropped picture couldn't be written.")
+            return if (kind == "jpeg") withExifOf(ctx, bytes, os.toByteArray()) else os.toByteArray()
+        } catch (e: OutOfMemoryError) {
+            throw IOException("This picture is too large for the phone's memory to crop.")
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            throw IOException("This picture couldn't be cropped: ${e.message ?: "it can't be read in parts"}.")
+        }
+    }
+
+    /**
+     * [cropped] (a JPEG just written, upright, with no details) given the
+     * details of [original]: every tag in [KEPT_TAGS] the original carries.
+     * The orientation is not among them: the cut is stored upright. A
+     * picture whose details can't be read or rewritten is kept without them
+     * rather than not kept.
+     */
+    private fun withExifOf(ctx: Context, original: ByteArray, cropped: ByteArray): ByteArray {
+        val tmp = File.createTempFile("crop", ".jpg", ctx.cacheDir)
+        return try {
+            tmp.writeBytes(cropped)
+            val from = ExifInterface(java.io.ByteArrayInputStream(original))
+            val to = ExifInterface(tmp.path)
+            var any = false
+            for (tag in KEPT_TAGS) from.getAttribute(tag)?.let { to.setAttribute(tag, it); any = true }
+            if (any) { to.saveAttributes(); tmp.readBytes() } else cropped
+        } catch (e: Exception) { cropped } finally { tmp.delete() }
+    }
+
+    /** What a cropped JPEG keeps of its EXIF: when, who and what took it, how, and where. */
+    internal val KEPT_TAGS: List<String> = listOf(
+        ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
+        ExifInterface.TAG_SUBSEC_TIME, ExifInterface.TAG_SUBSEC_TIME_ORIGINAL, ExifInterface.TAG_SUBSEC_TIME_DIGITIZED,
+        "OffsetTime", "OffsetTimeOriginal", "OffsetTimeDigitized",
+        ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_SOFTWARE, ExifInterface.TAG_ARTIST, ExifInterface.TAG_COPYRIGHT,
+        ExifInterface.TAG_IMAGE_DESCRIPTION, ExifInterface.TAG_USER_COMMENT,
+        "LensMake", "LensModel",
+        ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_ISO_SPEED_RATINGS, ExifInterface.TAG_FOCAL_LENGTH,
+        ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, ExifInterface.TAG_EXPOSURE_BIAS_VALUE, ExifInterface.TAG_EXPOSURE_PROGRAM,
+        ExifInterface.TAG_EXPOSURE_MODE, ExifInterface.TAG_METERING_MODE, ExifInterface.TAG_FLASH, ExifInterface.TAG_WHITE_BALANCE,
+        ExifInterface.TAG_APERTURE_VALUE, ExifInterface.TAG_SHUTTER_SPEED_VALUE, ExifInterface.TAG_BRIGHTNESS_VALUE,
+        ExifInterface.TAG_SCENE_CAPTURE_TYPE, ExifInterface.TAG_DIGITAL_ZOOM_RATIO, ExifInterface.TAG_COLOR_SPACE,
+        ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+        ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF, ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP,
+        ExifInterface.TAG_GPS_PROCESSING_METHOD, ExifInterface.TAG_GPS_IMG_DIRECTION, ExifInterface.TAG_GPS_IMG_DIRECTION_REF,
+        ExifInterface.TAG_GPS_SPEED, ExifInterface.TAG_GPS_SPEED_REF,
+    )
+
+    private const val JPEG_QUALITY = 95
+
     private const val MAX_TURN_BYTES = 64 * 1024 * 1024
     private const val MAX_TURN_PIXELS = 40_000_000L
 

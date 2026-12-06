@@ -128,6 +128,41 @@ class ScreensHarnessTest {
         }
     }
 
+    @Test fun aMovingPicturePlaysPausesAndRestsWhileItsTabIsNotShown() {
+        val gif = TestGif.write(File(tmp, "moving.gif"), listOf(0xD4860A, 0x2A241F, 0x3A7CA5, 0x6B8E23), delayMs = 60)
+        val win = Win(109)
+        assertTrue(win.show(gif))
+        val was = Session.current
+        try {
+            drive(win, "moving-picture") { frames ->
+                val ctl = win.picture
+                fun until(what: String, ok: () -> Boolean) { var n = 0; while (!ok() && n++ < 80) frames(50); assertTrue(what, ok()) }
+                until("it is known to move") { ctl.animated }
+                assertTrue(ctl.playing)                                    // plays by default
+                val seen = HashSet<Int>()
+                until("every frame comes round") { seen += ctl.frame; seen.size == 4 }
+                // Pause holds the frame it is on
+                ctl.togglePlaying(); assertFalse(ctl.playing)
+                frames(150)
+                val held = ctl.frame
+                frames(400); assertEquals(held, ctl.frame)
+                ctl.togglePlaying()
+                until("it runs again") { ctl.frame != held }
+                // another tab is the one shown: this one's picture stops where it is, with nothing running
+                Session.current = Win(110)
+                frames(150)
+                val hidden = ctl.frame
+                frames(400); assertEquals(hidden, ctl.frame)
+                assertTrue(ctl.playing)                                    // not paused: resting
+                Session.current = win
+                until("shown again, it goes on") { ctl.frame != hidden }
+            }
+        } finally { Session.current = was }
+        // a still picture offers no Pause
+        val still = Win(111).also { assertTrue(it.show(png("still.png", 300, 200))) }
+        drive(still, "still-picture") { assertFalse(still.picture.animated) }
+    }
+
     @Test fun aDamagedPdfGetsItsReasonAndNoDeadKeys() {
         val f = File(tmp, "paper.pdf").apply { writeText("%PDF-1.4 nothing real") }
         val win = Win(104)

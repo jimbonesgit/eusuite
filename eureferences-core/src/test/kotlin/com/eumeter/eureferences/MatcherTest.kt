@@ -130,7 +130,7 @@ class MatcherTest {
         // (the word after the year in "brandt2021ledger" is not a year letter, so the list's 2021a is only a loose fit)
         assertEquals(listOf(IssueKind.SUFFIX_UNCLEAR), Matcher.check(text).issues.map { it.kind })
         assertEquals(3, Matcher.check(text).links.size)
-        val missing = Matcher.check(doc("Rain [@nrho2020] and @zzz.", okafor), Samples.library)
+        val missing = Matcher.check(doc("Rain [@nrho2020] and [@zzz].", okafor), Samples.library)
         assertEquals(2, missing.issues(IssueKind.CITED_NOT_LISTED).size)
         assertTrue(missing.issues[0].message.contains("Northern Rivers Health Organization"))
     }

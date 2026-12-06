@@ -1008,7 +1008,18 @@ duplicates; eumeter's record; "Put on home".
   `deleteRecursively`, which empties the folder a link points at; replaced).
   eumeter's things are refused as for Delete.
 - **Paste into this folder** on a folder's menu — *built* (says why when it
-  can't). **Move to… / Copy to…** with a chooser — not done (not in this pass).
+  can't). **Move to… / Copy to…** with a chooser — *built* 2026-12-06 (phone
+  and desktop; compiled and unit-tested, never on a screen): on a row's menu
+  and the selection's, beside Cut and Copy, which stay. A small window opens
+  where the things are: the way there as crumbs (each a step up), "Places"
+  (home, bookmarks, the usual places and drives, in the side list's own
+  order as the person dragged it), the folders here in this folder's sort,
+  and one button, "Move here" / "Copy here", with the reason when it can't
+  ("Already here", "Not into itself", "Nothing can be put here"). What is
+  chosen is handed to the window's `Paster` as a paste (`MoveTo.plan`), so
+  the ask about names already there, the host's progress and Undo/Redo are
+  the paste's own; the clipboard is not touched. No "New folder" inside the
+  chooser yet.
 - **Create a link** (Ctrl+M, right-click › Make a link) and a mark on links —
   *built*, desktop (symbolic links; the phone's storage has none): "Link to
   name", a chain mark on the picture, "→ target" under the name, "Link to …"
@@ -1033,9 +1044,23 @@ duplicates; eumeter's record; "Put on home".
   shown in its Custom order doesn't change with zoom.
 - **Move a tab** — *built*: dragging was already there (EuTabStrip);
   Ctrl+Shift+PageUp/PageDown added. A tab dragged out of the strip does
-  nothing (no new windows ever). A tab's own menu — not done.
-- **Remove from Recent**, **a crumb's menu**, **Shift+F10 / the Menu key** —
-  not done (not in this pass).
+  nothing (no new windows ever). **A tab's own menu** — *built* 2026-12-06
+  (desktop; compiled and unit-tested, never on a screen): a right click on a
+  tab already opened the family strip's menu ("Move to <app>", "Tabs in the
+  title bar", "Bring in a window…"); it now begins with Duplicate tab, Close
+  tab and, with more than one tab, Close other tabs (`TabActs`, filled by the
+  manager, shown through eu-look's `StripExtras.ownMenu`). Closed tabs come
+  back with Ctrl+Shift+T, and the note says so. No "Move to new window":
+  eufiles has one window (§9.4).
+- **Remove from Recent** — *built* 2026-12-06 (phone and desktop; compiled
+  and unit-tested, never on a screen): a Recent row's menu › "Remove from
+  Recent · Only from this list; the file stays", with Undo. Recent is the
+  system's list (the desktop's recently-used file, the phone's media index),
+  which eufiles reads and never writes, so the row is left out *in eufiles*
+  (`RecentHidden`, kept on this device); GNOME's Files and other apps still
+  list it. A file changed again afterwards shows again.
+  **A crumb's menu**, **Shift+F10 / the Menu key** — built in the
+  2026-11-30 round (docs/EUFILES_VS_NAUTILUS.md §2).
 
 ### 9.3 Missing, large — states after the second pass (2026-11-23)
 
@@ -1067,7 +1092,16 @@ duplicates; eumeter's record; "Put on home".
 - **Search by content** — *built*, phone and desktop: a "Contents" switch
   beside "Subfolders" in the search row; text files up to 4 MB are read off
   the main thread and every word must be in them (names still match too).
-  **By kind and by date** — not done.
+  **By kind and by date** — *built* 2026-12-06 (phone and desktop; compiled
+  and unit-tested, never on a screen): a row of chips under the search
+  field. What: Pictures, Documents, Audio, Video, Folders (any of those
+  chosen). When: Today, This week (the device's own first day of the week),
+  This month, This year, or "Dates…" with From and To typed as 2026-12-06.
+  It narrows the same search (`NameSearch.run`'s `only`, `SearchNarrow`): in
+  this folder as you type, below it with Subfolders, inside files with
+  Contents; with a chip on, no words are needed ("every picture changed
+  today, here and below"). A folder that doesn't pass is still gone into.
+  The time is the file's last change, the only one every host gives.
 - **Other archive kinds** — tar, tar.gz/tgz and .gz were already read
   (`Archives`; §9.1 said "zip only", wrongly). 7z, rar, xz, bz2 and
   password-protected zips need a library the build doesn't have — not done

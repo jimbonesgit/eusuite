@@ -244,6 +244,34 @@ object DesktopRoutines {
 }
 
 /**
+ * THINGS THAT HAPPENED IN EUMETER HERE which a routine may be started by
+ * (docs/ROUTINES.md §11.1, R3): the phone's RoutineEvents. Told by the paths
+ * where they happen ([Ops.logEntry], [DesktopTimers.settleDue], the reminder
+ * manager's Done), each with the store it happened in: only the main
+ * record's start a routine. [tell] never throws; the listener decides at
+ * once whether anything is wanted and does its work on a thread of its own.
+ */
+object DesktopRoutineEvents {
+    sealed class Event {
+        abstract val store: DesktopStore
+        /** The timer, the reminders' list, or the metric recorded into. */
+        abstract val metricUid: String
+        /** The countdown of the timer [metricUid] reached zero at [endAt]. */
+        data class TimerEnded(override val store: DesktopStore, override val metricUid: String, val endAt: Long) : Event()
+        /** A reminder kept in [metricUid] was marked done at [at]; [entryUid] is its completion row. */
+        data class ReminderDone(override val store: DesktopStore, override val metricUid: String, val entryUid: String, val at: Long) : Event()
+        /** The entry [entryUid] of [metricUid] was written just now, dated [at]. */
+        data class Recorded(override val store: DesktopStore, override val metricUid: String, val entryUid: String, val at: Long, val isBackfill: Boolean) : Event()
+    }
+
+    @Volatile var listener: ((Event) -> Unit)? = null
+
+    fun tell(event: Event) {
+        runCatching { listener?.invoke(event) }
+    }
+}
+
+/**
  * FIRES ROUTINES on this computer — the phone's RoutineEngine with the
  * desktop's means (docs/ROUTINES.md §5):
  *
@@ -256,6 +284,11 @@ object DesktopRoutines {
  *    turned off" fires on the phone only.
  *  - FAMILY: a desktop family app fires over eumeter's socket
  *    (eu-desk DeskTriggers, vetted there) → [onFamilyFire].
+ *  - EUMETER'S OWN EVENTS (R3): a timer's countdown ending, a reminder
+ *    marked done, an entry recorded on this computer → [onEvent], each its
+ *    own slot. An entry a routine itself records may start routines too,
+ *    inside the same firing and under its guard
+ *    (Routines.startedByRecordIn): never the one that wrote it.
  *
  * Record steps write through [Ops.logEntry] with the derived uid (never into
  * a room: this is the main record's store). Ask steps post a notification and
@@ -380,13 +413,66 @@ class DesktopRoutineEngine(
         return matching.size
     }
 
+    /** Could [e] start anything here? Cheap, for the teller's thread: most entries start nothing. */
+    fun wanted(e: DesktopRoutineEvents.Event): Boolean {
+        if (e.store !== store || store.roomMode) return false
+        // a routine's own row is followed inside its firing ([record]), where its callers are known
+        if (e is DesktopRoutineEvents.Event.Recorded && (e.isBackfill || SyncStamp.isRoutineUid(e.entryUid))) return false
+        return live().any { r ->
+            when (e) {
+                is DesktopRoutineEvents.Event.TimerEnded -> Routines.startedByTimer(r, e.metricUid)
+                is DesktopRoutineEvents.Event.ReminderDone -> Routines.startedByReminder(r, e.metricUid)
+                is DesktopRoutineEvents.Event.Recorded -> Routines.startedByRecord(r, e.metricUid)
+            }
+        }
+    }
+
+    /**
+     * A timer ended, a reminder was marked done, something was recorded on
+     * this computer (R3), as the phone's RoutineEngine.onEvent: only what is
+     * in the general record starts a routine, and nothing long past.
+     * Returns how many routines it started.
+     */
+    @Synchronized
+    fun onEvent(e: DesktopRoutineEvents.Event): Int {
+        if (!wanted(e)) return 0
+        val t = now()
+        val metric = DesktopRoutines.generalMetric(store, e.metricUid) ?: return 0
+        val type = DesktopRoutines.typeOf(metric)
+        val z = zone()
+        fun dateOf(at: Long) = Instant.ofEpochMilli(at).atZone(z).toLocalDate()
+        val started = when (e) {
+            is DesktopRoutineEvents.Event.TimerEnded -> {
+                if (type != PanelInputType.TIMER || t - e.endAt > FamilyTriggers.LATE_LIMIT_MS) return 0
+                live().filter { Routines.startedByTimer(it, e.metricUid) }
+                    .onEach { r -> runCatching { fire(r, e.endAt, dateOf(e.endAt), Routines.timerSlotLabel(e.metricUid, e.endAt)) } }
+            }
+            is DesktopRoutineEvents.Event.ReminderDone -> {
+                if (type != PanelInputType.REMINDER) return 0
+                live().filter { Routines.startedByReminder(it, e.metricUid) }
+                    .onEach { r -> runCatching { fire(r, e.at, dateOf(e.at), Routines.reminderSlotLabel(e.entryUid)) } }
+            }
+            is DesktopRoutineEvents.Event.Recorded -> {
+                if (!Routines.recordable(type) || !Routines.recordFires(e.isBackfill, e.at, t)) return 0
+                Routines.startedByRecordIn(live(), e.metricUid, emptyList())
+                    .onEach { r -> runCatching { fire(r, e.at, dateOf(e.at), Routines.recordSlotLabel(e.entryUid), startedBy = e.metricUid) } }
+            }
+        }
+        return started.size
+    }
+
     /**
      * One firing, as the phone's RoutineEngine.fire: "Only if" judged once
      * at the firing's instant (not TRUE = nothing runs, nothing is
      * recorded), [byHand] runs regardless, and a routine another one runs
-     * ([chain] = its callers) is judged like any other firing.
+     * ([chain] = its callers) is judged like any other firing. [startedBy]:
+     * the metric whose being recorded began this firing (R3), so an Ask for
+     * that very metric is skipped (Routines.askSkipped).
      */
-    private fun fire(routine: Routine, at: Long, date: LocalDate, slot: String, byHand: Boolean = false, chain: List<String> = emptyList()) {
+    private fun fire(
+        routine: Routine, at: Long, date: LocalDate, slot: String, byHand: Boolean = false,
+        chain: List<String> = emptyList(), startedBy: String? = null,
+    ) {
         if (!byHand && routine.onlyIf != null && !com.eumeter.ui.routine.Conditions.holds(routine.onlyIf, facts(routine, at))) return
         com.eumeter.ui.routine.RoutineRuns.mark(routine.uid, now())
         val here = chain + routine.uid
@@ -394,10 +480,10 @@ class DesktopRoutineEngine(
             // RUN ANOTHER ROUTINE (§11.1): on, general, still here; never one already running in this firing, never too deep.
             is RoutineStep.Run -> runCatching {
                 if (Routines.mayRun(here, step.routineUid)) DesktopRoutines.get(store, step.routineUid)?.takeIf { it.enabled && it.isGeneral }
-                    ?.let { fire(it, at, date, slot, byHand = false, chain = here) }
+                    ?.let { fire(it, at, date, slot, byHand = false, chain = here, startedBy = startedBy) }
             }
-            is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot) }
-            is RoutineStep.Ask -> runCatching { ask(routine, step, slot) }
+            is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot, here) }
+            is RoutineStep.Ask -> runCatching { if (!Routines.askSkipped(step, startedBy)) ask(routine, step, slot) }
             // Blocking apps is the phone's, through euhome (docs/ROUTINES.md §8): kept here, skipped.
             is RoutineStep.BlockApps -> Unit
             is RoutineStep.HideClock -> runCatching { hideClock(step, at) }
@@ -464,7 +550,7 @@ class DesktopRoutineEngine(
         )
     }
 
-    private fun record(routine: Routine, step: RoutineStep.Record, at: Long, date: LocalDate, slot: String) {
+    private fun record(routine: Routine, step: RoutineStep.Record, at: Long, date: LocalDate, slot: String, chain: List<String> = listOf(routine.uid)) {
         val metric = DesktopRoutines.generalMetric(store, step.metricUid) ?: return
         val uid = SyncStamp.routineFireUid(routine.uid, step.id, slot)
         if (store.row(T.ENTRIES, uid) != null) return   // written here or elsewhere, or undone: never again
@@ -485,6 +571,15 @@ class DesktopRoutineEngine(
             uid = uid,
         )
         DesktopRoutines.addRecent(RoutineRecent(routine.uid, uid, metric.optString("name").ifBlank { "Metric" }, v.describe, now()))
+        // WHAT A ROUTINE RECORDS MAY START ROUTINES (R3), here, inside this
+        // firing, where its callers are known: never one already running in
+        // it (so never this one again), never too deep. The row was written
+        // once (the check above), so this is reached once per firing.
+        if (Routines.recordable(DesktopRoutines.typeOf(metric))) {
+            Routines.startedByRecordIn(live(), metricUid, chain).forEach { r ->
+                runCatching { fire(r, at, date, Routines.recordSlotLabel(uid), chain = chain, startedBy = metricUid) }
+            }
+        }
     }
 
     private fun ask(routine: Routine, step: RoutineStep.Ask, slot: String) {

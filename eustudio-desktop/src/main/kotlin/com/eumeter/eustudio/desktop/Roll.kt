@@ -20,6 +20,11 @@ import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,14 +51,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eumeter.eustudio.DrumInstrument
 import com.eumeter.eustudio.Note
+import com.eumeter.eustudio.NoteEdits
 import com.eumeter.eustudio.Pattern
 import com.eumeter.eustudio.Pitch
+import com.eumeter.eustudio.Removal
+import com.eumeter.look.EuConfirm
+import com.eumeter.look.EuIconAction
+import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSelectionBar
 import com.eumeter.look.EuMouseTooltip
 
 private val KEYS = 64.dp
 private val LINE = 16.dp
 private val TOP = 18.dp
+private val LANE = 46.dp
 
 /** The grids offered, in beats, by the names musicians give them. */
 private val GRIDS = listOf(1.0 to "1/4", 0.5 to "1/8", 0.25 to "1/16", 0.125 to "1/32", 1.0 / 3 to "1/8 triplet")
@@ -63,13 +75,29 @@ private val GRIDS = listOf(1.0 to "1/4", 0.5 to "1/8", 0.25 to "1/16", 0.125 to 
  * bottom to top. A click on an empty place writes a note (and sounds it); a
  * click on a note takes it away; a note is dragged to move it, by its right
  * end to change its length. On a drum track the rows are the kit's pieces.
+ *
+ * SEVERAL NOTES AT ONCE, beside all of that: with Shift or Ctrl held, a click
+ * on a note adds it to the chosen ones (or drops it), and a drag from an
+ * empty place draws a band that takes what it touches. Chosen notes are
+ * dragged together; Ctrl+C, X, V copy, cut and paste them, Delete removes
+ * them, Ctrl+A takes all, Escape none. Under the grid, how hard each note is
+ * played: draw across it to set it.
  */
 @Composable
 fun Roll(s: Studio, modifier: Modifier = Modifier) {
     val p = s.project ?: return
     Column(modifier) {
+        val chosen = s.chosen
+        var deleting by remember { mutableStateOf<String?>(null) }
+        // the same row is the selection's while notes are chosen (the family's selection bar), at the same height so the grid does not move
+        if (chosen.isNotEmpty()) EuSelectionBar(chosen.size, onClose = { s.clearChosen() }, modifier = Modifier.height(40.dp), tooltip = EuMouseTooltip) {
+            EuIconAction(Icons.Outlined.ContentCopy, "Copy (Ctrl+C)", { s.copyChosen() }, tooltip = EuMouseTooltip)
+            EuIconAction(Icons.Outlined.ContentCut, "Cut (Ctrl+X)", { s.cutChosen() }, tooltip = EuMouseTooltip)
+            EuIconAction(Icons.Outlined.ContentPaste, "Paste (Ctrl+V)", { s.paste() }, enabled = s.clip != null, tooltip = EuMouseTooltip)
+            EuIconAction(EuIcons.Delete, "Remove the chosen notes (Delete)", { s.deleteChosen() }, tint = MaterialTheme.colorScheme.error, tooltip = EuMouseTooltip)
+        }
         // which pattern, and its own few settings
-        Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        else Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 for (pat in p.patterns.values) FilterChip(pat.id == s.patternId, { s.patternId = pat.id; if (s.placed?.pattern != pat.id) s.placed = null }, { EuLabel(pat.name) })
                 IconAct(Icons.Outlined.Add, "A new pattern, placed after what the chosen track already plays", enabled = s.track != null) { s.newPattern() }
@@ -82,12 +110,26 @@ fun Roll(s: Studio, modifier: Modifier = Modifier) {
                 StudioField(s, num(pat.length / p.barBeats), "Bars", 70.dp) { v ->
                     v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it * p.barBeats >= 0.25 && it <= 256 }?.let { s.setPattern(pat.copy(length = it * p.barBeats)) }
                 }
-                Gap(12.dp)
+                IconAct(EuIcons.Delete, "Delete this pattern…", tint = MaterialTheme.colorScheme.error) { deleting = pat.id }
+                Gap(8.dp)
                 for ((g, name) in GRIDS) {
                     EuMouseTooltip("Notes are set on a grid of $name notes") { FilterChip(Math.abs(s.grid - g) < 1e-9, { s.grid = g }, { EuLabel(name) }) }
                     Gap(4.dp)
                 }
+                IconAct(Icons.Outlined.SelectAll, "Choose every note (Ctrl+A). With Shift or Ctrl held: a drag from an empty place chooses with a band, a click on a note adds or drops it. Chosen notes are dragged together, copied, cut, pasted and removed (Ctrl+C, X, V, Delete); Escape chooses none.",
+                    enabled = pat.notes.isNotEmpty()) { s.chooseAll() }
+                // ghosted while nothing is copied, never hidden: the row does not shift when something is
+                IconAct(Icons.Outlined.ContentPaste, "Paste the copied notes (Ctrl+V)", enabled = s.clip != null) { s.paste() }
             }
+        }
+        // a pattern out of the project: asked first with all that goes with it, and Undo is offered after
+        deleting?.let { id ->
+            val gone = p.patterns[id]
+            if (gone == null) deleting = null
+            else EuConfirm(
+                title = "Delete the pattern ${gone.name}?", confirm = "Delete", destructive = true, text = Removal.askPattern(p, id),
+                onConfirm = { deleting = null; s.deletePattern(id) }, onDismiss = { deleting = null },
+            )
         }
         val pat = s.pattern
         if (pat == null) {
@@ -96,7 +138,16 @@ fun Roll(s: Studio, modifier: Modifier = Modifier) {
     }
 }
 
-private enum class Drag { NONE, MOVE, LENGTH }
+private enum class Drag { NONE, MOVE, LENGTH, GROUP, BAND }
+
+/** What a drag of several notes, or of a band, began from. */
+private class Began {
+    var notes: List<Note> = emptyList()
+    var chosen: Set<Note> = emptySet()
+    var grabbed = -1
+    var beat = 0.0
+    var row = 0
+}
 
 @Composable
 private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
@@ -104,7 +155,7 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
     val d = LocalDensity.current
     val kit = s.instrument as? DrumInstrument
     // the rows, top to bottom: a kit's pieces, or every note from C8 down to C1
-    val rows: List<Int> = remember(kit?.pieces?.map { it.pitch }) { kit?.pieces?.map { it.pitch }?.sortedDescending() ?: (108 downTo 24).toList() }
+    val rows: List<Int> = remember(kit?.pieces?.map { it.pitch }) { s.shownPitches() }
     val colors = MaterialTheme.colorScheme
     val tm = rememberTextMeasurer()
     val small = TextStyle(fontSize = 11.sp, color = colors.onSurfaceVariant)
@@ -131,8 +182,30 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
     var grab by remember { mutableStateOf(0.0) }
     var sounding by remember { mutableStateOf(-1) }
     var lastLength by remember(kit == null) { mutableStateOf(if (kit == null) 1.0 else 0.25) }
+    val began = remember { Began() }
+    var bandFrom by remember { mutableStateOf<Offset?>(null) }
+    var bandTo by remember { mutableStateOf(Offset.Zero) }
+    /** The velocity being drawn in the lane under the grid, while it is. */
+    var drawing by remember { mutableStateOf<Double?>(null) }
+    val lane = with(d) { LANE.toPx() }
+    val wideEnough = 6 * d.density / ppb.toDouble()
 
     fun sound(pitch: Int) { if (sounding != pitch) { if (sounding >= 0) s.noteOff(sounding); sounding = pitch; if (pitch >= 0) s.noteOn(pitch) } }
+    /** The lane under the grid: the notes sounding at the pointer are played as hard as it is high (only the chosen ones, when some are). */
+    fun draw(at: Offset) {
+        val cur = s.pattern ?: return
+        val b = (at.x / ppb).toDouble()
+        val v = (1.0 - (at.y - 4 * d.density) / (lane - 8 * d.density)).coerceIn(0.0, 1.0)
+        val picked = s.chosen
+        val hit = cur.notes.filterTo(LinkedHashSet()) { it.pitch in rows && (picked.isEmpty() || it in picked) && b >= it.start && b < it.start + maxOf(it.length, wideEnough) }
+        if (hit.isEmpty()) return
+        val e = NoteEdits.velocity(cur.notes, hit, v)
+        if (e.notes != cur.notes) {
+            s.setPattern(cur.copy(notes = e.notes), save = false)
+            if (picked.isNotEmpty()) s.choose(picked - hit + e.chosen)
+        }
+        drawing = e.chosen.firstOrNull()?.velocity
+    }
     fun replace(old: Note, new: Note, save: Boolean) { s.pattern?.let { cur -> val k = cur.notes.indexOf(old); if (k >= 0) s.setPattern(cur.copy(notes = cur.notes.toMutableList().also { it[k] = new }), save) }; held = new }
 
     Row(modifier.fillMaxWidth().onSizeChanged { wide = it.width }) {
@@ -155,22 +228,37 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                     }
                     Box(Modifier.weight(1f).horizontalScroll(hs)) {
                         Box(Modifier.size(with(d) { (pat.length * ppb).toFloat().toDp() }, TOP + LINE * rows.size)) {
-                            Canvas(Modifier.matchParentSize().press(
-                                onDown = { at, secondary ->
+                            Canvas(Modifier.matchParentSize().pressWith(
+                                onDown = { at, secondary, mods ->
                                     val r = ((at.y - top) / line).toInt()
                                     val b = (at.x / ppb).toDouble()
                                     val cur = s.pattern
                                     if (cur == null || at.y < top || r !in rows.indices) false else {
                                         val pitch = rows[r]
-                                        val hit = cur.notes.lastOrNull { it.pitch == pitch && b >= it.start && b < it.start + maxOf(it.length, 6 * d.density / ppb.toDouble()) }
-                                        if (hit != null && secondary) { s.setPattern(cur.copy(notes = cur.notes - hit)); false }
+                                        val hit = cur.notes.lastOrNull { it.pitch == pitch && b >= it.start && b < it.start + maxOf(it.length, wideEnough) }
+                                        if (mods.any && !secondary) {
+                                            // CHOOSING: this note in or out of the chosen ones; from an empty place, a band
+                                            held = null; began.chosen = s.chosen
+                                            if (hit != null) { s.choose(NoteEdits.toggle(s.chosen, hit)); drag = Drag.NONE }
+                                            else { drag = Drag.BAND; bandFrom = at; bandTo = at }
+                                            true
+                                        }
+                                        else if (hit != null && secondary) { s.choose(s.chosen - hit); s.setPattern(cur.copy(notes = cur.notes - hit)); false }
+                                        else if (hit != null && hit in s.chosen) {
+                                            // one of the chosen notes: they all go where it is dragged
+                                            held = hit; fresh = false; drag = Drag.GROUP
+                                            began.notes = cur.notes; began.chosen = s.chosen; began.grabbed = cur.notes.indexOf(hit); began.beat = b; began.row = r
+                                            sound(pitch); true
+                                        }
                                         else if (hit != null) {
+                                            s.clearChosen()
                                             held = hit; fresh = false; grab = b - hit.start
                                             // a kit's strokes have no length to pull at
                                             drag = if (kit == null && at.x > ((hit.start + hit.length) * ppb).toFloat() - 6 * d.density && hit.length * ppb > 14 * d.density) Drag.LENGTH else Drag.MOVE
                                             sound(pitch); true
                                         } else {
                                             val start = Math.floor(b / s.grid + 1e-9) * s.grid
+                                            s.clearChosen()
                                             if (start >= cur.length) false else {
                                                 val n = Note(r3(start), if (kit == null) lastLength else s.grid, pitch)
                                                 s.setPattern(cur.copy(notes = cur.notes + n), save = false)
@@ -183,7 +271,23 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                                 onMove = { at ->
                                     val n = held
                                     val cur = s.pattern
-                                    if (n != null && cur != null) {
+                                    if (drag == Drag.BAND && cur != null) {
+                                        val from = bandFrom ?: at
+                                        bandTo = at
+                                        val r0 = ((from.y - top) / line).toInt().coerceIn(0, rows.size - 1)
+                                        val r1 = ((at.y - top) / line).toInt().coerceIn(0, rows.size - 1)
+                                        s.choose(began.chosen + NoteEdits.inBox(cur.notes, (from.x / ppb).toDouble(), (at.x / ppb).toDouble(), rows.subList(minOf(r0, r1), maxOf(r0, r1) + 1).toSet()))
+                                    } else if (drag == Drag.GROUP && cur != null) {
+                                        val r = ((at.y - top) / line).toInt().coerceIn(0, rows.size - 1)
+                                        val by = Math.round(((at.x / ppb).toDouble() - began.beat) / s.grid) * s.grid
+                                        // always from where the drag began: a group pushed against an edge comes back off it whole
+                                        val e = NoteEdits.moved(began.notes, began.chosen, by, r - began.row, rows, cur.length, s.grid)
+                                        if (e.notes != cur.notes) {
+                                            s.setPattern(cur.copy(notes = e.notes), save = false)
+                                            s.choose(e.chosen)
+                                            e.notes.getOrNull(began.grabbed)?.let { held = it; sound(it.pitch) }
+                                        }
+                                    } else if (n != null && cur != null) {
                                         val b = (at.x / ppb).toDouble()
                                         if (drag == Drag.MOVE) {
                                             val r = ((at.y - top) / line).toInt().coerceIn(0, rows.size - 1)
@@ -200,9 +304,10 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                                     val n = held
                                     val cur = s.pattern
                                     sound(-1)
-                                    // a click on a note that was already there takes it away
-                                    if (n != null && cur != null && !moved && !fresh) s.setPattern(cur.copy(notes = cur.notes - n))
-                                    else { s.commit(); if (n != null && kit == null) lastLength = n.length }
+                                    if (drag == Drag.BAND) bandFrom = null
+                                    // a click on a note that was already there takes it away (a chosen one too: only that one)
+                                    else if (n != null && cur != null && !moved && !fresh) { s.choose(s.chosen - n); s.setPattern(cur.copy(notes = cur.notes - n)) }
+                                    else if (drag != Drag.NONE) { s.commit(); if (n != null && kit == null && drag != Drag.GROUP) lastLength = n.length }
                                     held = null; drag = Drag.NONE
                                 },
                             )) {
@@ -226,6 +331,7 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                                     if (onBar && beat < pat.length) drawText(tm.measure("${Math.round(beat / p.barBeats) + 1}", small), topLeft = Offset(x + 4 * density, 2 * density))
                                     beat++
                                 }
+                                val picked = s.chosen
                                 for (n in pat.notes) {
                                     val r = rows.indexOf(n.pitch)
                                     if (r < 0) continue
@@ -234,7 +340,14 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                                     val y = top + r * line + 1.5f
                                     // a harder note is a fuller amber
                                     drawRoundRect(colors.primary.copy(alpha = (0.35 + 0.65 * n.velocity).toFloat()), Offset(x + 0.5f, y), Size(w, line - 3f), CornerRadius(3 * density))
-                                    if (n == held) drawRoundRect(colors.onSurface, Offset(x + 0.5f, y), Size(w, line - 3f), CornerRadius(3 * density), style = Stroke(1.5f * density))
+                                    if (n == held || n in picked) drawRoundRect(colors.onSurface, Offset(x + 0.5f, y), Size(w, line - 3f), CornerRadius(3 * density), style = Stroke(1.5f * density))
+                                }
+                                // the band being drawn
+                                bandFrom?.let { f ->
+                                    val o = Offset(minOf(f.x, bandTo.x), minOf(f.y, bandTo.y))
+                                    val sz = Size(Math.abs(f.x - bandTo.x), Math.abs(f.y - bandTo.y))
+                                    drawRect(colors.primary.copy(alpha = 0.14f), o, sz)
+                                    drawRect(colors.primary, o, sz, style = Stroke(1f * density))
                                 }
                                 // notes on pitches this track's kit has no piece for are said, not hidden
                                 val lost = pat.notes.count { it.pitch !in rows }
@@ -248,6 +361,40 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                                     drawLine(colors.onSurface, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f * density)
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            // HOW HARD EACH NOTE IS PLAYED, under its place in time: a stem per note; a press or a stroke across sets it
+            Row(Modifier.fillMaxWidth().height(LANE)) {
+                val picked = s.chosen
+                Column(Modifier.width(KEYS).fillMaxHeight().padding(start = 5.dp, top = 3.dp)) {
+                    EuMouseTooltip("How hard each note is played. Press or draw across here to set it: the notes at that place in time, or only the chosen ones when some are chosen.") {
+                        Text("Velocity", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1)
+                    }
+                    val vs2 = picked.map { it.velocity }
+                    val said = drawing?.let { num(it) } ?: when {
+                        vs2.isEmpty() -> ""
+                        vs2.min() == vs2.max() -> num(vs2.min())
+                        else -> "${num(vs2.min())} to ${num(vs2.max())}"
+                    }
+                    SelectionContainer { Text(said, style = MaterialTheme.typography.bodyMedium, maxLines = 1) }
+                }
+                Box(Modifier.weight(1f).horizontalScroll(hs)) {
+                    Canvas(Modifier.size(with(d) { (pat.length * ppb).toFloat().toDp() }, LANE).press(
+                        onDown = { at, _ -> draw(at); true }, onMove = { draw(it) }, onUp = { s.commit(); drawing = null },
+                    )) {
+                        drawRect(colors.surfaceContainerLowest.copy(alpha = 0.6f), Offset.Zero, size)
+                        drawLine(colors.outline, Offset.Zero, Offset(size.width, 0f))
+                        val pad = 4 * density
+                        for (n in pat.notes) {
+                            if (n.pitch !in rows) continue
+                            val x = (n.start * ppb).toFloat()
+                            val h = ((size.height - 2 * pad) * n.velocity).toFloat()
+                            val on = n in picked
+                            val c = if (on) colors.onSurface else colors.primary.copy(alpha = if (picked.isEmpty()) 1f else 0.45f)
+                            drawRect(c, Offset(x + 1f, size.height - pad - h), Size(2.5f * density, h))
+                            drawRect(c, Offset(x + 1f, size.height - pad - h), Size(7 * density, 2.5f * density))
                         }
                     }
                 }

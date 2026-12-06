@@ -130,9 +130,15 @@ object NameSearch {
                     below: Boolean = true,
                     /** SEARCH INSIDE FILES (ContentSearch): a file whose name doesn't match is found when this says its contents do. */
                     contents: (suspend (Item, List<String>) -> Boolean)? = null,
+                    /**
+                     * NARROWED (SearchNarrow: by kind, by date): only what this takes is a find. Unlike [skip] it never
+                     * keeps the walk out of a folder: an old folder may hold this week's file. With it, an empty
+                     * [query] finds everything it takes ("every picture changed today, here and below").
+                     */
+                    only: ((Item) -> Boolean)? = null,
                     onProgress: (State) -> Unit = {}): State {
         val terms = Match.terms(query)
-        if (terms.isEmpty()) return State(emptyList(), 0, 0, done = true, cut = false)
+        if (terms.isEmpty() && only == null) return State(emptyList(), 0, 0, done = true, cut = false)
         val queue = ArrayDeque(roots.distinct())
         val seen = roots.toHashSet()
         val found = ArrayList<Item>()
@@ -143,7 +149,8 @@ object NameSearch {
             val kids = try { list(d) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { unreadable++; emptyList() }
             for (k in kids) {
                 if (skip(k)) continue
-                if (found.size < maxHits && (Match.containsAll(k.name.lowercase(), terms) || (!k.isDir && contents != null && contents(k, terms)))) found += k
+                if (found.size < maxHits && (only == null || only(k)) &&
+                    (terms.isEmpty() || Match.containsAll(k.name.lowercase(), terms) || (!k.isDir && contents != null && contents(k, terms)))) found += k
                 if (below && k.isDir && seen.add(k.loc)) queue += k.loc
             }
             // each new find shows at once; otherwise a word every so often that it is still going
@@ -193,4 +200,72 @@ internal object Kept {
     fun clip(s: String?): Clip? = runCatching {
         if (s.isNullOrEmpty()) null else JSONObject(s).let { o -> Clip(items(o.getJSONArray("items").toString()), o.optBoolean("move")).takeIf { it.items.isNotEmpty() } }
     }.getOrNull()
+}
+
+/**
+ * "REMOVE FROM RECENT" (docs/FILES_ROADMAP.md §9.2): the Recent list is the
+ * system's (the desktop's recently-used list, the phone's media index), read
+ * and never written by eufiles, so a row taken out is only left out HERE:
+ * eufiles remembers it on this device and shows the list without it. The
+ * file is never touched, and the system's own list stays as it is.
+ *
+ * A row is remembered with the time it was last changed: once the file is
+ * changed again it is a new thing in Recent and shows again. Plain: tested.
+ */
+object RecentHidden {
+    /** How many are remembered; the oldest are let go (a Recent list shows 200). */
+    const val MAX = 400
+
+    fun keyOf(i: Item): String = i.loc.root + "|" + i.loc.path + "@" + i.modified
+
+    fun shown(items: List<Item>, hidden: Collection<String>): List<Item> {
+        if (hidden.isEmpty()) return items
+        val set = hidden as? Set<String> ?: hidden.toHashSet()
+        return items.filter { keyOf(it) !in set }
+    }
+
+    /** [hidden] with [i] left out too, newest last. */
+    fun hide(hidden: List<String>, i: Item): List<String> = (hidden - keyOf(i) + keyOf(i)).takeLast(MAX)
+
+    /** The Undo: [i] shows again. */
+    fun show(hidden: List<String>, i: Item): List<String> = hidden - keyOf(i)
+
+    fun encode(hidden: List<String>): String? = hidden.takeIf { it.isNotEmpty() }?.let { JSONArray(it).toString() }
+    fun decode(text: String?): List<String> =
+        runCatching { JSONArray(text ?: "[]").let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrDefault(emptyList())
+}
+
+/**
+ * A TAB'S OWN MENU (docs/FILES_ROADMAP.md §9.2; the desktop, a right click
+ * on a tab): what the manager can do to the tab at an index, for the host
+ * that fills the family strip's menu (eu-look StripExtras.ownMenu) beside
+ * what it already lists there ("Move to <app>", "Bring in a window…"). The
+ * manager sets the acts; the host asks for [menu]. No "move to a new
+ * window": eufiles has one window (§9.4).
+ */
+class TabActs {
+    var count: () -> Int = { 0 }
+    var duplicate: (Int) -> Unit = {}
+    var close: (Int) -> Unit = {}
+    var closeOthers: (Int) -> Unit = {}
+
+    fun menu(i: Int): List<Pair<String, () -> Unit>> = words(count(), i).map { w ->
+        w to when (w) { DUPLICATE -> ({ duplicate(i) }); CLOSE -> ({ close(i) }); else -> ({ closeOthers(i) }) }
+    }
+
+    companion object {
+        const val DUPLICATE = "Duplicate tab"
+        const val CLOSE = "Close tab"
+        const val CLOSE_OTHERS = "Close other tabs"
+
+        /** The rows for tab [i] of [count]: nothing for a tab that isn't there; "Close other tabs" only when there are others. */
+        fun words(count: Int, i: Int): List<String> =
+            if (i !in 0 until count) emptyList() else listOfNotNull(DUPLICATE, CLOSE, CLOSE_OTHERS.takeIf { count > 1 })
+
+        /** The tabs "Close other tabs" on [keep] closes, last first, so each index still holds while they go. */
+        fun others(count: Int, keep: Int): List<Int> = if (keep !in 0 until count) emptyList() else (count - 1 downTo 0).filter { it != keep }
+
+        /** What is said once they are closed, with the way back. */
+        fun closedNote(n: Int): String = (if (n == 1) "1 tab closed" else "$n tabs closed") + " · Ctrl+Shift+T brings one back"
+    }
 }

@@ -79,7 +79,16 @@ one of the screen), with a stop between for a photo far bigger than the
 screen, then the whole picture again; a small picture gets 2.5×. (Telephoto's
 own double tap went straight to the deepest zoom allowed, 16 screen pixels to
 each pixel of the picture.) A picture's ⋮ also has "Use as…" (wallpaper, a
-contact's photo: the system's own chooser).
+contact's photo: the system's own chooser), Rotate, and **Crop…** (2026-12-06;
+`Crop.kt`, `PictureCrop.kt`, `PictureActs.crop`): the picture with a frame
+over it, a corner, an edge or the whole frame dragged, the kept size said in
+the picture's own pixels. "Save…" asks before it writes over the original;
+"Save a copy…" sits beside it and is the only one for a picture lent to read.
+Only the kept part is decoded, at full size. A JPEG is re-encoded once (quality
+95), stored upright, and keeps its EXIF's when, camera, shot and place (the
+tags in `PictureActs.KEPT_TAGS`; not maker notes or the embedded thumbnail); a
+PNG or WebP is written without loss, as Rotate writes it. Compiled and
+unit-tested (`CropTest`), never run on a phone.
 
 Coil decodes what the phone can: JPEG, PNG, WebP, **HEIC/HEIF** (Android 9+),
 **AVIF** (Android 12+), BMP, ICO; **GIF and animated WebP** play (coil-gif);
@@ -170,9 +179,9 @@ INTERNET permission), with pagination or scrolling, font size, themes, the
 table of contents, search, and decorations for highlights. Fixed-layout EPUB
 works too.
 
-Status: **not wired in this round** (see "What is built"). Until it is, an
-EPUB opens as it did — its chapters read as one document by euview's own
-small reader, with its pictures.
+Status: **never wired in, and no longer planned.** Books open in foliate-js
+instead (2026-11-20; see "What is built"), so nothing of this section is in
+the app; it stays as the record of what was weighed.
 
 Weighed and not picked: *MuPDF* (AGPL, renders EPUB as fixed pages; the
 one-engine option above); *FBReader* (GPL, old); *KOReader* (AGPL, Lua,
@@ -655,10 +664,16 @@ Proposals (taste, not built; for Jim):
 
 - EPUB annotation. (PDF annotating is built: see "PDF".)
 - Reading aloud, and dictionary.
-- Picture editing (crop and rotate).
 - 7z/RAR archives.
 - PDF forms and page reorder.
-- Desktop euview.
+
+Built since this list was written: picture rotate and crop (see "Pictures");
+**desktop euview** (`euview-desktop/`, 2026-11-22: the shared viewers and
+editor, a picture view for a mouse, PDF pages through the system's poppler
+tools, a file per tab; animated GIF and WebP play since 2026-12-06,
+`Animation.kt`, with Pause / Play on the bar and P, at rest while its tab is
+not shown or the window is minimised). Still absent on the desktop: sound and
+video, HEIC / AVIF, books (foliate-js is not wired there).
 
 ## Decisions still open for Jim
 

@@ -192,8 +192,9 @@ object Native {
 }
 
 /**
- * PICTURES ON THE DESKTOP: Skia decodes what it knows (JPEG, PNG, GIF's
- * first frame, WebP, BMP, ICO) and draws SVG; Java's own readers take TIFF.
+ * PICTURES ON THE DESKTOP: Skia decodes what it knows (JPEG, PNG, GIF,
+ * WebP, BMP, ICO; here the first frame, a moving GIF or WebP plays from
+ * Animation.kt) and draws SVG; Java's own readers take TIFF.
  * A photo comes out the way its camera says it was held: Skia's decoder
  * applies the EXIF orientation itself (ScreensHarnessTest holds it to
  * that), so Rotate only has to rewrite the tag. A picture too big to hold

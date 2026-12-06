@@ -247,7 +247,7 @@ object GoalNow {
      */
     fun ofMetric(metric: PanelMetric, entries: List<PanelEntry>, expr: GoalExpr?, now: Long = System.currentTimeMillis()): GoalResult? {
         val m = metric.copy(config = withStoredGoal(metric.config, expr))
-        val tile = enrichPanels(listOf(PanelWithContent(PanelBox(-1, 0, 0), listOf(m), metricPositions = mapOf(m.id to 0))), entries, now).first()
+        val tile = enrichPanels(listOf(PanelWithContent(PanelBox(-1, 0, 0), listOf(m), metricPositions = mapOf(m.id to 0))), entries, now, publishChoices = false).first()
         val sat = tile.metricSaturation[m.id] ?: return null
         return GoalResult(sat, tile.metricSatisfied[m.id] == true, tile.metricDimState[m.id] == true)
     }
@@ -258,7 +258,7 @@ object GoalNow {
             panel = tile.panel.copy(displayConfig = withStoredGoal(tile.panel.displayConfig, expr, PANEL_GOAL_KEY)),
             metrics = tile.metrics, metricPositions = tile.metricPositions,
         )
-        return read(enrichPanels(listOf(bare), entries, now).first())
+        return read(enrichPanels(listOf(bare), entries, now, publishChoices = false).first())
     }
 
     /** A tile's goal as the engine left it: its built goal when it has one, else its rule. */

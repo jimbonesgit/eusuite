@@ -84,7 +84,13 @@ sealed class TileDrop {
 sealed class TileCarried {
     abstract val label: String
     data class Card(val path: TilePath, override val label: String) : TileCarried()
-    data class New(val source: TileSource, override val label: String) : TileCarried()
+    /**
+     * [toBuild]: an ingredient that does not exist until it is built (a goal
+     * of its own). It is carried like any other; where it is let go its
+     * builder opens, and what is built lands there. [source] only stands in
+     * for it while it is carried.
+     */
+    data class New(val source: TileSource, override val label: String, val toBuild: Boolean = false) : TileCarried()
 }
 
 /** One card's place on screen, in the composer's own coordinates. */

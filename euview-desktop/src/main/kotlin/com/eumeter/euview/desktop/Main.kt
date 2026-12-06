@@ -301,6 +301,8 @@ internal object Keys {
                 Key.DirectionLeft, Key.PageUp -> { win.step(false); return true }
                 Key.DirectionRight, Key.PageDown, Key.Spacebar -> { win.step(true); return true }
                 Key.F -> { win.toggleFull(); return true }
+                // a moving picture: P holds it and lets it run (the bar's Pause / Play)
+                Key.P -> { if (win.picture.animated) { win.picture.togglePlaying(); return true } }
                 Key.DirectionUp -> { win.picture.pan(0f, PAN_STEP); return true }
                 Key.DirectionDown -> { win.picture.pan(0f, -PAN_STEP); return true }
                 Key.MoveHome, Key.MoveEnd -> {

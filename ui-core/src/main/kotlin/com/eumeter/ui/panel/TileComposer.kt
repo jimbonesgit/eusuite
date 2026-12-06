@@ -153,6 +153,8 @@ fun TileComposerDialog(
     valueRange: Pair<Double, Double>? = null,
     metricId: Long? = null,
     goalOwner: GoalOwner? = null,
+    /** The tile as it stands now; a metric's by default, a compound tile's own when that is what is being composed. */
+    liveOf: (suspend (Long) -> TileLive?)? = TileChoices.live,
 ) {
     var channels by remember { mutableStateOf(initial) }
     var past by remember { mutableStateOf(listOf<TileChannels>()) }
@@ -175,6 +177,7 @@ fun TileComposerDialog(
                 TileComposer(
                     channels, { next -> if (next != channels) { past = (past + channels).takeLast(50); channels = next } },
                     completeColor, incompleteColor, name, Modifier.weight(1f), unit, valueRange, metricId, goalOwner,
+                    liveOf = liveOf,
                 )
             }
         }
@@ -222,9 +225,18 @@ fun TileComposer(
     val now by produceState(System.currentTimeMillis()) { while (true) { delay(30_000); value = System.currentTimeMillis() } }
     val read = remember(live, now) { live?.reader(now) }
 
+    // A goal of its own, carried from the shelf: built where it was let go, then it lands there.
+    var buildAt by remember { mutableStateOf<TileDrop?>(null) }
     fun land(c: TileCarried, d: TileDrop) {
         held = null
+        if (c is TileCarried.New && c.toBuild) { buildAt = d; return }
         if (d is TileDrop.Onto) asking = c to d else change(TileTree.drop(boardNow, c, d))
+    }
+    buildAt?.let { at ->
+        if (goalOwner != null) GoalBuilderDialog(
+            owner = goalOwner, initial = null, onDismiss = { buildAt = null },
+            onDone = { e -> buildAt = null; if (e != null) land(TileCarried.New(TileSource.Expr(e), GOAL_OF_ITS_OWN), at) },
+        )
     }
     val env = ComposerEnv(channels, drag, { change(it) }, ::land, held, read, unit, valueRange)
 
@@ -614,6 +626,10 @@ private class ShelfItem(
 )
 
 private const val SUGGESTED = "Suggested"
+private const val GOAL_OF_ITS_OWN = "A goal of its own"
+
+/** The shelf row for a goal of its own, as its grip is known to the carry (a test's pointer starts from it). */
+const val TILE_SHELF_GOAL_KEY = BUILD_GOAL
 
 private fun suggested(): List<ShelfItem> = listOf(
     ShelfItem("s:bar-fresh", SUGGESTED, "Progress as the bar, freshness as the colour", "The bar fills toward the goal; the colour fades over a day since the last entry", 0,
@@ -643,7 +659,7 @@ private fun TileShelf(
     var building by remember { mutableStateOf(false) }
     if (building && owner != null) GoalBuilderDialog(
         owner = owner, initial = null, onDismiss = { building = false },
-        onDone = { e -> building = false; if (e != null) onHold(TileCarried.New(TileSource.Expr(e), "A goal of its own")) },
+        onDone = { e -> building = false; if (e != null) onHold(TileCarried.New(TileSource.Expr(e), GOAL_OF_ITS_OWN)) },
     )
     val all = remember(valueRange, choices, owner != null) {
         var n = 10
@@ -651,10 +667,11 @@ private fun TileShelf(
             listOfNotNull(
                 ShelfItem(i.key, i.group, i.name, i.detail, n++, source = i.make),
                 // Beside the goal's own two, where a goal belongs.
-                if (i.key == "met" && owner != null) ShelfItem(BUILD_GOAL, "Goal", "A goal of its own", "Built for this look only; the metric's own goal stays as it is", n++) else null,
+                if (i.key == "met" && owner != null) ShelfItem(BUILD_GOAL, "Goal", GOAL_OF_ITS_OWN, "Built for this look only; the metric's own goal stays as it is", n++) else null,
             )
         } + choices.map { ch ->
-            ShelfItem("of:" + ch.uid, "Another tile", ch.name, ch.place + " · follows its goal; change what of it once it is placed", n++, source = { TileSource.Of(ch.uid, TileSource.Goal) })
+            // The tiles in place order, then the record's metrics that are on no tile, each in its own closed group.
+            ShelfItem("of:" + ch.uid, otherGroup(ch), ch.name, otherDetail(ch, "once it is placed"), n++, source = { TileSource.Of(ch.uid, TileSource.Goal) })
         }
     }
     var query by remember { mutableStateOf("") }
@@ -665,6 +682,12 @@ private fun TileShelf(
 
     val row: @Composable (ShelfItem) -> Unit = { item ->
         val make = item.source
+        // What a grip on this row carries: the ingredient, or (a goal of its own) one still to be built where it lands.
+        val carry: (() -> TileCarried.New)? = when {
+            make != null -> ({ TileCarried.New(make(), item.name) })
+            item.key == BUILD_GOAL -> ({ TileCarried.New(TileSource.Goal, item.name, toBuild = true) })
+            else -> null
+        }
         val isHeld = make != null && env.held?.label == item.name
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -679,10 +702,10 @@ private fun TileShelf(
                     }
                 },
         ) {
-            if (make != null) {
+            if (carry != null) {
                 val grip: @Composable () -> Unit = {
                     Box(
-                        Modifier.size(32.dp).tileGrip(env.drag, item.key, { env.board }, env.land) { TileCarried.New(make(), item.name) },
+                        Modifier.size(32.dp).tileGrip(env.drag, item.key, { env.board }, env.land) { carry() },
                         contentAlignment = Alignment.Center,
                     ) { Icon(EuIcons.Drag, contentDescription = "Drag onto the tile", tint = c.onSurfaceVariant, modifier = Modifier.size(18.dp)) }
                 }
@@ -792,8 +815,8 @@ class TileDragState {
         val c = carried ?: return
         pointer = at
         val d = resolveTileDrop(boxes(), zones(), at.x, at.y, (c as? TileCarried.Card)?.path)
-        // A landing that would change nothing is not offered as one.
-        drop = d?.takeIf { d is TileDrop.Onto || TileTree.drop(board, c, d) != board }
+        // A landing that would change nothing is not offered as one. (What is still to be built cannot be judged so.)
+        drop = d?.takeIf { d is TileDrop.Onto || (c is TileCarried.New && c.toBuild) || TileTree.drop(board, c, d) != board }
     }
 
     /** Lets go: the carried thing and where it would land, both cleared. */

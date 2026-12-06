@@ -3,7 +3,15 @@ package com.eumeter.eutube.phone.data
 import android.content.Context
 import android.view.SurfaceView
 import com.eumeter.eutube.phone.core.Cancel
+import com.eumeter.eutube.phone.core.CaptionLines
+import com.eumeter.eutube.phone.core.Card
 import com.eumeter.eutube.phone.core.Engine
+import com.eumeter.eutube.phone.core.Segment
+import com.eumeter.eutube.phone.core.Track
+import com.google.android.exoplayer2.text.Cue
+import com.google.android.exoplayer2.text.TextOutput
+import com.google.android.exoplayer2.ui.SubtitleView
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData
 import com.google.android.exoplayer2.SimpleExoPlayer
 import com.google.android.exoplayer2.trackselection.AdaptiveTrackSelection
 import com.google.android.exoplayer2.video.VideoListener
@@ -24,11 +32,14 @@ import com.liskovsoft.youtubeapi.service.YouTubeServiceManager
  * .createPlayer), and the same order of choosing a stream as their VideoLoaderController. None of
  * their classes is changed.
  *
- * STAGE 1: it plays. It does not yet run their controllers, so there is no SponsorBlock, no
- * history or resume, no quality menu, no next video, and none of their recovery when a stream
- * fails (eutube/docs/phone.md, stage 2: the phone player becomes their PlaybackView).
+ * STAGE 2, first half (eutube/docs/phone.md §5): beside playing, it lists and sets the engine's
+ * qualities, sound tracks and captions and its speed, restores the formats their settings
+ * remember, asks their service what plays next and which parts SponsorBlock marks, and shows
+ * captions. The rules of what to do with all that are core/Watching and core/Segments; the stores
+ * are theirs (data/Watched). It still does not run their controller chain, so none of their
+ * recovery when a stream fails: that chain is welded to their presenter and its TV dialogs.
  */
-class PhonePlayback(context: Context, private val surface: SurfaceView, private val listener: Listener, private val cannotPlay: String) : Engine {
+class PhonePlayback(context: Context, private val surface: SurfaceView, private val captions: SubtitleView?, private val listener: Listener, private val cannotPlay: String) : Engine {
     interface Listener {
         fun playing()
         fun paused()
@@ -38,22 +49,70 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         fun videoSize(width: Int, height: Int)
         /** What the stream says about itself; any may be null. */
         fun about(title: String?, author: String?, description: String?)
+        /** The stream is open: its length and its tracks are known. */
+        fun loaded()
+        /** What their service says of the video: what YouTube plays next (null: nothing), whose it is. */
+        fun details(next: Card?, channelId: String?)
+        /** The parts SponsorBlock marks, in the categories asked for. */
+        fun segments(segments: List<Segment>)
     }
+
+    enum class Kind { VIDEO, AUDIO, CAPTIONS }
 
     private val app = context.applicationContext
     private var initializer: ExoPlayerInitializer? = null
     private var controller: ExoPlayerController? = null
     private var player: SimpleExoPlayer? = null
     private var asking: Cancel = Cancel.NONE
+    private var askingDetails: Cancel = Cancel.NONE
+    private var askingSegments: Cancel = Cancel.NONE
+    private val listed = HashMap<Kind, List<FormatItem>>()
+    private val lines = CaptionLines()
 
-    fun open(videoId: String, title: String?) {
-        prepare(Video.from(videoId).also { it.title = title })
+    /** SmartTube's own record of what is playing: what their stores are keyed by. Null before anything was opened. */
+    var video: Video? = null
+        private set
+    var live = false
+        private set
+
+    fun open(card: Card) {
+        val videoId = card.videoId
+        prepare(Watched.video(card))
         asking = SmartTubeData.ask(
             YouTubeServiceManager.instance().mediaItemService.getFormatInfoObserve(videoId),
             { info -> start(info) },
             { error -> listener.failed(SmartTubeData.say(error)) },
             { })
+        // The video's details, as their SuggestionsController asks them for every video opened: what plays next, whose it is.
+        askingDetails = SmartTubeData.ask(
+            YouTubeServiceManager.instance().mediaItemService.getMetadataObserve(videoId),
+            { data ->
+                if (data != null && video?.videoId == videoId) {
+                    video?.sync(data)
+                    listener.about(data.title, data.author, data.description)
+                    val next = data.nextVideo?.takeIf { !it.videoId.isNullOrEmpty() && it.videoId != videoId }
+                    listener.details(next?.let { Card(videoId = it.videoId, title = it.title.orEmpty(), subtitle = (it.author ?: it.secondTitle?.toString()).orEmpty(), thumbnail = it.cardImageUrl) }, data.channelId)
+                }
+            },
+            { }, { })
     }
+
+    /**
+     * SponsorBlock's marks for what is playing, through SmartTube's own client of it and only in
+     * the categories its settings have on. Asked by the screen when their SponsorBlock switch is
+     * on; no answer, or none marked, is silence.
+     */
+    fun askSegments(categories: Set<String>) {
+        val videoId = video?.videoId ?: return
+        askingSegments.cancel(); askingSegments = Cancel.NONE
+        if (live || categories.isEmpty()) return
+        askingSegments = SmartTubeData.ask(
+            YouTubeServiceManager.instance().mediaItemService.getSponsorSegmentsObserve(videoId, categories),
+            { found -> if (video?.videoId == videoId) listener.segments(found.orEmpty().filterNotNull().map { Segment(it.startMs, it.endMs, it.category.orEmpty()) }) },
+            { }, { })
+    }
+
+    fun dropSegments() { askingSegments.cancel(); askingSegments = Cancel.NONE }
 
     /**
      * An address that plays as it is (a thing from one of the person's own sources): a file, or
@@ -62,12 +121,16 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
      */
     fun openUrl(url: String, title: String?) {
         val controller = prepare(Video().also { it.title = title })
+        live = false
         controller.openUrlList(listOf(url))
         controller.setPlayWhenReady(true)
     }
 
     private fun prepare(video: Video): ExoPlayerController {
         release()
+        this.video = video
+        live = false
+        lines.reset()
         SmartTubeData.boot(app)
         val initializer = ExoPlayerInitializer(app).also { this.initializer = it }
         val controller = ExoPlayerController(app, events).also { this.controller = it }
@@ -82,12 +145,25 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
             }
         })
         player.setVideoSurfaceView(surface)
+        captions?.let { view ->
+            // The phone's own caption style and size (Android's accessibility settings), at the picture's scale; no styles from the stream.
+            view.setApplyEmbeddedStyles(false)
+            view.setUserDefaultStyle()
+            view.setUserDefaultTextSize()
+            view.setCues(emptyList())
+            player.textComponent?.addTextOutput(TextOutput { cues ->
+                // A cue that is a picture goes as it came; text goes through their mending of repeated lines (core/CaptionLines).
+                if (cues.any { it.text == null }) view.setCues(cues)
+                else view.setCues(lines.clean(cues.map { it.text.toString() }).filter { it.isNotBlank() }.map { Cue(it) })
+            })
+        }
         return controller
     }
 
     /** The order of SmartTube's VideoLoaderController.processFormatInfo, without its settings-driven exceptions. */
     private fun start(info: MediaItemFormatInfo?) {
         val controller = controller ?: return
+        if (info != null) { video?.sync(info); live = info.isLive }
         when {
             info == null -> return listener.failed(cannotPlay)
             info.isUnplayable -> return listener.failed(info.playabilityReason?.takeIf { it.isNotBlank() } ?: cannotPlay)
@@ -109,8 +185,41 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
     override val durationMs: Long get() = controller?.durationMs ?: -1
     override val bufferedMs: Long get() = player?.bufferedPosition ?: -1
 
+    // ── speed, and the tracks: quality, sound, captions ──
+    val speed: Float get() = controller?.speed?.takeIf { it > 0f } ?: 1f
+    fun setSpeed(speed: Float) { controller?.setSpeed(speed) }
+
+    /** The engine's own list, with their titles. It is kept, so [choose] means the entry that was shown. */
+    fun tracks(kind: Kind): List<Track> {
+        val controller = controller ?: return emptyList()
+        val formats = try {
+            when (kind) { Kind.VIDEO -> controller.videoFormats; Kind.AUDIO -> controller.audioFormats; Kind.CAPTIONS -> controller.subtitleFormats }.orEmpty().filterNotNull()
+        } catch (e: RuntimeException) { emptyList() }       // their selector is not ready before a stream is open
+        listed[kind] = formats
+        return formats.map { Track(it.title?.toString(), it.isDefault, it.isSelected) }
+    }
+
+    /** Chosen by the person: set now and remembered where SmartTube remembers it (their HQDialogController.persistFormat). */
+    fun choose(kind: Kind, index: Int) {
+        val format = listed[kind]?.getOrNull(index) ?: return
+        controller?.selectFormat(format)
+        val settings = PlayerData.instance(app)
+        if (kind == Kind.VIDEO && settings.getFormat(FormatItem.TYPE_VIDEO)?.isPreset == true) settings.tempVideoFormat = format else settings.setFormat(format)
+        if (kind == Kind.CAPTIONS) { lines.reset(); captions?.setCues(emptyList()) }
+    }
+
+    /** Their "captions only on channels where I turned them on" (VideoStateController.restoreSubtitleFormat), once the channel is known. */
+    fun captionsFor(channelId: String?) {
+        val settings = PlayerData.instance(app)
+        if (!settings.isSubtitlesPerChannelEnabled) return
+        controller?.selectFormat(if (settings.isSubtitlesPerChannelEnabled(channelId)) settings.lastSubtitleFormat else FormatItem.SUBTITLE_NONE)
+    }
+
     fun release() {
         asking.cancel(); asking = Cancel.NONE
+        askingDetails.cancel(); askingDetails = Cancel.NONE
+        askingSegments.cancel(); askingSegments = Cancel.NONE
+        listed.clear()
         player?.clearVideoSurfaceView(surface)
         initializer?.release(); initializer = null
         controller?.release(); controller = null
@@ -127,8 +236,14 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         override fun onSeekEnd() {}
         override fun onSeekPositionChanged(positionMs: Long) {}
         override fun onSpeedChanged(speed: Float) {}
-        override fun onSourceChanged(item: Video?) {}
-        override fun onVideoLoaded(item: Video?) {}
+        /** Their VideoStateController.restoreFormats: the remembered quality, sound and captions, before the stream loads. */
+        override fun onSourceChanged(item: Video?) {
+            val settings = PlayerData.instance(app)
+            controller?.selectFormat(settings.tempVideoFormat ?: settings.getFormat(FormatItem.TYPE_VIDEO))
+            controller?.selectFormat(settings.getFormat(FormatItem.TYPE_AUDIO))
+            controller?.selectFormat(settings.getFormat(FormatItem.TYPE_SUBTITLE))
+        }
+        override fun onVideoLoaded(item: Video?) = listener.loaded()
         override fun onEngineInitialized() {}
         override fun onEngineReleased() {}
         override fun onTrackChanged(track: FormatItem?) {}

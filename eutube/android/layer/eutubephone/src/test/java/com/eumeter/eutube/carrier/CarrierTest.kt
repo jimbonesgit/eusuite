@@ -20,7 +20,7 @@ class Bench(val tvStore: MapStore = MapStore(), val phoneStore: MapStore = MapSt
     var answer: Boolean? = true                 // what the person at the TV presses; null = nothing yet
     var decide: ((Boolean) -> Unit)? = null
     val tvCodes = ArrayList<String>()
-    val commands = ArrayList<CarrierCommand>()
+    val commands = java.util.concurrent.CopyOnWriteArrayList<CarrierCommand>()   // read by a test while the socket's thread adds (CarrierTransportTest)
     val events = ArrayList<String>()
     val host = object : CarrierScreen.Host {
         override fun pairingOpen() = pairingOpen

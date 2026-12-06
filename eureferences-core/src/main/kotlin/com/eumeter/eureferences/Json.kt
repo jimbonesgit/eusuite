@@ -102,6 +102,50 @@ object Json {
         }
     }
 
+    /**
+     * The other way: Map, List, String, Number, Boolean and null as JSON text, two spaces a level. Whole numbers
+     * are written without ".0", so what [parse] read comes back as it was.
+     */
+    fun write(value: Any?): String = StringBuilder().also { put(it, value, 0) }.append('\n').toString()
+
+    private fun put(sb: StringBuilder, v: Any?, depth: Int) {
+        val pad = "  ".repeat(depth + 1)
+        when (v) {
+            null -> sb.append("null")
+            is String -> quote(sb, v)
+            is Boolean -> sb.append(v)
+            is Double -> sb.append(if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString())
+            is Number -> sb.append(v.toString())
+            is Map<*, *> -> {
+                if (v.isEmpty()) { sb.append("{}"); return }
+                sb.append("{\n")
+                var first = true
+                for ((k, x) in v) { if (!first) sb.append(",\n"); first = false; sb.append(pad); quote(sb, k.toString()); sb.append(": "); put(sb, x, depth + 1) }
+                sb.append('\n').append("  ".repeat(depth)).append('}')
+            }
+            is List<*> -> {
+                if (v.isEmpty()) { sb.append("[]"); return }
+                // a list of plain values stays on one line ([[2019, 3]]); a list of objects takes a line each
+                if (v.none { it is Map<*, *> }) { sb.append('['); v.forEachIndexed { i, x -> if (i > 0) sb.append(", "); put(sb, x, depth + 1) }; sb.append(']'); return }
+                sb.append("[\n")
+                v.forEachIndexed { i, x -> if (i > 0) sb.append(",\n"); sb.append(pad); put(sb, x, depth + 1) }
+                sb.append('\n').append("  ".repeat(depth)).append(']')
+            }
+            else -> quote(sb, v.toString())
+        }
+    }
+
+    private fun quote(sb: StringBuilder, s: String) {
+        sb.append('"')
+        for (c in s) when (c) {
+            '"' -> sb.append("\\\"")
+            '\\' -> sb.append("\\\\")
+            '\n' -> sb.append("\\n"); '\t' -> sb.append("\\t"); '\r' -> sb.append("\\r")
+            else -> if (c < ' ') sb.append("\\u").append(c.code.toString(16).padStart(4, '0')) else sb.append(c)
+        }
+        sb.append('"')
+    }
+
     // Reading what was parsed without a cast at every step.
     fun obj(v: Any?): Map<*, *>? = v as? Map<*, *>
     fun list(v: Any?): List<*> = v as? List<*> ?: emptyList<Any?>()

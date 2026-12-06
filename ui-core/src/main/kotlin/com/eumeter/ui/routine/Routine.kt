@@ -84,6 +84,30 @@ sealed class RoutineTrigger {
     data class Alarm(val alarmUid: String?, override val raw: String? = null) : RoutineTrigger()
 
     /**
+     * "When a timer ends" (R3, 2026-12-06): the countdown of the TIMER
+     * metric [timerUid] reaches zero, or any timer's when null. Stored
+     * `{"kind":"timer","timer":"<uid>"|"*","on":"end"}`. A stopwatch being
+     * stopped is not an end; neither is a countdown stopped early.
+     */
+    data class Timer(val timerUid: String?, override val raw: String? = null) : RoutineTrigger()
+
+    /**
+     * "When a reminder is marked done" (R3): a reminder kept in the REMINDER
+     * metric [reminderUid] is marked done, or one kept anywhere when null.
+     * Stored `{"kind":"reminder","reminder":"<uid>"|"*","on":"done"}`.
+     */
+    data class Reminder(val reminderUid: String?, override val raw: String? = null) : RoutineTrigger()
+
+    /**
+     * "When something is recorded" (R3): a new entry of the metric
+     * [metricUid] is written on this device, by hand or by a routine.
+     * Stored `{"kind":"metric","metric":"<uid>","on":"record"}`. "And its
+     * value is at least N" is the routine's "Only if" (§11.2: the metric's
+     * latest value), judged after the entry is in the record.
+     */
+    data class Recorded(val metricUid: String, override val raw: String? = null) : RoutineTrigger()
+
+    /**
      * "When another family app says so" (R2, eu-common FamilyTriggers): the
      * trigger [trigger] that [app] offers, with the parameter values the
      * routine asks for ([params]; absent or "*" = any). [label] and
@@ -277,6 +301,14 @@ object Routines {
             }
             "alarm" -> RoutineTrigger.Alarm(str(o, "alarm")?.takeIf { it != "*" }, o.toString())
             "hand" -> RoutineTrigger.Hand(o.toString())
+            // R3. "on" names the moment; one this build does not know (a later
+            // build's "start", "cross") is NOT read as the one it does know.
+            "timer" -> if (onIs(o, "end")) RoutineTrigger.Timer(str(o, "timer")?.takeIf { it != "*" }, o.toString())
+                else RoutineTrigger.Unknown(o.toString())
+            "reminder" -> if (onIs(o, "done")) RoutineTrigger.Reminder(str(o, "reminder")?.takeIf { it != "*" }, o.toString())
+                else RoutineTrigger.Unknown(o.toString())
+            "metric" -> str(o, "metric")?.takeIf { it != "*" && onIs(o, "record") }?.let { RoutineTrigger.Recorded(it, o.toString()) }
+                ?: RoutineTrigger.Unknown(o.toString())
             "family" -> {
                 val app = str(o, "app"); val trig = str(o, "trigger")
                 if (app == null || trig == null) RoutineTrigger.Unknown(o.toString())
@@ -285,6 +317,9 @@ object Routines {
             else -> RoutineTrigger.Unknown(o.toString())
         }
     }
+
+    /** The trigger's "on" is [known] (absent reads as it). */
+    private fun onIs(o: JSONObject, known: String): Boolean = (str(o, "on") ?: known) == known
 
     private fun strMap(o: JSONObject?): Map<String, String> {
         o ?: return emptyMap()
@@ -371,6 +406,21 @@ object Routines {
             put("params", mapJson(t.params))
             put("label", t.label)
             put("paramLabels", mapJson(t.paramLabels))
+        }
+        is RoutineTrigger.Timer -> obj(t.raw).apply {
+            put("kind", "timer")
+            put("timer", t.timerUid ?: "*")
+            put("on", "end")
+        }
+        is RoutineTrigger.Reminder -> obj(t.raw).apply {
+            put("kind", "reminder")
+            put("reminder", t.reminderUid ?: "*")
+            put("on", "done")
+        }
+        is RoutineTrigger.Recorded -> obj(t.raw).apply {
+            put("kind", "metric")
+            put("metric", t.metricUid)
+            put("on", "record")
         }
         is RoutineTrigger.Hand -> obj(t.raw).apply { put("kind", "hand") }
         is RoutineTrigger.Unknown -> obj(t.raw)
@@ -470,6 +520,15 @@ object Routines {
         val z = Instant.ofEpochMilli(ringAt).atZone(zone)
         return "a@$alarmMetricUid@${z.toLocalDate().format(DATE)}@%02d:%02d".format(z.hour, z.minute)
     }
+
+    /** Label of a timer's end: the timer and the instant its countdown reached zero. */
+    fun timerSlotLabel(timerUid: String, endAt: Long): String = "tm@$timerUid@$endAt"
+
+    /** Label of a reminder marked done: its completion row (one per marking). */
+    fun reminderSlotLabel(doneEntryUid: String): String = "rd@$doneEntryUid"
+
+    /** Label of a recorded entry: the entry itself, so one entry is one firing wherever it is seen. */
+    fun recordSlotLabel(entryUid: String): String = "m@$entryUid"
 
     /** The instant [t] fires on [date] in [zone] (a DST gap moves it forward, an overlap takes the first). */
     private fun instantOn(date: LocalDate, t: RoutineTrigger.Time, zone: ZoneId): Long =
@@ -595,6 +654,11 @@ object Routines {
         is RoutineTrigger.Time -> (com.eumeter.look.EuClock.phrase(t.hhmm + " ") + daysLabel(t.days))
         is RoutineTrigger.Alarm -> if (t.alarmUid == null) "When any alarm is turned off"
             else "When ${alarmName(t.alarmUid) ?: "an alarm"} is turned off"
+        is RoutineTrigger.Timer -> if (t.timerUid == null) "When any timer ends"
+            else "When ${alarmName(t.timerUid) ?: "a timer"} ends"
+        is RoutineTrigger.Reminder -> if (t.reminderUid == null) "When a reminder is marked done"
+            else "When a reminder in ${alarmName(t.reminderUid) ?: "a list no longer here"} is marked done"
+        is RoutineTrigger.Recorded -> "When ${alarmName(t.metricUid) ?: "something no longer here"} is recorded"
         is RoutineTrigger.Family -> familyLine(t)
         is RoutineTrigger.Hand -> "By hand"
         is RoutineTrigger.Unknown -> "A trigger this version can't run"
@@ -650,6 +714,67 @@ object Routines {
     /** Does the alarm [alarmUid] being turned off start [r]? (On, general, and one of its triggers names it or any alarm.) */
     fun startedByAlarm(r: Routine, alarmUid: String): Boolean =
         r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Alarm && (it.alarmUid == null || it.alarmUid == alarmUid) }
+
+    // ── eumeter's own events (R3, 2026-12-06) ─────────────────────────────
+
+    /** Does the timer [timerUid]'s countdown ending start [r]? */
+    fun startedByTimer(r: Routine, timerUid: String): Boolean =
+        r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Timer && (it.timerUid == null || it.timerUid == timerUid) }
+
+    /** Does a reminder kept in [reminderUid] being marked done start [r]? */
+    fun startedByReminder(r: Routine, reminderUid: String): Boolean =
+        r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Reminder && (it.reminderUid == null || it.reminderUid == reminderUid) }
+
+    /** Does a new entry of [metricUid] start [r]? */
+    fun startedByRecord(r: Routine, metricUid: String): Boolean =
+        r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Recorded && it.metricUid == metricUid }
+
+    /**
+     * WHAT "RECORDED" MEANS, by kind. An entry of these kinds is a value the
+     * person (or a routine) put down. Not an alarm, timer or reminder: their
+     * rows are rings and runs, and they have triggers of their own. Not a
+     * standing note or to-do list: every save of the text is a row, so a
+     * routine would run at each pause in typing. Not a spacer, widget or room
+     * door: they record nothing.
+     */
+    fun recordable(type: com.eumeter.ui.model.PanelInputType): Boolean = when (type) {
+        com.eumeter.ui.model.PanelInputType.BOOLEAN, com.eumeter.ui.model.PanelInputType.NUMERIC,
+        com.eumeter.ui.model.PanelInputType.INTEGER, com.eumeter.ui.model.PanelInputType.STRING,
+        com.eumeter.ui.model.PanelInputType.MULTIPLE_CHOICE, com.eumeter.ui.model.PanelInputType.SURVEY,
+        com.eumeter.ui.model.PanelInputType.DURATION -> true
+        else -> false
+    }
+
+    /**
+     * Is an entry written at [now], dated [entryAt], something a "recorded"
+     * trigger answers? Not a backfill (it describes the past, as it is kept
+     * out of a room's session), and not a row dated long ago or ahead (an
+     * import, a corrected clock): the same half hour a late time slot gets.
+     */
+    fun recordFires(isBackfill: Boolean, entryAt: Long, now: Long, lateMs: Long = FamilyTriggers.LATE_LIMIT_MS): Boolean =
+        !isBackfill && entryAt <= now + 60_000L && now - entryAt <= lateMs
+
+    /**
+     * THE LOOP GUARD for "recorded" triggers. A routine's own Record step
+     * writes an entry, and that entry may start routines like any other, so
+     * "when Water is recorded, record Water" would run without end. The
+     * firing carries its callers ([chain], the routine a trigger started
+     * first, exactly as "Run another routine" does) and an entry a routine
+     * wrote starts only routines that pass [mayRun]: never one already
+     * running in this firing (so never itself, directly or round a ring),
+     * never deeper than [MAX_RUN_DEPTH]. The routines it does start, in the
+     * store's order.
+     */
+    fun startedByRecordIn(all: List<Routine>, metricUid: String, chain: List<String>): List<Routine> =
+        all.filter { startedByRecord(it, metricUid) && mayRun(chain, it.uid) }
+
+    /**
+     * In a firing that [startedByMetric] being recorded began, an Ask for
+     * that same metric is skipped: it was recorded a moment ago, and the
+     * answer would start the routine again, asking for ever.
+     */
+    fun askSkipped(step: RoutineStep.Ask, startedByMetric: String?): Boolean =
+        startedByMetric != null && step.surveyUid == null && step.metricUid == startedByMetric
 
     // ── Run another routine (§11.1) ───────────────────────────────────────
 
@@ -783,6 +908,23 @@ object Routines {
             through = if (step.through) step.let.toSet() else null,
             emergencyWaitS = step.emergencyMinutes.coerceIn(1, 60) * 60,
         )
+    }
+
+    /**
+     * WHAT IS SAID WHEN A BLOCK WAS NOT KEPT, or null when it was. Three
+     * different things were one sentence ("switched off"): euhome absent,
+     * its App blocking off, and its App blocking ON with a service Android
+     * has stopped answering through. Each is said as it is, with what to do.
+     * [reached]: euhome answered at all. [ready]: it says something will
+     * keep the apps closed. [switchedOn]: its switch in Android's
+     * Accessibility settings, as eumeter reads it itself.
+     */
+    fun blockNotKeptNote(reached: Boolean, ready: Boolean, switchedOn: Boolean): String? = when {
+        !reached -> "Blocking apps needs euhome, which isn't on this phone (or is too old)."
+        ready -> null
+        switchedOn -> "euhome's App blocking is switched on, but its service isn't answering, so nothing was blocked. " +
+            "In Android's Accessibility settings, switch “euhome · App blocking” off and on again; euhome's page shows when it is running."
+        else -> "euhome's App blocking is switched off, so nothing was blocked. Turn it on in euhome."
     }
 
     /** "Block 3 apps for 1 h, firm" — a step's line in a list. */

@@ -3,9 +3,9 @@ package com.eumeter.eureferences
 import java.io.File
 
 /**
- * The person's works, wherever they are kept. Today that is a file they exported (BibTeX, CSL-JSON as Zotero
- * writes it, RIS) held in memory; a live Zotero would be another implementation of the same four questions
- * (docs/EUREFERENCES.md).
+ * The person's works, wherever they are kept: a file they exported (BibTeX, CSL-JSON as Zotero writes it, RIS)
+ * held in memory ([ListLibrary]), or their own Zotero read live ([ZoteroLibrary]). Both answer the same four
+ * questions (docs/EUREFERENCES.md).
  */
 interface ReferenceLibrary {
     fun works(): List<Work>
@@ -31,9 +31,21 @@ class ListLibrary(works: List<Work>) : ReferenceLibrary {
         return all.indices.filter { i -> words.all { haystack[i].contains(" $it") } }.map { all[it] }
     }
 
+    /**
+     * Writes the library to [file] by its ending: .bib or .bibtex as BibTeX, anything else as CSL-JSON (the file
+     * [load] reads back work for work, and the one Zotero and most reference managers import).
+     */
+    fun save(file: File) = file.writeText(write(file.name, all))
+
     companion object {
         /** Reads a library file by what it holds: .bib, .json (CSL-JSON), .ris; an unknown ending is tried by its content. */
         fun load(file: File): ListLibrary = ListLibrary(read(file.name, file.readText()))
+
+        /** The text of a library file named [name]: BibTeX for .bib and .bibtex, CSL-JSON for everything else. */
+        fun write(name: String, works: List<Work>): String {
+            val lower = name.lowercase()
+            return if (lower.endsWith(".bib") || lower.endsWith(".bibtex")) BibTex.write(works) else CslJson.write(works)
+        }
 
         fun read(name: String, text: String): List<Work> {
             val lower = name.lowercase()
@@ -185,6 +197,42 @@ object BibTex {
         return out to cut
     }
 
+    /**
+     * The works as a .bib file that [parse] reads back to the same works. Letters are written as they are (UTF-8),
+     * not as LaTeX accents. A work without a key gets one from its first author and year ("okafor2019"), and a
+     * work whose type nobody gave is written as @misc. The one thing that does not survive the trip is a "~" in a
+     * title, which BibTeX reads as a space.
+     */
+    fun write(works: List<Work>): String {
+        val sb = StringBuilder()
+        val used = HashSet<String>()
+        for (w in works) {
+            val type = when (w.type) { "article" -> "article"; "book" -> "book"; "chapter" -> "incollection"; "thesis" -> "phdthesis"; "report" -> "techreport"; else -> "misc" }
+            var key = w.key.filter { !it.isWhitespace() && it !in ",{}()\\\"#%~" }
+            if (key.isEmpty()) key = (w.authors.firstOrNull()?.family?.let(Names::familyFull)?.filter { it.code < 128 } ?: "").ifEmpty { "work" } + (w.year ?: "")
+            if (!used.add(key.lowercase())) { var n = 2; while (!used.add("$key-$n".lowercase())) n++; key = "$key-$n" }
+            sb.append('@').append(type).append('{').append(key)
+            fun field(name: String, value: String) { if (value.isNotEmpty()) sb.append(",\n  ").append(name.padEnd(9)).append(" = {").append(value).append('}') }
+            fun people(l: List<Person>, cut: Boolean) = (l.map { p -> if (p.literal) "{" + tex(p.family) + "}" else if (p.given.isBlank()) tex(p.family) else tex(p.family) + ", " + tex(p.given) } + (if (cut) listOf("others") else emptyList())).joinToString(" and ")
+            field("author", people(w.authors, w.etAl))
+            field("editor", people(w.editors, false))
+            field("title", tex(w.title))
+            field(when (type) { "article" -> "journal"; else -> "booktitle" }, tex(w.container))
+            field("year", (w.year?.toString() ?: "") + (if (w.year != null) w.yearSuffix else ""))
+            field("volume", tex(w.volume)); field("number", tex(w.issue)); field("pages", tex(w.pages).replace("–", "--"))
+            field(when (type) { "phdthesis" -> "school"; "techreport" -> "institution"; else -> "publisher" }, tex(w.publisher))
+            field("address", tex(w.place)); field("edition", tex(w.edition)); field("doi", w.doi)
+            // a link is written as it is: its % and _ are its own
+            field("url", w.url.replace("{", "%7B").replace("}", "%7D"))
+            sb.append("\n}\n\n")
+        }
+        return sb.toString()
+    }
+
+    /** Plain text as a .bib value: the characters TeX would act on are escaped, braces that would unbalance the entry go. */
+    private fun tex(s: String): String = s.replace("{", "").replace("}", "").replace("\\", "")
+        .replace("&", "\\&").replace("%", "\\%").replace("$", "\\$").replace("#", "\\#").replace("_", "\\_")
+
     private fun work(type: String, key: String, f: Map<String, String>): Work {
         fun v(vararg names: String): String = names.firstNotNullOfOrNull { f[it]?.takeIf { x -> x.isNotBlank() } }?.let(::plain) ?: ""
         val (authors, cut) = f["author"]?.let(::names) ?: (emptyList<Person>() to false)
@@ -217,7 +265,37 @@ object CslJson {
     fun parse(text: String): List<Work> {
         val root = Json.parse(text)
         val items = if (root is List<*>) root else Json.list(Json.obj(root)?.get("items"))
-        return items.mapNotNull { Json.obj(it) }.map(::work)
+        return works(items)
+    }
+
+    /** Items already parsed (a page of an API's answer) as works. */
+    fun works(items: List<*>): List<Work> = items.mapNotNull { Json.obj(it) }.map(::work)
+
+    /**
+     * The works as a CSL-JSON file (an array of items) that [parse] reads back to the same works, and that Zotero
+     * and other reference managers import. CSL asks every item for an id: a work without a key is given
+     * "work-<its place in the list>". Two things CSL has no field of its own for are kept so that nothing is lost on
+     * the way back: the year letter as CSL's "year-suffix", and "the author list was cut short" under "custom",
+     * the object CSL-JSON sets aside for exactly such extras.
+     */
+    fun write(works: List<Work>): String = Json.write(works.mapIndexed { i, w -> item(w, i) })
+
+    private fun item(w: Work, index: Int): Map<String, Any?> {
+        val o = LinkedHashMap<String, Any?>()
+        fun put(name: String, value: String) { if (value.isNotEmpty()) o[name] = value }
+        fun people(l: List<Person>) = l.map { p -> if (p.literal) mapOf("literal" to p.family) else if (p.given.isBlank()) mapOf("family" to p.family) else mapOf("family" to p.family, "given" to p.given) }
+        o["id"] = w.key.ifEmpty { "work-${index + 1}" }
+        if (w.key.isNotEmpty()) o["citation-key"] = w.key
+        o["type"] = when (w.type) { "article" -> "article-journal"; "book" -> "book"; "chapter" -> "chapter"; "thesis" -> "thesis"; "report" -> "report"; "web" -> "webpage"; else -> "document" }
+        if (w.authors.isNotEmpty()) o["author"] = people(w.authors)
+        if (w.editors.isNotEmpty()) o["editor"] = people(w.editors)
+        if (w.year != null) o["issued"] = mapOf("date-parts" to listOf(listOf(w.year)))
+        if (w.year != null) put("year-suffix", w.yearSuffix)
+        put("title", w.title); put("container-title", w.container); put("volume", w.volume); put("issue", w.issue)
+        put("page", w.pages.replace("–", "-")); put("DOI", w.doi); put("URL", w.url); put("publisher", w.publisher)
+        put("publisher-place", w.place); put("edition", w.edition)
+        if (w.etAl) o["custom"] = mapOf("authors-cut-short" to true)
+        return o
     }
 
     fun people(v: Any?): List<Person> = Json.list(v).mapNotNull { Json.obj(it) }.mapNotNull { p ->
@@ -251,12 +329,14 @@ object CslJson {
     }
 
     private fun work(o: Map<*, *>): Work {
-        val (year, suffix) = year(o["issued"])
+        val (year, letter) = year(o["issued"])
+        val suffix = letter.ifEmpty { if (year != null) Json.text(o["year-suffix"]).trim().takeIf { it.length == 1 && it[0] in 'a'..'z' } ?: "" else "" }
         // Better BibTeX for Zotero writes the key people cite by as "citation-key"; plain Zotero gives only an id
         val key = Json.text(o["citation-key"]).ifEmpty { Json.text(o["citation-label"]) }.ifEmpty { Json.text(o["id"]) }
         return Work(
             key = key, type = type(Json.text(o["type"])),
-            authors = people(o["author"]), editors = people(o["editor"]), year = year, yearSuffix = suffix,
+            authors = people(o["author"]), etAl = Json.obj(o["custom"])?.get("authors-cut-short") == true,
+            editors = people(o["editor"]), year = year, yearSuffix = suffix,
             title = Json.text(o["title"]), container = Json.text(o["container-title"]),
             volume = Json.text(o["volume"]), issue = Json.text(o["issue"]), pages = Json.text(o["page"]).replace(Regex("""\s*[-–—]+\s*"""), "–"),
             doi = normalDoi(Json.text(o["DOI"])), url = Json.text(o["URL"]), publisher = Json.text(o["publisher"]),

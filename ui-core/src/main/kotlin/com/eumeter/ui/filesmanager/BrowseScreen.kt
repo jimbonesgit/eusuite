@@ -357,8 +357,25 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     // SEARCH INSIDE FILES (GNOME's full-text search), with its own switch; it walks off the main thread like the search below
     var inside by rememberSaveable(loc) { mutableStateOf(false) }
     val insideOn = inside && lib.canReadText && !Virtual.isVirtual(loc)
-    val deepOn = searching && (deep || insideOn) && q.length >= 2
-    LaunchedEffect(q, deepOn, showHidden, insideOn, deep) {
+    // NARROWED BY KIND AND BY DATE (SearchNarrow): the chips under the field. Nothing chosen = the search as it always was.
+    var narrowKinds by rememberSaveable(loc) { mutableStateOf("") }
+    var narrowSpan by rememberSaveable(loc) { mutableStateOf("") }
+    var narrowFrom by rememberSaveable(loc) { mutableStateOf("") }
+    var narrowTo by rememberSaveable(loc) { mutableStateOf("") }
+    val narrow = remember(narrowKinds, narrowSpan, narrowFrom, narrowTo) {
+        SearchNarrow.Choice(
+            kinds = narrowKinds.split(',').mapNotNull { k -> SearchNarrow.Kind.entries.firstOrNull { it.name == k } }.toSet(),
+            span = SearchNarrow.Span.entries.firstOrNull { it.name == narrowSpan },
+            from = SearchNarrow.parseDay(narrowFrom), to = SearchNarrow.parseDay(narrowTo),
+        )
+    }
+    val narrowOn = searching && narrow.on
+    // (the span is worked out when the choice changes: "today" is today's while the search stands)
+    val narrowRange = remember(narrow) { SearchNarrow.range(narrow, System.currentTimeMillis(), java.time.ZoneId.systemDefault(),
+        java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek) }
+    // with a kind or a time chosen, the walk needs no words: "every picture changed today, here and below"
+    val deepOn = searching && (deep || insideOn) && (q.length >= 2 || (narrowOn && deep))
+    LaunchedEffect(q, deepOn, showHidden, insideOn, deep, narrow) {
         deepHits = emptyList(); deepNote = null; deepRunning = deepOn
         if (!deepOn) return@LaunchedEffect
         delay(250)
@@ -369,7 +386,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 ContentSearch.readable(i.name, i.mime, i.size) && (lib.readText(i, ContentSearch.MAX_BYTES)?.let { ContentSearch.matches(it, terms) } ?: false)
             }
             val end = NameSearch.run(listOf(loc), q, list = { listAny(lib, it, showHidden) }, skip = { lib.searchSkips(it) }, maxFolders = 20_000,
-                below = deep, contents = contents) { st ->
+                below = deep, contents = contents,
+                only = if (narrowOn) ({ i -> SearchNarrow.matches(i, narrow.kinds, narrowRange) }) else null) { st ->
                 deepHits = st.hits; if (!st.done) deepNote = st.note()
             }
             deepHits = end.hits; deepNote = end.note(); deepRunning = false
@@ -377,7 +395,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     }
     val shown = when {
         deepOn -> deepHits
-        searching && q.isNotEmpty() -> items.filter { it.name.contains(q, ignoreCase = true) }
+        searching && (q.isNotEmpty() || narrowOn) -> items.filter {
+            (q.isEmpty() || it.name.contains(q, ignoreCase = true)) && (!narrowOn || SearchNarrow.matches(it, narrow.kinds, narrowRange)) }
         else -> items
     }
     val chosen = shown.filter { keyOf(it) in selected }
@@ -809,6 +828,23 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 if (!collection) FilterChip(selected = deep, onClick = { deep = !deep }, label = { EuLabel("Subfolders") })
                 if (lib.canReadText && !readOnly) { Spacer(Modifier.width(8.dp)); FilterChip(selected = inside, onClick = { inside = !inside }, label = { EuLabel("Contents") }) }
             }
+            // WHAT AND WHEN: one quiet row of chips that scrolls sideways (a phone's width holds four); any of the kinds, one span
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                SearchNarrow.Kind.entries.forEach { k ->
+                    FilterChip(selected = k in narrow.kinds, onClick = { narrowKinds = narrow.toggled(k).kinds.joinToString(",") { it.name } }, label = { EuLabel(k.label) })
+                }
+                Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                SearchNarrow.Span.entries.forEach { s ->
+                    FilterChip(selected = narrow.span == s, onClick = { narrowSpan = narrow.toggled(s).span?.name.orEmpty() }, label = { EuLabel(s.label) })
+                }
+            }
+            if (narrow.span == SearchNarrow.Span.CUSTOM) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @Composable fun day(label: String, value: String, set: (String) -> Unit) = com.eumeter.look.EuOutlinedTextField(value = value, onValueChange = set, singleLine = true,
+                    label = { Text(label) }, placeholder = { Text("2026-12-06") }, isError = value.isNotBlank() && SearchNarrow.parseDay(value) == null, modifier = Modifier.weight(1f))
+                day("From", narrowFrom) { narrowFrom = it }
+                day("To", narrowTo) { narrowTo = it }
+            }
             deepNote?.takeIf { deepOn }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
         } else {
@@ -978,7 +1014,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     !deepOn -> null
                     else -> parentOf(i.loc)?.let { p -> p.path.removePrefix(loc.path).trim('/').replace("/", " › ").ifEmpty { null } }
                 } }
-                if (shown.isEmpty() && searching && q.isNotEmpty() && !(deepOn && deepRunning)) Quiet((if (insideOn) "Nothing with that in its name or text " else "Nothing called that ") + if (deep && deepOn) "here or below." else "in this folder.")
+                if (shown.isEmpty() && searching && (q.isNotEmpty() || narrowOn) && !(deepOn && deepRunning)) Quiet(
+                    (if (q.isEmpty()) "Nothing " else if (insideOn) "Nothing with that in its name or text " else "Nothing called that ") +
+                        (if (deep && deepOn) "here or below" else "in this folder") +
+                        // narrowed: what it was narrowed to is said, so an empty answer isn't read as "no such file"
+                        (if (narrowOn) " among " + SearchNarrow.words(narrow) else "") + ".")
                 // AN EMPTY FOLDER SAYS SO, with what can be done next — it used to be a blank screen
                 if (shown.isEmpty() && !searching) Column(Modifier.padding(bottom = 8.dp)) {
                     Quiet(when {
@@ -1228,6 +1268,17 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             NameDialog("Compress " + if (t.size == 1) "“${t[0].name}”" else counted(t.size, "item"), name, { name = it }, "Compress",
                 ok = name.text.isNotBlank() && '/' !in name.text, onDismiss = { asking = null }) {
                 asking = null; leaveSelection(); val n = name.text.trim(); lib.compress(t, loc, if (n.endsWith(".zip", true)) n else "$n.zip")
+            }
+        }
+        "move-to", "copy-to" -> {
+            val move = asking == "move-to"
+            val t = targets
+            // eumeter's own are never moved as files (cutOk says why); a copy of them is fine
+            if (t.isEmpty() || (move && !cutOk(t))) asking = null
+            else FolderChooser(lib, prefs, t, move, here = loc, closed = ::closed, onDismiss = { asking = null }) { c, into ->
+                asking = null; leaveSelection()
+                // not the clipboard's paste: whatever waits there to be pasted still waits
+                put.paste(c, into, here = if (into == loc) listing?.getOrNull()?.map { it.name } else null, fromClipboard = false)
             }
         }
         "details" -> targets.singleOrNull()?.let { i ->
@@ -1537,6 +1588,12 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
     if (clipWords && !readOnly) {
         entry(copyWord) { clip(Clip(t, move = false)) }
         if (!eumeters) entry(moveWord) { clip(Clip(t, move = true)) }
+        if (basics) HorizontalDivider()
+    }
+    // the selection's own menu (its bar's ⋮, where the basics sit as icons): Move to… / Copy to… for everything chosen
+    if (!basics && !readOnly) {
+        if (!eumeters) entry("Move to…") { ask("move-to", t) }
+        entry("Copy to…") { ask("copy-to", t) }
         HorizontalDivider()
     }
     if (one != null) entry("Open") { open(one) }
@@ -1556,6 +1613,10 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
         HorizontalDivider()
         if (!eumeters) entry(moveWord) { clip(Clip(t, move = true)) }
         entry(copyWord) { clip(Clip(t, move = false)) }
+        // MOVE TO… / COPY TO… (GNOME's Files): a folder chosen in a small window, then put there as a paste is (MoveTo, Paster).
+        // Beside Cut and Copy, which stay: the clipboard's way is the old one, this is one more.
+        if (!eumeters) entry("Move to…") { ask("move-to", t) }
+        entry("Copy to…") { ask("copy-to", t) }
         if (lib.canShare && t.none { it.isDir }) entry("Share") { lib.shareItems(t); done() }
         lib.sendAcrossLabel?.let { label -> if (t.none { it.isDir }) entry(label) { lib.sendAcross(t); done() } }
         if (select != null && one != null && !tight) entry("Select") { select(one) }
@@ -1770,7 +1831,9 @@ internal fun RecentScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, on
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Recent", null, onBack = onBack) { MenuDoor(onMenu) } }
         val r = items
-        val l = r?.getOrNull()
+        // what the person took out of this list is left out (RecentHidden): the list is the system's, the files untouched
+        val hidden = prefs.recentHidden
+        val l = r?.getOrNull()?.let { all -> RecentHidden.shown(all, hidden) }
         if (r == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         else if (l == null) item { Text("Recent files can't be read: ${r.exceptionOrNull()?.message ?: "the ${lib.deviceNoun} didn't say why"}.",
             color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
@@ -1795,7 +1858,14 @@ internal fun RecentScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, on
                     Text(listOfNotNull(parentOf(i.loc)?.let { lib.label(it) }, humanSize(i.size), i.modified.takeIf { it > 0 }?.let { ago(it) }).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                LooseMenu(lib, i, onFolder, menu)
+                // REMOVE FROM RECENT (GNOME's Files): out of this list only, with Undo; the file is not touched, and the words say so
+                LooseMenu(lib, i, onFolder, menu) { close ->
+                    HorizontalDivider()
+                    com.eumeter.look.EuMenuItem(text = { Column {
+                        Text("Remove from Recent")
+                        Text("Only from this list; the file stays", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } }, onClick = { close(); if (chosen == keyOf(i)) chosen = null; prefs.hideFromRecent(i) })
+                }
             }
         }
         item { Spacer(Modifier.height(32.dp)) }

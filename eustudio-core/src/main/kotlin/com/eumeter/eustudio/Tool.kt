@@ -52,14 +52,7 @@ object Tool {
                 val target = args.getOrNull(2)?.let(::File) ?: run { out.append(USAGE); return 2 }
                 val p = loaded.project ?: run { for (e in errors) out.append(e.toString()).append('\n'); return 1 }
                 val r = Render.toWav(p, folder, target)
-                out.append("${target.path}: ${Json.number(Math.round(r.seconds * 100.0) / 100.0)} seconds, loudest sample ${Json.number(Math.round(r.peak * 1000.0) / 1000.0)}")
-                // said so that a helper turns something down instead of leaving the ceiling to squash it
-                out.append(when {
-                    r.peak > 1f -> " (too loud: the master's ceiling is squashing it; lower a gain)\n"
-                    r.peak > Engine.CEILING_KNEE -> " (loud: the peaks are being rounded off by the master's ceiling)\n"
-                    r.peak == 0f -> " (silent)\n"
-                    else -> "\n"
-                })
+                out.append("${target.path}: ").append(Render.said(r)).append('\n')
                 for (e in errors) out.append(e.toString()).append('\n')
             }
         }

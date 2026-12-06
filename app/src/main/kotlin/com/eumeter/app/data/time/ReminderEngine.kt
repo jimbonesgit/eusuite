@@ -295,6 +295,10 @@ class ReminderEngine @Inject constructor(
             uid       = entryUid,
             resolvedSession = ResolvedSession(null),
         )
+        // "When a reminder is marked done" (routines, R3). Never waits, never throws.
+        com.eumeter.app.data.routine.RoutineEvents.tell(
+            com.eumeter.app.data.routine.RoutineEvents.Event.ReminderDone(metricId, entryUid, at),
+        )
     }
 
     /** Undo of [markDone]: the reminder back in the set, the completion row gone. */
@@ -382,6 +386,10 @@ class ReminderEngine @Inject constructor(
             ) ?: return@withLock
             metricRepository.updateMetric(metric.copy(config = next))
             rescheduleOneLocked(entry.metricId, next)
+            // Done from the notification took it out of the set: marked done, as the manager's check (routines, R3).
+            com.eumeter.app.data.routine.RoutineEvents.tell(
+                com.eumeter.app.data.routine.RoutineEvents.Event.ReminderDone(entry.metricId, fireUid, now),
+            )
         }
     }
 }

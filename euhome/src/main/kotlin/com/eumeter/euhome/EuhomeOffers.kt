@@ -42,7 +42,7 @@ class EuhomeOffers : EuOffers {
             }
             AppBlocks.OP_STATE -> Bundle().apply {
                 putBoolean("ready", Blocks.ready(ctx))
-                putString("blocks", AppBlocks.listJson(Blocks.pending(ctx)))
+                putString("blocks", AppBlocks.listJson(Blocks.pending(ctx).filterNot(BlockTrial::isTrial)))
             }
             // LET THROUGH (§8.6): the sets and people eumeter's chooser may show — names
             // and keys only, never a number — and what euhome has to apply a choice

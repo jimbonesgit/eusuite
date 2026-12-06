@@ -36,20 +36,7 @@ import org.json.JSONObject
  * colour steadily, so a fill has a body to be painted in.
  */
 
-/** Which edge a fill grows from. The person's choice; left is the default. */
-enum class FillFrom(val key: String, val label: String) {
-    LEFT("left", "Left to right"),
-    RIGHT("right", "Right to left"),
-    BOTTOM("bottom", "Bottom to top"),
-    TOP("top", "Top to bottom");
-
-    companion object {
-        fun of(key: String?): FillFrom = entries.firstOrNull { it.key == key } ?: LEFT
-    }
-}
-
-/** What a tile's fill is right now: how far, and from which edge. */
-data class TileFill(val fraction: Float, val from: FillFrom = FillFrom.LEFT)
+// FillFrom, TileFill and TileLook live in PanelModels.kt: the apps that compile that one file alone need them.
 
 /**
  * An ingredient: something about the metric that comes out as a number from
@@ -264,6 +251,22 @@ data class TileChannels(
             }
             return listOfNotNull(channels.saturation, channels.fill).any { it.on && t(it.follow) }
         }
+
+        /** The uids of every other metric [channels] reads something on, however deep. */
+        fun followed(channels: TileChannels, into: MutableSet<String>) {
+            fun t(s: TileSource) {
+                when (s) {
+                    is TileSource.Of -> { into += s.metricUid; t(s.of) }
+                    is TileSource.AllOf -> s.of.forEach(::t)
+                    is TileSource.AnyOf -> s.of.forEach(::t)
+                    is TileSource.Mean -> s.of.forEach(::t)
+                    is TileSource.Times -> s.of.forEach(::t)
+                    is TileSource.Reversed -> t(s.of)
+                    else -> Unit
+                }
+            }
+            listOfNotNull(channels.saturation, channels.fill).forEach { if (it.on) t(it.follow) }
+        }
     }
 }
 
@@ -290,11 +293,17 @@ class TileWorld(
     val baseOf: (Long) -> TileGoalBase?,
 )
 
-/** The channel values for one tile. A null member leaves that channel as the engine drew it. */
-data class TileLook(
-    val saturation: Float? = null,
-    val fill: TileFill? = null,
+/**
+ * THE METRICS OF THE RECORD THAT SIT ON NO TILE, for a look that follows one
+ * of them. The engine that knows how a metric's goal is judged hands over
+ * [enrich] (the metric as a one-tile panel, enriched as any tile is), and it
+ * is only called for a metric some look actually reads, once per pass.
+ */
+class TileOthers(
+    val metrics: List<PanelMetric>,
+    val enrich: (PanelMetric) -> PanelWithContent?,
 )
+
 
 /**
  * The channel values for [metric] now, or null when it has no channel
@@ -314,7 +323,10 @@ fun tileLook(
     val raw = cfg.optJSONObject(TileChannels.KEY) ?: return null
     val channels = TileChannels.fromJson(raw)
     if (channels.saturation == null && channels.fill == null) return null
-    val eval = TileEval(metric, cfg, entries, base, now, goalExprEvaluator, world)
+    return lookOf(channels, TileEval(metric, cfg, entries, base, now, goalExprEvaluator, world))
+}
+
+private fun lookOf(channels: TileChannels, eval: TileEval): TileLook? {
     val saturation: Float? = channels.saturation?.let { ch ->
         when {
             // Off: the tile keeps its own (complete) colour steadily.
@@ -450,31 +462,74 @@ internal fun tileGoalPeriodStart(cfg: JSONObject, now: Long): PeriodStart =
         else -> tilePeriodStart(cfg, now)
     }
 
+// ── A compound tile's own look ───────────────────────────────────────────────
+
 /**
- * THE LOOKS OF EVERY TILE, applied to panels the engine has enriched.
+ * A COMPOUND TILE AS SOMETHING THE INGREDIENTS CAN BE READ ON. Its channels
+ * are stored under the same key, `tileChannels`, in the panel's displayConfig
+ * (beside `panelGoalExpr`), and every ingredient means on it what it means on
+ * a metric, taken over everything the tile holds:
  *
- * A second pass on purpose: an ingredient may be read on another metric, so
- * every metric's goal must be known before any look is worked out. Only
- * metrics that carry `tileChannels` are touched; with none, the list comes
- * back as it went in.
+ *  - goal progress / goal reached: the tile's own goal (its built goal when
+ *    it has one, else its rule), the numbers its face is drawn from today;
+ *  - logged this period: the tile's own "active this period";
+ *  - freshness, the latest value, totals and entry counts: the entries of
+ *    every metric it holds (and of the tiles inside it), read together, over
+ *    the period in the tile's own config (the day when it sets none);
+ *  - another metric (one member's progress included): [TileSource.Of].
  *
- * [uidOf] names a metric portably where [PanelMetric.uid] is not filled in
- * (the phone, whose metrics carry Room ids).
+ * The stand-in metric below is never shown, stored or logged to.
  */
-fun applyTileLooks(
-    panels: List<PanelWithContent>,
+private fun panelAsMetric(p: PanelWithContent): PanelMetric =
+    PanelMetric(id = Long.MIN_VALUE, name = "", inputType = PanelInputType.NUMERIC, config = p.panel.displayConfig)
+
+private fun panelBase(p: PanelWithContent): TileGoalBase {
+    val goal = com.eumeter.ui.goal.GoalNow.read(p)
+    return TileGoalBase(saturation = goal.saturation, met = goal.met, activeThisPeriod = p.compoundActiveThisPeriod)
+}
+
+private fun panelEntries(p: PanelWithContent, entriesOf: (Long) -> List<PanelEntry>): List<PanelEntry> =
+    p.allMetricIds().flatMap(entriesOf)
+
+/** Whether [p] carries a look of its own (a compound tile whose person set one). */
+private fun hasOwnLook(p: PanelWithContent): Boolean = p.panel.displayConfig.contains(TileChannels.KEY)
+
+/**
+ * The channel values for the compound tile [p] now, or null when it has no
+ * channel settings: its face is then drawn exactly as it always was.
+ */
+fun tilePanelLook(
+    p: PanelWithContent,
     entriesOf: (Long) -> List<PanelEntry>,
     now: Long,
     goalExprEvaluator: GoalExprEvaluator = GoalExprEvaluator(),
-    uidOf: (PanelMetric) -> String? = { it.uid },
-): List<PanelWithContent> {
-    fun any(p: PanelWithContent): Boolean =
-        p.metrics.any { it.config?.contains(TileChannels.KEY) == true } || p.childPanels.any(::any)
-    if (panels.none(::any)) return panels
+    world: TileWorld? = null,
+): TileLook? {
+    if (!hasOwnLook(p)) return null
+    val cfg = ConfigCache.parse(p.panel.displayConfig)
+    val raw = cfg.optJSONObject(TileChannels.KEY) ?: return null
+    val channels = TileChannels.fromJson(raw)
+    if (channels.saturation == null && channels.fill == null) return null
+    return lookOf(channels, TileEval(panelAsMetric(p), cfg, panelEntries(p, entriesOf), panelBase(p), now, goalExprEvaluator, world))
+}
 
+/**
+ * Every metric the looks can read, by id and by uid, with its goal as the
+ * engine left it: those on the tiles, and (asked for one at a time, only when
+ * a look reads it) those of the record that sit on no tile.
+ */
+private class TileIndex(
+    panels: List<PanelWithContent>,
+    val entriesOf: (Long) -> List<PanelEntry>,
+    uidOf: (PanelMetric) -> String?,
+    others: TileOthers?,
+) {
     val metrics = HashMap<Long, PanelMetric>()
     val bases = HashMap<Long, TileGoalBase>()
-    fun index(p: PanelWithContent) {
+    val panelsById = HashMap<Long, PanelWithContent>()
+
+    private fun take(p: PanelWithContent) {
+        panelsById[p.panel.id] = p
         p.metrics.forEach { m ->
             metrics[m.id] = m
             bases[m.id] = TileGoalBase(
@@ -483,13 +538,60 @@ fun applyTileLooks(
                 activeThisPeriod = p.metricActiveThisPeriod[m.id] == true,
             )
         }
-        p.childPanels.forEach(::index)
+        p.childPanels.forEach(::take)
     }
-    panels.forEach(::index)
-    val byUid: Map<String, PanelMetric> by lazy {
+
+    init { panels.forEach(::take) }
+
+    private val byUid: Map<String, PanelMetric> by lazy {
         HashMap<String, PanelMetric>().also { out -> metrics.values.forEach { m -> uidOf(m)?.let { out[it] = m } } }
     }
-    val world = TileWorld(metricOfUid = { byUid[it] }, entriesOf = entriesOf, baseOf = { bases[it] })
+    private val othersByUid: Map<String, PanelMetric> by lazy {
+        HashMap<String, PanelMetric>().also { out -> others?.metrics?.forEach { m -> uidOf(m)?.let { out[it] = m } } }
+    }
+    private val otherBases = HashMap<Long, TileGoalBase?>()
+
+    val world = TileWorld(
+        // A metric on a tile is read as its tile shows it; one on no tile is read from the record.
+        metricOfUid = { byUid[it] ?: othersByUid[it] },
+        entriesOf = entriesOf,
+        baseOf = { id ->
+            bases[id] ?: otherBases.getOrPut(id) {
+                val m = others?.metrics?.firstOrNull { it.id == id } ?: return@getOrPut null
+                val p = runCatching { others.enrich(m) }.getOrNull() ?: return@getOrPut null
+                TileGoalBase(p.metricSaturation[id], p.metricSatisfied[id] == true, p.metricActiveThisPeriod[id] == true)
+            }
+        },
+    )
+}
+
+/**
+ * THE LOOKS OF EVERY TILE, applied to panels the engine has enriched.
+ *
+ * A second pass on purpose: an ingredient may be read on another metric, so
+ * every metric's goal must be known before any look is worked out. Only
+ * metrics (and compound tiles) that carry `tileChannels` are touched; with
+ * none, the list comes back as it went in.
+ *
+ * [uidOf] names a metric portably where [PanelMetric.uid] is not filled in
+ * (the phone, whose metrics carry Room ids). [others] are the record's
+ * metrics that sit on no tile, for a look that follows one of them.
+ */
+fun applyTileLooks(
+    panels: List<PanelWithContent>,
+    entriesOf: (Long) -> List<PanelEntry>,
+    now: Long,
+    goalExprEvaluator: GoalExprEvaluator = GoalExprEvaluator(),
+    uidOf: (PanelMetric) -> String? = { it.uid },
+    others: TileOthers? = null,
+): List<PanelWithContent> {
+    fun any(p: PanelWithContent): Boolean =
+        hasOwnLook(p) || p.metrics.any { it.config?.contains(TileChannels.KEY) == true } || p.childPanels.any(::any)
+    if (panels.none(::any)) return panels
+
+    val index = TileIndex(panels, entriesOf, uidOf, others)
+    val bases = index.bases
+    val world = index.world
 
     fun apply(p: PanelWithContent): PanelWithContent {
         val children = if (p.childPanels.any(::any)) p.childPanels.map(::apply) else p.childPanels
@@ -502,14 +604,37 @@ fun applyTileLooks(
             look.saturation?.let { v -> (saturation ?: p.metricSaturation.toMutableMap().also { saturation = it })[m.id] = v }
             look.fill?.let { v -> (fills ?: HashMap<Long, TileFill>().also { fills = it })[m.id] = v }
         }
-        if (saturation == null && fills == null && children === p.childPanels) return p
+        // The compound tile's own look, from the goal's numbers (never from its members' looks).
+        val own = tilePanelLook(p, entriesOf, now, goalExprEvaluator, world)
+        if (saturation == null && fills == null && own == null && children === p.childPanels) return p
         return p.copy(
             metricSaturation = saturation ?: p.metricSaturation,
             metricFill = fills ?: p.metricFill,
+            tileLook = own,
             childPanels = children,
         )
     }
     return panels.map(::apply)
+}
+
+/**
+ * Whether some look of [panels] follows a metric that is on none of them: the
+ * engine then has the record's other metrics to hand over ([TileOthers]). It
+ * is asked first so the usual pass loads nothing.
+ */
+fun tilesFollowOffTile(panels: List<PanelWithContent>, uidOf: (PanelMetric) -> String? = { it.uid }): Boolean {
+    val followed = HashSet<String>()
+    val onTile = HashSet<String>()
+    fun take(p: PanelWithContent) {
+        if (hasOwnLook(p)) TileChannels.followed(TileChannels.of(p.panel.displayConfig), followed)
+        p.metrics.forEach { m ->
+            uidOf(m)?.let { onTile += it }
+            if (m.config?.contains(TileChannels.KEY) == true) TileChannels.followed(TileChannels.of(m.config), followed)
+        }
+        p.childPanels.forEach(::take)
+    }
+    panels.forEach(::take)
+    return followed.any { it !in onTile }
 }
 
 // ── A tile's ingredients as they stand now (the composer's live tile) ────────
@@ -567,51 +692,75 @@ fun tileLiveOf(
     panels: List<PanelWithContent>,
     entriesOf: (Long) -> List<PanelEntry>,
     goalExprEvaluator: GoalExprEvaluator = GoalExprEvaluator(),
+    others: TileOthers? = null,
     uidOf: (PanelMetric) -> String? = { it.uid },
 ): (Long) -> TileLive? {
-    val index by lazy {
-        val metrics = HashMap<Long, PanelMetric>()
-        val bases = HashMap<Long, TileGoalBase>()
-        fun take(p: PanelWithContent) {
-            p.metrics.forEach { m ->
-                metrics[m.id] = m
-                bases[m.id] = TileGoalBase(p.metricSaturation[m.id], p.metricSatisfied[m.id] == true, p.metricActiveThisPeriod[m.id] == true)
-            }
-            p.childPanels.forEach(::take)
-        }
-        panels.forEach(::take)
-        val byUid = HashMap<String, PanelMetric>().also { out -> metrics.values.forEach { m -> uidOf(m)?.let { out[it] = m } } }
-        Triple(metrics, bases, TileWorld({ byUid[it] }, entriesOf, { bases[it] }))
-    }
+    val index by lazy { TileIndex(panels, entriesOf, uidOf, others) }
     return { id ->
-        val (metrics, bases, world) = index
-        metrics[id]?.let { m -> TileLive(m, entriesOf(id), bases[id] ?: TileGoalBase(null, false, false), goalExprEvaluator, world) }
+        index.metrics[id]?.let { m ->
+            TileLive(m, entriesOf(id), index.bases[id] ?: TileGoalBase(null, false, false), goalExprEvaluator, index.world)
+        }
+    }
+}
+
+/** The same for a compound tile, asked by its panel's id: its own goal, and the entries of everything it holds. */
+fun tilePanelLiveOf(
+    panels: List<PanelWithContent>,
+    entriesOf: (Long) -> List<PanelEntry>,
+    goalExprEvaluator: GoalExprEvaluator = GoalExprEvaluator(),
+    others: TileOthers? = null,
+    uidOf: (PanelMetric) -> String? = { it.uid },
+): (Long) -> TileLive? {
+    val index by lazy { TileIndex(panels, entriesOf, uidOf, others) }
+    return { id ->
+        index.panelsById[id]?.let { p ->
+            TileLive(panelAsMetric(p), panelEntries(p, entriesOf), panelBase(p), goalExprEvaluator, index.world)
+        }
     }
 }
 
 // ── Other tiles, as ingredients ──────────────────────────────────────────────
 
-/** A metric another tile's look may follow: its portable uid, its name, and where it sits. */
-data class TileChoice(val uid: String, val name: String, val place: String)
+/**
+ * A metric another tile's look may follow: its portable uid, its name, and
+ * where it sits. [onTile] false = a metric of the record that is on no tile
+ * of the home being shown.
+ */
+data class TileChoice(val uid: String, val name: String, val place: String, val onTile: Boolean = true)
 
 /**
- * The metrics on the tiles of the home being shown, IN PLACE ORDER (home
- * before cabinets, then page, row, column; never by name). Each app's engine
- * leaves its latest here; the look editor asks when it is opened.
+ * The metrics a look may follow. First those on the tiles of the home being
+ * shown, IN PLACE ORDER (home before cabinets, then page, row, column; never
+ * by name); then the record's metrics that are on no tile, in the record's
+ * own order (as the host hands them over; never sorted by name here). Each app's engine leaves its latest here; the look editor asks
+ * when it is opened.
  */
 object TileChoices {
     @Volatile var source: (suspend () -> List<TileChoice>)? = null
 
     /** A metric (by its id on this device) as it stands now, for the composer's live tile; null = not on a tile here. */
     @Volatile var live: (suspend (Long) -> TileLive?)? = null
+
+    /** A compound tile (by its panel's id on this device) as it stands now, for the composer's live tile. */
+    @Volatile var livePanel: (suspend (Long) -> TileLive?)? = null
 }
 
-fun tileChoicesOf(panels: List<PanelWithContent>, uidOf: (PanelMetric) -> String? = { it.uid }): List<TileChoice> {
+/** Where the "not on a tile" choices are said to be. */
+const val TILE_PLACE_NONE = "Not on a tile"
+
+fun tileChoicesOf(
+    panels: List<PanelWithContent>,
+    /** Every metric of the record; those already on a tile are skipped here, and so are archived ones, notes and tiles that record nothing. */
+    others: List<PanelMetric> = emptyList(),
+    uidOf: (PanelMetric) -> String? = { it.uid },
+): List<TileChoice> {
     val out = ArrayList<TileChoice>()
     val seen = HashSet<String>()
+    fun follows(m: PanelMetric) =
+        m.inputType != PanelInputType.SPACER && m.inputType != PanelInputType.WIDGET && m.inputType != PanelInputType.ROOM
     fun take(p: PanelWithContent, place: String) {
         p.metrics.forEach { m ->
-            if (m.inputType == PanelInputType.SPACER || m.inputType == PanelInputType.WIDGET || m.inputType == PanelInputType.ROOM) return@forEach
+            if (!follows(m)) return@forEach
             val uid = uidOf(m)?.takeIf { it.isNotBlank() } ?: return@forEach
             if (seen.add(uid)) out += TileChoice(uid, m.name, place)
         }
@@ -619,11 +768,33 @@ fun tileChoicesOf(panels: List<PanelWithContent>, uidOf: (PanelMetric) -> String
     }
     panels.sortedWith(compareBy({ if (it.panel.drawerUid == null) 0 else 1 }, { it.panel.drawerUid ?: "" }, { it.panel.gridPage }, { it.panel.gridRow }, { it.panel.gridCol }))
         .forEach { p -> take(p, if (p.panel.drawerUid == null) "Page ${p.panel.gridPage + 1}" else "In a cabinet") }
+    // Standing notes are not metrics here (as in Manage metrics): a vault of notes would bury the metrics.
+    others.asSequence().filter { follows(it) && !it.isArchived && !it.inputType.isNoteLike }.forEach { m ->
+        val uid = uidOf(m)?.takeIf { it.isNotBlank() } ?: return@forEach
+        if (seen.add(uid)) out += TileChoice(uid, m.name, TILE_PLACE_NONE, onTile = false)
+    }
     return out
 }
 
 /** Whether any tile of [panels] has a look that moves with the clock alone. */
 fun tilesMoveWithTime(panels: List<PanelWithContent>): Boolean = panels.any { p ->
-    p.metrics.any { m -> m.config?.contains(TileChannels.KEY) == true && TileChannels.movesWithTime(TileChannels.of(m.config)) } ||
+    (hasOwnLook(p) && TileChannels.movesWithTime(TileChannels.of(p.panel.displayConfig))) ||
+        p.metrics.any { m -> m.config?.contains(TileChannels.KEY) == true && TileChannels.movesWithTime(TileChannels.of(m.config)) } ||
         tilesMoveWithTime(p.childPanels)
 }
+
+/**
+ * A FILL AS A STRIP OF CELLS, for a surface that cannot draw a rectangle to a
+ * fraction (the Android home-screen widget paints a small picture stretched
+ * over the tile's body). [n] cells along the way the fill grows; true = the
+ * filled part. Left and top start at cell 0, right and bottom end at the last.
+ */
+fun tileFillStrip(fill: TileFill, n: Int = 400): BooleanArray {
+    val f = fill.fraction.let { if (it.isNaN()) 0f else it.coerceIn(0f, 1f) }
+    val filled = Math.round(f * n)
+    val fromStart = fill.from == FillFrom.LEFT || fill.from == FillFrom.TOP
+    return BooleanArray(n) { i -> if (fromStart) i < filled else i >= n - filled }
+}
+
+/** Whether a fill grows across (left, right) and not up or down. */
+val FillFrom.isHorizontal: Boolean get() = this == FillFrom.LEFT || this == FillFrom.RIGHT

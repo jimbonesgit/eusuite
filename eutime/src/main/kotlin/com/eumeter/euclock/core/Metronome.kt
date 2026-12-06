@@ -96,25 +96,41 @@ object Beat {
     /** The slider (0..1) as the loudness the samples are multiplied by: squared, so the middle sounds like half. */
     fun gain(volume: Float): Float = volume.coerceIn(0f, 1f).let { it * it }
 
+    /** How long one tick sounds, in milliseconds. */
+    const val TICK_MS = 60
+
     /**
-     * ONE TICK, made here (no sound file): 30 ms of a 1200 Hz tone that
-     * starts at once and dies away quickly, ending at exactly nothing so it
-     * never clicks off. Samples in -1..1.
+     * ONE TICK, made here (no sound file), BUILT TO BE HEARD OVER MUSIC
+     * (Jim, 2026-12-06: "on max it's drowned out by music at any volume").
+     * A sample cannot go past full scale, so the loudness comes from what
+     * fills it: three tones where the ear is keenest (2, 3 and 4 kHz, not the
+     * old lone 1.2 kHz), pushed hard into a soft limit so the first hundredths
+     * of a second sit at full scale (a woodblock's crack, not a pip), dying
+     * away over 60 ms instead of 30. About thirty times the energy of the old
+     * tick at the same slider. It starts from nothing and ends at exactly
+     * nothing, so it never clicks off. Samples in -1..1.
      */
     fun tick(rate: Int = RATE): FloatArray {
-        val n = rate * 30 / 1000
-        val attack = rate / 2000          // half a millisecond in
-        val tail = rate * 3 / 1000        // the last 3 ms down to zero
+        val n = rate * TICK_MS / 1000
+        val attack = rate / 4000          // a quarter of a millisecond in
+        val tail = rate * 5 / 1000        // the last 5 ms down to zero
+        val top = Math.tanh(DRIVE)
         return FloatArray(n) { i ->
             val t = i.toDouble() / rate
-            val env = exp(-t / 0.006) * (if (i < attack) i.toDouble() / attack else 1.0) * (if (i >= n - tail) (n - 1 - i).toDouble() / tail else 1.0)
-            (0.9 * env * sin(2 * PI * 1200.0 * t)).toFloat()
+            val env = exp(-t / 0.014) * (if (i < attack) i.toDouble() / attack else 1.0) * (if (i >= n - tail) (n - 1 - i).toDouble() / tail else 1.0)
+            val x = sin(2 * PI * 2000.0 * t) + 0.7 * sin(2 * PI * 3000.0 * t) + 0.5 * sin(2 * PI * 4000.0 * t)
+            (0.98 * Math.tanh(DRIVE * env * x) / top).toFloat()
         }
     }
+    private const val DRIVE = 5.0
 }
 
 /** The metronome as its page shows it. Nothing of it is ever written to a record; the last interval and volume are this device's settings. */
-data class MetronomeState(val running: Boolean = false, val micros: Long = Beat.DEFAULT_MICROS, val volume: Float = 0.7f, val problem: String? = null)
+data class MetronomeState(
+    val running: Boolean = false, val micros: Long = Beat.DEFAULT_MICROS, val volume: Float = 0.7f, val problem: String? = null,
+    /** "Lower other sound while it ticks": off unless the person switched it on (phone only). */
+    val quieten: Boolean = false,
+)
 
 /**
  * THE TICKS AS SOUND: the device's player asks [fill] for the next stretch of

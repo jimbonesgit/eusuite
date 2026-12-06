@@ -62,6 +62,68 @@ On purpose phone only: exact alarms and the ring service (the phone rings,
 the desktop notifies), phone-use storage (Android usage stats), hosted
 widgets and the launcher (euhome), the notification listener.
 
+### A metric's data page: every figure opens the entries behind it (2026-12-06)
+
+Jim, of eutime's data page and then "the other apps' data pages": "curious
+about stuff it's saying and no way to get yet more info". eutime's pattern
+(`core/Behind.kt`, `BehindPage`), for eumeter's entries, on the phone and the
+desktop from one set of files. **Compiled and unit-tested, drawn off screen,
+never on a device.**
+
+- **Where:** the choice of entries is plain Kotlin, ui-core
+  `data/DataBehind.kt` (`dataBehind(figure, input)`, tested by
+  `DataBehindTest`: for every view the entries add up to, or are, the
+  figure). It takes them with the functions the view draws from
+  (`numericEntries`, `bucketEntries`, `periodFigures`, `holds`, the alarm
+  rule). The views (`MetricDataViews.kt`) name what was tapped
+  (`onFigure`); one page shows it on both (`DataBehindPage.kt`). The hosts
+  keep what was tapped, not the answer, so an entry edited from the list is
+  at once the entry shown.
+- **The page:** the figure's name, a sentence or two on how it was worked
+  out, "N entries · total / average as fits", then the entries newest first
+  as the list under the views writes one (when, value, note, annotation,
+  tags), each with what the figure took from it: how long it held, the
+  running total after it, met goal or not, when the ring was turned off.
+  Period figures list their periods as headings ("Nov 5 · sum 8 · met
+  goal"). A row's time or pencil opens the host's own entry editor (not for
+  alarm rings, as in the list). Copy puts the whole page on the clipboard.
+  Back on the phone and Escape or the back button on the desktop close it
+  first; the data page is where it was left.
+- **Untouched until tapped:** one line is new, "Tap any figure, bar or
+  square to see the entries behind it."
+
+| View | What opens what |
+|---|---|
+| Alarm | rings: every ring. answered / missed: those rings. avg response: the answered rings with a response time (missed ones left out). The typical turn-off line: each answered ring with its turn-off moment (ring + response); the sentence says it is a plain average of clock times |
+| Event number, each entry | entries, total, avg/entry: every numbered entry (a reset is none of them). largest: the entry or entries that are it. The line and "running total": the entries it draws (the newest 120), each with the total after it. A week square: the entries logged in that hour of the week, on the clock of where each was logged |
+| Number that holds, each entry | latest: the newest entry. avg over time: every entry with how long it held (value × time ÷ whole time). min / max: the entries that are it. met goal: every entry marked met or not (it counts entries, not time). The line and "last 90 entries": the entries it draws |
+| Number by period / day / week / month | a bar, and the first and last date under the chart: that period's entries (the bar is the chosen Sum / Avg / Last / Min / Max of them). periods, x/period, met goal: every period as a heading with its figure and its entries. highest: the period or periods that are it. The sentence says that a period with nothing logged is left out, not counted as zero |
+| Yes/no that holds | time yes / time no: those entries with how long each held, and the share of the whole time. switches: the entries that changed the answer. yes for / no for: the newest entry (the sentence says it counts from the newest entry, even one that repeated the answer). A stretch of the band: its entry. The caption: every entry with its time |
+| Yes/no as events | yes, no: those entries. yes rate: all of them. current run: the newest entries with the same answer. The dots: the newest 30 answers |
+| Yes/no by period | a bar: that period's entries (the bar counts the yes ones). periods, met goal / periods with a yes: every period marked. yes total: the yes entries, period by period |
+| Text that holds | a value's row: its entries with how long each held and the share. The caption: every entry with its time |
+| Text as events | a value's row: its entries. "+ N more values": the values the list leaves out, each with its entries |
+| Text by period | a bar: that period's entries. periods, entries, met goal: every period with its entries |
+
+Two things came up while writing the sentences. **"Last" was the period's
+oldest entry**: both hosts hand the views their entries newest first and the
+bucket read the last of that list; a bucket now puts its entries in time
+order itself (`bucketEntries`, tested). **"yes for / no for" counts from the
+newest entry**, so an entry repeating the standing answer restarts it; left
+as it is and said in the figure's sentence, for Jim to decide.
+
+Covered by the same work, being metric data pages: the phone-use,
+messages-use, clock-use and browser-use metrics (on the desktop their
+entries are read from the sealed day files, as for the list under the views).
+
+Not done, same class: the session page's "During it: screen on …, N
+unlocks, N messages arrived" (ui-core `data/SessionDuringLine.kt`, on the
+phone's session page and the desktop's visit): its rows are phone-use events,
+not entries, so it needs its own choice of rows, as eumessages' Mirror has.
+The period reports (phone `PeriodReportsScreen`) are written text that
+already lists every entry under each metric's total, so nothing is hidden
+there, though a total cannot be tapped.
+
 ## eusync
 
 Desktop exists. The carrier for `eusuite/` (55d1d7b) was wired into both

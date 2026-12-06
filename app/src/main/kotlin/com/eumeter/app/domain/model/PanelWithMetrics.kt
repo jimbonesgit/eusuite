@@ -38,6 +38,8 @@ data class PanelWithMetrics(
     val panelGoalResult: GoalResult? = null,
     /** Per-metric fill, for metrics whose person turned one on (docs/TILE_COLOUR_CHANNELS.md). */
     val metricFill: Map<Long, com.eumeter.ui.model.TileFill> = emptyMap(),
+    /** A compound tile's own look, when its person set one (`tileChannels` in its displayConfig); null = drawn as always. */
+    val tileLook: com.eumeter.ui.model.TileLook? = null,
 )
 
 /** All metric IDs in this panel and recursively in all nested child panels. */

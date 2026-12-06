@@ -1,6 +1,8 @@
 package com.eumeter.eustudio.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Repeat
@@ -44,6 +48,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,9 +71,13 @@ fun StudioScreen(s: Studio) {
     // the transport's place, once a frame, for whatever on screen follows it
     LaunchedEffect(Unit) { while (true) { withFrameNanos { }; s.tick() } }
     val focus = LocalFocusManager.current
+    // The screen itself holds the keys when no text field does, so the window's keys (Keys.kt) arrive here too: in the
+    // real window they are caught a step earlier, at the window, by the same function.
+    val keys = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { keys.requestFocus() } }
     // a press anywhere takes the keys back from a text field (the field pressed, if any, takes them again at once)
-    Box(Modifier.fillMaxSize().pointerInput(Unit) {
-        awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) focus.clearFocus() } }
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { studioKeys(s, it) }.focusRequester(keys).focusable().pointerInput(Unit) {
+        awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) { focus.clearFocus(); runCatching { keys.requestFocus() } } } }
     }) {
         if (s.project == null) Welcome(s) else Open(s)
     }
@@ -113,7 +124,8 @@ private fun Open(s: Studio) {
             // the three things done to the chosen track: its notes, its sound, and what comes in from outside
             TabRow(tab, containerColor = MaterialTheme.colorScheme.background, divider = {}, modifier = Modifier.width(450.dp).height(36.dp)) {
                 listOf("Notes", "Sound", "Play and record").forEachIndexed { k, name ->
-                    Tab(tab == k, { tab = k }, modifier = Modifier.height(36.dp), selectedContentColor = MaterialTheme.colorScheme.primary,
+                    // the grid's keys (choose all, copy, Delete on notes) hold only while the grid is what is shown
+                    Tab(tab == k, { tab = k; s.notesShown = k == 0; if (k != 0) s.clearChosen() }, modifier = Modifier.height(36.dp), selectedContentColor = MaterialTheme.colorScheme.primary,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) { EuLabel(name) }
                 }
             }
@@ -154,6 +166,8 @@ private fun TopBar(s: Studio, helper: Boolean, onHelper: () -> Unit) {
         }
         Spacer(Modifier.weight(1f))
         IconAct(Icons.AutoMirrored.Outlined.Undo, "Undo (Ctrl+Z)", enabled = s.canUndo) { s.undo() }
+        IconAct(Icons.AutoMirrored.Outlined.Redo, "Redo (Ctrl+Shift+Z)", enabled = s.canRedo) { s.redo() }
+        IconAct(Icons.Outlined.FileDownload, if (s.exporting) "Exporting…" else "Export the whole piece as a sound file (WAV)…", enabled = !s.exporting) { s.exportAsk() }
         IconAct(Icons.Outlined.FolderOpen, "Close this project and open or make another") { s.close() }
         TextButton(onHelper) { EuLabel("Helper", color = if (helper) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
     }
@@ -167,6 +181,8 @@ private fun QuietLine(s: Studio) {
             Text(s.audio.trouble?.takeIf { s.line.isEmpty() } ?: s.line, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (s.problems.isNotEmpty() && s.line.contains("problem")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        // something was just taken out of the project: the way back is offered where it is said
+        if (s.offerUndo && s.canUndo) TextButton({ s.undo() }, modifier = Modifier.height(26.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { EuLabel("Undo") }
     }
 }
 
@@ -244,12 +260,17 @@ private fun RecordPanel(s: Studio, modifier: Modifier) {
         }
         val take = s.lastTake
         if (take != null && !s.recording) {
-            SelectionContainer { Text("A take of ${num(take.size.toDouble() / s.engine.sampleRate)} seconds. Make of it, for ${s.track?.name ?: "the chosen track"}:", style = MaterialTheme.typography.bodyMedium) }
+            // hear it first: nothing is made of it, nothing is written
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                SelectionContainer { Text("A take of ${num(take.size.toDouble() / s.engine.sampleRate)} seconds.", style = MaterialTheme.typography.bodyMedium) }
+                FilledTonalButton({ if (s.listening) s.stopListening() else s.listenToTake() }) { EuLabel(if (s.listening) "Stop listening" else "Listen") }
+            }
+            SelectionContainer { Text("Make of it, for ${s.track?.name ?: "the chosen track"}:", style = MaterialTheme.typography.bodyMedium) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalButton({ s.takeToNotes(take) }, enabled = s.track != null) { EuLabel("Notes, from a hum") }
                 FilledTonalButton({ s.takeToRhythm(take) }, enabled = s.track != null) { EuLabel("A rhythm, from taps") }
-                FilledTonalButton({ s.keepTake(take); s.lastTake = null }) { EuLabel("An instrument") }
-                TextButton({ s.lastTake = null }) { EuLabel("Let it go") }
+                FilledTonalButton({ s.keepTake(take); s.dropTake() }) { EuLabel("An instrument") }
+                TextButton({ s.dropTake() }) { EuLabel("Let it go") }
             }
         }
         s.tappedTempo?.let { t ->
@@ -280,15 +301,16 @@ private fun RecordPanel(s: Studio, modifier: Modifier) {
     }
 }
 
-/** The system's own folder dialog (native chrome stays native): zenity, kdialog, or Swing's where neither exists. Off the window's thread. */
-fun chooseFolder(start: File, onChosen: (File) -> Unit) {
+/**
+ * One question put by the system's own dialog (native chrome stays native):
+ * each of [commands] in turn until one is installed (zenity, kdialog), and
+ * [swing] where none is. Off the window's thread; [onChosen] back on it.
+ */
+private fun systemDialog(commands: List<List<String>>, swing: () -> File?, onChosen: (File) -> Unit) {
     Thread {
         var chosen: File? = null
         var asked = false
-        for (cmd in listOf(
-            listOf("zenity", "--file-selection", "--directory", "--title=Open a project folder", "--filename=${start.absolutePath}/"),
-            listOf("kdialog", "--getexistingdirectory", start.absolutePath, "--title", "Open a project folder"),
-        )) {
+        for (cmd in commands) {
             try {
                 val pr = ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
                 val out = pr.inputStream.bufferedReader().readText().trim()
@@ -296,10 +318,35 @@ fun chooseFolder(start: File, onChosen: (File) -> Unit) {
                 if (code == 0 || code == 1) { asked = true; if (code == 0 && out.isNotBlank()) chosen = File(out.lines().first()); break }
             } catch (_: Exception) { /* not installed: the next one */ }
         }
-        if (!asked) {
-            val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Open a project folder"; fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY }
-            if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) chosen = ch.selectedFile
-        }
+        if (!asked) chosen = swing()
         chosen?.let { f -> javax.swing.SwingUtilities.invokeLater { onChosen(f) } }
     }.apply { isDaemon = true }.start()
 }
+
+/** The system's own folder dialog: zenity, kdialog, or Swing's where neither exists. */
+fun chooseFolder(start: File, onChosen: (File) -> Unit) = systemDialog(
+    listOf(
+        listOf("zenity", "--file-selection", "--directory", "--title=Open a project folder", "--filename=${start.absolutePath}/"),
+        listOf("kdialog", "--getexistingdirectory", start.absolutePath, "--title", "Open a project folder"),
+    ),
+    swing = {
+        val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Open a project folder"; fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY }
+        if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
+    },
+    onChosen = onChosen,
+)
+
+/** The system's own "save as" dialog for the exported sound file, opened on [suggested]; it asks before a file is replaced. */
+fun chooseSaveFile(suggested: File, onChosen: (File) -> Unit) = systemDialog(
+    listOf(
+        listOf("zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Export as a sound file", "--filename=${suggested.absolutePath}", "--file-filter=WAV sound | *.wav"),
+        listOf("kdialog", "--getsavefilename", suggested.absolutePath, "*.wav|WAV sound", "--title", "Export as a sound file"),
+    ),
+    swing = {
+        val ch = javax.swing.JFileChooser(suggested.parentFile).apply { dialogTitle = "Export as a sound file"; selectedFile = suggested }
+        val f = if (ch.showSaveDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
+        if (f != null && f.exists() && javax.swing.JOptionPane.showConfirmDialog(null, "${f.name} is already there. Replace it?", "Export as a sound file",
+                javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION) null else f
+    },
+    onChosen = onChosen,
+)

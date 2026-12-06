@@ -278,6 +278,8 @@ class HomeAdapter(
         return enrichPanels(
             boxes.filter { it.parentPanelId == null }.map { build(it) },
             allEntries = entries,
+            // Every metric of the record, in the record's own order: a tile's look may follow one that is on no tile.
+            others = metricsByUid.values.toList(),
         ).followingTileGoals()
     }
 
@@ -353,6 +355,8 @@ class HomeAdapter(
                 )
             },
             allEntries = entries,
+            // The metrics list is not the home: what the look editor offers stays the home's.
+            publishChoices = false,
         )
     }
 
