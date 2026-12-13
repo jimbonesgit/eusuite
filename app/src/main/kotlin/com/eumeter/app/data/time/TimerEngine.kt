@@ -72,8 +72,12 @@ class TimerEngine @Inject constructor(
     }
 
     private suspend fun loadLocked() {
-        loaded = true
+        // [loaded] goes true only AFTER the runs are in (the alarm engine's rule, and for its reason): it is read
+        // without the lock, and set first it let a Stop that woke a dead process see "no run finished" while the
+        // stored runs were still being read. The ringing countdown was then recorded as stopped now, and its
+        // ring was never told to end.
         _runs.value = decodeTimerRuns(settings.timerRuns.first())
+        loaded = true
     }
 
     /** Called from EumeterApplication and after boot: read the runs back,

@@ -70,6 +70,7 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
     }
 
     /** eumeter is here: each kept timer becomes one of its TIMER metrics, its place on the grid moving to the new uid. */
+    @Synchronized   // one at a time (the engine's look and a screen's refresh run side by side): each timer is made once in eumeter
     private fun handOverShelf() {
         if (shelf.isEmpty()) return
         var layout = com.eumeter.ui.filesmanager.FolderLayout.decode(DeskFiles.read("layout-timers.txt"))
@@ -193,13 +194,19 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
      * A COUNTDOWN IS NOT HANDED OVER (until 2026-11-22 a running one became a
      * "Quick timer" metric in eumeter's record): it stays eutime's own.
      */
-    private fun handOver() {
-        val b = _own.value
-        b.alarms.forEachIndexed { i, a ->
+    private fun handOver() = synchronized(handingOver) {
+        // one hand-over at a time, each alarm read again when its turn comes: the engine's look and a screen's
+        // refresh, side by side, each made the alarm in eumeter, and it was there twice (2026-12-13)
+        _own.value.alarms.map { it.id }.forEach { id ->
+            val b = _own.value
+            val i = b.alarms.indexOfFirst { it.id == id }
+            if (i < 0) return@forEach
             val ok = FamilyClock.parseOk(call(FamilyClock.OP_EDIT, b.handOver()[i].toJson()))?.ok == true
-            if (ok) change { it.dropAlarm(a.id) }
+            if (ok) change { it.dropAlarm(id) }
         }
     }
+
+    private val handingOver = Any()
 
     private fun isEumeter() = _eumeter.value == true
 
@@ -291,8 +298,9 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
      * rule); an own countdown that came due notifies once and is done (on
      * the desktop a countdown is a notification, never a ring — eumeter
      * desktop's rule). Rings older than ten minutes (a laptop waking) are
-     * not announced. With eumeter running the ALARMS here do not act (they
-     * are eumeter's, or handed over); a COUNTDOWN STARTED ONCE IS EUTIME'S OWN
+     * not announced. With eumeter running its alarms are eumeter's (handed
+     * over, gone from this book); one eumeter did not take stays here and is
+     * announced from here (2026-12-13). A COUNTDOWN STARTED ONCE IS EUTIME'S OWN
      * IN BOTH MODES since 2026-11-22 and is announced from here either way —
      * as before, only while eutime runs.
      */
@@ -307,7 +315,10 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
             val now = System.currentTimeMillis()
             if (now - looked >= 30_000L) { runCatching { refresh() }; looked = now }
             val b = _own.value
-            if (_eumeter.value == false) for (a in b.alarms) {
+            // WHATEVER IS STILL IN THE OWN BOOK IS OURS TO ANNOUNCE, eumeter running or not (the phone's rule,
+            // OwnEngine.arm): what eumeter took is gone from the book, so nothing is told twice; one it did not
+            // take used to sit in the list as on and never say a word while eumeter ran.
+            for (a in b.alarms) {
                 val at = a.ringsIn(last, now).lastOrNull() ?: continue
                 if (now - at <= STALE_MS && prefs.notifications) {
                     DeskNotify.post(a.message.ifBlank { a.name.ifBlank { "Alarm" } }, "Alarm · ${a.times.firstOrNull()?.hhmm ?: ""}".trim())

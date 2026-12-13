@@ -149,8 +149,8 @@ class OwnEngine private constructor(private val app: Context) {
      * nothing ever reaches eumeter. The sound is stopped FIRST; the record is
      * made after, and a failure there never touches the ring.
      */
-    fun stopTimer(id: String, record: Boolean = false) {
-        stopRing(id)
+    fun stopTimer(id: String, record: Boolean = false, silence: Boolean = true) {
+        if (silence) stopRing(id)
         val t = _book.value.timer(id) ?: return
         val now = System.currentTimeMillis()
         val ran = t.run.elapsedMs(now)
@@ -235,6 +235,8 @@ class OwnEngine private constructor(private val app: Context) {
             // could not be carried), a ring under way and its snooze. What eumeter took is gone
             // from the book, so nothing rings twice. (Cancelling everything left those silent.)
             if (eumeter) runCatching { handOverIfEumeter() }
+            // rings left over past their hour (the guard's chain broke, or a book from before 2026-12-13): let go
+            runCatching { _book.value.staleRings(System.currentTimeMillis()).forEach { writeOff(it, "the arming") } }
             val wanted = _book.value.signals(System.currentTimeMillis())
             val before = sched.all.keys.toSet()
             val now = wanted.associate { (it.id + "|" + it.kind) to it }
@@ -263,12 +265,16 @@ class OwnEngine private constructor(private val app: Context) {
      * still running became a "Quick timer" metric in eumeter): it stays in
      * this book and rings from here.
      */
-    fun handOverIfEumeter() {
-        val b = _book.value
-        if (b.alarms.isEmpty()) return
-        if (!runCatching { Eumeter.present(app) }.getOrDefault(false)) return
-        val ringing = b.rings.map { it.id }.toSet()
-        b.alarms.filter { it.id !in ringing }.forEach { a ->
+    fun handOverIfEumeter() = synchronized(handingOver) {
+        if (_book.value.alarms.isEmpty()) return@synchronized
+        if (!runCatching { Eumeter.present(app) }.getOrDefault(false)) return@synchronized
+        // ONE HAND-OVER AT A TIME, EACH ALARM READ AGAIN WHEN ITS TURN COMES (2026-12-13). The screens' refresh and
+        // the arming both hand over; side by side, each read the book with the alarm still in it and each made
+        // it in eumeter: the alarm was there twice, and rang twice.
+        val ringing = _book.value.rings.map { it.id }.toSet()
+        _book.value.alarms.filter { it.id !in ringing }.map { it.id }.forEach { id ->
+            val b = _book.value
+            val a = b.alarm(id) ?: return@forEach
             // the audio of a custom sound goes with it, so eumeter can play it (ClockSounds.carry)
             val edit = b.handOver()[b.alarms.indexOf(a)]
             val sound = ClockSounds.carry(app, edit.sound.orEmpty())
@@ -277,6 +283,8 @@ class OwnEngine private constructor(private val app: Context) {
             if (ok) change { it.dropAlarm(a.id) }
         }
     }
+
+    private val handingOver = Any()
 
     // ── a signal arrives ──────────────────────────────────────────────────
 
@@ -357,9 +365,35 @@ class OwnEngine private constructor(private val app: Context) {
         val r = _book.value.ring(id) ?: return
         if (r.snoozedUntil != null) return
         val now = System.currentTimeMillis()
-        if (now - r.ringingSince > RingService.MAX_RING_MS) return
-        if (!RingService.playing(id)) { log("guard: ${titleOf(id, r.timer)} NOT SOUNDING — ringing again"); RingService.start(app, id, titleOf(id, r.timer), "", _book.value.alarm(id)?.snooze.orEmpty(), soundOf(id, r.timer)) }
+        // PAST ITS HOUR IT IS WRITTEN OFF HERE. The ring service writes off only the ring it is sounding: with two
+        // unanswered at once (two alarms for the same minute, a countdown ending under an alarm) the other stayed
+        // in the book for good, and its alarm was never signalled again (OwnBook.signals).
+        if (!r.live(now)) { writeOff(r, "the guard"); return }
+        if (!RingService.playing(id)) {
+            log("guard: ${titleOf(id, r.timer)} NOT SOUNDING — ringing again")
+            val a = _book.value.alarm(id)
+            RingService.start(app, id, titleOf(id, r.timer), if (r.timer) "" else a?.message.orEmpty(), if (r.timer) emptyList() else a?.snooze.orEmpty(), soundOf(id, r.timer))
+        }
         setExact(now + 60_000L, pi(SignalReceiver.GUARD, id, if (r.timer) "timer" else "alarm"), alarmClock = false)
+    }
+
+    /**
+     * A ring nobody answered within its hour, found still in the book: recorded as missed and let go. The sound
+     * is stopped only when it is THIS ring's (another one sounding is not this one's to silence).
+     */
+    private fun writeOff(r: OwnRing, by: String) {
+        log("missed: ${titleOf(r.id, r.timer)} unanswered past the hour — written off by $by")
+        if (RingService.playing(r.id)) RingService.stop(app)
+        runCatching { am.cancel(pi(SignalReceiver.GUARD, r.id, "alarm")) }
+        runCatching { am.cancel(pi(SignalReceiver.GUARD, r.id, "timer")) }
+        if (r.timer) {
+            // a countdown that ran to its end: a finished run, recorded where it is linked (as Off records it)
+            if (_book.value.timer(r.id) != null) stopTimer(r.id, record = true, silence = false) else change { it.dropRing(r.id) }
+        } else {
+            addEvents(listOf(row(ClockUse.MISSED, r.firedAt, System.currentTimeMillis(), 0, labelOf(r.id, false))))
+            change { it.dropRing(r.id) }
+        }
+        reschedule()
     }
 
     private fun stopRing(id: String) {

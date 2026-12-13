@@ -145,6 +145,18 @@ permission; what rings is eumeter's and eutime's.
 - Not done at all: running on a phone or emulator, opening the desktop window, a real exported file from Google or
   Outlook (the test files are made up, written in those services' styles).
 
+Read-through of 2026-12-13 (core tests, nothing seen on a device):
+
+- **A calendar file that cannot be read is never written over.** It read as an empty calendar, so the next
+  event saved replaced the file. Now it is marked unreadable (`IcalFile.unreadable`), shown empty with one line
+  saying where its file is, `Shelf.write` refuses, and removing the calendar sets the file aside
+  (`cal/<id>.ics.unreadable`) instead of deleting it. An index that cannot be read is copied to
+  `calendars.json.unreadable` before the next save writes it anew.
+- **A reminder more than 62 days ahead** armed nothing on the phone until eucalendar was next opened; now the
+  phone looks again before that stretch ends (`ReminderPlan.nextWake`).
+- **The computer waking** showed every reminder that fell while it slept, events long over included; it now
+  keeps the phone's rule (`ReminderPlan.stillWorthShowing`).
+
 ## 9. For Jim
 
 1. **Web subscription.** A calendar's private web address, fetched every few hours, is the only way a Google or

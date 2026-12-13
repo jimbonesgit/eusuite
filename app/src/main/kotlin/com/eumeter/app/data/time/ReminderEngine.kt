@@ -73,6 +73,14 @@ class ReminderEngine @Inject constructor(
             sched.edit().putLong("at-$metricId", now + 2_000L).apply()
             return
         }
+        // ITS SIGNAL IS ON ITS WAY, OR WAS LOST (ui-core reminderSignalAwaited): arming the next time now would
+        // replace it, and that firing would never be told. The same signal again, to land at once; the armed time
+        // stays, so the firing is told for its own moment.
+        val awaited = sched.getLong("at-$metricId", 0L)
+        if (com.eumeter.ui.time.reminderSignalAwaited(awaited, now, now - android.os.SystemClock.elapsedRealtime())) {
+            scheduler.scheduleReminder(metricId, now + 1_000L)
+            return
+        }
         val next = nextReminderAt(parseReminders(config), now)
         if (next != null) {
             scheduler.scheduleReminder(metricId, next.first)
@@ -220,7 +228,8 @@ class ReminderEngine @Inject constructor(
         val current = metricRepository.getMetricById(metricId)
         val next = nextReminderAt(
             parseReminders(current?.config),
-            now = maxOf(now, scheduledAt + 60_000L),
+            // a signal that landed late does not skip what came due while it was on its way (reminderRearmFloor)
+            now = com.eumeter.ui.time.reminderRearmFloor(scheduledAt, now),
         )
         if (next != null) {
             scheduler.scheduleReminder(metricId, next.first)

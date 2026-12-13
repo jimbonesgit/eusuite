@@ -61,6 +61,12 @@ class Shelf(val dir: File) {
     /** What is kept, or a first own calendar when nothing is yet. Never throws: an index that cannot be read is treated as none (the calendar files stay). */
     fun load(): State {
         val o = runCatching { JSONObject(index.readText()) }.getOrNull()
+        // an index that is there and cannot be read is about to be written anew (the next change saves the
+        // list): a copy is kept beside it first, once, so names, colours and settings can be had back by hand
+        if (o == null) runCatching {
+            val aside = File(dir, "calendars.json.unreadable")
+            if (index.exists() && index.length() > 0 && !aside.exists()) index.copyTo(aside)
+        }
         val cals = o?.optJSONArray("calendars")?.let { a ->
             (0 until a.length()).mapNotNull { i ->
                 val c = a.optJSONObject(i) ?: return@mapNotNull null
@@ -100,16 +106,53 @@ class Shelf(val dir: File) {
         SafeFile.writeText(index, o.toString(2))
     }
 
-    /** One calendar's file as read; an empty calendar when there is none yet or it cannot be read. */
-    fun read(id: String): IcalFile =
-        runCatching { Ical.parse(file(id).readText()) }.getOrNull() ?: IcalFile(null, emptyList(), emptyList(), 0)
+    /**
+     * One calendar's file as read; an empty calendar when there is none yet. A file that IS there and cannot be
+     * read (the disk refused, or what is in it is not a calendar) is an empty calendar marked
+     * [IcalFile.unreadable]: until 2026-12-13 it was plain "empty", and the next event added was written over
+     * the file with only that event in it. A file with nothing in it has nothing to lose and is plain empty.
+     */
+    fun read(id: String): IcalFile {
+        val f = file(id)
+        if (!f.exists()) return IcalFile(null, emptyList(), emptyList(), 0)
+        val text = runCatching { f.readText() }.getOrNull() ?: return IcalFile(null, emptyList(), emptyList(), 0, unreadable = true)
+        if (text.isBlank()) return IcalFile(null, emptyList(), emptyList(), 0)
+        return runCatching { Ical.parse(text) }.getOrNull() ?: IcalFile(null, emptyList(), emptyList(), 0, unreadable = true)
+    }
 
+    /** Is [id]'s file there and not a calendar that can be read? Then it is never written over ([write]). */
+    fun unreadable(id: String): Boolean {
+        val f = file(id)
+        if (!f.exists()) return false
+        val text = runCatching { f.readText() }.getOrNull() ?: return true
+        return text.isNotBlank() && !Ical.isCalendar(text)
+    }
+
+    /**
+     * Writes [cal]'s file. REFUSED ([Unreadable]) while the file that is there cannot be read: whoever asks
+     * holds, at best, an empty calendar in its place, and writing that would lose what the file still has.
+     */
     fun write(cal: Cal, events: List<Event>, other: List<String> = emptyList()) {
         calDir.mkdirs()
+        if (unreadable(cal.id)) throw Unreadable(file(cal.id))
         SafeFile.writeText(file(cal.id), Ical.write(cal.name, events, other))
     }
 
-    fun delete(id: String) { runCatching { file(id).delete() } }
+    class Unreadable(val file: File) : java.io.IOException("its file could not be read, so nothing was written over it (${file.path} is kept as it is)")
+
+    /** The calendar's file goes. One that cannot be read is never deleted: it is set aside beside it ([asideOf]), out of the list. */
+    fun delete(id: String) {
+        runCatching {
+            if (unreadable(id)) {
+                val aside = asideOf(id)
+                if (aside.exists()) aside.delete()
+                if (!file(id).renameTo(aside)) file(id).copyTo(aside, overwrite = true).also { file(id).delete() }
+            } else file(id).delete()
+        }
+    }
+
+    /** Where a calendar file that could not be read is set aside when its calendar is removed. */
+    fun asideOf(id: String): File = File(calDir, "$id.ics.unreadable")
 
     fun file(id: String): File = File(calDir, "$id.ics")
 

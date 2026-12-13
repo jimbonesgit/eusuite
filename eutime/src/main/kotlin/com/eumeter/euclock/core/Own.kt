@@ -138,12 +138,21 @@ data class OwnRing(
     /** The sound this ring plays (a URI; null = the phone's default) — picked ONCE at the ring, so its snoozes and restarts play the same one (eumeter's rule). */
     val sound: String? = null,
 ) {
+    /**
+     * Still a ring to reckon with at [now]: snoozed (it comes back), or sounding within its hour. One left
+     * unanswered past [MAX_RING_MS] is over, whether or not anything wrote it off: see [OwnBook.signals].
+     */
+    fun live(now: Long): Boolean = snoozedUntil != null || now - ringingSince <= MAX_RING_MS
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("timer", timer); put("firedAt", firedAt); put("snoozes", JSONArray(snoozes))
         snoozedUntil?.let { put("snoozedUntil", it) }; put("ringingSince", ringingSince)
         sound?.let { put("sound", it) }
     }
     companion object {
+        /** How long an unanswered ring sounds before it is written off as missed (the ring service's hour). */
+        const val MAX_RING_MS = 60 * 60_000L
+
         fun from(o: JSONObject): OwnRing? {
             val id = o.optString("id").ifBlank { return null }
             val sn = o.optJSONArray("snoozes")?.let { a -> (0 until a.length()).map { a.optLong(it) } } ?: emptyList()
@@ -176,11 +185,17 @@ data class OwnBook(
      * running timer's due moment, each snoozed ring's return. (id, at, kind).
      */
     fun signals(now: Long): List<Signal> = buildList {
-        val ringing = rings.map { it.id }.toSet()
+        // AN ALARM WAITS ONLY FOR A RING THAT IS STILL LIVE. A ring left in the book past its hour (two rang at
+        // once and the one ring service wrote off only the one it was sounding; the service was refused or
+        // killed) used to hold its alarm back for good: shown as on, never signalled again until a restart.
+        val ringing = rings.filter { it.live(now) }.map { it.id }.toSet()
         alarms.forEach { a -> if (a.id !in ringing) a.nextAt(now)?.let { add(Signal(a.id, it, Signal.ALARM)) } }
         timers.forEach { t -> t.run.dueAt?.let { add(Signal(t.id, it, Signal.TIMER)) } }
         rings.forEach { r -> r.snoozedUntil?.let { add(Signal(r.id, it, Signal.SNOOZE)) } }
     }.sortedBy { it.at }
+
+    /** Rings nobody answered within their hour and nothing wrote off: the engine records them as missed and lets them go. */
+    fun staleRings(now: Long): List<OwnRing> = rings.filter { !it.live(now) }
 
     data class Signal(val id: String, val at: Long, val kind: String) {
         companion object { const val ALARM = "alarm"; const val TIMER = "timer"; const val SNOOZE = "snooze" }

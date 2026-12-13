@@ -196,7 +196,8 @@ object DeskReminders {
                     val now = System.currentTimeMillis()
                     val d = dir
                     if (d != null && now - plannedAt > 3_600_000L) replan(d)
-                    for (due in planned) if (due.at > last && due.at <= now) {
+                    // one whose event is already over is not shown late (the computer was asleep): the phone's rule
+                    for (due in planned) if (due.at > last && due.at <= now && ReminderPlan.stillWorthShowing(due, now)) {
                         com.eumeter.desk.FamilyNotify.post(
                             EuApps.EUCALENDAR.name, due.title,
                             // while eumeter hides the clock, no time of day is told here either

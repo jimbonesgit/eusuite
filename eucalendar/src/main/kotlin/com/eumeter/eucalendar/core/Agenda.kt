@@ -181,6 +181,27 @@ object ReminderPlan {
         }.sortedBy { it.at }
     }
 
+    /**
+     * Is a reminder that came due while nothing could show it (the phone off, the computer asleep) still worth
+     * showing at [now]? Not once its event is over (a short grace for an event with no length). One rule for
+     * the phone and the computer: the computer used to show every one of them on waking, hours after.
+     */
+    fun stillWorthShowing(d: Due, now: Long): Boolean = maxOf(d.endMs, d.startMs + 15 * 60_000L) > now
+
+    /**
+     * WHEN THE PHONE IS TO BE WOKEN NEXT for the reminders of [calendars] (each own calendar's id and events):
+     * the first reminder after [now] within [aheadMs]; or, when reminders exist and none falls that soon, the
+     * end of that stretch less a day, to look again from there. Null: no event has a reminder, nothing to wake for.
+     *
+     * Until 2026-12-13 "none that soon" armed nothing at all, and only opening eucalendar, a restart or a
+     * change planned again: a reminder set more than two months ahead on a phone that stayed on was never shown.
+     */
+    fun nextWake(calendars: List<Pair<String, List<Event>>>, now: Long, aheadMs: Long, zone: ZoneId): Long? {
+        calendars.flatMap { (id, events) -> between(id, events, now, now + aheadMs, zone) }.minByOrNull { it.at }?.let { return it.at }
+        val any = calendars.any { (_, events) -> events.any { it.reminderMin != null && !it.cancelled } }
+        return if (any) now + (aheadMs - 86_400_000L).coerceAtLeast(3_600_000L) else null
+    }
+
     /** The words of a reminder's notification: "in 10 minutes · 09:30", "now", "tomorrow, all day". [clock] false leaves the time of day out (the clock is hidden). */
     fun words(d: Due, nowMs: Long, zone: ZoneId, clock: Boolean = true): String {
         val mins = ((d.startMs - nowMs) / 60_000L)

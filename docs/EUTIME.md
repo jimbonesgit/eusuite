@@ -853,3 +853,20 @@ Compiled and unit-tested (`:eutime:testDebugUnitTest` 129, `:eutime-desktop:test
   to choose from on its page, phone and desktop (`TickSound`: Woodblock as it was, Click, Beep, Low knock, Bell; all
   made in `Beat.tick`, kept as the device's setting `metronomeSound`, changing from the next tick while it runs).
 - Compiled and unit-tested (MetronomeTest). **Not heard**: none of the new sounds has been listened to on a phone.
+
+## Read-through of 2026-12-13 (time and alarms)
+
+- **A ring left in the book past its hour no longer holds its alarm back.** With two unanswered at once (two
+  alarms for one minute, a countdown ending under an alarm) the ring service wrote off only the one it was
+  sounding; the other stayed, and its alarm was never signalled again until a restart. `OwnRing.live`,
+  `OwnBook.signals` / `staleRings`; the guard and the arming write such a ring off as missed (OwnTest).
+- **The hand-over to eumeter is one at a time** (phone and computer, alarms and kept timers): a screen's refresh
+  and the arming, side by side, each made the alarm in eumeter, and it rang twice. Read, not reproduced.
+- **Computer: an own alarm eumeter did not take is announced** while eumeter runs, as on the phone (it sat in the
+  list as on and said nothing).
+- **eumeter arms everything again when the zone changes or the time is set** (`app/…/data/time/ClockChangeReceiver`):
+  it never had, so its alarms rang by the old zone's clock after a flight. eutime's own engine always did.
+- **eumeter, reminders:** a signal that is late is neither replaced by the next time when something arms again
+  meanwhile, nor does it skip what came due while it was on its way (`reminderSignalAwaited`,
+  `reminderRearmFloor`, ReminderLateSignalTest). **Timers:** the stored runs are in before `loaded` says so.
+- Nothing of this was run on a phone.

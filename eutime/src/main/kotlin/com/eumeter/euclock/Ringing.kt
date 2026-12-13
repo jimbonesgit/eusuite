@@ -52,6 +52,7 @@ class Ringing private constructor(private val app: Context) : Clocks {
      * (same name, length, sound), and its place on the grid moves to the new
      * uid; one eumeter didn't take stays here, listed and ringing as before.
      */
+    @Synchronized   // one at a time, the shelf read when its turn comes: two refreshes side by side made each timer twice in eumeter
     private fun handOverShelf() {
         if (shelf.isEmpty()) return
         val keeper = ClockStore.get(app).keeper

@@ -184,6 +184,10 @@ object Ical {
         return IcalFile(name, events, other, skipped)
     }
 
+    /** Is [text] a calendar at all ([parse] would not give null)? Cheap: no event is read. */
+    fun isCalendar(text: String): Boolean =
+        runCatching { unfold(text).any { it.trim().equals("BEGIN:VCALENDAR", true) || it.trim().equals("BEGIN:VEVENT", true) } }.getOrDefault(false)
+
     /** The index of the END that closes the BEGIN at [from] (nested components counted); the last line when it never closes. */
     private fun endOf(lines: List<String>, from: Int, kind: String): Int {
         var depth = 0
@@ -320,6 +324,11 @@ class IcalFile(
     val other: List<String>,
     /** VEVENTs that could not be read (no start that makes sense). */
     val skipped: Int,
+    /**
+     * A kept calendar whose file is there and could not be read ([Shelf.read]): shown empty, and NOTHING may be
+     * written over it: an edit saved onto "empty" would replace every event the file still holds.
+     */
+    val unreadable: Boolean = false,
 )
 
 /**

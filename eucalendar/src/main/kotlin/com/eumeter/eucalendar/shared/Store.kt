@@ -74,6 +74,7 @@ class Store(val host: CalHost) {
             val s = runCatching { shelf.load() }.getOrElse { Shelf.State(listOf(Shelf.Cal(Shelf.FIRST_ID, Shelf.FIRST_NAME, Shelf.Kind.OWN)), Shelf.Settings()) }
             val f = s.calendars.associate { it.id to shelf.read(it.id) }
             state = s; files = f; ready = true; changes++
+            s.calendars.filter { f[it.id]?.unreadable == true }.forEach { said(it) }
             refreshOthers()
             runCatching { host.reminders.rearm() }
         }
@@ -113,7 +114,31 @@ class Store(val host: CalHost) {
         scope.launch(disk) { runCatching { shelf.save(next) }.onFailure { chips.say("The calendars' list could not be saved: ${it.message ?: "the disk refused"}.") } }
     }
 
+    /** “My calendar” could not be read: said in one line, with where its file is. */
+    private fun said(cal: Shelf.Cal) =
+        chips.say("“${cal.name}” could not be read, so it is shown empty and nothing is saved to it. Its file is kept as it is: ${shelf.file(cal.id).path}")
+
+    /**
+     * Is [id] a calendar whose file could not be read? Looked at again each time it is asked (the disk may
+     * have refused only for a moment): readable now, its events are taken in and it is an ordinary calendar.
+     */
+    private fun stillUnreadable(id: String): Boolean {
+        if (files[id]?.unreadable != true) return false
+        val again = runCatching { shelf.read(id) }.getOrNull() ?: return true
+        if (again.unreadable) return true
+        files = files + (id to again); changes++
+        return false
+    }
+
     private fun put(cal: Shelf.Cal, events: List<Event>) {
+        // NEVER OVER A FILE THAT COULD NOT BE READ: what is held for it is "empty", and saving that with one new
+        // event would replace everything the file still has (Shelf.write refuses too, whoever asks).
+        if (files[cal.id]?.unreadable == true) {
+            if (stillUnreadable(cal.id)) { said(cal); return }
+            // readable after all: what was asked for was worked out from "empty", so it is not applied; ask again
+            chips.say("“${cal.name}” can be read again. Nothing was changed: please do that once more.")
+            return
+        }
         val other = files[cal.id]?.other.orEmpty()
         files = files + (cal.id to IcalFile(cal.name, events, other, 0))
         changes++
@@ -191,7 +216,7 @@ class Store(val host: CalHost) {
     }
 
     /** May [id] be removed? The last own calendar stays: there must be somewhere to add an event. */
-    fun removable(id: String): Boolean = calendar(id)?.let { it.kind == Shelf.Kind.FILE || ownCalendars.size > 1 } ?: false
+    fun removable(id: String): Boolean = calendar(id)?.let { it.kind == Shelf.Kind.FILE || ownCalendars.size > 1 || files[id]?.unreadable == true } ?: false
 
     /** The calendar and its events go from eucalendar (an imported one's original file is not touched). Offers Undo. */
     fun remove(id: String) {
@@ -199,6 +224,15 @@ class Store(val host: CalHost) {
         if (!removable(id)) return
         val file = files[id]
         val at = state.calendars.indexOf(cal)
+        if (file?.unreadable == true) {
+            // its file is set aside, never deleted, and there is nothing to put back: no Undo that would write "empty"
+            files = files - id
+            keep(state.copy(calendars = state.calendars - cal))
+            scope.launch(disk) { shelf.delete(id) }
+            chips.say("“${cal.name}” removed. Its file could not be read and is kept: ${shelf.asideOf(id).path}")
+            if (ownCalendars.isEmpty()) addOwn(Shelf.FIRST_NAME)
+            return
+        }
         files = files - id
         keep(state.copy(calendars = state.calendars - cal))
         scope.launch(disk) { shelf.delete(id); if (cal.kind == Shelf.Kind.OWN) runCatching { host.reminders.rearm() } }
@@ -238,6 +272,7 @@ class Store(val host: CalHost) {
 
     /** [inc] read in over [cal], matched by uid: nothing doubles; what the file no longer has is kept and counted. */
     fun importInto(inc: Incoming, cal: Shelf.Cal) {
+        if (stillUnreadable(cal.id)) { said(cal); return }
         val r = Reimport.merge(eventsOf(cal.id), inc.file.events)
         val now = cal.copy(source = inc.fileName, importedAt = System.currentTimeMillis())
         files = files + (cal.id to IcalFile(now.name, r.events, inc.file.other.ifEmpty { files[cal.id]?.other.orEmpty() }, 0))

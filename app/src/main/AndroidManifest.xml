@@ -418,6 +418,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- The zone changed or the time was set: every alarm, reminder and routine is armed again for the clock
+             as it now reads (data/time/ClockChangeReceiver). The system's own broadcasts; no permission. -->
+        <receiver
+            android:name=".data.time.ClockChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
         <!-- Zone changes, noted as they happen, so data read later (phone
              use) is filed under the clock where it happened. -->
         <receiver

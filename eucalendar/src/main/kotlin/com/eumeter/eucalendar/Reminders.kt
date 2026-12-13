@@ -67,13 +67,18 @@ object Reminders {
         val last = prefs.getLong(LAST, now).coerceAtMost(now)
         runCatching {
             // one whose event is already over is not shown late (a short grace for an event with no length)
-            for (d in due(app, last, now)) if (maxOf(d.endMs, d.startMs + 15 * 60_000L) > now) show(app, d, now)
+            for (d in due(app, last, now)) if (ReminderPlan.stillWorthShowing(d, now)) show(app, d, now)
         }
         prefs.edit().putLong(LAST, now).apply()
         val alarms = app.getSystemService(AlarmManager::class.java) ?: return
-        val next = runCatching { due(app, now, now + AHEAD_MS).firstOrNull() }.getOrNull()
+        // the next reminder, or (none within the stretch looked at, but some exist) a look again before it ends
+        val next = runCatching {
+            val shelf = Shelf(dir(app))
+            val own = shelf.load().calendars.filter { it.kind == Shelf.Kind.OWN && it.on }.map { it.id to shelf.read(it.id).events }
+            ReminderPlan.nextWake(own, now, AHEAD_MS, ZoneId.systemDefault())
+        }.getOrNull()
         if (next == null) alarms.cancel(pending(app))
-        else runCatching { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.at, pending(app)) }
+        else runCatching { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending(app)) }
     }
 
     private fun show(ctx: Context, d: ReminderPlan.Due, now: Long) {

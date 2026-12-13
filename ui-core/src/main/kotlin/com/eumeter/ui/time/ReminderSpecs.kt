@@ -506,3 +506,35 @@ fun missedReminderFirings(
         }
     }
 }
+
+/** How late a repeating reminder's signal may land and still be told for its own moment (see [reminderSignalAwaited], [reminderRearmFloor]). */
+const val REMINDER_LATE_MS = 10 * 60_000L
+
+/**
+ * A REMINDER'S SIGNAL IS STILL AWAITED: it was armed for [awaitedAt], that
+ * moment has come (not more than [REMINDER_LATE_MS] ago), the phone was
+ * running then ([bootedAt] is when this run of the phone began), and the
+ * signal has not been handled (handling it moves or clears the armed time).
+ *
+ * Arming again at such a moment must not move on to the NEXT time: Android
+ * replaces the signal in flight, and that one firing was never told. Without
+ * exact alarms, or while the phone dozes, a signal can be minutes behind;
+ * any save, a sync landing, a tap on a reminder tile arms everything again.
+ * The engine sends the same signal again instead, to land at once, and the
+ * firing is told for the moment it was armed for.
+ */
+fun reminderSignalAwaited(awaitedAt: Long, now: Long, bootedAt: Long): Boolean =
+    awaitedAt in 1..now && now - awaitedAt <= REMINDER_LATE_MS && awaitedAt >= bootedAt
+
+/**
+ * FROM WHEN THE NEXT FIRING IS LOOKED FOR, after the signal armed for
+ * [scheduledAt] was handled at [now]. Never before a minute past
+ * [scheduledAt] (what fell inside that minute was told with it). A signal
+ * that landed late does not skip what came due while it was on its way: the
+ * search starts there, not at [now], so a second time of the same reminder
+ * set, five minutes after the first, is still told (at once, for its own
+ * moment). No further back than [REMINDER_LATE_MS]: a signal hours late does
+ * not bring a run of stale nudges.
+ */
+fun reminderRearmFloor(scheduledAt: Long, now: Long): Long =
+    maxOf(scheduledAt + 60_000L, now - REMINDER_LATE_MS)

@@ -158,7 +158,7 @@ class RingService : Service() {
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); stopSound(); super.onDestroy() }
 
     companion object {
-        const val MAX_RING_MS = 60 * 60_000L
+        const val MAX_RING_MS = com.eumeter.euclock.core.OwnRing.MAX_RING_MS
         const val ACTION_STOP = "com.eumeter.euclock.RING_STOP"
         private const val EXTRA_ID = "id"
         private const val EXTRA_NAME = "name"

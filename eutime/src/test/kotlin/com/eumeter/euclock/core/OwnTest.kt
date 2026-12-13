@@ -174,4 +174,28 @@ class OwnTest {
         assertEquals("New York", Zones.city("America/New_York"))
         assertEquals("Tokyo", Zones.search(listOf("America/New_York", "Asia/Tokyo"), "tok").single().let(Zones::city))
     }
+
+    // ── a ring left in the book past its hour (2026-12-13) ──
+    // Two rang at once and nobody answered: the one ring service wrote off only the ring it was sounding, and
+    // the other stayed in the book. Its alarm then waited for that ring for good: on, and never signalled again.
+
+    @Test fun aRingLeftPastItsHourNoLongerHoldsItsAlarmBack() {
+        val a = alarm("a", """[{"anchor":"07:30"}]""")
+        val rangYesterday = at(2026, 11, 15, 7, 30)
+        val book = OwnBook(alarms = listOf(a), rings = listOf(OwnRing("a", timer = false, firedAt = rangYesterday)))
+        assertEquals(listOf(OwnBook.Signal("a", at(2026, 11, 16, 7, 30), OwnBook.Signal.ALARM)), book.signals(mon0600))
+        assertEquals(listOf("a"), book.staleRings(mon0600).map { it.id })
+    }
+
+    @Test fun aRingStillSoundingOrSnoozedHoldsItsAlarmAsBefore() {
+        val a = alarm("a", """[{"every":30}]""")
+        val sounding = OwnBook(alarms = listOf(a), rings = listOf(OwnRing("a", timer = false, firedAt = mon0600 - 10 * 60_000L)))
+        assertTrue(sounding.signals(mon0600).none { it.kind == OwnBook.Signal.ALARM })
+        assertTrue(sounding.staleRings(mon0600).isEmpty())
+        // snoozed: however long ago it first rang, it is coming back
+        val snoozed = OwnBook(alarms = listOf(a), rings = listOf(
+            OwnRing("a", timer = false, firedAt = mon0600 - 3 * 3_600_000L, snoozedUntil = mon0600 + 60_000L, ringingSince = mon0600 - 3 * 3_600_000L)))
+        assertEquals(listOf(OwnBook.Signal.SNOOZE), snoozed.signals(mon0600).map { it.kind })
+        assertTrue(snoozed.staleRings(mon0600).isEmpty())
+    }
 }
