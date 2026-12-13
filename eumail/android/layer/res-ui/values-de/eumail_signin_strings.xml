@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the mail screen says when an account cannot sign in or never fetched its folders (layer/kotlin/EumailSignInNotice.kt; docs/EUMAIL.md §17). %1$s the account, %2$s the server's own words (de). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_signin_failed">Anmeldung bei %1$s fehlgeschlagen: %2$s</string>
+    <string name="eumail_signin_failed_plain">Anmeldung bei %1$s fehlgeschlagen</string>
+    <string name="eumail_signin_missing">eumail hat nichts, womit es sich bei %1$s anmelden könnte (kein Passwort gespeichert); die E-Mails können nicht abgerufen werden</string>
+    <string name="eumail_signin_never">Die Ordner von %1$s wurden noch nicht abgerufen; deshalb ist nur der Postausgang zu sehen</string>
+    <string name="eumail_signin_never_words">Die Ordner von %1$s konnten nicht abgerufen werden: %2$s. Bis das gelingt, ist nur der Postausgang zu sehen.</string>
+    <string name="eumail_signin_no_folders">Bis das gelingt, ist nur der Postausgang zu sehen.</string>
+    <string name="eumail_signin_gmail">Google nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort des Kontos. Es wird unter Google-Konto › Sicherheit › Bestätigung in zwei Schritten › App-Passwörter erstellt.</string>
+    <string name="eumail_signin_app_password">Dieser Anbieter nimmt hier nur ein App-Passwort an, nicht das gewohnte Passwort des Kontos. Es wird in den Sicherheitseinstellungen des Kontos auf der Website des Anbieters erstellt.</string>
+    <string name="eumail_signin_microsoft">Microsoft nimmt von Mail-Apps keine Passwörter mehr an, und eumail kann sich noch nicht über Microsofts eigene Seite anmelden.</string>
+    <string name="eumail_signin_oauth">Dieses Konto ist auf die Anmeldung über die Seite des Anbieters eingestellt; das kann eumail dafür noch nicht. Unter „Passwort prüfen“ die Authentifizierung auf „Normales Passwort“ stellen.</string>
+    <string name="eumail_signin_check">Passwort prüfen</string>
+    <string name="eumail_signin_retry">Erneut versuchen</string>
+    <string name="eumail_signin_trying">Wird versucht …</string>
+    <string name="eumail_signin_hide">Nicht jetzt</string>
+</resources>

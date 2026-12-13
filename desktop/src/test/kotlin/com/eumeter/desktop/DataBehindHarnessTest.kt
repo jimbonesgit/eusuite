@@ -66,7 +66,7 @@ class DataBehindHarnessTest {
         var figure by mutableStateOf<DataFigure?>(null)
         var opened: PanelEntry? = null
         private val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.US)
-        private val buckets = buildBuckets(input.entries, input.grouping)
+        private val buckets = buildBuckets(input.entries, input.grouping, now = input.now)
         val scene = ImageComposeScene(width = W, height = H, density = Density(1f)) {
             EumeterTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -82,7 +82,7 @@ class DataBehindHarnessTest {
             }
         }
         private var ms = 0L
-        fun frames(n: Int = 4) = repeat(n) { ms += 16; scene.render(ms * 1_000_000L) }
+        fun frames(n: Int = 4) = repeat(n) { ms += 16; scene.render(ms * 1_000_000L).close() }
 
         fun click(x: Float, y: Float) {
             val at = Offset(x, y)
@@ -163,8 +163,9 @@ class DataBehindHarnessTest {
 
     @Test fun `a bar opens its own period's entries`() {
         val input = DataBehindInput(DataView.NUMERIC_BUCKETS, amounts.reversed(), grouping = DataGrouping.DAY, agg = DataAgg.SUM,
-            goal = GoalInfo("≥ 6", threshold = 6.0, over = true))
-        val buckets = buildBuckets(input.entries, DataGrouping.DAY)
+            goal = GoalInfo("≥ 6", threshold = 6.0, over = true), now = amounts.maxOf { it.timestamp })
+        // the periods run to "now": cut at the newest entry, so the five days logged are the five bars
+        val buckets = buildBuckets(input.entries, DataGrouping.DAY, now = input.now)
         assertEquals(5, buckets.size)
         stage(input) {
             save("data-behind-bars.png")

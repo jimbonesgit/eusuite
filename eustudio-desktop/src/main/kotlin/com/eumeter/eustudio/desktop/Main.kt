@@ -22,10 +22,14 @@ import kotlinx.coroutines.SupervisorJob
 import java.io.File
 
 fun main(args: Array<String>) {
-    val studio = Studio(CoroutineScope(SupervisorJob() + Dispatchers.Main))
     // a folder given on the command line is opened (or made, when it holds no project yet)
     val given = args.firstOrNull()?.let(::File)
     application {
+        // MADE HERE, NOT IN main() (Jim, 2026-12-07: "sizing is wack text is tiny on startup"): Dispatchers.Main
+        // wakes the AWT toolkit, and a toolkit woken before application{} has set the screen's scale
+        // (sun.java2d.uiScale, from the desktop's dpi) keeps 1x for the whole run: half-size text on a 2x screen.
+        // Nothing of AWT, Swing or Dispatchers.Main may be touched before this line (eumeter's Main.kt says the same).
+        val studio = remember { deskStudio(CoroutineScope(SupervisorJob() + Dispatchers.Main)) }
         // WM_CLASS "eustudio", so the dock matches the program (the family's fix)
         remember {
             runCatching {

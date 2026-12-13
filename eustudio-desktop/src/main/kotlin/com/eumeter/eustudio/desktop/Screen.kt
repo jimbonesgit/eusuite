@@ -62,6 +62,7 @@ import com.eumeter.eustudio.Ids
 import com.eumeter.eustudio.Pitch
 import com.eumeter.eustudio.ProjectFiles
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuMouseTooltip
 import com.eumeter.look.EuOutlinedTextField
 import com.eumeter.look.EuSwitch
 import java.io.File
@@ -121,9 +122,9 @@ private fun Open(s: Studio) {
             HorizontalDivider()
             Timeline(s, Modifier.weight(0.4f))
             HorizontalDivider()
-            // the three things done to the chosen track: its notes, its sound, and what comes in from outside
-            TabRow(tab, containerColor = MaterialTheme.colorScheme.background, divider = {}, modifier = Modifier.width(450.dp).height(36.dp)) {
-                listOf("Notes", "Sound", "Play and record").forEachIndexed { k, name ->
+            // the things done to the chosen track: its notes, its sound, what comes in from outside; and what it and the whole mix pass through
+            TabRow(tab, containerColor = MaterialTheme.colorScheme.background, divider = {}, modifier = Modifier.width(600.dp).height(36.dp)) {
+                listOf("Notes", "Sound", "Play and record", "Effects").forEachIndexed { k, name ->
                     // the grid's keys (choose all, copy, Delete on notes) hold only while the grid is what is shown
                     Tab(tab == k, { tab = k; s.notesShown = k == 0; if (k != 0) s.clearChosen() }, modifier = Modifier.height(36.dp), selectedContentColor = MaterialTheme.colorScheme.primary,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) { EuLabel(name) }
@@ -133,7 +134,8 @@ private fun Open(s: Studio) {
             when (tab) {
                 0 -> Roll(s, Modifier.weight(0.6f))
                 1 -> SoundPanel(s, Modifier.weight(0.6f).fillMaxWidth())
-                else -> RecordPanel(s, Modifier.weight(0.6f).fillMaxWidth())
+                2 -> RecordPanel(s, Modifier.weight(0.6f).fillMaxWidth())
+                else -> EffectsPanel(s, Modifier.weight(0.6f).fillMaxWidth())
             }
             HorizontalDivider()
             QuietLine(s)
@@ -158,6 +160,11 @@ private fun TopBar(s: Studio, helper: Boolean, onHelper: () -> Unit) {
         Gap(12.dp)
         StudioField(s, num(p.tempo), "Tempo", 84.dp) { v ->
             v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..400.0 }?.let { t -> s.edit { it.copy(tempo = t) } }
+        }
+        Gap(8.dp)
+        // the key, as the person writes it ("A minor"); one that names a scale is what a drawn line of notes keeps to
+        EuMouseTooltip("The key, in your own words. When it names a note and a scale (A minor, F# major, D dorian; also: ${com.eumeter.eustudio.Scale.KNOWN}), a line of notes drawn in the grid keeps to it.") {
+            StudioField(s, p.key ?: "", "Key", 112.dp) { v -> s.edit { it.copy(key = v.trim().ifEmpty { null }) } }
         }
         Gap(12.dp)
         SelectionContainer {
@@ -248,8 +255,13 @@ private fun RecordPanel(s: Studio, modifier: Modifier) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("From the microphone", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!s.recording) FilledTonalButton({ s.record() }) { EuLabel(if (s.lastTake == null) "Record" else "Record again") }
-            else {
+            if (!s.recording) {
+                FilledTonalButton({ s.record() }) { EuLabel(if (s.lastTake == null) "Record" else "Record again") }
+                // along with the piece: the take can then be laid on the timeline where it was sung
+                EuMouseTooltip("Plays the piece from where the playhead is and records until Stop. Use headphones: the microphone hears whatever the speakers play.") {
+                    FilledTonalButton({ s.recordAlong() }) { EuLabel("Record while the piece plays") }
+                }
+            } else {
                 FilledTonalButton({ s.stopRecording() }) { EuLabel("Stop") }
                 // how loud it is hearing
                 Box(Modifier.width(160.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.surfaceContainerHigh)) {
@@ -270,6 +282,9 @@ private fun RecordPanel(s: Studio, modifier: Modifier) {
                 FilledTonalButton({ s.takeToNotes(take) }, enabled = s.track != null) { EuLabel("Notes, from a hum") }
                 FilledTonalButton({ s.takeToRhythm(take) }, enabled = s.track != null) { EuLabel("A rhythm, from taps") }
                 FilledTonalButton({ s.keepTake(take); s.dropTake() }) { EuLabel("An instrument") }
+                EuMouseTooltip(if (s.takeAt != null) "The take as it is, on the timeline where it was recorded" else "The take as it is, on the timeline at the playhead") {
+                    FilledTonalButton({ s.takeToTimeline(take); s.dropTake() }) { EuLabel("A recording on the timeline") }
+                }
                 TextButton({ s.dropTake() }) { EuLabel("Let it go") }
             }
         }
@@ -331,6 +346,19 @@ fun chooseFolder(start: File, onChosen: (File) -> Unit) = systemDialog(
     ),
     swing = {
         val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Open a project folder"; fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY }
+        if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
+    },
+    onChosen = onChosen,
+)
+
+/** The system's own dialog for choosing a sound file to bring into the project. */
+fun chooseSoundFile(start: File, onChosen: (File) -> Unit) = systemDialog(
+    listOf(
+        listOf("zenity", "--file-selection", "--title=Add a sound file", "--filename=${start.absolutePath}/", "--file-filter=WAV sound | *.wav *.WAV"),
+        listOf("kdialog", "--getopenfilename", start.absolutePath, "*.wav *.WAV|WAV sound", "--title", "Add a sound file"),
+    ),
+    swing = {
+        val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Add a sound file"; fileFilter = javax.swing.filechooser.FileNameExtensionFilter("WAV sound", "wav") }
         if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
     },
     onChosen = onChosen,

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# 2026-12-08 (Jim: "hole in pin ... should be transparent or background shade instead of pure black"): in the
+# SHIPPED mark (eumaps/android/src/main/res/drawable/ic_launcher_foreground.xml) the pin's hole is a real hole
+# (the pin path with fillType evenOdd), not the GROUND_HEX disc pin() draws here. Keep that when regenerating.
 """eumaps mark — built from the family's parts.
 
 The family: eumeter's dial (an arc with the dial's dots over it), eusync's

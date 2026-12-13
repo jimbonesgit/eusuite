@@ -44,9 +44,11 @@ import * as Compose from "resource://eumail-ui/EumailCompose.sys.mjs";
 import * as Conversation from "resource://eumail-ui/EumailConversation.sys.mjs";
 import * as Tabs from "resource://eumail-ui/EumailTabs.sys.mjs";
 import * as Links from "resource://eumail-ui/EumailLinks.sys.mjs";
+import * as Pdf from "resource://eumail-ui/EumailPdf.sys.mjs";
 import * as Threads from "resource://eumail-ui/EumailThreads.sys.mjs";
 import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
 import * as Panes from "resource://eumail-ui/EumailPanes.sys.mjs";
+import * as Translate from "resource://eumail-ui/EumailTranslate.sys.mjs";
 
 const MESSENGER = "chrome://messenger/content/messenger.xhtml";
 const P = {
@@ -87,11 +89,41 @@ function pref(name, fallback) {
 function report(what, e) { console.error("eumail ui: " + what, e); }
 
 /** Called once by eumail.cfg, which has already mapped resource://eumail-ui/ to this folder. */
+/**
+ * A mail SENT says what Thunderbird's mails say (Jim 2026-12-07: "sent mail from eumail wont be identified
+ * as weird by receivers in any way"). Thunderbird writes its User-Agent line from the brand's full name, which
+ * the windows' brand above answers with "eumail": a program name no receiving server has seen. The windows keep
+ * eumail; the mail carries Thunderbird's own words, which is also the truth of what wrote it. Only that line,
+ * only when Thunderbird wrote the brand into it: the person's own settings (no such line, the long form) stand.
+ * A release whose send code no longer reads as on 160 is left alone and said; tests/ui_test.py then fails.
+ */
+function sentAsThunderbird() {
+  const { MimeMessage } = ChromeUtils.importESModule("resource:///modules/MimeMessage.sys.mjs");
+  const theirs = MimeMessage?.prototype?._gatherMimeHeaders;
+  if (typeof theirs != "function") { report("sent mail's program name", new Error("Thunderbird's send code has changed")); return; }
+  if (theirs.eumail) return;
+  const ours = function (...args) {
+    const headers = theirs.apply(this, args);
+    try {
+      if (headers && typeof headers.get == "function" && headers.has("user-agent")
+          && !/thunderbird/i.test(String(headers.get("user-agent")))
+          && Services.prefs.getBoolPref("mailnews.headers.useMinimalUserAgent", true)) {
+        headers.set("user-agent", "Mozilla Thunderbird");
+      }
+    } catch (e) { report("sent mail's program name", e); }
+    return headers;
+  };
+  ours.eumail = true;
+  MimeMessage.prototype._gatherMimeHeaders = ours;
+}
+
 export function init(dir) {
   if (started) return;
   started = true;
+  try { Translate.init(); } catch (e) { report("translate", e); }
   if (pref(P.brand, true)) {
     try { brand(dir); } catch (e) { report("brand", e); }
+    try { sentAsThunderbird(); } catch (e) { report("sent mail's program name", e); }
   }
   try { layout(); Services.prefs.addObserver(P.layout, { observe: layout }); } catch (e) { report("layout", e); }
   try { Compose.setup({ el, pref, intPref, report, strip }); } catch (e) { report("compose", e); }
@@ -105,6 +137,10 @@ export function init(dir) {
   try { Tabs.init(); } catch (e) { report("tabs", e); }
   // links in a mail: a tab of the eubrowser window eumail is lent to, else the default browser (EumailLinks.sys.mjs)
   try { Links.init(); } catch (e) { report("links", e); }
+  // a PDF attachment while lent to eubrowser: the browser's reader and its downloads (EumailPdf.sys.mjs)
+  try { Pdf.init(); } catch (e) { report("pdf", e); }
+  // the PDF reader's saved signatures, one set with eubrowser (scripts/mozilla/EuPdfSignatures.sys.mjs, laid by install.sh)
+  try { ChromeUtils.importESModule("resource://eumail-ui/EuPdfSignatures.sys.mjs").init(); } catch (e) { report("pdf signatures", e); }
   const once = () => {
     Services.obs.removeObserver(once, "final-ui-startup");
     try { firstRun(); } catch (e) { report("first run", e); }
@@ -256,7 +292,7 @@ function onDocument(doc) {
   } else if (url.startsWith("chrome://messenger/content/about3Pane.xhtml") || url == "about:3pane") {
     whenReady(win, () => { each("panes", () => Panes.attach(win)); closeMail(win); each("conversation", () => Conversation.attach(win)); folders(win); each("newest first", () => newestFirst(win)); each("threads", () => Threads.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("search", () => Search.attach3Pane(win)); });
   } else if (url.startsWith("chrome://messenger/content/aboutMessage.xhtml") || url == "about:message") {
-    whenReady(win, () => { each("labels", () => labels(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("open with", () => openWithMenu(win)); });
+    whenReady(win, () => { each("labels", () => labels(win)); each("translate", () => Translate.attach(win)); each("links", () => Links.attach(win)); each("snooze menu", () => snoozeMenu(win)); each("labels menu", () => labelsMenu(win)); each("family menu", () => familyMenu(win)); each("open with", () => openWithMenu(win)); });
   } else if (url.startsWith("chrome://messenger/content/messengercompose/messengercompose.xhtml")) {
     each("undo send", () => undoSend(win));
     win.addEventListener("load", () => { try { corner(win); } catch (e) { report("compose", e); } }, { once: true });
@@ -373,6 +409,13 @@ function fillGear(win, popup) {
   check("Edit Gmail labels from a mail", pref(P.labelsEdit, true), () => Services.prefs.setBoolPref(P.labelsEdit, !pref(P.labelsEdit, true)));
   check("eumeter on a mail's menu (link, reminder, home)", pref(P.family, true), () => Services.prefs.setBoolPref(P.family, !pref(P.family, true)));
   check("\"Open with\" on attachments", pref(P.openWith, true), () => Services.prefs.setBoolPref(P.openWith, !pref(P.openWith, true)));
+  // A mail in another language (Jim 2026-12-07; EumailTranslate.sys.mjs): translated on this computer, offered, or left
+  sep();
+  popup.appendChild(el(doc, "menuitem", { label: "Mails in another language", disabled: "true" }, true));
+  const trm = Translate.mode();
+  for (const [label, m] of [["Translate them, on this computer", "auto"], ["Offer to translate", "ask"], ["Leave them as they are", "off"]])
+    item(label, () => Translate.setMode(m), trm == m ? { type: "radio", name: "eumail-translate", checked: "true" } : { type: "radio", name: "eumail-translate" });
+  sep();
   // search and opening (Jim 2026-12-02; EumailSearch.sys.mjs): eumail's suggestions and results, and everything in the
   // tab the person is in (a tab only when asked: middle click, Ctrl+click, Alt+Enter, "Open in New Tab")
   check("Search: people, suggestions, best results", pref(Search.P.on, true), () => Services.prefs.setBoolPref(Search.P.on, !pref(Search.P.on, true)));
@@ -622,12 +665,28 @@ function keys(win) {
     const mode = tabmail.currentTabInfo && tabmail.currentTabInfo.mode && tabmail.currentTabInfo.mode.name;
     return mode == "mail3PaneTab" || mode == "mailMessageTab";
   };
+  // A KEY NOT MEANT FOR EUMAIL MUST DO NOTHING (Jim, 2026-12-07: eumail, opened in eubrowser, "randomly popped
+  // up the compose editor when i never hit the new button"). The one way a pane opens unasked is the single key c
+  // reaching this window: as a tab of another program the keyboard can be here while the person is typing for
+  // that program (the tab just chosen, the window just laid). So, while eumail is LENT, single keys act only
+  // once the person has touched eumail itself since the keyboard came to it: a click in it, or a key that moves
+  // in it (arrows, Tab, Page keys, Home/End, Enter). In its own window nothing changes. A held key never repeats
+  // a command, anywhere.
+  let touched = false;
+  const lent = () => win.document.documentElement.hasAttribute("eu-lent");
+  win.addEventListener("deactivate", () => { touched = false; });
+  win.addEventListener("activate", () => { touched = false; });
+  root.addEventListener("mousedown", () => { touched = true; }, true);
+  const MOVES = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "PageUp", "PageDown", "Home", "End", "Enter"]);
   const handler = e => {
+    if (e.type == "keydown" && MOVES.has(e.key)) touched = true;
     if (!pref(P.keys, true) || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
     const cmd = gmailKeyFor(e.key, e.shiftKey);
     if (!cmd || !inMail()) return;
     const t = e.composedTarget || e.originalTarget || e.target;
     if (typing(t)) return;
+    // not eumail's to act on, and not Thunderbird's either (its own single keys mark mails read, junk…): swallowed
+    if (e.repeat || (lent() && !touched)) { e.preventDefault(); e.stopPropagation(); return; }
     e.preventDefault();
     e.stopPropagation();
     if (e.type == "keydown") runKey(win, cmd);

@@ -69,10 +69,10 @@ internal suspend fun loadChooserData(
     mode: ChooserMode,
 ): ChooserData {
     val metrics = metricRepository.observeActive().first()
-    // Latest entry per metric, one query — what orders the ones on no panel.
+    // When each was last used (never the clock's reset or summary rows) — what orders the ones on no panel.
     val lastUsed: Map<Long, Long> = if (mode != ChooserMode.METRIC) emptyMap() else
-        runCatching { entryDao.getLatestForMetrics(metrics.map { it.id }) }.getOrDefault(emptyList())
-            .associate { it.metricId to it.timestamp }
+        runCatching { metrics.map { it.id }.chunked(400).flatMap { entryDao.getLastUsedForMetrics(it) } }.getOrDefault(emptyList())
+            .associate { it.metricId to it.at }
     fun Metric.chooser() = ChooserMetric(
         id = id, name = label(), type = inputType,
         lastUsedAt = lastUsed[id], createdAt = createdAt,

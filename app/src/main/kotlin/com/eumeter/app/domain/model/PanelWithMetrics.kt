@@ -31,6 +31,8 @@ data class PanelWithMetrics(
      * UI-only — never persisted, never used as an analytic signal.
      */
     val metricDimState: Map<Long, Boolean> = emptyMap(),
+    /** The real progress of each metric whose colour is dimmed (ui-core PanelWithContent.metricProgress; 2026-12-08). */
+    val metricProgress: Map<Long, Float> = emptyMap(),
     /**
      * Layer-2 panel-goal result when the compound panel's displayConfig contains a
      * `panelGoalExpr` key. `null` when no panel-level goal is configured.

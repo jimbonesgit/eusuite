@@ -49,11 +49,15 @@ class GutterSwipeHarnessTest {
             // two pushes (a harness flake, not the app). Wait by the clock.
             val t0 = System.currentTimeMillis()
             var now = 0L
+            // EVERY FRAME'S PICTURE IS CLOSED (2026-12-07). render() hands back a picture held outside Java's heap
+            // (2.4 MB here); this loop draws about 250 a second, Java's own heap stays small so nothing collects
+            // them, and the eleven tests of this class together grew to over 7 GB: twice the machine ran out of
+            // memory during a full :desktop:test and the kernel took the working session with it.
             fun frames(ms: Long) {
                 val end = System.currentTimeMillis() + ms
                 while (System.currentTimeMillis() < end) {
                     now = System.currentTimeMillis() - t0
-                    scene.render(now * 1_000_000L)
+                    scene.render(now * 1_000_000L).close()
                     Thread.sleep(4)
                 }
                 now = System.currentTimeMillis() - t0
@@ -69,16 +73,16 @@ class GutterSwipeHarnessTest {
                     // The OTHER shape a sideways step can take: a scroll
                     // event carrying one notch of horizontal delta.
                     scene.sendPointerEvent(PointerEventType.Scroll, pos, scrollDelta = Offset(1f, 0f), timeMillis = now)
-                    scene.render(now * 1_000_000L)
+                    scene.render(now * 1_000_000L).close()
                     continue
                 }
                 // AWT button 5 = a "scroll right" step on this hardware.
                 val press = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now, 0, x.toInt(), 300, 1, false, 5)
                 scene.sendPointerEvent(PointerEventType.Press, pos, timeMillis = now, nativeEvent = press)
-                scene.render(now * 1_000_000L)
+                scene.render(now * 1_000_000L).close()
                 val release = java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_RELEASED, now, 0, x.toInt(), 300, 1, false, 5)
                 scene.sendPointerEvent(PointerEventType.Release, pos, timeMillis = now, nativeEvent = release)
-                scene.render(now * 1_000_000L)
+                scene.render(now * 1_000_000L).close()
             }
             frames(600) // past the vote window and the burst gap
         } finally {

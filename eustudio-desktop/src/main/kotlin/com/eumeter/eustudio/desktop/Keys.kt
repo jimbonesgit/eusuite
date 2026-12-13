@@ -52,8 +52,9 @@ fun studioKeys(s: Studio, e: KeyEvent): Boolean {
         Key.Spacebar -> s.togglePlay()
         Key.Z -> s.octave = maxOf(0, s.octave - 1)
         Key.X -> s.octave = minOf(8, s.octave + 1)
-        // the chosen notes first; with none, the block chosen on the timeline, as before
-        Key.Delete, Key.Backspace -> if (s.notesShown && s.chosen.isNotEmpty()) s.deleteChosen() else s.placed?.let { s.removePlacement(it) } ?: return false
+        // the chosen notes first; with none, the block or the recording chosen on the timeline
+        Key.Delete, Key.Backspace -> if (s.notesShown && s.chosen.isNotEmpty()) s.deleteChosen()
+            else s.placed?.let { s.removePlacement(it) } ?: s.clipChosen?.let { s.removeClip(it) } ?: return false
         Key.Escape -> if (s.chosen.isNotEmpty()) s.clearChosen() else return false
         else -> return false
     }

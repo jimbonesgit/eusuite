@@ -21,6 +21,9 @@ data class ResponseUiState(
     val items: List<Pair<SurveyQuestion, SurveyAnswer?>> = emptyList(),
     /** Sum of Likert answers — the standard total score for instruments like PHQ-9. */
     val likertScore: Int? = null,
+    /** The scale questions answered and asked: a score over fewer than all of them says so. */
+    val likertAnswered: Int = 0,
+    val likertAsked: Int = 0,
     val notFound: Boolean = false,
 )
 
@@ -53,6 +56,8 @@ class SurveyResponseViewModel @Inject constructor(
                 completedAt = response.completedAt,
                 items       = items,
                 likertScore = likertAnswers.takeIf { it.isNotEmpty() }?.sum()?.toInt(),
+                likertAnswered = likertAnswers.size,
+                likertAsked = items.count { (q, _) -> q.type == SurveyQuestion.Type.LIKERT },
             )
         }
     }

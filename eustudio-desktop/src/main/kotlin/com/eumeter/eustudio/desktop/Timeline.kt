@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eumeter.eustudio.Clip
 import com.eumeter.eustudio.Describe
 import com.eumeter.eustudio.LoopRange
 import com.eumeter.eustudio.Placement
@@ -67,6 +68,11 @@ private val ROW = 44.dp
  * click on a row places the chosen pattern there; the right button removes a
  * block. On the ruler a click moves the playhead and a drag marks the part
  * that goes round.
+ *
+ * A RECORDING placed on a row (drawn with its outline) is dragged to move it,
+ * to another row too, and by either end to trim it: the sound stays where it
+ * is in time and less of it plays; the file is never changed. The right
+ * button or Delete takes it off the timeline.
  */
 @Composable
 fun Timeline(s: Studio, modifier: Modifier = Modifier) {
@@ -76,7 +82,7 @@ fun Timeline(s: Studio, modifier: Modifier = Modifier) {
     val vs = rememberScrollState()
     Column(modifier) {
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            EuMouseTooltip("Double-click a row to place the chosen pattern. Drag a block to move it, its right edge to repeat or cut it; the right button removes it. On the ruler: click to move the playhead, drag to mark what goes round.") {
+            EuMouseTooltip("Double-click a row to place the chosen pattern. Drag a block to move it, its right edge to repeat or cut it; the right button removes it. A recording: drag to move it, either end to trim it. On the ruler: click to move the playhead, drag to mark what goes round.") {
                 Text("Timeline", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Gap(4.dp)
@@ -86,6 +92,8 @@ fun Timeline(s: Studio, modifier: Modifier = Modifier) {
                 DropdownMenu(adding, { adding = false }) {
                     EuMenuItem({ Text("A wave to draw") }, { adding = false; s.addWaveTrack() })
                     EuMenuItem({ Text("A drum kit") }, { adding = false; s.addKitTrack() })
+                    EuMenuItem({ Text("A track for recordings") }, { adding = false; s.addAudioTrack() })
+                    EuMenuItem({ Text("A sound file (WAV), at the playhead…") }, { adding = false; s.importAsk() })
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -95,6 +103,13 @@ fun Timeline(s: Studio, modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 TextButton({ s.removePlacement(pl) }) { EuLabel("Remove from timeline", color = MaterialTheme.colorScheme.error) }
+            }
+            s.clipChosen?.let { c ->
+                SelectionContainer {
+                    Text("${c.file.substringAfterLast('/')} · ${Describe.barBeat(p, c.at)}, ${num(c.length)} s" + (if (c.start > 0) " from ${num(c.start)} s in" else ""),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                TextButton({ s.removeClip(c) }) { EuLabel("Remove from timeline", color = MaterialTheme.colorScheme.error) }
             }
             IconAct(Icons.Outlined.ZoomOut, "Show more bars", enabled = zoom > 6f) { zoom = maxOf(6f, zoom / 1.3f) }
             IconAct(Icons.Outlined.ZoomIn, "Show fewer bars, larger", enabled = zoom < 80f) { zoom = minOf(80f, zoom * 1.3f) }
@@ -138,7 +153,7 @@ private fun Letter(letter: String, label: String, on: Boolean, onClick: () -> Un
     }
 }
 
-private enum class Hold { NONE, MOVE, LENGTH, RULER }
+private enum class Hold { NONE, MOVE, LENGTH, RULER, CLIP_MOVE, CLIP_FROM, CLIP_TO }
 
 @Composable
 private fun Blocks(s: Studio, zoom: Float) {
@@ -160,6 +175,10 @@ private fun Blocks(s: Studio, zoom: Float) {
     var marking by remember { mutableStateOf<LoopRange?>(null) }
     var lastClick by remember { mutableStateOf(0L) }
     var lastAt by remember { mutableStateOf(Offset.Zero) }
+    // the recording in hand: as it was when the drag began, and how long its file is
+    var clipWas by remember { mutableStateOf<Clip?>(null) }
+    var clipWhole by remember { mutableStateOf(0.0) }
+    val spb = 60.0 / p.tempo
 
     fun beatAt(x: Float) = (x / ppb).toDouble()
     fun rowAt(y: Float) = ((y - ruler) / row).toInt()
@@ -176,10 +195,22 @@ private fun Blocks(s: Studio, zoom: Float) {
                     if (t == null) false else {
                         s.selectTrack(t.id)
                         val hit = p.arrangement.lastOrNull { it.track == t.id && b >= it.at && b < it.at + p.lengthOf(it) }
+                        val clip = p.clips.lastOrNull { it.track == t.id && b >= it.at && b < it.at + p.beatsOf(it) }
                         when {
+                            clip != null && secondary -> { s.removeClip(clip); false }
+                            clip != null -> {
+                                s.clipChosen = clip; s.placed = null
+                                val x0 = (clip.at * ppb).toFloat(); val x1 = ((clip.at + p.beatsOf(clip)) * ppb).toFloat()
+                                // either end trims, when the block is wide enough to have a middle too
+                                val ends = x1 - x0 > 24 * d.density
+                                hold = if (ends && at.x > x1 - 7 * d.density) Hold.CLIP_TO else if (ends && at.x < x0 + 7 * d.density) Hold.CLIP_FROM else Hold.CLIP_MOVE
+                                grab = b - clip.at
+                                clipWas = clip; clipWhole = s.secondsOf(clip.file) ?: (clip.start + clip.length)
+                                true
+                            }
                             hit != null && secondary -> { s.removePlacement(hit); false }
                             hit != null -> {
-                                s.placed = hit; s.patternId = hit.pattern
+                                s.placed = hit; s.patternId = hit.pattern; s.clipChosen = null
                                 val endX = ((hit.at + p.lengthOf(hit)) * ppb).toFloat()
                                 hold = if (at.x > endX - 7 * d.density) Hold.LENGTH else Hold.MOVE
                                 grab = b - hit.at
@@ -188,7 +219,7 @@ private fun Blocks(s: Studio, zoom: Float) {
                             else -> {
                                 val now = System.currentTimeMillis()
                                 if (now - lastClick < 450 && (at - lastAt).getDistance() < 8 * d.density) { lastClick = 0; s.place(t.id, Math.floor(b / bar) * bar) }
-                                else { lastClick = now; lastAt = at; s.placed = null }
+                                else { lastClick = now; lastAt = at; s.placed = null; s.clipChosen = null }
                                 false
                             }
                         }
@@ -212,11 +243,28 @@ private fun Blocks(s: Studio, zoom: Float) {
                         val to = maxOf(0.0, Math.round(b).toDouble())
                         marking = if (to != rulerFrom) LoopRange(minOf(rulerFrom, to), maxOf(rulerFrom, to)) else null
                     }
+                    Hold.CLIP_MOVE -> s.clipChosen?.let { c ->
+                        // set on quarter beats: a recording seldom starts on a bar line
+                        val to = c.copy(at = maxOf(0.0, Math.round((b - grab) * 4) / 4.0), track = p.tracks.getOrNull(rowAt(at.y))?.id ?: c.track)
+                        if (to != c) { s.replaceClip(c, to, save = false); s.trackId = to.track }
+                    }
+                    Hold.CLIP_TO -> s.clipChosen?.let { c ->
+                        // the right end: more or less of the recording plays, never more than there is
+                        val to = c.copy(length = r3(((b - c.at) * spb).coerceIn(minOf(0.05, clipWhole - c.start), clipWhole - c.start)))
+                        if (to != c) s.replaceClip(c, to, save = false)
+                    }
+                    Hold.CLIP_FROM -> { val was = clipWas; val c = s.clipChosen; if (was != null && c != null) {
+                        // the left end: the sound stays where it is in time, and begins later (or earlier, as far as the recording goes)
+                        val by = ((b - was.at) * spb).coerceIn(maxOf(-was.start, -was.at * spb), was.length - minOf(0.05, was.length))
+                        val to = was.copy(at = r3(was.at + by / spb), start = r3(was.start + by), length = r3(was.length - by))
+                        if (to != c) s.replaceClip(c, to, save = false)
+                    } }
                     Hold.NONE -> {}
                 }
             },
             onUp = { moved ->
                 when (hold) {
+                    Hold.CLIP_MOVE, Hold.CLIP_FROM, Hold.CLIP_TO -> { s.commit(); clipWas = null }
                     Hold.MOVE, Hold.LENGTH -> s.commit()
                     Hold.RULER -> {
                         val m = marking
@@ -282,6 +330,46 @@ private fun Blocks(s: Studio, zoom: Float) {
                 }
                 if (w > 24 * density) drawText(
                     tm.measure(pat?.name ?: pl.pattern, small.copy(color = colors.onSurface), overflow = TextOverflow.Ellipsis, maxLines = 1,
+                        constraints = Constraints(maxWidth = (w - 8 * density).toInt().coerceAtLeast(1))),
+                    topLeft = Offset(x + 5 * density, y + 2 * density),
+                )
+            }
+        }
+        // THE RECORDINGS, each as a block with the outline of the part of it that plays
+        Canvas(Modifier.matchParentSize()) {
+            val anySolo = p.tracks.any { it.solo }
+            for (c in p.clips) {
+                val k = p.tracks.indexOfFirst { it.id == c.track }
+                if (k < 0) continue
+                val t = p.tracks[k]
+                val x = (c.at * ppb).toFloat(); val w = maxOf(2f, (p.beatsOf(c) * ppb).toFloat() - 1f)
+                val y = ruler + k * row + 3 * density; val h = row - 6 * density
+                val chosen = c == s.clipChosen
+                val base = if (t.mute || (anySolo && !t.solo)) colors.onSurfaceVariant else colors.primary
+                drawRoundRect(colors.surface, Offset(x, y), Size(w, h), CornerRadius(4 * density))
+                drawRoundRect(base.copy(alpha = if (chosen) 0.3f else 0.14f), Offset(x, y), Size(w, h), CornerRadius(4 * density))
+                val wav = s.folder?.let { com.eumeter.eustudio.ProjectFiles.sampleFile(it, c.file) }?.takeIf { it.isFile }?.let { runCatching { com.eumeter.eustudio.Samples.load(it) }.getOrNull() }
+                if (wav != null) {
+                    // the loudest sample under each pixel, of the part between its two ends
+                    val from = c.start * wav.sampleRate
+                    val per = c.length * wav.sampleRate / w
+                    val mid = y + h / 2
+                    var px = 0
+                    while (px < w.toInt()) {
+                        var top = 0f
+                        var i = (from + px * per).toInt()
+                        val end = minOf((from + (px + 1) * per).toInt(), wav.mono.size)
+                        val step = maxOf(1, (per / 24).toInt())
+                        while (i < end) { val v = Math.abs(wav.mono[i]); if (v > top) top = v; i += step }
+                        val half = maxOf(0.5f, top * (h / 2 - 2 * density))
+                        drawLine(base, Offset(x + px + 0.5f, mid - half), Offset(x + px + 0.5f, mid + half))
+                        px++
+                    }
+                } else drawText(tm.measure("${c.file} cannot be read", small.copy(color = colors.error), overflow = TextOverflow.Ellipsis, maxLines = 1,
+                    constraints = Constraints(maxWidth = (w - 8 * density).toInt().coerceAtLeast(1))), topLeft = Offset(x + 5 * density, y + 14 * density))
+                drawRoundRect(base.copy(alpha = if (chosen) 1f else 0.6f), Offset(x, y), Size(w, h), CornerRadius(4 * density), style = Stroke(if (chosen) 1.5f * density else 1f))
+                if (w > 40 * density) drawText(
+                    tm.measure(c.file.substringAfterLast('/').removeSuffix(".wav"), small.copy(color = colors.onSurface), overflow = TextOverflow.Ellipsis, maxLines = 1,
                         constraints = Constraints(maxWidth = (w - 8 * density).toInt().coerceAtLeast(1))),
                     topLeft = Offset(x + 5 * density, y + 2 * density),
                 )

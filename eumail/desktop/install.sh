@@ -67,6 +67,8 @@ chan=$(sed -n 's/^pref("app.update.channel", "\([^"]*\)");/\1/p' "$eng/defaults/
 
 # The layer: a mirror of ./layer (a file removed from the repo goes from the install too).
 cp -r layer "$NEW/layer"
+# the PDF reader's saved signatures, one set with eubrowser (the same file in both layers)
+install -Dm644 ../../scripts/mozilla/EuPdfSignatures.sys.mjs "$NEW/layer/ui/EuPdfSignatures.sys.mjs"
 install -Dm755 eumail-family.py "$NEW/eumail-family"
 
 # The family door's MailExtension, zipped from layer/extension. The launcher

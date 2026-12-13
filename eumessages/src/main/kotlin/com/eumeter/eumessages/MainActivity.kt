@@ -557,6 +557,9 @@ private fun Inbox(
     val plainList = source == null && asked.isBlank() && !archived && !unreadOnly && space == null && !later
     val allHits = loaded(store, source, asked, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?, keep = if (plainList) "hits$kind" else null) {
         store.conversations(source, asked, archived, unreadOnly, space, later, if (asked.isNotBlank()) null else kind)
+            // "Unread N" opens the N it counted: a muted conversation is out of that total (Store.unreadCount), so it is
+            // out of this list too. It keeps its grey count on its row in the inbox.
+            .let { found -> if (unreadOnly && asked.isBlank()) found.filter { !it.conv.quiet } else found }
             .also { hs -> for (h in hs) Kept.put("conv${h.conv.id}", true to h.conv) }
     }
     // deleted and still within its chip's Undo: out of the list at once (Deleting)

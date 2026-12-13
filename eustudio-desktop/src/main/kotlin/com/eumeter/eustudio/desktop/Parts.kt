@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
@@ -53,7 +54,8 @@ fun Modifier.press(
 ): Modifier = pressWith({ at, secondary, _ -> onDown(at, secondary) }, onMove, onUp)
 
 /** Which of the keys that change what a press means were held when it began. */
-class Mods(val shift: Boolean, val ctrl: Boolean) {
+class Mods(val shift: Boolean, val ctrl: Boolean, val alt: Boolean = false) {
+    /** Shift or Ctrl: the keys that choose. */
     val any: Boolean get() = shift || ctrl
 }
 
@@ -76,7 +78,7 @@ fun Modifier.pressWith(
                 val c0 = e.changes.firstOrNull() ?: continue
                 val start = c0.position
                 val k = e.keyboardModifiers
-                if (!down(start, e.buttons.isSecondaryPressed, Mods(k.isShiftPressed, k.isCtrlPressed || k.isMetaPressed))) continue
+                if (!down(start, e.buttons.isSecondaryPressed, Mods(k.isShiftPressed, k.isCtrlPressed || k.isMetaPressed, k.isAltPressed))) continue
                 c0.consume()
                 var moved = false
                 while (true) {
@@ -135,14 +137,17 @@ fun Knob(
     /** Sliders of times and pitches feel right when the low end has more room. */
     curve: Double = 1.0,
     onChange: (Double) -> Unit, onDone: () -> Unit,
+    /** Room for the value's words, when they are longer than a number and its unit. */
+    shownWidth: Dp = 76.dp,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(30.dp)) {
+        // wide enough for the longest name in use ("Resonance", "Brightness") to be read whole
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.width(72.dp))
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.width(80.dp))
         val pos = Math.pow(((value - from) / (to - from)).coerceIn(0.0, 1.0), 1.0 / curve).toFloat()
         Slider(value = pos, onValueChange = { onChange(from + (to - from) * Math.pow(it.toDouble(), curve)) }, onValueChangeFinished = onDone,
             modifier = Modifier.width(150.dp))
-        SelectionContainer { Text(shown, style = MaterialTheme.typography.bodyMedium, maxLines = 1, modifier = Modifier.width(76.dp)) }
+        SelectionContainer { Text(shown, style = MaterialTheme.typography.bodyMedium, maxLines = 1, modifier = Modifier.width(shownWidth)) }
     }
 }
 

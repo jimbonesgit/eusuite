@@ -302,7 +302,7 @@ class OwnEngine private constructor(private val app: Context) {
         r?.sound?.let { return it }
         val config = if (timer) org.json.JSONObject().put("alarmSound", _book.value.timer(id)?.sound.orEmpty()).toString()
             else _book.value.alarm(id)?.config
-        val (uri, title) = runCatching { com.eumeter.ui.phone.AlarmSounds.resolve(app, config, avoid = lastSound[id]) }.getOrDefault(null to "alarm sound")
+        val (uri, title) = runCatching { com.eumeter.ui.phone.AlarmSounds.resolve(app, config, avoid = lastSound[id], timer = timer) }.getOrDefault(null to "alarm sound")
         uri?.let { lastSound[id] = it }
         log("ring: sound $title (${uri ?: "phone default"})")
         val picked = uri.orEmpty()

@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.eumeter.eutube.phone.R
 import com.eumeter.eutube.phone.core.CarrierTransport
+import com.eumeter.eutube.phone.core.DialLink
 import com.eumeter.eutube.phone.core.Link
 import com.eumeter.eutube.phone.core.RemoteModel
 import com.eumeter.eutube.phone.core.RemoteTransport
@@ -38,7 +39,14 @@ object RemoteHub {
         val name = listOfNotNull(Build.MODEL?.takeIf { it.isNotBlank() }, "eutube").joinToString(" · ")
         val main = Handler(Looper.getMainLooper())
         val transport = transportOverride ?: Transports(
-            LoungeRemote(store, name),
+            LoungeRemote(store, name, LocalHttp(app)) { why ->
+                app.getString(when (why) {
+                    DialLink.Why.NO_ANSWER -> R.string.eutubephone_found_no_answer
+                    DialLink.Why.NOT_YOUTUBE -> R.string.eutubephone_found_not_youtube
+                    DialLink.Why.NOT_STARTED -> R.string.eutubephone_found_not_started
+                    DialLink.Why.NOT_LINKED -> R.string.eutubephone_found_not_linked
+                })
+            },
             CarrierTransport(store, { name }, { block -> main.post(block) },
                 CarrierTransport.Words(app.getString(R.string.eutubephone_carrier_no_answer), app.getString(R.string.eutubephone_carrier_ended), app.getString(R.string.eutubephone_carrier_unknown), app.getString(R.string.eutubephone_carrier_refused), app.getString(R.string.eutubephone_carrier_not_same)),
                 CarrierLog.of(app, "phone")).also { carrier = it })

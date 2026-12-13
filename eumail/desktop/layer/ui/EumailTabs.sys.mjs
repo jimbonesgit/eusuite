@@ -584,15 +584,18 @@ function watchRead() {
  * holder took it; false (no answer within 1.5 s: an older eubrowser) and the caller opens it the usual way.
  */
 const opening = new Map();   // id → done(took)
-export function openInHolder(url, bg) {
+export function openInHolder(url, bg, extra = null, wait = 1500) {
   const l = busy() ? lent : null;
   if (!l || l.host !== "eubrowser") return Promise.resolve(false);
-  if (l.wire) return askApp(l.host, { op: "tab", v: V, act: "open", tab: TAB_ID, lease: l.key, url, bg: !!bg }, 1500).then(a => !!a?.ok);
+  // [extra]: {saved, name} for a PDF attachment written to a file (EumailPdf.sys.mjs): the holder saves it as a download
+  // of its own and opens that. An older eubrowser reads only the url, which is not a web address: it says no.
+  const more = extra && extra.saved ? { saved: String(extra.saved), name: String(extra.name || "") } : {};
+  if (l.wire) return askApp(l.host, { op: "tab", v: V, act: "open", tab: TAB_ID, lease: l.key, url, bg: !!bg, ...more }, wait).then(a => !!a?.ok);
   return new Promise(done => {
     const id = "o" + (++noteN) + "." + Date.now().toString(36);
     opening.set(id, done);
-    l.conn.send({ act: "open", id, url, bg: !!bg });
-    setTimeout(() => { if (opening.delete(id)) done(false); }, 1500);
+    l.conn.send({ act: "open", id, url, bg: !!bg, ...more });
+    setTimeout(() => { if (opening.delete(id)) done(false); }, wait);
   });
 }
 

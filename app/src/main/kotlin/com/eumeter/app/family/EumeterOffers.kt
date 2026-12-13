@@ -78,7 +78,8 @@ class EumeterOffers : EuOffers {
             else { com.eumeter.ui.time.ClockHide.showAgain(); Bundle().apply { putBoolean("ok", true) } }
         FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE -> runCatching { triggers(ctx, method, arg, caller) }.getOrNull()
         in com.eumeter.common.FamilyClock.OPS ->
-            if (ClockDoor.allowed(ctx, caller)) runCatching { ClockDoor(ctx).answer(method, arg) }.getOrNull() else null
+            // every clock op is eutime's alone, but the list, which eucalendar may also read (ClockDoor.mayList)
+            if (ClockDoor.allowed(ctx, caller) || (method == com.eumeter.common.FamilyClock.OP_LIST && ClockDoor.mayList(ctx, caller))) runCatching { ClockDoor(ctx).answer(method, arg) }.getOrNull() else null
         com.eumeter.common.FamilyClock.OP_SOUND ->
             if (ClockDoor.allowed(ctx, caller)) runCatching { ClockDoor.sound(ctx, arg) }.getOrNull() else null
         else -> answer(ctx, method, arg, extras)

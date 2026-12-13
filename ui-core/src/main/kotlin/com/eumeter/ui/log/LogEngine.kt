@@ -24,21 +24,41 @@ import java.util.Locale
  * still shows that metric's full history, because then you asked for it.
  */
 
-/** Human day label; [dayOffsetMs] shifts the boundary off midnight. */
-private fun dayLabel(ts: Long, dayOffsetMs: Long, fmt: SimpleDateFormat): String =
-    fmt.format(Date(ts - dayOffsetMs))
+/** Human day label for a day number from [localDayIndex]; [fmt] must format in UTC, where a day number is a date. */
+private fun dayLabel(dayIndex: Long, fmt: SimpleDateFormat): String =
+    fmt.format(Date(dayIndex * 86_400_000L))
 
 /**
- * The LOCAL calendar day an instant falls on, as a number — what the
- * timeline groups by. Grouping by the formatted label built a
- * SimpleDateFormat per entry (a third of the engine's whole cost on a
- * 50k-row record); the label is now formatted once per day, from its
- * first entry. The zone offset is read per instant, so a DST change
- * moves the boundary exactly as the formatter would.
+ * The calendar day an entry falls on, as a number — what the timeline groups
+ * by. Grouping by the formatted label built a SimpleDateFormat per entry (a
+ * third of the engine's whole cost on a 50k-row record); the label is
+ * formatted once per day, from the number.
+ *
+ * THE DAY IS THE ONE THE ENTRY'S OWN CLOCK SAYS (2026-12-08). Each row prints
+ * its time with the offset it was recorded under, and the day header was
+ * worked out in the zone the device is in now: an entry made at 23:00 in
+ * Tokyo, read in London, stood under the day before with "23:00" beside it.
+ * With a recorded offset ([tzOffsetMin]) the entry's local time is the instant
+ * plus that offset, and the device's zone is not asked; a row from before
+ * offsets were kept is read in [zone]. The day change is then taken off on
+ * the clock: it used to be taken off the instant first and the zone read
+ * there, which on a day the clocks change read the wrong side of the change.
  */
-private fun localDayIndex(ts: Long, dayOffsetMs: Long, zone: java.util.TimeZone): Long {
-    val shifted = ts - dayOffsetMs
-    return Math.floorDiv(shifted + zone.getOffset(shifted), 86_400_000L)
+internal fun localDayIndex(ts: Long, tzOffsetMin: Int?, dayOffsetMs: Long, zone: java.util.TimeZone): Long {
+    val local = ts + (tzOffsetMin?.let { it * 60_000L } ?: zone.getOffset(ts).toLong())
+    return Math.floorDiv(local - dayOffsetMs, 86_400_000L)
+}
+
+/** The offset an entry was recorded under, whatever kind it is; null where none was kept. */
+private fun LogEntry.tzOffsetMinOrNull(): Int? = when (this) {
+    is LogEntry.NoteLogEntry -> note.tzOffsetMin
+    is LogEntry.AudioLogEntry -> audio.tzOffsetMin
+    is LogEntry.PulseLogEntry -> pulse.tzOffsetMin
+    is LogEntry.HueLogEntry -> hue.tzOffsetMin
+    is LogEntry.SessionLogEntry -> session.tzOffsetMin
+    is LogEntry.SurveyLogEntry -> response.tzOffsetMin
+    is LogEntry.MetricLogEntry -> entry.tzOffsetMin
+    is LogEntry.LifecycleLogEntry -> null
 }
 
 private fun tagsOf(raw: String?): List<String> = com.eumeter.ui.model.parseTags(raw)
@@ -207,6 +227,8 @@ fun buildLogState(
     roomOwnedMetricIds: Set<Long> = emptySet(),
     dayOffsetMs: Long = 0L,
     now: Long = System.currentTimeMillis(),
+    /** The record's week start (a Calendar.DAY_OF_WEEK constant); null = the device locale's, as before. */
+    weekStartDay: Int? = null,
 ): LogState {
     val all = source.allEntries(
         roomOwnedMetricIds = roomOwnedMetricIds,
@@ -269,18 +291,29 @@ fun buildLogState(
     fun cat(
         kind: LogEntryKind, title: String, desc: String,
         metricRows: List<BrowseMetric> = emptyList(),
+        /** The category's own entries where they are not simply [all]'s of that kind. */
+        own: List<Long>? = null,
     ) = BrowseCategory(
         kind = kind,
         title = title,
         description = desc,
-        count = byKind[kind]?.size ?: 0,
-        latestTs = byKind[kind]?.maxOfOrNull { it.timestamp },
+        count = own?.size ?: byKind[kind]?.size ?: 0,
+        latestTs = if (own != null) own.maxOrNull() else byKind[kind]?.maxOfOrNull { it.timestamp },
         metrics = metricRows,
     )
 
-    val metricEntryRows = byKind[LogEntryKind.METRIC].orEmpty()
-        .filterIsInstance<LogEntry.MetricLogEntry>()
-        .groupBy { it.entry.metricId }
+    // A METRIC'S COUNT IN BROWSE IS ONE NUMBER, WITH ONE MEANING (2026-12-08): the entries logged on it. It was
+    // counted from the timeline as the filter last left it, so "Water 40" read 46 once Water had been opened (the
+    // narrowed timeline lets the entries logged inside rooms in), and with "System entries" on every reset and
+    // period-summary row was counted as an entry. Now: every entry of the metric, wherever it was logged, resets
+    // and summaries never; that is the history a tap on it opens. The "Metric entries" line counts what ITS tap
+    // opens: the general timeline's entries, a room's left inside the room. Neither moves with the filter.
+    // (A survey's companion entries stand for sittings shown as survey responses, and are not counted here.)
+    val loggedRows = source.entries.filter { e ->
+        !e.isReset && !e.isSummary && metricsById[e.metricId]?.let { it.inputType != PanelInputType.SURVEY } == true
+    }
+    val metricEntryRows = loggedRows.groupBy { it.metricId }
+    val generalMetricTimes = loggedRows.filter { it.sessionId == null && it.metricId !in roomOwnedMetricIds }.map { it.timestamp }
     val perMetricRows = source.metrics
         .filter {
             it.inputType != PanelInputType.SPACER && it.inputType != PanelInputType.WIDGET &&
@@ -313,6 +346,7 @@ fun buildLogState(
             "Everything logged on your tiles — numbers, yes/nos, text, choices, " +
                 "standing-note updates. Tap a metric for just its history.",
             perMetricRows,
+            own = generalMetricTimes,
         ),
         cat(LogEntryKind.PULSE, "Pulses", "Quick how-am-I scores logged from the pulse button."),
         cat(LogEntryKind.FREE_NOTE, "Quick notes",
@@ -345,12 +379,15 @@ fun buildLogState(
     }.filter { it.id !in roomOwnedMetricIds }
 
     val dayFmt = SimpleDateFormat(com.eumeter.common.EuDate.WITH_LONG_DAY, Locale.getDefault())
+        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
     val zone = java.util.TimeZone.getDefault()
+    // Newest first by instant; each entry under the day its own clock says. After a journey a day's entries can
+    // sit either side of another day's by instant: they are still one day, placed where its newest entry is.
     val days = filtered
         .sortedByDescending { it.timestamp }
-        .groupBy { localDayIndex(it.timestamp, dayOffsetMs, zone) }
-        .map { (_, dayEntries) ->
-            LogDay(dateLabel = dayLabel(dayEntries.first().timestamp, dayOffsetMs, dayFmt), entries = dayEntries)
+        .groupBy { localDayIndex(it.timestamp, it.tzOffsetMinOrNull(), dayOffsetMs, zone) }
+        .map { (day, dayEntries) ->
+            LogDay(dateLabel = dayLabel(day, dayFmt), entries = dayEntries)
         }
 
     val allTags = all.flatMap { it.tags() }
@@ -370,6 +407,7 @@ fun buildLogState(
             gridUnit = gridUnit,
             now = now,
             dayOffsetMs = dayOffsetMs,
+            weekStartDay = weekStartDay,
         ),
         gridUnit = gridUnit,
         browse = browse,
@@ -383,19 +421,25 @@ fun buildLogState(
 
 private const val GRID_COLUMNS_MAX = 14
 
-/** Start of the bucket containing [ts], for the given unit. */
-private fun bucketStart(ts: Long, unit: GridPeriodUnit, dayOffsetMs: Long): Long {
-    val cal = Calendar.getInstance().apply {
-        timeInMillis = ts - dayOffsetMs
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }
+/**
+ * Start of the bucket containing [ts], for the given unit. The day turns at
+ * the day-change time on the clock (recordDayStart; it was applied as a count
+ * of milliseconds, an hour out on the days the clocks change: 2026-12-08).
+ */
+private fun bucketStart(ts: Long, unit: GridPeriodUnit, dayOffsetMs: Long, weekStartDay: Int? = null): Long {
+    val cal = com.eumeter.ui.time.recordDayStart(ts, dayOffsetMs)
     when (unit) {
         GridPeriodUnit.DAY -> Unit
-        GridPeriodUnit.WEEK -> cal.set(Calendar.DAY_OF_WEEK, cal.firstDayOfWeek)
+        // The record's week, the same as the data pages cut it (the device locale's first day used to decide here,
+        // so a Monday record on a Sunday-locale machine showed weeks no other screen had).
+        GridPeriodUnit.WEEK -> {
+            val day = cal.timeInMillis
+            cal.set(Calendar.DAY_OF_WEEK, weekStartDay ?: cal.firstDayOfWeek)
+            if (cal.timeInMillis > day) cal.add(Calendar.DAY_OF_MONTH, -7)
+        }
         GridPeriodUnit.MONTH -> cal.set(Calendar.DAY_OF_MONTH, 1)
     }
-    return cal.timeInMillis + dayOffsetMs
+    return cal.timeInMillis
 }
 
 private fun stepBack(start: Long, unit: GridPeriodUnit, steps: Int, dayOffsetMs: Long): Long {
@@ -430,6 +474,7 @@ fun buildGrid(
     now: Long = System.currentTimeMillis(),
     dayOffsetMs: Long = 0L,
     columns: Int = GRID_COLUMNS_MAX,
+    weekStartDay: Int? = null,
 ): LogGrid {
     // DATA THAT MATTERS FOR A GRID (Jim, 2026-11-09: "showing all notes
     // alphabetical to start is unhinged"): the grid is a habit matrix, so
@@ -445,27 +490,69 @@ fun buildGrid(
         .filter { !it.isReset && !it.isSummary }
         .groupBy { it.metricId }
 
-    val currentStart = bucketStart(now, gridUnit, dayOffsetMs)
+    val currentStart = bucketStart(now, gridUnit, dayOffsetMs, weekStartDay)
+    val gridZone = java.util.TimeZone.getDefault()
     val rows = gridMetrics.map { metric ->
-        val mine = byMetric[metric.id].orEmpty()
+        // AN ENTRY IS IN THE PERIOD ITS OWN CLOCK SAYS, as on the data pages (recordedLocalShift) and in the
+        // engine (wallClockMs): the columns are this device's days, and an entry is placed in them by the time
+        // it was recorded under, so the grid, the timeline's day headers and each row's printed time agree
+        // (2026-12-08; only a journey shows the difference). [placed] is the entries so placed, for what stood.
+        // (wallClockMs' own arithmetic, with the zone asked once a row instead of a Calendar made per entry)
+        val timed = byMetric[metric.id].orEmpty()
+            .map { e -> e to (e.tzOffsetMin?.let { e.timestamp + it * 60_000L - gridZone.getOffset(e.timestamp) } ?: e.timestamp) }
+            .sortedBy { it.second }
+        val placed = timed.map { (e, at) -> if (at == e.timestamp) e else e.copy(timestamp = at) }
+        // WHAT THE METRIC IS decides what a cell says (the data pages' own split, MetricData.kt): things that happened
+        // are totalled or counted in their period; a value that HOLDS stands in every period it stood in, logged or not.
+        val cfg = runCatching { org.json.JSONObject(metric.config ?: "{}") }.getOrDefault(org.json.JSONObject())
+        val holds = !com.eumeter.ui.data.readsAsEvents(
+            com.eumeter.ui.model.effectiveEntrySemantics(cfg, metric.inputType), com.eumeter.ui.data.isDurationLike(metric.inputType))
+        val period = com.eumeter.ui.data.periodInfoOf(metric.config, com.eumeter.ui.model.effectiveResetMode(cfg, metric.inputType))
+        val duration = com.eumeter.ui.data.isDurationLike(metric.inputType)
         val cells = (0 until columns).map { back ->
             val start = stepBack(currentStart, gridUnit, back, dayOffsetMs)
             val end = stepBack(currentStart, gridUnit, back - 1, dayOffsetMs) - 1
-            val inPeriod = mine.filter { it.timestamp in start..end }
+            val inPeriod = timed.filter { it.second in start..end }.map { it.first }
+            val stood = if (holds) com.eumeter.ui.data.stoodBetween(placed, start, minOf(end + 1, maxOf(now, start)), now, period) else emptyList()
+            val bools = stood.filter { it.entry.valueBool != null }
+            val nums = inPeriod.mapNotNull { com.eumeter.ui.data.numberOf(it) }
+            val display: String
+            val lit: Boolean
+            when {
+                holds && bools.isNotEmpty() -> {
+                    val yes = bools.filter { it.entry.valueBool == true }.sumOf { it.ms }
+                    val all = bools.sumOf { it.ms }.coerceAtLeast(1L)
+                    display = when (yes) { all -> "yes"; 0L -> "no"; else -> "${(yes * 100 / all).coerceIn(1, 99)}%" }
+                    lit = yes > 0
+                }
+                holds && stood.isNotEmpty() -> {
+                    val last = stood.last().entry
+                    display = com.eumeter.ui.data.numberOf(last)?.let { com.eumeter.ui.data.formatMetricValue(it, duration) } ?: last.valueText.orEmpty().ifBlank { "•" }
+                    lit = true
+                }
+                inPeriod.isEmpty() -> { display = ""; lit = false }
+                inPeriod.any { it.valueBool != null } -> {
+                    val yes = inPeriod.count { it.valueBool == true }
+                    display = when { yes == 0 -> "no"; yes == 1 && inPeriod.size == 1 -> "yes"; else -> "$yes×" }
+                    lit = yes > 0
+                }
+                metric.inputType == PanelInputType.ALARM || metric.inputType == PanelInputType.TIMER || metric.inputType == PanelInputType.REMINDER ->
+                    { display = if (inPeriod.size == 1) "•" else "${inPeriod.size}×"; lit = true }
+                nums.isNotEmpty() -> { display = com.eumeter.ui.data.formatMetricValue(nums.sum(), duration); lit = true }
+                else -> { display = if (inPeriod.size == 1) "•" else "${inPeriod.size}×"; lit = true }
+            }
             LogGridCell(
                 hasData = inPeriod.isNotEmpty(),
                 // Goal evaluation belongs to the value engine; the grid
-                // reports presence, and a caller with goal state can enrich.
+                // reports what the period held, and a caller with goal state can enrich.
                 goalMet = false,
-                display = when {
-                    inPeriod.isEmpty() -> ""
-                    inPeriod.size == 1 -> "•"
-                    else -> "${inPeriod.size}×"
-                },
+                display = display,
                 startMs = start,
                 endMs = end,
                 label = bucketLabel(start, gridUnit),
                 entries = inPeriod,
+                lit = lit,
+                carried = inPeriod.isEmpty() && display.isNotEmpty(),
             )
         }
         LogGridRow(metric = metric, cells = cells)

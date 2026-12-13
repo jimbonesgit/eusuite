@@ -412,8 +412,26 @@ async function personRows(people) {
  *  newest mail halving every 45 days); people with no mail left out. Shared by the search box and the composer. */
 function rankPeople(who, counts, now = Date.now()) {
   const people = who.map(p => Object.assign(p, counts.get(p.id) || { n: 0, last: 0 })).filter(p => p.n > 0);
-  for (const p of people) p.rank = (p.exact ? 10 : 0) + 12 * Math.log2(1 + p.n) + 40 * Math.pow(0.5, Math.max(0, (now - p.last / 1000) / 86400000) / 45);
-  return people.sort((a, b) => b.rank - a.rank);
+  for (const p of people) {
+    const days = Math.max(0, (now - p.last / 1000) / 86400000);
+    // AN ADDRESS LONG UNUSED DOES NOT LEAD ON ITS PAST (Jim, 2026-12-08: "someone with multiple emails prioritized
+    // super duper old one"): how much was written counts for less the longer ago the newest of it is (halving each
+    // year, never under a fifth), so years of mail at an address someone left no longer outrank the one in use.
+    p.rank = (p.exact ? 10 : 0) + 12 * Math.log2(1 + p.n) * Math.max(0.2, Math.pow(0.5, days / 365)) + 40 * Math.pow(0.5, days / 45);
+  }
+  people.sort((a, b) => b.rank - a.rank);
+  // ONE PERSON'S ADDRESSES STAND TOGETHER, THE ONE LAST USED FIRST: the addresses that share a name take the place of
+  // the best of them, in order of their newest mail.
+  const key = p => String(p.name || "").trim().toLowerCase();
+  const out = [], done = new Set();
+  for (const p of people) {
+    if (done.has(p)) continue;
+    const k = key(p);
+    const same = k ? people.filter(q => !done.has(q) && key(q) === k) : [p];
+    same.sort((a, b) => b.last - a.last);
+    for (const q of same) { done.add(q); out.push(q); }
+  }
+  return out;
 }
 
 /** The people the person has corresponded with who answer [text] (the start of a name or an address), best first:

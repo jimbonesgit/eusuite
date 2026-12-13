@@ -31,9 +31,15 @@ import com.eumeter.eutube.phone.data.RemoteHub
 import com.eumeter.eutube.phone.ui.Look.show
 
 /**
- * The phone as the TV's remote: what the TV is playing with its controls, the TVs the person
- * linked, and linking another by the code a TV shows. Every rule is core/RemoteModel (one for the
- * app, data/RemoteHub); this only draws its state. One page that scrolls.
+ * The phone as the TV's remote. The plain case first (Jim, 2026-12-08: "less intense info
+ * overload and make it easy to set up easiest one almost auto"): the TVs, each by its name, one
+ * tap to connect: the ones linked before first, then the ones that answered on this network just
+ * now (core/Dial.kt, data/DialFind). While a TV is linked, what it plays and its controls. All the
+ * rest is behind one "More": linking by a code the TV shows, eutube's own link on the local
+ * network, renaming and forgetting, what the link is and is not, the debug log.
+ *
+ * Every rule is core/RemoteModel (one for the app, data/RemoteHub); this only draws its state.
+ * The network is looked at once when the screen opens and again only when the person asks.
  */
 class PhoneRemoteActivity : Activity() {
     private lateinit var model: RemoteModel
@@ -66,6 +72,13 @@ class PhoneRemoteActivity : Activity() {
     private lateinit var logSwitch: TextView
     private lateinit var logText: TextView
     private val find by lazy { com.eumeter.eutube.phone.data.CarrierFind(this) { drawFound(it) } }
+    private val dial by lazy { com.eumeter.eutube.phone.data.DialFind(this, { model.found(it) }, { model.looked(it) }) }
+    private lateinit var tvRows: LinearLayout
+    private lateinit var hint: TextView
+    private lateinit var lookAgain: TextView
+    private lateinit var moreSwitch: TextView
+    private lateinit var more: LinearLayout
+    private var moreOpen = false
     private val clock = Handler(Looper.getMainLooper())
     private val tick = object : Runnable { override fun run() { model.tick(); clock.postDelayed(this, 500) } }
     private val listener: (RemoteUi) -> Unit = { draw(it) }
@@ -73,6 +86,7 @@ class PhoneRemoteActivity : Activity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         model = RemoteHub.model(this)
+        moreOpen = saved?.getBoolean(KEY_MORE) ?: false
         setContentView(build())
         draw(model.ui)
     }
@@ -90,7 +104,7 @@ class PhoneRemoteActivity : Activity() {
         top.addView(Look.text(this, 20f).apply { setText(R.string.eutubephone_play_on_tv); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) })
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
 
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(32)) }
+        var page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(32)) }
 
         // What was chosen to play and waits for a TV.
         waiting = row()
@@ -168,33 +182,24 @@ class PhoneRemoteActivity : Activity() {
         undo.addView(Look.button(this, getString(R.string.eutubephone_undo)) { forgotten?.let { (device, at) -> forgotten = null; model.putBack(device, at); draw(model.ui) } })
         page.addView(undo, below(20))
 
-        // The TVs linked before.
-        devicesTitle = heading(R.string.eutubephone_your_tvs)
-        page.addView(devicesTitle, below(28))
-        devices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(devices, below(4))
+        // The TVs, each one tap: linked before first, then found on this network now.
+        tvRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(tvRows, below(8))
+        hint = Look.text(this, 15f, R.color.eutubephone_text_muted).apply { setTextIsSelectable(true); setLineSpacing(0f, 1.2f) }
+        page.addView(hint, below(16))
+        lookAgain = Look.button(this, getString(R.string.eutubephone_look_again)) { look() }
+        page.addView(lookAgain, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
 
-        // Linking a eutube on this network, over our own carrier.
-        page.addView(heading(R.string.eutubephone_link_eutube), below(28))
-        page.addView(Look.text(this, 14f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_link_eutube_how); setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, below(6))
-        foundRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(foundRows, below(4))
-        val at = row()
-        place = Look.field(this, getString(R.string.eutubephone_tv_address_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI).apply {
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) { model.codeEdited() }
-            })
-        }
-        at.addView(place, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-        at.addView(Look.button(this, getString(R.string.eutubephone_link)) { if (model.pairAt(place.text.toString())) place.setText("") })
-        page.addView(at, below(8))
-        placeProblem = Look.text(this, 14f, R.color.eutubephone_error).apply { setText(R.string.eutubephone_address_problem) }
-        page.addView(placeProblem, below(4))
+        // Everything else, until asked for.
+        moreSwitch = Look.button(this, getString(R.string.eutubephone_more)) { moreOpen = !moreOpen; draw(model.ui) }
+        page.addView(moreSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(28) })
+        val plain = page
+        more = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        plain.addView(more, below(0))
+        page = more                                   // what follows is built into More
 
-        // Linking any other TV, by the code it shows.
-        page.addView(heading(R.string.eutubephone_link_a_tv), below(28))
+        // Linking any TV by the code it shows.
+        page.addView(heading(R.string.eutubephone_link_a_tv), below(20))
         page.addView(Look.text(this, 14f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_link_how); setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, below(6))
         val link = row()
         code = Look.field(this, getString(R.string.eutubephone_code_hint), InputType.TYPE_CLASS_NUMBER).apply {
@@ -217,7 +222,34 @@ class PhoneRemoteActivity : Activity() {
         page.addView(link, below(8))
         codeProblem = Look.text(this, 14f, R.color.eutubephone_error).apply { setText(R.string.eutubephone_code_problem) }
         page.addView(codeProblem, below(4))
-        page.addView(Look.text(this, 13f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_link_note); setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, below(16))
+
+        // Linking a eutube on this network, over our own carrier.
+        page.addView(heading(R.string.eutubephone_link_eutube), below(28))
+        page.addView(Look.text(this, 14f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_link_eutube_how); setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, below(6))
+        foundRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(foundRows, below(4))
+        val at = row()
+        place = Look.field(this, getString(R.string.eutubephone_tv_address_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI).apply {
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) { model.codeEdited() }
+            })
+        }
+        at.addView(place, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        at.addView(Look.button(this, getString(R.string.eutubephone_link)) { if (model.pairAt(place.text.toString())) place.setText("") })
+        page.addView(at, below(8))
+        placeProblem = Look.text(this, 14f, R.color.eutubephone_error).apply { setText(R.string.eutubephone_address_problem) }
+        page.addView(placeProblem, below(4))
+
+        // The TVs linked before, to rename or forget.
+        devicesTitle = heading(R.string.eutubephone_your_tvs)
+        page.addView(devicesTitle, below(28))
+        devices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(devices, below(4))
+
+        // What the link is and is not.
+        page.addView(Look.text(this, 13f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_link_note); setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, below(28))
 
         // The carrier's debug log: off until switched on here.
         logSwitch = Look.button(this, "") { com.eumeter.eutube.phone.data.CarrierLog.set(this, !com.eumeter.eutube.phone.data.CarrierLog.isOn(this)); draw(model.ui) }
@@ -225,7 +257,7 @@ class PhoneRemoteActivity : Activity() {
         logText = Look.text(this, 12f, R.color.eutubephone_text_muted).apply { typeface = Typeface.MONOSPACE; setTextIsSelectable(true) }
         page.addView(logText, below(8))
 
-        root.addView(ScrollView(this).apply { addView(page) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(ScrollView(this).apply { addView(plain) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
     }
 
@@ -233,18 +265,30 @@ class PhoneRemoteActivity : Activity() {
         waiting.show(ui.waiting != null)
         ui.waiting?.let { waitingText.text = getString(R.string.eutubephone_waiting_to_play, it.title) }
         val name = ui.device?.name.orEmpty()
+        // Not linked and nothing going on: no line says so. The list of TVs below is the screen.
+        status.show(ui.link != Link.OFF)
         status.text = when (ui.link) {
-            Link.OFF -> getString(if (ui.devices.isEmpty()) R.string.eutubephone_no_tv_yet else R.string.eutubephone_choose_a_tv)
-            Link.PAIRING -> getString(if (ui.compare != null) R.string.eutubephone_comparing else R.string.eutubephone_finding_tv)
+            Link.OFF -> ""
+            Link.PAIRING -> when {
+                ui.compare != null -> getString(R.string.eutubephone_comparing)
+                ui.linkingFound != null -> getString(R.string.eutubephone_connecting_to, ui.linkingFound)
+                else -> getString(R.string.eutubephone_finding_tv)
+            }
             Link.CONNECTING -> getString(R.string.eutubephone_connecting_to, name)
             Link.ON -> getString(R.string.eutubephone_connected_to, name)
             Link.FAILED -> when {
                 ui.screenGone -> getString(R.string.eutubephone_tv_closed, name)
+                ui.linkingFound != null -> getString(R.string.eutubephone_link_failed, ui.linkingFound, ui.error.orEmpty())
                 ui.device == null -> getString(R.string.eutubephone_code_not_found, ui.error.orEmpty())
                 else -> getString(R.string.eutubephone_link_failed, name, ui.error.orEmpty())
             }
         }
-        again.show(ui.link == Link.FAILED && ui.device != null)
+        again.show(ui.link == Link.FAILED && (ui.device != null || ui.linkingFound != null))
+        drawTvs(ui)
+        // More opens by itself only when something in it has to be seen: a complaint about what was typed there.
+        if (ui.codeProblem || ui.addressProblem) moreOpen = true
+        more.show(moreOpen)
+        moreSwitch.setText(if (moreOpen) R.string.eutubephone_less else R.string.eutubephone_more)
         compare.show(ui.compare != null)
         askNotifications(ui)
         ui.compare?.let { compareCode.text = it }
@@ -281,12 +325,48 @@ class PhoneRemoteActivity : Activity() {
         codeProblem.show(ui.codeProblem)
     }
 
+    /**
+     * The plain case: every TV by its name, a tap connects. Under them, only what is true and
+     * useful now: that the network is being looked at, or that no TV answered and what to do.
+     */
+    private fun drawTvs(ui: RemoteUi) {
+        val rows = ui.tvs
+        tvRows.removeAllViews()
+        for (tv in rows) {
+            val line = Look.button(this, tv.name) { if (!tv.current) model.choose(tv) }.apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                minHeight = dp(56)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
+                if (tv.current) setTextColor(Look.color(context, R.color.eutubephone_amber))
+                isSelected = tv.current
+            }
+            tvRows.addView(line, below(8))
+        }
+        val text = when {
+            ui.looking -> getString(R.string.eutubephone_looking)
+            !looked -> ""
+            !ui.onLocalNetwork -> getString(R.string.eutubephone_no_wifi)
+            ui.found.isEmpty() && rows.isEmpty() -> getString(R.string.eutubephone_none_found)
+            ui.found.isEmpty() -> getString(R.string.eutubephone_none_found_short)
+            else -> ""
+        }
+        hint.text = text
+        hint.show(text.isNotEmpty())
+        lookAgain.show(!ui.looking && ui.looked && com.eumeter.eutube.phone.data.DialFind.ENABLED)
+    }
+
+    private val looked: Boolean get() = model.ui.looked
+
+    /** One look at this network for TVs: when the screen opens, and when the person asks again. */
+    private fun look() {
+        if (dial.look()) model.looking()
+    }
+
     private fun deviceRow(device: RemoteDevice, ui: RemoteUi): View {
         val row = row()
         val current = ui.device?.id == device.id && ui.link != Link.OFF && ui.link != Link.FAILED
         row.addView(Look.text(this, 16f, if (current) R.color.eutubephone_amber else R.color.eutubephone_text).apply { text = device.name; setTextIsSelectable(true) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-        if (!current) row.addView(Look.button(this, getString(R.string.eutubephone_connect)) { model.connect(device) }, beside())
         row.addView(Look.button(this, getString(R.string.eutubephone_rename)) { rename(device) }, beside())
         row.addView(Look.button(this, getString(R.string.eutubephone_forget)) { forget(device) })
         return android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(row) }
@@ -316,6 +396,7 @@ class PhoneRemoteActivity : Activity() {
         super.onStart()
         RemoteHub.listen(listener)
         find.start()
+        look()
         draw(model.ui)
         clock.post(tick)
     }
@@ -324,6 +405,8 @@ class PhoneRemoteActivity : Activity() {
         clock.removeCallbacks(tick)
         RemoteHub.unlisten(listener)
         find.stop()
+        dial.stop()
+        model.stoppedLooking()
         super.onStop()
     }
 
@@ -367,6 +450,11 @@ class PhoneRemoteActivity : Activity() {
         }
     }
 
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putBoolean(KEY_MORE, moreOpen)
+    }
+
     private fun notificationSettings() = try {
         startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
     } catch (e: Exception) { }
@@ -375,6 +463,7 @@ class PhoneRemoteActivity : Activity() {
         private const val BAR_STEPS = 1000
         private const val VOLUME_STEP = 5
         private const val ASK_NOTIFICATIONS = 7
+        private const val KEY_MORE = "more"
 
         /**
          * "Play on TV" from a card or the player. The remote is told, and its screen is shown:

@@ -55,6 +55,23 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - push (new mail at once) on for a new IMAP account's Inbox (1 line); push's notification channel at its
     quietest (1 line); the drawer's line "how new mail arrives" + its choices (EumailCheckLine, layer file;
     1 line in DrawerContent)
+  - a mail in another language is translated on the phone (docs/EUMAIL.md §14): layer files EumailTranslateLine
+    (the line above the mail, the setting), EumailTranslateEngine (Mozilla's Bergamot in a web view no window
+    holds), EumailTranslateCore (Mozilla's lists, the size + SHA-256 check), EumailZstd (unpacks the files), the
+    engine's page (layer/assets/eumail-translate/, with Mozilla's bergamot-translator.js, MPL-2.0); the texts in
+    en, de, fr, ja; MessageContainerView 2 lines (where a mail's text is shown; where it is redrawn),
+    GeneralSettingsFragment 1 line (the setting)
+  - round of 2026-12-08 (docs/EUMAIL.md §17), "3g"…"3i":
+    never a lone Outbox without a word: EumailSignIn (legacy/core) keeps what the server said, EumailSignInNotice
+    (legacy/ui/legacy, + its layout and texts) says it under the top bar with Check password / Try again;
+    MessagingController 5 lines (one each: nothing to sign in with, folder list failed, fetched, a sync failed,
+    a sign-in worked). EumailSignInFacts (mail/common, plain Kotlin): which providers want an app password.
+    EumailAppPasswordHint (feature/account/server/settings): the line under a password field; IncomingFormItems
+    and OutgoingFormItems 1 line each, account setup's password step 4 lines.
+    Reply and Reply all side by side (EumailReplyButtons): MessageHeader.java 2 lines, MessageViewFragment 1
+    line changed (the header's Reply replies at once). Drafts' count plain and muted (EumailQuietBadge):
+    FolderListItem 1 line. "How new mail arrives" also names notifications off and battery saving
+    (EumailCheckLine, layer file only).
 """
 import os, re, shutil, subprocess, sys
 
@@ -299,6 +316,14 @@ def main(src):
          "                    if (EumailDeleteUndo.isSendHeld(account.getUuid(), messageId)\n"
          "                        || EumailSendLater.isScheduled(account.getUuid(), message.getUid())) continue;\n"
          "                    OutboxState outboxState = outboxStateRepository.getOutboxState(messageId);\n")
+    edit(mc, "a mail that waited is dated when it goes",
+         "                    localFolder.fetch(Collections.singletonList(message), fp, null);\n"
+         "                    try {\n"
+         "                        if (message.getHeader(K9.IDENTITY_HEADER).length > 0",
+         "                    localFolder.fetch(Collections.singletonList(message), fp, null);\n"
+         "                    try {\n"
+         "                        EumailSendLater.freshDate(account.getUuid(), message); // eumail: send later\n"
+         "                        if (message.getHeader(K9.IDENTITY_HEADER).length > 0")
     edit("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/MessageHomeActivity.kt", "the mail screen shows the undo",
          "        super.onCreate(savedInstanceState)\n\n"
          "        featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG)\n",
@@ -380,6 +405,163 @@ def main(src):
             encoding="utf-8").read():
         sys.exit("edit 'how new mail arrives': the Fetching mail route moved in AccountSettingsRoute.kt; mend EumailCheckLine.kt.")
 
+    # 3f · a mail in another language is translated, on the phone (Jim, 2026-12-07: "phone should also have
+    #      translation in eumail"; docs/EUMAIL.md §14). Layer files beside the message view, the engine's page as
+    #      assets of the same module, and three one-line hooks.
+    mv = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview"
+    for f in TRANSLATE_KT:
+        overlay(f"{mv}/{f}", source=os.path.join(layer, "kotlin", f))
+    for f in TRANSLATE_ASSETS:
+        overlay(f"{TRANSLATE_ASSET_DIR}/{f}", source=os.path.join(layer, "assets", "eumail-translate", f))
+    # Mozilla's glue file is taken whole from the desktop engine (docs/EUMAIL.md §14 says which release and how to
+    # renew it); its major version and EumailTranslateCore.WASM_MAJOR go together. Fail here if it is not that file.
+    glue = open(os.path.join(layer, "assets", "eumail-translate", "bergamot-translator.js"), encoding="utf-8").read()
+    if "function loadBergamot(Module)" not in glue or "Mozilla Public" not in glue[:600] or "mozIntGemm" not in glue:
+        sys.exit("edit 'translate': layer/assets/eumail-translate/bergamot-translator.js is not Mozilla's file (docs/EUMAIL.md §14).")
+    for values in LAYER_VALUES:
+        overlay(f"legacy/ui/legacy/src/main/res/{values}/eumail_translate_strings.xml",
+                source=os.path.join(layer, "res-ui", values, "eumail_translate_strings.xml"))
+    container = f"{mv}/MessageContainerView.kt"
+    edit(container, "a shown mail is considered for translating",
+         "            onPageFinishedListener = onRenderingFinishedListener::onLoadFinished,\n"
+         "        )\n",
+         "            onPageFinishedListener = onRenderingFinishedListener::onLoadFinished,\n"
+         "        )\n"
+         "        EumailTranslateLine.consider(this, messageText, messageViewInfo.attachmentResolver) // eumail: translate (layer file)\n")
+    edit(container, "a redrawn mail keeps its translation",
+         "    private fun refreshDisplayedContent() {\n"
+         "        val htmlText = checkNotNull(currentHtmlText)\n",
+         "    private fun refreshDisplayedContent() {\n"
+         "        val htmlText = EumailTranslateLine.shown(this) ?: checkNotNull(currentHtmlText) // eumail: the translation while it is shown\n")
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/settings/general/GeneralSettingsFragment.kt", "the setting: mails in another language",
+         "        setPreferencesFromResource(R.xml.general_settings, rootKey)\n",
+         "        setPreferencesFromResource(R.xml.general_settings, rootKey)\n"
+         "        com.fsck.k9.ui.messageview.EumailTranslateLine.settings(this) // eumail: \"Mails in another language\" (layer file)\n")
+    # The setting is added to the settings group named so, and the line re-shows a mail through these two by name:
+    # fail here, loudly, if a release renamed them.
+    for rel, text in (("legacy/ui/legacy/src/main/res/xml/general_settings.xml", 'android:key="messageview_preferences"'),
+                      ("legacy/ui/legacy/src/main/res/layout/message_container.xml", 'android:id="@+id/message_content"'),
+                      ("legacy/ui/legacy/src/main/java/com/fsck/k9/view/MessageWebView.kt", "fun displayHtmlContentWithInlineAttachments(")):
+        if text not in open(os.path.join(src, rel), encoding="utf-8").read():
+            sys.exit(f"edit 'translate': '{text}' is gone from {rel}. Upstream moved it; mend EumailTranslateLine.kt.")
+
+    # 3g · never a lone Outbox without a word (Jim, 2026-12-08: "I just see outbox, no actual mail"; docs/EUMAIL.md §17).
+    #      An account whose folder list was never fetched has one folder, the local Outbox, and upstream's mail screen
+    #      falls back to it (DefaultFolderProvider: "Until the UI can handle the case where no remote folders have been
+    #      fetched yet"). Why it was never fetched is told only by a system notification (a refused sign-in) or by the
+    #      log (anything else). EumailSignIn keeps what happened; EumailSignInNotice says it on the mail screen.
+    overlay("mail/common/src/main/java/com/fsck/k9/mail/EumailSignInFacts.kt", source=os.path.join(layer, "kotlin", "EumailSignInFacts.kt"))
+    overlay("legacy/core/src/main/java/com/fsck/k9/controller/EumailSignIn.kt", source=os.path.join(layer, "kotlin", "EumailSignIn.kt"))
+    overlay("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailSignInNotice.kt",
+            source=os.path.join(layer, "kotlin", "EumailSignInNotice.kt"))
+    overlay("legacy/ui/legacy/src/main/res/layout/eumail_signin_notice.xml",
+            source=os.path.join(layer, "res-ui", "layout", "eumail_signin_notice.xml"))
+    overlay("legacy/ui/legacy/src/main/res/values/eumail_ids.xml", source=os.path.join(layer, "res-ui", "values", "eumail_ids.xml"))
+    for values in LAYER_VALUES:
+        overlay(f"legacy/ui/legacy/src/main/res/{values}/eumail_signin_strings.xml",
+                source=os.path.join(layer, "res-ui", values, "eumail_signin_strings.xml"))
+    edit(mc, "nothing to sign in with is noted",
+         "                Log.d(\"Authentication will fail. Skip refreshing the folder list.\");\n",
+         "                Log.d(\"Authentication will fail. Skip refreshing the folder list.\");\n"
+         "                EumailSignIn.missing(account.getUuid()); // eumail: said on the mail screen (EumailSignInNotice)\n")
+    edit(mc, "a fetched folder list is noted",
+         "            account.setLastFolderListRefreshTime(now);\n",
+         "            account.setLastFolderListRefreshTime(now);\n"
+         "            EumailSignIn.ok(account.getUuid()); // eumail\n")
+    edit(mc, "a failed folder list is noted",
+         "            Log.e(e, \"Could not refresh folder list for account %s\", account);\n",
+         "            Log.e(e, \"Could not refresh folder list for account %s\", account);\n"
+         "            EumailSignIn.listFailed(account.getUuid(), e); // eumail: with the server's words\n")
+    edit(mc, "a refused sign-in during a sync is noted",
+         "            syncFailed = true;\n\n"
+         "            if (exception instanceof AuthenticationFailedException) {\n",
+         "            syncFailed = true;\n"
+         "            EumailSignIn.syncFailed(account.getUuid(), exception); // eumail: with the server's words\n\n"
+         "            if (exception instanceof AuthenticationFailedException) {\n")
+    edit(mc, "a sign-in that worked is noted",
+         "        public void syncAuthenticationSuccess() {\n",
+         "        public void syncAuthenticationSuccess() {\n"
+         "            EumailSignIn.ok(account.getUuid()); // eumail\n")
+    # The notice finds upstream's screen and its settings page by these names: fail here, loudly, if a release renamed them.
+    for rel, text in (("legacy/ui/legacy/src/main/res/layout/message_list.xml", 'android:id="@+id/content_container"'),
+                      ("legacy/ui/legacy/src/main/res/layout/message_list.xml", 'android:layout_below="@id/app_bar_layout"'),
+                      ("legacy/ui/legacy/src/main/res/layout/split_message_list.xml", 'android:layout_below="@id/app_bar_layout"'),
+                      ("feature/launcher/src/main/kotlin/app/k9mail/feature/launcher/FeatureLauncherTarget.kt",
+                       "data class AccountEditIncomingSettings(val accountUuid: String)"),
+                      ("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/DefaultFolderProvider.kt",
+                       "?: outboxFolderManager.getOutboxFolderIdSync(account.id)")):
+        if text not in open(os.path.join(src, rel), encoding="utf-8").read():
+            sys.exit(f"edit 'sign-in notice': '{text}' is gone from {rel}. Upstream moved it; mend EumailSignInNotice.kt.")
+
+    #      At the password field itself: Google (and Yahoo, AOL, iCloud, Fastmail) take only an app password from a
+    #      mail app, Microsoft none. With no OAuth client of eumail's own for a provider (oauth-clients.properties),
+    #      setup asks for a password, and until now said nothing more.
+    settings = "feature/account/server/settings/src/main"
+    overlay(f"{settings}/kotlin/app/k9mail/feature/account/server/settings/ui/common/EumailAppPasswordHint.kt",
+            source=os.path.join(layer, "kotlin", "EumailAppPasswordHint.kt"))
+    for values in LAYER_VALUES:
+        overlay(f"{settings}/res/{values}/eumail_hint_strings.xml",
+                source=os.path.join(layer, "res-server", values, "eumail_hint_strings.xml"))
+    hint = "app.k9mail.feature.account.server.settings.ui.common.EumailAppPasswordHint"
+    for side, required in (("incoming", ""), ("outgoing", "                isRequired = true,\n")):
+        edit(f"{settings}/kotlin/app/k9mail/feature/account/server/settings/ui/{side}/content/{side.capitalize()}FormItems.kt",
+             f"the {side} password field says what the provider takes",
+             "                onPasswordChange = { onEvent(Event.PasswordChanged(it)) },\n" + required +
+             "                contentPadding = defaultItemPadding(),\n"
+             "            )\n"
+             "        }\n",
+             "                onPasswordChange = { onEvent(Event.PasswordChanged(it)) },\n" + required +
+             "                contentPadding = defaultItemPadding(),\n"
+             "            )\n"
+             "        }\n"
+             f"        item {{ {hint}(host = state.server.value, contentPadding = defaultItemPadding()) }} // eumail (layer file)\n")
+    edit("feature/account/setup/src/main/kotlin/app/k9mail/feature/account/setup/ui/autodiscovery/AccountAutoDiscoveryContent.kt",
+         "setup's password field says what the provider takes",
+         "                modifier = Modifier.testTag(\"account_setup_password_input\"),\n"
+         "            )\n",
+         "                modifier = Modifier.testTag(\"account_setup_password_input\"),\n"
+         "            )\n"
+         f"            {hint}( // eumail: an app password, where it is needed (layer file)\n"
+         "                host = (state.autoDiscoverySettings?.incomingServerSettings as? app.k9mail.autodiscovery.api.ImapServerSettings)?.hostname?.value,\n"
+         "                address = state.emailAddress.value,\n"
+         "            )\n")
+
+    # 3h · Reply and Reply all side by side on every mail (Jim, 2026-12-08: "both are equally important shouldnt
+    #      prioritize one"). Upstream: one button, and a sheet asking which when there are several recipients.
+    overlay("legacy/ui/legacy/src/main/java/com/fsck/k9/view/EumailReplyButtons.kt",
+            source=os.path.join(layer, "kotlin", "EumailReplyButtons.kt"))
+    header = "legacy/ui/legacy/src/main/java/com/fsck/k9/view/MessageHeader.java"
+    edit(header, "Reply all beside Reply",
+         "        menuPrimaryActionView.setOnClickListener(this);\n",
+         "        menuPrimaryActionView.setOnClickListener(this);\n"
+         "        EumailReplyButtons.attach(menuPrimaryActionView, itemId -> messageHeaderClickListener.onMenuItemClick(itemId)); // eumail (layer file)\n")
+    edit(header, "both or neither",
+         "        setDefaultReplyAction(replyActions.getDefaultAction());\n",
+         "        setDefaultReplyAction(replyActions.getDefaultAction());\n"
+         "        EumailReplyButtons.show(menuPrimaryActionView); // eumail\n")
+    edit(f"{mv}/MessageViewFragment.kt", "the header's Reply replies at once",
+         "        override fun onMenuItemClick(itemId: Int) {\n"
+         "            when (itemId) {\n"
+         "                R.id.reply -> onReply()\n",
+         "        override fun onMenuItemClick(itemId: Int) {\n"
+         "            when (itemId) {\n"
+         "                R.id.reply -> onReply(forceReplyAction = true) // eumail: Reply all has its own button beside it\n")
+    # The second button copies the first and names upstream's icon and action: fail here if a release renamed them.
+    for rel, text in (("legacy/ui/legacy/src/main/res/layout/message_view_header.xml", 'android:id="@+id/menu_primary_action"'),
+                      ("legacy/ui/legacy/src/main/res/menu/single_message_options.xml", 'android:id="@+id/reply_all"')):
+        if text not in open(os.path.join(src, rel), encoding="utf-8").read():
+            sys.exit(f"edit 'Reply all beside Reply': '{text}' is gone from {rel}. Upstream moved it; mend EumailReplyButtons.kt.")
+
+    # 3i · the Drafts count is not news (Jim, 2026-12-08): plain muted figures, the smaller label type, no dot.
+    overlay(f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailQuietBadge.kt",
+            source=os.path.join(layer, "kotlin", "EumailQuietBadge.kt"))
+    edit(f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/FolderListItem.kt", "Drafts' count is quiet",
+         "                    badge = {\n"
+         "                        FolderListItemBadge(\n",
+         "                    badge = {\n"
+         "                        if (eumailIsQuietFolder(displayFolder)) EumailQuietBadge(unreadCount) else // eumail (layer file)\n"
+         "                        FolderListItemBadge(\n")
+
     # 4 · the family's colours: XML screens (overlay) and Compose screens (patch)
     overlay(f"{APP}/src/main/res/values/eu_colors.xml", colours_xml())
     recolour_bolt(src)
@@ -411,9 +593,17 @@ def main(src):
 # The layer's own texts: English, and the family's languages (euoffice's UI languages: de, fr, ja).
 LAYER_VALUES = ("values", "values-de", "values-fr", "values-ja")
 
+# Translating on the phone (3f): the layer's Kotlin beside the message view, and the engine's page.
+TRANSLATE_KT = ("EumailTranslateLine.kt", "EumailTranslateEngine.kt", "EumailTranslateCore.kt", "EumailZstd.kt")
+TRANSLATE_ASSET_DIR = "legacy/ui/legacy/src/main/assets/eumail-translate"
+TRANSLATE_ASSETS = ("engine.html", "engine.js", "worker.js", "bergamot-translator.js")
+
 # Layer files laid outside the app module (their modules' own code calls them); removed before each lay.
 LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_undo_strings.xml"),
+    ("legacy/ui/legacy/src/main/res", "eumail_translate_strings.xml"),
+    ("legacy/ui/legacy/src/main/res", "eumail_signin_strings.xml"),
+    ("feature/account/server/settings/src/main/res", "eumail_hint_strings.xml"),
     ("feature/navigation/drawer/dropdown/src/main/res", "eumail_check_strings.xml"))) + (
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailDeleteUndo.kt",
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailSendLater.kt",
@@ -421,7 +611,16 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailScheduledMenu.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailDeleteSnackbar.kt",
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/EumailCheckLine.kt",
-)
+    TRANSLATE_ASSET_DIR,
+    "mail/common/src/main/java/com/fsck/k9/mail/EumailSignInFacts.kt",
+    "legacy/core/src/main/java/com/fsck/k9/controller/EumailSignIn.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailSignInNotice.kt",
+    "legacy/ui/legacy/src/main/res/layout/eumail_signin_notice.xml",
+    "legacy/ui/legacy/src/main/res/values/eumail_ids.xml",
+    "feature/account/server/settings/src/main/kotlin/app/k9mail/feature/account/server/settings/ui/common/EumailAppPasswordHint.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/view/EumailReplyButtons.kt",
+    "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailQuietBadge.kt",
+) + tuple(f"legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/{f}" for f in TRANSLATE_KT)
 
 PROVIDERS = ("google", "microsoft", "yahoo", "aol", "fastmail", "thundermail")
 

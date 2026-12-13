@@ -1,0 +1,162 @@
+# eucalendar: the family's calendar (v1 built 2026-12-08)
+
+Jim, 2026-12-08: "eucalendar - linking to dropdown calendar in eumeter when you tap top bar. keep it simple. can
+build from open source. reminders and managers and alarms and such already provide a solid basis. we want within same
+framework, flesh out more complexity but we want basic framework there. in eu style ideally can import gcal and outlook
+and any other narrow specific calendar service into a shared space, the eu way. i think already buildable?"
+
+Status in one line: **v1 is written, compiles on phone and desktop, and its core is tested (52 tests). Nothing has been
+run on a phone or seen in a window yet.** Mark: **K2** (Jim, 2026-12-09).
+
+## 1. What it is
+
+One shared space of calendars, each with a dot and a switch, in the person's own order:
+
+- **Yours**: calendars made here. Events are added, changed and deleted here.
+- **From calendar files**: any `.ics` file. Google Calendar, Outlook, Apple, Proton, a school or a club all export one.
+  Read-only here; importing a newer export of the same calendar updates it (matched by UID, nothing doubles).
+- **On this phone** (phone only): the calendars other apps already keep in Android's calendar store, which is where a
+  Google or Outlook account syncs to. Read where they are, never copied, never written.
+- **eumeter**: its alarms and reminders on their days, as one quiet layer. Tapping one opens it in its home.
+
+**No internet in v1.** The manifest has no INTERNET permission. Nothing is fetched: the services' own apps do the
+syncing, or the person exports a file.
+
+Not built from an open-source app: the format is small enough that our own reader and writer (about 500 lines, tested)
+was less than fitting someone else's app into the family's look and seam. No library was added.
+
+## 2. Where things are kept
+
+Plain files in eucalendar's own folder (phone: the app's private files, `shelf/`; computer: `~/.local/share/eucalendar`),
+written with the family's safe write:
+
+    calendars.json     the calendars in order, their dots and switches, and the settings
+    cal/<id>.ics       one calendar file per calendar (own-1.ics, file-2.ics, …)
+
+A calendar file with no row in `calendars.json` is found again at start, never orphaned. Lines and components the
+reader does not know are kept and written back.
+
+## 3. Modules
+
+| Where | What |
+|---|---|
+| `eucalendar/src/main/kotlin/…/core/` | Plain Kotlin: `Ical.kt` (reader, writer), `Event.kt`, `Recurrence.kt` (repeats, occurrences), `Shelf.kt` (the files, re-import), `Agenda.kt` (rows for the screens, the glance's days, reminder planning) |
+| `eucalendar/src/main/kotlin/…/shared/` | Compose, nothing of Android: `App.kt` (month, day), `EventScreens.kt` (an event's page, the editor), `CalendarsScreens.kt` (calendars, settings), `Store.kt`, `Host.kt` (what differs per device) |
+| `eucalendar/src/main/kotlin/…/` | Phone: `MainActivity`, `Phone.kt` (host, Android's calendars, eumeter through the seam), `Reminders.kt`, `FamilyOffers.kt` |
+| `eucalendar-desktop/` | `Main.kt`: the window, the socket, file dialogs, notifications. Compiles `core/` and `shared/` as source |
+| `eu-common` | `FamilyCalendar.kt`: the `events` op's shape and the two links; `EuApps.EUCALENDAR` |
+| `ui-core` | `time/CalendarGlance.kt`: `GlanceEvents` (optional) |
+
+The day and time pickers, the segmented chooser and the weekday row in the editor are eumeter's own (ui-core `time/`,
+compiled as source the way eutime takes them). The month grid is the glance's `monthGrid`.
+
+### What the reader takes
+
+VEVENT with DTSTART, DTEND or DURATION; dates, UTC times, TZID times (IANA names, path-prefixed names, Windows names
+such as "W. Europe Standard Time") and floating times; SUMMARY, LOCATION, DESCRIPTION, UID, STATUS; RRULE with FREQ
+DAILY, WEEKLY, MONTHLY, YEARLY and INTERVAL, COUNT, UNTIL, BYDAY (with ordinals: 2TU, -1FR), BYMONTHDAY, BYMONTH,
+BYSETPOS, WKST; EXDATE, RDATE; RECURRENCE-ID (one occurrence changed); the first VALARM as "minutes before"; line
+unfolding and escaped text. A file that is not a calendar is said not to be one, and nothing is added. An event that cannot be read is left out
+and counted; the rest of the file still comes in. A repeat rule it cannot read (FREQ=HOURLY, BYWEEKNO…) is kept as
+written and the event is shown once, with a line saying so.
+
+## 4. With eumeter (basics alone, richer together)
+
+**eumeter's dropdown calendar.** The card a tap on eumeter's greeting opens (`CalendarGlance`) takes an optional
+`GlanceEvents`. With eucalendar installed, days with events wear a small dot, a tapped day names its events under the
+month (five, then "and N more"), and one row says "Open eucalendar" and opens it at that day. Without eucalendar the
+parameter is null and the card is exactly as it was.
+
+- Phone: `app/…/family/CalendarLink.kt` calls eucalendar's door (`com.eumeter.eucalendar.family`, op `events`, arg
+  `from..to`, at most 62 days). eucalendar answers eumeter alone (the caller as Android names it, signed alike), and
+  only while Settings › With eumeter › "Show my events in eumeter's calendar" is on (on by default).
+- Computer: `desktop/…/CalendarLink.kt` asks eucalendar's family socket. The dots and titles appear only while
+  eucalendar is running; the "Open eucalendar" row is there whenever it is installed.
+- eumeter keeps nothing of it: no row, no file, no cache. It is asked each time the card opens.
+
+**What eumeter gained:** no permission, no internet. Its manifest file is unchanged. Through eu-seam's shared manifest
+every family app, eumeter included, gained one `<queries>` line naming `com.eumeter.eucalendar` (so it can see that the
+app is installed). One read was widened: eumeter's `clock-list` (what rings and when) was answered to eutime alone and
+is now also answered to eucalendar (`ClockDoor.mayList`); every other clock op stays eutime's alone.
+
+**eumeter's alarms and reminders in eucalendar.** Read with `clock-list` each time a month or day is shown, never
+kept. A tap opens the item in eutime where it is installed, else in eumeter. Switchable in Calendars and in Settings.
+
+**Reminders.** Only eucalendar's own events remind (imported calendars and the phone's are reminded by where they came
+from, so nothing rings twice).
+
+- Phone, alone or not: a plain notification from eucalendar. The moment is given to Android's *inexact* alarm, which
+  needs no permission; Android may deliver it some minutes late while the phone sleeps. POST_NOTIFICATIONS is asked
+  when the first event with a reminder is saved. It is not an alarm and the app says so.
+- Computer: a desktop notification while eucalendar is running. One that falls while it is closed is not shown later.
+- With eumeter: an event's page has "Also remind me in eumeter". It hands eumeter one reminder for the next occurrence
+  through the family's capture ask (eumeter asks the person before adding it), and eumeter's own engine reminds. A
+  later change to the event does not follow it there.
+
+## 5. Screens
+
+- **Month**: the glance's grid as a page. Each day shows a few of its events (dots only when the cell is small). Today
+  is a lit disc; the chevrons, a sideways drag and "Today" move it. In a wide window the day is beside the month,
+  otherwise under it.
+- **Day**: the selected day's rows in order, "Add", and each row's time, place and calendar.
+- **An event**: title, day, time (in the device's zone, with the event's own zone noted when it differs), repeat in
+  words, place, note, its calendar and where that came from, its reminder. Own events have Edit and Delete; deleting
+  a repeating one asks "This day" or "Every day". Everything is selectable.
+- **Editor**: title, all day or start and end, place, note, repeat (none, daily, weekly with weekdays, monthly, yearly;
+  every N; ends never, on a day, after N times), reminder, and which of your calendars. A repeat the editor cannot show
+  (the 2nd Tuesday) is kept as it is unless another kind is picked.
+- **Calendars**: the four sections of §1, each calendar with its dot and switch; tap one for its name, colour, order,
+  export, update from a newer file, remove (asked first, with Undo). Import a calendar file; export everything.
+- **Settings**: Look (theme, tones); The calendar (week start, a note on when a day starts, the reminder a new event
+  begins with); With eumeter (the two switches); About (no internet, where the files are).
+
+A calendar file opened with or shared to eucalendar from another app is read and put before the person on the
+Calendars page; nothing is added unasked.
+
+## 6. Not built
+
+- **Subscribing to a calendar's web address** (the "secret address in iCal format" Google and Outlook give). It needs
+  the internet permission. See the first question below.
+- **Writing to the phone's calendars** (adding an event to a Google calendar from here). Read-only in v1.
+- **Changing one occurrence** of a repeating event by itself. One day can be deleted; a change edits the whole event.
+  (Files that carry a changed occurrence are read and shown correctly.)
+- **VTIMEZONE** blocks are not written for own events: times carry an IANA zone name, which every current calendar
+  reads. Imported files keep their own.
+- Attendees, invitations, free/busy, tasks (VTODO is kept in the file, not shown).
+- A week view; search; a home-screen widget; eusafe backup and eusync carrying of eucalendar's folder.
+- Registering the app's icon with eumeter's and euhome's family icon lists (waits for the mark).
+
+## 7. The mark: K2 (Jim, 2026-12-09)
+
+Eight candidates, K1 to K8, built from the family's parts (the dial's dots, LogoOrange to LogoAmber on `#0D0A08`):
+`eucalendar/art/mark-candidates.png` (the sheet, beside the family), `mark-K1.xml` … `mark-K8.xml`, 512 px PNGs, and
+`candidates.py`, which draws them. **K2 is the mark** ("k2 is best mark yes"): the launcher icon, and the desktop icon
+laid from it by `scripts/family_icons.py lay eucalendar`, which now lists it. No other app's icon was touched.
+
+Decided the same day: **no internet of its own and no alarms of its own** ("dont think we need eucalendar to have its
+own internet or alarms, it coordinates with other apps"). So no subscribing by web address, and no exact-alarm
+permission; what rings is eumeter's and eutime's.
+
+## 8. Checked, and not
+
+- Run: the core's 52 unit tests (reader and writer round trips, zones, every repeat kind, exceptions, re-import,
+  rows, the glance's days, reminder planning); eu-common's tests with `FamilyCalendar`'s; ui-core's tests.
+- Only compiled: every screen, the phone shell, the desktop shell, both eumeter hosts of the glance.
+- Not done at all: running on a phone or emulator, opening the desktop window, a real exported file from Google or
+  Outlook (the test files are made up, written in those services' styles).
+
+## 9. For Jim
+
+1. **Web subscription.** A calendar's private web address, fetched every few hours, is the only way a Google or
+   Outlook calendar stays current on a computer without exporting by hand. It means INTERNET for eucalendar (never for
+   eumeter). Wanted? On the phone the "On this phone" section already gives a live view without it.
+2. **The mark**: pick from K1 to K8, or ask for another round.
+3. **"Show my events in eumeter's calendar" is on by default** (an installed eucalendar shows in eumeter's dropdown at
+   once). Off by default instead?
+4. **Re-import keeps what the new file lacks** (an export of "this year" does not delete last year) and says how many
+   were kept. Should an event removed at the service disappear here instead?
+5. **Week start** is eucalendar's own setting; eumeter's is in its record. Tie them (eucalendar follows eumeter when it
+   is there)?
+6. **Reminders on the phone are inexact** by design (no exact-alarm permission). Should eucalendar take
+   USE_EXACT_ALARM, which a calendar is allowed to hold, so they land on the minute?
+7. eucalendar reads eumeter's `clock-list` (see §4). Fine, or should that be a switch in eumeter?

@@ -26,7 +26,25 @@
             android:name=".ui.PhonePlayerActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Eutube.Phone.Player" />
+        <activity
+            android:name=".ui.PhoneSettingsActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Eutube.Phone" />
+        <!-- Signing in: SmartTube's own sign-in, shown for a phone (ui/PhoneSignInActivity). -->
+        <activity
+            android:name=".ui.PhoneSignInActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:theme="@style/Eutube.Phone" />
+        <activity
+            android:name=".ui.PhoneChannelActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:theme="@style/Eutube.Phone" />
         <activity
             android:name=".ui.PhoneSourcesActivity"
             android:exported="false"
@@ -54,6 +72,13 @@
         <!-- The link to a TV kept while the app's screens are away (data/LinkService). -->
         <service
             android:name=".data.LinkService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <!-- Sound that goes on with the screen off or the app left, when the person turned it on (data/PlayService).
+             The same kind of service as the one above, under the two permissions SmartTube's manifest already asks
+             (FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK): no permission is added. -->
+        <service
+            android:name=".data.PlayService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <!-- The TV's end of eutube's own carrier: its screen, and its start with the app (tv/). Nothing listens unless the person turned it on. -->

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: a mail in another language is translated on the phone (layer/kotlin/EumailTranslateLine.kt). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_translate_in">This mail is in %1$s.</string>
+    <string name="eumail_translate_in_fetch">This mail is in %1$s. Translating it fetches this language\'s files from Mozilla once (%2$d MB); the mail stays on this phone.</string>
+    <string name="eumail_translate_in_fetch_metered">This mail is in %1$s. Translating it fetches this language\'s files from Mozilla once (%2$d MB), and the phone is on a metered connection now; the mail stays on this phone.</string>
+    <string name="eumail_translate_to">Translate to %1$s</string>
+    <string name="eumail_translate_busy">Translating from %1$s…</string>
+    <string name="eumail_translate_fetching">Translating from %1$s… This language\'s files are fetched from Mozilla once (%2$d of %3$d MB); the mail stays on this phone.</string>
+    <string name="eumail_translate_done">Translated from %1$s on this phone.</string>
+    <string name="eumail_translate_show_original">Show original</string>
+    <string name="eumail_translate_show_translation">Show translation</string>
+    <string name="eumail_translate_never">Never translate %1$s</string>
+    <string name="eumail_translate_never_done">Mails in %1$s are left as they are.</string>
+    <string name="eumail_translate_failed">This mail is in %1$s. It could not be translated (%2$s).</string>
+    <string name="eumail_translate_again">Try again</string>
+    <string name="eumail_translate_cannot">This mail is in %1$s. The translator does not know that language yet.</string>
+    <string name="eumail_translate_setting">Mails in another language</string>
+    <string name="eumail_translate_choice_auto">Translate</string>
+    <string name="eumail_translate_choice_ask">Offer to translate</string>
+    <string name="eumail_translate_choice_off">Leave as they are</string>
+    <string name="eumail_translate_never_list">Languages never translated</string>
+    <string name="eumail_translate_files">Language files kept for translating</string>
+    <string name="eumail_translate_files_size">%1$d MB on this phone</string>
+    <string name="eumail_translate_files_remove_ask">Remove the language files kept on this phone? A language\'s files are fetched from Mozilla again the next time a mail in it is translated.</string>
+    <string name="eumail_translate_files_remove">Remove</string>
+</resources>

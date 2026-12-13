@@ -108,12 +108,33 @@ class DataBehindTest {
         assertEquals(listOf(80.0, 80.0), nums(ask(FigureKind.NUM_MAX, weights)))
     }
 
-    @Test fun `met goal judges each entry by itself and the marks count to the figure`() {
+    @Test fun `time at goal is the time the value stood there, not a count of entries`() {
         val b = ask(FigureKind.NUM_MET, weights)
-        assertEquals(2.0, b.figure!!, 0.0)
-        assertEquals(2, b.rows.count { it.met == true })
-        assertEquals(3, b.rows.size)
-        assertEquals("2 of 3 entries met the goal", b.tally)
+        // 80 for a week and for the last two days, 79 for one day: nine days of ten at the goal
+        assertEquals(90.0, b.figure!!, 1e-9)
+        assertEquals(listOf(true, false, true), b.rows.map { it.met })
+        assertEquals(9 * day, b.rows.filter { it.met == true }.sumOf { it.heldMs!! })
+        assertEquals("Time at goal", b.title)
+    }
+
+    @Test fun `a held yes-no by day - a day with no entry lists the answer that stood in it`() {
+        val input = DataBehindInput(DataView.BOOLEAN_STATE_BUCKETS,
+            listOf(entry(t0 + 2 * day, bool = false), entry(t0, bool = true)), grouping = DataGrouping.DAY, now = t0 + 6 * day)
+        val buckets = buildBuckets(input.entries, DataGrouping.DAY, now = input.now)
+        assertEquals(7, buckets.size)
+        val periods = ask(FigureKind.BUCKET_PERIODS, input)
+        assertEquals(7, periods.groups.size)
+        assertTrue("no period is without the answer that stood in it", periods.groups.all { it.rows.isNotEmpty() })
+        // the fourth day: nothing logged, the no of the day before stood all day
+        val quiet = ask(FigureKind.BUCKET_BAR, input, bucketStart = buckets[3].startMs)
+        assertEquals(0.0, quiet.figure!!, 0.0)
+        assertEquals(false, quiet.rows.single().entry.valueBool)
+        assertEquals(day, quiet.rows.single().heldMs)
+        assertTrue(quiet.rows.single().extra!!.contains("logged before"))
+        assertEquals(4.0, ask(FigureKind.BUCKET_HIGHEST, input).figure!!, 0.0)   // all no: days 4 to 7
+        assertEquals(2.0, ask(FigureKind.BUCKET_MET, input).figure!!, 0.0)       // all yes: the first (from its first entry) and second days
+        // yes from noon on the first day to noon on the third: two days of six
+        assertEquals(100.0 / 3, ask(FigureKind.BUCKET_TOTAL, input).figure!!, 1e-9)
     }
 
     @Test fun `the line's rows are the last 90 entries it draws`() {
@@ -125,12 +146,12 @@ class DataBehindTest {
     // ── By period ───────────────────────────────────────────────────────────
 
     private fun byDay(view: DataView, entries: List<PanelEntry>, agg: DataAgg = DataAgg.SUM, goal: GoalInfo? = null) =
-        DataBehindInput(view, entries.reversed(), grouping = DataGrouping.DAY, agg = agg, goal = goal)
+        DataBehindInput(view, entries.reversed(), grouping = DataGrouping.DAY, agg = agg, goal = goal, now = entries.maxOf { it.timestamp })
 
     @Test fun `a bar's rows give the bar under every aggregation, and last means the newest`() {
         for (agg in DataAgg.entries) {
             val input = byDay(DataView.NUMERIC_BUCKETS, amounts, agg)
-            val buckets = buildBuckets(input.entries, DataGrouping.DAY)
+            val buckets = buildBuckets(input.entries, DataGrouping.DAY, now = input.now)
             assertEquals(5, buckets.size)
             for (bucket in buckets) {
                 val b = ask(FigureKind.BUCKET_BAR, input, bucketStart = bucket.startMs)
@@ -152,16 +173,17 @@ class DataBehindTest {
     @Test fun `periods, per period, highest and met goal are the periods' own figures`() {
         val goal = GoalInfo("≥ 6", threshold = 6.0, over = true)
         val input = byDay(DataView.NUMERIC_BUCKETS, amounts, DataAgg.SUM, goal)
-        val sums = buildBuckets(input.entries, DataGrouping.DAY).map { aggregate(it, DataAgg.SUM)!! }
+        val sums = buildBuckets(input.entries, DataGrouping.DAY, now = input.now).map { aggregate(it, DataAgg.SUM)!! }
         val periods = ask(FigureKind.BUCKET_PERIODS, input)
         assertEquals(sums.size, periods.groups.size)
         assertEquals(amounts.size, periods.rows.size)
         // Newest period first, and each group's rows add up to its own figure.
         assertEquals(sums.reversed(), periods.groups.map { it.value })
         for (g in periods.groups) assertEquals(g.value!!, g.rows.sumOf { numberOf(it.entry)!! }, 1e-9)
+        // the average is over the finished periods: the fifth day is still running (2026-12-08, second pass)
         val per = ask(FigureKind.BUCKET_PER_PERIOD, input)
-        assertEquals(sums.average(), per.figure!!, 1e-9)
-        assertEquals(sums.average(), per.groups.map { it.value!! }.average(), 1e-9)
+        assertEquals(sums.dropLast(1).average(), per.figure!!, 1e-9)
+        assertEquals(sums.dropLast(1).average(), per.groups.map { it.value!! }.average(), 1e-9)
         val highest = ask(FigureKind.BUCKET_HIGHEST, input)
         assertEquals(sums.max(), highest.figure!!, 0.0)
         assertTrue(highest.groups.isNotEmpty() && highest.groups.all { it.value == sums.max() })
@@ -174,7 +196,7 @@ class DataBehindTest {
     @Test fun `yes per period - the bar is the yes entries, the total lists only them`() {
         val answers = (0 until 9).map { i -> entry(t0 + (i / 3) * day + (i % 3) * hour, bool = i % 3 != 0 && i < 6) }
         val input = byDay(DataView.BOOLEAN_BUCKETS, answers)
-        val buckets = buildBuckets(input.entries, DataGrouping.DAY)
+        val buckets = buildBuckets(input.entries, DataGrouping.DAY, now = input.now)
         assertEquals(listOf(2, 2, 0), buckets.map { it.yesCount })
         val total = ask(FigureKind.BUCKET_TOTAL, input)
         assertEquals(4.0, total.figure!!, 0.0)
@@ -188,7 +210,8 @@ class DataBehindTest {
         val withYes = ask(FigureKind.BUCKET_MET, input)
         assertEquals("Periods with a yes", withYes.title)
         assertEquals(2.0, withYes.figure!!, 0.0)
-        assertEquals(listOf("no yes", "has a yes", "has a yes"), withYes.groups.map { it.mark })
+        // the third day is still running and has no yes yet: it is not counted as a day without one (2026-12-08, second pass)
+        assertEquals(listOf("has a yes", "has a yes"), withYes.groups.map { it.mark })
         // With a goal of 3 a period, none meets it.
         val goal = ask(FigureKind.BUCKET_MET, input.copy(goal = GoalInfo("3 per period", countTarget = 3)))
         assertEquals(0, goal.groups.count { it.met == true })
@@ -198,14 +221,15 @@ class DataBehindTest {
     @Test fun `entries per period - the bar is the period's entries`() {
         val words = (0 until 7).map { i -> entry(t0 + (i / 4) * day + (i % 4) * hour, text = "w$i") }
         val input = byDay(DataView.COUNT_BUCKETS, words, goal = GoalInfo("4 per period", countTarget = 4))
-        val buckets = buildBuckets(input.entries, DataGrouping.DAY)
+        val buckets = buildBuckets(input.entries, DataGrouping.DAY, now = input.now)
         assertEquals(listOf(4, 3), buckets.map { it.count })
         assertEquals(7, ask(FigureKind.BUCKET_TOTAL, input).rows.size)
         assertEquals(7.0, ask(FigureKind.BUCKET_TOTAL, input).figure!!, 0.0)
         val bar = ask(FigureKind.BUCKET_BAR, input, bucketStart = buckets.last().startMs)
         assertEquals(3, bar.rows.size)
         assertEquals(3.0, bar.figure!!, 0.0)
-        assertEquals(listOf(false, true), ask(FigureKind.BUCKET_MET, input).groups.map { it.met })
+        // the second day is still running, one short of its four: not a miss yet, and not counted (2026-12-08, second pass)
+        assertEquals(listOf(true), ask(FigureKind.BUCKET_MET, input).groups.map { it.met })
     }
 
     // ── Yes/no that holds ───────────────────────────────────────────────────
@@ -227,18 +251,40 @@ class DataBehindTest {
         assertEquals(4, ask(FigureKind.STATE_ALL, state).rows.size)
     }
 
-    @Test fun `switches are the entries that changed the answer, and the current state is the newest entry`() {
+    @Test fun `switches are the entries that changed the answer, and the current state runs from the last change`() {
         val switches = ask(FigureKind.STATE_SWITCHES, state)
         val view = booleanSeries(state.entries).zipWithNext().count { (a, b) -> a.second != b.second }
         assertEquals(view, switches.rows.size)
         assertEquals(listOf(t0 + 4 * day, t0 + 3 * day), switches.rows.map { it.entry.timestamp })
+        // "yes for" counts from when the answer last CHANGED (day 4), not from the entry that repeated it (day 9):
+        // both entries of the run are behind it, newest first, and the figure is the run's whole length.
         val current = ask(FigureKind.STATE_CURRENT, state)
-        assertEquals(t0 + 9 * day, current.rows.single().entry.timestamp)
-        assertEquals((now - (t0 + 9 * day)).toDouble(), current.figure!!, 0.0)
+        assertEquals(listOf(t0 + 9 * day, t0 + 4 * day), current.rows.map { it.entry.timestamp })
+        assertEquals((now - (t0 + 4 * day)).toDouble(), current.figure!!, 0.0)
+        assertEquals(current.figure!!.toLong(), current.rows.sumOf { it.heldMs!! })
+        assertEquals("Yes for", current.title)
+        assertTrue(current.how.contains("repeated the same answer"))
+        // the view's chip reads the same start
+        val series = booleanSeries(state.entries)
+        assertEquals(t0 + 4 * day, series[standingSince(series) { it.second }!!].first)
         // The second stretch of the band is the no.
         val stretch = ask(FigureKind.STATE_STRETCH, state, index = 1)
         assertEquals(false, stretch.rows.single().entry.valueBool)
         assertEquals(day, stretch.rows.single().heldMs)
+    }
+
+    @Test fun `the standing answer began at its last change, whatever repeats follow`() {
+        assertEquals(null, standingSince(emptyList<Boolean>()) { it })
+        assertEquals(0, standingSince(listOf(true)) { it })
+        assertEquals(0, standingSince(listOf(true, true, true)) { it })
+        assertEquals(2, standingSince(listOf(true, false, true)) { it })
+        assertEquals(1, standingSince(listOf(true, false, false, false)) { it })
+        // one entry, never repeated: the count is from that entry, as it always was
+        val once = DataBehindInput(DataView.BOOLEAN_STATE_RAW, listOf(entry(t0, bool = true), entry(t0 + day, bool = false)), now = now)
+        val current = ask(FigureKind.STATE_CURRENT, once)
+        assertEquals(t0 + day, current.rows.single().entry.timestamp)
+        assertEquals((now - (t0 + day)).toDouble(), current.figure!!, 0.0)
+        assertEquals("No for", current.title)
     }
 
     // ── Yes/no where each answer is an event ────────────────────────────────

@@ -50,7 +50,7 @@ class TabRestoreHarnessTest {
             val t0 = System.nanoTime()
             val end = System.currentTimeMillis() + runMs
             while (System.currentTimeMillis() < end) {
-                scene.render(System.nanoTime() - t0)
+                scene.render(System.nanoTime() - t0).close()
                 Thread.sleep(8)
             }
         } finally { scene.close() }

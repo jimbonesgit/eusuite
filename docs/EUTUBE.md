@@ -1,15 +1,18 @@
 # eutube — notes
 
-Status: **layer built, phone interface stage 1 and the first half of stage
-2 built, never run** (2026-12-06). `eutube/` holds a thin layer over SmartTube 32.87 (their
+Status: **layer built, phone interface stage 1, the first half of stage 2,
+and (2026-12-07) settings, a card's menu, background play, the small window
+and Follow built, never run**. `eutube/` holds a thin layer over SmartTube 32.87 (their
 source beside this repo, not in it). One debug APK holds both faces:
 SmartTube's TV interface in the family's colours, and a touch interface of
 our own for phones (browse, play, search, no account yet; since the third
 pass also the phone as a TV's remote, and the person's own sources beside
 YouTube; since the sixth pass the phone player goes on where a video was
 left, plays the next, offers quality, speed, captions and SponsorBlock over
-SmartTube's own settings, and publishes a media session). It builds, and its
-rules pass 310 tests on the JVM (fake data, and for our own carrier a real
+SmartTube's own settings, and publishes a media session; since the seventh
+pass it has a settings screen, a menu on every card, a channel screen with
+Follow, picture-in-picture and, when turned on, sound in the background). It
+builds, and its rules pass 349 tests on the JVM (fake data, and for our own carrier a real
 socket on 127.0.0.1).
 **It has not been installed or opened on any device: no screen of it has
 been seen.**
@@ -291,6 +294,122 @@ fake data, and it has never been installed or opened on any device.
 
 70 more tests, 310 in all; the APKs build.
 
+### The seventh pass: settings and menus, leaving the player, Follow (2026-12-07)
+
+Jim, 2026-12-07, on the open questions (docs/FOR_JIM.md §1): mostly not
+big deals; build ahead on best reasoning, then say what was done so he can
+correct it. So U1 (settings and menus, then background play and
+picture-in-picture; sign-in left alone, it needs a real account) and U5's
+Follow button were built. **Every choice below is the builder's, his to
+change.** In full: `eutube/docs/phone.md` §4c, `eutube/docs/sources.md` §8.
+It builds, its rules are tested on the JVM with fakes, and **it has never
+been installed or opened on any device.** Nothing was asked of YouTube,
+SponsorBlock or any other service from this machine.
+
+- **Settings** (the gear in home's bar): one page in six groups with a
+  field that finds a row. Playing: quality, speed kept, captions, play the
+  next by itself, when it ends, SponsorBlock and which kinds are skipped,
+  all SmartTube's own settings, **each starting where SmartTube has it**
+  (next video on, SponsorBlock on). Leaving the player. TVs. Your sources
+  and home. Kept on this phone: watched videos, places to go on from,
+  hidden videos, the queue, pages' cookies, each counted and cleared by
+  itself, asked first. About, with the credit.
+- **A card's menu**, on the card's face (three dots) and by holding it:
+  Play next, Add to queue, Play on TV, Share (the system's chooser), Copy
+  link, Open channel, Open in browser, Hide, Remove from watched.
+- **A channel screen** (plain: its shelves, Follow, share, copy, browser).
+- **Picture-in-picture**, on by default: going home or to another app while
+  a video plays keeps it in a small window, where Android offers one.
+- **Sound in the background**, off until the person turns it on once (the
+  player's sheet or Settings): screen off or app left, the sound goes on,
+  with a media notification on the player's own session. The next video is
+  not fetched behind the screen unless a second switch is on (off).
+- **Follow**: a channel's public feed added to the person's own sources,
+  fetched only when opened.
+- **The manifest**: the player says it supports picture-in-picture; one
+  foreground service of ours of the media-playback kind, under permissions
+  SmartTube's manifest already asks. **No permission added; no wake lock
+  taken**, which may matter for long listening with the screen off on some
+  phones: untested. (The built app already holds `WAKE_LOCK` through
+  SmartTube's WorkManager library, so taking one later needs no new
+  permission: Jim's call.)
+- **SmartTube's own files**: no new edit. `apply.py` gained one check (their
+  two foreground-service permissions are still asked).
+- **Changed for what was there**: headphones pulled out now pause the phone
+  player; there is one player at a time; the player's buttons under the
+  title are drawn again for each video; cards have three dots; the phone's
+  queue survives opening something else.
+
+39 more tests, 349 in all; the APKs build.
+
+Choices Jim may want to change, one line each:
+
+1. Picture-in-picture is on by default; Back still closes the player (it
+   does not shrink).
+2. Background sound is off until chosen once, then stays on.
+3. In the background a video's end stops the sound; "Go on to the next
+   video in the background" is a separate switch, off.
+4. Closing the small window stops playback even with background sound on.
+5. "Hide" is this phone's own list, not YouTube's "not interested" (that
+   needs an account); Settings shows hidden videos again.
+6. "Watched videos" and "Places to go on from" are cleared separately.
+7. Quality in Settings is a ceiling ("Up to 1080p"); SmartTube's own pick
+   for the device stays until it is changed (often up to 2160p).
+8. The settings groups are named Playing · Leaving the player · TVs · Your
+   sources and home · Kept on this phone · About, in that order.
+9. Follow names the source after the channel and sits on the channel screen
+   and under the player's title; "Following" pressed asks before removing.
+10. A kind of marked part turned on in Settings is "skipped with a word
+    said" (SmartTube's default for a kind); "ask" stays settable on the TV.
+11. The playback notification is there from the first play while background
+    sound is on, also while the player is on screen.
+12. The phone interface's own new settings (the three "leaving" switches,
+    hidden videos) are not in the settings file of Your sources.
+
+### The eighth pass: nothing on Home; Play on TV made plain (2026-12-08)
+
+Jim, 2026-12-08, from his phone, the first words from a real run:
+"eutube nothing on home or most pieces"; "play on tv should be less intense
+info overload and make it easy to set up easiest one almost auto";
+"YouTube on phone and smart tube beta on TV detect one another no set up
+needed- between YouTube and smart tube and eutube I don't see why we can't
+have it be that easy".
+
+Built, tested on the JVM (403 tests), **not seen on a phone or a TV, and
+nothing spoke to YouTube or to a TV from the machine it was written on**.
+
+- **Nothing on Home** (`eutube/docs/phone.md` §4d). Cause, read from
+  SmartTube's source: the phone face had no sign-in, YouTube gives a
+  signed-out visitor no Home (SmartTube's own TV face starts such a person
+  on Music for that reason), SmartTube's service ends an empty answer, a
+  refusal and a refused connection the same silent way, and the phone face
+  showed all of it as "Nothing here". Fixed: **sign-in on the phone**
+  (SmartTube's own, with the code, Open the page, Copy code; Settings ›
+  Account), and **every blank place now says why and offers the next step**
+  (Sign in, Try again), counting what it left out as not a video.
+- **Play on TV** (`eutube/docs/remote.md` §17 to §19). The phone now
+  **finds TVs on the Wi-Fi the way YouTube's app does** (DIAL), only while
+  that screen is open, and links one with a tap: no code. The screen is the
+  TVs by name, linked ones first; everything else (TV code, eutube's own
+  link, rename and forget, notes, the log) is behind one More. With a video
+  waiting and exactly one TV answering, it goes there by itself. **No
+  permission was added**: what it needs SmartTube's manifest already has.
+
+Choices made, his to change:
+
+1. Sign-in sits on an empty Home and in Settings, not on first start.
+2. One TV found and a video waiting links without a tap.
+3. The network is looked at each time Play on TV opens, and on "Look
+   again"; never otherwise.
+4. eutube's own carrier moved under More.
+5. A TV linked by being found is asked again on the network when it
+   answers there, so a changed screen id is followed.
+
+For him to decide (`remote.md` §19): **should eutube on a TV show itself
+in the cast list by default?** Today, as in SmartTube, the TV answers only
+after Settings › Remote control and "Show in YouTube cast list (DIAL)" are
+turned on there; that is the one piece of setup left between two eutubes.
+
 ### The self-updater
 
 SmartTube checks a JSON on its own GitHub releases at every start and offers
@@ -388,6 +507,9 @@ the mark; beta or stable either way.
    menus, then sign-in with subscriptions and history, then background play
    and picture-in-picture, then the home grid of tiles. If signing in or
    background play matters more to you day to day, say so and it moves up.
+   (2026-12-07: settings and menus, background play and picture-in-picture
+   were built ahead, the seventh pass above. Sign-in is next and needs a
+   real account.)
 4. **One icon, two faces.** The same app is SmartTube's interface on a TV
    and ours on a phone, chosen by the device. Should a phone also be able
    to open the TV interface (for a phone plugged into a television, or a
@@ -401,7 +523,8 @@ the mark; beta or stable either way.
    flavours go back to 4.2). Any TV in mind older than that?
 8. **Signed in to YouTube under a new app id**: SmartTube signs in as a TV
    device with a code. Whether Google treats eutube's build, or a phone
-   doing it, any differently is unknown until it is run.
+   doing it, any differently is unknown until it is run. (The phone face
+   can sign in since 2026-12-08; this is the first thing that run shows.)
 9. **How it is given out** and under what release key: still open, as below.
 10. **Remote control** (five questions, `eutube/docs/remote.md` §7): is
     speaking YouTube's lounge as a sender fine as the first carrier; a
@@ -412,7 +535,7 @@ the mark; beta or stable either way.
     fetch only when opened or also in the background; http as well as
     https; extractors never or a helper slot; pages in your browser or
     inside eutube; order against YouTube's sections; a "Follow" button
-    that adds a channel's feed.
+    that adds a channel's feed (built 2026-12-07).
 
 12. **Round 4's defaults to confirm or change** (`eutube/docs/remote.md`
     §12): any http(s) media address over the carrier or YouTube only; the
@@ -421,11 +544,14 @@ the mark; beta or stable either way.
     linked TVs left out of the settings file; forget/remove asking AND
     offering Undo.
 13. **After the first TV + phone test** (remote.md §10): send both logs.
+    Since 2026-12-08 the test has a step 0 that needs nothing of ours on
+    the TV: does the phone find the TV by itself (remote.md §17).
 14. **The phone player's defaults are SmartTube's** (phone.md §4b): the
     next video plays by itself at the end, and SponsorBlock is on, which
     asks SponsorBlock's server about each YouTube video opened. Both are
     one tap in the player's sheet. Keep SmartTube's defaults on the phone,
     or start a phone with either off?
+15. **eutube on a TV in the cast list by default?** (remote.md §19.)
 
 ## Still to settle
 
@@ -439,9 +565,8 @@ the mark; beta or stable either way.
   the phone player (`data/PlayerSession`, rules in `core/SessionRules`:
   title, channel, picture, place, speed; play, pause, seek, next,
   previous). Never tried against anything that reads sessions. The phone's
-  is active only while the player's screen is up, so eumusic's tile can
-  control it then and not start it from behind; that, and the phone's own
-  media card, come with the playback notification of background play
-  (`eutube/docs/phone.md` stage 6). (eumusic is for the same device; what
+  is active while the player's screen is up and, since 2026-12-07 when the
+  person turned background sound on, while the sound goes on behind it,
+  with a playback notification (`eutube/docs/phone.md` §4c). (eumusic is for the same device; what
   carries control to another device is `eutube/docs/remote.md` §4.)
 - Mark: T7 (Jim, 2026-12-04), chosen from a candidate sheet beside the family.

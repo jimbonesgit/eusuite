@@ -275,14 +275,21 @@ object TimeText {
         return t.toDoubleOrNull()?.let { (it * 60).toLong() }?.takeIf { it > 0 }
     }
 
-    /** A spoken-style length for lists: "1 h 02 min", "4 min 07 s", "12 s". */
+    /**
+     * A spoken-style length for lists, to the second it was measured to: "1 h 02 min 03 s", "4 min 07 s", "12 s".
+     * Past an hour the seconds were dropped (a lap of 1:02:03 read "1 h 02 min", and laps that differed by
+     * seconds read alike: 2026-12-09).
+     */
     fun length(ms: Long): String {
         val t = ms.coerceAtLeast(0L) / 1000
         val h = t / 3600; val m = (t / 60) % 60; val s = t % 60
         return when {
-            h > 0 -> f("%d h %02d min", h, m)
+            h > 0 -> f("%d h %02d min %02d s", h, m, s)
             m > 0 -> f("%d min %02d s", m, s)
             else -> "$s s"
         }
     }
+
+    /** A length someone SET (a timer's, a preset's, one being typed): the same, without the noughts at its end ("1 h 30 min", "1 h", "5 min"). */
+    fun set(ms: Long): String = length(ms).removeSuffix(" 00 s").removeSuffix(" 00 min")
 }

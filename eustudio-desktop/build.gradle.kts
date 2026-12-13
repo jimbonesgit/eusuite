@@ -25,6 +25,8 @@ kotlin {
     jvmToolchain(17)
     // the family's look, compiled as source (as every family app takes it)
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // THE STUDIO ITSELF (the open project and everything done to it) is shared with the phone: one file set, compiled by both
+    sourceSets["main"].kotlin.srcDir("../eustudio/src/main/kotlin/com/eumeter/eustudio/studio")
 }
 
 dependencies {

@@ -279,6 +279,18 @@ eubrowser) stay the system's: never themed.
   described above. Groups are in the app's own order, never A to Z;
   moving into a group removes and renames nothing. How an app adopts it
   is written at the top of that file.
+  **eusafe and euhome** follow since 2026-12-07 (F4; compiled and
+  unit-tested, not run on a device). eusafe: docs/EUSAFE.md, "Settings".
+  euhome's one page (`MainActivity`, `HomePages`) keeps "Running now" and
+  the status rows on the first page, above the groups; a status row, or a
+  link from eumeter, opens the group's page at its section. Its groups, in
+  order: eumeter's home screen (screen lock, power menu and shade;
+  quick-settings switches; other apps' widgets), Notifications and phone
+  use (dots and the bell; phone use), Blocking apps (App blocking, with
+  what runs now above it; Let people through a block), Hiding the clock,
+  Turn everything off, Appearance. Two sentences in "Let people through a
+  block" said "above" for notification access; they now name its group.
+  euhome's desktop has no settings screen.
 - List section head (in lists and browsers, not settings): labelMedium
   SemiBold `onSurfaceVariant` over a hairline.
 

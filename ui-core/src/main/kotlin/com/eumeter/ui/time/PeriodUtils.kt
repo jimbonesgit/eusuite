@@ -83,8 +83,11 @@ fun periodAnchorMs(anchor: String, now: Long): Long {
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }
-            val ms = cal.timeInMillis
-            if (ms > now) ms - 86_400_000L else ms
+            // Yesterday's anchor is yesterday at that hour ON THE CLOCK, not 24 h back: on the day the clocks change
+            // the two are an hour apart, and between midnight and the anchor the period began at 03:00 or 05:00
+            // where the person set 04:00 (audit, 2026-12-07). The weekday branch always stepped by the calendar.
+            if (cal.timeInMillis > now) cal.add(Calendar.DAY_OF_MONTH, -1)
+            cal.timeInMillis
         }
     } catch (_: Exception) {
         Calendar.getInstance().apply {
@@ -202,6 +205,47 @@ fun periodLabelFor(anchor: String?, rollingWindowMs: Long?, resetTs: Long): Stri
 }
 
 /**
+ * A RESETTING NOTE'S FINAL STATES: the last save of each period, newest
+ * first, each with its period's label; the one still standing is "current".
+ *
+ * [ordered] is the note's rows oldest first, reset rows among them. A period
+ * is told by the ENTRY'S OWN CLOCK ([wallClockPeriodOf]) for a fixed anchor,
+ * not by where a reset row happens to sit: the row is written when the app
+ * next looks, one row however many periods went by, so Monday's note first
+ * reopened on Thursday was labelled Wednesday, two days with no row between
+ * them merged into one, and a note whose period had ended with no row yet
+ * read "current" (audit, 2026-12-07). A reset row still closes a period (a
+ * reset by hand inside one). [anchor] / [rollingMs] are the metric's own
+ * reset, null where it has none of that kind.
+ */
+fun <T> finalStates(
+    ordered: List<T>, at: (T) -> Long, tzOffsetMin: (T) -> Int?, isReset: (T) -> Boolean, hasText: (T) -> Boolean,
+    anchor: String?, rollingMs: Long?, now: Long = System.currentTimeMillis(),
+): List<Pair<T, String>> {
+    val out = ArrayList<Pair<T, String>>()
+    fun periodOf(e: T): Long? = anchor?.let { wallClockPeriodOf(it, at(e), tzOffsetMin(e)) }
+    var last: T? = null
+    fun close(label: String) { last?.takeIf(hasText)?.let { out += it to label }; last = null }
+    for (e in ordered) {
+        val l = last
+        when {
+            isReset(e) -> if (l != null) close(periodOf(l)?.let { periodLabelFor(anchor, null, it + 1) } ?: periodLabelFor(anchor, rollingMs, at(e)))
+            l != null && anchor != null && periodOf(l) != periodOf(e) -> { close(periodLabelFor(anchor, null, periodOf(l)!! + 1)); last = e }
+            else -> last = e
+        }
+    }
+    last?.let { l ->
+        val p = periodOf(l)
+        close(when {
+            p != null && p != periodAnchorMs(anchor!!, now) -> periodLabelFor(anchor, null, p + 1)
+            p == null && rollingMs != null && rollingMs > 0 && at(l) + rollingMs <= now -> periodLabelFor(null, rollingMs, at(l) + rollingMs)
+            else -> "current"
+        })
+    }
+    return out.asReversed()
+}
+
+/**
  * Human label for a period ANCHOR's shape — the navigation key for period
  * reports. Users define periods freely; the label reflects exactly that:
  * "daily \u00b7 04:00", "weekly \u00b7 MON,THU 06:00", "monthly \u00b7 1,15 04:00".
@@ -278,6 +322,30 @@ fun wallClockMs(ts: Long, recordedOffsetMin: Int?): Long {
         (it.get(Calendar.ZONE_OFFSET) + it.get(Calendar.DST_OFFSET)) / 60_000
     }
     return ts + (recordedOffsetMin - hereOffsetMin) * 60_000L
+}
+
+/**
+ * THE START OF THE RECORD'S DAY THAT [ts] FALLS IN, on this device's clock: the
+ * day-change time ([dayOffsetMs] after midnight) at or before [ts], found by
+ * the calendar. The day change used to be applied as a count of milliseconds
+ * (take it off, find midnight, put it back), which on the two days a year the
+ * clocks change put the boundary at 03:00 or 05:00 where the person set 04:00,
+ * and filed that hour's entries under the wrong day (2026-12-08). An offset
+ * that is not a time of day is applied as it was.
+ */
+fun recordDayStart(ts: Long, dayOffsetMs: Long): Calendar {
+    if (dayOffsetMs !in 0L until 86_400_000L) return Calendar.getInstance().apply {
+        timeInMillis = ts - dayOffsetMs
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        timeInMillis += dayOffsetMs
+    }
+    val cal = Calendar.getInstance().apply { timeInMillis = ts }
+    val turn = dayOffsetMs / 1000L   // seconds after midnight, on the clock
+    val clock = cal.get(Calendar.HOUR_OF_DAY) * 3600L + cal.get(Calendar.MINUTE) * 60L + cal.get(Calendar.SECOND)
+    if (clock < turn) cal.add(Calendar.DAY_OF_MONTH, -1)
+    cal.set(Calendar.HOUR_OF_DAY, (turn / 3600).toInt()); cal.set(Calendar.MINUTE, (turn % 3600 / 60).toInt())
+    cal.set(Calendar.SECOND, (turn % 60).toInt()); cal.set(Calendar.MILLISECOND, 0)
+    return cal
 }
 
 /**

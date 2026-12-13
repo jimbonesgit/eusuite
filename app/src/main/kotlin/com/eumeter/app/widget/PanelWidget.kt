@@ -163,14 +163,32 @@ internal fun panelDisplayName(pwm: PanelWithMetrics): String =
 @Composable
 private fun WidgetContent(pwm: PanelWithMetrics?, repick: android.content.Intent? = null, wasSet: Boolean = true) {
     val size = LocalSize.current
+    // A COMPOUND TILE'S OWN LOOK (docs/TILE_COLOUR_CHANNELS.md; Jim,
+    // 2026-12-07): when the tile's person gave it a look, the widget's body is
+    // the tile's body as the app draws it (ui-core compoundFace, the one rule
+    // for both): its colour between unlit and its own, and its bar from the
+    // chosen edge with the unlit rest. The cells sit on it and keep their own
+    // looks, as the tiles inside do in the app. A tile with no look of its
+    // own keeps the plain dark body the widget always had.
+    val face = pwm?.let(::widgetCompoundFace)
+    val faceRest = face?.fill?.let { com.eumeter.ui.panel.restColor(face.color, it.rest) }
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(ColorProvider(BackgroundDeep))
-            .cornerRadius(16.dp)
-            .padding(6.dp),
+            .background(ColorProvider(faceRest ?: face?.color ?: BackgroundDeep))
+            .cornerRadius(16.dp),
     ) {
+      // Glance cannot paint a rectangle to a fraction: the bar is a one-line picture stretched over the body, as a cell's is.
+      if (face?.fill != null && faceRest != null) androidx.glance.Image(
+          provider = androidx.glance.ImageProvider(widgetFillBitmap(face.fill!!.fill, face.color.toArgb(), faceRest.toArgb())),
+          contentDescription = null,
+          contentScale = androidx.glance.layout.ContentScale.FillBounds,
+          modifier = GlanceModifier.fillMaxSize(),
+      )
+      // what is written on the body reads on its colour (the rest colour is chosen to take the same tone)
+      val onBody = if (face != null) contrastingContentColor(face.color) else OnSurfaceWarm
+      Box(modifier = GlanceModifier.fillMaxSize().padding(6.dp)) {
         val cells = pwm?.let { flattenWidgetMetrics(it) }.orEmpty()
         if (cells.isEmpty()) {
             Box(
@@ -182,7 +200,7 @@ private fun WidgetContent(pwm: PanelWithMetrics?, repick: android.content.Intent
                 Text(
                     text  = (if (pwm != null) "Nothing on this tile to show.\n" else if (wasSet) "Its tile was deleted.\n" else "No tile chosen.\n") +
                         "Tap to pick another \u00b7 hold to remove",
-                    style = TextStyle(color = ColorProvider(OnSurfaceWarm.copy(alpha = 0.7f)), fontSize = 12.sp),
+                    style = TextStyle(color = ColorProvider(onBody.copy(alpha = 0.7f)), fontSize = 12.sp),
                 )
             }
             return@Box
@@ -210,7 +228,7 @@ private fun WidgetContent(pwm: PanelWithMetrics?, repick: android.content.Intent
                         text     = panelName,
                         maxLines = 1,
                         style    = TextStyle(
-                            color      = ColorProvider(OnSurfaceWarm.copy(alpha = 0.85f)),
+                            color      = ColorProvider(onBody.copy(alpha = 0.85f)),
                             fontSize   = 11.sp,
                             fontWeight = FontWeight.Medium,
                         ),
@@ -219,7 +237,7 @@ private fun WidgetContent(pwm: PanelWithMetrics?, repick: android.content.Intent
                     if (hidden > 0) {
                         Text(
                             text  = "+$hidden",
-                            style = TextStyle(color = ColorProvider(OnSurfaceWarm.copy(alpha = 0.5f)), fontSize = 10.sp),
+                            style = TextStyle(color = ColorProvider(onBody.copy(alpha = 0.5f)), fontSize = 10.sp),
                         )
                     }
                 }
@@ -239,8 +257,18 @@ private fun WidgetContent(pwm: PanelWithMetrics?, repick: android.content.Intent
                 }
             }
         }
+      }
     }
 }
+
+/**
+ * The face of a compound tile on the widget: null unless the tile has a look
+ * of its own (then the widget is drawn exactly as it always was).
+ */
+internal fun widgetCompoundFace(pwm: PanelWithMetrics): com.eumeter.ui.panel.CompoundFace? =
+    pwm.tileLook?.let { look ->
+        com.eumeter.ui.panel.compoundFace(look, pwm.panel.displayConfig, pwm.compoundSatisfied, pwm.compoundActiveThisPeriod)
+    }
 
 @Composable
 internal fun WidgetMetricCell(
@@ -251,7 +279,15 @@ internal fun WidgetMetricCell(
 ) {
     val saturation = owner?.metricSaturation?.get(metric.id)
     val active     = owner?.metricActiveThisPeriod?.get(metric.id) ?: true
+    // THE KINDS WHOSE COLOUR IS NOT THE GOAL'S (2026-12-08, second pass) are lit by their tile's own rule (ui-core
+    // faceLitOf): an alarm while armed, a reminder while one is armed, a to-do list by its ticks, a note while it
+    // has words, a timer at rest unlit. By the rule below an armed alarm stood unlit until it had rung that day.
+    val ownLit = com.eumeter.ui.panel.faceLitOf(
+        metric.inputType.name, metric.config,
+        owner?.latestEntries?.get(metric.id)?.takeIf { !it.isReset }?.valueText, saturation,
+    )
     val bg = when {
+        ownLit != null     -> lerp(metric.incompleteColor(), metric.completeColor(), ownLit)
         saturation != null -> lerp(metric.incompleteColor(), metric.completeColor(), saturation)
         active             -> metric.completeColor()
         else               -> metric.incompleteColor()
@@ -335,7 +371,8 @@ internal fun widgetValueText(
         val accum = cfg.optBoolean("accumulate", metric.inputType == Metric.InputType.INTEGER)
         val value = if (accum) owner?.periodTotals?.get(metric.id) ?: 0.0
                     else owner?.latestEntries?.get(metric.id)?.let { it.valueNumeric ?: it.valueInt?.toDouble() } ?: 0.0
-        val text  = if (value == value.toLong().toDouble()) value.toLong().toString() else "%.1f".format(value)
+        // the value itself, as the tile shows it ("%.1f" showed 0.04 as "0.0": 2026-12-08)
+        val text  = com.eumeter.ui.data.shownNumber(value)
         metric.unit?.let { "$text $it" } ?: text
     }
 
@@ -344,9 +381,11 @@ internal fun widgetValueText(
 
     Metric.InputType.SURVEY -> "survey ▸"
 
-    // The last duration logged.
+    // What its tile leads with (DurationPanelContent): the period's total when there is one, else the last
+    // duration logged. The widget used to show the last alone, so a tile at 1:30:00 sat beside a widget at 20:00.
     Metric.InputType.DURATION -> {
-        val secs = owner?.latestEntries?.get(metric.id)?.let { it.valueInt ?: it.valueNumeric?.toLong() }
+        val secs = owner?.periodTotals?.get(metric.id)?.toLong()?.takeIf { it > 0L }
+            ?: owner?.latestEntries?.get(metric.id)?.let { it.valueInt ?: it.valueNumeric?.toLong() }
         if (secs == null) "—" else {
             val h = secs / 3600; val m = (secs % 3600) / 60; val sec = secs % 60
             if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
@@ -390,9 +429,10 @@ internal fun widgetValueText(
     Metric.InputType.TODO -> {
         val lines = owner?.latestEntries?.get(metric.id)?.valueText?.lines()
         if (lines == null) "to-do ▸" else {
-            val open = com.eumeter.ui.note.parseTodoRows(lines)
-                .filterIsInstance<com.eumeter.ui.note.TodoTaskRow>().filter { !it.checked }
-            if (open.isEmpty()) "all done" else "${open.size} · " + open[0].label.replace(Regex("""[*`]"""), "").take(18)
+            val tasks = com.eumeter.ui.note.parseTodoRows(lines).filterIsInstance<com.eumeter.ui.note.TodoTaskRow>()
+            val open = tasks.filter { !it.checked }
+            // a list with no tasks in it is empty, not done
+            if (tasks.isEmpty()) "to-do ▸" else if (open.isEmpty()) "all done" else "${open.size} · " + open[0].label.replace(Regex("""[*`]"""), "").take(18)
         }
     }
 
@@ -416,7 +456,7 @@ internal fun widgetValueText(
     Metric.InputType.ROOM   -> ""
 }
 
-/** "07:30" today, "Thu 07:30" any other day — the alarm panel's rule. */
+/** "07:30" today, "Thu 07:30" within the week, "17 Dec 07:30" beyond — the alarm panel's rule (ui-core ringDayWord). */
 internal fun clockWithDay(at: Long, now: Long): String {
     val ring = java.util.Calendar.getInstance().apply { timeInMillis = at }
     val today = java.util.Calendar.getInstance().apply { timeInMillis = now }
@@ -424,8 +464,10 @@ internal fun clockWithDay(at: Long, now: Long): String {
         ring.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR)
     val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(at))
     // the clock hidden (eu-common HiddenClock): the widget shows the day, or "–:–"
-    if (com.eumeter.common.HiddenClock.hidden) return if (sameDay) com.eumeter.common.HiddenClock.DASH else java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(java.util.Date(at))
-    return if (sameDay) time else java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(java.util.Date(at)) + " " + time
+    // a weekday alone reads as the coming one: from a week away the date (2026-12-08, second pass)
+    val day = com.eumeter.ui.panel.ringDayWord(at, now) ?: java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(java.util.Date(at))
+    if (com.eumeter.common.HiddenClock.hidden) return if (sameDay) com.eumeter.common.HiddenClock.DASH else day
+    return if (sameDay) time else "$day $time"
 }
 
 internal fun Metric.widgetCellAction(): Action = when (inputType) {
@@ -482,7 +524,10 @@ class ToggleBooleanAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val metricId = parameters[METRIC_ID_PARAM] ?: return
         val entry    = widgetEntryPoint(context)
-        val latest   = entry.metricRepository().getLatestEntry(metricId)?.valueBool
+        // the answer that stands now, not the newest row (answerStandingNow): after a reset the widget shows nothing
+        // and the tap answers Yes
+        val latest   = com.eumeter.app.domain.answerStandingNow(
+            entry.metricRepository().getMetricById(metricId), entry.metricRepository().getLatestEntry(metricId))
         entry.logMetricEntry()(metricId = metricId, valueBool = !(latest ?: false))
         refreshAllWidgets(context)
     }
@@ -496,7 +541,9 @@ class IncrementAction : ActionCallback {
         val metric   = entry.metricRepository().getMetricById(metricId) ?: return
         val inc      = safeCfg(metric.config).optDouble("tapIncrement", 1.0)
         if (metric.inputType == Metric.InputType.INTEGER) {
-            entry.logMetricEntry()(metricId = metricId, valueInt = inc.toLong())
+            // at least one, as the tile's tap (PanelCard configTapIncrementInt): a step under 1 logged a 0 from the widget
+            // (2026-12-08, second pass)
+            entry.logMetricEntry()(metricId = metricId, valueInt = inc.toLong().coerceAtLeast(1L))
         } else {
             entry.logMetricEntry()(metricId = metricId, valueNumeric = inc)
         }

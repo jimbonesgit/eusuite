@@ -113,5 +113,14 @@ fun SliderOverlay(
     }
 }
 
+/**
+ * What the overlay logs is what it showed (2026-12-08, second pass): it printed one decimal and the hosts stored
+ * the pointer's exact Float widened (3.4568… under "3.5"), and for a whole number printed the nearest and stored
+ * the one below (3.6 read "4", logged 3; a range over 500 wide does not snap).
+ */
+fun sliderOverlayNumeric(value: Float): Double = sliderStored(value)
+fun sliderOverlayWhole(value: Float): Long = value.roundToInt().toLong()
+
+// One decimal while dragging, as it is logged (NumericPanelContent.sliderShown); a nought only for nought.
 private fun formatOverlayNumeric(v: Float): String =
-    if (v == v.toLong().toFloat()) v.toLong().toString() else "%.1f".format(v)
+    com.eumeter.ui.data.shownNumber(Math.round(v * 10.0) / 10.0, 1)

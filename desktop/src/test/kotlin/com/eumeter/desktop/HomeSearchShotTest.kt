@@ -43,14 +43,14 @@ class HomeSearchShotTest {
         }
         try {
             var now = 0L
-            repeat(30) { now += 16; Thread.sleep(8); scene.render(now * 1_000_000L) }
+            repeat(30) { now += 16; Thread.sleep(8); scene.render(now * 1_000_000L).close() }
             File(d, "home-search.png").writeBytes(scene.render((now + 1) * 1_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             // type a query
             "co".forEach { ch ->
                 scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(java.awt.event.KeyEvent(javax.swing.JPanel(), java.awt.event.KeyEvent.KEY_TYPED, now, 0, java.awt.event.KeyEvent.VK_UNDEFINED, ch)))
-                now += 16; scene.render(now * 1_000_000L)
+                now += 16; scene.render(now * 1_000_000L).close()
             }
-            repeat(20) { now += 16; Thread.sleep(8); scene.render(now * 1_000_000L) }
+            repeat(20) { now += 16; Thread.sleep(8); scene.render(now * 1_000_000L).close() }
             File(d, "home-search-typed.png").writeBytes(scene.render((now + 1) * 1_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         } finally { scene.close() }
     }

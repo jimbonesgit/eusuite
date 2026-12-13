@@ -82,6 +82,15 @@ class QuickAlarmTest {
 
     // ── Android's clock intents ──
 
+    // 2026-12-08, second pass: "Next: … in" and "Rings in" are one rule, up to the minute
+    @Test fun `how long until is the sum done from the clock`() {
+        val now = at(london, 2026, 11, 16, 23, 58) + 30_000L
+        assertEquals("7 h 32 min", QuickAlarm.gap(at(london, 2026, 11, 17, 7, 30), now))
+        assertEquals("Rings in " + QuickAlarm.gap(now + 90_000L, now), QuickAlarm.ringsIn(now + 90_000L, now))
+        assertEquals("1 min", QuickAlarm.gap(now + 1_000L, now))
+        assertEquals("under a minute", QuickAlarm.gap(now, now))
+    }
+
     @Test fun `set alarm with an hour is that time, minutes defaulting to nought`() {
         assertEquals(SystemAsk.Alarm("07:00"), SystemAsk.of(SystemAsk.SET_ALARM, hour = 7))
         assertEquals(SystemAsk.Alarm("07:45", "Bins", skipUi = true), SystemAsk.of(SystemAsk.SET_ALARM, hour = 7, minutes = 45, message = " Bins ", skipUi = true))

@@ -185,6 +185,8 @@ fun MultipleChoicePanelContent(
                     is PanelGestureEvent.AltOpen -> Unit  // "open aside" means nothing for a value panel
                     is PanelGestureEvent.Tap -> {
                         if (options.isNotEmpty()) showTapMenu = true
+                        // no fixed options, only "Other…": a tap did nothing at all, and the tile could not be answered (2026-12-09)
+                        else if (allowFreeEntry) showFreeTextDialog = true
                     }
                     is PanelGestureEvent.OverlayOpen -> {
                         // Per GESTURE_SPEC §2.3 the still-hold window between

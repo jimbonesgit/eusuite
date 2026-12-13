@@ -205,6 +205,8 @@ object Telling {
             // One slot per kind (per condition for conditions): newer news replaces older.
             nm.notify((a.kind + a.key.substringBefore('@')).hashCode().takeIf { a.kind == "condition" } ?: a.kind.hashCode(), n)
             store.markTold(a)
+            // eumeter's routines may start on a notice (docs/ROUTINES.md §11.1b): told only when one uses it, off this thread
+            runCatching { com.eumeter.seam.EuTriggers.fire(ctx, com.eumeter.euweather.core.WeatherTriggerOffers.fire(a, System.currentTimeMillis())) }
         }
     }
 }

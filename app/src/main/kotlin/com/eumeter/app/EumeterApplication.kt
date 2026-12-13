@@ -66,6 +66,8 @@ class EumeterApplication : Application() {
         // The day change hour, for the shared time code (random alarms draw
         // inside the person's own day).
         appScope.launch { settings.dayChangeTime.collect { com.eumeter.ui.time.DayStart.set(it) } }
+        // And the day the week begins on (a goal's weeks are the record's weeks).
+        appScope.launch { settings.weekStartDay.collect { com.eumeter.ui.time.DayStart.setWeekStart(it) } }
         appScope.launch {
             com.eumeter.app.domain.sync.SyncStamp.writerId = settings.getOrCreateInstallId()
             runCatching { syncDao.maxKnownStamp() }.getOrNull()
@@ -250,6 +252,28 @@ class EumeterApplication : Application() {
                 // or disarmed, a reminder edited (both live in the metric's
                 // config).
                 metricRepository.observeActive().map { },
+                // A RESET IS A CHANGE TOO, and no row need be written for it: a widget is a still picture, and
+                // with nothing redrawing it at the metric's reset it showed yesterday's value, lit, until the
+                // launcher's half-hourly redraw came round (2026-12-08). Once a minute, while the process
+                // lives, the reset times of the live metrics are asked whether one has passed since the last
+                // look; when one has, the widgets are redrawn. Wall clock against wall clock, so it holds
+                // through sleep. No alarm is set and no permission asked: with the process gone the
+                // launcher's own half-hourly redraw is all there is, and the picture is right when drawn.
+                kotlinx.coroutines.flow.flow {
+                    var looked = System.currentTimeMillis()
+                    while (true) {
+                        delay(60_000L)
+                        val now = System.currentTimeMillis()
+                        val anchors = runCatching {
+                            metricRepository.observeActive().first().mapNotNullTo(HashSet()) { m ->
+                                val cfg = com.eumeter.ui.model.ConfigCache.parse(m.config)
+                                if (com.eumeter.app.domain.effectiveResetMode(cfg, m.inputType) == "fixed") cfg.optString("periodResetAnchor", "04:00") else null
+                            }
+                        }.getOrDefault(emptySet<String>())
+                        if (anchors.any { com.eumeter.ui.time.periodAnchorMs(it, now) > looked }) emit(Unit)
+                        looked = now
+                    }
+                },
             ).collectLatest {
                 delay(500L)
                 runCatching { PanelWidget().updateAll(this@EumeterApplication) }

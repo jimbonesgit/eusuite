@@ -423,10 +423,22 @@ phone:**
   in `eusafe-ui/…/Parts.kt`): Lock now, the fingerprint switch (leads to
   where the 24 words are typed), Lock after, Clear copies after (20 s / 45 s /
   2 min, per device; no "never"), then "Open settings".
-- **Settings** is a front page of four rows: This phone/computer, Recovery
-  (the words, the drill, the folder, Recover.java), Family (what uses eusafe
-  on this device: filling in apps and browsers on the phone, eubrowser on the
-  desktop), Bring in passwords.
+- **Settings** (grouped 2026-12-07, F4; the family's `EuSettingsPages`, as
+  euview's; phone and desktop from the same `eusafe-ui/…/Settings.kt`;
+  compiled and unit-tested, not run on a device): one search field over a
+  first page of groups, each its own page. Nothing was removed and every row
+  keeps its words. In order: **This phone/computer** (PIN or passphrase,
+  fingerprint on the phone, Lock by itself after, Clear copies after: the
+  rows of the former page, in place), **Recovery** (the words, the drill,
+  the folder, Recover.java, in place), **Autofill** / **Filling in
+  eubrowser** (the platform's own section), **Bring in and export** (rows
+  leading to Bring in passwords, Export and, where there is one, Protect:
+  these stay the flows they were), **Look** (Theme, tones), **This vault**
+  ("About this vault", open, and "Remove eusafe from this …"). A search
+  result opens its group at that row. Back and Esc step out of a group or a
+  search first. A link to Settings › Recovery (home's banner, the end of
+  writing the words down) opens the settings at that group. What search
+  reads is `SettingsWords` (`SettingsSearchTest`).
 
 **First run, as built 2026-11-22 (U13–U16, U36–U43, U103–U106; compiled and
 unit-tested, not run on a device):** "usable and secure, not locking down a

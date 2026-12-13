@@ -131,6 +131,23 @@ change is Jim's call).
   (`badge`); its last tab closed in the host quits eumail (`back` with `close`); since §25 so does the host's window closing
   or the host quitting (eumail says eushell `ending` first, so its window is not seen on the way out); only the host
   crashing gives its window back. Tab labels in eumeter's type (Noto Sans Medium 12).
+- **Round of 2026-12-08** (Jim): Reply and Reply all side by side on every mail and at the foot (never hidden);
+  the Drafts count is plain muted figures, no amber pill, no bold (eumail-chrome.css, as junk); a right click in the
+  composer's text or subject brings a menu (spelling suggestions, Add to dictionary, Ignore, Cut/Copy/Paste/Select all;
+  EumailCompose.sys.mjs `textMenu`: the pane lives in the window's own document, which has no menu of its own); a PDF
+  attachment while lent to eubrowser goes to THAT browser's reader and downloads (`EumailPdf.sys.mjs`, the tab line's
+  `open {saved, name}`; pref `eumail.pdf.inHolder`); the reader's saved signatures are one set with eubrowser
+  (`scripts/mozilla/EuPdfSignatures.sys.mjs`, laid into both layers by their install.sh; the file
+  `$XDG_DATA_HOME/eu/pdf-signatures.json`; pref `eu.pdf.shareSignatures`). Tested headless: compose_test.py (spelling,
+  the PDF wrap in place), eubrowser's saved_pdf_test.py (the browser's half, the signatures). The hand-over itself,
+  eumail to a real eubrowser, has NOT been run end to end.
+- **Later on 2026-12-08** (Jim): **a mail with no formatting was SENT AS ONE RUN-ON LINE** ("no linebreaks, making me
+  look like a fool … some emails it worked some didn't"): `deliver` swapped the body for plain text when Thunderbird's
+  "Auto" chose plain, and Thunderbird, composing in HTML, read that text as HTML. The body now always stays the pane's
+  HTML and `params.format` says HTML outright; Thunderbird makes the plain text itself. "Plain text only" had the same
+  fault. The pane's own plain text (`plainOf`) no longer doubles blank lines. Pinned by compose_test.py: three mails
+  queued to the Outbox and read back as bytes. **To/Cc suggestions**: one person's addresses stand together, the one
+  last used first, and an address long unused no longer leads on old volume (`EumailSearch.sys.mjs` `rankPeople`).
 - **How new mail arrives** (Jim 2026-12-01: "transparent and editable, easy to find"): the gear's section of that
   name shows each account's line in plain words; each line is a submenu that changes it on the spot (push on/off for IMAP,
   only when asked, or every 1/5/10/15/30/60 minutes) with the account's full server settings one click away
@@ -225,6 +242,36 @@ change is Jim's call).
   again (window wider, tab given back) it is exactly its kept width; Thunderbird's least widths scale down below a 1000 px
   tab (14 / 30 / 30 %). Nothing written to xulstore (Thunderbird still writes only on a drag). `eumail.panes.fit` false:
   Thunderbird's own. Measured headless + live at 1900/1240/900/lent 1000 → given back: no overflow, exact restore.
+- **The split is the person's, as shares of the width** (2026-12-07, Jim: "way wack compared to where id last left it …
+  the problem was not fixed"): the 12-04 fit only kept the panes inside the window. Thunderbird keeps folders and mail as
+  PIXELS, so a split set in one window size is a different split in every other (own window ↔ a tab of eubrowser).
+  EumailPanes `keep` records what is seen when a splitter is let go as shares of the tab's width (`eumail.panes.shape`),
+  `lay` lays them at load and at every width (through the splitters' own `width`; xulstore never written by us). No share
+  yet: Thunderbird's pixels stand unless they leave the list under a fifth of the tab. `ui_test.py` checks three sizes.
+- **A single key while lent does nothing until eumail was touched** (2026-12-07, Jim: opened in eubrowser it "randomly
+  popped up the compose editor"): not reproduced; the only unasked way to a pane is Gmail's key `c` landing in eumail's
+  window while the person types for the host. EumailUi `keys`: lent, single keys act only after a click in eumail or a
+  moving key since the keyboard came to it; a held key never repeats a command. Own window: unchanged.
+- **A mail in another language is translated** (2026-12-07, docs/EUMAIL.md §14; Jim: "bake in auto-translate"):
+  `layer/ui/EumailTranslate.sys.mjs`, per about:message. The engine's own translator (Firefox's, shipped but off in
+  Thunderbird), on this computer; a line under the header (Show original · Never translate <language>);
+  `eumail.translate` auto | ask | off, the gear's "Mails in another language". The language lists and files come
+  from Mozilla through eumail's own `source()` (HTTPS, size + SHA-256; Mozilla's signature on the lists NOT
+  checked), kept in `<profile>/eumail-translate/`. `tests/translate_test.py` (stand-in servers). Every other
+  test sets `eumail.translate` off: **no test may fetch from Mozilla**, but for `tests/translate_real_test.py`
+  (one real German → English translation; by hand, with Jim's word: run once 2026-12-07, it worked, 2.7 s
+  with the fetch of 23 MB).
+  **The phone has it too** (same day, §14.1; Jim: "phone should also have translation in eumail"): the same
+  engine (Mozilla's Bergamot) in a web view no window holds, the same lists and files from Mozilla (size +
+  SHA-256; signature NOT checked), a line above the mail, default **offer** (not translate: 20–60 MB a
+  language, perhaps on mobile data). `android/layer/assets/eumail-translate/bergamot-translator.js` is
+  Mozilla's file, whole, from the desktop engine's omni.ja (Thunderbird 161.0): **renew it together with
+  `EumailTranslateCore.WASM_MAJOR` / `MODEL_MAJOR`** (the glue and the binary must be of one major version).
+- **A mail sent reads as an ordinary Thunderbird mail** (2026-12-07, docs/EUMAIL.md §15; Jim: "sent mail from eumail
+  wont be identified as weird by receivers in any way"): **nothing of ours may show in a mail that leaves** — no header,
+  no program name, no markup. `EumailUi.sys.mjs` `sentAsThunderbird` puts `User-Agent: Mozilla Thunderbird` back (the
+  windows' brand had made it "eumail"); `ui_test.py` checks every mail its stand-in server receives. Phone: upstream's
+  message builder is untouched; a mail sent later is dated when it goes (`EumailSendLater.freshDate`).
 - **eumail as any family app's tab** (2026-11-29, docs/SHARED_TABS.md §14): the same door speaks the
   family's tab words (eu-desk TabWire), so the main window can be laid into any family app's strip;
   the gear's "Move to <app>"; eu-desk TabDoor and eubrowser name `eumail-tabs.sock` as eumail's door for tabs.
@@ -285,7 +332,9 @@ change is Jim's call).
 |---|---|
 | `fetch.sh` | Fetches/moves Thunderbird for Android's source beside the repo (newest release tag, or the one named). |
 | `android/apply.py` | **The layer.** Resets the tree to upstream, then: app id `com.eumeter.eumail`, name, client name sent to servers, the family colours (XML overlay + Compose patch), the family seam provider + links, the placeholder mark. Each change named and marked LAYER-ONLY or PATCH in its docstring. |
-| `android/layer/` | The layer's own files: `kotlin/EumailFamilyProvider.kt` (the seam: accounts, inbox, search; read / unread since v2), `kotlin/EumailLinkActivity.kt` (eu://eumail/thread, reply, compose), `kotlin/EumailOAuthConfigurationFactory.kt` (sign-in through eumail's own clients), `kotlin/EumailDeleteUndo.kt` + `EumailDeleteSnackbar.kt` (undo for every delete), `kotlin/EumailCheckLine.kt` (the drawer's "how new mail arrives"), `kotlin/EumailSendLater.kt` + `EumailComposeSendLater.kt` + `EumailScheduledMenu.kt` (send later; undo send lives in EumailDeleteUndo), `res-ui/`, `res-drawer/` (their texts, en/de/fr/ja), the placeholder mark. |
+| `android/layer/` | The layer's own files: `kotlin/EumailFamilyProvider.kt` (the seam: accounts, inbox, search; read / unread since v2), `kotlin/EumailLinkActivity.kt` (eu://eumail/thread, reply, compose), `kotlin/EumailOAuthConfigurationFactory.kt` (sign-in through eumail's own clients), `kotlin/EumailDeleteUndo.kt` + `EumailDeleteSnackbar.kt` (undo for every delete), `kotlin/EumailCheckLine.kt` (the drawer's "how new mail arrives"), `kotlin/EumailSendLater.kt` + `EumailComposeSendLater.kt` + `EumailScheduledMenu.kt` (send later; undo send lives in EumailDeleteUndo), `kotlin/EumailTranslateLine.kt` (the line above a mail in another language, the setting) + `EumailTranslateEngine.kt` (the translator in a hidden web view) + `EumailTranslateCore.kt` (Mozilla's lists, which files, the checks; plain Kotlin) + `EumailZstd.kt` (unpacks Mozilla's files; plain Kotlin) + `assets/eumail-translate/` (the engine's page; `bergamot-translator.js` is Mozilla's, MPL-2.0), `kotlin/EumailSignInFacts.kt` (which providers want an app password, the words shown; plain Kotlin) + `EumailSignIn.kt` (what the server last said, per account) + `EumailSignInNotice.kt` (the line under the mail screen's top bar: "Couldn't sign in to …", Check password, Try again) + `EumailAppPasswordHint.kt` (the line under a password field), `kotlin/EumailReplyButtons.kt` (Reply all beside Reply in a mail's header), `kotlin/EumailQuietBadge.kt` (Drafts' count, muted), `res-ui/`, `res-drawer/`, `res-server/` (their texts, en/de/fr/ja; `res-ui/layout/` the notice), the placeholder mark. |
+| `android/tests/translate_test.sh` | Checks the translator's plain parts on this computer (`TranslateTest.kt`: 75 checks; stand-in servers on 127.0.0.1, the unpacker against the `zstd` program), `worker.js` against a stand-in translator (`worker_selftest.js`: 12) and the page's scripts' syntax. No Gradle run, no phone, **nothing asked of Mozilla**. |
+| `android/tests/signin_test.sh` | Checks `EumailSignInFacts.kt` on this computer (`SignInTest.kt`: 25 checks). No Gradle run, no phone, **nothing asked of any mail provider**. |
 | `android/oauth-clients.properties` | eumail's own OAuth client ids and return addresses (public values; empty = that provider asks for a password). docs/EUMAIL.md §10.1. |
 | `android/build.sh` | Lays the layer, builds Thunderbird's release, signs with the family key → `android/out/eumail.apk`. |
 | `desktop/install.sh` | Installs the desktop eumail (engine, layer, launcher, icon, menu entry). |
@@ -305,6 +354,38 @@ doc comment and in eumessages' `MailView.kt`, which reads it). Opening,
 replying and writing are eu:// links. eumessages keeps no copy of mail.
 
 ## State
+
+2026-12-08 (phone; docs/EUMAIL.md §17): **never a lone Outbox without a word** (Jim: "I just see outbox, no actual
+mail"): an account whose folder list was never fetched has only its local Outbox, and upstream says why only in a
+system notification or the log. Now the mail screen says it ("Couldn't sign in to <account>: <the server's words>",
+Check password, Try again; Google's app password said at the notice and under every password field). **Reply and
+Reply all side by side** in a mail's header; **Drafts' count muted**; "How new mail arrives" names notifications off
+and battery saving. Upstream lines: MessagingController +5, MessageHeader.java +2, MessageViewFragment 1 changed,
+FolderListItem +1, the two server forms +1 each, setup's password step +4. Laid on THUNDERBIRD_25_0 (twice,
+identical); every changed module and the app module compile and their resources link (offline, JDK 21);
+`tests/signin_test.sh` 25 passed. **App NOT assembled this round** (5.5 GB free, swap full: `out/eumail.apk` is
+still 2026-12-07's, without this); nothing seen on a phone; the cause of Jim's own lone Outbox is read, not proved.
+Google / Microsoft sign-in without a password still waits for his OAuth clients (§10.1).
+**Assembled later that day** (`out/eumail.apk`, 2026-12-08): upstream's own snapshot library
+`net.thunderbird.components.core:outcome:0.1.0-SNAPSHOT` had aged off Sonatype's snapshots, and the failed online
+look-up also made Gradle forget its cached copy. `build.sh` now takes `EUMAIL_GRADLE_ARGS` (e.g. `--offline
+--max-workers=2`) and `EUMAIL_KEPT_SNAPSHOTS` (a Maven folder of such libraries, offered first through
+`kept-snapshots.init.gradle`; the copy saved from the cache is at `~/.gradle/eumail-kept-snapshots`). Built with both
+set, JDK 21, `GRADLE_OPTS=-Dorg.gradle.jvmargs=-Xmx5g`. A plain `build.sh` fails until upstream republishes or the
+pin moves (`install-phone.sh` never rebuilds eumail: it installs the APK last built).
+
+2026-12-07 (later): **sent mail reads as ordinary mail** (docs/EUMAIL.md §15): desktop `User-Agent` is
+Thunderbird's own again (`ui_test.py` passes with the new check on every sent mail); phone: a mail sent later is
+dated when it goes (compiled, not run). **One real translation run on the desktop** (worked). The phone's
+translator parts pass against the real files it fetched (`android/tests/real_files_test.sh`, nothing asked of a
+server; in node, not a web view). **Phone app assembled** (`android/out/eumail.apk`); still never run on a phone
+by us.
+
+2026-12-07 (phone): **a mail in another language is translated** (docs/EUMAIL.md §14.1): four layer files
+beside the message view, the engine's page as assets, texts en/de/fr/ja, three one-line upstream edits. Laid
+on THUNDERBIRD_25_0; `:legacy:ui:legacy` compiles (release, offline) and its assets merge;
+`android/tests/translate_test.sh` passes (75 + 12 checks). **App not assembled, never run on a phone, no real
+translation ever run** (Mozilla's files may not be fetched by a test); the line was never seen.
 
 2026-11-24 (desktop): **conversation view of our own**
 (`layer/ui/EumailConversation.sys.mjs` + `conversation.css`; each open mail is

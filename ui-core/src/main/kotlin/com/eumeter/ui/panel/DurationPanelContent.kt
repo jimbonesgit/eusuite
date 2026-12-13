@@ -138,13 +138,7 @@ private fun DurationInputDialog(
 ) {
     var valueText by remember { mutableStateOf("") }
     var unit      by remember { mutableStateOf("min") }
-    val secs: Long? = valueText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }?.let {
-        when (unit) {
-            "sec" -> it
-            "hr"  -> it * 3600.0
-            else  -> it * 60.0
-        }.toLong()
-    }
+    val secs: Long? = typedDurationSecs(valueText, unit)
     AlertDialog(
         onDismissRequest = onDismiss,
         title            = { Text(title) },
@@ -188,3 +182,17 @@ private fun DurationInputDialog(
         dismissButton    = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
+
+/**
+ * A typed duration in seconds: [text] in "sec", "hr" or (anything else) minutes, to the NEAREST second, null
+ * when it is not a length. It was cut off (2026-12-08, second pass): 4.1 min is 245.99999999999997 as a double
+ * and was logged as 245 s (04:05) where the person typed 04:06.
+ */
+internal fun typedDurationSecs(text: String, unit: String): Long? =
+    text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 && !it.isInfinite() }?.let {
+        Math.round(when (unit) {
+            "sec" -> it
+            "hr"  -> it * 3600.0
+            else  -> it * 60.0
+        })
+    }?.takeIf { it > 0L }

@@ -230,6 +230,7 @@ fun PanelCard(
             periodCount    = panelWithMetrics.periodCounts[metrics[0].id] ?: 0,
             goalSatisfied  = panelWithMetrics.metricSatisfied[metrics[0].id],
             goalSaturation = panelWithMetrics.metricSaturation[metrics[0].id],
+            goalProgress   = panelWithMetrics.metricProgress[metrics[0].id],
             fill           = panelWithMetrics.metricFill[metrics[0].id],
             activeThisPeriod = panelWithMetrics.metricActiveThisPeriod[metrics[0].id] ?: true,
             onTapBoolean      = onTapBoolean,
@@ -365,17 +366,10 @@ private fun CompoundSlidingPanel(
     val ownLook = panelWithMetrics.tileLook
     val ownFill = ownLook?.fill?.let { TileFillLook(it, com.eumeter.ui.theme.TileGround.unlit) }
     val bgColor by animateColorAsState(
-        targetValue   = compoundTileColor(ownLook, own = satisfiedColor, unlit = com.eumeter.ui.theme.TileGround.unlit, plain = when {
-            partialIllumination -> when {
-                !panelWithMetrics.compoundSatisfied          -> com.eumeter.ui.theme.TileGround.unlit
-                panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
-                else -> lerp(com.eumeter.ui.theme.TileGround.unlit, satisfiedColor, 0.30f)
-            }
-            else -> when {
-                panelWithMetrics.compoundActiveThisPeriod -> satisfiedColor
-                else                                      -> com.eumeter.ui.theme.TileGround.unlit
-            }
-        }),
+        targetValue   = compoundTileColor(ownLook, own = satisfiedColor, unlit = com.eumeter.ui.theme.TileGround.unlit, plain = compoundPlainColor(
+            partialIllumination, panelWithMetrics.compoundSatisfied, panelWithMetrics.compoundActiveThisPeriod,
+            unlit = com.eumeter.ui.theme.TileGround.unlit, own = satisfiedColor,
+        )),
         animationSpec = tween(300),
         label         = "compound_bg",
     )
@@ -554,6 +548,7 @@ private fun CompoundSlidingPanel(
                             periodCount       = panelWithMetrics.periodCounts[item.metric.id] ?: 0,
                             goalSatisfied     = panelWithMetrics.metricSatisfied[item.metric.id],
                             goalSaturation    = panelWithMetrics.metricSaturation[item.metric.id],
+                            goalProgress      = panelWithMetrics.metricProgress[item.metric.id],
                             fill              = panelWithMetrics.metricFill[item.metric.id],
                             activeThisPeriod  = panelWithMetrics.metricActiveThisPeriod[item.metric.id] ?: true,
                             onTapBoolean      = onTapBoolean,
@@ -1116,28 +1111,21 @@ internal fun CompoundFrontFace(
         it.inputType == PanelInputType.NUMERIC || it.inputType == PanelInputType.INTEGER
     }
     val allIntegerMetrics = numericMetrics.isNotEmpty() && numericMetrics.all { it.inputType == PanelInputType.INTEGER }
-    val numericAggregate: Double? = if ((frontNumericMode == "sum" || frontNumericMode == "average") &&
-        numericMetrics.isNotEmpty()) {
-        val sum = if (frontNumericMode == "sum") {
-            numericMetrics.sumOf { m ->
-                panelWithMetrics.periodTotals[m.id] ?: 0.0
-            }
-        } else {
-            // "average" mode: accumulate metrics contribute their period total;
-            // non-accumulate metrics contribute their latest entry value.
-            numericMetrics.sumOf { m ->
-                val mAccum = try { JSONObject(m.config ?: "{}").optBoolean("accumulate", m.inputType == PanelInputType.INTEGER) } catch (_: Exception) { m.inputType == PanelInputType.INTEGER }
-                if (mAccum) {
-                    panelWithMetrics.periodTotals[m.id] ?: 0.0
-                } else {
-                    panelWithMetrics.latestEntries[m.id]?.valueNumeric
-                        ?: panelWithMetrics.latestEntries[m.id]?.valueInt?.toDouble()
-                        ?: 0.0
-                }
-            }
-        }
-        if (frontNumericMode == "average") sum / numericMetrics.size else sum
-    } else null
+    // ONE VALUE PER MEMBER, the one its own tile shows, for both modes (audit, 2026-12-07). A member that adds up
+    // gives its period total (0 when nothing happened); a member whose value HOLDS gives that value, or nothing
+    // when it has none. Sum used to add up every entry of a holding member (two weigh-ins of 72 made 144) while
+    // average took its latest, and average counted a member with no value as 0 (6, 8 and nothing read 4.7).
+    val memberValues: List<Double> = numericMetrics.mapNotNull { m ->
+        val mAccum = try { JSONObject(m.config ?: "{}").optBoolean("accumulate", m.inputType == PanelInputType.INTEGER) } catch (_: Exception) { m.inputType == PanelInputType.INTEGER }
+        if (mAccum) panelWithMetrics.periodTotals[m.id] ?: 0.0
+        else panelWithMetrics.latestEntries[m.id]?.let { it.valueNumeric ?: it.valueInt?.toDouble() }
+    }
+    val numericAggregate: Double? = when {
+        numericMetrics.isEmpty() -> null
+        frontNumericMode == "sum" -> memberValues.sum()
+        frontNumericMode == "average" -> memberValues.takeIf { it.isNotEmpty() }?.average()
+        else -> null
+    }
 
     val satisfiedColor = remember(displayConfig) {
         try { parseColorOrDefault(JSONObject(displayConfig).optString("colorHex", ""), AmberGlow) }
@@ -1152,17 +1140,10 @@ internal fun CompoundFrontFace(
     val ownLook = panelWithMetrics.tileLook
     val ownFill = ownLook?.fill?.let { TileFillLook(it, com.eumeter.ui.theme.TileGround.unlit) }
     val bgColor by animateColorAsState(
-        targetValue   = compoundTileColor(ownLook, own = satisfiedColor, unlit = com.eumeter.ui.theme.TileGround.unlit, plain = when {
-            partialIllumination -> when {
-                !panelWithMetrics.compoundSatisfied          -> com.eumeter.ui.theme.TileGround.unlit
-                panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
-                else -> lerp(com.eumeter.ui.theme.TileGround.unlit, satisfiedColor, 0.30f)
-            }
-            else -> when {
-                panelWithMetrics.compoundActiveThisPeriod -> satisfiedColor
-                else                                      -> com.eumeter.ui.theme.TileGround.unlit
-            }
-        }),
+        targetValue   = compoundTileColor(ownLook, own = satisfiedColor, unlit = com.eumeter.ui.theme.TileGround.unlit, plain = compoundPlainColor(
+            partialIllumination, panelWithMetrics.compoundSatisfied, panelWithMetrics.compoundActiveThisPeriod,
+            unlit = com.eumeter.ui.theme.TileGround.unlit, own = satisfiedColor,
+        )),
         animationSpec = tween(300),
         label         = "compound_front_bg",
     )
@@ -1288,7 +1269,7 @@ internal fun CompoundFrontFace(
                     // with its data, not with the word "Sum".
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text       = if (allIntegerMetrics) Math.round(numericAggregate).toString() else formatCompoundValue(numericAggregate),
+                            text       = if (allIntegerMetrics && frontNumericMode != "average") Math.round(numericAggregate).toString() else formatCompoundValue(numericAggregate, if (frontNumericMode == "average") 2 else 4),
                             style      = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color      = contentColor,
@@ -1313,7 +1294,7 @@ internal fun CompoundFrontFace(
                             else formatCompoundValue(total)
                         } else null
                     } else {
-                        compoundFrontValueStr(entry)
+                        compoundFrontValueStr(entry, metric.inputType, panelWithMetrics.periodTotals[metric.id])
                     }
                     val showValue = try { JSONObject(metric.config ?: "{}").optBoolean("showValue", true) } catch (_: Exception) { true }
                     Row(
@@ -1420,7 +1401,7 @@ internal fun CompoundFrontFace(
                                     else formatCompoundValue(t)
                                 } else null
                             } else {
-                                compoundFrontValueStr(childEntry)
+                                compoundFrontValueStr(childEntry, childMetric.inputType, childPwm.periodTotals[childMetric.id])
                             }
                             val childShowValue = try { JSONObject(childMetric.config ?: "{}").optBoolean("showValue", true) } catch (_: Exception) { true }
                             Row(
@@ -1570,6 +1551,8 @@ internal fun SingleMetricPanel(
     /** Rendered goal saturation [0,1] with DIM_FACTOR already applied. Non-null iff a goal is
      *  configured. Threaded down to each panel content composable for continuous colour lerp. */
     goalSaturation   : Float? = null,
+    /** The goal's progress without the dim, where the colour is dimmed: for a face that prints the level (2026-12-08). */
+    goalProgress     : Float? = null,
     /** The tile's fill, when its person turned one on (docs/TILE_COLOUR_CHANNELS.md). */
     fill             : com.eumeter.ui.model.TileFill? = null,
     onOpenNote: (metricId: Long) -> Unit = {},
@@ -1747,7 +1730,7 @@ internal fun SingleMetricPanel(
             // A tile that only shows (WidgetKind.INFO) has a face of its own: no icon, no tap.
             if (isInfoTile(metric.config)) InfoTileContent(
                 metric = metric, displayConfig = displayConfig, goalSaturation = goalSaturation,
-                onLongPress = onLongPress, modifier = modifier,
+                onLongPress = onLongPress, modifier = modifier, goalProgress = goalProgress,
             ) else WidgetPanelContent(
                 metric = metric, displayConfig = displayConfig, onLongPress = onLongPress, modifier = modifier,
                 single = singleCell, periodTotal = periodTotal,
@@ -1783,10 +1766,20 @@ internal fun SingleMetricPanel(
     }
 }
 
-private fun formatCompoundValue(v: Double): String =
-    if (v == v.toLong().toDouble()) v.toLong().toString() else "%.1f".format(v)
+// The value itself ("%.1f" showed 0.04 as "0.0": 2026-12-08). [decimals] is fewer for a figure that was
+// worked out and never entered (an average), whose decimals run on.
+private fun formatCompoundValue(v: Double, decimals: Int = 4): String = com.eumeter.ui.data.shownNumber(v, decimals)
 
-private fun compoundFrontValueStr(entry: PanelEntry?): String? = when {
+// A LENGTH OF TIME IS WRITTEN AS ONE (2026-12-08, second pass). A duration's row on a compound face printed its
+// seconds as a bare number ("3725" beside a tile of its own reading 1:02:05), and only the last one logged where
+// its tile leads with the period's total; a timer's row printed the seconds of its last run the same way.
+internal fun compoundFrontValueStr(entry: PanelEntry?, type: PanelInputType? = null, periodTotal: Double? = null): String? = when {
+    // what the duration's own tile leads with (DurationPanelContent): the period's total when there is one, else the last
+    type == PanelInputType.DURATION ->
+        (periodTotal?.toLong()?.takeIf { it > 0L } ?: entry?.let { it.valueInt ?: it.valueNumeric?.toLong() })
+            ?.let { com.eumeter.ui.time.formatDurationSecs(it) }
+    // a timer's row is its last run, as a length
+    type == PanelInputType.TIMER && entry?.valueInt != null -> com.eumeter.ui.time.formatTimerClock(entry.valueInt)
     entry?.valueNumeric != null -> formatCompoundValue(entry.valueNumeric)
     entry?.valueInt     != null -> "${entry.valueInt}"
     entry?.valueBool    != null -> null  // booleans rendered as dot, not text

@@ -423,12 +423,12 @@ object EusyncCall {
         val ago = if (c.lastSyncAt > 0L) {
             val mins = (System.currentTimeMillis() - c.lastSyncAt) / 60_000L
             when {
-                mins < 1 -> "carried just now"
-                mins < 60 -> "carried $mins min ago"
-                mins < 48 * 60 -> "carried ${mins / 60} h ago"
-                else -> "carried ${mins / (60 * 24)} days ago"
+                mins < 1 -> "synced just now"
+                mins < 60 -> "synced $mins min ago"
+                mins < 48 * 60 -> "synced ${mins / 60} h ago"
+                else -> "synced ${mins / (60 * 24)} days ago"
             }
-        } else "not carried yet"
+        } else "not synced yet"
         // the clock hidden (EuClock): under two days, how long ago is the hour
         val coarse = c.lastSyncAt <= 0L || System.currentTimeMillis() - c.lastSyncAt >= 48 * 3_600_000L
         return "Shared through eusync on $where \u2014 $role" + com.eumeter.look.EuClock.ago(" \u00B7 $ago", coarse = coarse)

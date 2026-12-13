@@ -75,7 +75,16 @@ object EuApps {
     /** eubooks (docs/EUBOOKS.md, 2026-11-27): the reader for the person's own books, and their Kindle highlights. Phone and desktop. */
     val EUBOOKS = App("eubooks", "com.eumeter.eubooks", "eubooks", "reader for your own books, with your Kindle highlights", motto = "know thy library")
 
-    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS)
+    /**
+     * eucalendar (docs/EUCALENDAR.md, 2026-12-08): the family's calendar. Calendar files (.ics) from any service
+     * and, on the phone, the calendars already on the device, in one shared space with its own events. No internet.
+     */
+    val EUCALENDAR = App("eucalendar", "com.eumeter.eucalendar", "eucalendar", "calendar: your own events and every calendar you bring in, in one place", motto = "know thy days")
+
+    /** eustudio (docs/EUSTUDIO.md): making music from nothing. Desktop since 2026-12-04, phone since 2026-12-09 (one studio, compiled by both). */
+    val EUSTUDIO = App("eustudio", "com.eumeter.eustudio", "eustudio", "making music from nothing: tap a beat, hum a tune, draw a sound", motto = "know thy sounds")
+
+    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO)
 
     /**
      * NAMES APPS HAD BEFORE A RENAME → the name now (Jim, 2026-11-22: eulock → eusafe, euclock → eutime).

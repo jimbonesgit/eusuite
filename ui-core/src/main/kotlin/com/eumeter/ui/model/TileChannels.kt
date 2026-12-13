@@ -276,10 +276,17 @@ data class TileChannels(
  * dim state and all, on both platforms' engines.
  */
 data class TileGoalBase(
-    /** Render-ready goal saturation; null when the metric has no goal. */
+    /** Render-ready goal saturation (a COLOUR: dimmed when met but not yet done this period); null when the metric has no goal. */
     val saturation: Float?,
     val met: Boolean,
     val activeThisPeriod: Boolean,
+    /**
+     * The goal's progress as it is, without the dim. "Goal progress" as an
+     * ingredient is this number wherever it is drawn as a length or printed;
+     * only the colour channel reads the dimmed one (2026-12-08: a met goal's
+     * bar stood at 85% and the editor said "Now at 85%").
+     */
+    val progress: Float? = saturation,
 )
 
 /**
@@ -334,12 +341,15 @@ private fun lookOf(channels: TileChannels, eval: TileEval): TileLook? {
             // Following the goal is the engine's own value, "no goal" included
             // (the tile's activity colour), so this setting is exactly today.
             ch.follow == TileSource.Goal -> null
-            else -> eval.of(ch.follow)
+            else -> eval.of(ch.follow, colour = true)
         }
     }
     val fill = channels.fill?.takeIf { it.on }?.let { TileFill(eval.of(it.follow), it.from) }
     if (saturation == null && fill == null) return null
-    return TileLook(saturation = saturation, fill = fill)
+    // The colour's level without the dim, where the dim changed it: the figure an information tile prints.
+    val progress = channels.saturation?.takeIf { it.on && it.follow != TileSource.Goal }
+        ?.let { eval.of(it.follow) }?.takeIf { it != saturation }
+    return TileLook(saturation = saturation, fill = fill, progress = progress)
 }
 
 private class TileEval(
@@ -356,8 +366,14 @@ private class TileEval(
     private val period: PeriodStart by lazy { tilePeriodStart(cfg, now) }
     private val inPeriod: List<PanelEntry> by lazy { user.filter { period.contains(it.timestamp, it.tzOffsetMin) } }
 
-    fun of(s: TileSource): Float = when (s) {
-        TileSource.Goal         -> base.saturation ?: if (base.activeThisPeriod) 1f else 0f
+    /**
+     * What the ingredient reads now. [colour] is said only by the colour
+     * channel: there "goal progress" keeps the goal's dim, as the tile's own
+     * colour does; everywhere else (the bar, a printed figure) it is the
+     * progress itself (2026-12-08).
+     */
+    fun of(s: TileSource, colour: Boolean = false): Float = when (s) {
+        TileSource.Goal         -> (if (colour) base.saturation else base.progress) ?: if (base.activeThisPeriod) 1f else 0f
         TileSource.GoalMet      -> if (base.met) 1f else 0f
         is TileSource.Expr      -> expr(s.expr)
         TileSource.PeriodPassed -> periodPassed()
@@ -367,12 +383,12 @@ private class TileEval(
         is TileSource.Count     -> ratio(inPeriod.size.toDouble(), s.target)
         TileSource.Active       -> if (inPeriod.isNotEmpty()) 1f else 0f
         TileSource.Full         -> 1f
-        is TileSource.Of        -> other(s)
-        is TileSource.AllOf     -> s.of.minOfOrNull { of(it) } ?: 0f
-        is TileSource.AnyOf     -> s.of.maxOfOrNull { of(it) } ?: 0f
-        is TileSource.Mean      -> if (s.of.isEmpty()) 0f else s.of.sumOf { of(it).toDouble() }.toFloat() / s.of.size
-        is TileSource.Times     -> if (s.of.isEmpty()) 0f else s.of.fold(1f) { acc, x -> acc * of(x) }
-        is TileSource.Reversed  -> 1f - of(s.of)
+        is TileSource.Of        -> other(s, colour)
+        is TileSource.AllOf     -> s.of.minOfOrNull { of(it, colour) } ?: 0f
+        is TileSource.AnyOf     -> s.of.maxOfOrNull { of(it, colour) } ?: 0f
+        is TileSource.Mean      -> if (s.of.isEmpty()) 0f else s.of.sumOf { of(it, colour).toDouble() }.toFloat() / s.of.size
+        is TileSource.Times     -> if (s.of.isEmpty()) 0f else s.of.fold(1f) { acc, x -> acc * of(x, colour) }
+        is TileSource.Reversed  -> 1f - of(s.of, colour)
     }.let { if (it.isNaN()) 0f else it.coerceIn(0f, 1f) }
 
     /**
@@ -380,11 +396,11 @@ private class TileEval(
      * config, entries and goal. A metric this device cannot see (not on any
      * tile here, deleted) reads as empty rather than guessed.
      */
-    private fun other(s: TileSource.Of): Float {
+    private fun other(s: TileSource.Of, colour: Boolean): Float {
         val w = world ?: return 0f
         val m = w.metricOfUid(s.metricUid) ?: return 0f
         val base = w.baseOf(m.id) ?: TileGoalBase(null, met = false, activeThisPeriod = false)
-        return TileEval(m, ConfigCache.parse(m.config), w.entriesOf(m.id), base, now, evaluator, w).of(s.of)
+        return TileEval(m, ConfigCache.parse(m.config), w.entriesOf(m.id), base, now, evaluator, w).of(s.of, colour)
     }
 
     private fun ratio(v: Double, target: Double): Float =
@@ -406,13 +422,14 @@ private class TileEval(
      * How far through the period now is. A fixed reset runs from its last
      * anchor to its next; a rolling window has no start of its own, so it is
      * measured from the last entry; a metric that never resets is measured
-     * over the day (the family's 04:00 day).
+     * over the record's day (its day-change time; "04:00" was written here
+     * whatever the record said, until 2026-12-07).
      */
     private fun periodPassed(): Float {
         val mode = cfg.optString("resetMode", "").ifEmpty { cfg.optString("periodMode", "fixed") }
         return when (mode) {
             "fixed", "none", "never" -> {
-                val anchor = if (mode == "fixed") cfg.optString("periodResetAnchor", "04:00") else "04:00"
+                val anchor = if (mode == "fixed") cfg.optString("periodResetAnchor", "04:00") else com.eumeter.ui.time.DayStart.anchor
                 val start = periodAnchorMs(anchor, now)
                 val end = nextAnchorMs(anchor, now) ?: (start + 86_400_000L)
                 if (end <= start) 0f else ((now - start).toDouble() / (end - start)).toFloat()
@@ -437,6 +454,11 @@ private class TileEval(
             defaultWindowMs = now - window.cutoff,
             ownerResetByWallClock = reset.byWallClock,
             defaultWindowByWallClock = window.byWallClock,
+            // The metric's own facts and the record's day and week, as the
+            // engine gives them to the goal itself (2026-12-07).
+            owner = goalFactsOf(cfg, metric.config, metric.inputType, entries, now),
+            dayStartMinute = com.eumeter.ui.time.DayStart.minuteOfDay,
+            weekStart = com.eumeter.ui.time.DayStart.weekStart,
         )
         return evaluator.evaluate(expr, entries, ctx).saturation
     }
@@ -485,7 +507,11 @@ private fun panelAsMetric(p: PanelWithContent): PanelMetric =
 
 private fun panelBase(p: PanelWithContent): TileGoalBase {
     val goal = com.eumeter.ui.goal.GoalNow.read(p)
-    return TileGoalBase(saturation = goal.saturation, met = goal.met, activeThisPeriod = p.compoundActiveThisPeriod)
+    // The progress without the dim (2026-12-08): a built goal gives it beside its dim; a rule's is the
+    // members' colours put together, so a rule that is met with a dimmed member reads as what it is, met.
+    val progress = p.panelGoalResult?.saturation
+        ?: if (goal.met && goal.saturation < 1f && p.metricProgress.isNotEmpty()) 1f else goal.saturation
+    return TileGoalBase(saturation = goal.saturation, met = goal.met, activeThisPeriod = p.compoundActiveThisPeriod, progress = progress)
 }
 
 private fun panelEntries(p: PanelWithContent, entriesOf: (Long) -> List<PanelEntry>): List<PanelEntry> =
@@ -536,6 +562,7 @@ private class TileIndex(
                 saturation = p.metricSaturation[m.id],
                 met = p.metricSatisfied[m.id] == true,
                 activeThisPeriod = p.metricActiveThisPeriod[m.id] == true,
+                progress = p.progressOf(m.id),
             )
         }
         p.childPanels.forEach(::take)
@@ -559,7 +586,7 @@ private class TileIndex(
             bases[id] ?: otherBases.getOrPut(id) {
                 val m = others?.metrics?.firstOrNull { it.id == id } ?: return@getOrPut null
                 val p = runCatching { others.enrich(m) }.getOrNull() ?: return@getOrPut null
-                TileGoalBase(p.metricSaturation[id], p.metricSatisfied[id] == true, p.metricActiveThisPeriod[id] == true)
+                TileGoalBase(p.metricSaturation[id], p.metricSatisfied[id] == true, p.metricActiveThisPeriod[id] == true, p.progressOf(id))
             }
         },
     )
@@ -596,12 +623,18 @@ fun applyTileLooks(
     fun apply(p: PanelWithContent): PanelWithContent {
         val children = if (p.childPanels.any(::any)) p.childPanels.map(::apply) else p.childPanels
         var saturation: MutableMap<Long, Float>? = null
+        var progress: MutableMap<Long, Float>? = null
         var fills: MutableMap<Long, TileFill>? = null
         p.metrics.forEach { m ->
             if (m.config?.contains(TileChannels.KEY) != true) return@forEach
             val base = bases[m.id] ?: return@forEach
             val look = tileLook(m, entriesOf(m.id), base, now, goalExprEvaluator, world) ?: return@forEach
-            look.saturation?.let { v -> (saturation ?: p.metricSaturation.toMutableMap().also { saturation = it })[m.id] = v }
+            look.saturation?.let { v ->
+                (saturation ?: p.metricSaturation.toMutableMap().also { saturation = it })[m.id] = v
+                // The colour is now the look's, so the figure beside it is the look's too: the goal's own no longer applies.
+                val pr = progress ?: p.metricProgress.toMutableMap().also { progress = it }
+                if (look.progress != null) pr[m.id] = look.progress else pr.remove(m.id)
+            }
             look.fill?.let { v -> (fills ?: HashMap<Long, TileFill>().also { fills = it })[m.id] = v }
         }
         // The compound tile's own look, from the goal's numbers (never from its members' looks).
@@ -609,6 +642,7 @@ fun applyTileLooks(
         if (saturation == null && fills == null && own == null && children === p.childPanels) return p
         return p.copy(
             metricSaturation = saturation ?: p.metricSaturation,
+            metricProgress = progress ?: p.metricProgress,
             metricFill = fills ?: p.metricFill,
             tileLook = own,
             childPanels = children,
@@ -672,12 +706,14 @@ class TileLive internal constructor(
 
     /** What [channels] would draw at [now]: the colour's level (always a number here) and the bar, if on. */
     fun look(channels: TileChannels, now: Long): TileLook {
-        val read = reader(now)
+        val eval = TileEval(metric, ConfigCache.parse(metric.config), entries, base, now, evaluator, world)
+        val read: (TileSource) -> Float = { eval.of(it) }
+        val colour: (TileSource) -> Float = { eval.of(it, colour = true) }
         val sat = channels.saturation
         val saturation = when {
             sat != null && !sat.on -> 1f
             sat == null || sat.follow == TileSource.Goal -> base.saturation ?: 1f
-            else -> read(sat.follow)
+            else -> colour(sat.follow)
         }
         return TileLook(saturation, channels.fill?.takeIf { it.on }?.let { TileFill(read(it.follow), it.from) })
     }
@@ -726,7 +762,34 @@ fun tilePanelLiveOf(
  * where it sits. [onTile] false = a metric of the record that is on no tile
  * of the home being shown.
  */
-data class TileChoice(val uid: String, val name: String, val place: String, val onTile: Boolean = true)
+data class TileChoice(
+    val uid: String,
+    val name: String,
+    val place: String,
+    val onTile: Boolean = true,
+    /** What it is where that is not a plain metric: "Note" or "To-do list"; blank otherwise. */
+    val what: String = "",
+    /** What of it a look follows when it is first picked ([tileChoiceFirst]); changed after choosing, as ever. */
+    val first: TileSource = TileSource.Goal,
+)
+
+/** How many hours a note takes to go from just edited to empty, when a look first follows it. */
+const val NOTE_FRESH_HOURS = 24.0
+
+/**
+ * What a look follows of [m] when it is first picked. A standing note has
+ * versions, not values: what a channel can read of it is how lately it was
+ * edited (full at an edit, emptying over a day), so that is where it starts.
+ * A to-do list has progress, and everything else a goal: their goal.
+ */
+fun tileChoiceFirst(m: PanelMetric): TileSource =
+    if (m.inputType == PanelInputType.NOTE) TileSource.Fresh(NOTE_FRESH_HOURS) else TileSource.Goal
+
+private fun tileChoiceWhat(m: PanelMetric): String = when (m.inputType) {
+    PanelInputType.NOTE -> "Note"
+    PanelInputType.TODO -> "To-do list"
+    else -> ""
+}
 
 /**
  * The metrics a look may follow. First those on the tiles of the home being
@@ -750,7 +813,7 @@ const val TILE_PLACE_NONE = "Not on a tile"
 
 fun tileChoicesOf(
     panels: List<PanelWithContent>,
-    /** Every metric of the record; those already on a tile are skipped here, and so are archived ones, notes and tiles that record nothing. */
+    /** Every metric of the record; those already on a tile are skipped here, and so are archived ones and tiles that record nothing. */
     others: List<PanelMetric> = emptyList(),
     uidOf: (PanelMetric) -> String? = { it.uid },
 ): List<TileChoice> {
@@ -762,16 +825,18 @@ fun tileChoicesOf(
         p.metrics.forEach { m ->
             if (!follows(m)) return@forEach
             val uid = uidOf(m)?.takeIf { it.isNotBlank() } ?: return@forEach
-            if (seen.add(uid)) out += TileChoice(uid, m.name, place)
+            if (seen.add(uid)) out += TileChoice(uid, m.name, place, what = tileChoiceWhat(m), first = tileChoiceFirst(m))
         }
         p.childPanels.forEach { take(it, place) }
     }
     panels.sortedWith(compareBy({ if (it.panel.drawerUid == null) 0 else 1 }, { it.panel.drawerUid ?: "" }, { it.panel.gridPage }, { it.panel.gridRow }, { it.panel.gridCol }))
         .forEach { p -> take(p, if (p.panel.drawerUid == null) "Page ${p.panel.gridPage + 1}" else "In a cabinet") }
-    // Standing notes are not metrics here (as in Manage metrics): a vault of notes would bury the metrics.
-    others.asSequence().filter { follows(it) && !it.isArchived && !it.inputType.isNoteLike }.forEach { m ->
+    // Standing notes and to-do lists are offered too (Jim, 2026-12-07), AFTER the metrics, each run in the
+    // record's own order: a vault of notes then never buries the metrics, and the group's search finds either.
+    val loose = others.filter { follows(it) && !it.isArchived }
+    (loose.filter { !it.inputType.isNoteLike } + loose.filter { it.inputType.isNoteLike }).forEach { m ->
         val uid = uidOf(m)?.takeIf { it.isNotBlank() } ?: return@forEach
-        if (seen.add(uid)) out += TileChoice(uid, m.name, TILE_PLACE_NONE, onTile = false)
+        if (seen.add(uid)) out += TileChoice(uid, m.name, TILE_PLACE_NONE, onTile = false, what = tileChoiceWhat(m), first = tileChoiceFirst(m))
     }
     return out
 }

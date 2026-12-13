@@ -243,7 +243,8 @@ internal fun roomCallLine(room: RoutineRoom, start: Boolean): String =
  * call it and the routines that run it; "By hand" when nothing does.
  */
 internal fun startedByLine(r: Routine, names: Map<String, String>, rooms: List<RoutineRoom>, routines: List<Routine>): String {
-    val parts = r.triggers.map { Routines.describe(it) { uid -> names[uid] } } +
+    val roomNames = rooms.associate { it.uid to it.name.ifBlank { "Room" } }
+    val parts = r.triggers.map { Routines.describe(it, { uid -> roomNames[uid] ?: "a room no longer here" }) { uid -> names[uid] } } +
         roomCallsOf(rooms, r.uid).map { (room, start) -> roomCallLine(room, start) } +
         Routines.callersOf(routines, r.uid).map { "After “${it.name.ifBlank { "Untitled routine" }}”" }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ") ?: "By hand"
@@ -337,6 +338,7 @@ fun RoutineEditorScreen(
     /** A further trigger being made (-1) or changed (its place in [Routine.more]). */
     var editingTrigger by remember { mutableStateOf<Pair<Int, RoutineTrigger>?>(null) }
     var pickRecordedAlso by remember { mutableStateOf(false) }
+    var pickCrossedAlso by remember { mutableStateOf(false) }
     /** Choosing the room whose session's start (true) or end (false) calls this routine. */
     var pickRoomCall by remember { mutableStateOf<Boolean?>(null) }
     var pickCaller by remember { mutableStateOf(false) }
@@ -388,7 +390,7 @@ fun RoutineEditorScreen(
                 d.onlyIf != null || d.trigger is RoutineTrigger.Hand
             TriggerFields(
                 t = d.trigger, onChange = { draft = d.withTriggers(listOf(it) + d.more) },
-                names = names, choices = choices, familyOffers = familyOffers, host = host,
+                names = names, choices = choices, familyOffers = familyOffers, host = host, rooms = rooms,
                 // with further triggers below, "only by hand" would mean nothing: this one is removed instead
                 allowHand = showMore && d.more.isEmpty(),
             )
@@ -402,7 +404,7 @@ fun RoutineEditorScreen(
             } else {
                 d.more.forEachIndexed { i, t ->
                     RemovableLine(
-                        "Also: " + Routines.describe(t) { names[it] },
+                        "Also: " + Routines.describe(t, { uid -> rooms.firstOrNull { it.uid == uid }?.name?.ifBlank { "Room" } ?: "a room no longer here" }) { names[it] },
                         onClick = if (t is RoutineTrigger.Unknown) null else ({ editingTrigger = i to t }),
                         removeLabel = "Remove trigger",
                         onRemove = { draft = d.copy(more = d.more.filterIndexed { j, _ -> j != i }) },
@@ -435,6 +437,9 @@ fun RoutineEditorScreen(
                         com.eumeter.look.EuMenuItem(text = { EuLabel("When a timer ends") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Timer(null) })
                         com.eumeter.look.EuMenuItem(text = { EuLabel("When a reminder is marked done") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Reminder(null) })
                         if (choices.any { Routines.recordable(it.type) }) com.eumeter.look.EuMenuItem(text = { EuLabel("When something is recorded") }, onClick = { alsoMenu = false; pickRecordedAlso = true })
+                        // more of them (H7): a level crossed, a room walked into or out of
+                        if (choices.any { Routines.levelable(it.type) }) com.eumeter.look.EuMenuItem(text = { EuLabel("When a level is crossed") }, onClick = { alsoMenu = false; pickCrossedAlso = true })
+                        if (rooms.isNotEmpty()) com.eumeter.look.EuMenuItem(text = { EuLabel("When a room is entered or left") }, onClick = { alsoMenu = false; editingTrigger = -1 to RoutineTrigger.Room(null) })
                         if (familyOffers.isNotEmpty()) com.eumeter.look.EuMenuItem(text = { EuLabel("From an app") }, onClick = {
                             alsoMenu = false
                             familyOffers.firstOrNull { it.triggers.isNotEmpty() }?.let { o ->
@@ -560,7 +565,7 @@ fun RoutineEditorScreen(
             title = { Text("Also when") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    TriggerFields(t = t, onChange = { t = it }, names = names, choices = choices, familyOffers = familyOffers, host = host, allowHand = false)
+                    TriggerFields(t = t, onChange = { t = it }, names = names, choices = choices, familyOffers = familyOffers, host = host, allowHand = false, rooms = rooms)
                 }
             },
             confirmButton = {
@@ -574,12 +579,21 @@ fun RoutineEditorScreen(
             dismissButton = { TextButton(onClick = { editingTrigger = null }) { EuLabel("Cancel") } },
         )
     }
-    // "Also when something is recorded": the metric first (there is no "any"), then it is a trigger like the others
+    // "Also when something is recorded": the metric first (or "Anything"), then it is a trigger like the others
     if (pickRecordedAlso) MetricPickDialog(
         title = "When what is recorded?",
         choices = remember(choices) { choices.filter { Routines.recordable(it.type) } },
+        extraTop = ANYTHING_RECORDED,
+        onExtraTop = { draft = d.withTriggers(listOf(d.trigger) + d.more + RoutineTrigger.AnyRecorded()); pickRecordedAlso = false },
         onPick = { c -> draft = d.withTriggers(listOf(d.trigger) + d.more + RoutineTrigger.Recorded(c.uid)); pickRecordedAlso = false },
         onDismiss = { pickRecordedAlso = false },
+    )
+    // "Also when a level is crossed": the metric first, then its level in the trigger's own dialog
+    if (pickCrossedAlso) MetricPickDialog(
+        title = "A level of what?",
+        choices = remember(choices) { choices.filter { Routines.levelable(it.type) } },
+        onPick = { c -> pickCrossedAlso = false; editingTrigger = -1 to RoutineTrigger.Crossed(c.uid) },
+        onDismiss = { pickCrossedAlso = false },
     )
     pickRoomCall?.let { start ->
         RoomPickDialog(
@@ -653,7 +667,11 @@ internal fun TriggerFields(
     familyOffers: List<com.eumeter.common.FamilyTriggers.Offers>,
     host: RoutineHost,
     allowHand: Boolean,
+    /** The rooms, in the order they live: "when a room is entered or left". */
+    rooms: List<RoutineRoom> = emptyList(),
 ) {
+    var pickCrossed by remember { mutableStateOf(false) }
+    var pickRoom by remember { mutableStateOf(false) }
     var pickAlarm by remember { mutableStateOf(false) }
     var pickTimer by remember { mutableStateOf(false) }
     var pickReminder by remember { mutableStateOf(false) }
@@ -683,11 +701,22 @@ internal fun TriggerFields(
             onClick = { if (t !is RoutineTrigger.Reminder) onChange(RoutineTrigger.Reminder(null)) },
             label = { EuLabel("When a reminder is marked done") },
         )
-        // it needs its metric (there is no "anything recorded"): the chip opens the chooser
-        if (t is RoutineTrigger.Recorded || choices.any { Routines.recordable(it.type) }) FilterChip(
-            selected = t is RoutineTrigger.Recorded,
+        // it needs its metric, or "Anything": the chip opens the chooser
+        if (t is RoutineTrigger.Recorded || t is RoutineTrigger.AnyRecorded || choices.any { Routines.recordable(it.type) }) FilterChip(
+            selected = t is RoutineTrigger.Recorded || t is RoutineTrigger.AnyRecorded,
             onClick = { pickRecorded = true },
             label = { EuLabel("When something is recorded") },
+        )
+        // MORE OF EUMETER'S OWN (H7): a level crossed (its metric first), a room walked into or out of.
+        if (t is RoutineTrigger.Crossed || choices.any { Routines.levelable(it.type) }) FilterChip(
+            selected = t is RoutineTrigger.Crossed,
+            onClick = { pickCrossed = true },
+            label = { EuLabel("When a level is crossed") },
+        )
+        if (t is RoutineTrigger.Room || rooms.isNotEmpty()) FilterChip(
+            selected = t is RoutineTrigger.Room,
+            onClick = { if (t !is RoutineTrigger.Room) onChange(RoutineTrigger.Room(null)) },
+            label = { EuLabel("When a room is entered or left") },
         )
         // Another family app's trigger (R2): only when an installed app offers one.
         if (familyOffers.isNotEmpty() || t is RoutineTrigger.Family) FilterChip(
@@ -762,7 +791,72 @@ internal fun TriggerFields(
             }
             Text(
                 "Runs on ${host.device} each time a new entry is recorded on it, by hand or by a routine; an entry added for the past doesn't start it. " +
-                    "For a level (“only when it is over 7”), add it under More › Only if.",
+                    "For a level (“only when it is over 7”), add it under More › Only if; " +
+                    "for the moment it gets there, choose “When a level is crossed”.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is RoutineTrigger.AnyRecorded -> {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { pickRecorded = true }, modifier = Modifier.fillMaxWidth()) { EuLabel(ANYTHING_RECORDED) }
+            Text(
+                "Runs on ${host.device} each time anything is recorded on it: a yes or no, a number, a text, a choice, a survey, a duration; " +
+                    "not notes, alarms, timers or reminders, and not an entry added for the past. That is often: " +
+                    "More › Only if (“has not run today”, a time of day) keeps it to when you want it. " +
+                    "Started this way, its Ask steps are skipped, because each answer would start it again.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is RoutineTrigger.Crossed -> {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { pickCrossed = true }, modifier = Modifier.fillMaxWidth()) {
+                EuLabel(names[t.metricUid] ?: "Something no longer here")
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = t.above, onClick = { onChange(t.copy(above = true)) }, label = { EuLabel("Goes above") })
+                FilterChip(selected = !t.above, onClick = { onChange(t.copy(above = false)) }, label = { EuLabel("Goes below") })
+            }
+            // the field keeps what is typed ("7.", "-"); the trigger takes the number once it reads as one
+            var levelText by remember(t.metricUid) { mutableStateOf(Routines.levelText(t.level)) }
+            com.eumeter.look.EuOutlinedTextField(
+                value = levelText,
+                onValueChange = { v ->
+                    levelText = v
+                    v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { !it.isNaN() && !it.isInfinite() }?.let { onChange(t.copy(level = it)) }
+                },
+                label = { Text("Level") },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !t.today, onClick = { onChange(t.copy(today = false)) }, label = { EuLabel("Its value") })
+                FilterChip(selected = t.today, onClick = { onChange(t.copy(today = true)) }, label = { EuLabel("Today's total") })
+            }
+            Text(
+                "Runs on ${host.device} when an entry recorded on it takes " + (if (t.today) "today's total" else "the value") +
+                    (if (t.above) " above " else " below ") + Routines.levelText(t.level) +
+                    ", and it was not there before that entry. Further entries beyond the level start nothing until it has come back." +
+                    if (t.today) " Today is your own day, as everywhere in eumeter." else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is RoutineTrigger.Room -> {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { pickRoom = true }, modifier = Modifier.fillMaxWidth()) {
+                EuLabel(t.roomUid?.let { uid -> rooms.firstOrNull { it.uid == uid }?.name?.ifBlank { "Room" } ?: "A room no longer here" } ?: "Any room")
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = t.enter, onClick = { onChange(t.copy(enter = true)) }, label = { EuLabel("Entered") })
+                FilterChip(selected = !t.enter, onClick = { onChange(t.copy(enter = false)) }, label = { EuLabel("Left") })
+            }
+            Text(
+                "Runs on ${host.device} each time you walk " + (if (t.enter) "into" else "out of") + " the room on it, session or not. " +
+                    "What it records goes to the general record, never into the room. " +
+                    "For a session's start or end, use “When a room's session starts” under Also when.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -838,8 +932,31 @@ internal fun TriggerFields(
         MetricPickDialog(
             title = "When what is recorded?",
             choices = remember(choices) { choices.filter { Routines.recordable(it.type) } },
+            extraTop = ANYTHING_RECORDED,
+            onExtraTop = { onChange(RoutineTrigger.AnyRecorded()); pickRecorded = false },
             onPick = { c -> onChange(RoutineTrigger.Recorded(c.uid)); pickRecorded = false },
             onDismiss = { pickRecorded = false },
+        )
+    }
+    if (pickCrossed) {
+        MetricPickDialog(
+            title = "A level of what?",
+            choices = remember(choices) { choices.filter { Routines.levelable(it.type) } },
+            // the level, direction and basis already set stay when only the metric changes
+            onPick = { c -> onChange((t as? RoutineTrigger.Crossed)?.copy(metricUid = c.uid) ?: RoutineTrigger.Crossed(c.uid)); pickCrossed = false },
+            onDismiss = { pickCrossed = false },
+        )
+    }
+    if (pickRoom) {
+        val r = t as? RoutineTrigger.Room
+        if (r == null) pickRoom = false
+        else RoomPickDialog(
+            title = if (r.enter) "When which room is entered?" else "When which room is left?",
+            rooms = rooms,
+            extraTop = "Any room",
+            emptyText = "No room here.",
+            onPick = { room -> onChange(r.copy(roomUid = room?.uid)); pickRoom = false },
+            onDismiss = { pickRoom = false },
         )
     }
     if (pickFamily) {
@@ -867,6 +984,9 @@ internal fun TriggerFields(
         )
     }
 }
+
+/** The chooser's first row for "when something is recorded": every recordable metric. */
+internal const val ANYTHING_RECORDED = "Anything that is recorded"
 
 /** One line of the editor that can be taken away (a further trigger, a room's call, a caller): the words, and ✕. */
 @Composable
@@ -943,6 +1063,7 @@ internal fun RoomPickDialog(
     onDismiss: () -> Unit,
     extraTop: String? = null,
     detail: (RoutineRoom) -> String = { "" },
+    emptyText: String = "No room with sessions here.",
 ) {
     var query by remember { mutableStateOf("") }
     val q = query.trim()
@@ -960,7 +1081,7 @@ internal fun RoomPickDialog(
                     FoldSearchField(query, { query = it }, placeholder = "Find a room")
                     Spacer(Modifier.height(6.dp))
                 }
-                if (rooms.isEmpty()) Text("No room with sessions here.", style = MaterialTheme.typography.bodyMedium)
+                if (rooms.isEmpty()) Text(emptyText, style = MaterialTheme.typography.bodyMedium)
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
                     shown.forEach { r -> FoldRow(r.name.ifBlank { "Room" }, detail = detail(r), onClick = { onPick(r) }) }
                 }

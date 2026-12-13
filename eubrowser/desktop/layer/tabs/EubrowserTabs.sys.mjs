@@ -243,7 +243,12 @@ async function reach() {
     });
     if (o.act === "unnotify") unAlert("eumail", o.id);
     // A LINK CLICKED IN A MAIL (§23): a tab of this window, right after eumail's; eumail is told whether it was taken
-    if (o.act === "open" && !line.ended) { const took = openFor(memberTabs(), o.url, o.bg); line.ask({ op: "tab", act: "opened", id: String(o.id || ""), ok: took }); }
+    if (o.act === "open" && !line.ended) {
+      const said = took => { if (!line.ended) line.ask({ op: "tab", act: "opened", id: String(o.id || ""), ok: !!took }); };
+      // a PDF handed over as a file (eumail's attachment): this browser's download and reader (openSaved)
+      if (o.saved) openSaved(memberTabs(), o.saved, o.name).then(said, () => said(false));
+      else said(openFor(memberTabs(), o.url, o.bg));
+    }
     // eumail went into another family app's strip (dragged there, or its "Move to"): its tab here goes,
     // not asked back (choosing it again would take eumail away from where the person just put it)
     if (o.act === "moved") { if (mail?.line === line) mail = null; line.end(); for (const [w, t] of ourTabs()) try { w.gBrowser.removeTab(t); } catch (e) {} }
@@ -698,6 +703,46 @@ export function openFor(members, url, bg) {
   } catch (e) { report("open link", e); return false; }
 }
 
+/**
+ * A PDF A LENT APP HANDS OVER AS A FILE (eumail's attachment; Jim, 2026-12-08: "a download opens new tab in eumails
+ * reader not browsers, and doesnt show up as download in the browser download box"): saved as a download of THIS
+ * browser (its downloads folder, its list, so the downloads button shows it) and opened in its own reader, as a tab
+ * after the owner's. What is taken is narrow on purpose: one ordinary file, not a link to one, at most 256 MB, that
+ * starts as a PDF does ("%PDF-"); it is copied, never opened where it lies, and gets a .pdf name here. Anything else:
+ * false, and the lent app opens it its own way.
+ */
+export async function openSaved(members, path, name) {
+  const front = Services.wm.getMostRecentWindow("navigator:browser");
+  const from = members.find(t => t.selected && t.ownerDocument.defaultView === front) || members.find(t => t.selected) || members[0];
+  if (!from) return false;
+  try {
+    const src = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+    src.initWithPath(String(path || ""));
+    if (!src.exists() || src.isSymlink() || !src.isFile() || src.fileSize < 5 || src.fileSize > 256 * 1024 * 1024) return false;
+    const head = await IOUtils.read(src.path, { maxBytes: 5 });
+    if (String.fromCharCode(...head) !== "%PDF-") return false;
+    const { Downloads } = ChromeUtils.importESModule("resource://gre/modules/Downloads.sys.mjs");
+    const { DownloadPaths } = ChromeUtils.importESModule("resource://gre/modules/DownloadPaths.sys.mjs");
+    let leaf = DownloadPaths.sanitize(String(name || src.leafName || "")) || "document.pdf";
+    if (!/\.pdf$/i.test(leaf)) leaf += ".pdf";
+    const dir = await Downloads.getPreferredDownloadsDirectory();
+    await IOUtils.makeDirectory(dir, { ignoreExisting: true });
+    const spot = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+    spot.initWithPath(PathUtils.join(dir, leaf));
+    const target = DownloadPaths.createNiceUniqueFile(spot);
+    const download = await Downloads.createDownload({ source: { url: Services.io.newFileURI(src).spec }, target: target.path, startTime: new Date() });
+    await download.start();
+    if (!download.succeeded) return false;
+    await (await Downloads.getList(Downloads.PUBLIC)).add(download);
+    const w = from.ownerDocument.defaultView, g = w.gBrowser;
+    const opts = { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), ownerTab: from };
+    if (g.selectedTab === from) opts.relatedToCurrent = true; else opts.index = g.tabs.indexOf(from) + 1;
+    g.selectedTab = g.addTab(Services.io.newFileURI(target).spec, opts);
+    raiseWindow(w);
+    return true;
+  } catch (e) { report("open saved", e); return false; }
+}
+
 /** For the page: what to say, and its button. */
 export function pageState() { return state; }
 /** For the page: the title of the one of eumail's tabs it stands for. */
@@ -721,6 +766,8 @@ export function init() {
   if (started) return;
   started = true;
   if (!Services.env.get("EUBROWSER_LAUNCHER")) return; // eumessages' own instance: none of this
+  // the PDF reader's saved signatures, one set with eumail (scripts/mozilla/EuPdfSignatures.sys.mjs, laid by install.sh)
+  try { ChromeUtils.importESModule("resource://eubrowser-tabs/EuPdfSignatures.sys.mjs").init(); } catch (e) { report("pdf signatures", e); }
   // a window kept for another screen opens scaled to this one (EubrowserScreens.sys.mjs)
   let screens = null;
   try { screens = ChromeUtils.importESModule("resource://eubrowser-tabs/EubrowserScreens.sys.mjs"); screens.init(); } catch (e) { report("screens", e); }

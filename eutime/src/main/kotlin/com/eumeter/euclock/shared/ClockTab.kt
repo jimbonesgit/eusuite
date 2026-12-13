@@ -208,9 +208,8 @@ fun whenText(at: Long, now: Long): String {
     val day = if (sameDay) hhmm else java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(Date(at)) + " " + hhmm
     // the clock hidden (EuClock): the day alone; neither the time nor how long until it
     if (com.eumeter.look.EuClock.hidden) return if (sameDay) "today" else java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(Date(at))
-    val mins = ((at - now) / 60_000L).coerceAtLeast(0L)
-    val d = mins / 1440; val h = (mins % 1440) / 60; val m = mins % 60
-    val gap = when { d > 0 -> "$d d $h h"; h > 0 -> "$h h $m min"; m > 0 -> "$m min"; else -> "under a minute" }
+    // the one rule for "in …" (core QuickAlarm.gap: up to the minute; 2026-12-08, second pass)
+    val gap = com.eumeter.euclock.core.QuickAlarm.gap(at, now)
     return "$day · in $gap"
 }
 

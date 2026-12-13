@@ -126,3 +126,21 @@ fun effectiveEntrySemantics(cfg: JSONObject, inputType: Metric.InputType): Strin
         else -> "state"  // SURVEY, NOTE — standing by nature
     }
 }
+
+/**
+ * THE YES/NO ANSWER THAT STANDS NOW, for a tap that flips it: [latest] is the
+ * metric's newest row. A reset clears the answer whether or not its row is
+ * written yet (a rolling reset never writes one, a fixed one waits for the
+ * app to look), so a newest row older than the metric's own reset is no
+ * answer at all. Null: nothing stands, and the tap answers Yes. Flipping the
+ * newest row instead logged a No nobody gave, on the tile and on the widget
+ * (audit, 2026-12-07).
+ */
+fun answerStandingNow(metric: Metric?, latest: com.eumeter.app.domain.model.MetricEntry?, now: Long = System.currentTimeMillis()): Boolean? {
+    if (latest == null) return null
+    val lapsed = metric != null && runCatching {
+        val cfg = JSONObject(metric.config ?: "{}")
+        com.eumeter.ui.data.standsUntil(latest.timestamp, com.eumeter.ui.data.periodInfoOf(metric.config, effectiveResetMode(cfg, metric.inputType))) <= now
+    }.getOrDefault(false)
+    return if (lapsed) null else latest.valueBool
+}

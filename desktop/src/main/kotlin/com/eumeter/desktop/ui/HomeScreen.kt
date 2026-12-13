@@ -3160,14 +3160,14 @@ fun LayoutGridScreen(
             onCommit = {
                 metricRow(s.metricId)?.let { row ->
                     val entry = if (s.isInteger) {
-                        Ops.logEntry(contentStore, row, valueInt = s.value.toLong())
+                        Ops.logEntry(contentStore, row, valueInt = com.eumeter.ui.panel.sliderOverlayWhole(s.value))
                     } else {
-                        Ops.logEntry(contentStore, row, valueNumeric = s.value.toDouble())
+                        Ops.logEntry(contentStore, row, valueNumeric = com.eumeter.ui.panel.sliderOverlayNumeric(s.value))
                     }
                     registerCapture(
                         recent, contentStore, row, entry,
-                        if (s.isInteger) s.value.toLong().toString()
-                        else trimNum(s.value.toDouble()),
+                        if (s.isInteger) com.eumeter.ui.panel.sliderOverlayWhole(s.value).toString()
+                        else trimNum(com.eumeter.ui.panel.sliderOverlayNumeric(s.value)),
                     )
                 }
                 slider = null

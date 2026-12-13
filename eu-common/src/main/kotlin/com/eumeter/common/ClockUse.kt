@@ -51,6 +51,19 @@ object ClockUse {
     fun tagsSubject(tags: List<String>): String = tags.joinToString("; ")
     fun tagsOf(subject: String): List<String> = subject.split(';').map { it.trim() }.filter { it.isNotEmpty() }
 
+    /**
+     * THE ONE RUN A LAP BELONGS TO (2026-12-08, second pass). Until now a lap was counted to EVERY run whose
+     * span held its moment, so with two stopwatches going at once each showed the other's laps as its own
+     * ("Laps per run" added up to more than "laps"). Now: of the runs whose span holds the lap's moment, the
+     * one the lap is named after ("<run's name> · lap 3") when the rows carry names, and of several still,
+     * the one started last. Null when no run holds it.
+     */
+    fun runOfLap(runs: List<UseRows.Row>, lap: UseRows.Row): UseRows.Row? {
+        val holding = runs.filter { it.kind == RUN && lap.end in it.start..it.end }
+        val named = holding.filter { it.label.isNotBlank() && lap.label.startsWith(it.label + " · lap ") }
+        return named.ifEmpty { holding }.maxByOrNull { it.start }
+    }
+
     /** What eutime's data page shows, every figure from [rows]. */
     data class Summary(
         val runs: Int,
@@ -87,8 +100,9 @@ object ClockUse {
             val tags = tagsOf(r.subject).ifEmpty { listOf("") }
             for (t in tags) perTag[t] = (perTag[t] ?: 0L) + r.value
         }
-        // a lap belongs to the run whose span holds its moment
-        val lapsPerRun = runs.map { run -> run.start to laps.count { it.end in run.start..run.end } }
+        // a lap belongs to ONE run ([runOfLap]): the laps per run add up to the laps
+        val lapRuns = laps.groupingBy { runOfLap(runs, it) }.eachCount()
+        val lapsPerRun = runs.map { run -> run.start to (lapRuns[run] ?: 0) }
 
         val weeks = java.util.TreeMap<String, IntArray>()
         fun week(r: UseRows.Row): String {

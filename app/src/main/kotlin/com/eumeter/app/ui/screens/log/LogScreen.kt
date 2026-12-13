@@ -2491,12 +2491,15 @@ private fun HabitCell(
     height: Dp,
     onTap : () -> Unit,
 ) {
+    // Lit for what the period HELD (LogEngine.buildGrid): a "no" is not lit, and a value still standing from an
+    // earlier period is lit more faintly than one logged in this one.
     val bg = when {
-        !cell.hasData -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.25f)
+        !cell.lit     -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.25f)
         cell.goalMet  -> metric.completeColor()
+        cell.carried  -> metric.completeColor().copy(alpha = 0.25f)
         else          -> metric.completeColor().copy(alpha = 0.45f)
     }
-    val fg = if (cell.hasData) contrastingContentColor(bg)
+    val fg = if (cell.lit && !cell.carried) contrastingContentColor(bg)
              else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier = Modifier

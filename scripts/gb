@@ -17,7 +17,15 @@ cd "$(dirname "$0")/.."
 JBR="${EU_JBR:-/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr}"
 # Nothing stays in memory after a build (2026-11-27: idle Gradle and Kotlin daemons held ~4.5 GB while Jim worked
 # and the machine ran out): no daemon, the Kotlin compiler inside the one build JVM, two workers unless EU_GB_WORKERS says.
-exec nice -n 10 flock "${EU_BUILD_LOCK:-/tmp/eu-build.lock}" \
+# A CEILING ON THE WHOLE BUILD (2026-12-07): a test JVM grew to 8.7 GB, the machine ran out and the kernel took the
+# working session with it (the second time in two days). The build and everything it starts now run in a scope of
+# their own that may hold EU_GB_MEM (7 GB) and no swap: a runaway is ended by itself, with "Killed" in its output,
+# and nothing else on the machine is touched. Where systemd-run is not to be had the build runs as before.
+CAP=()
+if [ "${EU_GB_MEM:-7G}" != 0 ] && command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -q true 2>/dev/null; then
+  CAP=(systemd-run --user --scope -q -p MemoryMax="${EU_GB_MEM:-7G}" -p MemorySwapMax=0)
+fi
+exec nice -n 10 flock "${EU_BUILD_LOCK:-/tmp/eu-build.lock}" "${CAP[@]}" \
   java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
   -Dorg.gradle.java.home="$JBR" --max-workers="${EU_GB_WORKERS:-2}" \
   -Dorg.gradle.daemon=false -Pkotlin.compiler.execution.strategy=in-process "$@"

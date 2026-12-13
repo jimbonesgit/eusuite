@@ -19,13 +19,13 @@ import javax.sound.sampled.TargetDataLine
  * for as long as a project is open. The engine never waits; this thread
  * waits on the line.
  */
-class AudioOut(private val engine: Engine) {
+class AudioOut(private val engine: Engine) : com.eumeter.eustudio.studio.SoundOut {
     @Volatile private var thread: Thread? = null
     /** Why there is no sound, when there is none (no output device, or it is taken). */
-    @Volatile var trouble: String? = null
+    @Volatile override var trouble: String? = null
         private set
 
-    fun start() {
+    override fun start() {
         if (thread != null) return
         val t = Thread({
             var line: SourceDataLine? = null
@@ -61,27 +61,27 @@ class AudioOut(private val engine: Engine) {
         t.start()
     }
 
-    fun stop() { thread = null }
+    override fun stop() { thread = null }
 
     private companion object { const val FRAMES = 256 }
 }
 
 /** The microphone: records one take at a time into memory, and says how loud it is hearing. */
-class Mic(private val sampleRate: Int = 44100) {
+class Mic(private val sampleRate: Int = 44100) : com.eumeter.eustudio.studio.MicIn {
     @Volatile private var thread: Thread? = null
     private var take = FloatArray(sampleRate * 10)
     @Volatile var frames = 0
         private set
     /** The loudest sample of the last moment, 0..1: the meter. */
-    @Volatile var level = 0f
+    @Volatile override var level = 0f
         private set
-    @Volatile var trouble: String? = null
+    @Volatile override var trouble: String? = null
         private set
 
-    val recording: Boolean get() = thread != null
-    val seconds: Double get() = frames.toDouble() / sampleRate
+    override val recording: Boolean get() = thread != null
+    override val seconds: Double get() = frames.toDouble() / sampleRate
 
-    fun start() {
+    override fun start() {
         if (thread != null) return
         frames = 0; trouble = null; level = 0f
         val t = Thread({
@@ -124,7 +124,7 @@ class Mic(private val sampleRate: Int = 44100) {
     }
 
     /** Stops and gives what was recorded. */
-    fun stop(): FloatArray {
+    override fun stop(): FloatArray {
         val t = thread
         thread = null
         runCatching { t?.join(500) }
@@ -139,12 +139,12 @@ class Mic(private val sampleRate: Int = 44100) {
  * pad) is listened to; a key going down or up is passed on. Nothing is sent
  * out, and no software synthesiser of the system's is used.
  */
-class MidiIn(private val onNote: (pitch: Int, velocity: Float, down: Boolean) -> Unit) {
+class MidiIn(private val onNote: (pitch: Int, velocity: Float, down: Boolean) -> Unit) : com.eumeter.eustudio.studio.MidiDoor {
     private val open = ArrayList<MidiDevice>()
 
     /** Opens what is there now (closing what was open) and gives the devices' names. Slow on some systems: not for the window's thread. */
     @Synchronized
-    fun look(): List<String> {
+    override fun look(): List<String> {
         close()
         val names = ArrayList<String>()
         for (info in runCatching { MidiSystem.getMidiDeviceInfo() }.getOrDefault(emptyArray())) {
@@ -171,7 +171,7 @@ class MidiIn(private val onNote: (pitch: Int, velocity: Float, down: Boolean) ->
     }
 
     @Synchronized
-    fun close() {
+    override fun close() {
         for (d in open) runCatching { d.close() }
         open.clear()
     }

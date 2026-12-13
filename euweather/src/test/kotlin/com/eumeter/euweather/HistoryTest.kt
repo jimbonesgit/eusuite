@@ -46,6 +46,16 @@ class HistoryTest {
         assertEquals(2f, d.min); assertEquals(6f, d.max); assertEquals(1.5f, d.rain, 1e-6f)
     }
 
+    @Test fun rainOfTheHourEndingAtMidnightIsTheDayBefores() {
+        // at +60 the stamps 22 H and 23 H are 23:00 on 1 Jan and 00:00 on 2 Jan: what is stamped midnight fell from 23:00 on the 1st
+        val days = History.days(listOf(h(22 * H, 4f, 0f), h(23 * H, 3f, 3f), h(24 * H, 3f, 0.2f)))
+        val first = days.single { it.date.toString() == "1970-01-01" }
+        val second = days.single { it.date.toString() == "1970-01-02" }
+        assertEquals(3f, first.rain, 1e-6f)
+        assertEquals(0.2f, second.rain, 1e-6f)
+        assertEquals(1, first.hours); assertEquals(2, second.hours)
+    }
+
     @Test fun monthFileFollowsTheLivedClock() {
         // 23:30 UTC on 31 Oct is already 1 Nov at +60
         val at = java.time.Instant.parse("2026-10-31T23:30:00Z").toEpochMilli()

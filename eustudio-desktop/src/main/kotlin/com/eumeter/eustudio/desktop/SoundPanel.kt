@@ -78,7 +78,9 @@ fun SoundPanel(s: Studio, modifier: Modifier = Modifier) {
             is WaveInstrument -> WaveEditor(s, i)
             is SamplerInstrument -> SamplerEditor(s, i)
             is DrumInstrument -> KitEditor(s, i)
-            null -> Text("This track's instrument (${t.instrument}) is not among the files.", color = MaterialTheme.colorScheme.error)
+            null -> if (t.instrument.isEmpty()) SelectionContainer {
+                Text("No instrument: this track plays the recordings placed on it. Choose one above for it to play notes as well.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Text("This track's instrument (${t.instrument}) is not among the files.", color = MaterialTheme.colorScheme.error)
         }
     }
     if (asking) EuConfirm(

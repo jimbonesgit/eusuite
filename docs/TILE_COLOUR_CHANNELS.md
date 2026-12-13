@@ -1,7 +1,8 @@
 # eumeter: tile colour as separate channels
 
 Status: **built 2026-12-04, the composer 2026-12-05, compound tiles, the
-home-screen widget's bar and metrics on no tile 2026-12-06** (section 7 says
+home-screen widget's bar and metrics on no tile 2026-12-06, notes on no tile
+and the widget's compound face 2026-12-07** (section 7 says
 what is built and what is next; compiled and unit-tested, never on a device). It takes over from the
 "Noted for later" section at the end of `docs/SATURATION_SPEC.md`
 (2026-09-23), which first recorded fill and saturation as two channels.
@@ -301,15 +302,15 @@ never on a device):
   the tile in the app. Glance cannot paint a rectangle to a fraction, so the
   body is a one-line picture stretched over the cell (`tileFillStrip`). A
   cell with no bar is drawn by the code it always was. The widget shows a
-  compound tile as its metrics' cells under its name, so a compound's own
-  look has no face there. A look that follows the clock alone moves on the
+  compound tile as its metrics' cells under its name (its own look came to
+  the widget's body on 2026-12-07, below). A look that follows the clock alone moves on the
   widget only when the widget is next refreshed.
 - **Following a metric that is on no tile.** "Of another tile" now reaches
   any metric of the record. The shelf (settings and composer) lists the
   tiles first, in place order, under "Another tile", then a closed group
   "Not on a tile" in the record's own order (never by name unless the list
-  is sorted so); search covers both. Archived metrics, standing notes and
-  tiles that record nothing are not offered. Such a metric is judged as a
+  is sorted so); search covers both. Archived metrics and tiles that record
+  nothing are not offered (standing notes are, since 2026-12-07, below). Such a metric is judged as a
   tile of its own would be, by the same engine, and only when a look reads
   it (`TileOthers`; the phone loads the record's metrics only when some
   look follows one that is on no tile).
@@ -326,6 +327,42 @@ never on a device):
   `desktop/build/icon-preview/compound-tile-look.png`) and two more cases in
   `TileComposerPreviewTest` (`tile-composer-not-on-a-tile.png`,
   `tile-composer-goal-carried.png`).
+
+**Added 2026-12-07** (Jim: build ahead on best reasoning, then be
+corrected; compiled and unit-tested, never on a device):
+
+- **T2, standing notes under "Not on a tile": built.** The group now lists
+  the record's standing notes and to-do lists too, AFTER the metrics, each
+  run in the record's own order, so a vault of notes never buries the
+  metrics; the group stays closed until opened and its search finds either.
+  A note's row says "Note" (a to-do list "To-do list"). What a channel can
+  read of a note is what its saved versions give: how lately it was edited
+  (freshness), whether it was edited this period, how many versions this
+  period, and a goal if it has one. So a picked NOTE starts on freshness,
+  full at an edit and empty after 24 hours (`NOTE_FRESH_HOURS`,
+  `tileChoiceFirst`), where a metric starts on its goal; a to-do list starts
+  on its goal, which is its progress. A note already on a tile starts the
+  same way when picked under "Another tile". Everything is changed after
+  choosing, as before. **Left out on purpose: a note's length.** The home's
+  engine reads entries without their text (the light feed, so that a note's
+  every version is not loaded on each write), so length cannot be read
+  there, and no ingredient was invented for it.
+  Code: `tileChoicesOf`, `TileChoice.what` / `.first` in `TileChannels.kt`;
+  `otherDetail` in `TileLookEditor.kt`. Tests in `TileCompoundAndOffTileTest`.
+- **T4, the home-screen widget shows a compound tile's own look: built.**
+  When a compound tile has a look of its own, the widget's body is the
+  tile's body as the app draws it: its colour between unlit and the tile's
+  own colour, and its bar from the chosen edge with the unlit rest (the same
+  one-line picture stretched over the body that a cell's bar uses). The name
+  and "+N" are written in the tone that reads on that colour; the cells sit
+  on the body and keep their own looks, as the tiles inside do in the app.
+  A compound tile with no look of its own keeps the dark body the widget
+  always had, so no existing widget changes. One rule for both surfaces:
+  `compoundFace` / `compoundPlainColor` in `TileSurface.kt` (the tile's two
+  copies of the plain rule now call it), `widgetCompoundFace` in
+  `PanelWidget.kt`. Test: `CompoundFaceTest`. Within what the widget can
+  draw: no animation, corners clipped only where the launcher clips them
+  (Android 12 and later), and it moves when the widget is next refreshed.
 
 **Not built yet:**
 

@@ -20,9 +20,9 @@ import com.eumeter.eutube.phone.core.SessionState
  * core/SessionRules; this only tells the system. The platform's own session class, as
  * data/LinkService uses for a linked TV: no library added.
  *
- * It is active only while the player's screen is up, because nothing plays in the background yet
- * (eutube/docs/phone.md, stage 6: that needs a notification and a foreground service). So it
- * needs no permission, no service and no manifest entry, and has no notification of its own.
+ * It is active while the player's screen is up and, when the person turned background sound on,
+ * while the sound goes on behind it (core/Away); the notification that goes with that is
+ * data/PlayService's, which shows this session's controls.
  */
 class PlayerSession(context: Context, private val on: Asked) {
     interface Asked {
@@ -52,6 +52,9 @@ class PlayerSession(context: Context, private val on: Asked) {
     private var art: Bitmap? = null
     private var artOf: String? = null
     private var artTarget: CustomTarget<Bitmap>? = null
+
+    /** For the playback notification (data/PlayService), which shows this session's controls. */
+    val token: MediaSession.Token? get() = session?.sessionToken
 
     fun publish(state: SessionState) {
         val session = session ?: return

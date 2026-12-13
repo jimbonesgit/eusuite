@@ -350,7 +350,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                         for (t in Tab.entries) NavigationBarItem(
                             selected = tab == t, onClick = { tab = t; prefs.tab = t.key; watchGrid.arranging = false; timerGrid.arranging = false },
                             icon = { Icon(when (t) { Tab.CLOCK -> Icons.Outlined.Schedule; Tab.ALARMS -> Icons.Outlined.Alarm; Tab.TIMERS -> Icons.Outlined.HourglassBottom; Tab.STOPWATCH -> Icons.Outlined.Timer; Tab.METRONOME -> Icons.Outlined.MusicNote }, contentDescription = null) },
-                            label = { Text(t.label, maxLines = 1, softWrap = false) },
+                            label = { com.eumeter.look.EuFitLabel(t.label, Modifier.padding(horizontal = 4.dp)) },
                         )
                     }
                 }

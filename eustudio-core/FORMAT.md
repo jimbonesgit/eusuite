@@ -23,7 +23,8 @@ where they go; the sound is made from them when it plays.
         tune.json             one file per pattern (a few bars of notes)
         beat.json
       samples/
-        hum.wav               recordings, as ordinary WAV files
+        hum.wav               recordings, as ordinary WAV files: what a sampler
+                              plays, and what lies on the timeline as itself
       FORMAT.md               a copy of this page, laid here by the editor
 
 - **An instrument's or pattern's id is its file name** without `.json`.
@@ -84,11 +85,13 @@ where they go; the sound is made from them when it plays.
 | `name` | no | The project's name, for people. |
 | `tempo` | **yes** | Beats (quarter notes) a minute, 20 to 400. |
 | `timeSignature` | no (`[4, 4]`) | `[beats in a bar, the beat's unit]`: `[3, 4]`, `[6, 8]`. The first is 1 to 32, the second 1, 2, 4, 8 or 16. It decides how long a bar is (in 6/8 a bar is 3 quarter-note beats) and nothing else: times are always in quarter-note beats. |
-| `key` | no | A text for people and helpers ("D minor"). Nothing plays differently for it. |
+| `key` | no | A text for people and helpers ("D minor"). Nothing plays differently for it. When it names a note and a scale (`"A minor"`, `"F# major"`, `"Bb dorian"`, `"C"` alone for C major, `"Am"`; the scales known are major, minor, harmonic minor, melodic minor, dorian, phrygian, lydian, mixolydian, locrian, major pentatonic, minor pentatonic, blues, whole tone, chromatic), the editor's draw tool can keep a drawn line of notes to it. Any other text is kept and simply not used for that. |
 | `master.gain` | no (0.8) | The level of everything together. Above the master sits a soft ceiling: samples up to 0.8 pass untouched, louder ones are rounded off smoothly and never pass 1. If `render` says the piece is loud, turn something down. |
+| `master.effects` | no (none) | What the whole mix passes through, in order, before `master.gain` and the ceiling. See "Effects" below. |
 | `loop` | no | `{ "from": beats, "to": beats }`: the part that goes round when looping is on in the editor. Without it, looping goes round the whole piece to the end of its last bar. |
 | `tracks` | **yes** | The rows of the timeline, top to bottom. |
-| `arrangement` | no | What is placed on the timeline. |
+| `arrangement` | no | The patterns placed on the timeline. |
+| `clips` | no (none) | The recordings placed on the timeline, played as themselves. See "Recordings on the timeline" below. |
 
 A **track**:
 
@@ -96,11 +99,12 @@ A **track**:
 |---|---|---|
 | `id` | **yes** | Its id, unlike any other track's. |
 | `name` | no (the id) | For people. |
-| `instrument` | **yes** | The id of the instrument that plays it (`instruments/<id>.json`). Several tracks may share one instrument. |
+| `instrument` | no | The id of the instrument that plays it (`instruments/<id>.json`). Several tracks may share one instrument. A track written without it (or with `""`) has no instrument: it is a row for recordings (`clips`), and patterns placed on it are silent. |
 | `gain` | no (1) | 0 to 4. |
 | `pan` | no (0) | -1 to 1. Added to its instrument's pan. |
 | `mute` | no (false) | Silent. |
 | `solo` | no (false) | When any track is solo, only the solo tracks sound. |
+| `effects` | no (none) | What this track's sound passes through, in order, before its `gain` and `pan`. See "Effects" below. |
 
 A **placement** in `arrangement` puts a pattern on a track's row:
 
@@ -112,7 +116,125 @@ A **placement** in `arrangement` puts a pattern on a track's row:
 | `length` | no (the pattern's length) | How long it plays, in beats. Longer than the pattern: the pattern repeats to fill it. Shorter: it is cut, and a note still sounding is let go there. |
 
 The same pattern may be placed many times, on any tracks. Placements on one
-track may overlap; both play. The piece ends where the last placement ends.
+track may overlap; both play. The piece ends where the last placement or
+recording ends (and after that, when its effects have died away).
+
+## Recordings on the timeline
+
+A WAV file in the project folder can lie on a track's row and be played as
+itself, beside the notes: a sung line, a guitar, anything recorded.
+
+```json
+"tracks": [
+  { "id": "voice", "name": "Voice", "gain": 1, "pan": 0, "mute": false, "solo": false }
+],
+"clips": [
+  { "track": "voice", "file": "samples/take-1.wav", "at": 8, "start": 0.5, "length": 6.2, "gain": 1 }
+]
+```
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `track` | **yes** | A track's id. Any track may carry recordings, one with an instrument too; the editor puts them on tracks without one. |
+| `file` | **yes** | A WAV file inside the project folder, by its path from there (`samples/take-1.wav`). It must exist and be readable. |
+| `at` | **yes** | Where it starts on the timeline, in **beats** from the start of the piece. |
+| `start` | no (0) | Where in the file it begins, in **seconds**. |
+| `length` | no (the rest of the file) | How much of the file plays, in **seconds**; never more than is left after `start`. |
+| `gain` | no (1) | 0 to 4, on top of its track's. |
+
+- The file is never changed by moving or trimming: `start` and `length` say
+  which part of it is heard. To trim, change those two; to move, change `at`.
+- A recording is **sound, not notes**: it plays at its own speed whatever the
+  tempo, so when the tempo changes it still starts on its beat but ends at
+  another one. Its place is in beats, its measure in seconds, for that reason.
+- It is played in mono (a stereo file's two sides are mixed), at the file's
+  own rate brought to the engine's; it passes through its track's `effects`,
+  `gain`, `pan`, `mute` and `solo` like the track's notes.
+- Each end is faded over 256 samples (6 ms), as is the start of play in the
+  middle of one, so nothing clicks. Recordings on one track may overlap; both
+  play.
+- `clips` is written only when there is one. The editor writes them in the
+  order of their tracks, then of `at`.
+
+## Effects
+
+A track and the master may each have `"effects"`: a list, and the sound goes
+through it from the first to the last. A track's effects work on that
+track's sound alone (one channel, before the track's gain and pan); the
+master's work on everything together (both channels), before `master.gain`.
+Every kind may stand in either list, any number of times.
+
+```json
+"tracks": [
+  { "id": "melody", "name": "Melody", "instrument": "soft-wave", "gain": 1, "pan": 0, "mute": false, "solo": false,
+    "effects": [
+      { "type": "filter", "on": true, "mode": "lowpass", "cutoff": 2400, "resonance": 0.2 },
+      { "type": "delay", "on": true, "time": 0.3, "beats": 0.75, "feedback": 0.35, "mix": 0.3 },
+      { "type": "reverb", "on": true, "size": 0.5, "damp": 0.5, "mix": 0.25 }
+    ] }
+],
+"master": {
+  "gain": 0.8,
+  "effects": [
+    { "type": "compressor", "on": true, "threshold": 0.25, "ratio": 4, "attack": 0.01, "release": 0.15, "gain": 1 },
+    { "type": "limiter", "on": true, "ceiling": 0.9, "release": 0.1 }
+  ]
+}
+```
+
+Every effect has:
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `type` | **yes** | `"filter"`, `"delay"`, `"reverb"`, `"compressor"` or `"limiter"`. One of a kind this version does not know is said as a problem, not played, and written back as it was. |
+| `on` | no (true) | false: it stays in the list and is passed by. The sound is then exactly what it would be without it, sample for sample. |
+
+`"type": "filter"`: keeps one side of the sound.
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `mode` | no (`"lowpass"`) | `"lowpass"` keeps what is below the cutoff (duller, rounder); `"highpass"` keeps what is above it (thinner). |
+| `cutoff` | **yes** | Hz, 20 to 20000. At the cutoff itself the sound is 3 dB down; beyond it, 12 dB quieter for every octave. |
+| `resonance` | no (0) | 0 to 1, a peak at the cutoff (0 none). |
+
+`"type": "delay"`: echoes. The sound itself passes untouched; the echoes are added to it.
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `time` | no (0.3) | Seconds between echoes, 0.001 to 2. |
+| `beats` | no | When written, the time between echoes in beats instead (0.01 to 16; 0.5 is an eighth note, 0.75 a dotted eighth), following the tempo, and `time` is not used. Never longer than 2 seconds. |
+| `feedback` | no (0.35) | How loud each echo is beside the one before it, 0 to 0.9. 0 is one echo only. |
+| `mix` | no (0.3) | How loud the first echo is beside the sound itself, 0 to 1. |
+
+`"type": "reverb"`: a room. The sound itself passes untouched; the room is added to it.
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `size` | no (0.5) | 0 to 1: how long the room rings, from well under a second to more than ten. |
+| `damp` | no (0.5) | 0 to 1: how quickly the ringing loses its brightness (1: a soft, curtained room). |
+| `mix` | no (0.25) | How loud the room is beside the sound itself, 0 to 1. |
+
+`"type": "compressor"`: evens loud and quiet out.
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `threshold` | no (0.25) | A level, 0.001 to 1 (0.25 is 12 dB under full). What is quieter passes untouched. |
+| `ratio` | no (4) | 1 to 20. Above the threshold the loudness rises this many times more slowly, counted in decibels: at 4, a sound 12 dB over the threshold comes out 3 dB over it. 1 does nothing. |
+| `attack` | no (0.01) | Seconds until it takes hold, 0.0001 to 1. Longer lets the start of each note through. |
+| `release` | no (0.15) | Seconds until it lets go, 0.001 to 5. |
+| `gain` | no (1) | A multiplier applied afterwards, 0 to 4, to make up for what was taken. |
+
+`"type": "limiter"`: a ceiling.
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `ceiling` | no (0.9) | A level, 0.01 to 1. No sample leaves louder than this: one that would is turned down on the spot (there is no look-ahead, so nothing is delayed). What is quieter passes untouched. |
+| `release` | no (0.1) | Seconds until it has let up again, 0.001 to 5. |
+
+Echoes and rooms go on after the last note: `render` writes the piece until
+they have died away (to 100 dB under full), so a piece with a long room is
+longer than its timeline. A muted track's echoes are muted with it. What
+plays in the editor and what `render` writes are the same samples.
 
 ## patterns/<id>.json
 
@@ -332,8 +454,9 @@ and then, as often as you like (nothing is built, the answer is immediate):
   number of problems. Unknown keys are listed as `note:` lines and are not
   problems. It exits 0 when nothing is wrong, 1 otherwise.
 - **describe** says the project back in plain words: tempo, length, each
-  track with its instrument and what is placed where (by bar), each pattern
-  with its notes. Read it to check that the files say what you meant.
+  track with its instrument, its effects and what is placed where (by bar),
+  each pattern with its notes. Read it to check that the files say what you
+  meant.
 - **render** writes the whole piece as a 16-bit stereo WAV at 44100 Hz and
   says how long it is and how loud its loudest sample was. The same project
   always renders the same samples.

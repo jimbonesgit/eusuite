@@ -422,9 +422,68 @@ class DesktopRoutineEngine(
             when (e) {
                 is DesktopRoutineEvents.Event.TimerEnded -> Routines.startedByTimer(r, e.metricUid)
                 is DesktopRoutineEvents.Event.ReminderDone -> Routines.startedByReminder(r, e.metricUid)
-                is DesktopRoutineEvents.Event.Recorded -> Routines.startedByRecord(r, e.metricUid)
+                is DesktopRoutineEvents.Event.Recorded -> Routines.wantsRecord(r, e.metricUid)
             }
         }
+    }
+
+    /**
+     * DID THIS ENTRY CROSS A LEVEL (H7, Routines.crossed)? The metric's
+     * facts without the entry and with it, read once and only when some
+     * routine watches a level of this metric.
+     */
+    private fun crossJudge(all: List<Routine>, metricUid: String, entryUid: String, at: Long): (RoutineTrigger.Crossed) -> Boolean {
+        if (!Routines.asksLevel(all, metricUid)) return { false }
+        val facts = runCatching {
+            val (start, end) = com.eumeter.ui.routine.Conditions.dayOf(at, zone(), dayChangeMinute())
+            val rows = store.entriesOf(metricUid)
+            val row = store.row(T.METRICS, metricUid)
+            fun fact(l: List<JSONObject>) = com.eumeter.ui.routine.MetricFact.of(l.map(::factEntry), start, end,
+                row?.strOrNull("config") ?: "{}", row?.optString("inputType"), at)
+            // the entry itself first: among rows of one instant (a routine's rows carry its firing's) it is the newest
+            val (own, rest) = rows.partition { it.optString("uid") == entryUid }
+            fact(rest) to fact(own + rest)
+        }.getOrNull() ?: return { false }
+        return { t -> Routines.crossed(t, facts.first, facts.second) }
+    }
+
+    private fun factEntry(e: JSONObject) = com.eumeter.ui.routine.MetricFact.Entry(
+        e.optLong("timestamp"),
+        if (e.has("valueNumeric") && !e.isNull("valueNumeric")) e.optDouble("valueNumeric") else null,
+        e.lngOrNull("valueInt"),
+        if (e.has("valueBool") && !e.isNull("valueBool")) e.optBoolean("valueBool") else null,
+        e.optBoolean("isReset"), e.optBoolean("isSummary"),
+    )
+
+    /** The room this computer is in (its uid; null = none), and whether it has been told since it started. */
+    private var roomNow: String? = null
+    private var roomLooked = false
+
+    /**
+     * A ROOM ENTERED OR LEFT (H7): [roomUid] is the room open in eumeter's
+     * window now (null = none). The first telling is where it already was:
+     * nothing starts. After that each change is a walk (Routines.roomWalks),
+     * and the routines it starts run through [fire], in the main record.
+     * Returns how many it started.
+     */
+    @Synchronized
+    fun onRoom(roomUid: String?): Int {
+        if (store.roomMode) return 0
+        val was = roomNow
+        val first = !roomLooked
+        roomNow = roomUid?.takeIf { it.isNotBlank() }
+        roomLooked = true
+        if (first) return 0
+        val t = now()
+        val date = Instant.ofEpochMilli(t).atZone(zone()).toLocalDate()
+        var n = 0
+        for (w in Routines.roomWalks(was, roomNow)) {
+            live().filter { Routines.startedByRoom(it, w.roomUid, w.enter) }.forEach { r ->
+                n++
+                runCatching { fire(r, t, date, Routines.roomWalkSlotLabel(w.roomUid, t, w.enter)) }
+            }
+        }
+        return n
     }
 
     /**
@@ -454,8 +513,13 @@ class DesktopRoutineEngine(
             }
             is DesktopRoutineEvents.Event.Recorded -> {
                 if (!Routines.recordable(type) || !Routines.recordFires(e.isBackfill, e.at, t)) return 0
-                Routines.startedByRecordIn(live(), e.metricUid, emptyList())
-                    .onEach { r -> runCatching { fire(r, e.at, dateOf(e.at), Routines.recordSlotLabel(e.entryUid), startedBy = e.metricUid) } }
+                val all = live()
+                Routines.startedByRecordIn(all, e.metricUid, emptyList(), crossJudge(all, e.metricUid, e.entryUid, e.at))
+                    .onEach { r ->
+                        runCatching {
+                            fire(r, e.at, dateOf(e.at), Routines.recordSlotLabel(e.entryUid), startedBy = e.metricUid, byAny = Routines.startedOnlyByAny(r, e.metricUid))
+                        }
+                    }
             }
         }
         return started.size
@@ -467,11 +531,13 @@ class DesktopRoutineEngine(
      * recorded), [byHand] runs regardless, and a routine another one runs
      * ([chain] = its callers) is judged like any other firing. [startedBy]:
      * the metric whose being recorded began this firing (R3), so an Ask for
-     * that very metric is skipped (Routines.askSkipped).
+     * that very metric is skipped (Routines.askSkipped); [byAny]: it began
+     * only because anything recorded starts its routine, so every Ask in
+     * it is skipped.
      */
     private fun fire(
         routine: Routine, at: Long, date: LocalDate, slot: String, byHand: Boolean = false,
-        chain: List<String> = emptyList(), startedBy: String? = null,
+        chain: List<String> = emptyList(), startedBy: String? = null, byAny: Boolean = false,
     ) {
         if (!byHand && routine.onlyIf != null && !com.eumeter.ui.routine.Conditions.holds(routine.onlyIf, facts(routine, at))) return
         com.eumeter.ui.routine.RoutineRuns.mark(routine.uid, now())
@@ -480,10 +546,10 @@ class DesktopRoutineEngine(
             // RUN ANOTHER ROUTINE (§11.1): on, general, still here; never one already running in this firing, never too deep.
             is RoutineStep.Run -> runCatching {
                 if (Routines.mayRun(here, step.routineUid)) DesktopRoutines.get(store, step.routineUid)?.takeIf { it.enabled && it.isGeneral }
-                    ?.let { fire(it, at, date, slot, byHand = false, chain = here, startedBy = startedBy) }
+                    ?.let { fire(it, at, date, slot, byHand = false, chain = here, startedBy = startedBy, byAny = byAny) }
             }
             is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot, here) }
-            is RoutineStep.Ask -> runCatching { if (!Routines.askSkipped(step, startedBy)) ask(routine, step, slot) }
+            is RoutineStep.Ask -> runCatching { if (!Routines.askSkipped(step, startedBy, byAny)) ask(routine, step, slot) }
             // Blocking apps is the phone's, through euhome (docs/ROUTINES.md §8): kept here, skipped.
             is RoutineStep.BlockApps -> Unit
             is RoutineStep.HideClock -> runCatching { hideClock(step, at) }
@@ -499,7 +565,7 @@ class DesktopRoutineEngine(
         val (start, end) = com.eumeter.ui.routine.Conditions.dayOf(at, z, dayChange)
         val metrics = HashMap<String, com.eumeter.ui.routine.MetricFact>()
         for (uid in com.eumeter.ui.routine.Conditions.metricUids(r.onlyIf)) {
-            if (DesktopRoutines.generalMetric(store, uid) == null) continue
+            val row = DesktopRoutines.generalMetric(store, uid) ?: continue
             metrics[uid] = com.eumeter.ui.routine.MetricFact.of(
                 store.entriesOf(uid).map { e ->
                     com.eumeter.ui.routine.MetricFact.Entry(
@@ -510,6 +576,7 @@ class DesktopRoutineEngine(
                         e.optBoolean("isReset"), e.optBoolean("isSummary"),
                     )
                 }, start, end,
+                row.strOrNull("config") ?: "{}", row.optString("inputType"), at,
             )
         }
         return com.eumeter.ui.routine.ConditionFacts(
@@ -576,8 +643,9 @@ class DesktopRoutineEngine(
         // it (so never this one again), never too deep. The row was written
         // once (the check above), so this is reached once per firing.
         if (Routines.recordable(DesktopRoutines.typeOf(metric))) {
-            Routines.startedByRecordIn(live(), metricUid, chain).forEach { r ->
-                runCatching { fire(r, at, date, Routines.recordSlotLabel(uid), chain = chain, startedBy = metricUid) }
+            val all = live()
+            Routines.startedByRecordIn(all, metricUid, chain, crossJudge(all, metricUid, uid, at)).forEach { r ->
+                runCatching { fire(r, at, date, Routines.recordSlotLabel(uid), chain = chain, startedBy = metricUid, byAny = Routines.startedOnlyByAny(r, metricUid)) }
             }
         }
     }

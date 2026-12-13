@@ -46,6 +46,8 @@ export function init() {
   if (started) return;
   started = true;
   if (!launcher()) return; // not started by eubrowser's launcher (eumessages' instance): no menu
+  // "Translate to" filled with the person's own language (its own file beside this one)
+  try { ChromeUtils.importESModule("resource://eubrowser-menu/EubrowserTranslate.sys.mjs").init(); } catch (e) { console.error("eubrowser translate: not started", e); }
   Services.obs.addObserver(win => {
     try { onWindow(win); } catch (e) { console.error("eubrowser menu: window setup failed", e); }
   }, "browser-delayed-startup-finished");

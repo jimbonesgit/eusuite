@@ -277,7 +277,7 @@ fun ClockApp(
                         for (t in Tab.entries) NavigationBarItem(
                             selected = tab == t, onClick = { pickTab(t) },
                             icon = { Icon(when (t) { Tab.CLOCK -> Icons.Outlined.Schedule; Tab.ALARMS -> Icons.Outlined.Alarm; Tab.TIMERS -> Icons.Outlined.HourglassBottom; Tab.STOPWATCH -> Icons.Outlined.Timer; Tab.METRONOME -> Icons.Outlined.MusicNote }, contentDescription = null) },
-                            label = { FitLabel(t.label) },
+                            label = { com.eumeter.look.EuFitLabel(t.label, Modifier.padding(horizontal = 4.dp)) },
                         )
                     }
                 }
@@ -298,20 +298,4 @@ fun ClockApp(
         onConfirm = { askNotify = false; prefs.askedNotifications = true; askAndroid.launch(Manifest.permission.POST_NOTIFICATIONS) },
         onDismiss = { askNotify = false; prefs.askedNotifications = true },
     )
-}
-
-
-/**
- * A tab's word, whole and inside its tab (Jim, 2026-12-06: "metronome word
- * goes off screen edge"): five tabs leave each about 70 dp, and the long words
- * ("Metronome", "Stopwatch") ran past it at the edge of the screen. The word
- * is drawn a step smaller until it fits, never cut and never wrapped.
- */
-@Composable
-private fun FitLabel(text: String) {
-    val base = androidx.compose.material3.LocalTextStyle.current
-    var size by remember(text, base.fontSize) { mutableStateOf(if (base.fontSize.value.isNaN()) 12.sp else base.fontSize) }
-    Text(text, maxLines = 1, softWrap = false, fontSize = size, letterSpacing = 0.sp,
-        overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
-        onTextLayout = { if (it.didOverflowWidth && size.value > 8f) size = (size.value - 0.5f).sp })
 }

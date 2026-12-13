@@ -102,6 +102,44 @@ fun CompoundTileSurface(
 fun compoundTileColor(look: com.eumeter.ui.model.TileLook?, plain: Color, unlit: Color, own: Color): Color =
     look?.saturation?.let { lerp(unlit, own, it.coerceIn(0f, 1f)) } ?: plain
 
+/**
+ * A compound tile's colour with no look of its own, the rule its face has
+ * always had: with partial illumination, unlit until its goal is met, its own
+ * colour once something was logged this period, and a 30% step between;
+ * without it, its own colour when active and unlit otherwise.
+ */
+fun compoundPlainColor(partialIllumination: Boolean, satisfied: Boolean, activeThisPeriod: Boolean, unlit: Color, own: Color): Color = when {
+    partialIllumination -> when {
+        !satisfied       -> unlit
+        activeThisPeriod -> own
+        else             -> lerp(unlit, own, 0.30f)
+    }
+    else -> if (activeThisPeriod) own else unlit
+}
+
+/** A compound tile's body as it is drawn: its colour, and its bar when its look has one. */
+data class CompoundFace(val color: Color, val fill: TileFillLook?)
+
+/**
+ * THE FACE OF A COMPOUND TILE, worked out in one place for every surface
+ * that draws one (the tile in the app; the Android home-screen widget, which
+ * cannot compose this file's Surface and paints the same two colours itself).
+ * [displayConfig] is the tile's own (its colour, partial illumination).
+ */
+fun compoundFace(
+    look: com.eumeter.ui.model.TileLook?,
+    displayConfig: String,
+    satisfied: Boolean,
+    activeThisPeriod: Boolean,
+    unlit: Color = com.eumeter.ui.theme.TileGround.unlit,
+): CompoundFace {
+    val cfg = try { org.json.JSONObject(displayConfig) } catch (_: Exception) { org.json.JSONObject() }
+    val own = com.eumeter.ui.util.parseColorOrDefault(cfg.optString("colorHex", ""), com.eumeter.ui.theme.AmberGlow)
+    val color = compoundTileColor(look, own = own, unlit = unlit,
+        plain = compoundPlainColor(cfg.optBoolean("partialIllumination", true), satisfied, activeThisPeriod, unlit, own))
+    return CompoundFace(color, look?.fill?.let { TileFillLook(it, unlit) })
+}
+
 /** The filled part of a body of [size]: from one edge to [fraction] of the way across. */
 private fun filledPart(size: Size, fraction: Float, from: FillFrom): Rect {
     val w = size.width * fraction

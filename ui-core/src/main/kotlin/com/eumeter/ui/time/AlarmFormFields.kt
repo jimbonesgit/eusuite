@@ -34,6 +34,13 @@ typealias RingSoundSlot = @Composable (sound: String, onPick: (String) -> Unit, 
  */
 val LocalRingSoundRow = staticCompositionLocalOf<RingSoundSlot?> { null }
 
+/**
+ * THE ROW IS A TIMER'S (Jim, 2026-12-08: "alarms and timers shouldn't be same sounds?"): a countdown's default is
+ * the family's timer beeps, an alarm's a random alarm sound. The timer form says so here, and the phone's picker
+ * (ui-core/src/phone RingSoundRow) names and offers the default accordingly.
+ */
+val LocalRingForTimer = androidx.compose.runtime.compositionLocalOf { false }
+
 /** eumeter's words under an alarm's fields: how the tile on its home behaves. */
 const val ALARM_FORM_FOOTER_EUMETER =
     "Rings the next time the clock reads this. On home: tap to arm or switch off, hold to change the time."
@@ -206,5 +213,5 @@ fun TimerFormWithSound(
         onLength = onLength,
     )
     // Only a countdown rings; a stopwatch has no sound to choose.
-    if (countdown && soundRow != null) soundRow(sound, onSound, { onSound("") })
+    if (countdown && soundRow != null) androidx.compose.runtime.CompositionLocalProvider(LocalRingForTimer provides true) { soundRow(sound, onSound, { onSound("") }) }
 }

@@ -125,6 +125,8 @@ class TrayPanel(
 
     private var window: ComposeWindow? = null
     private var details by mutableStateOf(false)
+    /** Which day the graph shows: 0 = from now, 1 = tomorrow, … (the arrows beside it). Back to now at every open. */
+    private var day by mutableStateOf(0)
     private val menuOpen = mutableStateOf(false)
     // when it was last opened or closed (System.nanoTime), for [STEADY_MS]
     private var lastChange = 0L
@@ -173,7 +175,7 @@ class TrayPanel(
         w.isVisible = false
         menuOpen.value = false
         menuIn.stop(); menuNext = null; menuAt = null
-        details = false
+        details = false; day = 0
         lastChange = System.nanoTime()
         idle.restart()
     }
@@ -191,7 +193,7 @@ class TrayPanel(
         val first = window == null
         val w = window ?: make().also { window = it }
         menuOpen.value = false
-        details = false
+        details = false; day = 0
         hadFocus = false
         // (AWT's units are the panel's dp already: both are the scaled ones)
         // where the icon was clicked is kept: opened from the icon's menu (no point), it is that screen's
@@ -437,7 +439,7 @@ class TrayPanel(
                         Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { s ->
                             onHeight(kotlin.math.ceil(s.height / density.density).toInt())
                         }) {
-                            PanelBody(store, host, details, { details = !details }, menuOpen, onOpen, onSettings, onQuit, ::close,
+                            PanelBody(store, host, details, { details = !details }, day, { day = it }, menuOpen, onOpen, onSettings, onQuit, ::close,
                                 grip = Modifier.pulls(::startMove, ::moveBy), onBack = if (moved) ::backToTray else null) { r ->
                                 onMenu(r?.let { java.awt.Rectangle(
                                     (it.left / density.density).toInt() - MENU_SHADOW, (it.top / density.density).toInt() - MENU_SHADOW,
@@ -544,9 +546,37 @@ internal fun panelX(x: Int?, areaX: Int, areaW: Int, panelW: Int, margin: Int = 
     return (x - panelW / 2).coerceIn(areaX + margin, maxOf(areaX + margin, right))
 }
 
+/** The hours the panel's graph shows for [day] (0 = from an hour before now, [PANEL_HOURS] on; k = the k-th day after today, midnight to midnight): first hour and how many. */
+internal fun panelSpan(f: com.eumeter.euweather.core.Forecast, nowIndex: Int, day: Int): Pair<Int, Int> {
+    val t = f.hourly.time
+    if (day <= 0 || nowIndex !in t.indices) { val start = maxOf(0, nowIndex - 1); return start to minOf(PANEL_HOURS + 1, t.size - start) }
+    val date = t[nowIndex].toLocalDate().plusDays(day.toLong())
+    val start = f.indexOfDay(date)
+    if (start < 0) return 0 to 0
+    var count = 0
+    while (start + count < t.size && t[start + count].toLocalDate() == date) count++
+    if (start + count < t.size) count++          // through to the next midnight, so the day's line reaches its end
+    return start to count
+}
+
+/** The furthest day the arrows reach: the last one the forecast has at least half of. */
+internal fun panelLastDay(f: com.eumeter.euweather.core.Forecast, nowIndex: Int): Int {
+    var d = 0
+    while (d < 16 && panelSpan(f, nowIndex, d + 1).second >= 12) d++
+    return d
+}
+
+/** What the shown day is called: "Next 24 hours", "Tomorrow", then the weekday and date ("Wed 9 Dec"). */
+internal fun panelDayName(f: com.eumeter.euweather.core.Forecast, nowIndex: Int, day: Int, locale: java.util.Locale = java.util.Locale.getDefault()): String {
+    if (day <= 0 || nowIndex !in f.hourly.time.indices) return "Next $PANEL_HOURS hours"
+    if (day == 1) return "Tomorrow"
+    val date = f.hourly.time[nowIndex].toLocalDate().plusDays(day.toLong())
+    return date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", locale))
+}
+
 @Composable
 private fun PanelBody(
-    store: Store, host: DeskHost, details: Boolean, onDetails: () -> Unit, menuOpen: androidx.compose.runtime.MutableState<Boolean>,
+    store: Store, host: DeskHost, details: Boolean, onDetails: () -> Unit, day: Int, onDay: (Int) -> Unit, menuOpen: androidx.compose.runtime.MutableState<Boolean>,
     onOpen: () -> Unit, onSettings: () -> Unit, onQuit: () -> Unit, onClose: () -> Unit,
     /** The grip along the top: a pull on it moves the panel. */
     grip: Modifier = Modifier,
@@ -587,10 +617,23 @@ private fun PanelBody(
             }
         }
         if (f != null && !nowF.isNaN()) {
-            val start = maxOf(0, nowF.toInt() - 1)
-            val count = minOf(PANEL_HOURS + 1, f.hourly.size - start)
-            var cursor by remember { mutableStateOf<Int?>(null) }
-            Spacer(Modifier.size(10.dp))
+            // DAY BY DAY (Jim, 2026-12-07: "an arrow on the right for next day and then on left to go back, so can
+            // click thru days easily"): the graph starts as it always did, from now; → is tomorrow, midnight to
+            // midnight, then the day after, as far as the forecast goes; ← comes back. Each arrow keeps its place
+            // (the first day has none on the left, the last none on the right), so clicking on walks the days.
+            val last = panelLastDay(f, nowF.toInt())
+            val shown = day.coerceIn(0, last)
+            val (start, count) = panelSpan(f, nowF.toInt(), shown)
+            var cursor by remember(shown) { mutableStateOf<Int?>(null) }
+            Spacer(Modifier.size(6.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (shown > 0) IconBtn(Glyph.LEFT, if (shown == 1) "Back to now" else "The day before", onClick = { onDay(shown - 1) }, size = 40.dp) else Spacer(Modifier.size(40.dp))
+                SelectionContainer(Modifier.weight(1f)) {
+                    Text(panelDayName(f, nowF.toInt(), shown), style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                }
+                if (shown < last) IconBtn(Glyph.RIGHT, if (shown == 0) "Tomorrow" else "The next day", onClick = { onDay(shown + 1) }, size = 40.dp) else Spacer(Modifier.size(40.dp))
+            }
             if (count >= 2) Meteogram(
                 f, start, count, nowF, cursor, onCursor = { cursor = it }, lines = emptySet(), units = store.units,
                 hourTick = { hourTickText(it, h24) },

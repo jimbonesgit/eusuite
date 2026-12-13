@@ -3,6 +3,9 @@ package com.eumeter.eutube.phone.data
 import android.os.Handler
 import android.os.Looper
 import com.eumeter.eutube.phone.core.Cancel
+import com.eumeter.eutube.phone.core.DialLink
+import com.eumeter.eutube.phone.core.FoundTv
+import com.eumeter.eutube.phone.core.LocalAsk
 import com.eumeter.eutube.phone.core.LoungeWire
 import com.eumeter.eutube.phone.core.RemoteCommand
 import com.eumeter.eutube.phone.core.RemoteDevice
@@ -30,7 +33,7 @@ import java.util.concurrent.Executors
  * carries the screen's id and token, a random id for this phone and the name it shows on the TV.
  * No account is involved.
  */
-class LoungeRemote(private val store: TextStore, private val remoteName: String) : RemoteTransport {
+class LoungeRemote(private val store: TextStore, private val remoteName: String, private val local: LocalAsk? = null, private val words: (DialLink.Why) -> String = { it.name }) : RemoteTransport {
     private val main = Handler(Looper.getMainLooper())
     private val sender = Executors.newSingleThreadExecutor()
     @Volatile private var live: Session? = null
@@ -50,6 +53,29 @@ class LoungeRemote(private val store: TextStore, private val remoteName: String)
                 main.post { if (!cancelled) onError(message) }
             }
         }
+        return Cancel { cancelled = true }
+    }
+
+    /**
+     * A TV found on this network (core/Dial.kt, [DialLink]): its YouTube app is asked, on the
+     * local network, which screen of the lounge it is, started with a pairing code made up here
+     * when it does not say. On its own thread: it may wait some seconds for the TV.
+     */
+    override fun pairFound(tv: FoundTv, onResult: (RemoteDevice) -> Unit, onError: (String) -> Unit): Cancel {
+        val ask = local ?: return super.pairFound(tv, onResult, onError)
+        var cancelled = false
+        Thread({
+            try {
+                val device = DialLink(ask, { url, form -> post(url, LoungeWire.form(form)) }, { UUID.randomUUID().toString() }, { Thread.sleep(it) }, { cancelled }).screen(tv)
+                main.post { if (!cancelled) onResult(device) }
+            } catch (e: DialLink.Failed) {
+                val message = words(e.why)
+                main.post { if (!cancelled) onError(message) }
+            } catch (e: Exception) {
+                val message = SmartTubeData.say(e)
+                main.post { if (!cancelled) onError(message) }
+            }
+        }, "eutube-dial-link").apply { isDaemon = true }.start()
         return Cancel { cancelled = true }
     }
 

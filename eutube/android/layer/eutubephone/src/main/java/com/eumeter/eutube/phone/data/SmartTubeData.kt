@@ -28,8 +28,10 @@ import io.reactivex.disposables.Disposable
  * Their observables already work off the main thread and answer on it (RxHelper.setup).
  */
 class SmartTubeData(context: Context) : PhoneData {
-    init { boot(context.applicationContext) }
+    private val app = context.applicationContext
+    init { boot(app) }
     private val watched = Watched(context)
+    private val accounts = SmartTubeAccounts(app)
 
     private val content: ContentService get() = YouTubeServiceManager.instance().contentService
 
@@ -49,6 +51,9 @@ class SmartTubeData(context: Context) : PhoneData {
     override fun search(query: String, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel =
         groups(content.getSearchObserve(query), onBatch, onError, onDone)
 
+    override fun channel(channelId: String, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel =
+        groups(content.getChannelObserve(channelId), onBatch, onError, onDone)
+
     override fun suggestions(text: String, onResult: (List<String>) -> Unit): Cancel =
         ask(content.getSearchTagsObserve(text), { tags -> onResult(tags.orEmpty().filterNotNull()) }, { onResult(emptyList()) }, { })
 
@@ -65,8 +70,20 @@ class SmartTubeData(context: Context) : PhoneData {
     private fun groups(source: Observable<List<MediaGroup>>, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel =
         ask(source, { groups -> onBatch(groups.orEmpty().filterNotNull().map { shelf(it, it.title) }) }, { error -> onError(say(error)) }, onDone)
 
-    private fun shelf(group: MediaGroup, title: String?): Shelf =
-        Shelf(title = title, cards = group.mediaItems.orEmpty().mapNotNull(::card), hasMore = !group.nextPageKey.isNullOrEmpty(), handle = group)
+    private fun shelf(group: MediaGroup, title: String?): Shelf {
+        val items = group.mediaItems.orEmpty().filterNotNull()
+        val cards = items.mapNotNull(::card)
+        // What came and is not a video is counted, so an empty place can say so instead of saying nothing.
+        return Shelf(title = title, cards = cards, hasMore = !group.nextPageKey.isNullOrEmpty(), handle = group, leftOut = items.size - cards.size)
+    }
+
+    override fun signedIn(): Boolean = accounts.signedIn()
+
+    /** False only when the system says there is no connection; when it cannot be asked, nothing is claimed. */
+    override fun online(): Boolean = try {
+        @Suppress("DEPRECATION")
+        (app.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager)?.activeNetworkInfo?.isConnected ?: true
+    } catch (e: Exception) { true }
 
     /** Stage 1 plays videos. Channels and playlists have no video id and are left out until their screens exist. */
     private fun card(item: MediaItem?): Card? {
@@ -81,6 +98,8 @@ class SmartTubeData(context: Context) : PhoneData {
             live = item.isLive,
             // How far it was watched: YouTube's own figure, or this device's (SmartTube's state store, which the player writes), whichever is further.
             watchedPercent = maxOf(item.percentWatched, Resume.percent(watched.place(id))).coerceIn(0, 100),
+            channelId = item.channelId?.takeIf { it.isNotEmpty() },
+            author = item.author?.takeIf { it.isNotBlank() },
         )
     }
 

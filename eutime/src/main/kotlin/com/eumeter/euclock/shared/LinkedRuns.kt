@@ -205,7 +205,7 @@ private fun RowEditDialog(row: FamilyClock.EntryRow, type: String, unit: String,
                     label = { Text(if (duration) "How long" else if (unit.isBlank()) "Number" else Tie.unitWords(unit).replaceFirstChar { it.uppercase() }) },
                     supportingText = { Text(when {
                         !duration -> if (type == FamilyClock.TYPE_INTEGER) "A whole number" else "A number"
-                        else -> next?.whole?.let { TimeText.length(it * 1000) } ?: "Minutes, or m:ss, or h:mm:ss"
+                        else -> next?.whole?.let { TimeText.set(it * 1000) } ?: "Minutes, or m:ss, or h:mm:ss"
                     }) })
                 Spacer(Modifier.height(4.dp))
                 Text("When", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

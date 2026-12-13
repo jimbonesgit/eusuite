@@ -835,3 +835,21 @@ Compiled and unit-tested (`:eutime:testDebugUnitTest` 129, `:eutime-desktop:test
   a switch **Lower other sound while it ticks** (off by default: his first words for it were "over other sound without
   pausing or quietening it"), which asks Android's other players to go quieter while it runs.
   Not heard yet: whether the new tick is loud enough, and whether it is too harsh.
+
+## Round of 2026-12-08 (Jim, from the phone): sounds
+
+- **"alarms and timers shouldn't be same sounds? Android default distinguishes, use these."** Both rang with a random
+  one of the phone's alarm sounds. Android keeps no timer sound for apps to use (its Clock app carries its own inside
+  it), so the family makes one: **Timer beeps**, four short high beeps and a rest, made by arithmetic and written once
+  into the app's files (ui-core/src/phone `TimerBeeps`; nothing shipped as a file, nothing fetched). A TIMER whose
+  sound was never chosen now rings with it, in eumeter's engine (`ringTimer`) and in eutime's own (`OwnEngine.soundOf`);
+  an alarm's default is still Random. The setting's words gained two: `timer` (the beeps, which an alarm may choose
+  too) and `random` (Random said outright, for a timer, whose blank now means the beeps); `AlarmSounds.effective`
+  reads them. The picker (`RingSoundRow`) offers the default first: for a timer "Timer beeps" then "Random", for an
+  alarm "Random" then "Timer beeps"; the timer form tells it which it is (`LocalRingForTimer`). An older build that
+  meets `timer` or `random` cannot open it as a sound and falls down the ring chain to the phone's default alarm.
+- **"should be able to customize sounds for timers but also for metronome, fixed at one sound only."** Timers: the
+  picker above (each eumeter timer its own; eutime alone, one for its timers in Settings). The metronome: five ticks
+  to choose from on its page, phone and desktop (`TickSound`: Woodblock as it was, Click, Beep, Low knock, Bell; all
+  made in `Beat.tick`, kept as the device's setting `metronomeSound`, changing from the next tick while it runs).
+- Compiled and unit-tested (MetronomeTest). **Not heard**: none of the new sounds has been listened to on a phone.

@@ -50,7 +50,7 @@ class HotkeyTextFocusHarnessTest {
             }
         }
         try {
-            scene.render(0)
+            scene.render(0).close()
             val toCompose = Class.forName("androidx.compose.ui.input.key.KeyEvent_desktopKt")
                 .getMethod("toComposeEvent", java.awt.event.KeyEvent::class.java)
             val comp = java.awt.Container()
@@ -72,16 +72,16 @@ class HotkeyTextFocusHarnessTest {
 
             // The field takes the keyboard: the arrow is the caret's.
             focus.requestFocus()
-            scene.render(16_000_000L)
-            scene.render(32_000_000L)
+            scene.render(16_000_000L).close()
+            scene.render(32_000_000L).close()
             assertTrue("the tracker should see the field take the keyboard", Hotkeys.textInputActive)
             assertFalse(handler(right))
             assertEquals(1, flips)
 
             // It lets go: the page has its arrows back.
             fm!!.clearFocus()
-            scene.render(48_000_000L)
-            scene.render(64_000_000L)
+            scene.render(48_000_000L).close()
+            scene.render(64_000_000L).close()
             assertFalse("the tracker should see the field let go", Hotkeys.textInputActive)
             assertTrue(handler(right))
             assertEquals(2, flips)

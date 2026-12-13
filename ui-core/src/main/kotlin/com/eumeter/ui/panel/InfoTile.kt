@@ -56,6 +56,8 @@ fun InfoTileContent(
     /** The colour channel's level; null = nothing chosen, the tile stands in its colour. */
     goalSaturation: Float?,
     onLongPress: () -> Unit,
+    /** The same level without the goal's dim, when the dim changed it: the figure printed (2026-12-08, a met goal read "85%"). */
+    goalProgress: Float? = null,
     modifier: Modifier = Modifier,
 ) {
     // The colour chosen on the tile itself (its settings' swatches), as for every widget.
@@ -66,7 +68,7 @@ fun InfoTileContent(
     val color = if (goalSaturation != null) lerp(metric.incompleteColor(), full, goalSaturation.coerceIn(0f, 1f)) else full
     val content = contrastingContentColor(color)
     val figure = remember(metric.config) { runCatching { JSONObject(metric.config ?: "{}").optBoolean(FIGURE_KEY) }.getOrDefault(false) }
-    val level = LocalTileFill.current?.fill?.fraction ?: goalSaturation
+    val level = LocalTileFill.current?.fill?.fraction ?: goalProgress ?: goalSaturation
 
     val gestures = if (LocalPointerDialect.current == PointerDialect.Mouse) {
         Modifier.panelGestures(key = metric.id) { event -> if (event is PanelGestureEvent.EditMode) onLongPress() }
@@ -83,7 +85,7 @@ fun InfoTileContent(
                 color = content, textAlign = TextAlign.Center, maxLines = 2,
             )
             if (figure && level != null) Text(
-                "${Math.round(level.coerceIn(0f, 1f) * 100)}%", modifier = Modifier.tileBacking(color),
+                "${com.eumeter.ui.goal.levelPercent(level)}%", modifier = Modifier.tileBacking(color),
                 style = MaterialTheme.typography.titleMedium, color = content, textAlign = TextAlign.Center, maxLines = 1,
             )
         }

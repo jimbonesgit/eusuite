@@ -91,7 +91,7 @@ class MergeReviewMockupTest {
             }
         }
         try {
-            scene.render(16_000_000L)
+            scene.render(16_000_000L).close()
             val img = scene.render(32_000_000L)
             val dir = System.getenv("MOCKUP_DIR") ?: return
             val bytes = img.encodeToData(EncodedImageFormat.PNG)!!.bytes

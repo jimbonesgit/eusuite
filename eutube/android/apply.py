@@ -413,6 +413,28 @@ def main(src):
             must(f"{lounge}/CommandParams.java", f"remote: the receiver still reports '{word}'", f'"{word}"')
         must(f"{lounge}/BindParams.java", "remote: the lounge is still where it was", '"https://www.youtube.com/api/lounge/bc/bind"')
         must(f"{lounge}/InfoManager.java", "remote: a screen's token is still asked for the same way", '"https://www.youtube.com/api/lounge/pairing/get_lounge_token_batch"')
+        # Finding a TV on the network (layer/…/core/Dial.kt, data/DialFind.kt) is the sender's half of what SmartTube's
+        # DialServer answers: loud if their half moves. No edit of theirs, and no permission of ours: the search is
+        # sent under INTERNET, the multicast lock is taken under CHANGE_WIFI_MULTICAST_STATE, and a TV is asked by
+        # plain http, all three of which SmartTube's own manifest carries for its own DIAL server.
+        dial = "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/DialServer.java"
+        for what, text in (("the search it answers", '"urn:dial-multiscreen-org:service:dial:1"'), ("the app it serves", 'APP_NAME = "YouTube"'),
+                           ("where its apps are", '"Application-URL"'), ("the code a launch carries", '.get("pairingCode")'),
+                           ("the state it serves", '"  <state>"'), ("the name it gives", '"    <friendlyName>"')):
+            must(dial, f"finding a TV: SmartTube's DIAL server still has {what}", text)
+        must(f"{lounge}/InfoManager.java", "finding a TV: a launch's pairing code is still registered with the lounge", '"https://www.youtube.com/api/lounge/pairing/register_pairing_code"')
+        for what, text in (("INTERNET", '<uses-permission android:name="android.permission.INTERNET" />'),
+                           ("CHANGE_WIFI_MULTICAST_STATE", '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />'),
+                           ("plain http to a TV", 'android:usesCleartextTraffic="true"')):
+            must(manifest, f"finding a TV: SmartTube's manifest still allows {what}", text)
+        # Signing in on a phone (layer/…/core/SignIn.kt) sends the person to the address SmartTube's own sign-in names.
+        must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/YTSignInPresenter.java",
+             "sign-in: the code is still entered at the same address", 'SIGN_IN_URL = "https://yt.be/activate"')
+        # Sound in the background (layer/…/data/PlayService.kt) and the link to a TV (LinkService.kt) are foreground
+        # services of the media-playback kind under the permissions SmartTube's own manifest asks. We add none:
+        # loud if theirs go, because the services would then fail when started.
+        for permission in ("android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"):
+            must("common/src/main/AndroidManifest.xml", f"background play: SmartTube's manifest still asks {permission.rsplit('.', 1)[1]}", f'<uses-permission android:name="{permission}"')
         # A thing from one of the person's own sources plays through their engine by its address.
         must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/controller/ExoPlayerController.java",
              "sources: the engine still opens a plain address", "public void openUrlList(List<String> urlList)")

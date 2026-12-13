@@ -73,7 +73,8 @@ fun SurveyResponseScreen(
             }
             state.likertScore?.let {
                 Text(
-                    text       = "Score $it",
+                    // a sum over some of the questions is not the survey's score: it says how many it is over
+                    text       = "Score $it" + if (state.likertAnswered < state.likertAsked) " · ${state.likertAnswered} of ${state.likertAsked} answered" else "",
                     style      = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color      = MaterialTheme.colorScheme.primary,

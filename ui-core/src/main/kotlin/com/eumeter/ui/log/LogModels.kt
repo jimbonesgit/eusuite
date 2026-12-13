@@ -275,6 +275,14 @@ data class LogGridCell(
     val label: String,
     /** Raw entries in this period, for the detail view. */
     val entries: List<PanelEntry>,
+    /**
+     * Whether the cell is ON: something happened in the period, or a value
+     * stood in it. A yes/no is on only for a yes (a "no" used to light the
+     * cell like a "yes": the grid drew "an entry exists", audit 2026-12-07).
+     */
+    val lit: Boolean = hasData,
+    /** Nothing was logged in the period: what the cell shows is a held value still standing from before it. */
+    val carried: Boolean = false,
 )
 
 /** One row: a metric and its cells. cells[0] = current period, ascending age. */

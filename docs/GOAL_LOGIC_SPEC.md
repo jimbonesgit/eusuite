@@ -163,20 +163,44 @@ Both keys are optional; omit to apply no filtering.
 
 | Form | Meaning |
 |---|---|
-| `"day"` | One local calendar day, boundary at local midnight (DST-aware: 23h or 25h on transition days). |
-| `"week"` | One local calendar week. Anchor day-of-week comes from `subPeriodAnchor` (defaults to the owning metric's reset anchor). |
-| `"month"` | One local calendar month. |
+| `"day"` | One day of the record, from one day boundary to the next (DST-aware: 23h or 25h on transition days). The boundary is the time of day given below, not midnight. |
+| `"week"` | Seven such days, beginning on the weekday given below. |
+| `"month"` | One calendar month, beginning on the 1st at the day boundary. |
 | `"hours:N"` | Fixed wall-clock duration of N hours (Double allowed). Not calendar-aware; DST transitions cause one slice per year to be 1h shorter/longer in wall-clock terms. |
 
 **Sub-period anchor.** Boundaries are aligned by `subPeriodAnchor` (optional, same format as `periodResetAnchor`). If omitted:
-- calendar units (`day`/`week`/`month`) align to local midnight / configured week start / month start respectively;
+- the **day boundary** is the time of day of the owning metric's fixed reset anchor when it has one, else the record's day-change time (Settings; 04:00 by default). A goal's day is then the tile's day: with a 04:00 day change an entry made at 01:30 belongs to the previous day in both;
+- a **week** begins on the weekday `subPeriodAnchor` names (`"SUN 18:00"`), else on the record's week-start day, at the day boundary;
+- a **month** begins on the 1st at the day boundary;
+- a caller that tells the evaluator nothing gets midnight and Monday (`EvalContext.dayStartMinute`, `weekStart`);
 - `hours:N` aligns to the goal window's anchor start when the period is `"fixed:..."`, and to `now` (sliding backward in N-hour chunks) when the period is `"rolling:..."`.
 
-**Rolling-window edge slices.** The slice that contains the goal window's leading or trailing edge but is not fully covered by the window is **excluded** from both numerator and denominator. This keeps the qualifying ratio monotonic in entries and avoids fractional-slice ambiguity.
+**Edge slices.** The two edges of the goal window are treated differently (changed 2026-12-07; both used to be excluded).
+
+- The **leading** slice, the one the window's start cuts through, is **excluded** from numerator and denominator. Part of it lies outside the window, and what happened there is not the goal's business.
+- The **trailing** slice, the one that contains `now`, **is a slice**, clipped to `now`. A day in progress in which the thing was done is a day it was done. While it was excluded, today's Yes counted only after the day ended, "7 days in the last week" could never be met (a rolling 168 h holds 6 whole days plus two partial ones) and "1 day in the last day" was always 0. Counting it keeps the ratio monotonic: a running slice that does not qualify yet can only come to qualify, it never takes a qualifying slice away.
+- A slice with a real end is half-open, `[start, end)` on the entry's recorded wall clock: an entry on the boundary belongs to the slice that begins there. The running slice ends at `now` as an instant (§1.6).
+- `dimState` ("met, but not yet in the current slice") reads the trailing slice, which is now always the running one.
+- `hours:N` slices are stepped back from `now`, so the last of them always ends at `now` and there is no partial trailing slice; the partial leading one is excluded.
 
 **DST and time zones.** All calendar units resolve in the device's current local time zone. A goal evaluated in one zone and re-evaluated in another may produce different sub-period boundaries; this is intentional but must be considered by analytics (Part 11).
 
 **Backward-compat shorthand.** The earlier `subPeriodHours: Double` key is accepted and is equivalent to `subPeriod: "hours:N"` with no anchor. New configs should prefer `subPeriod`.
+
+### 1.6 States and events, and windows that end now (2026-12-07)
+
+**A state stands; an event happens.** A metric whose entry semantics are `state` (a value that holds until changed) is true for as long as the value stands, not only at the moment an entry was made: an entry is a change point. A window or slice with no entry is not empty for such a metric; whatever stood, stood. A metric whose semantics are `event` is the opposite: only entries are facts and an empty period is zero. The evaluator is told which it is reading (`EvalContext.owner.holds`, and per metric for `rawCheck` leaves in `EvalContext.metricFacts`); told nothing, it reads events.
+
+For a state metric:
+
+- The **value of a window or slice** (`boolInPeriod`, `numLatest`, `strLatestIs`, each slice of `boolSubPeriodFrequency`, and a sub-goal's latest-value atom on `subPeriod`) is the newest entry inside it; failing that, the newest entry before it, provided that value still stood at some moment inside: not cleared by the metric's own reset before the window began (a fixed anchor, or a rolling window running out; the shared `standsUntil` rule) and not cleared by a reset row written after it. A Yes set on Monday and left alone is a Yes on every day since, until something changes or clears it.
+- **What a reset leaves.** A yes/no state with a fixed reset shows a value on its tile in a period nobody has touched: the reset row's value, or No where no row is written yet. Where nothing stands in a window, that is the window's value, so a goal of "No" is met when the tile shows No. For a past slice this applies only once the metric has a row; days before the metric was used have no value. Every other metric shows nothing in an untouched period, and nothing is made up for it.
+- `numSum` does not add values that do not add (a weight entered twice): it reads the value standing in the window.
+- `numAverage` weighs each value by how long it stood inside the window, from its entry (or the window's start, for the value carried in) to the next entry, the metric's reset, or the window's end.
+- Counting atoms (`boolCount`, `numCount`, `strCount`) count entries for every metric, as before.
+- **The old-style frequency goal on a metric with no reset** (2026-12-08, second pass). "Yes in at least N periods" counts the metric's own periods, and a metric with no reset has none: the window is one stretch, so N > 1 could never be met. For N > 1 the periods are the record's days (the day-change time), a value that holds counting on every day it stood, and the goal reads "Yes on at least N days". N = 1 keeps the one stretch (what stands now, or the last answer). The same legacy numeric goal ("latest value over/under X" with a goal window wider than the reset) reads a held value still standing on the tile when the window holds no entry.
+
+**A window that ends at now** (`reset`, `rolling:Nh`, `fixed:ANCHOR`, the default, and the running slice) has its lower bound measured as before (the entry's recorded wall clock for a fixed anchor or a calendar slice, the instant for a rolling span) and its upper bound on the entry's **instant**: `timestamp <= now`. The upper bound used to be the wall clock too, so an entry logged at 20:00 in Tokyo and read at 12:00 in London was outside every goal window until 20:00 London, while the tile showed it.
 
 ---
 

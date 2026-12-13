@@ -1014,7 +1014,7 @@ internal fun RunEditDialog(run: RunRow, known: List<String>, reaches: String?, o
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 com.eumeter.look.EuOutlinedTextField(length, { length = it }, singleLine = true, label = { Text("How long") }, modifier = Modifier.fillMaxWidth(),
-                    supportingText = { Text(secs?.let { TimeText.length(it * 1000) } ?: "Minutes, or m:ss, or h:mm:ss") })
+                    supportingText = { Text(secs?.let { TimeText.set(it * 1000) } ?: "Minutes, or m:ss, or h:mm:ss") })
                 Spacer(Modifier.height(4.dp))
                 Text("Began", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 com.eumeter.ui.time.EntryTimeField(timestamp = started, tzOffsetMin = run.zoneMin, onApply = { started = it }, original = run.started, resetKey = run.id)

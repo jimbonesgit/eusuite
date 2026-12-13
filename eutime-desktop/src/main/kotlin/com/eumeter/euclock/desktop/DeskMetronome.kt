@@ -19,7 +19,7 @@ import javax.sound.sampled.AudioSystem
  * else is kept.
  */
 class DeskMetronome(private val prefs: DeskPrefs) : Metronome {
-    private val _state = MutableStateFlow(MetronomeState(micros = prefs.metronomeMicros, volume = prefs.metronomeVolume))
+    private val _state = MutableStateFlow(MetronomeState(micros = prefs.metronomeMicros, volume = prefs.metronomeVolume, sound = com.eumeter.euclock.core.TickSound.of(prefs.metronomeSound)))
     override val state: StateFlow<MetronomeState> = _state
     @Volatile private var stream: TickStream? = null
     @Volatile private var thread: Thread? = null
@@ -27,7 +27,7 @@ class DeskMetronome(private val prefs: DeskPrefs) : Metronome {
     @Synchronized override fun start() {
         if (thread != null) return
         val s = _state.value
-        val stream = TickStream(Beat.RATE, s.micros, s.volume).also { this.stream = it }
+        val stream = TickStream(Beat.RATE, s.micros, s.volume, s.sound).also { this.stream = it }
         _state.value = s.copy(running = true, problem = null)
         thread = Thread({ play(stream) }, "eutime-metronome").apply { isDaemon = true; priority = Thread.MAX_PRIORITY; start() }
     }
@@ -41,6 +41,11 @@ class DeskMetronome(private val prefs: DeskPrefs) : Metronome {
         if (!Beat.inRange(micros)) return
         _state.value = _state.value.copy(micros = micros); prefs.metronomeMicros = micros
         stream?.setInterval(micros)
+    }
+
+    override fun setSound(sound: com.eumeter.euclock.core.TickSound) {
+        _state.value = _state.value.copy(sound = sound); prefs.metronomeSound = sound.key
+        stream?.setSound(sound)
     }
 
     override fun setVolume(volume: Float) {

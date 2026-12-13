@@ -57,7 +57,7 @@ class HomeModelTest {
     @Test fun `nothing at all is empty, not a blank screen`() {
         model.open(Section.NEWS)
         data.asks[0].onDone()
-        assertEquals(HomeState.Empty, model.state)
+        assertTrue(model.state is HomeState.Empty)
     }
 
     @Test fun `a failure with nothing shown says why`() {

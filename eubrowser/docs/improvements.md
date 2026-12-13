@@ -518,6 +518,22 @@ under a 4 px band, the open one in the toolbar's colour with 8 px corners and fe
 between two, words only, ✕ round on hover, a round +. Colours stay Firefox's; pinned tabs, tabs
 down the side and dragging are untouched. Run on Firefox 161 (light theme).
 
+## Translate this page: "to" is already the person's language (Jim, 2026-12-07)
+
+Jim: "translate page in eubrowser … default to the 'to' slot being autofilled to the users preferred
+standard language because 99% of time thats what they want translated to even if browser hasnt detected what
+the website language is".
+
+Measured on Firefox alone: when it takes a page to be in the person's own language, or cannot tell the page's
+language, the panel opens with "to" at "Choose a language" (Firefox avoids offering the same language twice
+by emptying "to"). `desktop/layer/menu/EubrowserTranslate.sys.mjs` (loaded by EubrowserMenu): when the panel
+is shown and "to" is empty, "to" becomes the first of the person's languages the translator writes
+(`TranslationsParent.getTopPreferredSupportedToLang()`, Firefox's own choice everywhere else); if "from" held
+that same language it is emptied instead, so the one thing left to choose is what the page is in. A "to" the
+person or Firefox already set is never changed. Test: `python3 eubrowser/desktop/tests/translate_browser_test.py`
+(a copy of the engine, pages from files, nothing fetched): control and layer, 6 checks.
+Not done: the panel for selected text, and Firefox for Android (its translate sheet is Fenix code).
+
 ## Waiting on Jim — small but noticeable
 
 | Change | Setting | Note |

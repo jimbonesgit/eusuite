@@ -62,7 +62,7 @@ class EditorLeaveHarnessTest {
         var now = 0L
         fun frames(ms: Long) {
             var t = 0L
-            while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }
+            while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }
             now += ms
         }
         fun shot(name: String) {
@@ -167,7 +167,7 @@ class EditorLeaveHarnessTest {
         }
         try {
             var t = 0L
-            while (t < 400) { t += 16; scene.render(t * 1_000_000L) }
+            while (t < 400) { t += 16; scene.render(t * 1_000_000L).close() }
             System.getenv("SHOT_DIR")?.let { d ->
                 val img = scene.render((t + 1) * 1_000_000L)
                 File(d, "hanging.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)

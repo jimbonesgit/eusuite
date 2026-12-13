@@ -221,4 +221,70 @@ class EditsTest {
         assertEquals("0 seconds, loudest sample 0 (silent)", Render.said(Rendered(FloatArray(0), 0, 44100, 0f)))
         assertTrue(Render.said(Rendered(FloatArray(0), 44100, 44100, 1.2f)).contains("too loud"))
     }
+
+    // ── a line of notes, and the key it keeps to ─────────────────────────
+
+    @Test fun `a key written in words is understood as a scale, and one that is not is no scale`() {
+        val am = Scale.of("A minor")!!
+        assertEquals("A minor", am.name)
+        assertEquals(listOf(57, 59, 60, 62, 64, 65, 67), (57..68).filter { am.has(it) })
+        assertEquals(am.steps, Scale.of("Am")!!.steps)
+        assertEquals(9, Scale.of(" a  MINOR ")!!.root)
+        // a letter alone is major; sharps and flats; other scales by name
+        assertEquals(listOf(60, 62, 64, 65, 67, 69, 71), (60..71).filter { Scale.of("C")!!.has(it) })
+        assertEquals(6, Scale.of("F# major")!!.root)
+        assertEquals(10, Scale.of("Bb major")!!.root)
+        assertEquals(10, Scale.of("B♭")!!.root)
+        assertEquals(11, Scale.of("B blues")!!.root)
+        assertEquals("D dorian", Scale.of("D Dorian")!!.name)
+        assertEquals(5, Scale.of("E minor pentatonic")!!.steps.size)
+        assertEquals(Scale.of("G harmonic minor")!!.steps, Scale.of("G harmonic-minor")!!.steps)
+        for (not in listOf(null, "", "  ", "minor", "H major", "C sharpish", "A minor, mostly")) assertNull("$not", Scale.of(not))
+        // the nearest note of the key: itself when it belongs, else the nearer neighbour, the lower of two as near
+        val c = Scale.of("C major")!!
+        assertEquals(60, c.nearest(60))
+        assertEquals(60, c.nearest(61))   // C# lies between C and D: the lower
+        assertEquals(62, c.nearest(63))   // D# between D and E, as near to both: the lower
+        assertEquals(71, c.nearest(71))
+    }
+
+    @Test fun `a drawn line lays a note at every step it passes, a level stretch as one held note`() {
+        val shown = (72 downTo 48).toList()   // rows from the top: row 0 is 72
+        val line = DrawnLine(shown)
+        // seen at step 0 on row 0, then at step 4 on row 8: the steps between lie on the straight line
+        assertEquals(72, line.to(0, 0))
+        assertEquals(64, line.to(4, 8))
+        assertEquals(mapOf(0 to 72, 1 to 70, 2 to 68, 3 to 66, 4 to 64), line.steps.toMap())
+        val e = NoteEdits.line(emptyList(), line.steps, 0.25, 4.0, join = true)
+        assertEquals(listOf(0.0, 0.25, 0.5, 0.75, 1.0), e.notes.map { it.start })
+        assertTrue(e.notes.all { it.length == 0.25 && it.velocity == 0.8 })
+        assertEquals(e.notes.toSet(), e.chosen)
+        // on along the same row: one long note; a step passed again takes the new pitch
+        line.to(7, 8)
+        line.to(6, 9)
+        val f = NoteEdits.line(emptyList(), line.steps, 0.25, 4.0, join = true)
+        assertEquals(listOf(Note(1.0, 0.5, 64), Note(1.5, 0.25, 63), Note(1.75, 0.25, 64)), f.notes.drop(4))
+        // on a kit every step is its own stroke
+        assertEquals(8, NoteEdits.line(emptyList(), line.steps, 0.25, 4.0, join = false).notes.size)
+        // a step past the pattern's end is left out, and so is one where a note of that pitch already sounds
+        val there = listOf(Note(0.0, 0.5, 72), Note(0.25, 0.25, 70, 0.3))
+        val g = NoteEdits.line(there, line.steps, 0.25, 1.5, join = true)
+        assertEquals(there, g.notes.take(2))
+        assertEquals(listOf(0.5, 0.75, 1.0), g.notes.drop(2).map { it.start })
+        assertEquals(listOf(68, 66, 64), g.notes.drop(2).map { it.pitch })
+        // drawn backwards it is the same line
+        val back = DrawnLine(shown); back.to(4, 8); back.to(0, 0)
+        assertEquals(mapOf(0 to 72, 1 to 70, 2 to 68, 3 to 66, 4 to 64), back.steps.toMap())
+    }
+
+    @Test fun `a line drawn in a key lands only on its notes`() {
+        val shown = (72 downTo 48).toList()
+        val line = DrawnLine(shown, Scale.of("C major"))
+        line.to(0, 0); line.to(12, 12)
+        assertEquals(listOf(72, 71, 69, 69, 67, 67, 65, 65, 64, 62, 62, 60, 60), line.steps.values.toList())
+        // on a kit's rows (a few pitches) a note of the key that the grid does not show is not landed on
+        val few = DrawnLine(listOf(46, 42, 38, 37), Scale.of("C major"))
+        assertEquals(37, few.to(0, 3))
+        assertEquals(38, few.to(1, 2))
+    }
 }

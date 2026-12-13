@@ -24,7 +24,7 @@ class Loaded(val project: Project?, val problems: List<Problem>) {
  *     project.json            tempo, tracks, the arrangement
  *     instruments/<id>.json   one instrument each
  *     patterns/<id>.json      one pattern each
- *     samples/<name>.wav      recordings
+ *     samples/<name>.wav      recordings (played at pitch by a sampler, or as themselves on the timeline)
  *
  * READING IS TOLERANT: a file that cannot be read, or a value out of range,
  * is a [Problem] and the rest still loads (the value takes its default), so
@@ -164,10 +164,10 @@ object ProjectFiles {
             patterns[id] = pattern(id, o, In(rel, problems))
         }
         val o = readObject(folder, PROJECT, problems) ?: return Loaded(null, problems)
-        return Loaded(project(o, In(PROJECT, problems), instruments, patterns), problems)
+        return Loaded(project(o, In(PROJECT, problems), instruments, patterns, folder), problems)
     }
 
-    private fun project(o: Map<String, Any?>, r: In, instruments: Map<String, Instrument>, patterns: Map<String, Pattern>): Project {
+    private fun project(o: Map<String, Any?>, r: In, instruments: Map<String, Instrument>, patterns: Map<String, Pattern>, folder: File): Project {
         val format = r.int(o, "format", "", FORMAT, 1, 1000)
         if (format > FORMAT) r.err("format", "this project was made by a later eustudio (format $format; this one reads $FORMAT): some of it may not play")
         var num = 4; var unit = 4
@@ -179,7 +179,8 @@ object ProjectFiles {
         }
         val master = r.obj(o, "master", "")
         val masterGain = if (master != null) r.num(master, "gain", "master.", 0.8, 0.0, 4.0) else 0.8
-        val masterExtra = if (master != null) r.extra(master, "master.", "gain") else emptyMap()
+        val masterEffects = if (master != null) effects(master, r, "master.") else emptyList()
+        val masterExtra = if (master != null) r.extra(master, "master.", "gain", "effects") else emptyMap()
         val loop = r.obj(o, "loop", "")?.let { l ->
             val from = r.num(l, "from", "loop.", 0.0, 0.0, 1e6, required = true)
             val to = r.num(l, "to", "loop.", 0.0, 0.0, 1e6, required = true)
@@ -193,7 +194,8 @@ object ProjectFiles {
             val id = r.text(m, "id", at, "", required = true)
             if (id.isNotEmpty() && !Ids.valid(id)) r.err(at + "id", "an id is lowercase letters, digits, - and _ only (found \"$id\")")
             if (tracks.any { it.id == id } && id.isNotEmpty()) { r.err(at + "id", "two tracks have the id \"$id\""); return@forEachIndexed }
-            val instrument = r.text(m, "instrument", at, "", required = true)
+            // a track may have no instrument: it then plays only the recordings placed on it
+            val instrument = r.text(m, "instrument", at, "")
             if (instrument.isNotEmpty() && instrument !in instruments)
                 r.err(at + "instrument", "there is no $INSTRUMENTS/$instrument.json" + known(instruments.keys))
             if (id.isEmpty()) return@forEachIndexed
@@ -201,7 +203,8 @@ object ProjectFiles {
                 id = id, name = r.text(m, "name", at, id), instrument = instrument,
                 gain = r.num(m, "gain", at, 1.0, 0.0, 4.0), pan = r.num(m, "pan", at, 0.0, -1.0, 1.0),
                 mute = r.bool(m, "mute", at, false), solo = r.bool(m, "solo", at, false),
-                extra = r.extra(m, at, "id", "name", "instrument", "gain", "pan", "mute", "solo"),
+                extra = r.extra(m, at, "id", "name", "instrument", "gain", "pan", "mute", "solo", "effects"),
+                effects = effects(m, r, at),
             )
         }
         if (tracks.size > MAX_TRACKS) r.err("tracks", "at most $MAX_TRACKS tracks play (found ${tracks.size})")
@@ -222,7 +225,38 @@ object ProjectFiles {
                 extra = r.extra(m, at, "track", "pattern", "at", "length"),
             )
         }
-        val extra = LinkedHashMap(r.extra(o, "", "format", "name", "tempo", "timeSignature", "key", "master", "loop", "tracks", "arrangement"))
+        val clips = ArrayList<Clip>()
+        r.list(o, "clips", "")?.forEachIndexed { n, c ->
+            val at = "clips[$n]."
+            if (c !is Map<*, *>) { r.err("clips[$n]", "must be an object in { }"); return@forEachIndexed }
+            @Suppress("UNCHECKED_CAST") val m = c as Map<String, Any?>
+            val track = r.text(m, "track", at, "", required = true)
+            val file = r.text(m, "file", at, "", required = true)
+            if (track.isNotEmpty() && tracks.none { it.id == track }) r.err(at + "track", "there is no track with the id \"$track\"" + known(tracks.map { it.id }))
+            val start = r.num(m, "start", at, 0.0, 0.0, 36000.0)
+            // how long the recording is, when it can be read: what "length" is checked against, and what it is when not written
+            var whole: Double? = null
+            if (file.isNotEmpty()) {
+                val f = sampleFile(folder, file)
+                if (f == null) r.err(at + "file", "must be a path inside the project folder, like \"$SAMPLES/take.wav\" (found \"$file\")")
+                else if (!f.isFile) r.err(at + "file", "there is no file $file")
+                else try { whole = Samples.load(f).seconds } catch (e: Exception) { r.err(at + "file", "$file cannot be read: ${e.message}") }
+            }
+            val rest = whole?.let { it - start }
+            if (rest != null && rest <= 0.0) r.err(at + "start", "is past the end of the recording (${Json.number(round3(whole!!))} s long)")
+            var length = if ("length" in m) r.num(m, "length", at, 1.0, 0.001, 36000.0) else rest?.let { round3(it) } ?: 0.0
+            if (rest != null && rest > 0.0 && length > rest + 0.0015) {
+                r.err(at + "length", "is more than is left of the recording after \"start\" (${Json.number(round3(rest))} s)")
+                length = round3(rest)
+            }
+            if ("length" !in m && whole == null && file.isNotEmpty()) r.err(at + "length", "is missing, and the recording cannot be read to find it")
+            if (track.isEmpty() || file.isEmpty()) return@forEachIndexed
+            clips += Clip(
+                track = track, file = file, at = r.num(m, "at", at, 0.0, 0.0, 1e6, required = true), start = start, length = maxOf(0.0, length),
+                gain = r.num(m, "gain", at, 1.0, 0.0, 4.0), extra = r.extra(m, at, "track", "file", "at", "start", "length", "gain"),
+            )
+        }
+        val extra = LinkedHashMap(r.extra(o, "", "format", "name", "tempo", "timeSignature", "key", "master", "loop", "tracks", "arrangement", "clips"))
         // what an unknown key under "master" said is kept with the rest, under a name of its own
         if (masterExtra.isNotEmpty()) extra[MASTER_EXTRA] = masterExtra
         return Project(
@@ -231,8 +265,51 @@ object ProjectFiles {
             beatsPerBar = num, beatUnit = unit,
             key = if ("key" in o && o["key"] != null) r.text(o, "key", "", "").ifEmpty { null } else null,
             masterGain = masterGain, loop = loop, tracks = tracks, arrangement = arrangement, extra = extra,
-            instruments = instruments, patterns = patterns,
+            instruments = instruments, patterns = patterns, masterEffects = masterEffects, clips = clips,
         )
+    }
+
+    /** The `"effects"` list of a track or of the master ([at] says which, for the problems): each effect by its `"type"`. */
+    private fun effects(o: Map<String, Any?>, r: In, at: String): List<Effect> {
+        val out = ArrayList<Effect>()
+        r.list(o, "effects", at)?.forEachIndexed { n, v ->
+            val here = "${at}effects[$n]."
+            if (v !is Map<*, *>) { r.err("${at}effects[$n]", "must be an object in { }"); return@forEachIndexed }
+            @Suppress("UNCHECKED_CAST") val m = v as Map<String, Any?>
+            val type = r.text(m, "type", here, "", required = true)
+            val on = r.bool(m, "on", here, true)
+            out += when (type) {
+                "filter" -> {
+                    val mode = r.text(m, "mode", here, "lowpass")
+                    if (mode != "lowpass" && mode != "highpass") r.err(here + "mode", "must be \"lowpass\" or \"highpass\" (found \"$mode\")")
+                    FilterEffect(mode == "highpass", r.num(m, "cutoff", here, 1200.0, 20.0, 20000.0, required = true), r.num(m, "resonance", here, 0.0, 0.0, 1.0), on,
+                        r.extra(m, here, "type", "on", "mode", "cutoff", "resonance"))
+                }
+                "delay" -> DelayEffect(
+                    time = r.num(m, "time", here, 0.3, DelayEffect.MIN_TIME, DelayEffect.MAX_TIME),
+                    beats = if ("beats" in m && m["beats"] != null) r.num(m, "beats", here, 1.0, 0.01, 16.0) else null,
+                    feedback = r.num(m, "feedback", here, 0.35, 0.0, DelayEffect.MAX_FEEDBACK), mix = r.num(m, "mix", here, 0.3, 0.0, 1.0), on = on,
+                    extra = r.extra(m, here, "type", "on", "time", "beats", "feedback", "mix"),
+                )
+                "reverb" -> ReverbEffect(r.num(m, "size", here, 0.5, 0.0, 1.0), r.num(m, "damp", here, 0.5, 0.0, 1.0), r.num(m, "mix", here, 0.25, 0.0, 1.0), on,
+                    r.extra(m, here, "type", "on", "size", "damp", "mix"))
+                "compressor" -> CompressorEffect(
+                    threshold = r.num(m, "threshold", here, 0.25, 0.001, 1.0), ratio = r.num(m, "ratio", here, 4.0, 1.0, 20.0),
+                    attack = r.num(m, "attack", here, 0.01, 0.0001, 1.0), release = r.num(m, "release", here, 0.15, 0.001, 5.0),
+                    gain = r.num(m, "gain", here, 1.0, 0.0, 4.0), on = on,
+                    extra = r.extra(m, here, "type", "on", "threshold", "ratio", "attack", "release", "gain"),
+                )
+                "limiter" -> LimiterEffect(r.num(m, "ceiling", here, 0.9, 0.01, 1.0), r.num(m, "release", here, 0.1, 0.001, 5.0), on,
+                    r.extra(m, here, "type", "on", "ceiling", "release"))
+                // no type that can be read: said above, and kept as it is like any other this version cannot play
+                "" -> UnknownEffect("", m)
+                else -> {
+                    r.err(here + "type", "must be one of ${Effect.TYPES.joinToString(", ") { "\"$it\"" }} (found \"$type\"); it is kept as written and not played")
+                    UnknownEffect(type, m.filterKeys { it != "type" })
+                }
+            }
+        }
+        return out
     }
 
     /** Where the unknown keys of "master" ride inside [Project.extra] (never written under this name). */
@@ -357,6 +434,22 @@ object ProjectFiles {
         put("attack", e.attack); put("decay", e.decay); put("sustain", e.sustain); put("release", e.release); more(e.extra)
     }
 
+    private fun effectsJson(list: List<Effect>): List<Map<String, Any?>> = list.map { e ->
+        LinkedHashMap<String, Any?>().apply {
+            if (e !is UnknownEffect || e.kind.isNotEmpty()) put("type", e.type)
+            if (e !is UnknownEffect) put("on", e.on)
+            when (e) {
+                is FilterEffect -> { put("mode", if (e.high) "highpass" else "lowpass"); put("cutoff", e.cutoff); put("resonance", e.resonance) }
+                is DelayEffect -> { put("time", e.time); if (e.beats != null) put("beats", e.beats); put("feedback", e.feedback); put("mix", e.mix) }
+                is ReverbEffect -> { put("size", e.size); put("damp", e.damp); put("mix", e.mix) }
+                is CompressorEffect -> { put("threshold", e.threshold); put("ratio", e.ratio); put("attack", e.attack); put("release", e.release); put("gain", e.gain) }
+                is LimiterEffect -> { put("ceiling", e.ceiling); put("release", e.release) }
+                is UnknownEffect -> {}
+            }
+            more(e.extra)
+        }
+    }
+
     fun projectJson(p: Project): String = Json.write(LinkedHashMap<String, Any?>().apply {
         put("format", FORMAT)
         put("name", p.name)
@@ -364,18 +457,32 @@ object ProjectFiles {
         put("timeSignature", listOf(p.beatsPerBar, p.beatUnit))
         if (p.key != null) put("key", p.key)
         @Suppress("UNCHECKED_CAST")
-        put("master", LinkedHashMap<String, Any?>().apply { put("gain", p.masterGain); (p.extra[MASTER_EXTRA] as? Map<String, Any?>)?.let { more(it) } })
+        put("master", LinkedHashMap<String, Any?>().apply {
+            put("gain", p.masterGain)
+            // written only when there are some: a project without effects is the file it always was
+            if (p.masterEffects.isNotEmpty()) put("effects", effectsJson(p.masterEffects))
+            (p.extra[MASTER_EXTRA] as? Map<String, Any?>)?.let { more(it) }
+        })
         if (p.loop != null) put("loop", linkedMapOf("from" to p.loop.from, "to" to p.loop.to))
         put("tracks", p.tracks.map { t ->
             LinkedHashMap<String, Any?>().apply {
-                put("id", t.id); put("name", t.name); put("instrument", t.instrument)
-                put("gain", t.gain); put("pan", t.pan); put("mute", t.mute); put("solo", t.solo); more(t.extra)
+                put("id", t.id); put("name", t.name)
+                if (t.instrument.isNotEmpty()) put("instrument", t.instrument)
+                put("gain", t.gain); put("pan", t.pan); put("mute", t.mute); put("solo", t.solo)
+                if (t.effects.isNotEmpty()) put("effects", effectsJson(t.effects))
+                more(t.extra)
             }
         })
         put("arrangement", p.arrangement.sortedWith(compareBy({ a -> p.tracks.indexOfFirst { it.id == a.track } }, { it.at })).map { a ->
             LinkedHashMap<String, Any?>().apply {
                 put("track", a.track); put("pattern", a.pattern); put("at", a.at)
                 if (a.length != null) put("length", a.length); more(a.extra)
+            }
+        })
+        // written only when there are some: a project without recordings on its timeline is the file it always was
+        if (p.clips.isNotEmpty()) put("clips", p.clips.sortedWith(compareBy({ c -> p.tracks.indexOfFirst { it.id == c.track } }, { it.at })).map { c ->
+            LinkedHashMap<String, Any?>().apply {
+                put("track", c.track); put("file", c.file); put("at", c.at); put("start", c.start); put("length", c.length); put("gain", c.gain); more(c.extra)
             }
         })
         more(p.extra)
@@ -521,5 +628,7 @@ object Merge {
         extra = pick(base.extra, theirs.extra, mine.extra),
         instruments = pieces(base.instruments, theirs.instruments, mine.instruments),
         patterns = pieces(base.patterns, theirs.patterns, mine.patterns),
+        masterEffects = pick(base.masterEffects, theirs.masterEffects, mine.masterEffects),
+        clips = pick(base.clips, theirs.clips, mine.clips),
     )
 }

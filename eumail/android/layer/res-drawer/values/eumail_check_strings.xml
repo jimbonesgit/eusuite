@@ -27,4 +27,9 @@
     <string name="navigation_drawer_dropdown_eumail_timer_manual">No timed checks</string>
     <string name="navigation_drawer_dropdown_eumail_change">Change</string>
     <string name="navigation_drawer_dropdown_eumail_done">Done</string>
+    <string name="navigation_drawer_dropdown_eumail_line_notifications_off">%1$s · notifications off</string>
+    <string name="navigation_drawer_dropdown_eumail_notifications_needed">Notifications are off for eumail: new mail and sign-in problems are not announced.</string>
+    <string name="navigation_drawer_dropdown_eumail_notifications_turn_on">Turn on</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_needed">Android may stop eumail in the background to save battery; mail then arrives late. Under Battery, choose “Unrestricted” for eumail.</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_open">Open</string>
 </resources>

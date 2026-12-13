@@ -139,18 +139,23 @@
     color: light-dark(#FFFFFF, #14110E) !important;
     font-variant-numeric: tabular-nums;
   }
-  /* SPAM IS QUIET (Jim, 2026-11-30: "unread spam calls so much attention to itself … its just spam
-     anyway"): the junk folder is never bold and its count is plain muted figures, no amber pill.
-     (Thunderbird already leaves junk out of new-mail alerts; eumail's door counts inboxes only.) */
-  #folderTree li[data-folder-type="junk"] > .container,
-  #folderTree li[data-folder-type="junk"] > .container :is(.name, .unread-count) { font-weight: normal !important; }
-  #folderTree li[data-folder-type="junk"]:not(.selected) > .container .name { color: light-dark(#5E544A, #A89B8C) !important; }
-  #folderTree li[data-folder-type="junk"] > .container > .unread-count {
-    background: transparent !important; color: light-dark(#7A6E62, #8C7F70) !important;
+  /* ONLY THE INBOX IS NEWS (Jim, 2026-12-09: "the only folder that should be the orange notif colour as
+     really actually new info i wouldnt know is inbox, the rest is either known or not so relevant"; before it,
+     2026-12-08 of drafts: "the bright orange makes it feel like action needed or new info when there isn't", and
+     2026-11-30 of spam). The amber pill and the new-mail dot are the inbox's alone (each account's, the unified
+     one, and an account's own row, whose figure when folded is its inbox's with the rest). Every other folder
+     keeps its figure, as plain muted figures. */
+  #folderTree li:not([data-folder-type="inbox"]):not([data-server-type]) > .container > :is(.unread-count, .total-count) {
+    background: transparent !important; color: light-dark(#7A6E62, #8C7F70) !important; font-weight: normal !important;
     padding-inline: 4px !important; min-width: 0 !important; box-shadow: none !important; border: none !important;
   }
-  #folderTree li[data-folder-type="junk"] > .container > .new-mail-icon,
-  #folderTree li[data-folder-type="junk"] .icon[data-has-new] { display: none !important; }
+  #folderTree li:not([data-folder-type="inbox"]):not([data-server-type]) > .container > :is(.new-icon, .new-mail-icon) { display: none !important; }
+  /* What is the person's own doing or is put aside is not bold either: drafts, sent, outbox, templates, archive,
+     bin, spam. A folder of their own that mail is filed into stays bold while it holds unread mail. */
+  #folderTree li:is([data-folder-type="drafts"], [data-folder-type="sent"], [data-folder-type="outbox"], [data-folder-type="templates"], [data-folder-type="archive"], [data-folder-type="trash"], [data-folder-type="junk"]) > .container,
+  #folderTree li:is([data-folder-type="drafts"], [data-folder-type="sent"], [data-folder-type="outbox"], [data-folder-type="templates"], [data-folder-type="archive"], [data-folder-type="trash"], [data-folder-type="junk"]) > .container .name { font-weight: normal !important; }
+  /* spam's name is muted too: it is not the person's own */
+  #folderTree li[data-folder-type="junk"]:not(.selected) > .container .name { color: light-dark(#5E544A, #A89B8C) !important; }
   /* the main button: tonal (docs/FAMILY_UI.md §10), the one amber thing in the pane */
   #folderPaneWriteMessage {
     background: light-dark(#EBDDC3, #3A2A10) !important;
@@ -315,6 +320,21 @@ li.eumail-empty { display: none !important; }
   user-select: text;
 }
 .eumail-labels[hidden] { display: none; }
+
+/* A mail in another language (EumailTranslate.sys.mjs): the same quiet line, with its way back. */
+.eumail-translate {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 2px 12px 6px;
+  color: var(--layout-color-2);
+  font-size: 0.9em;
+}
+.eumail-translate[hidden] { display: none; }
+.eumail-translate-text { user-select: text; }
+.eumail-translate > button { margin: 0; min-height: 0; padding: 1px 8px; }
+.eumail-translate > button[hidden] { display: none; }
 
 /* LENT AS A TAB OF ANOTHER FAMILY APP (EumailTabs.sys.mjs): the window is that app's page for
    now, laid by eushell; it is not moved, sized or closed by a bar of its own. */

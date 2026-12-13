@@ -44,6 +44,13 @@ fun rangeOf(values: List<Float>): Pair<Float, Float>? {
     return if (v.isEmpty()) null else v.min() to v.max()
 }
 
+/**
+ * THE DAY AN HOUR'S RAIN FELL ON. The service gives rain and snow for the hour ENDING at a stamp, so what is
+ * stamped 00:00 fell the evening before: its day is the day the hour STARTED on. The one rule for every place
+ * hours are added into days (a day's detail here, the history page's days, a model's rain days in Accuracy).
+ */
+fun fellOnDay(ending: java.time.LocalDateTime): LocalDate = ending.minusHours(1).toLocalDate()
+
 fun dayDetail(f: Forecast, date: LocalDate, runs: List<ModelRun> = emptyList()): DayDetail? {
     val h = f.hourly
     val first = f.indexOfDay(date)
@@ -52,8 +59,13 @@ fun dayDetail(f: Forecast, date: LocalDate, runs: List<ModelRun> = emptyList()):
     while (first + count < h.size && h.time[first + count].toLocalDate() == date) count++
     val hours = first until first + count
     val day = f.days.firstOrNull { it.date == date }
-    val known = hours.filter { !h.rain[it].isNaN() }
-    val snowKnown = hours.filter { !h.snow.getOrElse(it) { Float.NaN }.isNaN() }
+    // WHAT FELL IN THE DAY IS THE HOURS ENDING 01:00 TO MIDNIGHT (2026-12-08, second pass). rain[i] and snow[i] are
+    // what fell in the hour ENDING at time[i], so the hour at 00:00 fell the evening before and the day's last
+    // hour ends at the next midnight. Until now the hours 00:00 to 23:00 were read: a day could say "most from
+    // 23:00" of the evening before, and one whose rain all fell after 23:00 said "None" beside the day's own sum.
+    val fell = (first + 1..minOf(first + count, h.size - 1)).filter { fellOnDay(h.time[it]) == date }
+    val known = fell.filter { !h.rain[it].isNaN() }
+    val snowKnown = fell.filter { !h.snow.getOrElse(it) { Float.NaN }.isNaN() }
     val snow = day?.snow?.takeIf { !it.isNaN() } ?: if (snowKnown.isEmpty()) Float.NaN else snowKnown.sumOf { h.snow[it].toDouble() }.toFloat()
     val peak = known.maxByOrNull { h.rain[it] }?.takeIf { h.rain[it] >= WET_MM }
     fun top(a: FloatArray) = hours.map { a[it] }.filter { !it.isNaN() }.maxOrNull() ?: Float.NaN
@@ -76,7 +88,7 @@ fun dayDetail(f: Forecast, date: LocalDate, runs: List<ModelRun> = emptyList()):
             // A run laid on an earlier, shorter forecast (the moment after a new one arrives) has no such hours: unknown, not a crash.
             val t = hours.map { r.temp.getOrElse(it) { Float.NaN } }.filter { !it.isNaN() }
             if (t.isEmpty()) return@mapNotNull null
-            val wet = hours.map { r.rain.getOrElse(it) { Float.NaN } }.filter { !it.isNaN() }
+            val wet = fell.map { r.rain.getOrElse(it) { Float.NaN } }.filter { !it.isNaN() }
             ModelDay(r.model, t.max(), t.min(), if (wet.isEmpty()) Float.NaN else wet.sum(), t.size)
         },
     )

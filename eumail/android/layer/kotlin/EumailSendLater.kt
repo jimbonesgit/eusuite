@@ -100,6 +100,9 @@ object EumailSendLater {
             val editor = prefs(context).edit()
             due.forEach { editor.remove("${it.accountUuid}|${it.uid}") }
             editor.commit()
+            val waited = waited(context).edit()
+            due.forEach { waited.putLong("${it.accountUuid}|${it.uid}", now) }
+            waited.commit()
             val controller = DI.get(MessagingController::class.java)
             val preferences = Preferences.getPreferences()
             due.map { it.accountUuid }.distinct().forEach { uuid ->
@@ -108,6 +111,36 @@ object EumailSendLater {
         }
         arm(context)
     }
+
+    // ── the date a mail that waited is sent with ──────────────────────────────────────────────────────────────
+    // The mail was built, Date header and all, when the person pressed Send later. Sent hours or days after
+    // with that date it would be filed in the past in the receiver's list, and spam filters count a date long
+    // before the receiving time against a mail. So a mail that waited goes out dated when it is sent, as
+    // Gmail's scheduled mails are. Only the copy handed to the server is changed (in memory).
+
+    private const val WAITED = "eumail_send_later_waited"
+    private fun waited(context: Context) = context.getSharedPreferences(WAITED, Context.MODE_PRIVATE)
+
+    /** Patch "a mail that waited is dated when it goes": in the send pass, once the mail is read whole. */
+    @JvmStatic
+    fun freshDate(accountUuid: String, message: Message) {
+        try {
+            val store = waited(context())
+            val key = "$accountUuid|${message.uid}"
+            if (store.contains(key)) message.setSentDate(java.util.Date(), wasUtc(message))
+            // marks of mails long gone (sent, moved to Drafts) are dropped; one still waiting on a retry stays
+            val old = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+            val gone = store.all.filter { (it.value as? Long ?: 0L) < old }.keys
+            if (gone.isNotEmpty()) store.edit().apply { gone.forEach { remove(it) } }.apply()
+        } catch (e: Exception) {
+            Log.w(e, "eumail: send later, the date was left as written")
+        }
+    }
+
+    /** The person's "hide the time zone" choice, read off the date the mail was built with. */
+    internal fun wasUtc(message: Message): Boolean =
+        message.getHeader("Date").firstOrNull()?.trim()?.endsWith("+0000") == true &&
+            java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) != 0
 
     /** Mails gone from the Outbox some other way (moved, deleted) leave the list. */
     fun forgetMissing(isInOutbox: (Entry) -> Boolean) {

@@ -401,10 +401,24 @@ fun AlarmPanelContent(
  * ring at [at] is still to come today. The same day rule as the "Rings Thu
  * 07:30" notice (alarmSetNotice): the calendar date, not 24 hours.
  */
-internal fun alarmFaceDay(at: Long, now: Long): String? {
+internal fun alarmFaceDay(at: Long, now: Long): String? = ringDayWord(at, now)
+
+/**
+ * THE DAY A RING IS NAMED BY, on an alarm's or a reminder's tile and on the widget: nothing for today, the
+ * weekday ("Thu") for the six days after, and THE DATE ("17 Dec") from a week away (2026-12-08, second pass).
+ * A weekday alone read as the coming one: an alarm dated three weeks off stood on its tile as "Thu 07:30".
+ * Days are the calendar's, so the count is right across a clock change.
+ */
+fun ringDayWord(at: Long, now: Long): String? {
     val ring = Calendar.getInstance().apply { timeInMillis = at }
     val today = Calendar.getInstance().apply { timeInMillis = now }
     val sameDay = ring.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
         ring.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
-    return if (sameDay) null else SimpleDateFormat("EEE", Locale.US).format(Date(at))
+    if (sameDay) return null
+    val weekOn = (today.clone() as Calendar).apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        add(Calendar.DAY_OF_MONTH, 7)
+    }.timeInMillis
+    // within the week ahead (and for a moment already behind, which only a stale face shows): the weekday
+    return SimpleDateFormat(if (at < weekOn) "EEE" else "d MMM", Locale.US).format(Date(at))
 }

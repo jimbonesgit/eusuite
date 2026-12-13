@@ -323,10 +323,23 @@ object Euhome {
         com.eumeter.seam.EuSeam.call(context, com.eumeter.common.EuApps.EUHOME, com.eumeter.common.AppBlocks.OP_START,
             com.eumeter.common.AppBlocks.toJson(b).toString(), timeoutMs = 4_000)
 
-    /** Ends a GENTLE block early (a firm one refuses: only euhome's block screen ends it, as an emergency). Off the main thread. */
-    fun stopBlock(context: Context, id: String): Boolean =
-        com.eumeter.seam.EuSeam.call(context, com.eumeter.common.EuApps.EUHOME, com.eumeter.common.AppBlocks.OP_STOP, id)
-            ?.getBoolean("ok", false) == true
+    /**
+     * END A GENTLE BLOCK, THE WAY EUHOME ENDS IT (James, 2026-12-07, H4):
+     * eumeter no longer ends one at once. This opens euhome's page on the
+     * running blocks with that block's own ask up ("End … now?", its action
+     * waiting out the same pause as "Open anyway"): the very thing End on
+     * the block's notification does, so there is one behaviour and one
+     * piece of code for it (euhome's EndGentleAsk). A firm block has no End
+     * in eumeter and is not touched. False when euhome's page didn't open.
+     */
+    fun askEndBlock(context: Context, id: String): Boolean = runCatching {
+        context.startActivity(
+            Intent().setClassName(PACKAGE, "com.eumeter.euhome.MainActivity")
+                .putExtra("com.eumeter.euhome.ASK", "blocks").putExtra("com.eumeter.euhome.END", id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        true
+    }.getOrDefault(false)
 
     /** The blocks running now, as euhome keeps them; empty when it can't be asked. Off the main thread. */
     fun blocks(context: Context): List<com.eumeter.common.AppBlocks.Block> =

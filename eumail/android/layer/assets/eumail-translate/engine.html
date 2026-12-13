@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- eumail: the translator's page. Never shown: it lives in a WebView no window holds (EumailTranslateEngine.kt).
+     It loads only what is beside it and what the app hands it; every other request is answered "not there" by the app. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval' 'unsafe-eval'; worker-src blob:; child-src blob:; connect-src 'self'">
+<title>eumail</title>
+</head>
+<body>
+<script src="engine.js"></script>
+</body>
+</html>

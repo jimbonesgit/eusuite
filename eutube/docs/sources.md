@@ -208,6 +208,8 @@ feed. `SourceModelTest` (9) with `FakeFetch`. Not covered: `WebFetch`,
    "Follow" button on a channel that adds its feed as a source, once
    channels exist on the phone (phone.md stage 5)?
 
+6 was answered by building it (§8, 2026-12-07).
+
 ---
 
 ## 7. Round 4 (2026-12-04): pages inside eutube, undo, our settings as a file
@@ -261,3 +263,32 @@ Not done: the page view has no find-in-page, no "desktop site", no
 per-site permissions, and shares one cookie jar across all sources (clearing
 it is the system's "clear storage" for the app). Sources are still not on
 the TV face.
+
+## 8. Follow (built 2026-12-07; the builder's choices, Jim's to change)
+
+**"Follow" on a channel adds the channel's public feed to the person's own
+sources** (`core/Follow`, `core/Links.channelFeed`): a Feed source at
+`https://www.youtube.com/feeds/videos.xml?channel_id=…`, named after the
+channel. It is then a source like any other: a place on home after
+YouTube's sections, arranged, renamed, removed and saved to the settings
+file with the rest. **Following asks nothing of the network**; the feed is
+fetched when the source is opened or refreshed, as every source is, and
+never in the background. No account is used and YouTube is told nothing.
+
+- **Where**: on the channel screen (`ui/PhoneChannelActivity`, reached from
+  a card's menu, "Open channel") and in the player's row of buttons under
+  the title, once the video's channel is known.
+- **Followed**, the button reads "Following"; pressing it asks "Stop
+  following …? It is removed from your sources." (a source going always
+  asks). A feed of that channel the person typed in themselves counts as
+  following; a source renamed since is still found.
+- Only a real channel id (`UC` and 22 more) is offered Follow: only such an
+  id has a feed.
+- This is the one place eutube writes an address into the person's sources
+  for them. It is YouTube's own feed of a channel they chose, on the
+  service the app is already for: no other site is named anywhere.
+
+Tests: `FollowTest` (6), `LinksTest` (3). The buttons are compiled only.
+Not done: a "followed" section that gathers every followed channel's newest
+into one list; following from a search result of channels (channel cards
+are still not shown, phone.md stage 5).

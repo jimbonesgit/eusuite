@@ -107,7 +107,7 @@ class ReminderHistoryNoteTest {
             }
         }
         var now = 0L
-        fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }; now += ms }
+        fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }; now += ms }
         fun settle(ms: Long) { Thread.sleep(ms); frames(ms) }
         fun shot(name: String) {
             val d = System.getenv("SHOT_DIR") ?: return

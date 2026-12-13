@@ -55,7 +55,9 @@ class AlarmPanelFaceTest {
     }
 
     @Test
-    fun `the same weekday next week is still another day`() {
-        assertEquals("Wed", alarmFaceDay(at = at(7, 7, 30), now = at(0, 8, 0)))
+    fun `the same weekday next week is named by its date`() {
+        // a weekday alone reads as the coming one (2026-12-08, second pass): six days on is still "Tue", a week on is the date
+        assertEquals("Tue", alarmFaceDay(at = at(6, 7, 30), now = at(0, 8, 0)))
+        assertEquals("7 Oct", alarmFaceDay(at = at(7, 7, 30), now = at(0, 8, 0)))
     }
 }

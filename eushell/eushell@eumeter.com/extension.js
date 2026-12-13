@@ -211,6 +211,15 @@ class Page {
         on(this.hostWin, 'position-changed', () => this.lay());
         on(this.hostWin, 'size-changed', () => this.lay());
         on(this.hostWin, 'notify::minimized', () => this.lay());
+        // SHOW DESKTOP (Super+D; Jim, 2026-12-08: eumail "stayed up even as browser around it went down"): the desktop
+        // shown hides every window without minimising any, so the host says nothing of its own. The page follows the
+        // host out of sight and back ([hostAway]).
+        on(global.workspace_manager, 'showing-desktop-changed', () => this.lay());
+        {
+            const hostActor = this.hostWin.get_compositor_private();
+            if (hostActor)
+                on(hostActor, 'notify::visible', () => this.lay());
+        }
         on(this.hostWin, 'workspace-changed', () => this.lay());
         on(this.hostWin, 'unmanaging', () => this.free());
         // a window going away is never touched again: moving or showing it then can bring the desktop down
@@ -352,6 +361,17 @@ class Page {
         }
     }
 
+    /** The host is out of sight where it stands: minimised, or hidden with every window by "show desktop". */
+    hostAway() {
+        if (this.hostWin.minimized)
+            return true;
+        try {
+            return !this.hostWin.showing_on_its_workspace();
+        } catch (e) {
+            return false;
+        }
+    }
+
     layNow() {
         const {left, top, right, bottom, shown} = this.host;
         const actor = this.guestWin.get_compositor_private();
@@ -376,12 +396,12 @@ class Page {
             actor?.show();
             return;
         }
-        if (!shown || this.hostWin.minimized) {
+        if (!shown || this.hostAway()) {
             this.unedge();
             this.wanted = false;
             actor?.hide();
             // a page put out of sight never keeps the keyboard: its host has it (another tab chosen there, a menu of its own)
-            if (!this.hostWin.minimized && !locked() && global.display.focus_window === this.guestWin)
+            if (!this.hostAway() && !locked() && global.display.focus_window === this.guestWin)
                 this.hostWin.activate(global.get_current_time());
             return;
         }
@@ -905,7 +925,7 @@ class Shell {
         this.stacking = true;
         for (const p of this.pages.values()) {
             try {
-                if (p.laid && p.host.shown && !p.hostWin.minimized) {
+                if (p.laid && p.host.shown && !p.hostAway()) {
                     p.above();
                     p.stackEdges();
                     p.liftMenus();

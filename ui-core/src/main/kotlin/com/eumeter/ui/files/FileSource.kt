@@ -335,10 +335,23 @@ fun formatPlayTime(ms: Long): String {
 fun counted(n: Number, one: String, many: String = one + "s"): String =
     "%,d %s".format(n.toLong(), if (n.toLong() == 1L) one else many)
 
-/** "1.4 MB" — for the info line under a file's name. */
-fun humanSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024L * 1024 -> String.format(java.util.Locale.ROOT, "%.0f KB", bytes / 1024.0)
-    bytes < 1024L * 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024))
-    else -> String.format(java.util.Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
+/**
+ * "512 B", "12 KB", "1.4 MB", "2.31 GB", "1.82 TB": THE ONE way a size is
+ * written, in lists, info lines and totals alike (a drawer's list cut where
+ * this rounds, so one file read "1 KB" in the list and "2 KB" on its own
+ * page, and had no GB: a film read "5120.0 MB". 2026-12-09).
+ *
+ * The unit is chosen for the figure as written, so no size reads "1024 KB"
+ * or "1024.0 MB" just under the next unit.
+ */
+fun humanSize(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = listOf("KB" to 0, "MB" to 1, "GB" to 2, "TB" to 2)
+    var v = bytes / 1024.0
+    for ((i, u) in units.withIndex()) {
+        val text = String.format(java.util.Locale.ROOT, "%.${u.second}f", v)
+        if (text.toDouble() < 1024.0 || i == units.lastIndex) return "$text ${u.first}"
+        v /= 1024.0
+    }
+    error("unreachable")
 }

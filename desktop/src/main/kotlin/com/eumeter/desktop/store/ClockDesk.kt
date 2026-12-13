@@ -220,6 +220,7 @@ class ClockDesk(
         val now = nowMs()
         val (from, to) = FamilyClock.parseWindow(arg) ?: (now to now + DAY_MS)
         com.eumeter.ui.time.DayStart.set(RecordSettings.dayChangeTime(store))
+        com.eumeter.ui.time.DayStart.setWeekStart(RecordSettings.weekStartDay(store))
         val runs = timers.runs.value
         val tiled = tiled()
         val items = live().map { m ->

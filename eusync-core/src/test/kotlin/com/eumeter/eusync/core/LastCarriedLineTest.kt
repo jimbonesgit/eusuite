@@ -27,7 +27,7 @@ class LastCarriedLineTest {
     @Test
     fun `a carry says when, then what`() {
         assertEquals(
-            "Last carried 5 min ago · 2 down, 1 up",
+            "Last synced 5 min ago · 2 down, 1 up",
             SyncNote.lastCarriedLine(now - 5 * min, "2 down, 1 up", now),
         )
     }
@@ -35,13 +35,13 @@ class LastCarriedLineTest {
     @Test
     fun `a failure never borrows the last success's time as its own`() {
         val line = SyncNote.lastCarriedLine(now - 3 * 60 * min, "failed: no connection", now)
-        assertEquals("failed: no connection · last carried 3 h ago", line)
+        assertEquals("failed: no connection · last synced 3 h ago", line)
     }
 
     @Test
     fun `trouble with no carry ever says so`() {
         assertEquals(
-            "failed: not signed in · not carried yet",
+            "failed: not signed in · not synced yet",
             SyncNote.lastCarriedLine(0L, "failed: not signed in", now),
         )
     }

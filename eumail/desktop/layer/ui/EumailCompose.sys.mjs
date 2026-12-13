@@ -310,6 +310,7 @@ class Pane {
     });
     for (const input of [this.toIn, this.ccIn, this.bccIn]) suggest(this, input);
     caretKeys(this.editor);
+    for (const n of [this.editor, this.subjectIn]) n.addEventListener("contextmenu", ev => { try { textMenu(this, n, ev); } catch (e) { H.report("text menu", e); } });
     this.laterBtn.hidden = !H.pref(P.later, true);
   }
 
@@ -631,7 +632,7 @@ class Pane {
     const hd = this.doc.implementation.createHTMLDocument("");
     for (const n of this.editor.childNodes) hd.body.appendChild(hd.importNode(n, true));
     let inner = hd.body.innerHTML;
-    let text = this.editor.innerText;
+    let text = plainOf(inner);
     if (this.quote) {
       inner += this.quote;
       const qd = new this.win.DOMParser().parseFromString(this.quote, "text/html");
@@ -827,7 +828,7 @@ class Pane {
     this.fmtBtn.hidden = on;
     if (on) {
       this.formatBar.hidden = true;
-      this.setText(this.editor.innerText);
+      this.setText(plainOf(this.editor.innerHTML));
     }
     this.changed();
   }
@@ -952,6 +953,9 @@ export async function deliver(c, mode) {
   params.type = Ci.nsIMsgCompType.New;
   params.identity = identity;
   params.composeFields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+  // The pane always hands over HTML (its text is a document of lines), whatever the identity's own compose window
+  // would use: said outright, so the body below is never read as the other kind.
+  params.format = Ci.nsIMsgCompFormat.HTML;
   msgCompose.initialize(params);
   const f = msgCompose.compFields;
   f.from = MailServices.headerParser.makeMimeAddress(identity.fullName || "", identity.email);
@@ -961,7 +965,9 @@ export async function deliver(c, mode) {
   if (identity.replyTo) f.replyTo = identity.replyTo;
   const isSend = mode == Ci.nsIMsgCompDeliverMode.Now || mode == Ci.nsIMsgCompDeliverMode.Later;
   if (c.plain) {
-    f.body = c.text;
+    // "Plain text only": the same HTML of lines, sent as plain text by Thunderbird's own conversion (the plain
+    // text handed over here was read as HTML and lost its line breaks, as below)
+    f.body = c.html;
     f.deliveryFormat = Ci.nsIMsgCompSendFormat.PlainText;
     f.forcePlainText = true;
     f.useMultipartAlternative = false;
@@ -977,7 +983,11 @@ export async function deliver(c, mode) {
       } catch (e) {}
       f.forcePlainText = plain;
       f.useMultipartAlternative = !plain;
-      if (plain) f.body = c.text;
+      // THE BODY STAYS THE HTML. It was swapped for the plain text here, and Thunderbird, composing in HTML, then
+      // read that text AS HTML to make the plain mail: every line break in it was white space, and the mail went
+      // out as one run-on line (Jim, 2026-12-08: "sent was entirely f***ed with no linebreaks … some emails it
+      // worked some didn't": the ones with any formatting took the other branch and were right). Thunderbird
+      // makes the plain text from the HTML itself, as it does for the plain half of a formatted mail.
     }
   }
   for (const a of c.attachments || []) f.addAttachment(attachment(a));
@@ -1416,6 +1426,77 @@ function suggest(pane, input) {
     else if (ev.key == "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); }
   });
   input.addEventListener("blur", () => pane.win.setTimeout(close, 150));
+}
+
+// ── the right-click menu of the text (spelling, cut/copy/paste) ───────────────────────────────
+// The pane's text lives in the main window's own document, where a right click brings NO menu unless we give
+// one: so a word underlined as misspelt offered nothing (Jim, 2026-12-08: "right click for spell check in
+// eumail not working"). This is Gecko's own spelling service (the one a web page's text box gets): its
+// suggestions, Add to dictionary, Ignore; then the plain editing commands.
+function textMenu(pane, node, ev) {
+  const doc = pane.doc, win = pane.win;
+  ev.preventDefault();
+  let editor = null;
+  try { editor = node.editor || win.docShell.editor || win.docShell.editingSession.getEditorForWindow(win); } catch (e) { /* no editor: the plain commands only */ }
+  let popup = doc.getElementById("eumail-compose-text-menu");
+  if (!popup) {
+    popup = doc.createXULElement("menupopup");
+    popup.id = "eumail-compose-text-menu";
+    (doc.getElementById("mainPopupSet") || doc.documentElement).appendChild(popup);
+  }
+  popup.replaceChildren();
+  const item = (label, fn, off) => {
+    const m = doc.createXULElement("menuitem");
+    m.setAttribute("label", label);
+    if (off) m.setAttribute("disabled", "true");
+    m.addEventListener("command", () => { try { fn(); } catch (e) { H.report("text menu", e); } });
+    popup.appendChild(m);
+    return m;
+  };
+  const line = () => popup.appendChild(doc.createXULElement("menuseparator"));
+  let isc = null;
+  if (editor) {
+    try {
+      const { InlineSpellChecker } = ChromeUtils.importESModule("resource://gre/modules/InlineSpellChecker.sys.mjs");
+      isc = new InlineSpellChecker(editor);
+      // where the click fell; a menu opened from the keyboard has no such place, so the caret's
+      const fromSel = !ev.rangeParent && node.localName != "input" ? win.getSelection() : null;
+      isc.initFromEvent(ev.rangeParent || fromSel?.focusNode || null, ev.rangeParent ? ev.rangeOffset : fromSel?.focusOffset || 0);
+    } catch (e) { isc = null; }
+  }
+  if (isc && isc.canSpellCheck && isc.enabled && isc.overMisspelling) {
+    // Gecko's helper writes the suggestions as menu items that replace the word when chosen
+    const n = isc.addSuggestionsToMenuOnParent(popup, null, 5);
+    if (!n) item("No suggestions", () => {}, true);
+    line();
+    item("Add to dictionary", () => isc.addToDictionary());
+    item("Ignore this word", () => isc.ignoreWord());
+    line();
+  }
+  popup.addEventListener("popuphidden", () => { try { isc?.uninit(); } catch (e) { /* gone already */ } }, { once: true });
+  const sel = node.localName == "input" ? node.selectionStart != node.selectionEnd : !win.getSelection().isCollapsed;
+  const run = c => { node.focus(); if (!doc.execCommand(c)) win.goDoCommand("cmd_" + c); };
+  item("Cut", () => run("cut"), !sel);
+  item("Copy", () => run("copy"), !sel);
+  item("Paste", () => { node.focus(); win.goDoCommand("cmd_paste"); });
+  line();
+  item("Select all", () => { node.focus(); if (node.localName == "input") node.select(); else win.getSelection().selectAllChildren(node); });
+  if (isc && isc.canSpellCheck) {
+    line();
+    const m = item("Check spelling", () => isc.toggleEnabled());
+    m.setAttribute("type", "checkbox");
+    if (isc.enabled) m.setAttribute("checked", "true");
+  }
+  popup.openPopupAtScreen(ev.screenX, ev.screenY, true);
+}
+
+/** The text of the pane's lines as plain text, one "\n" a line, by Gecko's own HTML-to-text (an element's innerText
+ *  gave an empty line two breaks here, so a blank line became two each time the text was taken). */
+function plainOf(html) {
+  try {
+    const E = Ci.nsIDocumentEncoder;
+    return Cc["@mozilla.org/parserutils;1"].getService(Ci.nsIParserUtils).convertToPlainText(String(html || ""), E.OutputLFLineBreak | E.OutputPersistNBSP, 0).replace(/\n+$/, "");
+  } catch (e) { H.report("plain text", e); return ""; }
 }
 
 // ── small shared pieces ─────────────────────────────────────────────────────────────────────

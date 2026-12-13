@@ -10,7 +10,8 @@ updates can still be followed, what is built, and what it takes to be as
 good as the TV app.
 
 Read from SmartTube 32.87 (`81ddec7b`). Nothing here has been run on a
-phone or against YouTube.
+phone or against YouTube. (2026-12-08: Jim ran it on his phone and
+found Home and most sections empty; §4d is the cause and the fix.)
 
 ## 1. What SmartTube gives that has no TV in it
 
@@ -302,6 +303,223 @@ sleep timer, zoom, pitch and buffer settings (stage 3's settings pages);
 resume for a source's own media (their store is keyed by YouTube's ids);
 adding to the queue from a card ("Play next").
 
+## 4c. Settings, a card's menu, background play, the small window, Follow (built 2026-12-07)
+
+Jim, 2026-12-07: the open questions are mostly not big deals; build ahead
+on best reasoning and say what was done. So every choice here is the
+builder's, his to change. It builds, its rules are tested on the JVM, and it
+has **never been installed or opened on any device**. Nothing was asked of
+YouTube, SponsorBlock or any other service from the machine it was written
+on.
+
+**Not by stage 3's road.** The plan's stage 3 is a touch renderer for
+SmartTube's own option lists, which would bring every one of their settings
+pages at once. This is a smaller thing: **a settings screen of our own for
+what the phone face has**, reading and writing SmartTube's own settings
+directly (the same way §4b does), so the TV face and the phone face still
+share one memory. Stage 3 is still to come, and with it the rest of their
+settings.
+
+### Settings (`ui/PhoneSettingsActivity`, the gear in home's bar)
+
+One page that scrolls, in six groups, with a field that finds a row by any
+word it says (`core/SettingsSearch`). Holding a row copies what it says.
+**No default changed**: every switch starts where SmartTube has it.
+
+| Group | Rows | Kept in |
+|---|---|---|
+| **Playing** | Quality ("Up to 1080p": the most a video starts at; their own pick for the device until changed) · Keep the speed from one video to the next (their "remember speed", off) · Captions (off, the phone's language, languages used before) · Captions only on channels where I turned them on · Play the next video by itself (on; it is their "when it ends" at *play the next*) · When it ends · Skip marked parts (SponsorBlock, on) · Kinds of marked parts skipped (each kind: skipped or left alone) | SmartTube's `PlayerData`, `SponsorBlockData` |
+| **Leaving the player** | Small window when leaving the player (on) · Keep playing in the background (off) · Go on to the next video in the background (off) | ours, `core/PhoneSettings` |
+| **TVs** | Play on TV and linked TVs (opens that screen) · Notification settings (the system's) | |
+| **Your sources and home** | Your sources · Arrange home (open those screens) | |
+| **Kept on this phone** | Watched videos (count; clear) · Places to go on from (count; clear) · Hidden videos (count; show again one by one or all) · Queue (count; clear) · Cookies of pages opened in eutube (clear) | SmartTube's `VideoStateService`; ours |
+| **About** | eutube, its version, "Built on SmartTube" and the credit lines; opens their project in the person's browser | |
+
+Clearing always asks first. "Watched" and "places to go on from" are the two
+halves of SmartTube's one state store, told apart by `Resume.finished` (what
+would start again from the beginning is watched).
+
+### A card's menu (`ui/Cards.kt` `CardMenu`, rules `core/CardActions`)
+
+On the card's face (three dots beside the title) and, as before, by holding
+the card. In this order, each only when it applies: **Play next** and **Add
+to queue** (when something is playing or was played in this run) · Play on
+TV · Add to the TV's queue · **Share** (the system's chooser; no app named)
+· **Copy link** · **Open channel** (when the data layer gave the channel's
+id) · Open in browser · **Hide** · **Remove from watched**.
+
+- **The queue** is the trail the player already had (`core/Trail`): what the
+  person queued now stays when something else is opened, and plays after it.
+  It lasts for the run of the app, as SmartTube's does.
+- **Hide** is this phone's own list (`core/Hidden`): hidden videos are left
+  out of every list of cards; Settings shows them again. YouTube's own "not
+  interested" needs an account and is not sent.
+- **Open channel** is a new plain screen (`ui/PhoneChannelActivity`): the
+  channel's shelves from SmartTube's `getChannelObserve`, by the rules of a
+  section of home; Follow, share, copy, open in browser. It is not stage 5's
+  `ChannelView` (no subscribe, no search inside the channel, no sorting).
+- The player has the same under the title: Play on TV, Share, Copy link,
+  Follow, Open channel, Open in browser, drawn again for each video.
+
+### Leaving the player (`core/Away`, `data/PlayService`)
+
+- **The small window (picture-in-picture)**, on by default: going home or to
+  another app while a video plays shrinks the player, where the phone offers
+  it (Android 8+, and the device says so). Its play and pause are the
+  system's, from the media session. Back still closes the player; opening a
+  screen of our own from the player does not shrink it. Closing the small
+  window stops.
+- **Sound in the background**, off until the person turns it on (the
+  player's sheet or Settings; once chosen it stays): with the screen off, or
+  the app left without a small window, the sound goes on. A foreground
+  service (`data/PlayService`) holds the app from the moment something
+  plays, with one quiet notification showing the player's own media session:
+  previous, play or pause, next, close. Off, leaving pauses exactly as
+  before.
+- **The next video behind the screen** is its own switch, off: with only the
+  sound going on, a video's end stops there, because fetching the next one
+  would be a request with no screen up (eutube/CLAUDE.md, "a request the
+  person did not cause"). Next in the notification is the person asking.
+  SponsorBlock's skipping and the place kept go on behind the screen.
+- **One player at a time**: a player left playing behind stops when another
+  video is opened.
+- **Headphones pulled out pause** (new for the phone player on screen too).
+- **The manifest**: `PhonePlayerActivity` says it supports
+  picture-in-picture; `PlayService` is declared, of the media-playback kind,
+  under the two permissions SmartTube's manifest already asks
+  (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`; `apply.py` now
+  stops if theirs go). **No permission was added.** **No wake lock is taken**: sound that is playing keeps a
+  phone awake by itself, but buffering may stall with the screen off on
+  some phones (untested). The built app already holds `WAKE_LOCK` (it comes
+  in with SmartTube's WorkManager library, not from their manifest or
+  ours), so holding a wake lock and a Wi-Fi lock while sound goes on behind
+  the screen would need no new permission; it costs battery, and is
+  Jim's call after the first run.
+- Not done: a mini player while browsing inside eutube; the player kept when
+  the app's screens are swiped away (it stops, and the notification goes);
+  Back shrinking instead of closing.
+
+### Follow (`core/Follow`): `sources.md` §8
+
+### Tests
+
+`ActionsTest.kt`: `LinksTest` 3, `CardActionsTest` 6, `FollowTest` 6,
+`HiddenTest` 5, `PhoneSettingsTest` 3, `AwayTest` 4, `SettingsSearchTest` 2,
+`QueueTest` 8, `FinishedTest` 1, `ChannelShelvesTest` 1: 39 more, **349** in
+all. Not covered, compiled only: the settings and channel screens, the menu,
+`PlayService`, the small window, and the additions to `data/Watched`.
+
+`EUTUBE_TESTS_ONLY=1 eutube/android/build.sh` lays the layer and runs only
+these tests (which compiles the whole phone interface), under the same lock.
+
+## 4d. Nothing on Home: why, and what a blank place says now (2026-12-08)
+
+Jim, 2026-12-08, from his phone: "eutube nothing on home or most pieces".
+
+It builds, its rules are tested on the JVM, and it has **never been
+installed or opened on any device**. Nothing was asked of YouTube from the
+machine it was written on, so the cause below is **read from the source,
+not seen**; the test proves what the phone face did with it.
+
+### The cause
+
+1. **The phone face had no sign-in, and YouTube gives a signed-out visitor
+   who has watched nothing no Home.** SmartTube knows this of its own TV
+   face: `BrowsePresenter.refreshSections` carries the comment "Empty Home
+   on first run fix. Switch to something non-empty" and starts a signed-out
+   first run on Music instead; `handleLoadError` answers an empty section
+   of a signed-out person with its sign-in prompt. The phone face opened on
+   Home, with no account and no way to get one.
+2. **SmartTube's content service ends the same way for three different
+   things, with no error**: an empty answer, a refusal by YouTube (any
+   answer that is not a success: `RetrofitHelper.get` returns the absent
+   body as null and, for browse requests, raises nothing), and a refused
+   connection (`RetrofitHelper.getResponse` catches `ConnectException` and
+   returns null). `YouTubeContentService.emitGroups` then completes without
+   a group. So a section YouTube refuses looks exactly like an empty one.
+3. **The phone face showed all of that as two words, "Nothing here",** with
+   no reason and nothing to do. And it dropped without a word every thing
+   that is not a video (playlists, mixes, channels: stage 5), so a section
+   made of those was "Nothing here" too.
+
+The request itself is the TV face's own (`getHomeObserve` and the rest,
+off the main thread, answered on it), and the start the phone entry makes
+(`SmartTubeData.boot`) leaves out nothing those requests need: the visitor
+id, the locale and the account all initialise themselves on first use.
+That was checked by reading, class by class.
+
+What is **not** known until it runs: which of the other sections YouTube
+fills for a signed-out phone today. The screen now tells the cases apart,
+so the first run answers it.
+
+### The fix
+
+- **Sign-in** (`ui/PhoneSignInActivity`, rules `core/SignIn.kt`, adapter
+  `data/SmartTubeAccounts`): SmartTube's own sign-in, the one its TV face
+  uses, so both faces share the account. "Get a code" asks YouTube for a
+  code; the screen shows it with **Open the page** (the person's own
+  browser, at SmartTube's own address for it) and **Copy code**, and goes
+  on by itself when YouTube says the code was entered. Nothing is asked
+  until the button is pressed; the wait ends when the screen is left.
+  Signed in, it says who and offers Sign out (asked first). Reached from
+  an empty Home and from Settings › Account. Home asks again by itself
+  when the account changed. This is stage 4's first half; the signed-in
+  sections (Subscriptions, History, Playlists) are still to come.
+- **A blank place says why and offers the next step** (`core/Blank.kt`,
+  `HomeState.Empty(blank)`; home and the channel page draw it):
+
+  | When | Said | Offered |
+  |---|---|---|
+  | The phone has no connection | "This phone is offline…" | Try again |
+  | Things came, none a video | "YouTube sent N things here, all playlists or channels. eutube on a phone opens only videos so far." | Try again |
+  | Home, signed out | "YouTube makes Home from an account, and nobody is signed in, so it sent nothing. Sign in to get yours, or open another section above." | Sign in · Try again |
+  | Another section, signed out | "YouTube sent nothing for News. Nobody is signed in, and it gives a signed-out device less; it may also have refused, which it does not say." | Try again · Sign in |
+  | Signed in, or a channel's page | "YouTube sent nothing for … It may have nothing here now, or have refused, which it does not say." | Try again |
+  | A failure the service did report | the section's name and the service's words (and "offline" first when it is) | Try again |
+
+  What cannot be told apart is not pretended to be: the words say so.
+
+### Tests
+
+`BlankTest` 10 (a data layer that only finishes, as SmartTube's does: each
+row of the table; the count of things left out; it starts again with each
+load), `SignInModelTest` 8 (nothing asked until asked for; the code; done
+without an account is not signed in; giving up and leaving stop the wait;
+a late answer changes nothing). With round 6 of the remote
+(`remote.md` §17, §18: `DialTest` 23, `FoundTvTest` 13) the run is **403**.
+Not covered, compiled only: `data/SmartTubeAccounts`, the sign-in screen,
+how home draws a blank.
+
+### Not done, by name
+
+- **What is watched on the phone is still not written to YouTube's watch
+  history** (§4b). Signed in, Home is the account's; it will not learn
+  from the phone until the player sends it (`MediaServiceManager
+  .updateHistory`), which is the player's second half (stage 2).
+- Choosing among several accounts, and a brand account's channels
+  (SmartTube's `AccountSelectionPresenter`): the account signed in is the
+  one used.
+- Playlists, mixes and channels as cards (stage 5): counted and said, not
+  shown.
+- Search's "no results" and a source's empty feed keep their own words.
+
+## 4e. A decoder that gives up steps down (2026-12-09)
+
+Jim, on his phone: "Decoder init failed: c2.exynos.vp9.decoder, Format(315,
+2160p60, …)". The phone player showed the engine's error and stopped, where
+SmartTube's TV player answers a video renderer's failure by dropping to 1080p
+AVC and loading again (their `ErrorFixerController`, part of the controller
+chain the phone does not run).
+
+Now (`core/StepDown.kt`, tested on that very line in `StepDownTest`): the
+picture that failed is read out of the error, and the same video is opened
+again one rung lower from where it was: 1080p60 VP9, then 1080p AVC, 720p,
+360p; with none left the failure is shown as before. A line says so ("This
+phone could not play 2160p60. Playing 1080p60."). The rung reached is held for
+later videos while the app runs, so each one does not fail first; picking a
+quality by hand lifts it, and nothing is written to SmartTube's settings.
+Never seen on a device.
+
 ## 5. The stages to "as good as the TV app, on a phone"
 
 1. **Browse, play, search with no account.** Built, above. First thing to
@@ -315,13 +533,18 @@ adding to the queue from a card ("Play next").
 3. **`AppDialogView` for touch**: one bottom-sheet renderer for
    SmartTube's option lists. Unlocks every settings page, the video
    long-press menu, quality/audio/subtitle choice, the account chooser.
-4. **Sign-in**: `SignInView` on a phone (the code and the address, with
-   "copy code" and "open the page"). Then the signed-in sections join the
-   chips: Subscriptions, History, Playlists, Notifications, My videos.
+   Still to come. Ahead of it (§4c, 2026-12-07): a settings screen of our
+   own for what the phone face has, and a card's menu.
+4. **Sign-in**: first half built 2026-12-08 (§4d), on SmartTube's sign-in
+   service directly rather than its `SignInView`: the code and the
+   address, with "copy code" and "open the page". Still to come: the
+   signed-in sections join the chips: Subscriptions, History, Playlists,
+   Notifications, My videos.
 5. **Channels and playlists**: `ChannelView` / `ChannelUploadsView`; cards
    for creators and playlists; subscribe; search inside a channel. Links
    and shares from other apps open in the phone interface.
-6. **Background play and picture-in-picture**: a playback notification
+6. **Background play and picture-in-picture**: built 2026-12-07 (§4c)
+   but for the mini player while browsing. As planned: a playback notification
    beside the media session that exists (§4b), with the foreground-service
    permission that needs; audio with the screen off, PiP on leaving the player,
    the mini player while browsing. SmartTube has

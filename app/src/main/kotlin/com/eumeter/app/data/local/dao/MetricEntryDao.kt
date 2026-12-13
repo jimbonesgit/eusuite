@@ -175,6 +175,23 @@ interface MetricEntryDao {
     )
     suspend fun getLatestForMetrics(ids: List<Long>): List<MetricEntryEntity>
 
+    /**
+     * When each metric was last USED: its newest row that somebody (or
+     * something that happened) wrote. The clock's own rows, a period's reset
+     * and its summary, are not use: counting them made a daily-reset metric
+     * nobody ever touched read as used today (the widget chooser's order).
+     */
+    @Query(
+        """
+        SELECT metricId AS metricId, MAX(timestamp) AS at FROM metric_entries
+        WHERE metricId IN (:ids) AND deletedAt IS NULL AND isReset = 0 AND isSummary = 0
+        GROUP BY metricId
+        """
+    )
+    suspend fun getLastUsedForMetrics(ids: List<Long>): List<LastUsed>
+
+    data class LastUsed(val metricId: Long, val at: Long)
+
     @Query(
         """
         SELECT * FROM metric_entries

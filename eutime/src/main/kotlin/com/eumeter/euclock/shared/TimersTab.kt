@@ -315,7 +315,7 @@ private fun deleteWords(t: FamilyClock.Item, eumeters: Boolean): String =
     else "It goes from the grid. This can't be undone."
 
 /** A preset's words on its chip and in the kept list: "5 min", "1 h 30 min". */
-private fun presetWords(s: Long) = TimeText.length(s * 1000).replace(" 00 s", "").replace(" 00 min", "")
+private fun presetWords(s: Long) = TimeText.set(s * 1000)
 
 /** The lengths last started once: a short list, newest first, kept by the host (this device's). */
 object TimerRecent {
@@ -359,7 +359,7 @@ private fun NewTimerDialog(
                         label = { EuLabel(presetWords(p)) })
                 }
                 com.eumeter.look.EuOutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Length") },
-                    supportingText = { Text(secs?.let { TimeText.length(it * 1000) } ?: "Minutes, or 1h 30m, or h:mm:ss") }, modifier = Modifier.fillMaxWidth())
+                    supportingText = { Text(secs?.let { TimeText.set(it * 1000) } ?: "Minutes, or 1h 30m, or h:mm:ss") }, modifier = Modifier.fillMaxWidth())
                 com.eumeter.look.EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (optional)") },
                     placeholder = { Text("Pasta") }, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -423,7 +423,7 @@ fun ColumnScope.TimerPage(
             }
             Text(when {
                 finished -> "Done"
-                run == null -> if (t.stopwatch) "Counts up" else "Length ${TimeText.length(t.timerSecs * 1000)}"
+                run == null -> if (t.stopwatch) "Counts up" else "Length ${TimeText.set(t.timerSecs * 1000)}"
                 run.paused -> "Paused · of ${TimeText.watch(run.targetMs ?: 0, tenths = false)}"
                 run.targetMs != null -> "Of ${TimeText.watch(run.targetMs!!, tenths = false)}" + com.eumeter.look.EuClock.phrase(" · rings at ${clockTime(run.dueAt ?: now)}")
                 else -> "Counting up"

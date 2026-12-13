@@ -115,7 +115,7 @@ fun scoreModels(previous: String, truth: Truth, models: Collection<Model>): List
                 n++; absSum += abs(e); sum += e; if (abs(e) <= 2.0) close++
             }
             if (rain != null && i < rain.length() && !rain.isNull(i) && !truth.rain[j].isNaN()) {
-                val d = daily.getOrPut(t.toLocalDate()) { DoubleArray(3) }
+                val d = daily.getOrPut(fellOnDay(t)) { DoubleArray(3) }       // the hour ENDING at t: the day it fell on
                 d[0] += 1.0; d[1] += rain.getDouble(i); d[2] += truth.rain[j]
             }
         }

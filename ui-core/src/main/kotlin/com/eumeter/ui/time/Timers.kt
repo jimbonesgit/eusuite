@@ -143,7 +143,9 @@ fun parseTimerLength(text: String): Long? {
         }
         return secs.takeIf { it > 0 }
     }
-    t.toDoubleOrNull()?.let { mins -> return (mins * 60).toLong().takeIf { it > 0 } }
+    // TO THE NEAREST SECOND (2026-12-08, second pass): cut off, "4.1" minutes was 245 s (4:05), not 246 (4:06):
+    // 4.1 * 60 is 245.99999999999997 as a double.
+    t.toDoubleOrNull()?.let { mins -> return Math.round(mins * 60).takeIf { it > 0 } }
     var total = 0.0
     var matched = false
     var rest = t
@@ -159,7 +161,7 @@ fun parseTimerLength(text: String): Long? {
         matched = true
         rest = rest.substring(m.range.last + 1)
     }
-    return if (matched) total.toLong().takeIf { it > 0 } else null
+    return if (matched) Math.round(total).takeIf { it > 0 } else null
 }
 
 /**

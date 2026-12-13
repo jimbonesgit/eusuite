@@ -37,6 +37,9 @@ object Resume {
         return if (durationMs - positionMs > LEFT_MS) Kept(positionMs.coerceAtMost(durationMs), durationMs, kept) else Kept(durationMs, durationMs, kept)
     }
 
+    /** Watched to the end, as [startAt] reads it: it would start again. What is not finished is a place to go on from. */
+    fun finished(kept: Kept): Boolean = kept.durationMs > 0 && kept.durationMs - kept.positionMs < ENDED_MS
+
     /** 0–100 for the bar on a card. */
     fun percent(kept: Kept?): Int = if (kept == null || kept.durationMs <= 0) 0 else (kept.positionMs * 100 / kept.durationMs).toInt().coerceIn(0, 100)
 
@@ -200,6 +203,33 @@ class CaptionLines {
 class Trail(private val most: Int = 100) {
     private val cards = ArrayList<Card>()
     private var at = -1
+    /** Videos ahead that the person put there ("Play next", "Add to queue"): they stay when something else is opened. */
+    private val asked = HashSet<String>()
+
+    /** What the person queued, in the order it will play. */
+    val queue: List<Card> get() = cards.drop(at + 1).filter { it.videoId in asked }
+
+    /** [card] plays right after what is playing. Nothing happens when it is what is playing. */
+    fun playNext(card: Card) = put(card, last = false)
+
+    /** [card] plays after everything the person queued before it. */
+    fun addToQueue(card: Card) = put(card, last = true)
+
+    private fun put(card: Card, last: Boolean) {
+        if (card.videoId == current?.videoId) return
+        val had = cards.indexOfFirst { it.videoId == card.videoId }
+        if (had >= 0) { cards.removeAt(had); if (had < at) at-- }
+        var to = at + 1
+        if (last) while (to < cards.size && cards[to].videoId in asked) to++
+        cards.add(to, card)
+        asked += card.videoId
+    }
+
+    /** The queue emptied; what was played stays. */
+    fun clearQueue() {
+        cards.removeAll { it.videoId in asked }
+        asked.clear()
+    }
 
     val current: Card? get() = cards.getOrNull(at)
     fun next(): Card? = cards.getOrNull(at + 1)
@@ -208,12 +238,15 @@ class Trail(private val most: Int = 100) {
     /** [card] is now playing. [fromTrail]: it was reached by next or previous along the trail. */
     fun opened(card: Card, fromTrail: Boolean = false) {
         val have = cards.indexOfFirst { it.videoId == card.videoId }
-        if (have >= 0 && (fromTrail || have == at)) { at = have; cards[have] = card; return }
-        while (cards.size > at + 1) cards.removeAt(cards.size - 1)
+        if (have >= 0 && (fromTrail || have == at)) { at = have; cards[have] = card; asked -= card.videoId; return }
+        // Something new: what lay ahead from going back is dropped; what the person queued stays, after it.
+        var i = cards.size - 1
+        while (i > at) { if (cards[i].videoId !in asked || cards[i].videoId == card.videoId) cards.removeAt(i); i-- }
+        asked -= card.videoId
         val earlier = cards.indexOfFirst { it.videoId == card.videoId }
         if (earlier >= 0) { cards.removeAt(earlier); at-- }
-        cards += card
-        while (cards.size > most) cards.removeAt(0)
-        at = cards.size - 1
+        at++
+        cards.add(at, card)
+        while (cards.size > most && at > 0) { cards.removeAt(0); at-- }
     }
 }

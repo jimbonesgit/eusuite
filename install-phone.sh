@@ -8,7 +8,7 @@
 #   ./install-phone.sh eumeter eusafe     just those, in the order named
 #
 # Apps: eumeter eusync euhome eumaps euweather euview eufiles eumessages
-# eusafe eutime eubooks eubrowser eumail euoffice. Naming apps is how a new or risky one goes on by itself
+# eusafe eutime eubooks eucalendar eustudio eubrowser eumail euoffice eutube. Naming apps is how a new or risky one goes on by itself
 # (2026-11-16): only the named apps are built and touched; the rest of the
 # phone stays exactly as it was.
 #
@@ -26,18 +26,21 @@
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
-ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eubrowser eumail euoffice)
+ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eubrowser eumail euoffice eutube)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
     eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
     euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
-    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubooks|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubooks|eucalendar|eustudio|eubrowser|eumail|euoffice|eutube) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
 [ "${#APPS[@]}" -eq 0 ] && APPS=("${ALL_APPS[@]}")
+# From here on, however this script ends, its LAST lines say what happened to each app (scripts/eu-build-report.sh).
+. scripts/eu-build-report.sh
+eu_report_begin "Phone" "${APPS[@]}"
 
 # One row per app: the Gradle task that builds it, the APK that makes, and
 # the id Android knows it by. euhome's id is still com.eumeter.eulock (its
@@ -51,6 +54,7 @@ task_of() {
     eubrowser)  ;;   # not a Gradle module — see the end of this script
     eumail)     ;;   # nor this one (eumail/CLAUDE.md)
     euoffice)   ;;   # nor this one (euoffice/CLAUDE.md)
+    eutube)     ;;   # nor this one (eutube/CLAUDE.md)
     *)          echo ":$1:assembleDebug" ;;
   esac
 }
@@ -61,6 +65,11 @@ apk_of() {
     eubrowser)  echo "eubrowser/android/out/eubrowser.apk" ;;
     eumail)     echo "eumail/android/out/eumail.apk" ;;
     euoffice)   echo "euoffice/android/out/euoffice.apk" ;;
+    # eutube (Jim, 2026-12-07): its build makes one APK per kind of processor; the phone's own kind goes on,
+    # else the one that fits every kind. The same APK is the TV's; this script installs to the phone it found.
+    eutube)     abi=$("$ADB" -s "$TARGET" shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')
+                if [ -n "$abi" ] && [ -f "eutube/android/out/eutube-$abi.apk" ]; then echo "eutube/android/out/eutube-$abi.apk"
+                else echo "eutube/android/out/eutube-universal.apk"; fi ;;
     *)          echo "$1/build/outputs/apk/debug/$1-debug.apk" ;;
   esac
 }
@@ -96,6 +105,7 @@ if [ "${#SERIALS[@]}" -eq 0 ]; then
   echo "Plug in USB (check the phone is in file-transfer / debugging mode," >&2
   echo "not charge-only), or reconnect wireless debugging, then rerun." >&2
   echo "=============================================" >&2
+  for app in "${APPS[@]}"; do eu_result "$app" no "adb sees no phone"; done
   exit 1
 fi
 TARGET="${SERIALS[0]}"
@@ -118,49 +128,52 @@ done
 if [ "${#TASKS[@]}" -gt 0 ]; then
   # packaging works on the real disk: /tmp is in memory and ten apps at once filled it (2026-12-01: truncated .debs)
   EU_TMP="$HOME/.cache/eu-build-tmp"; mkdir -p "$EU_TMP"; export TMPDIR="$EU_TMP"
-  java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-    -Dorg.gradle.java.home="$JBR" -Djava.io.tmpdir="$EU_TMP" -Dorg.gradle.daemon=false -Pkotlin.compiler.execution.strategy=in-process "${TASKS[@]}"  # nothing left in memory after (2026-12-01: idle daemons held 3.5 GB)
+  # ONE build for all of them, but one app failing no longer stops the rest, a hung build is ended, and no
+  # failure ends this script: each app's fate is read from the build's output below. Nothing is left in memory
+  # after (no daemon, the compiler inside the build: 2026-12-01, idle daemons held 3.5 GB).
+  eu_gradle "${TASKS[@]}" || echo "The build did not finish for every app; installing the ones it did finish."
 fi
 
-
-install_to() {
-  # An install can fail for reasons a rebuild won't fix — a signature clash
-  # with an existing build, or no space. Say which, instead of a bare exit.
-  if ! out=$("$ADB" -s "$TARGET" install -r "$1" 2>&1); then
+# Installs one APK and PROVES it: the phone must afterwards hold a file of the APK's exact size. Says why not.
+install_to() { # install_to <app> <apk> <package>
+  local out mine theirs path
+  if ! out=$("$ADB" -s "$TARGET" install -r "$2" 2>&1); then
     echo "$out" >&2
     case "$out" in
       *INSTALL_FAILED_UPDATE_INCOMPATIBLE*|*signatures*)
-        echo "→ Signed with a different key than what's installed. Uninstall first:" >&2
-        echo "   $ADB -s $TARGET uninstall $2" >&2 ;;
+        eu_result "$1" no "signed with a different key than the one on the phone. Uninstall first: $ADB -s $TARGET uninstall $3" ;;
       *INSTALL_FAILED_INSUFFICIENT_STORAGE*)
-        echo "→ Not enough space on the phone." >&2 ;;
+        eu_result "$1" no "not enough space on the phone" ;;
+      *) eu_result "$1" no "the phone refused it: $(echo "$out" | tail -1 | cut -c1-140)" ;;
     esac
-    exit 1
+    return 1
   fi
-  echo "$out" | tail -1
+  mine=$(stat -c %s "$2")
+  path=$("$ADB" -s "$TARGET" shell pm path "$3" 2>/dev/null | head -1 | tr -d '\r' | sed 's/^package://')
+  theirs=$("$ADB" -s "$TARGET" shell stat -c %s "$path" 2>/dev/null | tr -d '\r')
+  if [ "$mine" != "$theirs" ]; then
+    eu_result "$1" no "adb said Success but the phone holds a different file (${theirs:-none} bytes, this build is $mine)"
+    return 1
+  fi
+  eu_result "$1" ok "installed, checked on the phone (the build of $(date -r "$2" '+%d %b %H:%M'))"
 }
 
-# eubrowser is NOT a Gradle module of this repo (see eubrowser/CLAUDE.md):
-# it is built by eubrowser/android/build.sh, which takes ~20 minutes, so it
-# is never rebuilt here — this installs the app that script last built, and
-# says how old that build is. With no build yet it is skipped, loudly, and
-# the others still go on.
-DONE=()
-MISSED=()
+# eubrowser, eumail, euoffice and eutube are NOT Gradle modules of this repo (their CLAUDE.md): each is built by
+# <app>/android/build.sh, which takes from minutes to hours, so they are never rebuilt here. This installs the
+# app that script last built and says how old that build is; with no build yet the report says so.
 for app in "${APPS[@]}"; do
-  apk=$(apk_of "$app")
-  # (eumail and euoffice are built the same way, by <app>/android/build.sh — their CLAUDE.md;
-  #  euoffice's first build takes hours, so here it is only ever installed, never built)
-  if [ "$app" = eubrowser ] || [ "$app" = eumail ] || [ "$app" = euoffice ]; then
-    if [ ! -f "$apk" ]; then
-      echo "$app: NOT installed — no build yet. Run $app/android/build.sh, then this again."
-      MISSED+=("$app")
-      continue
-    fi
-    echo "$app: installing the build of $(date -r "$apk" '+%Y-%m-%d %H:%M') (rebuild: $app/android/build.sh)"
+  apk=$(apk_of "$app"); task=$(task_of "$app")
+  if [ -z "$task" ]; then
+    if [ ! -f "$apk" ]; then eu_result "$app" no "no build yet. Run $app/android/build.sh, then this again"; continue; fi
+  else
+    case "$(eu_task_state "$task")" in
+      ok) ;;
+      *)  eu_result "$app" no "$(eu_build_why "${task%:*}")"; continue ;;
+    esac
+    if [ ! -f "$apk" ]; then eu_result "$app" no "its build finished but made no APK at $apk"; continue; fi
   fi
-  install_to "$apk" "$(pkg_of "$app")"
-  DONE+=("$app")
+  install_to "$app" "$apk" "$(pkg_of "$app")" || continue
+  [ -z "$task" ] && eu_result "$app" ok "${EU_REPORT_TEXT[$app]}; rebuild with $app/android/build.sh"
   # Compile eumeter NOW from its profile: left alone, Android does that only
   # when the phone is idle and charging, and until then the fast build runs JIT.
   if [ "$app" = eumeter ] && [ "$APP_VARIANT" = fast ]; then
@@ -168,21 +181,5 @@ for app in "${APPS[@]}"; do
       && echo "eumeter compiled (speed-profile)" || echo "eumeter compile skipped — it will happen when the phone is idle"
   fi
 done
-
-# PROOF, not hope: print what the phone now actually carries. A silent
-# success that left the old build on the device is the failure this whole
-# script exists to prevent.
-echo "installed: ${DONE[*]}"
-for app in "${DONE[@]}"; do
-  pkg=$(pkg_of "$app")
-  stamp=$("$ADB" -s "$TARGET" shell dumpsys package "$pkg" 2>/dev/null \
-    | awk -F= '/lastUpdateTime/ { print $2; exit }')
-  echo "  $pkg  updated ${stamp:-unknown}"
-done
-# …and what it does NOT carry, said last, where it is read: one line in the
-# middle of the build's output was easy to miss, and the app then simply
-# wasn't on the phone.
-if [ "${#MISSED[@]}" -gt 0 ]; then
-  echo "NOT installed (no build yet): ${MISSED[*]}"
-  echo "  build each with <app>/android/build.sh, then run this again"
-fi
+# The report (scripts/eu-build-report.sh) is printed as the script ends: one line per app, and in capitals if
+# any app is NOT on the phone.

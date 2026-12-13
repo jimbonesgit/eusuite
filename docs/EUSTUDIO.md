@@ -5,10 +5,15 @@ Status: **first pass built** (2026-12-04, the same day Jim said to start),
 the window's plainest gaps (redo; several notes at once with copy, cut, paste,
 delete and moving together; velocity in the grid; listening back to a take;
 export from the window; deleting a pattern or an instrument).
-`eustudio-core` (the project format, three instruments, the engine, hum to
-notes, tap to rhythm, the edits to several notes, the command-line tools) with
-60 unit tests passing; `eustudio-desktop`, one window, with 5 off-screen
-tests of the real screens passing, driven by real pointer and key events.
+**Third pass 2026-12-07** (Jim, the same day: build ahead, then be
+corrected): a plain click on a note chooses it; a line of notes drawn across
+the grid, kept to the project's key; effects on each track and on the whole
+mix; recordings on the timeline, played as themselves.
+`eustudio-core` (the project format, three instruments, the engine, effects,
+recordings on the timeline, hum to notes, tap to rhythm, the edits to several
+notes, the command-line tools) with 92 unit tests passing;
+`eustudio-desktop`, one window, with 9 off-screen tests of the real screens
+passing, driven by real pointer and key events.
 **Seen**: the screens drawn off screen, and (first pass) the real window
 opened once on this computer on a hand-written project, where it took up two
 files changed under it and said so. **Not yet tried by anyone**: hearing it
@@ -16,12 +21,98 @@ files changed under it and said so. **Not yet tried by anyone**: hearing it
 microphone, a MIDI device, the computer's keys as a piano, typing in its
 fields, dragging in the real window, the system's save dialog for an export,
 the installed `.deb` (it was built and looked into, never installed or
-started from the menu). Everything of the second pass is **built and tested
-off screen; never heard, never seen in the real window**.
+started from the menu). Everything of the second and third passes is **built
+and tested off screen; never heard, never seen in the real window** (the
+effects are tested as numbers: impulse responses, levels, tails; no ear has
+judged how they sound).
 **Mark: S6 (Jim, 2026-12-04)**, the window's icon and the launcher's.
 Installed with `./install-desktop.sh eustudio`. Not the same app as
 eumusic (`docs/EUMUSIC.md`), which controls what other apps play; eustudio is
 for making music.
+
+## The phone app (first pass 2026-12-09)
+
+Jim, 2026-12-09, asked whether there should be one: "eustudio phone app of
+cousre would be cool yes." Module `eustudio/`, app id `com.eumeter.eustudio`,
+mark S6 (the same drawing, path for path). **Built and compiled into an APK;
+never run on a phone, never heard, never touched.** Installed with
+`./install-phone.sh eustudio`.
+
+**One studio, two hosts.** The open project and everything done to it
+(`Studio.kt`: the edits, undo and redo, the files written at once and read
+back when they change, takes, hum and tap, export) moved out of the desktop
+module into `eustudio/src/main/kotlin/com/eumeter/eustudio/studio/`, which
+the desktop compiles as source. What the two do differently is
+`studio/Host.kt` (`StudioHost`, `SoundOut`, `MicIn`, `MidiDoor`): on the
+computer javax.sound, the settings file and the system's dialogs
+(`eustudio-desktop/…/Studio.kt`, now only `DeskHost`); on the phone
+AudioTrack, AudioRecord, Android's MIDI, the app's own files and the system's
+file chooser (`phone/PhoneAudio.kt`, `phone/MainActivity.kt`).
+`eustudio-core` is used as it is; it needed nothing changed to run on
+Android.
+
+**The screens are the phone's own** (`phone/App.kt`, `Roll.kt`, `Play.kt`),
+written for fingers; none of the desktop's mouse-shaped screens is shared.
+
+- **The shelf**: the pieces on this phone, the one changed last first. New
+  piece; bring one in from a file; save one as a file; delete (asks).
+- **The desk**, one piece open: undo, redo, play/stop, going round, the bar
+  and beat, and five pages.
+  - **Tracks**: each track with Mute, Solo, its level, and what it plays in
+    order as chips (blocks, then recordings). For the chosen block: Edit
+    notes, New block, Again, Earlier/Later by a bar, Go round this, Take off,
+    Delete block (asks). Add a drawn-sound track or a drum kit; remove a
+    track (asks).
+  - **Notes**: the grid for fingers. A tap on an empty place writes a note
+    one step long and sounds it; a tap on a note chooses it; hold a note and
+    drag to move the chosen ones; hold a note's end and drag to change their
+    length; a plain drag scrolls both ways; two fingers, or Narrower/Wider,
+    change how wide a beat is. Every one of those is also a button under the
+    grid (Shorter, Longer, Earlier, Later, Up, Down, Delete, Copy, Cut,
+    Paste, Choose all, how hard), so nothing depends on a fine movement. The
+    step (1 to 1/8 beat), the block's length in bars, the key's notes shown.
+  - **Play**: a piano's keys as wide as fingers (Lower/Higher by an octave)
+    or the kit's pieces as pads, several fingers at once, a slide from key to
+    key. "Keep what I play" writes it into the chosen block while the piece
+    plays.
+  - **Record**: a **tap pad** (a rhythm from fingers on the glass, at the
+    tempo the taps kept, no microphone), and the microphone: Record, Record
+    along with the piece, then Listen, Hummed: to notes, Tapped: to a rhythm,
+    Keep as an instrument, Onto the piece as it is, Let it go.
+  - **Sound**: a drawn wave drawn with a finger (and Soft, Pure, Square,
+    Saw), how it comes in and dies away, level, left/right; a kit's pieces
+    (pitch, tone or noise, dying away, level); a recording's pitch and loop.
+- **Out and in**: the sound as a WAV file saved where the person says, or
+  shared to another app; the piece as one zip (unzipped on a computer it is
+  the project's folder) and a zip brought in beside the others, never over
+  one. All through the system's chooser: no storage permission.
+- **A MIDI keyboard on the USB socket** (Android's own MIDI, no permission);
+  Bluetooth MIDI is left out because it needs the Bluetooth permissions.
+
+**Permissions**: `RECORD_AUDIO` only, asked by Android when the person first
+taps Record, after one sentence of ours saying why; refused, everything but
+recording still works, and the sentence then points at the phone's settings.
+No internet. Out of sight the piece stops, a take in progress ends and the
+sound line is given back.
+
+**New rules, in the core with tests** (`PhoneRulesTest`, 9 tests):
+`RollTouch` (which note a finger is on and whether its end, the note a tap
+adds, lengths changed on the grid, zoom held between its ends, taps on the
+glass as a rhythm) and `Library` (the shelf; a project as one zip and back,
+taking only the format's own files, refusing paths that reach outside, a zip
+with no project, or one too big).
+
+**Not in this pass, said plainly**: effects (a piece's effects still play and
+are kept; there is no page to change them); trimming or dragging a recording
+on a timeline (it can be moved a beat at a time and taken off); a drawn
+timeline (blocks are chips in order, moved by a bar); drawing a line of notes;
+the drawn loudness shape and the filter of a drawn sound; renaming a track or
+a block; a recording played at pitch chosen from the project's samples;
+playing in the background or with the screen off; the family seam offers
+nothing yet (the door answers only "hello"); eusync carrying and eusafe
+backup of the phone's pieces. `EuApps.EUSTUDIO` is new (it had no entry while
+it was desktop only), so eustudio now appears wherever the family's apps are
+listed.
 
 ## What it is (Jim, 2026-12-04)
 
@@ -56,7 +147,7 @@ for making music.
   from: the project is a set of plain files the helper can read and edit, and
   the editor shows the result.
 
-## What is built (first pass 2026-12-04, second pass 2026-12-06)
+## What is built (first pass 2026-12-04, second 2026-12-06, third 2026-12-07)
 
 Two modules, registered in `settings.gradle.kts`.
 
@@ -67,8 +158,8 @@ Depends only on `eu-common` (the family's safe write). Package
 
 - **The project is a folder of plain files** (`ProjectFiles.kt`, `Model.kt`,
   `Json.kt`): `project.json` (tempo, time signature, key, master, loop,
-  tracks, the arrangement), `instruments/<id>.json`, `patterns/<id>.json`,
-  `samples/*.wav`. The file's name is the id. Reading is tolerant (a broken
+  tracks with their effects, the arrangement, the recordings on the
+  timeline), `instruments/<id>.json`, `patterns/<id>.json`, `samples/*.wav`. The file's name is the id. Reading is tolerant (a broken
   file or a value out of range is a problem with its file and field, and the
   rest still loads); unknown keys are kept and written back; every write goes
   through `SafeFile`, and only files whose text changes are written. The JSON
@@ -107,6 +198,32 @@ Depends only on `eu-common` (the family's safe write). Package
   cannot stay without it and the words of the question asked first, and the
   undo/redo stacks. The engine can also play a recording as itself beside
   the piece (`Engine.listen`: a take heard back), outside any render.
+- **The key, understood** (`Scale.kt`, third pass): the project's `key` text
+  ("A minor", "F# major", "Bb dorian", "Am", "C") read as a note and one of
+  fourteen scales; a text not understood is no scale and nothing is refused.
+  **A drawn line as notes** (`Edits.kt`: `DrawnLine`, `NoteEdits.line`): the
+  steps between two sightings of the pointer are filled in, a level stretch
+  is one held note (on a kit every step is a stroke), a step where that
+  pitch already sounds is left out.
+- **Effects** (`Effects.kt`, third pass): a list on each track (before its
+  gain and pan) and one on the whole mix (before the master gain and the
+  ceiling), played in order: **filter** (low or high pass), **delay** (timed
+  in seconds or in beats that follow the tempo), **reverb**, **compressor**,
+  **limiter**. Each has `"on"`; switched off, or absent, the sound passes
+  bit for bit as if it were not there. They live in project.json (`effects`
+  on a track, `master.effects`), documented in FORMAT.md; a kind this
+  version does not know is kept as written and passes the sound through.
+  An echo or a room keeps sounding over an edit (its state outlives the
+  score) and after the last note: the piece ends when they have died away.
+  What plays live and what the export writes are the same samples, whatever
+  the buffer sizes (tested through the window's own engine).
+- **Recordings on the timeline** (`Model.kt` `Clip`, third pass): `clips` in
+  project.json, each a WAV file of the project folder on a track, with where
+  it starts (beats), from where in the file (seconds), how much of it
+  (seconds) and a gain. Played as itself (mono, at its own speed whatever
+  the tempo), through its track's effects, gain, pan, mute and solo, with
+  short fades at every edge; in the export like everything else. A track
+  may now have no instrument (a row for recordings).
 - **Tools without the window** (`Tool.kt`), for a helper to check its work:
   `validate`, `describe`, `render`, `new`. Built once as a jar
   (`scripts/gb :eustudio-core:toolJar`), then
@@ -141,9 +258,27 @@ eutime and eubooks have none: it is a window that is opened and closed.
   edge to repeat or cut, double-click a row to place the chosen pattern,
   right-click or Delete to remove; the ruler seeks on a click and marks the
   loop on a drag. Play, stop, loop, tempo, position.
-- **Notes** (the pattern grid): click to write a note (it sounds), click a
-  note to remove it, drag to move, drag its end for length; grid of 1/4 to
-  1/32 and triplets; on a kit the rows are its pieces.
+- **Notes** (the pattern grid): click an empty place to write a note (it
+  sounds), drag a note to move it, drag its end for length; grid of 1/4 to
+  1/32 and triplets; on a kit the rows are its pieces. **A plain click on a
+  note chooses it** (third pass; until then it removed it): the note is the
+  one chosen, the selection bar says what it is ("A#4 · bar 1 · 1 beat"),
+  and Delete, copy, velocity and a drag act on it. **Removing** is a double
+  click on the note, the right button, or Delete on what is chosen. A click
+  on one of several chosen notes leaves that one alone chosen. A note just
+  written is not chosen (so a run of clicks writes a run of notes).
+- **Drawing a line of notes** (third pass): the pencil beside the grid
+  sizes is the draw tool; while it is on, a drag across the grid lays notes
+  under the pointer, one grid step at a time, beside what is already there,
+  as one step of undo. **Alt held** does the same for one drag without the
+  tool. A level stretch becomes one held note; on a kit each step is a
+  stroke. When the project's key is understood, a chip beside the pencil
+  names the scale ("A minor") and, while it is lit (it is by default), the
+  line keeps to that scale's notes and their rows are lit in the grid; the
+  key is typed in the **Key** field beside Tempo in the top bar. With the
+  tool on, a click on a note still chooses it and a drag of a note still
+  moves it: only a drag from an empty place draws (Shift or Ctrl still
+  draws a band there).
 - **Several notes at once** (second pass; all of the above still works as
   it did): with Shift or Ctrl held, a click on a note adds it to the chosen
   ones or drops it, and a drag from an empty place draws a band that takes
@@ -171,6 +306,26 @@ eutime and eubooks have none: it is a window that is opened and closed.
   whole piece as a WAV file, the very render the `render` tool makes, and
   says its length and how loud it got. A piece too long for the program's
   memory is refused in words.
+- **Effects** (third pass): a fourth tab. On the left the chosen track's
+  effects, on the right the whole mix's (with its level). "Add an effect"
+  opens a list that says what each does; each effect is a card with its
+  switch, arrows to play it earlier or later in the row, the bin, and its
+  knobs (levels are shown as numbers and in dB; a delay is timed in seconds
+  or in beats, named as note values). Every change is written at once and
+  is a step of undo; a helper's change to the list is followed and said.
+- **Recordings on the timeline** (third pass): a recording lies on its
+  track's row as a block with its outline. Three ways in: **"A recording on
+  the timeline"** among what a take can become (at the playhead, on the
+  chosen track when that is one for recordings, otherwise on a new track
+  "Recording"); **"Record while the piece plays"**, which starts the piece
+  and the microphone together and lays the take where it was sung; and in
+  the timeline's + menu **"A sound file (WAV), at the playhead…"** (the
+  system's dialog; the file is copied into the project's `samples/`) beside
+  **"A track for recordings"**. A drag by its middle moves it (to quarter
+  beats; to another row too), a drag by either end trims it (the sound stays
+  where it is in time; the file is never changed), the right button or
+  Delete takes it off the timeline (the file stays in the folder), and the
+  timeline's header says which is chosen with "Remove from timeline".
 - **Sound**: the drawn wave (a canvas: draw one cycle with the pointer and
   hear it at once from the keys; Sine, Triangle, Ramp, Square, Soft, Smooth
   it), its envelope, filter and optional drawn loudness; a sampler's part,
@@ -237,28 +392,52 @@ cost of ours. Still open:
   (eutime, eubooks) have none.
 - **The editor as tiles** ("navigable, customisable", the grid principle):
   this pass is one fixed window (timeline above; Notes, Sound, Play and
-  record below). Making its parts tiles of eumeter's edit grid is not begun.
+  record, Effects below). Making its parts tiles of eumeter's edit grid is not begun.
 - **The helper inside the window or only beside it.** Now it is only beside
   it (a terminal in the project folder). Whether eustudio should start one,
   show its words, or hand it what is selected ("make this bar busier") is
   Jim's call, and would be the first network-adjacent thing in the app.
 - **Phone**: nothing built. Audio latency and MIDI are the questions there.
-- **Which new ideas next**: drawing a melody as a line, drawing a rhythm,
-  layering takes, scales (snap a hum to the project's key: the key is
-  written in the project but nothing uses it yet).
+- **Which new ideas next**: snapping a hum to the project's key (the key is
+  now understood and used by the draw tool only), choosing several blocks
+  or recordings on the timeline at once, a picture of the level while
+  recording.
 - **Family plumbing left out on purpose in this pass**: the family socket
   and shared tabs (`eu-desk`, docs/SHARED_TABS.md), the theme and tones
   settings rows (it is always dark, following the tide), a data page.
-- **A plain click on a note still removes it**, as in the first pass, and
-  choosing needs Shift or Ctrl (a new way was put beside the old one, not
-  in its place). If a plain click should choose instead (and removing be
-  the right button and Delete only), that is Jim's call.
+- **Choices of the third pass, each Jim's to change.** *Notes*: a plain
+  click chooses (this replaced "a click removes", the one behaviour that
+  changed; Jim, FOR_JIM S1); a double click (two clicks on the same
+  note within 450 ms) removes; a note just written is not chosen. *Drawing*:
+  a tool (the pencil) and Alt for one drag; keeping to the key is on by
+  default; a level stretch is one long note; drawn notes are played at 0.8.
+  *Effects*: the tab is called "Effects" and comes last; a delay's and a
+  reverb's `mix` adds the echo to the full sound (it does not cross-fade
+  away from it); threshold and ceiling are levels from 0 to 1, shown in dB
+  too; feedback stops at 0.9 and a delay at 2 seconds; track effects come
+  before the track's gain and pan, the mix's before the master gain.
+  *Recordings*: placed in beats, measured in seconds (they do not stretch
+  with the tempo); a file from elsewhere is copied into `samples/` under a
+  lowercase name; a take lands at the playhead to the quarter beat, a file
+  at the start of the playhead's bar; a new track for them is named
+  "Recording"; removing one from the timeline keeps its file.
+- **Left for later in what the third pass built**: recordings are played in
+  mono, and a track's effects work on one channel before the pan (the mix's
+  are stereo); a take recorded while the piece plays is laid exactly where
+  the transport was, with nothing taken off for the delay of the sound card
+  and microphone (it may sit a few hundredths late; it can be dragged), and
+  without headphones the microphone hears the piece; the limiter has no
+  look-ahead; a delay's time changed while it sounds jumps rather than
+  glides; a recording cannot be cut in two, faded
+  by hand or given its own level in the window (`gain` is in the file for a
+  helper); while notes are chosen the selection bar takes the place of the
+  row holding the grid sizes and the pencil, as it did before.
 - **Left for later in what the second pass built**: the notes copied are
   not on the system's clipboard (they cannot be pasted into a text, or
   between two eustudio windows); a paste always lands by rule (after the
   last, or where it was copied from), never at a place pointed to; several
   blocks on the timeline cannot be chosen together; a take is listened to
   whole, with no place shown in it; export writes WAV only, the whole piece.
-- **Not built**: effects (reverb, delay); more than one time signature or
-  tempo in a piece; audio tracks (a long recording played as itself is a
-  sampler note for now).
+- **Not built**: more than one time signature or tempo in a piece;
+  stretching a recording to the tempo; effects beyond the five (chorus,
+  distortion, equaliser), and a knob moved over time.

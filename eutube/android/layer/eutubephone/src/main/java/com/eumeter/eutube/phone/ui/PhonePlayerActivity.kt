@@ -27,6 +27,14 @@ import android.widget.SeekBar
 import android.widget.TextView
 import com.eumeter.eutube.phone.R
 import com.eumeter.eutube.phone.core.AtEnd
+import com.eumeter.eutube.phone.core.Away
+import com.eumeter.eutube.phone.core.Follow
+import com.eumeter.eutube.phone.core.Links
+import com.eumeter.eutube.phone.core.PhoneSettings
+import com.eumeter.eutube.phone.core.Sources
+import com.eumeter.eutube.phone.data.PhoneHub
+import com.eumeter.eutube.phone.data.PhoneStore
+import com.eumeter.eutube.phone.data.PlayService
 import com.eumeter.eutube.phone.core.Card
 import com.eumeter.eutube.phone.core.Choice
 import com.eumeter.eutube.phone.core.Choices
@@ -60,6 +68,12 @@ import com.eumeter.eutube.phone.ui.Look.show
  * Every one of those is kept in SmartTube's own stores (data/Watched), so the TV face of the app
  * and this one remember the same; the rules are core/Watching and core/Segments. The player also
  * says what it plays to the system (data/PlayerSession, core/SessionRules).
+ *
+ * Leaving it (core/Away): by Home or to another app while a video plays, it becomes a small
+ * window (picture-in-picture) where the phone offers one and the person has not turned that off;
+ * with the screen off or the window not taken, the sound goes on only when the person turned
+ * "Keep playing in the background" on (data/PlayService holds the app then, with the
+ * notification); otherwise it pauses, as it always did. There is one player at a time.
  */
 class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     private lateinit var model: PlayerModel
@@ -106,11 +120,29 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     private var loaded = false
     private var speedChosenHere = false
     private var visible = false
+    private lateinit var settings: PhoneSettings
+    private lateinit var acts: LinearLayout
+    private lateinit var actsBox: View
+    /** The screen is gone and the sound goes on behind it. */
+    private var away = false
+    private var stopped = false
+    private var inPip = false
+    /** The small window just stopped being one: back to the whole screen (onResume follows), or closed (onStop follows). */
+    private var pipClosed = false
+    private var pipSaid: List<Any>? = null
+    private var channelName: String? = null
+    private var hearsNoisy = false
+    /** Headphones pulled out, a speaker gone: the sound would come out of the phone, so it pauses. */
+    private val noisy = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) { remotePlay(false) }
+    }
     private val touchOnly = ArrayList<View>()
     /** A TV, or anything else without a touch screen: the remote's keys are the controls. */
     private val onTv: Boolean by lazy {
         (getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION || !packageManager.hasSystemFeature("android.hardware.touchscreen")
     }
+    /** Whether this phone offers a small window at all (Android 8 and later, and not every device). */
+    private val pipOffered: Boolean by lazy { android.os.Build.VERSION.SDK_INT >= 26 && !onTv && packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -121,8 +153,12 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         val link = intent.getStringExtra(EXTRA_LINK)
         val fromSource = intent.getBooleanExtra(EXTRA_FROM_SOURCE, false)
         card = Card(videoId = videoId, title = intent.getStringExtra(EXTRA_TITLE).orEmpty(), subtitle = intent.getStringExtra(EXTRA_SUBTITLE).orEmpty(),
-            mediaUrl = mediaUrl, link = link, description = intent.getStringExtra(EXTRA_DESCRIPTION).orEmpty(), fromSource = fromSource)
+            mediaUrl = mediaUrl, link = link, description = intent.getStringExtra(EXTRA_DESCRIPTION).orEmpty(), fromSource = fromSource,
+            channelId = intent.getStringExtra(EXTRA_CHANNEL), author = intent.getStringExtra(EXTRA_AUTHOR))
         if (fromSource && mediaUrl.isNullOrEmpty()) { finish(); return }
+        // One player at a time: one left playing behind (its sound kept, or a small window) stops for this one.
+        showing?.takeIf { it !== this }?.let { it.silence(); it.finish() }
+        settings = PhoneHub.settings(this)
         setContentView(build())
         title.text = intent.getStringExtra(EXTRA_TITLE)
         author.text = intent.getStringExtra(EXTRA_SUBTITLE)
@@ -151,6 +187,11 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         draw(model.ui)
         arrange(resources.configuration)
         showing = this
+        if (!onTv) {
+            val filter = android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(noisy, filter, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(noisy, filter)
+            hearsNoisy = true
+        }
         load(card.copy(thumbnail = intent.getStringExtra(EXTRA_THUMBNAIL)), fromTrail = false)
     }
 
@@ -159,7 +200,7 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         keepPlace()
         card = next
         loaded = false; speedChosenHere = false
-        nextUp = null; channelId = null
+        nextUp = null; channelId = null; channelName = card.author
         watch = null; marks.set(emptyList()); skipTo = 0
         title.text = card.title; author.text = card.subtitle; description.text = card.description
         if (onTv) tvTitle.text = card.title
@@ -168,6 +209,7 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         if (card.fromSource) playback.openUrl(card.mediaUrl!!, card.title)
         else { Watched.trail.opened(card, fromTrail); watched.newVideo(); playback.open(card) }
         session?.picture(card.thumbnail)
+        drawActs()
         drawAround()
     }
 
@@ -207,9 +249,40 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         publish()
     }
 
+    /** The session can be reached while the screen is up, and while the sound goes on behind it. */
     private fun publish() {
-        session?.publish(SessionRules.of(model.ui, card, playback.speed, hasNext, hasPrevious, visible))
+        session?.publish(SessionRules.of(model.ui, card, playback.speed, hasNext, hasPrevious, visible || away))
+        PlayService.refresh()
     }
+
+    /**
+     * What else can be done with what plays, under its title: on a TV, share and copy its link
+     * (the system's chooser; no app named), follow its channel and open it, its page in the
+     * person's browser. Drawn again for each video, and when its channel becomes known.
+     */
+    private fun drawActs() {
+        acts.removeAllViews()
+        fun add(label: Int, onClick: () -> Unit) = acts.addView(Look.button(this, getString(label), onClick),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Look.dp(this@PhonePlayerActivity, 8) })
+        if (com.eumeter.eutube.phone.data.RemoteHub.model(this).offers(card)) add(R.string.eutubephone_play_on_tv) { playback.pause(); PhoneRemoteActivity.playOn(this, card, queue = false) }
+        Links.of(card)?.let { link ->
+            add(R.string.eutubephone_share) { Look.share(this, link, card.title) }
+            add(R.string.eutubephone_copy_link) { Look.copy(this, link) }
+        }
+        val channel = channelId ?: card.channelId
+        if (!card.fromSource && channel != null && Links.isChannel(channel)) {
+            val followed = Follow.find(Sources(PhoneStore(this)).list, channel) != null
+            add(if (followed) R.string.eutubephone_following else R.string.eutubephone_follow) { PhoneChannelActivity.follow(this, channel, channelName) { drawActs() } }
+            add(R.string.eutubephone_open_channel) { PhoneChannelActivity.open(this, channel, channelName) }
+        }
+        card.link?.let { link -> add(R.string.eutubephone_open_in_browser) { playback.pause(); Look.openOutside(this, link) } }
+        actsBox.show(acts.childCount > 0)
+    }
+
+    /** The queue changed from a card's menu while this player is up. */
+    fun queueChanged() { if (::watched.isInitialized) drawAround() }
+
+    private fun silence() { if (::playback.isInitialized) playback.pause() }
 
     private fun build(): View {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Look.color(context, R.color.eutubephone_ground)) }
@@ -293,12 +366,10 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         words.addView(title)
         words.addView(author, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhonePlayerActivity, 6) })
         // What else can be done with it: on a TV (YouTube's videos), and its page in the person's browser.
-        val acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        if (com.eumeter.eutube.phone.data.RemoteHub.model(this).offers(card)) acts.addView(Look.button(this, getString(R.string.eutubephone_play_on_tv)) { playback.pause(); PhoneRemoteActivity.playOn(this, card, queue = false) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Look.dp(this@PhonePlayerActivity, 8) })
-        card.link?.let { link -> acts.addView(Look.button(this, getString(R.string.eutubephone_open_in_browser)) { playback.pause(); Look.openOutside(this, link) }) }
-        if (acts.childCount > 0) words.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(acts) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhonePlayerActivity, 14) })
+        // What else can be done with it (drawActs): a row that scrolls sideways, filled for each video.
+        acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actsBox = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(acts) }
+        words.addView(actsBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhonePlayerActivity, 14) })
         upNext = Look.text(this, 14f, R.color.eutubephone_text_muted, lines = 2).apply {
             minHeight = Look.dp(context, 48); gravity = Gravity.CENTER_VERTICAL
             background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Look.color(context, R.color.eutubephone_overlay)), null, Look.rounded(-1, Look.dp(context, 8).toFloat()))
@@ -322,7 +393,7 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
 
     // ── drawing the model's state ──
     private fun draw(ui: PlayerUi) {
-        controls.show(ui.controls)
+        controls.show(ui.controls && !inPip)        // a small window has the system's own controls, from the session
         spinner.show(ui.spinner)
         playPause.show(ui.phase != Phase.LOADING && ui.phase != Phase.FAILED && !ui.spinner)
         playPause.setImageResource(if (ui.offersPause) R.drawable.eutubephone_pause else R.drawable.eutubephone_play)
@@ -341,7 +412,54 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         // The screen stays awake while something is playing, and only then.
         if (ui.phase == Phase.PLAYING || ui.phase == Phase.BUFFERING) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (::watched.isInitialized) drawAround()
+        if (::watched.isInitialized) { drawAround(); keepPipTold() }
+    }
+
+    // ── the small window (picture-in-picture) ──
+    @android.annotation.TargetApi(26)
+    private fun pipParams(byItself: Boolean): android.app.PictureInPictureParams {
+        val (w, h) = Away.shape(videoWidth, videoHeight)
+        val params = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(w, h))
+        // Android 12 and later shrink it themselves on the way home, when told beforehand that they may.
+        if (android.os.Build.VERSION.SDK_INT >= 31) params.setAutoEnterEnabled(byItself)
+        return params.build()
+    }
+
+    private fun shrinksNow(): Boolean = Away.shrinks(model.ui.offersPause, settings.pictureInPicture, pipOffered)
+
+    /** The system is told the window's shape, and whether leaving shrinks, whenever either changed. */
+    private fun keepPipTold() {
+        if (!pipOffered) return
+        val says = listOf<Any>(shrinksNow(), videoWidth, videoHeight)
+        if (says == pipSaid) return
+        pipSaid = says
+        try { setPictureInPictureParams(pipParams(shrinksNow())) } catch (e: Exception) { }
+    }
+
+    /** Home, or another app chosen, while a video plays. Opening a screen of our own is not this (Look.go). */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!::model.isInitialized || inPip || !shrinksNow()) return
+        try { enterPictureInPictureMode(pipParams(true)) } catch (e: Exception) { }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
+        if (!::model.isInitialized) return
+        if (!inPip) {
+            // Its ✕ (the screen is already gone): a stop, whatever the background setting. Otherwise back to the whole screen, or about to be closed.
+            if (stopped) { away = false; clock.removeCallbacks(tick); resumeOnStart = false; playback.pause(); keepPlace(); watched.writeNow(); publish() }
+            else pipClosed = true
+        }
+        arrange(newConfig)
+        draw(model.ui)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pipClosed = false
+        if (::acts.isInitialized && ::playback.isInitialized) drawActs()      // back from the channel or Your sources: "Following" as it now is
     }
 
     // ── the choosers: one button, one sheet, each line leading to its own ──
@@ -373,6 +491,13 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
                 else { playback.dropSegments(); watch = null; marks.set(emptyList()); skipTo = 0; skipPart.show(false) }
             }
         }
+        // Leaving the player: the small window, the sound going on behind. Chosen here once, kept (the same switches are in Settings).
+        if (pipOffered) rows += Sheet.Row(getString(R.string.eutubephone_set_pip), getString(if (settings.pictureInPicture) R.string.eutubephone_on else R.string.eutubephone_off)) { settings.pictureInPicture = !settings.pictureInPicture; keepPipTold() }
+        rows += Sheet.Row(getString(R.string.eutubephone_set_background), getString(if (settings.backgroundSound) R.string.eutubephone_on else R.string.eutubephone_off)) {
+            settings.backgroundSound = !settings.backgroundSound
+            if (!settings.backgroundSound) PlayService.stop(this) else if (model.ui.offersPause) PlayService.start(this)
+        }
+        rows += Sheet.Row(getString(R.string.eutubephone_all_settings)) { Look.go(this, Intent(this, PhoneSettingsActivity::class.java)) }
         Sheet.show(this, getString(R.string.eutubephone_playback_settings), rows)
     }
 
@@ -405,14 +530,14 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
             SegmentMove.None -> Unit
         }
         if (move !is SegmentMove.Offer) skipTo = 0
-        skipPart.show(skipTo > 0 && !onTv)
+        skipPart.show(skipTo > 0 && !onTv && !inPip)
         said.show(now < saidUntil)
         if (keepClock.due(ui.phase == Phase.PLAYING)) keepPlace()
     }
 
     // ── upright and turned ──
     private fun arrange(config: Configuration) {
-        val wide = onTv || config.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val wide = onTv || inPip || config.orientation == Configuration.ORIENTATION_LANDSCAPE
         about.show(!wide)
         stage.layoutParams = if (wide) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, uprightHeight(config))
@@ -461,7 +586,11 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     }
 
     // ── what the engine says ──
-    override fun playing() = model.onPlaying()
+    override fun playing() {
+        model.onPlaying()
+        // Started while the screen is up, so the system lets it start; it then holds the app when the screen goes.
+        if (!onTv && settings.backgroundSound) PlayService.start(this)
+    }
     override fun paused() { model.onPaused(); keepPlace() }
     override fun buffering() = model.onBuffering()
 
@@ -469,7 +598,8 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     override fun ended() {
         model.onEnded()
         keepPlace()
-        if (card.fromSource || !visible) return
+        // Behind the screen the next video is fetched only when the person said it may be (core/Away).
+        if (card.fromSource || !Away.followsEnd(visible, away, settings.nextInBackground)) return
         when (val then = UpNext.atEnd(watched.endMode, Watched.trail.next(), nextUp, watched.queueKeepsMode)) {
             AtEnd.Replay -> { playback.seekTo(0); playback.play() }
             AtEnd.Close -> finish()
@@ -497,6 +627,7 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         // Their speed kept per channel, and channels they left out of SponsorBlock, are only known now.
         if (loaded && !speedChosenHere) playback.setSpeed(Resume.startSpeed(watched.place(card.videoId), watched.speedPerVideo, watched.rememberedSpeed(channelId), playback.live))
         if (watched.channelExcluded(channelId)) { playback.dropSegments(); watch = null; marks.set(emptyList()) }
+        drawActs()
         drawAround()
     }
 
@@ -507,6 +638,11 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         marks.set(found.marks(playback.durationMs) { watched.marked(it) }.map { MarksView.Mark(it.start, it.end, watched.colour(it.category)) })
     }
     override fun failed(message: String) = model.onFailed(message)
+    override fun steppedDown(from: String?, to: String) {
+        loaded = false
+        val text = if (from != null) getString(R.string.eutubephone_stepped_down, from, to) else getString(R.string.eutubephone_stepped_down_plain, to)
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
+    }
     override fun videoSize(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         videoWidth = width; videoHeight = height
@@ -514,14 +650,16 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     }
     override fun about(title: String?, author: String?, description: String?) {
         if (!title.isNullOrBlank()) { this.title.text = title; if (card.title.isBlank()) card = card.copy(title = title) }
-        if (!author.isNullOrBlank()) { this.author.text = author; if (card.subtitle.isBlank()) card = card.copy(subtitle = author) }
+        if (!author.isNullOrBlank()) { this.author.text = author; channelName = author; if (card.subtitle.isBlank()) card = card.copy(subtitle = author) }
         if (!description.isNullOrBlank()) this.description.text = description
     }
 
-    // ── coming and going. Stage 1 has no background play: off screen, it pauses. ──
+    // ── coming and going. Off screen it pauses, unless the person turned background sound on (core/Away). ──
     override fun onStart() {
         super.onStart()
         if (!::model.isInitialized) return
+        stopped = false; away = false
+        clock.removeCallbacks(tick)
         clock.post(tick)
         visible = true
         publish()
@@ -530,10 +668,19 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
 
     override fun onStop() {
         if (::model.isInitialized) {
-            clock.removeCallbacks(tick)
-            resumeOnStart = model.ui.offersPause
-            playback.pause()
-            // Leaving: the place is kept and written at once, and the session stands down (nothing plays in the background yet).
+            stopped = true
+            val playing = model.ui.offersPause
+            if (!onTv && Away.keepsSound(playing, settings.backgroundSound, pipClosed)) {
+                // The sound goes on: the clock keeps running (marked parts, the place kept), the session stays, the service holds the app.
+                away = true
+                PlayService.start(this)
+            } else {
+                clock.removeCallbacks(tick)
+                resumeOnStart = playing && !pipClosed
+                playback.pause()
+            }
+            pipClosed = false
+            // Leaving: the place is kept and written at once; the session stands down unless the sound goes on.
             keepPlace()
             watched.writeNow()
             visible = false
@@ -547,6 +694,11 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     fun remoteSeek(positionMs: Long) { if (::model.isInitialized && model.ui.canSeek) playback.seekTo(positionMs.coerceIn(0, model.ui.durationMs)) }
     fun remoteUi(): PlayerUi = model.ui
     fun remoteCard(): Card = card
+    // ── for the playback notification (data/PlayService) ──
+    fun remoteNext() { if (::model.isInitialized) goNext() }
+    fun remotePrevious() { if (::model.isInitialized) goPrevious() }
+    fun remoteHasNext(): Boolean = ::watched.isInitialized && hasNext
+    fun sessionToken(): android.media.session.MediaSession.Token? = session?.token
 
     /**
      * A remote's keys (a TV's own, a keyboard's, a headset's), before any view sees them: OK plays
@@ -574,14 +726,16 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     }
 
     override fun onDestroy() {
-        if (showing === this) showing = null
+        // The notification goes with the last player; a player that stopped for a newer one leaves the newer one's alone.
+        if (showing === this) { showing = null; PlayService.stop(this) }
+        if (hearsNoisy) { hearsNoisy = false; try { unregisterReceiver(noisy) } catch (e: Exception) { } }
         if (::playback.isInitialized) { keepPlace(); playback.release() }
         session?.release(); session = null
         super.onDestroy()
     }
 
     companion object {
-        /** The player on screen now, if any (main thread only). */
+        /** The player now, if any: on screen, a small window, or its sound going on behind (main thread only). */
         var showing: PhonePlayerActivity? = null
             private set
 
@@ -595,10 +749,13 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         private const val EXTRA_DESCRIPTION = "eutube.description"
         private const val EXTRA_FROM_SOURCE = "eutube.fromSource"
         private const val EXTRA_THUMBNAIL = "eutube.thumbnail"
+        private const val EXTRA_CHANNEL = "eutube.channelId"
+        private const val EXTRA_AUTHOR = "eutube.author"
 
         fun intent(context: Context, card: Card): Intent = Intent(context, PhonePlayerActivity::class.java)
             .putExtra(EXTRA_ID, card.videoId).putExtra(EXTRA_TITLE, card.title).putExtra(EXTRA_SUBTITLE, card.subtitle)
             .putExtra(EXTRA_URL, card.mediaUrl).putExtra(EXTRA_LINK, card.link).putExtra(EXTRA_DESCRIPTION, card.description.take(4000)).putExtra(EXTRA_FROM_SOURCE, card.fromSource).putExtra(EXTRA_THUMBNAIL, card.thumbnail)
+            .putExtra(EXTRA_CHANNEL, card.channelId).putExtra(EXTRA_AUTHOR, card.author)
 
         /**
          * A card tapped anywhere. What can be played is played here; a thing from a source whose

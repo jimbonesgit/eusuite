@@ -35,11 +35,17 @@ class MetricDataTest {
         PanelEntry(metricId = 1, timestamp = ts, valueNumeric = value, valueBool = bool,
             tzOffsetMin = tzOffset)
 
+    /** The periods up to the newest entry's own: what these tests about FILING read. The run on to now has its own tests below. */
+    private fun bucketsTo(
+        entries: List<PanelEntry>, grouping: DataGrouping, weekStartDay: Int = Calendar.MONDAY,
+        period: MetricPeriodInfo = MetricPeriodInfo("none", null, null),
+    ) = buildBuckets(entries, grouping, 0L, weekStartDay, period, now = entries.maxOf { it.timestamp })
+
     // ── Grouping ────────────────────────────────────────────────────────────
 
     @Test fun `raw grouping buckets nothing — each entry stands alone`() {
         val entries = listOf(entry(at(2026, 0, 5), 1.0), entry(at(2026, 0, 6), 2.0))
-        assertTrue(buildBuckets(entries, DataGrouping.RAW).isEmpty())
+        assertTrue(bucketsTo(entries, DataGrouping.RAW).isEmpty())
     }
 
     @Test fun `entries on the same day land in one bucket`() {
@@ -47,7 +53,7 @@ class MetricDataTest {
             entry(at(2026, 0, 5, hour = 9), 1.0),
             entry(at(2026, 0, 5, hour = 21), 2.0),
         )
-        val buckets = buildBuckets(entries, DataGrouping.DAY)
+        val buckets = bucketsTo(entries, DataGrouping.DAY)
         assertEquals(1, buckets.size)
         assertEquals(2, buckets.single().count)
         assertEquals(listOf(1.0, 2.0), buckets.single().values)
@@ -59,7 +65,7 @@ class MetricDataTest {
             entry(at(2026, 0, 5), 1.0),
             entry(at(2026, 0, 6), 2.0),
         )
-        val buckets = buildBuckets(entries, DataGrouping.DAY)
+        val buckets = bucketsTo(entries, DataGrouping.DAY)
         assertEquals(3, buckets.size)
         assertEquals("buckets come back oldest first",
             listOf(1.0, 2.0, 3.0), buckets.map { it.values.single() })
@@ -71,7 +77,7 @@ class MetricDataTest {
             entry(at(2026, 0, 20), 2.0),
             entry(at(2026, 1, 3), 3.0),
         )
-        val buckets = buildBuckets(entries, DataGrouping.MONTH)
+        val buckets = bucketsTo(entries, DataGrouping.MONTH)
         assertEquals(2, buckets.size)
         assertEquals(listOf(2, 1), buckets.map { it.count })
     }
@@ -83,7 +89,7 @@ class MetricDataTest {
             entry(at(2026, 0, 11), 2.0),
             entry(at(2026, 0, 12), 3.0),
         )
-        val buckets = buildBuckets(entries, DataGrouping.WEEK, weekStartDay = Calendar.MONDAY)
+        val buckets = bucketsTo(entries, DataGrouping.WEEK, weekStartDay = Calendar.MONDAY)
         assertEquals(2, buckets.size)
         assertEquals(2, buckets.first().count)
         assertEquals(1, buckets.last().count)
@@ -100,29 +106,63 @@ class MetricDataTest {
             entry(at(2026, 0, 6, hour = 2)),   // still the 5th's period
             entry(at(2026, 0, 6, hour = 9)),   // the 6th's period
         )
-        val buckets = buildBuckets(entries, DataGrouping.PERIOD, period = period)
+        val buckets = bucketsTo(entries, DataGrouping.PERIOD, period = period)
         assertEquals(2, buckets.size)
         assertEquals("the 2am entry belongs to the night before", 2, buckets.first().count)
         assertEquals(1, buckets.last().count)
     }
 
-    @Test fun `a rolling window buckets by its exact width`() {
+    @Test fun `a rolling window is counted back from now, by its exact width`() {
+        // "The last 6 hours" is what the metric holds; its periods are that window and the ones before it.
         val period = MetricPeriodInfo("rolling", null, 6 * hour)
-        val base = at(2026, 0, 5, hour = 0)
+        val now = at(2026, 0, 5, hour = 14, minute = 30)
         val entries = listOf(
-            entry(base + 1 * hour), entry(base + 2 * hour),   // window 0
-            entry(base + 7 * hour),                            // window 1
-            entry(base + 13 * hour),                           // window 2
+            entry(now - 13 * hour),                          // two windows back
+            entry(now - 7 * hour), entry(now - 6 * hour),    // the window before this one (6 h ago exactly is outside the last 6 h)
+            entry(now - 1 * hour), entry(now),               // the last 6 hours
         )
-        val buckets = buildBuckets(entries, DataGrouping.PERIOD, period = period)
-        assertEquals(3, buckets.size)
-        assertEquals(listOf(2, 1, 1), buckets.map { it.count })
+        val buckets = buildBuckets(entries, DataGrouping.PERIOD, period = period, now = now)
+        assertEquals(listOf(1, 2, 2), buckets.map { it.count })
+        assertEquals(now, buckets.last().endMs)
+        assertEquals(6 * hour, buckets.last().endMs + 1 - buckets.last().startMs)
+        buckets.zipWithNext().forEach { (a, b) -> assertEquals(6 * hour, b.startMs - a.startMs) }
+        assertTrue(buckets.last().running && buckets.dropLast(1).none { it.running })
+    }
+
+    @Test fun `the middle of times of day goes round midnight`() {
+        assertEquals(0, meanMinuteOfDay(listOf(23 * 60 + 50, 10)))
+        assertEquals(7 * 60, meanMinuteOfDay(listOf(6 * 60 + 30, 7 * 60 + 30)))
+        assertNull(meanMinuteOfDay(emptyList()))
+        assertNull("opposite times have no middle", meanMinuteOfDay(listOf(6 * 60, 18 * 60)))
+    }
+
+    @Test fun `a goal is judged only where a bar is the goal's own period`() {
+        val weekly = MetricPeriodInfo("fixed", "MON 06:00", null)
+        val goal = GoalInfo("3 per period", countTarget = 3)
+        assertNull("a weekly 3 is not judged day by day", goalJudgedIn(goal, isEvent = true, DataGrouping.DAY, weekly))
+        assertEquals(goal, goalJudgedIn(goal, isEvent = true, DataGrouping.PERIOD, weekly))
+        assertNull(goalJudgedIn(goal, isEvent = true, DataGrouping.PERIOD, MetricPeriodInfo("none", null, null)))
+        // a value that holds is at its goal or not at every moment, whatever the bars are cut by
+        val level = GoalInfo("≥ 80", threshold = 80.0)
+        assertEquals(level, goalJudgedIn(level, isEvent = false, DataGrouping.DAY, weekly))
+        // a yes/no target is a goal too
+        assertEquals(true, goalInfoOf("""{"goalValue":true}""")!!.answer)
+        assertEquals(80.0, goalInfoOf("""{"goalValue":80}""")!!.threshold!!, 0.0)
+    }
+
+    @Test fun `the period now running says so far and is not called a miss yet`() {
+        val goal = GoalInfo("3 per period", countTarget = 3)
+        val entries = listOf(entry(at(2026, 0, 5), bool = true), entry(at(2026, 0, 6), bool = true))
+        val buckets = buildBuckets(entries, DataGrouping.DAY, now = at(2026, 0, 6, hour = 13))
+        val figures = periodFigures(DataView.COUNT_BUCKETS, buckets, DataAgg.SUM, goal, false)
+        assertEquals(listOf("not met", "not met yet"), figures.map { it.mark })
+        assertTrue(figures.last().note.endsWith("so far") && !figures.first().note.contains("so far"))
     }
 
     @Test fun `a metric with no period falls back to calendar days`() {
         val none = MetricPeriodInfo("none", null, null)
         val entries = listOf(entry(at(2026, 0, 5, hour = 9)), entry(at(2026, 0, 5, hour = 22)))
-        assertEquals(1, buildBuckets(entries, DataGrouping.PERIOD, period = none).size)
+        assertEquals(1, bucketsTo(entries, DataGrouping.PERIOD, period = none).size)
     }
 
     @Test fun `period info is read out of the metric's config`() {
@@ -182,7 +222,91 @@ class MetricDataTest {
             entry(at(2026, 0, 5, hour = 10), bool = false),
             entry(at(2026, 0, 5, hour = 11), bool = true),
         )
-        assertEquals(2, buildBuckets(entries, DataGrouping.DAY).single().yesCount)
+        assertEquals(2, bucketsTo(entries, DataGrouping.DAY).single().yesCount)
+    }
+
+    // ── Every period exists, and a held value stands through the ones nothing was logged in ──
+
+    @Test fun `days nothing was logged in are still days, up to now`() {
+        val entries = listOf(entry(at(2026, 0, 5), 1.0), entry(at(2026, 0, 8), 2.0))
+        val buckets = buildBuckets(entries, DataGrouping.DAY, now = at(2026, 0, 10, hour = 15))
+        assertEquals("the 5th to the 10th", 6, buckets.size)
+        assertEquals(listOf(1, 0, 0, 1, 0, 0), buckets.map { it.count })
+        // each period ends where the next begins; the one now running ends now
+        buckets.zipWithNext().forEach { (a, b) -> assertEquals(b.startMs, a.endMs) }
+        assertEquals(at(2026, 0, 10, hour = 15), buckets.last().endMs)
+    }
+
+    @Test fun `a no left untouched for a month is a month of days at no`() {
+        // James, 2026-12-07: a yes/no that holds stood at no for over a month; the days read "115/124 periods with a yes".
+        val entries = listOf(
+            entry(at(2026, 0, 5, hour = 12), bool = true),
+            entry(at(2026, 0, 7, hour = 12), bool = false),
+        )
+        val now = at(2026, 1, 10, hour = 12)
+        val buckets = buildBuckets(entries, DataGrouping.DAY, now = now)
+        assertEquals("5 Jan to 10 Feb", 37, buckets.size)
+        val figures = periodFigures(DataView.BOOLEAN_STATE_BUCKETS, buckets, DataAgg.AVG, null, false)
+        assertEquals("every day has a figure", 37, figures.size)
+        // 5 Jan: yes from noon. 6 Jan: yes all day. 7 Jan: yes until noon. Every day after: no.
+        assertEquals(100.0, figures[0].value, 1e-9)
+        assertEquals(100.0, figures[1].value, 1e-9)
+        assertEquals(50.0, figures[2].value, 1e-9)
+        assertTrue(figures.drop(3).all { it.value == 0.0 && it.mark == "all no" })
+        assertEquals(34, figures.count { it.value == 0.0 })
+        assertEquals(2, figures.count { it.value == 100.0 })
+        // the day with no entry says whose answer it carries
+        assertTrue(buckets[1].stood.single().carried)
+        assertEquals(day, buckets[1].stood.single().ms)
+        // the time the periods hold adds up to the whole time since the first entry
+        assertEquals(now - at(2026, 0, 5, hour = 12), buckets.sumOf { b -> b.stood.sumOf { it.ms } })
+    }
+
+    @Test fun `a held number is read over the time it stood, in days with no entry too`() {
+        val entries = listOf(entry(at(2026, 0, 5, hour = 0), 10.0), entry(at(2026, 0, 6, hour = 18), 20.0))
+        val buckets = buildBuckets(entries, DataGrouping.DAY, now = at(2026, 0, 8, hour = 12))
+        assertEquals(4, buckets.size)
+        assertEquals(listOf(10.0, 12.5, 20.0, 20.0), buckets.map { heldAggregate(it, DataAgg.AVG)!! })
+        assertEquals(listOf(10.0, 20.0, 20.0, 20.0), buckets.map { heldAggregate(it, DataAgg.LAST)!! })
+        assertEquals(listOf(10.0, 10.0, 20.0, 20.0), buckets.map { heldAggregate(it, DataAgg.MIN)!! })
+        assertEquals(listOf(10.0, 20.0, 20.0, 20.0), buckets.map { heldAggregate(it, DataAgg.MAX)!! })
+        // as an event the same rows are amounts: nothing logged adds up to 0 and has no average
+        val event = periodFigures(DataView.NUMERIC_BUCKETS, buckets, DataAgg.SUM, null, false)
+        assertEquals(listOf(10.0, 20.0, 0.0, 0.0), event.map { it.value })
+        assertEquals(2, periodFigures(DataView.NUMERIC_BUCKETS, buckets, DataAgg.AVG, null, false).size)
+    }
+
+    @Test fun `weeks, months and the metric's own periods run on to now as well`() {
+        val one = listOf(entry(at(2026, 0, 5), 1.0))
+        assertEquals(3, buildBuckets(one, DataGrouping.MONTH, now = at(2026, 2, 3)).size)
+        assertEquals(3, buildBuckets(one, DataGrouping.WEEK, now = at(2026, 0, 20)).size)
+        val fixed = MetricPeriodInfo("fixed", "06:00", null)
+        assertEquals(3, buildBuckets(listOf(entry(at(2026, 0, 5, hour = 8))), DataGrouping.PERIOD, period = fixed, now = at(2026, 0, 7, hour = 8)).size)
+        val rolling = MetricPeriodInfo("rolling", null, 6 * hour)
+        val base = at(2026, 0, 5, hour = 0)
+        assertEquals(4, buildBuckets(listOf(entry(base + hour)), DataGrouping.PERIOD, period = rolling, now = base + 19 * hour).size)
+    }
+
+    @Test fun `a reset clears a held value - it does not stand past it`() {
+        // A yes/no that resets at 06:00: yes at 08:00 on the 5th stands to 06:00 on the 6th, then nothing stands.
+        val fixed = MetricPeriodInfo("fixed", "06:00", null)
+        val entries = listOf(entry(at(2026, 0, 5, hour = 8), bool = true))
+        val now = at(2026, 0, 8, hour = 8)
+        assertEquals(listOf(22 * hour), holds(entries.map { it.timestamp }, now, fixed))
+        assertEquals(22 * hour, timeWeights(listOf(entries[0].timestamp to true), now, fixed)[true])
+        val buckets = buildBuckets(entries, DataGrouping.PERIOD, period = fixed, now = now)
+        assertEquals(4, buckets.size)
+        assertEquals(22 * hour, buckets[0].stood.single().ms)
+        assertTrue("after the reset nothing stands", buckets.drop(1).all { it.stood.isEmpty() })
+        // only the period it stood in has a figure; the unset ones are not called yes or no
+        assertEquals(1, periodFigures(DataView.BOOLEAN_STATE_BUCKETS, buckets, DataAgg.AVG, null, false).size)
+        // with no reset it stands to now
+        assertEquals(listOf(3 * day), holds(entries.map { it.timestamp }, now, MetricPeriodInfo("none", null, null)))
+    }
+
+    @Test fun `by period follows what the metric is`() {
+        assertEquals(DataView.BOOLEAN_STATE_BUCKETS, dataViewFor(isAlarm = false, isNumeric = false, isBool = true, isTextual = false, grouping = DataGrouping.DAY, isEvent = false))
+        assertEquals(DataView.BOOLEAN_BUCKETS, dataViewFor(isAlarm = false, isNumeric = false, isBool = true, isTextual = false, grouping = DataGrouping.DAY, isEvent = true))
     }
 
     // ── Summary ─────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.ui.time.periodAnchorMs
+import com.eumeter.app.ui.toPanelEntry
 import com.eumeter.app.domain.repository.MetricRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
@@ -149,12 +150,12 @@ class GeneratePeriodReportsUseCase @Inject constructor(
 
             for (entry in rawEntries) {
                 val timeStr  = entryFmt.format(Date(entry.timestamp))
-                val valueStr = formatValue(entry)
+                val valueStr = formatValue(entry, metric)
                 val noteStr  = entry.note?.takeIf { it.isNotBlank() }?.let { "  _(${it})_" } ?: ""
                 sb.appendLine("- $timeStr · $valueStr$noteStr")
             }
 
-            appendTotal(sb, metric, rawEntries)
+            appendTotal(sb, metric, rawEntries, endMs)
             sb.appendLine()
         }
 
@@ -165,31 +166,32 @@ class GeneratePeriodReportsUseCase @Inject constructor(
         return sb.toString()
     }
 
-    private fun formatValue(entry: MetricEntry): String = when {
-        entry.valueNumeric != null -> "%.4g".format(entry.valueNumeric)
+    private fun formatValue(entry: MetricEntry, metric: Metric): String = when {
+        // an alarm's ring and a timer's run, said as what happened and not as the seconds kept (2026-12-09)
+        metric.inputType == Metric.InputType.ALARM || metric.inputType == Metric.InputType.TIMER ->
+            com.eumeter.ui.data.reportEntryText(metric.inputType.name, entry.toPanelEntry()) ?: "—"
+        // a length of time is kept in seconds: written as time, not as a bare number (2026-12-08, second pass)
+        metric.inputType == Metric.InputType.DURATION && (entry.valueInt != null || entry.valueNumeric != null) ->
+            com.eumeter.ui.data.formatDurationSecs(com.eumeter.ui.data.reportSecs(entry.toPanelEntry()))
+        // "%.4g" wrote 12345 as 1.235e+04 and 5 as 5.000: the value as the tile and the data page write it
+        entry.valueNumeric != null -> com.eumeter.ui.data.reportNum(entry.valueNumeric)
         entry.valueInt     != null -> entry.valueInt.toString()
         entry.valueBool    != null -> if (entry.valueBool) "yes" else "no"
         entry.valueText    != null -> entry.valueText
         else                       -> "—"
     }
 
-    private fun appendTotal(sb: StringBuilder, metric: Metric, entries: List<MetricEntry>) {
-        val unit = metric.unit?.let { " $it" } ?: ""
-        when (metric.inputType) {
-            Metric.InputType.NUMERIC -> {
-                val total = entries.sumOf { it.valueNumeric ?: 0.0 }
-                sb.appendLine("**Total: ${"%.4g".format(total)}$unit**")
-            }
-            Metric.InputType.INTEGER -> {
-                val total = entries.sumOf { it.valueInt ?: 0L }
-                sb.appendLine("**Total: $total$unit**")
-            }
-            Metric.InputType.BOOLEAN -> {
-                val yes = entries.count { it.valueBool == true }
-                sb.appendLine("**$yes / ${entries.size} yes**")
-            }
-            else -> sb.appendLine("**${entries.size} entries**")
-        }
+    /**
+     * The bold figure, by the one rule the page behind it reads it back with
+     * (ui-core reportFigureText): amounts are totalled, a value that holds
+     * says where it ended (it was added up like an amount until 2026-12-07).
+     */
+    private fun appendTotal(sb: StringBuilder, metric: Metric, entries: List<MetricEntry>, endMs: Long) {
+        val cfg = runCatching { JSONObject(metric.config ?: "{}") }.getOrDefault(JSONObject())
+        val anchor = cfg.optString("periodResetAnchor", "").ifBlank { null }
+        val holds = com.eumeter.app.domain.effectiveEntrySemantics(cfg, metric.inputType) == "state"
+        val m = com.eumeter.ui.data.ReportMetric(metric.id, metric.name, metric.unit, metric.inputType.name, anchor, holds)
+        sb.appendLine("**${com.eumeter.ui.data.reportFigureText(m, entries.map { it.toPanelEntry() }, endMs)}**")
     }
 
     // ── File write ────────────────────────────────────────────────────────────

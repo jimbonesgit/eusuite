@@ -42,6 +42,8 @@ object History {
     ) {
         /** "yyyy-MM-dd" on the clock it was lived on. */
         val date: String get() = UseRows.localDate(at, tzOffsetMin)
+        /** The day this hour's rain fell on: rain is for the hour ENDING at [at], so the day it started on ([fellOnDay]). */
+        val rainDate: String get() = fellOnDay(java.time.LocalDateTime.ofEpochSecond(at / 1000L, 0, java.time.ZoneOffset.ofTotalSeconds(tzOffsetMin * 60))).toString()
         fun value(k: WeatherKind): Float = when (k) {
             WeatherKind.TEMP -> temp; WeatherKind.FEELS -> feels; WeatherKind.RAIN -> rain; WeatherKind.CLOUD -> cloud
             WeatherKind.WIND -> wind; WeatherKind.PRESSURE -> pressure; WeatherKind.HUMIDITY -> humidity
@@ -123,12 +125,20 @@ object History {
     /** One lived day, as euweather's own history page shows it. */
     class DayLived(val date: LocalDate, val hours: Int, val min: Float, val max: Float, val rain: Float, val cloud: Float)
 
-    /** Days, newest first. Figures over the hours that are known; [DayLived.hours] says how many. */
-    fun days(hours: List<Hour>): List<DayLived> = hours.groupBy { it.date }.map { (d, hs) ->
-        fun known(sel: (Hour) -> Float) = hs.map(sel).filter { !it.isNaN() }
-        val t = known { it.temp }
-        val c = known { it.cloud }
-        DayLived(LocalDate.parse(d), hs.size, t.minOrNull() ?: Float.NaN, t.maxOrNull() ?: Float.NaN,
-            known { it.rain }.sum(), if (c.isEmpty()) Float.NaN else c.average().toFloat())
-    }.sortedByDescending { it.date }
+    /**
+     * Days, newest first. Figures over the hours that are known; [DayLived.hours] says how many.
+     * A day's rain is what fell in it: the hours ending 01:00 to the next midnight ([Hour.rainDate]). It was
+     * added by the hour's stamp, so rain after 23:00 went to the next day (the fault mended in [dayDetail]
+     * on 2026-12-08, here on 2026-12-09).
+     */
+    fun days(hours: List<Hour>): List<DayLived> {
+        val rainOf = hours.filter { !it.rain.isNaN() }.groupBy { it.rainDate }
+        return hours.groupBy { it.date }.map { (d, hs) ->
+            fun known(sel: (Hour) -> Float) = hs.map(sel).filter { !it.isNaN() }
+            val t = known { it.temp }
+            val c = known { it.cloud }
+            DayLived(LocalDate.parse(d), hs.size, t.minOrNull() ?: Float.NaN, t.maxOrNull() ?: Float.NaN,
+                rainOf[d].orEmpty().map { it.rain }.sum(), if (c.isEmpty()) Float.NaN else c.average().toFloat())
+        }.sortedByDescending { it.date }
+    }
 }

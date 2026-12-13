@@ -59,7 +59,7 @@ class RoutineTriggerFieldsShotTest {
         }
         try {
             var t = 0L
-            repeat(40) { t += 16; scene.render(t * 1_000_000L) }
+            repeat(40) { t += 16; scene.render(t * 1_000_000L).close() }
             val img = scene.render((t + 16) * 1_000_000L)
             System.getenv("SHOT_DIR")?.let { File(it, "routine-trigger-$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
             val bmp = Bitmap.makeFromImage(img)

@@ -26,4 +26,9 @@
     <string name="navigation_drawer_dropdown_eumail_timer_manual">Kein zeitgesteuerter Abruf</string>
     <string name="navigation_drawer_dropdown_eumail_change">Ändern</string>
     <string name="navigation_drawer_dropdown_eumail_done">Fertig</string>
+    <string name="navigation_drawer_dropdown_eumail_line_notifications_off">%1$s · Benachrichtigungen aus</string>
+    <string name="navigation_drawer_dropdown_eumail_notifications_needed">Benachrichtigungen sind für eumail ausgeschaltet: neue E-Mails und Anmeldeprobleme werden nicht gemeldet.</string>
+    <string name="navigation_drawer_dropdown_eumail_notifications_turn_on">Einschalten</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_needed">Android kann eumail im Hintergrund anhalten, um Akku zu sparen; E-Mails kommen dann verspätet an. Unter „Akku“ für eumail „Nicht eingeschränkt“ wählen.</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_open">Öffnen</string>
 </resources>

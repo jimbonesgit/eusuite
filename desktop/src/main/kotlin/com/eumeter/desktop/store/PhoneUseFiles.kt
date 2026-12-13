@@ -49,19 +49,30 @@ object PhoneUseFiles {
     /** The events as entry rows of [metricRow] — read-only, backfilled, locked. */
     fun entryRows(folder: File, metricRow: JSONObject, sinceDate: String? = null): List<JSONObject>? {
         val key = PhoneUseFormat.keyOf(metricRow.optString("config")) ?: return null
-        return events(folder, key, sinceDate).map { e ->
-            JSONObject()
-                .put("uid", e.uid)
-                .put("metricUid", metricRow.optString("uid"))
-                .put("metricId", metricRow.optLong("id"))
-                .put("timestamp", e.end)
-                .put("valueInt", e.value)
-                .put("isBackfill", true)
-                .put("editLockedAt", e.end)
-                .apply {
-                    e.tzOffsetMin?.let { put("tzOffsetMin", it) }
-                    e.tzId?.let { put("tzId", it) }
-                }
+        val config = metricRow.optString("config")
+        return events(folder, key, sinceDate).flatMap { e ->
+            // A stretch that ran across the metric's reset is cut there, as on the phone (ui-core useStretchParts;
+            // 2026-12-08): each part an entry in the period it was lived in, the last keeping the stretch's own uid.
+            val parts = if (e.kind == "unlock" || e.end <= e.start) listOf(e.start to e.end)
+                else com.eumeter.ui.data.useStretchParts(e.start, e.end, e.tzOffsetMin, config)
+            var left = e.value
+            parts.mapIndexed { i, (a, b) ->
+                val last = i == parts.lastIndex
+                val value = if (last) left else ((b - a) / 1000L).coerceAtMost(left)
+                left -= value
+                JSONObject()
+                    .put("uid", if (last) e.uid else e.uid + ":" + i)
+                    .put("metricUid", metricRow.optString("uid"))
+                    .put("metricId", metricRow.optLong("id"))
+                    .put("timestamp", b)
+                    .put("valueInt", value)
+                    .put("isBackfill", true)
+                    .put("editLockedAt", b)
+                    .apply {
+                        e.tzOffsetMin?.let { put("tzOffsetMin", it) }
+                        e.tzId?.let { put("tzId", it) }
+                    }
+            }
         }
     }
 

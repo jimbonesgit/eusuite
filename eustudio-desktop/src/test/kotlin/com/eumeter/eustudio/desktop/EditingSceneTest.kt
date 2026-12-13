@@ -6,10 +6,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
+import com.eumeter.eustudio.Clip
+import com.eumeter.eustudio.DelayEffect
+import com.eumeter.eustudio.Effect
+import com.eumeter.eustudio.LimiterEffect
 import com.eumeter.eustudio.ProjectFiles
 import com.eumeter.eustudio.Wav
 import com.eumeter.look.EuFamily
@@ -30,7 +36,8 @@ import java.nio.file.Files
 
 /**
  * The real screens, off screen (no window, no sound card, no dialog of the
- * system's), driven by real pointer and key events: choosing several notes,
+ * system's), driven by real pointer and key events: a click choosing a note,
+ * a double click removing it, a line of notes drawn, choosing several notes,
  * moving them together, copy, cut, paste, Delete, undo and redo, velocity in
  * the lane under the grid, deleting a pattern and an instrument (asked first,
  * Undo offered), listening back to a take, export. Each step is checked in
@@ -49,20 +56,34 @@ class EditingSceneTest {
             val img = scene.render(t * 1_000_000)
             shots?.let { File(it, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
         }
-        private fun mods(shift: Boolean, ctrl: Boolean) = PointerKeyboardModifiers(isCtrlPressed = ctrl, isShiftPressed = shift)
-        fun click(x: Float, y: Float, shift: Boolean = false, ctrl: Boolean = false) {
+        private fun mods(shift: Boolean, ctrl: Boolean, alt: Boolean = false) = PointerKeyboardModifiers(isCtrlPressed = ctrl, isShiftPressed = shift, isAltPressed = alt)
+        /** Longer than two clicks may be apart and still be a double click. */
+        fun pause() { Thread.sleep(500) }
+        fun click(x: Float, y: Float, shift: Boolean = false, ctrl: Boolean = false, right: Boolean = false) {
             val m = mods(shift, ctrl)
+            val held = if (right) PointerButtons(isSecondaryPressed = true) else PointerButtons(isPrimaryPressed = true)
+            val which = if (right) PointerButton.Secondary else PointerButton.Primary
             scene.sendPointerEvent(PointerEventType.Move, Offset(x, y), type = PointerType.Mouse, keyboardModifiers = m)
-            scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), type = PointerType.Mouse, keyboardModifiers = m)
-            scene.sendPointerEvent(PointerEventType.Release, Offset(x, y), type = PointerType.Mouse, keyboardModifiers = m)
+            scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), type = PointerType.Mouse, keyboardModifiers = m, buttons = held, button = which)
+            scene.sendPointerEvent(PointerEventType.Release, Offset(x, y), type = PointerType.Mouse, keyboardModifiers = m, buttons = PointerButtons(), button = which)
             pump()
         }
-        fun drag(from: Offset, to: Offset, shift: Boolean = false, ctrl: Boolean = false, steps: Int = 12) {
-            val m = mods(shift, ctrl)
+        fun drag(from: Offset, to: Offset, shift: Boolean = false, ctrl: Boolean = false, steps: Int = 12, alt: Boolean = false) {
+            val m = mods(shift, ctrl, alt)
             scene.sendPointerEvent(PointerEventType.Move, from, type = PointerType.Mouse, keyboardModifiers = m)
             scene.sendPointerEvent(PointerEventType.Press, from, type = PointerType.Mouse, keyboardModifiers = m)
             for (k in 1..steps) scene.sendPointerEvent(PointerEventType.Move, from + (to - from) * (k.toFloat() / steps), type = PointerType.Mouse, keyboardModifiers = m)
             scene.sendPointerEvent(PointerEventType.Release, to, type = PointerType.Mouse, keyboardModifiers = m)
+            pump()
+        }
+        /** One press held through every one of [points] in turn, let go at the last. */
+        fun path(points: List<Offset>, alt: Boolean = false, per: Int = 8) {
+            val m = mods(false, false, alt)
+            scene.sendPointerEvent(PointerEventType.Move, points[0], type = PointerType.Mouse, keyboardModifiers = m)
+            scene.sendPointerEvent(PointerEventType.Press, points[0], type = PointerType.Mouse, keyboardModifiers = m)
+            for (i in 1 until points.size) for (k in 1..per)
+                scene.sendPointerEvent(PointerEventType.Move, points[i - 1] + (points[i] - points[i - 1]) * (k.toFloat() / per), type = PointerType.Mouse, keyboardModifiers = m)
+            scene.sendPointerEvent(PointerEventType.Release, points.last(), type = PointerType.Mouse, keyboardModifiers = m)
             pump()
         }
         private val toCompose = Class.forName("androidx.compose.ui.input.key.KeyEvent_desktopKt").getMethod("toComposeEvent", KeyEvent::class.java)
@@ -82,7 +103,7 @@ class EditingSceneTest {
 
     private fun rig(): Rig {
         val dir = File(Files.createTempDirectory("eustudio-edit").toFile(), "first-idea")
-        val s = Studio(CoroutineScope(SupervisorJob() + Dispatchers.Main), quiet = true)
+        val s = deskStudio(CoroutineScope(SupervisorJob() + Dispatchers.Main), quiet = true)
         val scene = ImageComposeScene(w, h, Density(1f)) {
             EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StudioScreen(s) } }
         }
@@ -100,6 +121,15 @@ class EditingSceneTest {
     private val beat = 292f
     private val laneTop = 737f
     private val laneBottom = 783f
+    /** The draw tool's button in the pattern's row. */
+    private val pencil = Offset(1148f, 389f)
+
+    /** A stroke that goes a beat along, then two rows down, [beats] times over: from the middle of one beat to the middle of the next. */
+    private fun stairs(x: Float, y: Float, beats: Int = 3): List<Offset> {
+        val out = arrayListOf(Offset(x, y))
+        for (k in 1..beats) { out += Offset(x + k * beat, y + (k - 1) * 32f); out += Offset(x + k * beat, y + k * 32f) }
+        return out
+    }
 
     /** Three notes, one beat each, at beats 0, 1 and 2, on three different rows. */
     private fun three(r: Rig) {
@@ -201,13 +231,152 @@ class EditingSceneTest {
             r.key(KeyEvent.VK_Z, ctrl = true)
             assertEquals(8, s.pattern!!.notes.size)
 
-            // THE OLD WAYS STILL HOLD: a plain click on a note takes it away, a plain click on an empty place writes one
-            r.key(KeyEvent.VK_A, ctrl = true); r.key(KeyEvent.VK_ESCAPE)
-            val before = s.pattern!!.notes.size
-            r.click(gx + 20f, gy + 60f)
-            assertEquals(before - 1, s.pattern!!.notes.size)
-            r.click(gx + 20f, gy + 60f)
-            assertEquals(before, s.pattern!!.notes.size)
+        } finally { r.close() }
+    }
+
+    @Test fun aClickChoosesANoteAndADoubleClickRemovesIt() {
+        val r = rig()
+        val s = r.s
+        try {
+            three(r)
+            // notes just written are not chosen
+            assertTrue(s.chosen.isEmpty())
+            // A PLAIN CLICK ON A NOTE CHOOSES IT, and takes nothing away (until 2026-12-07 it removed the note)
+            r.click(gx + 40f, gy + 60f)
+            assertEquals(3, s.pattern!!.notes.size)
+            assertEquals(listOf(0.0), s.chosen.map { it.start })
+            assertFalse(s.canRedo)
+            r.shot("f1-clicked-is-chosen")
+            // a click on another chooses that one instead
+            r.pause()
+            r.click(gx + 40f + beat, gy + 110f)
+            assertEquals(listOf(1.0), s.chosen.map { it.start })
+            // and Shift still adds to what is chosen, Ctrl still drops
+            r.click(gx + 40f, gy + 60f, shift = true)
+            assertEquals(2, s.chosen.size)
+            // a click on one of several chosen notes leaves that one alone chosen
+            r.click(gx + 40f, gy + 60f)
+            assertEquals(listOf(0.0), s.chosen.map { it.start })
+            assertEquals(3, s.pattern!!.notes.size)
+
+            // THE CHOSEN NOTE DRAGGED moves, stays the chosen one, and is one step of undo
+            r.pause()
+            r.drag(Offset(gx + 40f, gy + 60f), Offset(gx + 40f + 3 * beat, gy + 60f))
+            assertEquals(listOf(1.0, 2.0, 3.0), r.starts().sorted())
+            assertEquals(listOf(3.0), s.chosen.map { it.start })
+            assertEquals(s.pattern!!.notes.toSet(), r.onDisk().patterns.getValue(s.patternId!!).notes.toSet())
+            r.key(KeyEvent.VK_Z, ctrl = true)
+            assertEquals(listOf(0.0, 1.0, 2.0), r.starts())
+            // its right end dragged makes it longer, chosen or not
+            r.drag(Offset(gx + beat - 3f, gy + 60f), Offset(gx + 2 * beat - 3f, gy + 60f))
+            assertEquals(2.0, s.pattern!!.notes.first { it.start == 0.0 }.length, 0.0)
+            r.key(KeyEvent.VK_Z, ctrl = true)
+
+            // DELETE removes the note a click chose
+            r.pause()
+            r.click(gx + 40f + beat, gy + 110f)
+            r.key(KeyEvent.VK_DELETE)
+            assertEquals(listOf(0.0, 2.0), r.starts())
+            assertEquals("1 note removed", s.line)
+            r.key(KeyEvent.VK_Z, ctrl = true)
+            assertEquals(3, s.pattern!!.notes.size)
+
+            // A DOUBLE CLICK removes the note under it
+            r.pause()
+            r.click(gx + 40f + beat, gy + 110f); r.click(gx + 40f + beat, gy + 110f)
+            assertEquals(listOf(0.0, 2.0), r.starts())
+            assertTrue(s.chosen.isEmpty())
+            assertEquals(2, r.onDisk().patterns.getValue(s.patternId!!).notes.size)
+            // (the place is empty now: a third click there writes a note, as a click on an empty place always did)
+            r.pause()
+            r.click(gx + 40f + beat, gy + 110f)
+            assertEquals(3, s.pattern!!.notes.size)
+            // two slow clicks are two clicks: the note is chosen, not removed
+            r.pause()
+            r.click(gx + 40f, gy + 60f); r.pause(); r.click(gx + 40f, gy + 60f)
+            assertEquals(3, s.pattern!!.notes.size)
+
+            // THE RIGHT BUTTON removes a note, as it always did
+            r.click(gx + 40f + 2 * beat, gy + 160f, right = true)
+            assertEquals(listOf(0.0, 1.0), r.starts().sorted())
+            r.key(KeyEvent.VK_Z, ctrl = true)
+            assertEquals(3, s.pattern!!.notes.size)
+        } finally { r.close() }
+    }
+
+    @Test fun aLineOfNotesIsDrawnWithTheDrawToolAndKeepsToTheKey() {
+        val r = rig()
+        val s = r.s
+        try {
+            s.grid = 1.0
+            // without the tool a drag from an empty place writes one note and moves it, as before
+            r.drag(Offset(gx + 40f, gy + 60f), Offset(gx + 40f + 2 * beat, gy + 60f))
+            assertEquals(listOf(2.0), r.starts())
+            r.key(KeyEvent.VK_Z, ctrl = true)
+            assertTrue(s.pattern!!.notes.isEmpty())
+
+            // THE DRAW TOOL (the pencil in the pattern's row): one drag falling across the grid lays a note at every beat
+            r.click(pencil.x, pencil.y)
+            assertTrue(s.drawTool)
+            r.path(stairs(gx + 0.5f * beat, gy + 40f))
+            val drawn = s.pattern!!.notes
+            assertEquals(listOf(0.0, 1.0, 2.0, 3.0), r.starts())
+            // it follows the pointer down: two rows a beat
+            val top = drawn[0].pitch
+            assertEquals(listOf(top, top - 2, top - 4, top - 6), r.pitches())
+            assertTrue(drawn.all { it.length == 1.0 })
+            assertEquals(s.pattern, r.onDisk().patterns.getValue(s.patternId!!))
+            r.shot("f2-line-drawn")
+            // the whole line is one step of undo, and comes back with redo
+            r.key(KeyEvent.VK_Z, ctrl = true)
+            assertTrue(s.pattern!!.notes.isEmpty())
+            r.key(KeyEvent.VK_Y, ctrl = true)
+            assertEquals(drawn, s.pattern!!.notes)
+            r.key(KeyEvent.VK_Z, ctrl = true)
+
+            // a level stroke is one held note
+            r.drag(Offset(gx + 40f, gy + 40f), Offset(gx + 40f + 2 * beat, gy + 40f), steps = 20)
+            assertEquals(1, s.pattern!!.notes.size)
+            assertEquals(3.0, s.pattern!!.notes[0].length, 0.0)
+            r.key(KeyEvent.VK_Z, ctrl = true)
+
+            // IN THE PROJECT'S KEY: with a key that names a scale the line lands only on its notes
+            s.edit { it.copy(key = "F# major") }; r.pump()
+            assertTrue(s.inKey)
+            r.path(stairs(gx + 0.5f * beat, gy + 40f))
+            assertEquals(4, s.pattern!!.notes.size)
+            assertTrue(r.pitches() != listOf(top, top - 2, top - 4, top - 6))
+            assertTrue(r.pitches().toString(), r.pitches().all { Math.floorMod(it, 12) in setOf(6, 8, 10, 11, 1, 3, 5) })
+            r.shot("f3-line-in-key")
+            r.key(KeyEvent.VK_Z, ctrl = true)
+            // the chip beside the pencil lets go of the key: the same stroke lands on every row it passed
+            s.inKey = false; r.pump()
+            r.path(stairs(gx + 0.5f * beat, gy + 40f))
+            assertEquals(listOf(top, top - 2, top - 4, top - 6), r.pitches())
+            r.key(KeyEvent.VK_Z, ctrl = true)
+
+            // with the tool on, a note is still chosen by a click and moved by a drag
+            s.edit { it.copy(key = null) }
+            r.click(gx + 40f, gy + 40f)
+            assertEquals(1, s.pattern!!.notes.size)
+            r.pause()
+            r.click(gx + 40f, gy + 40f)
+            assertEquals(1, s.chosen.size)
+            r.key(KeyEvent.VK_ESCAPE)
+
+            // the tool off: Alt held does the same for one drag
+            r.click(pencil.x, pencil.y)
+            assertFalse(s.drawTool)
+            r.path(stairs(gx + 1.5f * beat, gy + 200f, beats = 2), alt = true)
+            assertEquals(4, s.pattern!!.notes.size)
+
+            // ON A KIT every step is a stroke of its own, level or not
+            s.selectTrack("drums"); r.pump(10)
+            s.drawTool = true; s.grid = 0.5
+            r.drag(Offset(gx + 20f, gy + 16f * 5 + 8f), Offset(gx + 20f + 1.5f * beat, gy + 16f * 5 + 8f), steps = 20)
+            assertEquals(listOf(0.0, 0.5, 1.0, 1.5), r.starts())
+            assertEquals(listOf(36, 36, 36, 36), r.pitches())
+            r.shot("f4-line-on-a-kit")
         } finally { r.close() }
     }
 
@@ -251,13 +420,13 @@ class EditingSceneTest {
             assertTrue(File(r.dir, "patterns/$id.json").isFile)
 
             // THE PATTERN: its bin asks; Cancel leaves everything
-            r.click(788f, 389f); r.pump(20)
+            r.click(756f, 389f); r.pump(20)
             r.shot("e5-ask-pattern")
             assertEquals(whole, s.project)
             r.click(764f, 467f); r.pump(20)
             assertEquals(whole, s.project)
             // asked again and answered Delete: the pattern, its block and its file go, and the line offers Undo
-            r.click(788f, 389f); r.pump(20)
+            r.click(756f, 389f); r.pump(20)
             r.click(840f, 467f); r.pump(20)
             assertFalse(id in s.project!!.patterns)
             assertTrue(s.project!!.arrangement.none { it.pattern == id })
@@ -367,6 +536,188 @@ class EditingSceneTest {
             assertTrue(s.line, s.line.contains("already there"))
             assertEquals(10L, wav.length())
             assertTrue(size > 10)
+        } finally { r.close() }
+    }
+
+    @Test fun effectsOnATrackAndOnTheWholeMixAreAddedSetAndUndone() {
+        val r = rig()
+        val s = r.s
+        try {
+            three(r)
+            val plain = s.project!!
+            val file = File(r.dir, "project.json")
+            assertFalse(file.readText().contains("effects"))
+            // THE EFFECTS TAB: the chosen track's list on the left, the whole mix's on the right
+            r.click(525f, 350f); r.pump(10)
+            r.shot("g1-effects-none")
+
+            // "Add an effect" on the track, and Delay in its menu: the track has a delay, and so has the file
+            r.click(131f, 396f); r.pump(20)
+            r.shot("g2-effects-menu")
+            r.click(214f, 476f); r.pump(20)
+            assertEquals(listOf<Effect>(DelayEffect()), s.track!!.effects)
+            assertEquals(s.project, r.onDisk())
+            assertTrue(file.readText().contains("\"type\": \"delay\""))
+            // its Mix slider dragged to the right: louder echoes, written when the pointer lets go, one step of undo
+            r.drag(Offset(157f, 565f), Offset(250f, 565f))
+            val mix = (s.track!!.effects[0] as DelayEffect).mix
+            assertTrue("$mix", mix > 0.8)
+            assertEquals(mix, (r.onDisk().tracks[0].effects[0] as DelayEffect).mix, 0.0)
+            r.click(600f, 280f)
+            r.key(KeyEvent.VK_Z, ctrl = true)
+            assertEquals(listOf<Effect>(DelayEffect()), s.track!!.effects)
+            r.key(KeyEvent.VK_Y, ctrl = true)
+            assertEquals(mix, (s.track!!.effects[0] as DelayEffect).mix, 0.0)
+            // its switch: off, it stays in the list and in the file, and is passed by
+            r.click(46f, 442f)
+            assertFalse(s.track!!.effects[0].on)
+            assertTrue(file.readText().contains("\"on\": false"))
+            r.click(46f, 442f)
+            assertTrue(s.track!!.effects[0].on)
+
+            // THE WHOLE MIX: a limiter from its own menu, and its level
+            r.click(768f, 396f); r.pump(20)
+            r.click(851f, 584f); r.pump(20)
+            assertEquals(listOf<Effect>(LimiterEffect()), s.project!!.masterEffects)
+            r.drag(Offset(747f, 437f), Offset(700f, 437f))
+            assertTrue("${s.project!!.masterGain}", s.project!!.masterGain < 0.6)
+            assertEquals(s.project, r.onDisk())
+            // a second effect on the track, moved before the first by its arrow: the order is the order the sound takes
+            r.click(131f, 396f); r.pump(20)
+            r.click(214f, 510f); r.pump(20)
+            assertEquals(listOf("delay", "reverb"), s.track!!.effects.map { it.type })
+            r.shot("g3-effects")
+            r.click(498f, 616f)
+            assertEquals(listOf("reverb", "delay"), s.track!!.effects.map { it.type })
+            // the bin takes one out, and Undo brings it back
+            r.click(554f, 442f)
+            assertEquals(listOf("delay"), s.track!!.effects.map { it.type })
+            r.click(600f, 280f)
+            r.key(KeyEvent.VK_Z, ctrl = true)
+            assertEquals(listOf("reverb", "delay"), s.track!!.effects.map { it.type })
+
+            // WHAT IS HEARD is what an export holds: the window's engine gives the samples the render gives
+            val export = com.eumeter.eustudio.Render.project(s.project!!, r.dir)
+            assertTrue(export.seconds > com.eumeter.eustudio.Render.project(plain, r.dir).seconds + 0.5)
+            s.seek(0.0); s.togglePlay()
+            val buf = FloatArray(2048)
+            val live = FloatArray(export.frames * 2)
+            var at = 0
+            while (at < export.frames) { val n = minOf(1024, export.frames - at); s.engine.render(buf, n); System.arraycopy(buf, 0, live, at * 2, n * 2); at += n }
+            assertTrue(live.contentEquals(export.samples.copyOf(export.frames * 2)))
+            s.stop()
+
+            // THE HELPER'S SIDE: an effect written into the file is taken up and said
+            Thread.sleep(30)
+            file.writeText(file.readText().replace("\"type\": \"reverb\", \"on\": true", "\"type\": \"reverb\", \"on\": false"))
+            var waited = 0
+            while (s.track!!.effects[0].on && waited++ < 60) r.pump(5)
+            assertFalse(s.track!!.effects[0].on)
+            assertTrue(s.line, s.line.startsWith("Changed on disk: track Melody: effects changed"))
+            r.shot("g4-effects-followed")
+        } finally { r.close() }
+    }
+
+    @Test fun aRecordingIsLaidOnTheTimelineMovedTrimmedAndIsInTheExport() {
+        val r = rig()
+        val s = r.s
+        try {
+            three(r)
+            val buf = FloatArray(4096)
+            // A TAKE (as the microphone would leave it: three seconds of a tone that grows), laid on the timeline at the playhead
+            val take = FloatArray(3 * 44100) { (0.4 * it / (3 * 44100) * Math.sin(it * 0.05)).toFloat() }
+            s.seek(4.0); s.engine.render(buf, 64); r.pump()
+            s.takeToTimeline(take); r.pump(10)
+            val made = s.project!!
+            // an ordinary WAV file in the project's samples, a track of its own with no instrument, and the recording on it at beat 4
+            assertTrue(File(r.dir, "samples/take-1.wav").isFile)
+            assertEquals(3.0, Wav.read(File(r.dir, "samples/take-1.wav")).seconds, 0.001)
+            assertEquals(listOf("Melody", "Drums", "Recording"), made.tracks.map { it.name })
+            assertEquals("", made.tracks[2].instrument)
+            assertEquals(listOf(Clip("recording", "samples/take-1.wav", 4.0, 0.0, 3.0)), made.clips)
+            assertEquals(made, r.onDisk())
+            assertEquals(emptyList<Any>(), ProjectFiles.read(r.dir).errors)
+            assertEquals(s.clipChosen, made.clips[0])
+            r.shot("h1-recording-on-the-timeline")
+
+            // on the timeline's third row a beat is 18 px from x = 176; at tempo 100 its three seconds are five beats, 90 px
+            val y = 217f
+            // DRAGGED BY ITS MIDDLE it moves: two beats later
+            r.drag(Offset(293f, y), Offset(329f, y))
+            assertEquals(6.0, s.project!!.clips[0].at, 0.0)
+            assertEquals(3.0, s.project!!.clips[0].length, 0.0)
+            assertEquals(s.project, r.onDisk())
+            // BY ITS RIGHT END it is trimmed: less of it plays, from the same place
+            r.drag(Offset(371f, y), Offset(356f, y))
+            assertEquals(Clip("recording", "samples/take-1.wav", 6.0, 0.0, 2.4), s.project!!.clips[0])
+            // BY ITS LEFT END: the sound stays where it is in time and begins later
+            r.drag(Offset(286f, y), Offset(302f, y))
+            assertEquals(Clip("recording", "samples/take-1.wav", 7.0, 0.6, 1.8), s.project!!.clips[0])
+            assertEquals(s.project, r.onDisk())
+            // and never further out than the recording goes: pulled far to the left it stops at its own beginning
+            r.drag(Offset(304f, y), Offset(190f, y))
+            assertEquals(Clip("recording", "samples/take-1.wav", 6.0, 0.0, 2.4), s.project!!.clips[0])
+            r.shot("h2-recording-trimmed")
+            // the file itself was never touched
+            assertEquals(3.0, Wav.read(File(r.dir, "samples/take-1.wav")).seconds, 0.001)
+            // each of those was one step of undo
+            repeat(4) { r.key(KeyEvent.VK_Z, ctrl = true) }
+            assertEquals(made, s.project)
+            repeat(4) { r.key(KeyEvent.VK_Y, ctrl = true) }
+            assertEquals(Clip("recording", "samples/take-1.wav", 6.0, 0.0, 2.4), s.project!!.clips[0])
+
+            // IT IS IN THE PIECE: what the window's engine plays is what the export holds, and the recording is heard in it
+            val export = com.eumeter.eustudio.Render.project(s.project!!, r.dir)
+            assertEquals(6.0 * 0.6 + 2.4, export.seconds, 0.02)
+            assertTrue(export.peak > 0.2f)
+            s.seek(0.0); s.togglePlay()
+            val live = FloatArray(export.frames * 2)
+            var at = 0
+            while (at < export.frames) { val n = minOf(1024, export.frames - at); s.engine.render(buf, n); System.arraycopy(buf, 0, live, at * 2, n * 2); at += n }
+            assertTrue(live.contentEquals(export.samples.copyOf(export.frames * 2)))
+            s.stop(); s.engine.render(buf, 1024)
+
+            // THE RIGHT BUTTON takes it off the timeline (its file stays), Undo puts it back, and so does Delete on the chosen one
+            r.click(300f, y, right = true)
+            assertTrue(s.project!!.clips.isEmpty())
+            assertTrue(File(r.dir, "samples/take-1.wav").isFile)
+            r.key(KeyEvent.VK_Z, ctrl = true)
+            assertEquals(1, s.project!!.clips.size)
+            r.click(300f, y)
+            assertEquals(s.project!!.clips[0], s.clipChosen)
+            r.key(KeyEvent.VK_DELETE)
+            assertTrue(s.project!!.clips.isEmpty())
+
+            // A SOUND FILE FROM ELSEWHERE (the test answers for the system's dialog): copied into the project, laid at the bar the playhead is in
+            val outside = File(r.dir.parentFile, "My Guitar.wav")
+            Wav.write(outside, FloatArray(2 * 44100) { (0.3 * Math.sin(it * 0.03)).toFloat() }, 1, 44100)
+            s.askOpen = { chosen -> chosen(outside) }
+            s.seek(9.0); s.engine.render(buf, 64); r.pump()
+            s.importAsk(); r.pump(10)
+            assertTrue(File(r.dir, "samples/my-guitar.wav").isFile)
+            assertEquals(listOf(Clip("recording", "samples/my-guitar.wav", 8.0, 0.0, 2.0)), s.project!!.clips)
+            assertEquals(3, s.project!!.tracks.size)
+            assertEquals(s.project, r.onDisk())
+            assertTrue(s.line, s.line.startsWith("samples/my-guitar.wav (2 s) is on Recording at bar 3"))
+            // something that is not a WAV file is said, and nothing is placed
+            val not = File(r.dir.parentFile, "notes.wav").apply { writeText("not sound") }
+            s.askOpen = { chosen -> chosen(not) }
+            s.importAsk(); r.pump()
+            assertTrue(s.line, s.line.startsWith("notes.wav cannot be read as a WAV file"))
+            assertEquals(1, s.project!!.clips.size)
+
+            // THE HELPER'S SIDE: a recording moved in the file is followed
+            Thread.sleep(30)
+            val file = File(r.dir, "project.json")
+            file.writeText(file.readText().replace("\"file\": \"samples/my-guitar.wav\", \"at\": 8", "\"file\": \"samples/my-guitar.wav\", \"at\": 2"))
+            var waited = 0
+            while (s.project!!.clips[0].at != 2.0 && waited++ < 60) r.pump(5)
+            assertEquals(2.0, s.project!!.clips[0].at, 0.0)
+            assertTrue(s.line, s.line.startsWith("Changed on disk: a recording on the timeline moved or trimmed"))
+            // the track removed takes its recordings off the timeline with it
+            s.removeTrack("recording"); r.pump()
+            assertTrue(s.project!!.clips.isEmpty())
+            r.shot("h3-recording-gone")
         } finally { r.close() }
     }
 }

@@ -24,6 +24,18 @@ object Describe {
         null -> "missing"
     }
 
+    /** One effect in words: what it is and what it is set to. */
+    fun effect(e: Effect, tempo: Double): String = when (e) {
+        is FilterEffect -> "${if (e.high) "high-pass" else "low-pass"} filter at ${n(e.cutoff)} Hz" + if (e.resonance > 0) ", resonance ${n(e.resonance)}" else ""
+        is DelayEffect -> "delay of ${e.beats?.let { "${n(it)} beats (${n(e.seconds(tempo))} s)" } ?: "${n(e.time)} s"}, feedback ${n(e.feedback)}, mix ${n(e.mix)}"
+        is ReverbEffect -> "reverb, size ${n(e.size)}, damp ${n(e.damp)}, mix ${n(e.mix)}"
+        is CompressorEffect -> "compressor above ${n(e.threshold)} at ${n(e.ratio)}:1" + if (e.gain != 1.0) ", gain ${n(e.gain)}" else ""
+        is LimiterEffect -> "limiter at ${n(e.ceiling)}"
+        is UnknownEffect -> "an effect of an unknown kind \"${e.kind}\" (not played)"
+    } + if (e.on || e is UnknownEffect) "" else " (off)"
+
+    private fun effects(list: List<Effect>, tempo: Double): String = list.joinToString(", then ") { effect(it, tempo) }
+
     private fun notesLine(p: Pattern): String {
         if (p.notes.isEmpty()) return "no notes"
         val lo = p.notes.minOf { it.pitch }; val hi = p.notes.maxOf { it.pitch }
@@ -38,18 +50,24 @@ object Describe {
         b.append("\"${p.name.ifEmpty { "(no name)" }}\": ${n(p.tempo)} beats a minute, ${p.beatsPerBar}/${p.beatUnit}")
         if (p.key != null) b.append(", key ${p.key}")
         b.append(".\n")
-        if (p.arrangement.isEmpty()) b.append("Nothing is placed on the timeline yet, so nothing plays.\n")
+        if (p.arrangement.isEmpty() && p.clips.isEmpty()) b.append("Nothing is placed on the timeline yet, so nothing plays.\n")
         else b.append("It lasts ${n(p.endBeats / p.barBeats)} bars (${n(p.endBeats)} beats, ${n(seconds)} seconds). A bar is ${n(p.barBeats)} beats.\n")
         if (p.loop != null) b.append("When looping it goes round from ${barBeat(p, p.loop.from)} to ${barBeat(p, p.loop.to)}.\n")
         b.append("Master gain ${n(p.masterGain)}.\n")
+        if (p.masterEffects.isNotEmpty()) b.append("The whole mix passes through: ${effects(p.masterEffects, p.tempo)}.\n")
         val anySolo = p.tracks.any { it.solo }
         b.append("\nTracks (${p.tracks.size}):\n")
         p.tracks.forEachIndexed { k, t ->
             val inst = p.instruments[t.instrument]
             val state = when { t.mute -> ", MUTED"; anySolo && !t.solo -> ", silent (another track is soloed)"; t.solo -> ", SOLO"; else -> "" }
-            b.append("  ${k + 1}. ${t.name} [${t.id}]: played by ${inst?.name ?: "?"} [${t.instrument}], ${kind(inst)}; gain ${n(t.gain)}, pan ${n(t.pan)}$state\n")
+            val by = if (t.instrument.isEmpty()) "no instrument (it plays the recordings placed on it)" else "played by ${inst?.name ?: "?"} [${t.instrument}], ${kind(inst)}"
+            b.append("  ${k + 1}. ${t.name} [${t.id}]: $by; gain ${n(t.gain)}, pan ${n(t.pan)}$state\n")
+            if (t.effects.isNotEmpty()) b.append("       through: ${effects(t.effects, p.tempo)}\n")
             val placed = p.arrangement.filter { it.track == t.id }.sortedBy { it.at }
-            if (placed.isEmpty()) b.append("       nothing placed\n")
+            val heard = p.clips.filter { it.track == t.id }.sortedBy { it.at }
+            if (placed.isEmpty() && heard.isEmpty()) b.append("       nothing placed\n")
+            for (c in heard) b.append("       ${barBeat(p, c.at)} to ${barBeat(p, Math.round((c.at + p.beatsOf(c)) * 1000.0) / 1000.0)}: the recording ${c.file}, ${n(c.length)} s of it" +
+                (if (c.start > 0) " from ${n(c.start)} s in" else "") + (if (c.gain != 1.0) ", gain ${n(c.gain)}" else "") + "\n")
             for (pl in placed) {
                 val pat = p.patterns[pl.pattern]
                 val len = p.lengthOf(pl)
@@ -83,6 +101,7 @@ object Describe {
         if (old.key != new.key) out += if (new.key != null) "key ${new.key}" else "key removed"
         if (old.name != new.name) out += "renamed \"${new.name}\""
         if (old.masterGain != new.masterGain) out += "master gain ${n(new.masterGain)}"
+        if (old.masterEffects != new.masterEffects) out += "the mix's effects changed"
         if (old.loop != new.loop) out += "loop range changed"
         val oldT = old.tracks.associateBy { it.id }; val newT = new.tracks.associateBy { it.id }
         for (t in new.tracks) if (t.id !in oldT) out += "new track ${t.name}"
@@ -96,6 +115,7 @@ object Describe {
             if (o.gain != t.gain) what += "gain ${n(t.gain)}"
             if (o.pan != t.pan) what += "pan ${n(t.pan)}"
             if (o.instrument != t.instrument) what += "now played by ${new.instruments[t.instrument]?.name ?: t.instrument}"
+            if (o.effects != t.effects) what += "effects changed"
             if (o.name != t.name) what += "renamed"
             out += "track ${t.name}: " + what.ifEmpty { listOf("changed") }.joinToString(", ")
         }
@@ -118,6 +138,7 @@ object Describe {
         }
         for (p in old.patterns.values) if (p.id !in new.patterns) out += "pattern ${p.name} removed"
         if (old.arrangement.toSet() != new.arrangement.toSet()) out += "timeline: ${old.arrangement.size} → ${count(new.arrangement.size, "placement")}"
+        if (old.clips.toSet() != new.clips.toSet()) out += if (old.clips.size != new.clips.size) "recordings on the timeline: ${old.clips.size} → ${new.clips.size}" else "a recording on the timeline moved or trimmed"
         if (out.isEmpty()) return if (old == new) null else "small changes"
         return if (out.size <= 4) out.joinToString("; ") else out.take(3).joinToString("; ") + "; and ${out.size - 3} more"
     }

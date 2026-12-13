@@ -55,6 +55,10 @@ class PhoneHomeActivity : Activity() {
     private lateinit var spinner: ProgressBar
     private lateinit var message: TextView
     private lateinit var again: TextView
+    private lateinit var signIn: TextView
+    /** Whether an account was signed in when home was last drawn: back from signing in, the open place is asked again. */
+    private var wasSignedIn = false
+    private lateinit var data: PhoneData
     private lateinit var outside: TextView
     private lateinit var chips: LinearLayout
     private lateinit var sources: Sources
@@ -72,6 +76,7 @@ class PhoneHomeActivity : Activity() {
     private val shelves = ShelfAdapter(::play) { model.reachedEnd(it) }
     private lateinit var grid: CardAdapter
     private var showingGrid = false
+    private var hiddenSeen = 0
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -80,9 +85,11 @@ class PhoneHomeActivity : Activity() {
             finish()
             return
         }
+        com.eumeter.eutube.phone.data.PhoneHub.hidden(this)      // what the person hid is left out of every list from the first one drawn
         grid = CardAdapter(wide = true, cardWidth = ViewGroup.LayoutParams.MATCH_PARENT, onOpen = ::play)
         setContentView(build())
-        val data: PhoneData = dataFor(this)
+        data = dataFor(this)
+        wasSignedIn = data.signedIn()
         model = HomeModel(data, ::draw)
         store = PhoneStore(this)
         sources = Sources(store)
@@ -106,7 +113,7 @@ class PhoneHomeActivity : Activity() {
     }
 
     private fun drawNothing() {
-        spinner.show(false); list.show(false); again.show(false); outside.show(false); inside.show(false)
+        spinner.show(false); list.show(false); again.show(false); signIn.show(false); outside.show(false); inside.show(false)
         message.show(true)
         message.text = getString(R.string.eutubephone_all_hidden)
     }
@@ -144,9 +151,14 @@ class PhoneHomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!::sources.isInitialized) return
+        // Back from signing in or out: what YouTube gives this place is another thing now.
+        val signed = data.signedIn()
+        if (signed != wasSignedIn) { wasSignedIn = signed; if (openSource == null && !nothingShown) model.refresh() }
         val before = sources.list
         sources = Sources(store)
         board?.fill()                                 // back from the list screen: the tiles as they now are
+        // Back from settings: videos shown again there are back in the lists.
+        if (hiddenSeen != com.eumeter.eutube.phone.data.PhoneHub.hidden(this).list.size) { hiddenSeen = com.eumeter.eutube.phone.data.PhoneHub.hidden(this).list.size; grid.changed(); shelves.notifyDataSetChanged() }
         val arranged = store.read(Arrangement.KEY)
         if (sources.list == before && arranged == arrangedAs) return
         arrangedAs = arranged
@@ -191,6 +203,7 @@ class PhoneHomeActivity : Activity() {
         bar.addView(Look.icon(this, R.drawable.eutubephone_tv, R.string.eutubephone_play_on_tv) { startActivity(Intent(this, PhoneRemoteActivity::class.java)) })
         bar.addView(Look.icon(this, R.drawable.eutubephone_refresh, R.string.eutubephone_refresh) { refresh() })
         bar.addView(Look.icon(this, R.drawable.eutubephone_search, R.string.eutubephone_search) { startActivity(Intent(this, PhoneSearchActivity::class.java)) })
+        bar.addView(Look.icon(this, R.drawable.eutubephone_settings, R.string.eutubephone_settings) { startActivity(Intent(this, PhoneSettingsActivity::class.java)) })
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 56)))
 
         chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(Look.dp(context, 12), Look.dp(context, 4), Look.dp(context, 12), Look.dp(context, 8)) }
@@ -216,7 +229,10 @@ class PhoneHomeActivity : Activity() {
         outside.show(false)
         inside = Look.button(this, getString(R.string.eutubephone_open_here)) { openSource?.let { PhonePageActivity.open(this, it.address, it.name) } }
         inside.show(false)
+        signIn = Look.button(this, getString(R.string.eutubephone_sign_in)) { PhoneSignInActivity.open(this) }
+        signIn.show(false)
         stack.addView(message)
+        stack.addView(signIn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhoneHomeActivity, 16) })
         stack.addView(again, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhoneHomeActivity, 16) })
         stack.addView(inside, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhoneHomeActivity, 16) })
         stack.addView(outside, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dp(this@PhoneHomeActivity, 12) })
@@ -245,12 +261,15 @@ class PhoneHomeActivity : Activity() {
         outside.show(false); inside.show(false)
         spinner.show(state is HomeState.Loading)
         message.show(state is HomeState.Empty || state is HomeState.Failed)
-        again.show(state is HomeState.Failed)
+        // An empty or failed place says why and offers what can be done about it (core/Blank.kt); never a bare blank.
+        val steps = (state as? HomeState.Empty)?.blank?.steps.orEmpty()
+        again.show(state is HomeState.Failed || com.eumeter.eutube.phone.core.Step.TRY_AGAIN in steps)
+        signIn.show(com.eumeter.eutube.phone.core.Step.SIGN_IN in steps)
         list.show(state is HomeState.Shown)
         when (state) {
             is HomeState.Shown -> if (Arrangement.asGrid(shape, state.shelves.size, state.arriving)) drawGrid(if (state.shelves.size == 1) state.shelves[0].cards else com.eumeter.eutube.phone.core.newCards(emptyList(), state.shelves.flatMap { it.cards })) else drawRows(state)
-            is HomeState.Empty -> message.text = getString(R.string.eutubephone_nothing_here)
-            is HomeState.Failed -> message.text = state.message
+            is HomeState.Empty -> message.text = PhoneSignInActivity.say(this, state.blank, getString(SECTION_NAMES.getValue(section)))
+            is HomeState.Failed -> message.text = if (state.offline) getString(R.string.eutubephone_blank_offline) + "\n\n" + state.message else getString(R.string.eutubephone_failed_said, getString(SECTION_NAMES.getValue(section)), state.message)
             HomeState.Loading -> Unit
         }
     }
@@ -258,6 +277,7 @@ class PhoneHomeActivity : Activity() {
     /** One of the person's sources: its entries as one grid of cards, or what can be said and done instead. */
     private fun drawSource(state: SourceState) {
         val source = openSource ?: return
+        signIn.show(false)
         spinner.show(state is SourceState.Loading)
         list.show(state is SourceState.Shown)
         message.show(state !is SourceState.Loading && state !is SourceState.Shown)

@@ -73,6 +73,62 @@ GEAR = ("M19.43,12.98c0.04,-0.32 0.07,-0.64 0.07,-0.98s-0.03,-0.66 -0.07,-0.98l2
         "M12,15.5c-1.93,0 -3.5,-1.57 -3.5,-3.5s1.57,-3.5 3.5,-3.5 3.5,1.57 3.5,3.5 -1.57,3.5 -3.5,3.5z")
 
 
+# 5i · the pinch's frame (ZoomControl.ts; main() has the why)
+PINCH = r"""	// euoffice: the page follows a pinch, and what was under the fingers stays under them.
+	// base: the scale (pixels per twip) the pinch began at; at: the canvas point between the fingers.
+	private euPinch: { base: number; at: number[] } | null = null;
+	private euPinchWatched: boolean = false;
+
+	private euPinchFrame(ratio: number): void {
+		const layout = this.layout;
+		if (!layout || !this.pinchAnchor || !this.pinchAnchorOnCanvas) return;
+		if (layout.type === 'ViewLayoutMultiPage' || layout.type === 'ViewLayoutVector') return;
+		if (!this.euPinch) {
+			if (window.L.Browser.cypressTest || app.sectionContainer.getAnimatingSectionName()) return;
+			// A pinch the system takes away (touchcancel) is told to nobody upstream: it is settled here, and
+			// the next one, whose start is then not told either, begins from the zoom there is.
+			if (!this.euPinchWatched) {
+				this.euPinchWatched = true;
+				document.getElementById('document-canvas')?.addEventListener('touchcancel', () => {
+					this.euPinchEnd();
+					this.pinchStartDistance = this.pinchTargetZoom = this.pinchAnchor = this.pinchAnchorOnCanvas = null;
+				});
+			}
+			this.pinchStartZoom = app.map.getZoom();
+			this.euPinch = { base: app.twipsToPixels, at: [this.pinchAnchorOnCanvas.pX, this.pinchAnchorOnCanvas.pY] };
+			layout.beginZoom(this.pinchAnchor);
+		}
+		this.pinchTargetZoom = app.activeDocument.getScaleZoom(ratio, this.pinchStartZoom);
+		layout.stepZoom(app.activeDocument.getZoomScale(app.map._limitZoom(this.pinchTargetZoom), this.pinchStartZoom));
+		app.sectionContainer.requestReDraw();
+	}
+
+	// Ends the frame at the nearest level (a clear move never falls back to the level it began at). The layout
+	// centres the point it is given: it is given the one that puts the pinched place back under the fingers.
+	private euPinchEnd(): boolean {
+		const pinch = this.euPinch;
+		if (!pinch) return false;
+		this.euPinch = null;
+		const start = this.pinchStartZoom === null ? app.map.getZoom() : this.pinchStartZoom;
+		const want = this.pinchTargetZoom === null ? start : this.pinchTargetZoom;
+		let zoom = Math.round(want);
+		if (zoom === start && Math.abs(want - start) >= 0.3) zoom = start + Math.sign(want - start);
+		zoom = OverviewFade.handleZoomBeyondLimit(zoom) ? start : app.map._limitZoom(zoom);
+		if (app.map._docLayer._docType === 'spreadsheet') OtherViewCellCursorSection.closePopups();
+		const scale = pinch.base * app.activeDocument.getZoomScale(zoom, start);
+		const area = app.sectionContainer.getDocumentAnchorSection();
+		const anchor = this.pinchAnchor && area
+			? new cool.SimplePoint(
+				this.pinchAnchor.x + (area.myTopLeft[0] + area.size[0] / 2 - pinch.at[0]) / scale,
+				this.pinchAnchor.y + (area.myTopLeft[1] + area.size[1] / 2 - pinch.at[1]) / scale)
+			: this.layout.zoomAnchorPoint();
+		this.layout.endZoom(zoom, anchor);
+		return true;
+	}
+
+"""
+
+
 def dictionaries(t):
     """The engine's dictionary folders for layer.LANGS: the code itself (pt-BR) or its language
     (en-US → en), where the engine has one (engine/dictionaries/Dictionary_<code>.mk)."""
@@ -481,6 +537,22 @@ def main(src):
          "putString(ASSETS_EXTRACTED_GIT_COMMIT, com.eumeter.euoffice.EuofficeOpen.assetsStamp(LOActivity.this, BuildConfig.GIT_COMMIT))"),
         # Android 12 and older: a document handed over by another app is already our copy; refusing
         # the storage permission closed it anyway ("storage permission required")
+        # 5g · THE EDITOR CLEAR OF THE SYSTEM'S BARS (Jim 2026-12-08, on the phone: "edit button hidden behind menu
+        #      buttons at bottom", "can't even access any menu … a thick wall of text"). An app that targets
+        #      Android 15 or newer is drawn under the status bar and the navigation buttons; upstream keeps the page
+        #      out from under them (and above the keyboard) with a listener on the web view that turns the bars'
+        #      sizes into margins. A listener only hears of the sizes when they are next handed out: upstream sets
+        #      it inside onCreate, before the first hand-out. Here the editor's set-up comes later (5f: a document
+        #      from another app is copied first; also upstream's own unpacking after an update), after that
+        #      hand-out, so the listener never ran: the page's top bar (Back, comments, More) lay under the status
+        #      bar and the Edit button and the bottom toolbar under the navigation buttons, until a keyboard or a
+        #      rotation changed the sizes. One line asks for them again once the listener is there.
+        ("the page kept clear of the status bar, the navigation buttons and the keyboard, whenever the editor is set up",
+         "                    return WindowInsets.CONSUMED;\n"
+         "                });\n",
+         "                    return WindowInsets.CONSUMED;\n"
+         "                });\n"
+         "                mWebView.requestApplyInsets(); // euoffice: set up after the first hand-out (a copied document, an update)\n"),
         ("opening: no storage permission asked for a document another app handed over",
          "            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {\n"
          '                Log.i(TAG, "asking for read storage permission");\n',
@@ -519,6 +591,54 @@ def main(src):
         ("phone: the toggle shows while editing, as undo and redo do",
          "const toolbarButtons: string[] = ['undo', 'redo', 'mobile_wizard', 'insertion_mobile_wizard', 'comment_wizard'];",
          "const toolbarButtons: string[] = ['undo', 'redo', 'mobile_wizard', 'insertion_mobile_wizard', 'comment_wizard'].concat(this.docType == 'text' ? ['showtrackedchanges'] : []); // euoffice"),
+        # 5h · COMMENTS WHILE ONLY LOOKING (Jim 2026-12-08: "can't see or interact with comments"). A phone opens
+        #      every document view-first, and upstream means the comments button to stay in the bar then: it hides
+        #      the editing buttons and shows that one again. But hiding is queued (the layouting task) and showing
+        #      first asks "is it hidden?": not yet, so nothing is asked for, and then the queued hiding runs. The
+        #      button was gone until Edit was tapped (seen in the phone page run headless: tests/phone). It is
+        #      no longer hidden in the first place.
+        ("phone: the comments button stays in the bar while only looking",
+         "\t\t\ttoolbarButtons.forEach((id) => {\n"
+         "\t\t\t\tthis.showItem(id, false);\n"
+         "\t\t\t});\n"
+         "\t\t\tthis.showItem('comment_wizard', true);\n",
+         "\t\t\ttoolbarButtons.forEach((id) => {\n"
+         "\t\t\t\tif (id !== 'comment_wizard') // euoffice: the queued hiding outlived upstream's showing below\n"
+         "\t\t\t\t\tthis.showItem(id, false);\n"
+         "\t\t\t});\n"
+         "\t\t\tthis.showItem('comment_wizard', true);\n"),
+    ])
+    # 5i · A STEADY PINCH (Jim 2026-12-08: "zoom in out glitches"). Upstream (this release, its zoom being moved
+    #      off the map): while two fingers move nothing is drawn; when they lift the zoom jumps to the next whole
+    #      level in that direction, however small the move, and the place that was between the fingers is put in
+    #      the middle of the screen. Here the page follows the fingers, drawn by the layout's own zoom frame (the
+    #      one upstream's animated zoom from the menu draws: beginZoom / stepZoom / endZoom), the zoom settles on
+    #      the nearest level, and what was under the fingers stays under them. One owner of the gesture: the
+    #      editor's own (the web view's zoom stays off, upstream's viewport). The layouts that place the anchor
+    #      themselves (multi-page, vector) keep upstream's way. tests/phone/pinch.mjs.
+    t.patch("browser/src/canvas/sections/ZoomControl.ts", [
+        ("pinch: the frame's methods",
+         "\tpublic onMultiTouchStart(e: TouchEvent): void {\n",
+         PINCH +
+         "\tpublic onMultiTouchStart(e: TouchEvent): void {\n"
+         "\t\tthis.euPinchEnd(); // euoffice: a pinch that was cut short\n"),
+        ("pinch: the page follows the fingers",
+         "\t\tthis.pinchTargetZoom = app.activeDocument.getScaleZoom(\n"
+         "\t\t\tratio,\n"
+         "\t\t\tthis.pinchStartZoom,\n"
+         "\t\t);\n",
+         "\t\tthis.pinchTargetZoom = app.activeDocument.getScaleZoom(\n"
+         "\t\t\tratio,\n"
+         "\t\t\tthis.pinchStartZoom,\n"
+         "\t\t);\n"
+         "\t\tthis.euPinchFrame(ratio); // euoffice\n"),
+        ("pinch: it settles where the fingers left it",
+         "\t\tif (this.pinchTargetZoom !== null && this.pinchAnchor) {\n"
+         "\t\t\tconst delta = this.pinchTargetZoom - this.pinchStartZoom;\n",
+         "\t\tif (this.euPinchEnd()) {\n"
+         "\t\t\t// euoffice: settled by the frame\n"
+         "\t\t} else if (this.pinchTargetZoom !== null && this.pinchAnchor) {\n"
+         "\t\t\tconst delta = this.pinchTargetZoom - this.pinchStartZoom;\n"),
     ])
     # 6 · the preferred font first, else the closest (Jim 2026-11-21): the engine's fontconfig
     #     aliases (Aptos → Selawik …), carried into the APK by 4's fc_local.conf.

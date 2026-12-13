@@ -27,7 +27,15 @@ python3 -I "$HERE/apply.py" "$SRC"
 # Play billing or services inside; "full" differs only by those (first built 2026-11-22).
 # Gradle finds the SDK by ANDROID_HOME (a local.properties in upstream's tree does not survive a re-lay).
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
-( cd "$SRC" && ./gradlew :app-thunderbird:assembleFossRelease )
+# EUMAIL_GRADLE_ARGS: extra words for Gradle, e.g. "--offline --max-workers=2". Offline is how it builds once
+# upstream's snapshot libraries have aged off their server (2026-12-08: net.thunderbird.components.core:outcome
+# 0.1.0-SNAPSHOT was gone from Sonatype's snapshots; the copy in Gradle's cache still builds).
+# EUMAIL_KEPT_SNAPSHOTS: a folder of such libraries kept as a Maven folder, offered to the build as one more
+# repository (kept-snapshots.init.gradle says how and why). Unset: nothing.
+KEPT=()
+[ -n "${EUMAIL_KEPT_SNAPSHOTS:-}" ] && KEPT=(--init-script "$HERE/kept-snapshots.init.gradle")
+# shellcheck disable=SC2086
+( cd "$SRC" && ./gradlew "${KEPT[@]}" ${EUMAIL_GRADLE_ARGS:-} :app-thunderbird:assembleFossRelease )
 APK_DIR="$SRC/app-thunderbird/build/outputs/apk/foss/release"
 UNSIGNED=$(ls "$APK_DIR"/*.apk 2>/dev/null | head -1 || true)
 [ -n "$UNSIGNED" ] || { echo "no foss release apk under $APK_DIR" >&2; exit 1; }

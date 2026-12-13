@@ -85,5 +85,25 @@ internal object Look {
         }
     }
 
+    /** A link handed to whatever the person shares with: always the system's own chooser, no app named. */
+    fun share(context: Context, link: String, title: String?) {
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link)
+        if (!title.isNullOrBlank()) send.putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+        try {
+            context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION))
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(context, R.string.eutubephone_no_app_for_address, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun copy(context: Context, text: String) {
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)?.setPrimaryClip(android.content.ClipData.newPlainText("eutube", text))
+        // Android 13 and later say "copied" themselves.
+        if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(context, R.string.eutubephone_copied, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** A screen of our own opened from another: not the person leaving, so a playing video does not shrink to a small window for it. */
+    fun go(context: Context, intent: android.content.Intent) = context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION))
+
     fun View.show(visible: Boolean) { visibility = if (visible) View.VISIBLE else View.GONE }
 }

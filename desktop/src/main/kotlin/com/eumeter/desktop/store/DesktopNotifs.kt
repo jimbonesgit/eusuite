@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object DesktopNotifs {
     private const val DOT_MS = 60 * 60_000L
+    private const val ALARM_WATCH_MS = 24 * 60 * 60_000L
 
     /** A reminder's notification: its firing row, when, and the system's id once known. */
     data class Shown(val fireUid: String, val at: Long, val notifId: Int? = null)
@@ -46,10 +47,39 @@ object DesktopNotifs {
         synchronized(lock) { shown = shown + (metricId to Shown(fireUid, System.currentTimeMillis())) }
     }
 
+    /**
+     * ALARMS' NOTIFICATIONS, kept apart from the reminders' (no dot follows
+     * them): metric id → the ring it stands for ([Shown.at] is the ring's
+     * instant). Kept so the note can be taken down once the ring was dealt
+     * with on the phone and that has synced in (Jim, 2026-12-09: "an alarm
+     * that i cleared on mobile still up on desktop").
+     */
+    private val alarmNotes = HashMap<Long, Shown>()
+
+    /** An alarm of [metricId] is about to notify, for its ring at [ringAt]. */
+    fun alarmFired(metricId: Long, ringAt: Long) {
+        val tag = "alarm:$metricId:$ringAt"
+        pendingTag.set(tag)
+        synchronized(lock) {
+            // an older ring's note of the same alarm gives way to the new one
+            alarmNotes.put(metricId, Shown(tag, ringAt))?.notifId?.let { Bus.close(it) }
+        }
+    }
+
+    /** The alarms whose note is up here: metric id → the ring's instant. */
+    fun alarmsShown(): Map<Long, Long> = synchronized(lock) { alarmNotes.mapValues { it.value.at } }
+
+    /** [metricId]'s ring was dealt with (ReminderTicker.alarmsAnsweredElsewhere): its note is withdrawn. */
+    fun alarmAnswered(metricId: Long) {
+        synchronized(lock) { alarmNotes.remove(metricId) }?.notifId?.let { Bus.close(it) }
+    }
+
     /** Dots older than an hour go (the reminder ticker calls this each pass). */
     fun expire(now: Long) = synchronized(lock) {
         val next = shown.filterValues { now - it.at < DOT_MS }
         if (next.size != shown.size) shown = next
+        // an alarm's note nobody dealt with anywhere is no longer watched after a day (the note itself stays)
+        alarmNotes.entries.removeAll { now - it.value.at > ALARM_WATCH_MS }
     }
 
     /** Posts a notification — through the helper when it runs, one-shot otherwise. */
@@ -79,6 +109,7 @@ object DesktopNotifs {
 
     private fun idFor(tag: String, id: Int) = synchronized(lock) {
         if (tag.isEmpty()) return@synchronized
+        alarmNotes.entries.firstOrNull { it.value.fireUid == tag }?.let { it.setValue(it.value.copy(notifId = id)); return@synchronized }
         val e = shown.entries.firstOrNull { it.value.fireUid == tag } ?: return@synchronized
         shown = shown + (e.key to e.value.copy(notifId = id))
     }
@@ -87,6 +118,7 @@ object DesktopNotifs {
      *  list then, so the dot stays; dismissed (2) or closed (3) takes it. */
     private fun closed(id: Int, reason: Int) = synchronized(lock) {
         if (reason == 1) return@synchronized
+        alarmNotes.entries.removeAll { it.value.notifId == id }
         val next = shown.filterValues { it.notifId != id }
         if (next.size != shown.size) shown = next
     }

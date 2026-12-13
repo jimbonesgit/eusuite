@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
@@ -55,6 +60,12 @@ import org.koin.core.context.GlobalContext
  * checks every 15 minutes"), and on a tap the two choices behind it: push on or off, and how often it checks.
  * Reads only what Thunderbird already keeps (the account's check interval, its folders' push switches); push
  * on = the Inbox's own push switch (Settings › folder › Push), push off = every folder's off.
+ *
+ * Since 2026-12-08 (docs/EUMAIL.md §17; the most common complaint about Thunderbird for Android is mail that only
+ * shows once the app is opened): the line also says when eumail's notifications are off, and the dialog names the
+ * two Android settings that most often keep mail from being announced, each with the button that opens Android's
+ * own page for it: notifications off, and battery saving allowed to stop eumail in the background. Both are only
+ * read (no permission is needed to ask Android either question) and neither is asked for unprompted.
  */
 private data class CheckFacts(
     val id: AccountId,
@@ -96,6 +107,7 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
     val pushOn by pushFlow.collectAsState(initial = false)
     val alarmsAllowed = rememberExactAlarmsAllowed()
     val context = LocalContext.current
+    val android = rememberAndroidLets(context)
     var open by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -110,6 +122,8 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
         every != null -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_timer, every)
         shown.canPush -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_manual_push_off)
         else -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_manual)
+    }.let { line ->
+        if (android.notifications) line else stringResource(R.string.navigation_drawer_dropdown_eumail_line_notifications_off, line)
     }
 
     TextBodySmall(
@@ -127,6 +141,9 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
             pushOn = push,
             alarmsAllowed = alarmsAllowed,
             every = every,
+            android = android,
+            onOpenNotifications = { openNotificationSettings(context) },
+            onOpenBattery = { openAppDetails(context) },
             onPushChange = { on ->
                 scope.launch(Dispatchers.IO) {
                     if (on) {
@@ -153,6 +170,9 @@ private fun EumailCheckDialog(
     pushOn: Boolean,
     alarmsAllowed: Boolean,
     every: String?,
+    android: AndroidLets,
+    onOpenNotifications: () -> Unit,
+    onOpenBattery: () -> Unit,
     onPushChange: (Boolean) -> Unit,
     onAllowAlarms: () -> Unit,
     onChangeInterval: () -> Unit,
@@ -211,6 +231,31 @@ private fun EumailCheckDialog(
                         onClick = onChangeInterval,
                     )
                 }
+                if (!android.notifications) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextBodySmall(
+                            text = stringResource(R.string.navigation_drawer_dropdown_eumail_notifications_needed),
+                            modifier = Modifier.weight(1f),
+                        )
+                        ButtonText(
+                            text = stringResource(R.string.navigation_drawer_dropdown_eumail_notifications_turn_on),
+                            onClick = onOpenNotifications,
+                        )
+                    }
+                }
+                if (!android.background) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextBodySmall(
+                            text = stringResource(R.string.navigation_drawer_dropdown_eumail_battery_needed),
+                            color = BoltTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ButtonText(
+                            text = stringResource(R.string.navigation_drawer_dropdown_eumail_battery_open),
+                            onClick = onOpenBattery,
+                        )
+                    }
+                }
             }
         },
         buttons = {
@@ -229,6 +274,45 @@ private fun everyText(context: Context, minutes: Int): String? {
         val hours = minutes / 60
         resources.getQuantityString(R.plurals.navigation_drawer_dropdown_eumail_every_hours, hours, hours)
     }
+}
+
+/** What Android lets eumail do: show notifications; run in the background without battery saving stopping it. */
+private data class AndroidLets(val notifications: Boolean, val background: Boolean)
+
+private fun androidLets(context: Context) = AndroidLets(
+    notifications = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(true),
+    background = runCatching {
+        context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName)
+    }.getOrNull() ?: true,
+)
+
+/** Read again each time the screen comes back (the person may just have changed it in Android's settings). */
+@Composable
+private fun rememberAndroidLets(context: Context): AndroidLets {
+    var lets by remember { mutableStateOf(androidLets(context)) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) lets = androidLets(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return lets
+}
+
+private fun openNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }.onFailure { openAppDetails(context) }
+}
+
+/** Android's own page for this app ("App info"): Battery is on it. */
+private fun openAppDetails(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
 }
 
 /** Push renews its connection with exact alarms; from Android 12 that is a permission the person grants. */

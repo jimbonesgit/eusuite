@@ -24,4 +24,9 @@
     <string name="navigation_drawer_dropdown_eumail_timer_manual">定期的な確認なし</string>
     <string name="navigation_drawer_dropdown_eumail_change">変更</string>
     <string name="navigation_drawer_dropdown_eumail_done">完了</string>
+    <string name="navigation_drawer_dropdown_eumail_line_notifications_off">%1$s · 通知オフ</string>
+    <string name="navigation_drawer_dropdown_eumail_notifications_needed">eumail の通知がオフです。新着メールやサインインの問題は通知されません。</string>
+    <string name="navigation_drawer_dropdown_eumail_notifications_turn_on">オンにする</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_needed">Android はバッテリー節約のためバックグラウンドの eumail を止めることがあり、メールの到着が遅れます。「バッテリー」で eumail を「制限なし」にしてください。</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_open">開く</string>
 </resources>

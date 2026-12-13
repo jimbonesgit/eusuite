@@ -28,4 +28,9 @@
     <string name="navigation_drawer_dropdown_eumail_timer_manual">Pas de vérification à intervalles</string>
     <string name="navigation_drawer_dropdown_eumail_change">Modifier</string>
     <string name="navigation_drawer_dropdown_eumail_done">OK</string>
+    <string name="navigation_drawer_dropdown_eumail_line_notifications_off">%1$s · notifications désactivées</string>
+    <string name="navigation_drawer_dropdown_eumail_notifications_needed">Les notifications d\'eumail sont désactivées : ni le nouveau courrier ni les problèmes de connexion ne sont annoncés.</string>
+    <string name="navigation_drawer_dropdown_eumail_notifications_turn_on">Activer</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_needed">Android peut arrêter eumail en arrière-plan pour économiser la batterie ; le courrier arrive alors en retard. Sous « Batterie », choisir « Sans restriction » pour eumail.</string>
+    <string name="navigation_drawer_dropdown_eumail_battery_open">Ouvrir</string>
 </resources>

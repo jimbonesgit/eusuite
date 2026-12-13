@@ -123,6 +123,70 @@ object NoteEdits {
         }
         return Pasted(notes + out, out, beyond, doubles)
     }
+
+    /**
+     * A LINE DRAWN ACROSS THE GRID, as notes beside those already there.
+     * [steps] says, for each grid step the line passed (0 is the pattern's
+     * start), the pitch it was at. With [join], steps side by side on one
+     * pitch are one held note (a level stretch of the line is a long note);
+     * without it every step is a stroke of its own (a kit). A step past the
+     * pattern's end, or where a note of that pitch already sounds, is left out.
+     */
+    fun line(notes: List<Note>, steps: Map<Int, Int>, grid: Double, length: Double, join: Boolean, velocity: Double = 0.8): Edited {
+        val out = ArrayList<Note>()
+        var runFrom = -1; var runTo = -1; var runPitch = 0
+        fun close() {
+            if (runFrom >= 0) out += Note(r3(runFrom * grid), r3((runTo - runFrom + 1) * grid), runPitch, velocity)
+            runFrom = -1
+        }
+        for ((k, pitch) in steps.toSortedMap()) {
+            val start = k * grid
+            val taken = k < 0 || start >= length - 1e-9 || notes.any { it.pitch == pitch && it.start < start + grid - 1e-9 && it.start + it.length > start + 1e-9 }
+            if (taken) { close(); continue }
+            if (join && runFrom >= 0 && pitch == runPitch && k == runTo + 1) runTo = k
+            else { close(); runFrom = k; runTo = k; runPitch = pitch }
+        }
+        close()
+        return Edited(notes + out, LinkedHashSet(out))
+    }
+}
+
+/**
+ * THE LINE IN HAND while it is being drawn: where the pointer was seen
+ * ([to]: a grid step and a row of the grid), with the steps between two
+ * sightings filled in along a straight line, so a fast stroke leaves no gaps.
+ * A step passed again takes the new pitch. With a [scale], each pitch is set
+ * on the nearest note of it that the grid shows.
+ */
+class DrawnLine(private val shown: List<Int>, private val scale: Scale? = null) {
+    /** Grid step → pitch. */
+    val steps = java.util.TreeMap<Int, Int>()
+    private var lastStep = Int.MIN_VALUE
+    private var lastRow = 0
+
+    private fun pitchAt(row: Int): Int {
+        val p = shown[row.coerceIn(0, shown.size - 1)]
+        val s = scale ?: return p
+        return s.nearest(p).takeIf { it in shown } ?: p
+    }
+
+    /** The pitch now at [step], after the pointer was seen there on [row]. */
+    fun to(step: Int, row: Int): Int {
+        if (shown.isEmpty()) return 0
+        if (lastStep == Int.MIN_VALUE || step == lastStep) steps[step] = pitchAt(row)
+        else {
+            val dir = if (step > lastStep) 1 else -1
+            var k = lastStep + dir
+            while (true) {
+                val f = (k - lastStep).toDouble() / (step - lastStep)
+                steps[k] = pitchAt(Math.round(lastRow + (row - lastRow) * f).toInt())
+                if (k == step) break
+                k += dir
+            }
+        }
+        lastStep = step; lastRow = row
+        return steps.getValue(step)
+    }
 }
 
 /**
@@ -138,7 +202,8 @@ object Removal {
     /** The instrument goes, with the tracks it plays and what is placed on them. Patterns stay: a pattern belongs to no instrument. */
     fun instrument(p: Project, id: String): Project {
         val gone = p.tracks.filter { it.instrument == id }.map { it.id }.toSet()
-        return p.copy(instruments = p.instruments - id, tracks = p.tracks.filter { it.id !in gone }, arrangement = p.arrangement.filter { it.track !in gone })
+        return p.copy(instruments = p.instruments - id, tracks = p.tracks.filter { it.id !in gone }, arrangement = p.arrangement.filter { it.track !in gone },
+            clips = p.clips.filter { it.track !in gone })
     }
 
     private fun blocks(n: Int) = if (n == 1) "1 block" else "$n blocks"
@@ -157,7 +222,7 @@ object Removal {
     fun askInstrument(p: Project, id: String): String {
         val tracks = p.tracks.filter { it.instrument == id }
         val ids = tracks.map { it.id }.toSet()
-        val uses = p.arrangement.count { it.track in ids }
+        val uses = p.arrangement.count { it.track in ids } + p.clips.count { it.track in ids }
         val b = StringBuilder()
         when (tracks.size) {
             0 -> b.append("No track plays it.")

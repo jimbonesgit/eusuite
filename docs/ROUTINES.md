@@ -14,8 +14,9 @@ Alarms are only one possible trigger. Two examples:
 R1 (time and alarm triggers, Record and Ask) is built; triggers from any
 family app are built as well (§7); eumeter's own events as triggers (a timer
 ends, a reminder is marked done, something is recorded: §11.1a, 2026-12-06)
-are built on the phone and the desktop. Compiled and unit-tested; none of it
-has run on a phone yet.
+are built on the phone and the desktop, and so are a level crossed, anything
+recorded, a room entered or left, and euweather's notices (§11.1b,
+2026-12-07). Compiled and unit-tested; none of it has run on a phone yet.
 
 Where they are managed: the gear on eumeter's home › **Manage routines**
 (beside Manage surveys and Manage tags; Jim, 2026-11-22), and Settings ›
@@ -96,8 +97,8 @@ just wrote.
 |---|---|
 | R1 | Model and sync, the routine editor (Settings › Routines, plus "Make a routine" from an alarm's or metric's settings), time and alarm triggers, the Record and Ask consequences |
 | R2 | Present (the morning page as an ordinary page on a trigger) and Change the home |
-| R3 | Room, metric, timer and reminder triggers; guards. **Built:** a room's session calling a routine (§11.3), guards as "Only if" (§11.2), and a timer ending, a reminder marked done, a metric recorded (§11.1a). **Not built:** entering or leaving a room without a session; a value crossing a level as a trigger of its own (it is "recorded" + "Only if" today) |
-| R4 | Family triggers and faces: euhome's first unlock, euweather's condition windows, eumessages' waiting count; later places and calendar |
+| R3 | Room, metric, timer and reminder triggers; guards. **Built:** a room's session calling a routine (§11.3), guards as "Only if" (§11.2), a timer ending, a reminder marked done, a metric recorded (§11.1a), and a value crossing a level, anything recorded, a room entered or left without a session (§11.1b). **Not built:** a boolean turning true and a goal met or missed as triggers of their own |
+| R4 | Family triggers and faces. **Built:** euweather's notices (rain, frost, a weather to look out for beginning: §11.1b). **Not built:** euhome's first unlock (§11.1b says what it needs), eumessages' waiting count; later places and calendar |
 
 R1 alone already covers the morning case: alarm off → "awake" true → the
 survey asked.
@@ -241,7 +242,21 @@ are in eumeter's and eutime's packages.
 - **Visible**: euhome's notification, "Blocking 12 apps until 18:30", with a
   countdown, gone by itself at the end (`setTimeoutAfter`); a gentle block
   has End on it. The routine's editor shows the same line under its name,
-  with End for a gentle block. A firm block has no End anywhere in eumeter.
+  with **End…** for a gentle block. A firm block has no End anywhere in eumeter.
+- **One way to end a gentle block** (Jim, 2026-12-07; compiled and
+  unit-tested, never on a phone). eumeter's End used to end a gentle block
+  at once, while every door of euhome's asks first ("End “Evening” now?")
+  and holds its action through the same 10 s pause as "Open anyway"
+  (`EndGentleAsk`). Now eumeter's **End…** opens euhome's page on that very
+  ask, exactly as End on the block's notification does
+  (`Euhome.askEndBlock` → `MainActivity.EXTRA_END`): one behaviour, one
+  piece of code, nothing copied into eumeter. And nothing sent over the
+  seam ends a running block any more: `block-stop` answers "ask" for a
+  gentle block as it always answered "firm" for a firm one
+  (`AppBlocks.seamStopRefusal`), so the rule holds whatever asks. A firm
+  block is exactly as it was. A build of eumeter from before this, beside
+  an euhome from after, finds its End does nothing; the notification's End
+  still works.
 - **A firm block ends early** only from euhome's block screen:
   "Emergency: end this block" starts a visible countdown, "Ending
   “Evening” in 42 s", with "Keep the block" under it. Leaving the screen
@@ -485,7 +500,10 @@ wins as a whole):
               {"kind":"family","app":"eutime","trigger":"stop","params":{}},
               {"kind":"timer","timer":"<uid>","on":"end"},
               {"kind":"reminder","reminder":"*","on":"done"},
-              {"kind":"metric","metric":"<uid>","on":"record"} ],
+              {"kind":"metric","metric":"<uid>","on":"record"},
+              {"kind":"metric","metric":"*","on":"record"},
+              {"kind":"metric","metric":"<uid>","on":"cross","dir":"above","level":7,"of":"latest"},
+              {"kind":"room","room":"<uid>","on":"enter"} ],
 "onlyIf":   {"all":[ {"kind":"days","days":[1,2,3,4,5]},
                      {"any":[ {"kind":"metric","metric":"<uid>","of":"latest","is":"true"},
                               {"not":{"kind":"session","room":"any"}} ]} ]},
@@ -515,11 +533,13 @@ wins as a whole):
 | A timer ending: one timer, or any (§11.1a) | **built** 2026-12-06 | the routine's `triggers` |
 | A reminder marked done: one list of reminders, or any (§11.1a) | **built** 2026-12-06 | the routine's `triggers` |
 | A metric recorded (§11.1a) | **built** 2026-12-06 | the routine's `triggers` |
-| A metric crossing a level, a boolean turning true, a goal met or missed | not built as triggers. "Recorded" + "Only if its latest value is over N / is yes" (§11.2) covers "at this level"; the *crossing* (was under, now over) is not told apart | |
-| Entering or leaving a room (no session) | not built | |
-| Weather: "rain in the next hour", "below 0°" | not built | **euweather** must offer the trigger (§7's mechanism) and judge it itself: eumeter has no internet and never will |
+| A metric crossing a level: goes above / goes below a number (§11.1b) | **built** 2026-12-07 | the routine's `triggers` |
+| Anything recorded (§11.1b) | **built** 2026-12-07 | the routine's `triggers` |
+| Entering or leaving a room, no session needed (§11.1b) | **built** 2026-12-07 | the routine's `triggers` |
+| Weather: rain within two hours, frost tonight, a weather to look out for beginning (a temperature level is one) (§11.1b) | **built** 2026-12-07 | the routine's `triggers`, as a family trigger of **euweather**'s, which judges it itself: eumeter has no internet and never will |
+| A boolean turning true, a goal met or missed | not built as triggers. "Recorded" + "Only if … is yes" (§11.2) covers the first | |
 | Location while the map is closed | not built | **eumaps** and a decision of Jim's: background location or geofencing (§7, open point 1). eumeter takes no location permission |
-| First unlock of the day, screen time over N | not built | **euhome** would offer it from the phone-use it already reads |
+| First unlock of the day, screen time over N | not built (§11.1b says why and what it would take) | **euhome** would offer it |
 
 Each fact is kept in ONE place and shown in both. A room's call lives in
 the room; a "run" lives in the routine that does the running. The routine
@@ -577,9 +597,102 @@ place, in the order tiles live, with search; never A–Z):
   there (the rule above, tested: `RoutineEventTriggersTest`). The same is
   done here for a later build's *moment* of a known kind (`"on":"start"`,
   `"on":"cross"`): it is not read as the moment this build knows.
-- **Not built:** "any metric recorded" (it would fire all day); a level
-  crossing as a trigger of its own; these events in a room's own routines
-  (routines are general).
+- **Not built:** these events in a room's own routines (routines are
+  general). "Anything recorded" and a level crossing as a trigger of its
+  own came the next day: §11.1b.
+
+**11.1b More triggers (Jim, 2026-12-07: "build ahead"; compiled and
+unit-tested, never on a device).** Each has its row in the trigger chooser
+(the chips of "When", and "Also when…"), its own words, and the rules of
+§11.1a: it fires on the device where the thing happened, never for an entry
+arriving by sync, through the one firing path, and the loop guard covers it.
+
+| Trigger | Stored | Starts the routine when | Slot |
+|---|---|---|---|
+| When a level is crossed | `{"kind":"metric","metric":"<uid>","on":"cross","dir":"above"\|"below","level":n,"of":"latest"\|"today"}` | a new entry of that metric, written on this device, takes its value (or today's total) past the level, and before that entry it was not past it | `m@<the entry's uid>` |
+| When anything is recorded | `{"kind":"metric","metric":"*","on":"record"}` | a new entry of any general metric that counts as "recorded" (§11.1a's kinds) is written on this device | `m@<the entry's uid>` |
+| When a room is entered / left | `{"kind":"room","room":"<uid>"\|"*","on":"enter"\|"leave"}` | the person walks into that room (or any) on this device, or out of it; no session needed | `rw@<room uid>@<the instant>@enter\|leave` |
+| euweather's notices | a family trigger (§7): `{"kind":"family","app":"euweather","trigger":"rain"\|"frost"\|"condition","params":{"condition":"<id>"}}` | euweather tells the notice on this device | `f@euweather@<trigger>@<the event's key>` |
+
+- **A level: the crossing, not the state.** The chooser asks for the metric
+  (numbers only), then "Goes above" / "Goes below", the level, and "Its
+  value" (default) or "Today's total". It fires on the entry that crosses
+  and not on the entries beyond it; it can fire again once the value has
+  come back (`Routines.crossed`). Strict, as the goals' "over" and "under"
+  are: exactly at the level is not past it. *Its value*: the metric's
+  latest value before the entry against the entry's; a summary row is never
+  a value; with no value before (a first entry, the first after the
+  period's reset) the first entry past the level is a crossing. *Today's
+  total*: the sum of the person's own day (`FamilyDay`, §11.2) without the
+  entry against the sum with it; it starts each day at 0, so "above 2000"
+  fires once a day, on the entry that takes the total over. Both are read
+  as "Only if" reads a metric (`MetricFact`), and only when some routine
+  watches a level of that metric. An entry a routine writes can cross a
+  level too, inside the same firing. A routine with both "recorded" and a
+  level of one metric is still one firing per entry (one slot).
+- **Anything recorded.** The first row of the "When what is recorded?"
+  chooser, "Anything that is recorded", above the folds. It fires often;
+  its note says so, and that "Only if" ("has not run today", a time of day)
+  keeps it to what is wanted. The loop guard is §11.1a's own: what the
+  routine records starts it never again in that firing. **Started this way
+  a routine's Ask steps are skipped** (`Routines.askSkipped`, `byAny`):
+  every answer, to any Ask, is an entry that would start it again. By hand,
+  by a time, or by a trigger that names the metric, it asks as ever.
+- **A room entered or left.** One chip, "When a room is entered or left":
+  the room (the rooms in the order their doors stand, "Any room" first) and
+  "Entered" / "Left". Kept in the routine's own `triggers`, not in the
+  room's house rules: a room's house rules travel with a shared room to
+  people who do not have the routine, and "any room" belongs to no room. A
+  session's start and end stay the room's own calls (§11.3), untouched.
+  *What tells it:* the state each app already has for where the person is:
+  the phone's `ActiveRoomStore` (the room being in changed), the desktop's
+  open room; no new watcher. The room the app was in when it started is
+  where the person already was, so it starts nothing. A door inside a room
+  leaves the outer room and enters the inner one. Each walk is its own
+  slot, so coming back fires again ("has not run today" makes it once). The
+  routine is a general one: what it records goes to the general record,
+  never into the room (§5.3).
+- **Weather, from euweather only.** euweather already works out three
+  notices from the forecast it holds (its More › Notify me: rain within two
+  hours, frost tonight, and each "weather to look out for" set to notify,
+  which is where a temperature level lives). It now offers them as triggers
+  by §7's mechanism, phone and desktop (`core/Triggers.kt`
+  `WeatherTriggerOffers`; the phone's `FamilyOffers`, the desktop's
+  socket), and sends a firing at the moment it tells a notice
+  (`Telling.tell`, `DeskTelling.tell`), only while a routine uses that
+  trigger. What crosses: the kind, a condition's id and name, the moment,
+  the notice's title. No place, no forecast. Nothing new is fetched or
+  judged, no permission was added anywhere, and eumeter got no code for
+  weather at all: it is the "From an app" chooser's euweather fold. It
+  fires only for notices euweather tells, so the switch in euweather has to
+  be on (and its notifications allowed); the trigger's note says so.
+- **Not built: euhome's first unlock of the day.** euhome does not tell
+  eumeter of unlocks. What exists is the other way round: eumeter *asks*
+  euhome's usage provider for stretches and unlock moments when it imports
+  phone use (at eumeter's start, throttled, only with Phone use on and
+  euhome's usage access granted), reading Android's log after the fact. An
+  unlock would reach a routine hours late or never, and the half-hour late
+  limit would drop it. A true trigger needs one of: euhome listening for
+  Android's "user present" broadcast in a component that is running anyway
+  (it does so today only inside the clock cover, while a hide is on) and
+  offering "first unlock of the day" through §7, judged against
+  `FamilyDay`; or eumeter asking the provider each time it comes to the
+  front. The first is a new watcher in euhome, the second a new habit of
+  reading the usage log: neither was added. No permission would be needed
+  for the first.
+- **An older build** keeps each of these as "A trigger this version can't
+  run" (§11.1a's rule: `"metric":"*"`, `"on":"cross"` and `"kind":"room"`
+  all go down its unknown branch), and this build does the same for what
+  it cannot read whole: a level with no number or direction, a basis or a
+  moment from a later build.
+
+Code: ui-core `Routine.kt` (`AnyRecorded`, `Crossed`, `Room`,
+`startedByRecord`, `crossed`, `startedByRoom`, `roomWalks`),
+`RoutineScreens.kt` (`TriggerFields`); the phone's `RoutineEngine`
+(`crossJudge`, `onRoomChanged`), the desktop's `DesktopRoutineEngine`
+(`crossJudge`, `onRoom`) and `App.kt`; euweather `core/Triggers.kt`. Tests:
+ui-core `RoutineMoreTriggersTest`, desktop `DesktopRoutineMoreTriggersTest`,
+euweather `WeatherTriggersTest`.
 
 **Location and weather** never come from eumeter itself. When they are
 built they arrive as triggers from the app that has the access, vetted at

@@ -18,8 +18,11 @@ class JournalDigestTest {
             offsets = mapOf("journal/w.jsonl" to 0L),
         )
 
+    // each made-up entry is a row of its own (2026-12-08, second pass: a random digit could repeat, and a
+    // repeated uid is now rightly one row)
+    private var made = 0
     private fun entry(metricUid: String, deleted: Boolean = false) =
-        """{"table":"metricEntries","row":{"uid":"e${metricUid.hashCode()}${(0..9).random()}",""" +
+        """{"table":"metricEntries","row":{"uid":"e${metricUid.hashCode()}-${made++}",""" +
             """"metricUid":"$metricUid"${if (deleted) ""","deletedAt":1""" else ""}}}"""
 
     /** A room journal carried by the main-record run: digested like any
@@ -86,6 +89,21 @@ class JournalDigestTest {
             mapOf("m1" to "tea"),
         )
         assertEquals("2 for “tea”, 3 entries", out)
+    }
+
+    // 2026-12-08, second pass: a line is one SAVE of a row; the digest counts rows
+    @Test fun `a row saved several times in one run is one thing`() {
+        fun note(uid: String, at: Long, gone: Boolean = false) =
+            """{"table":"notes","row":{"uid":"$uid","updatedAt":$at${if (gone) ""","deletedAt":$at""" else ""}}}"""
+        fun weight(uid: String, at: Long, gone: Boolean = false) =
+            """{"table":"metricEntries","row":{"uid":"$uid","metricUid":"w","updatedAt":$at${if (gone) ""","deletedAt":$at""" else ""}}}"""
+        // one note typed over three saves, one entry corrected twice, another entry made
+        assertEquals("2 for “weight”, 1 quick note",
+            digest(listOf(note("n1", 1), note("n1", 2), note("n1", 3), weight("e1", 4), weight("e1", 5), weight("e2", 6)), mapOf("w" to "weight")))
+        // made and taken away again in the same run: it is gone, and that is all there is to say
+        assertEquals("1 entry removed", digest(listOf(weight("e1", 1), weight("e1", 2, gone = true)), mapOf("w" to "weight")))
+        // an older state arriving after a newer one (another device's journal) does not undo it
+        assertEquals("1 quick note removed", digest(listOf(note("n1", 9, gone = true), note("n1", 3))))
     }
 
     @Test fun `a tombstone reads as a removal, never as an addition`() {

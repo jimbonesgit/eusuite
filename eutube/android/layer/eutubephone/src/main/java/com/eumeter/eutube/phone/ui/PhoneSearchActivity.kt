@@ -41,6 +41,7 @@ class PhoneSearchActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        com.eumeter.eutube.phone.data.PhoneHub.hidden(this)
         setContentView(build())
         model = SearchModel(PhoneHomeActivity.dataFor(this), ::draw)
         draw(model.state)

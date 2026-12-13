@@ -1,0 +1,19 @@
+// eumail/android/build.sh hands this to Gradle (--init-script) when EUMAIL_KEPT_SNAPSHOTS names a folder.
+//
+// Upstream builds against SNAPSHOT libraries of its own (net.thunderbird.components.core:outcome 0.1.0-SNAPSHOT)
+// served from Sonatype's snapshot repository, where snapshots age off. On 2026-12-08 that one was gone, and the
+// failed look-up also marked the copy in Gradle's cache as missing, so even --offline could not build. The files
+// themselves were still in the cache; laid out as a Maven folder (group/artifact/version/files) they are offered
+// here FIRST, as one more repository. Nothing of upstream's is edited, and with the variable unset this does nothing.
+def kept = System.getenv("EUMAIL_KEPT_SNAPSHOTS")
+if (kept && new File(kept).isDirectory()) {
+    settingsEvaluated { settings ->
+        settings.dependencyResolutionManagement.repositories {
+            maven {
+                name = "eumailKeptSnapshots"
+                url = new File(kept).toURI()
+                content { includeGroupByRegex("net\\.thunderbird(\\..*)?") }
+            }
+        }
+    }
+}

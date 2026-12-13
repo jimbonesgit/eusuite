@@ -266,4 +266,23 @@ class AppBlocksTest {
         assertEquals("Allowing only 1 app until 18:30", AppBlocks.line(block(AppBlocks.What.ALLOW, setOf("a")), "18:30"))
         assertEquals("Blocking everything but the essentials until 07:00", AppBlocks.line(block(AppBlocks.What.ESSENTIALS, emptySet()), "07:00"))
     }
+
+    /** H4 (2026-12-07): nothing sent over the seam ends a running block; a gentle one is ended on euhome's own ask. */
+    @Test fun `eumeter's block-stop ends no running block - gentle answers ask, firm answers firm as before`() {
+        val gentle = block(firm = false)
+        val firm = block(firm = true)
+        val mid = t0 + 10 * 60_000L
+        assertEquals(AppBlocks.WHY_ASK, AppBlocks.seamStopRefusal(gentle, mid))
+        assertEquals("firm", AppBlocks.seamStopRefusal(firm, mid))
+        // a block the book doesn't know, or one already over, is left to the book's own answer ("unknown", "over")
+        assertEquals(null, AppBlocks.seamStopRefusal(null, mid))
+        assertEquals(null, AppBlocks.seamStopRefusal(gentle, gentle.endAt))
+        assertEquals(null, AppBlocks.seamStopRefusal(gentle.copy(endedAt = mid, endedHow = AppBlocks.END_STOPPED), mid + 1))
+        // and the book's own rule is untouched: asked on euhome's page, a gentle block still ends; a firm one still refuses
+        val book = AppBlocks.Book()
+        book.start(gentle.copy(id = "g"), t0)
+        book.start(firm.copy(id = "f"), t0)
+        assertTrue(book.stop("g", mid).ok)
+        assertEquals("firm", book.stop("f", mid).why)
+    }
 }

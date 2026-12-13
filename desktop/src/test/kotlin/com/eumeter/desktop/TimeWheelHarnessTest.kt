@@ -39,7 +39,7 @@ class TimeWheelHarnessTest {
             var now = 0L
             fun frames(ms: Long) {
                 var t = 0L
-                while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }
+                while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }
                 now += ms
             }
             frames(200) // open, settle at rest
@@ -57,7 +57,7 @@ class TimeWheelHarnessTest {
                 } else {
                     scene.sendPointerEvent(ev, pos, timeMillis = now, type = PointerType.Touch)
                 }
-                scene.render(now * 1_000_000L)
+                scene.render(now * 1_000_000L).close()
             }
             frames(2_500) // let snap/fling settle fully
             println("HARNESS applied deltas at rest=${atRest.map { it - t0 }}")
@@ -213,7 +213,7 @@ class TimeWheelHarnessTest {
             var now = 0L
             fun frames(ms: Long) {
                 var t = 0L
-                while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }
+                while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }
                 now += ms
             }
             frames(200)
@@ -222,7 +222,7 @@ class TimeWheelHarnessTest {
                 PointerEventType.Scroll, Offset(xMonth, 70f),
                 scrollDelta = Offset(0f, -1f), timeMillis = now, // one notch back: Mar → Feb
             )
-            scene.render(now * 1_000_000L)
+            scene.render(now * 1_000_000L).close()
             frames(2_500)
         } finally {
             scene.close()
@@ -258,7 +258,7 @@ class TimeWheelHarnessTest {
             var now = 0L
             fun frames(ms: Long) {
                 var t = 0L
-                while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }
+                while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }
                 now += ms
             }
             frames(300)

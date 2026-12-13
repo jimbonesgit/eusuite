@@ -424,3 +424,30 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
     @Composable
     fun Divider() { HorizontalDivider() }
 }
+
+
+/**
+ * A ONE-LINE LABEL THAT ALWAYS FITS ITS PLACE (Jim, 2026-12-06 and 12-07, eutime's tabs: "metronome word goes off
+ * screen edge", "gets cut off right side last letters on some devices"). The word is laid out whole at its own size,
+ * and where its place is narrower it is drawn smaller by exactly what is missing: never cut, never wrapped, on any
+ * width of phone and at any size of the system's font. One pass, by arithmetic: nothing is tried and tried again
+ * (the first cure stepped the font down until a floor of 8 sp, and below a narrow tab at a large font the floor
+ * still cut it).
+ */
+@androidx.compose.runtime.Composable
+fun EuFitLabel(text: String, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    androidx.compose.material3.Text(
+        text, maxLines = 1, softWrap = false, letterSpacing = androidx.compose.ui.unit.TextUnit(0f, androidx.compose.ui.unit.TextUnitType.Sp),
+        modifier = modifier.then(androidx.compose.ui.Modifier.layout { m, c ->
+            val p = m.measure(c.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity))
+            val w = if (c.hasBoundedWidth) minOf(p.width, c.maxWidth) else p.width
+            val k = euFitScale(p.width, w)
+            layout(w, p.height) {
+                p.placeWithLayer(0, 0) { scaleX = k; scaleY = k; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) }
+            }
+        }),
+    )
+}
+
+/** How much smaller a word [wide] px wide is drawn to stand in [room] px: 1 when it fits. */
+fun euFitScale(wide: Int, room: Int): Float = if (wide <= 0 || room >= wide) 1f else room.coerceAtLeast(0).toFloat() / wide

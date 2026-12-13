@@ -199,6 +199,11 @@ fun OpenVault(model: LockModel) {
     }
     val home = { route = Route.List }
     val settings = { route = Route.Settings }
+    // WHERE THE PERSON IS IN THE SETTINGS (eu-look EuSettings): kept here, so a flow left from a group's page
+    // (the words, a folder, bringing in) comes back to that page; leaving the settings for home starts them afresh.
+    val settingsPages = remember { com.eumeter.look.EuSettingsState() }
+    /** Settings › Recovery is the settings' own group now: a link to it opens the settings there. */
+    val recovery = { settingsPages.go(GROUP_RECOVERY); route = Route.Settings }
     when (val r = route) {
         Route.List -> HomeScreen(model, open = { route = Route.View(it) }, add = { route = Route.Edit(null, it) },
             settings = settings, go = { route = it })
@@ -206,9 +211,9 @@ fun OpenVault(model: LockModel) {
         is Route.Edit -> EditScreen(model, r.uid, r.kind, r.code, r.resume,
             done = { saved -> route = if (saved != null) Route.View(saved) else if (r.uid != null) Route.View(r.uid) else Route.List })
         Route.Codes -> CodesScreen(model, back = home, open = { route = Route.View(it) })
-        Route.Settings -> SettingsScreen(model, back = home, go = { route = it })
+        Route.Settings -> SettingsScreen(model, back = { while (settingsPages.back()) Unit; home() }, go = { route = it }, pages = settingsPages)
         is Route.Device -> DevicePage(model, r.fingerOn, back = if (r.fromHome) home else settings, words = { route = Route.Words() })
-        Route.Recovery -> RecoveryPage(model, back = settings, go = { route = it })
+        Route.Recovery -> LaunchedEffect(Unit) { recovery() }
         is Route.Words -> WordsFlow(model, done = { route = if (r.fromHome) Route.List else Route.Recovery })
         is Route.Backup -> BackupFolderScreen(model, back = { route = if (r.fromHome) Route.List else Route.Recovery })
         is Route.Fill -> FillPage(model, back = { model.fillAnswered(); route = if (r.fromHome) Route.List else Route.Settings })

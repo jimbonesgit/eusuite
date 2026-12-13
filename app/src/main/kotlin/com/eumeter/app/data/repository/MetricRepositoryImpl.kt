@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import com.eumeter.app.data.local.entity.asEntry
+import com.eumeter.app.data.local.entity.asEntries
 import org.json.JSONObject
 import javax.inject.Inject
 
@@ -48,11 +49,12 @@ class MetricRepositoryImpl @Inject constructor(
                 // A FAMILY USE metric (messages-use, weather-use): read from its app as it is shown, each minute.
                 val family = com.eumeter.app.domain.usecase.FamilyUseLive.keyOf(config)
                 if (key != null) phoneUseDao.observeFor(key.kind, key.pkg)
-                    .map { rows -> rows.map { r -> r.asEntry(metricId) } }
+                    .map { rows -> rows.flatMap { r -> r.asEntries(metricId, config) } }
                 else if (family != null) kotlinx.coroutines.flow.flow {
                     while (true) {
                         emit(com.eumeter.app.domain.usecase.FamilyUseLive.entries(family.first,
-                            com.eumeter.app.domain.usecase.FamilyUseLive.recent(context, family.first), family.second, metricId))
+                            // the metric's whole history, as every other metric's page has (it was the last fortnight: 2026-12-08)
+                            com.eumeter.app.domain.usecase.FamilyUseLive.recent(context, family.first, since = 0L), family.second, metricId))
                         kotlinx.coroutines.delay(60_000L)
                     }
                 }.flowOn(kotlinx.coroutines.Dispatchers.IO)

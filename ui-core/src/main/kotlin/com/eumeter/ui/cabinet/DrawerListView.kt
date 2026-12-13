@@ -341,11 +341,7 @@ private fun sizeText(item: DrawerListItem): String = when {
 }
 
 /** "512 B" / "12 KB" / "1.3 MB" — the same shape on both platforms. */
-fun humanListSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
-}
+fun humanListSize(bytes: Long): String = com.eumeter.ui.files.humanSize(bytes)
 
 /** Compact file-manager dates: "14:02" today, "Yesterday", "3 Sep", "2025/09/03". */
 fun formatListDate(at: Long?, now: Long = System.currentTimeMillis()): String {

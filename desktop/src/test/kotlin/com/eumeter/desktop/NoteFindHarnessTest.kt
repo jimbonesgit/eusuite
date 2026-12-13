@@ -51,7 +51,7 @@ class NoteFindHarnessTest {
 
     private class Harness(val scene: ImageComposeScene, val s: DesktopStore, val uid: String) {
         var now = 0L
-        fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }; now += ms }
+        fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }; now += ms }
         fun shot(name: String) {
             val d = System.getenv("SHOT_DIR") ?: return
             File(d, "$name.png").writeBytes(scene.render((now + 1) * 1_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)

@@ -81,6 +81,10 @@ class DeskPrefs {
     var metronomeVolume: Float
         get() = (get("metronomeVolume")?.toFloatOrNull() ?: 0.7f).coerceIn(0f, 1f)
         set(v) = set("metronomeVolume", v.toString())
+    /** What a tick sounds like (core TickSound's key); the woodblock until another is chosen. */
+    var metronomeSound: String
+        get() = get("metronomeSound").orEmpty()
+        set(v) = set("metronomeSound", v)
 
     /** Desktop notifications from eutime's own alarms and timers (eumeter absent). */
     var notifications: Boolean

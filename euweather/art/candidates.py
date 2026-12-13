@@ -1,3 +1,7 @@
+# 2026-12-08 (Jim: "why the cloud got the thick black outline ... shouldn't need black outlined for any app
+# logos"): the SHIPPED mark (euweather/src/main/res/drawable/ic_launcher_foreground.xml) no longer has the 'halo'
+# this file draws. There the sun's disc is cut to a plain shape with a 1.6 gap round the cloud, so the surface
+# shows through. Do NOT copy mark-A.xml from here over the shipped file: it would bring the black outline back.
 """euweather mark candidates. Family parts only: LogoOrange -> LogoAmber,
 the dial's dots, flat on the deep ground, inside the adaptive safe zone.
 

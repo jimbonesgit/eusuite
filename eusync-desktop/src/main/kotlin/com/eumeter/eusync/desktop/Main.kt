@@ -486,7 +486,14 @@ class SyncManager {
         // EVERY STATUS LINE NAMES ITS SUBJECT, so a run over the record and
         // two rooms reads as one run with three parts, not one that keeps
         // restarting — the same rule as the phone's RoomSync.
-        val subject = if (room.kind == "main") "Your record" else "Room \u201C${room.name}\u201D"
+        // a room kept inside the record has its own name on its own run (the phone's RoomSync says the same)
+        val scopedRoom = if (scope != null && room.kind == "main")
+            DeskPrefs.rooms().firstOrNull { it.kind != "main" && it.localDir.isBlank() && recordRoomScope(it.name) == scope } else null
+        val subject = when {
+            scopedRoom != null -> "Room \u201C${scopedRoom.name}\u201D"
+            room.kind == "main" -> "Your record"
+            else -> "Room \u201C${room.name}\u201D"
+        }
         // The subject follows the file: inside a room folder the line is
         // headed by that room, never "Your record" (ChangeSummary).
         val progress: (String) -> Unit = { op ->
@@ -645,6 +652,30 @@ class SyncManager {
             skipped = result.skipped,
             digest = digest,
         )
+        // A RECORD RUN IS ALSO EVERY IN-PLACE ROOM'S RUN, AND SAYS SO ON THE ROOM (Jim, 2026-12-08; the phone's
+        // RoomSync.stampInPlaceRooms). A room shared in place is a folder under the record's rooms/, exchanged by
+        // every pass of the record; only a run narrowed to it stamped it, so its card read "days ago" while it had
+        // crossed minutes before, and its history was empty because every event was filed under the record.
+        if (room.kind == "main") {
+            val now = System.currentTimeMillis()
+            for (r in DeskPrefs.rooms().filter { it.kind != "main" && it.localDir.isBlank() }) {
+                val own = recordRoomScope(r.name)
+                if (scope != null && scope != own && !own.startsWith("$scope/")) continue
+                fun mine(paths: List<String>) = paths.filter { it == own || it.startsWith("$own/") }
+                val pulled = mine(result.pulledPaths); val pushed = mine(result.pushedPaths)
+                val deleted = mine(result.deletedPaths); val conflicts = mine(result.conflictPaths)
+                val moved = pulled.size + pushed.size + deleted.size + conflicts.size
+                val roomNote = com.eumeter.eusync.core.SyncNote.summarise(
+                    pulled = pulled.size, pushed = pushed.size, conflicts = conflicts.size, deleted = deleted.size,
+                    skipped = moved == 0 && result.skipped, declined = result.declined,
+                )
+                DeskPrefs.putRoom(r.copy(lastSyncNote = roomNote, lastSyncAt = now))
+                if (moved > 0 || scope == own) DeskPrefs.addSyncEvent(
+                    r.name, ok = true, note = roomNote, pulled = pulled, pushed = pushed, deleted = deleted, conflicts = conflicts,
+                    tookMs = now - startedAt, skipped = moved == 0 && result.skipped, digest = if (scope == own) digest else null,
+                )
+            }
+        }
         // THE FAMILY'S PASS (docs/EUSUITE.md): after the record's, in the
         // same run, on the same endpoint — the record has carried, and a
         // stood-down machine never got this far. Only on the record's whole
@@ -717,11 +748,8 @@ class SyncManager {
         val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() }
             ?: return "\u201C${room.name}\u201D is shared in place \u2014 it travels with your record, " +
                 "which eusync is not carrying here yet"
+        // the run stamps the room's own row and history itself (syncRoom, in-place rooms)
         val note = syncRoom(main, thorough = thorough, scope = recordRoomScope(room.name))
-        // Say so on THAT room's row, not only the record's.
-        DeskPrefs.rooms().firstOrNull { it.key == room.key }?.let {
-            DeskPrefs.putRoom(it.copy(lastSyncNote = note, lastSyncAt = System.currentTimeMillis()))
-        }
         refresh()
         return note
     }

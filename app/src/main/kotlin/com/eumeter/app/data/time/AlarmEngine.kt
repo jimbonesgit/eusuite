@@ -904,7 +904,8 @@ class AlarmEngine @Inject constructor(
             // Anything this timer left up goes, so the ring is posted NEW
             // and its full-screen intent opens.
             cancelAlarmNotification(context, metricId)
-            val (soundUri, soundTitle) = AlarmSounds.resolve(context, config, avoid = lastSound[metricId])
+            // a timer's own default: the timer beeps, not an alarm sound (James, 2026-12-08)
+            val (soundUri, soundTitle) = AlarmSounds.resolve(context, config, avoid = lastSound[metricId], timer = true)
             soundUri?.let { lastSound[metricId] = it }
             val f = PendingFire(metricId, now, label, soundUri = soundUri, soundTitle = soundTitle, timer = true)
             _pendingFires.value = _pendingFires.value + (metricId to f)

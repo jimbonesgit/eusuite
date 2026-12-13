@@ -198,6 +198,15 @@ checks, without changing them, the two SmartTube methods the TV's carrier
 calls (`PlaybackPresenter.openVideo(String, boolean, long, boolean)`,
 `VideoLoaderController.loadNext()`).
 
+The pass of 2026-12-07 (phone.md §4c) added **no edit** to SmartTube's
+files. Our own manifest gained two screens (`PhoneSettingsActivity`,
+`PhoneChannelActivity`, neither exported), `supportsPictureInPicture` on the
+phone player, and one foreground service of the media-playback kind
+(`data.PlayService`, not exported) for sound in the background. It adds
+**no permission**: it runs under `FOREGROUND_SERVICE` and
+`FOREGROUND_SERVICE_MEDIA_PLAYBACK`, which SmartTube's own manifest asks,
+and `apply.py` now stops by name if either is no longer asked there.
+
 Round 4 also lays a package of our own into SmartTube's `common` module
 (`layer/common/src/main/java/com/eumeter/eutube/carrier/`, four files, pure
 Kotlin and JDK, touching nothing of SmartTube's): the carrier's rules, so

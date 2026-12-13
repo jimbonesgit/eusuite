@@ -1,0 +1,265 @@
+package com.fsck.k9.ui.messageview
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONObject
+
+/**
+ * eumail (layer file, laid by eumail/android/apply.py into legacy/ui/legacy): the translator itself, on the phone.
+ *
+ * The same engine the desktop translates with (Mozilla's Bergamot, WebAssembly), run in a web view that no
+ * window ever holds. Its page is the layer's own (assets/eumail-translate/: engine.html, engine.js, worker.js,
+ * and Mozilla's bergamot-translator.js) at a made-up address; this file answers EVERY request of that view
+ * itself: the page's own files from the app, the language files from where [EumailTranslateCore.Source] keeps
+ * them (already checked and unpacked), the mail in hand, and "not there" for anything else. So the page has no
+ * way to a network, and the mail goes from here to the page and back, nowhere else.
+ *
+ * One job at a time; a newer job replaces the one in hand. The translator stays loaded for the next mail in
+ * the same language and is let go after [IDLE_MS] without work (a language's model takes a lot of memory).
+ * All calls on the main thread.
+ */
+internal object EumailTranslateEngine {
+    private const val HOST = "eumail-translate.invalid" // made up; ".invalid" is no real address by its own rules (RFC 2606)
+    private const val ORIGIN = "https://$HOST/"
+    private const val ASSETS = "eumail-translate/"
+    private const val IDLE_MS = 3 * 60_000L
+    private const val SILENT_MS = 120_000L
+    private val PAGE = mapOf(
+        "engine.html" to "text/html",
+        "engine.js" to "text/javascript",
+        "worker.js" to "text/javascript",
+        "bergamot-translator.js" to "text/javascript",
+    )
+
+    interface Listener {
+        fun progress(done: Int, total: Int)
+        fun done(html: String)
+        fun failed(message: String)
+    }
+
+    private class Job(val id: Int, val listener: Listener, val json: String)
+
+    private val main = Handler(Looper.getMainLooper())
+    private var view: WebView? = null
+    private var ready = false
+    private var job: Job? = null
+    private var nextId = 1
+    private val served = ConcurrentHashMap<String, File>()
+
+    @Volatile
+    private var mail: Pair<Int, ByteArray>? = null
+
+    private val letGo = Runnable { if (job == null) stop() }
+    private val silent = Runnable { fail(job?.id ?: -1, "the translator did not answer") }
+
+    /**
+     * Translates [html] (a mail as its view shows it) by [plan], whose files are [files] (record id to the
+     * unpacked file). Answers on the main thread through [listener]. Returns the job's number for [cancel].
+     */
+    fun translate(context: Context, plan: EumailTranslateCore.Plan, files: Map<String, File>, html: String, listener: Listener): Int {
+        val id = nextId++
+        val address = { record: EumailTranslateCore.Record ->
+            val token = EumailTranslateCore.keptName(record)
+            served[token] = files.getValue(record.id)
+            "file/$token"
+        }
+        val models = org.json.JSONArray()
+        for (step in plan.steps) {
+            val parts = JSONObject()
+            for ((type, record) in step.files) parts.put(type, JSONObject().put("url", address(record)).put("name", record.name))
+            models.put(JSONObject().put("from", step.from).put("to", step.to).put("files", parts))
+        }
+        val json = JSONObject()
+            .put("id", id)
+            .put("key", plan.records.joinToString(",") { it.id + ":" + it.hash.take(8) })
+            .put("wasm", address(plan.wasm))
+            .put("models", models)
+            .put("mail", "mail/$id")
+            .toString()
+        mail = id to html.toByteArray(Charsets.UTF_8)
+        job = Job(id, listener, json)
+        main.removeCallbacks(letGo)
+        try {
+            if (view == null) start(context.applicationContext)
+        } catch (e: Throwable) { // no web view on this phone just now (being updated, or none)
+            job = null
+            mail = null
+            main.post { listener.failed(e.message ?: "this phone's web view could not be started") }
+            return id
+        }
+        if (ready) send()
+        watch()
+        return id
+    }
+
+    /** Stop the job [id] if it is the one in hand; its listener hears nothing more. */
+    fun cancel(id: Int) {
+        if (job?.id != id) return
+        job = null
+        mail = null
+        main.removeCallbacks(silent)
+        if (ready) view?.evaluateJavascript("eumail.cancel()", null)
+        rest()
+    }
+
+    private fun send() {
+        val j = job ?: return
+        view?.evaluateJavascript("eumail.run(" + JSONObject.quote(j.json) + ")", null)
+    }
+
+    private fun watch() {
+        main.removeCallbacks(silent)
+        main.postDelayed(silent, SILENT_MS)
+    }
+
+    private fun rest() {
+        main.removeCallbacks(letGo)
+        main.postDelayed(letGo, IDLE_MS)
+    }
+
+    private fun fail(id: Int, message: String) {
+        val j = job ?: return
+        if (j.id != id) return
+        job = null
+        mail = null
+        main.removeCallbacks(silent)
+        stop() // whatever state it is in: the next mail starts it afresh
+        j.listener.failed(message)
+    }
+
+    /** Let the translator and its memory go. */
+    fun stop() {
+        main.removeCallbacks(letGo)
+        main.removeCallbacks(silent)
+        ready = false
+        served.clear()
+        val v = view ?: return
+        view = null
+        try {
+            v.stopLoading()
+            v.removeJavascriptInterface("eumailHost")
+            v.destroy()
+        } catch (e: Throwable) {
+            // a view whose process is gone may refuse; it is dropped either way
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    private fun start(context: Context) {
+        val v = WebView(context)
+        with(v.settings) {
+            javaScriptEnabled = true // the page is the layer's own; a mail's markup is only ever read there, never run
+            allowFileAccess = false
+            allowContentAccess = false
+            domStorageEnabled = false
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            setGeolocationEnabled(false)
+            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = false
+            mediaPlaybackRequiresUserGesture = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = false // nothing is browsed; no address is sent to be checked
+        }
+        v.webViewClient = Client(context)
+        v.addJavascriptInterface(Host, "eumailHost")
+        ready = false
+        view = v
+        val page = context.assets.open(ASSETS + "engine.html").use { it.readBytes().toString(Charsets.UTF_8) }
+        v.loadDataWithBaseURL(ORIGIN + "engine.html", page, "text/html", "utf-8", null)
+    }
+
+    private class Client(private val context: Context) : WebViewClient() {
+        private fun gone() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", NO_STORE, ByteArrayInputStream(ByteArray(0)))
+
+        /** Every request of the view is answered here; none is let through to a network. */
+        override fun shouldInterceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse {
+            val uri = request.url
+            if (uri.scheme != "https" || uri.host != HOST || request.method != "GET") return gone()
+            val path = uri.path.orEmpty().removePrefix("/")
+            return try {
+                when {
+                    PAGE.containsKey(path) ->
+                        WebResourceResponse(PAGE[path], "utf-8", 200, "OK", NO_STORE, context.assets.open(ASSETS + path))
+                    path.startsWith("file/") -> {
+                        val file = served[path.removePrefix("file/")] ?: return gone()
+                        WebResourceResponse("application/octet-stream", null, 200, "OK", NO_STORE, FileInputStream(file))
+                    }
+                    path.startsWith("mail/") -> {
+                        val m = mail
+                        if (m == null || path != "mail/${m.first}") return gone()
+                        WebResourceResponse("text/html", "utf-8", 200, "OK", NO_STORE, ByteArrayInputStream(m.second))
+                    }
+                    else -> gone()
+                }
+            } catch (e: Exception) {
+                gone()
+            }
+        }
+
+        /** The page goes nowhere: any navigation is refused. */
+        override fun shouldOverrideUrlLoading(webView: WebView, request: WebResourceRequest): Boolean = true
+
+        /**
+         * The web view's process was ended (most likely: out of memory under a large language model). Saying
+         * "handled" keeps Android from ending the app for THIS view; the job fails with a reason.
+         */
+        @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+        override fun onRenderProcessGone(webView: WebView, detail: RenderProcessGoneDetail): Boolean {
+            main.post {
+                val id = job?.id
+                if (view === webView) {
+                    if (id != null) fail(id, "the phone ran out of memory for the translator") else stop()
+                }
+            }
+            return true
+        }
+    }
+
+    private val NO_STORE = mapOf("Cache-Control" to "no-store")
+
+    /** What the page may say to the app. Called on the web view's own thread; everything goes to the main thread. */
+    private object Host {
+        @JavascriptInterface
+        fun ready() = main.post {
+            ready = true
+            send()
+        }.let { }
+
+        @JavascriptInterface
+        fun progress(id: Int, done: Int, total: Int) = main.post {
+            val j = job
+            if (j != null && j.id == id) {
+                watch()
+                j.listener.progress(done, total)
+            }
+        }.let { }
+
+        @JavascriptInterface
+        fun done(id: Int, html: String) = main.post {
+            val j = job
+            if (j != null && j.id == id) {
+                job = null
+                mail = null
+                main.removeCallbacks(silent)
+                rest()
+                j.listener.done(html)
+            }
+        }.let { }
+
+        @JavascriptInterface
+        fun failed(id: Int, message: String) = main.post { fail(id, message) }.let { }
+    }
+}

@@ -8,6 +8,9 @@ on top of it, what should carry a remote in the family and what should not,
 and the stages. Read from SmartTube 32.87 (`81ddec7b`).
 **Nothing here has been run: not against YouTube, not against a TV.**
 
+The newest part is at the end: round 6 (§17 to §19), finding a TV on the
+network with no setup and the "Play on TV" screen made plain.
+
 ## 1. What SmartTube has: a receiver, and only a receiver
 
 SmartTube can be controlled by the YouTube app on a phone, the way a smart
@@ -120,6 +123,8 @@ without a code; "Forget" deletes it.
   with its bar and buttons; "Your TVs" (Connect, Rename, Forget); "Link a
   TV" (where to find the code on the TV, the field, what the link is and
   is not). Reached from the TV icon on home.
+  **Redrawn in round 6 (§18)**: the TVs by name, one tap, first; the rest
+  behind More.
 - **In the player**: a "Play on TV" button under the title. It pauses the
   phone and opens the remote.
 - **On every card**: hold it for "Play on TV" and, while a TV is playing,
@@ -205,7 +210,7 @@ do, in order of cost:
    TV" as a strip on home, reconnecting after the network changes.
 3. **Find TVs without a code** on the same Wi-Fi: DIAL from the sender's
    side (SmartTube's `DialServer` is the receiver's half and shows what is
-   expected).
+   expected). Built in round 6 (§17); never run.
 4. **A carrier of our own** for the person's own sources and for control
    with no server between (§4).
 5. **Continue here / there**: take what the TV plays over to the phone at
@@ -444,10 +449,11 @@ install the same build on both (`eutube/android/out/`).
    screen open.
 
 **On the phone**
-3. Open eutube › the TV icon (Play on TV). Scroll to the bottom, **Turn on
-   the carrier's debug log**.
-4. Under "Link a eutube on this network" the TV should appear as a button
-   within a few seconds. Tap it; if it does not appear, type the address
+3. Open eutube › the TV icon (Play on TV) › **More** (since round 6 the
+   carrier is there, §18). Scroll to the bottom, **Turn on the carrier's
+   debug log**.
+4. Under "eutube's own link, on this network only" the TV should appear as
+   a button within a few seconds. Tap it; if it does not appear, type the address
    the TV shows and tap Link.
 5. Both screens show six digits. Same? **The same** on the phone, **Allow**
    on the TV. The phone should say "Linked to eutube · <model>"; the TV
@@ -472,6 +478,16 @@ install the same build on both (`eutube/android/out/`).
 - Step 7: does our plain player open on the TV and play? Do the TV remote's
   OK / left / right / Back work in it?
 - Step 8: does the link survive leaving the app, and for how long?
+
+**Round 6 adds a step 0, which needs nothing of ours on the TV** (§17): on
+the TV, SmartTube or eutube › Settings › Remote control › on, and "Show in
+YouTube cast list (DIAL)" on. On the phone, eutube › the TV icon: does the
+TV appear by its name within about four seconds? Tap it: does it say
+"Connected to …"? Then Play on TV from a card with no TV linked and only
+that TV on: does the video go there by itself? If the TV does not appear
+but YouTube's own phone app sees it, that is the finding; if it appears
+but "YouTube did not link it in time", that is the lounge's `get_screen`.
+There is no log of this path (it would have to hold addresses).
 
 **What to send back**: the log from both ends. Each screen shows it under
 its switch (selectable on the phone); or from a computer,
@@ -652,3 +668,180 @@ at the end of a video the queue is taken only in the playback modes that
 go on to a next video (in "one" or "pause" mode it waits for Next); and
 opening something else on the TV by hand in between puts that after the
 queue. No code was changed for this.
+
+---
+
+# Round 6 (2026-12-08): "Play on TV" made plain; TVs found on the network
+
+Jim, 2026-12-08, from his phone: "play on tv should be less intense info
+overload and make it easy to set up easiest one almost auto", and: "YouTube
+on phone and smart tube beta on TV detect one another no set up needed-
+between YouTube and smart tube and eutube I don't see why we can't have it
+be that easy."
+
+**It builds and its rules are tested on the JVM against a fake TV and a fake
+lounge. Nothing here has been run on a phone, against a TV, or against
+YouTube.**
+
+## 17. Finding a TV with no setup (DIAL, from the sender's end)
+
+What YouTube's phone app and SmartTube on a TV do when they "detect one
+another" is DIAL (dial-multiscreen.org) on the local network, then the
+lounge (§1). SmartTube has the TV's half (`common/misc/DialServer`); round 6
+wrote the phone's half as its mirror.
+
+| Step | Who | What |
+|---|---|---|
+| 1. The search | phone → the network's multicast group `239.255.255.250:1900` | `M-SEARCH` for `urn:dial-multiscreen-org:service:dial:1`, sent twice a second apart |
+| 2. The answer | each DIAL device → the phone | `LOCATION: http://<its address>/dd.xml` and its id (`USN`) |
+| 3. The description | phone → that address | the TV's name (`friendlyName`) and, in the header `Application-URL`, where its apps are |
+| 4. The YouTube app | phone → `<Application-URL>/YouTube` | 404: not a TV with YouTube, left out. Otherwise its state, and on a TV running YouTube's own app, its lounge screen id (`additionalData/screenId`) |
+| 5a. A screen that is named | phone → the lounge | `get_lounge_token_batch` for that screen (as §2 already did when connecting) |
+| 5b. A screen that is not named (SmartTube, eutube) | phone → TV, then the lounge | `POST <app>` with `pairingCode=<a code made up on the phone for this one try>&theme=cl`; the TV registers the code for its screen (`DialServer.onLaunch` → `LoungeService.registerPairingCode`); the phone asks the lounge `get_screen` for that code, up to eight times with a pause between, as it does for a code typed from the TV |
+| 6. Linked | | the screen is remembered and connected to exactly as in §2 |
+
+Where it is: `core/Dial.kt` (`Dial`: every text written and read, every
+check; `DialLink`: steps 4 to 5 as one blocking path with the network
+behind parameters), `data/DialFind.kt` (`DialFind`: steps 1 to 4 on a
+thread; `LocalHttp`; `LocalNetwork`), `LoungeRemote.pairFound`, the rules in
+`core/Remote.kt` (below).
+
+**When it looks.** Once when the "Play on TV" screen comes up (which is
+also where "Play on TV" from a card or the player lands) and again when the
+person taps **Look again**. One look is two small packets and about four
+seconds. Nothing looks, listens or announces at any other time, and the
+look ends when the screen goes. This is the rule "a request the person did
+not cause" in `eutube/CLAUDE.md`, kept.
+
+**What is checked.** An answer can only point the phone at plain `http://`
+on a literal private IPv4 address (10/8, 172.16/12, 192.168/16, 169.254/16):
+never a name (nothing is looked up), never https or another scheme, never
+the phone itself, never an address with a user part, never the internet.
+The same check stands before every request to a TV. Redirects are not
+followed, an answer is read up to 64 KB, at most 32 devices are asked per
+look, each once. A name is plain text cut at 80 characters. A screen id is
+letters, digits, `-` and `_` or it is not taken; a screen a TV names is
+taken only if the lounge knows it.
+
+**On which network.** On Android 6 and later the search and every request
+to a TV are bound to the phone's Wi-Fi (or cable) network, so a phone that
+also has mobile data sends none of it there; with no such network the
+screen says the phone is not on Wi-Fi and nothing is sent.
+
+**Permissions: none added, none asked of the person.**
+
+- Sending the search and hearing its answers needs only `INTERNET` (the
+  answers come back addressed to the phone, not to the group).
+- The Wi-Fi **multicast lock** is taken for the seconds of a look under
+  `CHANGE_WIFI_MULTICAST_STATE`, a permission that asks the person nothing
+  and that **SmartTube's own manifest already has** for its DIAL server.
+  `apply.py` now stops if it, `INTERNET` or `usesCleartextTraffic` leave
+  their manifest. Without the lock the look is tried anyway.
+- `NEARBY_WIFI_DEVICES` is for Wi-Fi scanning, Wi-Fi Direct and Wi-Fi Aware.
+  Sockets on the network the phone is already on do not need it. Not asked.
+- **Android's local-network permission** (announced with Android 16, where
+  it is opt-in for testing; planned to be required of apps that target a
+  later level): eutube targets level 34, so it is not asked for and not
+  needed today. **The day the target is raised to a level that enforces
+  it, looking for TVs, asking a TV, eutube's own carrier (§8) and its
+  finding (NSD) all need the person's leave**, and that is a decision for
+  Jim then. `DialFind.ENABLED` is the one switch in code for the look; it
+  is on. This paragraph is from the platform's announcements as known to
+  the builder, not from a device.
+
+**What it shows on the network.** While a look runs, any device on the same
+network can see that this phone asked for DIAL screens. A TV that is asked
+sees the phone's address and the request; the launch carries the made-up
+pairing code and nothing else of the phone. That code travels over plain
+http on the local network (DIAL has nothing else): someone listening on the
+same Wi-Fi in that moment could use it to link to the same TV. That is
+DIAL as YouTube's own app speaks it, and the lounge's own limit from §1:
+**any device on the same Wi-Fi can link to a TV that shows itself this
+way**. eutube's own carrier (§8) remains the link that needs the person at
+both screens.
+
+**What the TV must have on.** SmartTube answers the search only while its
+**Settings › Remote control › "Show in YouTube cast list (DIAL)"** is on;
+both that and its remote control are **off by default** in SmartTube and so
+in eutube on a TV. A TV running YouTube's own app answers by itself. The
+"none found" words on the phone say exactly this. Turning it on by default
+in eutube on a TV would be a TV listening unasked: not done (§19).
+
+**Not verified, by name.** Whether YouTube's lounge still answers
+`get_screen` for a code registered through a launch (the same unverified
+address §2 depends on); the launch body's exact fields (`theme=cl` is what
+SmartTube's server expects to see and ignores); whether a real TV's app
+state carries `screenId` as written here; how phones' Wi-Fi drivers treat
+the search with and without the lock; Android 16's behaviour with its
+opt-in restriction turned on.
+
+## 18. The screen, and the rules behind it
+
+**The plain case** (`ui/PhoneRemoteActivity`, rules `RemoteUi.tvs`,
+`RemoteModel.choose` / `linkFound` / `looked`):
+
+- What waits to play, with Cancel (only when something waits).
+- One line of state, only while there is one: "Connecting to …",
+  "Connected to …", or why it failed with Try again. Not linked and nothing
+  going on: no line.
+- While linked: what the TV plays and its controls, as before.
+- **The TVs, each a row with its name, one tap.** The ones linked before
+  first, newest first; then the ones that answered on this network just
+  now. A TV linked before that also answered is one row, not two.
+- Under them only what is true now: "Looking for TVs on this Wi-Fi…";
+  or, when a look found none and none is linked, that none answered and
+  what to do (same Wi-Fi; on the TV, Settings › Remote control and "Show in
+  YouTube cast list (DIAL)"; or a TV code, under More); or that the phone
+  is not on Wi-Fi. **Look again.**
+- **More**: Link with a TV code · eutube's own link on this network (the
+  eutubes that announce themselves, the address field) · Your TVs (Rename,
+  Forget) · what the link is and is not · the carrier's debug log. It opens
+  by itself only to show a complaint about something typed there.
+
+**Almost auto.** "Play on TV" on a card or in the player, then:
+
+- one TV linked before: it is connected to and the video goes there
+  (as before);
+- no TV linked before and **exactly one TV answers** the look: it is
+  linked, connected to, and the video goes there, with no tap. Only once
+  the look is over, so that a second TV has had its chance to answer;
+- several: the video waits, the person taps one.
+
+Without a video waiting nothing is ever linked by itself.
+
+**Remembered.** A TV linked by being found is kept like any other (on the
+phone only, `remote.devices`) and offered first next time, under the name
+the person gave it. Which found device it is, is kept beside it
+(`remote.found`: the id the TV announces → the screen's id; on the phone
+only, not in the settings file). Tapping it while it answers on this
+network asks it again there, so a screen id the service has changed since
+is followed and the row stays one row with its name; when it does not
+answer here (another network, or DIAL off), it is reached as it was linked,
+through the lounge. Forget drops both, and Undo brings both back.
+
+**Tests** (`DialTest.kt`): `DialTest` 23 (the texts and their checks on
+records written by hand in the shape of SmartTube's `DialServer` and of a TV
+that names its screen; the whole of steps 4 to 5 against a fake TV and a
+fake lounge: launched with a code made here, the lounge asked again with a
+pause, a named screen not launched, a made-up screen not believed, each way
+of failing said, giving up stops it, an address that is not local never
+asked), `FoundTvTest` 13 (the rules above). `data/DialFind.kt`,
+`LocalHttp` and the screen are compiled only.
+
+## 19. Decisions for Jim (round 6)
+
+1. **eutube on a TV, shown in the cast list by default?** Today, as in
+   SmartTube, the TV answers the search only after the person turns on
+   Remote control and "Show in YouTube cast list (DIAL)". On by default
+   would make eutube ↔ eutube work with nothing touched on the TV, and
+   would also mean every eutube TV listens on the network (ports 1900 and
+   8090) from first start, and that anyone on that Wi-Fi can cast to it. A
+   middle way: ask once on the TV's first start.
+2. **One TV found and a video waiting links by itself.** Wanted, or always
+   a tap?
+3. **A look each time the screen opens**, plus Look again. Or only on a
+   tap?
+4. **eutube's own carrier is now under More.** It is the safer link and
+   the only one that carries your own sources. A eutube that announces its
+   carrier could be shown in the plain list too; pairing it still needs
+   the two codes compared.

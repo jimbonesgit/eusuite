@@ -53,9 +53,11 @@ class LogPeriodSummariesUseCase @Inject constructor(
                 // If a summary already exists in this window, all older periods are also done
                 if (metricRepository.hasSummaryEntryInRange(metric.id, prevPeriodStart, periodEnd - 1)) break
 
+                // The person's entries only. The period's own reset row came back in this list, so a period nobody
+                // touched got a summary of 0: a value that was never given (the report builder dropped it 2026-10-18).
                 val rawEntries = metricRepository.getRawEntriesInRange(
                     metric.id, prevPeriodStart, periodEnd - 1,
-                )
+                ).filter { !it.isReset }
                 if (rawEntries.isNotEmpty()) {
                     metricRepository.insertEntry(buildSummary(metric, rawEntries, periodEnd - 1))
                 }
@@ -66,8 +68,15 @@ class LogPeriodSummariesUseCase @Inject constructor(
         }
     }
 
-    private fun buildSummary(metric: Metric, rawEntries: List<MetricEntry>, timestamp: Long): MetricEntry =
-        when (metric.inputType) {
+    private fun buildSummary(metric: Metric, rawEntries: List<MetricEntry>, timestamp: Long): MetricEntry {
+        // A value that HOLDS is summed up by where it ended, not by adding its entries (72.4 and 72.1 are not 144.5).
+        val holds = runCatching {
+            com.eumeter.app.domain.effectiveEntrySemantics(org.json.JSONObject(metric.config ?: "{}"), metric.inputType) == "state"
+        }.getOrDefault(false)
+        val last = rawEntries.maxByOrNull { it.timestamp }
+        if (holds && last != null && (metric.inputType == Metric.InputType.NUMERIC || metric.inputType == Metric.InputType.INTEGER))
+            return MetricEntry(metricId = metric.id, timestamp = timestamp, valueNumeric = last.valueNumeric, valueInt = last.valueInt, isSummary = true)
+        return when (metric.inputType) {
             Metric.InputType.NUMERIC -> MetricEntry(
                 metricId = metric.id,
                 timestamp = timestamp,
@@ -87,4 +96,5 @@ class LogPeriodSummariesUseCase @Inject constructor(
                 isSummary = true,
             )
         }
+    }
 }

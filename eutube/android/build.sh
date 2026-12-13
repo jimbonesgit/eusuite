@@ -7,6 +7,9 @@
 #
 #   build.sh         lay the layer, run the phone interface's JVM tests, build
 #                    → eutube/android/out/eutube-*.apk
+#   EUTUBE_TESTS_ONLY=1 build.sh
+#                    lay the layer and run the JVM tests only (this compiles the whole
+#                    phone interface); no APK is built and out/ is left as it is
 #
 # ONE BUILD AT A TIME ON THIS MACHINE (scripts/gb): this script takes the
 # machine-wide lock itself and waits its turn, however long another session's
@@ -40,10 +43,14 @@ python3 "$HERE/apply.py" "$SRC"
 TASKS=":smarttubetv:assembleStfdroidDebug"
 [ "${EUTUBE_PHONE:-1}" = 0 ] || TASKS=":eutubephone:testStfdroidDebugUnitTest $TASKS"
 
+[ -z "${EUTUBE_TESTS_ONLY:-}" ] || TASKS=":eutubephone:testStfdroidDebugUnitTest"
+
 cd "$SRC"
 ./gradlew --no-daemon --max-workers="${EU_GB_WORKERS:-2}" \
   -Dorg.gradle.java.home="$JDK" -Pkotlin.compiler.execution.strategy=in-process \
   $TASKS
+
+[ -z "${EUTUBE_TESTS_ONLY:-}" ] || { echo "tests passed; no APK built (EUTUBE_TESTS_ONLY)"; exit 0; }
 
 APK_DIR="$SRC/smarttubetv/build/outputs/apk/stfdroid/debug"
 ls "$APK_DIR"/eutube_*_universal.apk >/dev/null 2>&1 || { echo "no apk under $APK_DIR:" >&2; ls "$APK_DIR" >&2 || true; exit 1; }

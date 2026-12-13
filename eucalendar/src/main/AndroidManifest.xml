@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eucalendar's permissions, each for one thing. There is NO INTERNET
+     permission: calendars come in as files the person picks, or from the
+     calendars other apps already keep on the phone.
+     READ_CALENDAR            "Show the calendars on this phone" (Calendars):
+                              asked the moment that is tapped, never before.
+                              Read only; there is no WRITE_CALENDAR.
+     POST_NOTIFICATIONS       an own event's reminder: asked when the first
+                              event with a reminder is saved.
+     RECEIVE_BOOT_COMPLETED   so the next reminder is planned again after a
+                              restart. (Reminders use Android's inexact
+                              alarm, which needs no permission at all.) -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.Eucalendar">
+
+        <!-- what eucalendar offers the family over its door (eu-seam): the days' events, to eumeter's calendar glance alone -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- a calendar app, for any launcher's calendar button -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.APP_CALENDAR" />
+            </intent-filter>
+            <!-- family links: eu://eucalendar/day/<date> (eumeter's "Open eucalendar"),
+                 eu://eucalendar/event/<calendar>/<uid> (a reminder). Not BROWSABLE. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="eu" android:host="eucalendar" />
+            </intent-filter>
+            <!-- a calendar file opened or shared from another app: read, and the person is asked before anything is added -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="text/calendar" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/calendar" />
+            </intent-filter>
+        </activity>
+
+        <!-- An own event's reminder (Reminders.kt): the inexact alarm lands here and a plain notification is shown. -->
+        <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <!-- After a restart, an update, or the clock or zone being changed: the next reminder is planned again. -->
+        <receiver android:name=".ReplanReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

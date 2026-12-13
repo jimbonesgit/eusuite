@@ -34,6 +34,8 @@
         <package android:name="com.eumeter.eumail" />
         <package android:name="com.eumeter.euoffice" />
         <package android:name="com.eumeter.eubooks" />
+        <package android:name="com.eumeter.eucalendar" />
+        <package android:name="com.eumeter.eustudio" />
         <!-- an eu:// link is opened by whichever family app takes it -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

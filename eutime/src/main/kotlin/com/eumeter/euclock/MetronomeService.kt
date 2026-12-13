@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class PhoneMetronome private constructor(private val app: Context) : Metronome {
     private val prefs = Prefs(app)
-    private val _state = MutableStateFlow(MetronomeState(micros = prefs.metronomeMicros, volume = prefs.metronomeVolume, quieten = prefs.metronomeQuieten))
+    private val _state = MutableStateFlow(MetronomeState(micros = prefs.metronomeMicros, volume = prefs.metronomeVolume, quieten = prefs.metronomeQuieten, sound = com.eumeter.euclock.core.TickSound.of(prefs.metronomeSound)))
     override val state: StateFlow<MetronomeState> = _state
     /** The sound being written while it runs (the service's). */
     @Volatile internal var stream: TickStream? = null
@@ -64,6 +64,11 @@ class PhoneMetronome private constructor(private val app: Context) : Metronome {
     }
 
     override val canQuieten: Boolean get() = true
+
+    override fun setSound(sound: com.eumeter.euclock.core.TickSound) {
+        _state.value = _state.value.copy(sound = sound); prefs.metronomeSound = sound.key
+        stream?.setSound(sound)
+    }
 
     override fun setQuieten(on: Boolean) {
         _state.value = _state.value.copy(quieten = on); prefs.metronomeQuieten = on
@@ -130,7 +135,7 @@ class MetronomeService : Service() {
         running = true
         // started again by Android with nothing asked (it never is: not sticky) would still read the page's own state
         val s = m.state.value
-        val stream = TickStream(Beat.RATE, s.micros, s.volume)
+        val stream = TickStream(Beat.RATE, s.micros, s.volume, s.sound)
         m.stream = stream
         if (s.quieten) m.duck(true)
         wake = runCatching {

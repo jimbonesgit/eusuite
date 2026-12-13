@@ -1,3 +1,4 @@
+import java.time.Duration
 import java.text.SimpleDateFormat
 import java.util.Date
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
@@ -62,6 +63,13 @@ kotlin.sourceSets["test"].kotlin.srcDir("../euweather/src/preview/kotlin")
 // would otherwise write carets and folds into ~/.config/eumeter — the live
 // preferences of whoever runs them. Prefs honours this property for tests only.
 tasks.withType<Test>().configureEach {
+    // A fresh test process every 12 classes (2026-12-07): the harness tests draw off-screen frames held outside
+    // Java's heap; whatever one of them forgets to close is given back when its process ends, so the suite as a
+    // whole cannot grow without limit (it reached 7 GB and twice took the machine's memory).
+    forkEvery = 12
+    // The suite ends by itself (2026-12-07): one harness test deadlocked (its own thread drawing a scene while the
+    // event thread flushed the same scene) and the run sat for 25 minutes holding the family's build lock.
+    timeout.set(Duration.ofMinutes(60))
     systemProperty("eumeter.prefsDir", layout.buildDirectory.dir("test-prefs").get().asFile.absolutePath)
     // Nor knock on the eusync that is RUNNING on this machine: opening and leaving a note asks eusync for a quick
     // exchange when its port file (under the config home) answers. A test's config home is its own.

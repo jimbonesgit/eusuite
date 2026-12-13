@@ -77,6 +77,14 @@ class ClockDoor(private val ctx: Context) {
             caller != null && caller == EuApps.EUTIME.androidPackage && EuTriggers.signedAlike(ctx, caller)
 
         /**
+         * True when [caller] may READ what rings and when ([FamilyClock.OP_LIST] alone): eutime, and eucalendar,
+         * which shows eumeter's alarms and reminders on their days (docs/EUCALENDAR.md §4) and opens them in
+         * their home. eucalendar is answered no other clock op: it cannot change, arm, delete or start anything.
+         */
+        fun mayList(ctx: Context, caller: String?): Boolean =
+            allowed(ctx, caller) || (caller != null && caller == EuApps.EUCALENDAR.androidPackage && EuTriggers.signedAlike(ctx, caller))
+
+        /**
          * `clock-sound` (eu-common FamilyClock.OP_SOUND): the custom ring sounds
          * eumeter keeps (ui-core/src/phone RingSoundStore) — listed for
          * eutime's picker, or whether one is here yet. Not the record: files

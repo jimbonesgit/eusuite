@@ -1398,3 +1398,382 @@ lent into eubrowser's tab; the suggestion list under To with real typing.
 
 Not done: a real Gmail account's index (suggestions are as good as Thunderbird's index of that mailbox); Gmail's
 "send as" addresses are still added by hand (§10.11's import is still a design).
+
+## 14. Round 2026-12-07: a mail in another language is translated (desktop)
+
+Jim: "please bake in auto-translate into eumail. would be handy."
+
+`layer/ui/EumailTranslate.sys.mjs` (+ a few lines in eumail-chrome.css; the gear's "Mails in another
+language"). Built ahead; every choice below is Jim's to change.
+
+- **What happens.** When a mail has loaded (the mail pane, a mail in its own tab or window, each mail of the
+  conversation view: all are Thunderbird's about:message), its language is told from its words. If it is none
+  of the person's languages and the translator knows it, the mail's text is translated in place into the first
+  of the person's languages the translator writes. A quiet line under the header: "Translated from German on
+  this computer." · **Show original** / **Show translation** · **Never translate German**.
+- **The person's languages** are the list Firefox goes by (languages asked of web pages, the program's, the
+  system's): `TranslationsParent.getPreferredLanguages()`.
+- **Settings.** `eumail.translate` = `auto` (default) | `ask` (the line offers "Translate to English"; nothing
+  is done or fetched until asked) | `off`. `eumail.translate.never` = languages never translated.
+- **The engine** is the one Firefox translates pages with (toolkit's Translations: Bergamot in the engine's own
+  closed process). Thunderbird ships it switched off (`browser.translations.enable` false) and with no way in;
+  eumail turns the switch on (default branch) and calls it directly (`Translator.create` + `translate(html)`),
+  piece by piece: every element that holds words of its own; a plain-text mail paragraph by paragraph.
+  Thunderbird's own header block inside a mail (kept for printing) is left alone.
+- **The mail never leaves the computer.** What is fetched, from Mozilla, is the list of languages and, once per
+  language, its files (about 20–60 MB; the line says so while it happens).
+- **Where the files come from, and what is NOT checked.** Firefox reads the lists from Mozilla's settings
+  server and checks Mozilla's signature on them. Thunderbird asks its own settings server, which has none of
+  them (measured: "Unable to retrieve the translation models"), and the lists this release needs
+  (`translations-models-v2`, `translations-wasm-v2`) are not shipped in the engine. So eumail's `source()`
+  reads the two lists over HTTPS from `firefox.settings.services.mozilla.com` (`eumail.translate.lists`; kept
+  in `<profile>/eumail-translate/`, read again at most daily), fetches a file from Mozilla's file server
+  (`eumail.translate.files`) and uses it only if its size and SHA-256 are the list's. **Mozilla's signature
+  on the lists is not checked** (the code that checks it is tied to Thunderbird's one settings server). The
+  source reaches the translator through `TranslationsParent.applyTestingMocks` (real engine kept), the only
+  door it has; a release without it: the line says the mail could not be translated.
+- **Test:** `python3 eumail/desktop/tests/translate_test.py <unpacked thunderbird>` (22 checks, ~1 min): telling
+  the language, the line and its three buttons, plain text, offer / never / off, the file source (fetched once,
+  checked, kept; a wrong file refused), the engine's process starting. Its servers are stand-ins on the machine.
+  The other tests set `eumail.translate` off so they ask Mozilla nothing.
+- **One real translation, run 2026-12-07 with Jim's word** (`tests/translate_real_test.py`, the only test that
+  asks Mozilla; by hand, rarely): on a throwaway copy, the German test mail came out as "Dear friends, here is
+  the plan for the garden this autumn. We want to plant three apple trees and renew the old bed next to the
+  house before winter comes. Please look at the drawing and tell me what you think of it. …", its link kept
+  around "the drawing", 2.7 s from opening the mail to the translation including the fetch (the two lists, and
+  three files: the model 21.6 MB, the vocabulary 0.35 MB, the translator 1.2 MB; Mozilla serves them packed and
+  the engine unpacks them); opened again: at once, nothing fetched. Show original gave the German back. So the
+  list format, the file source and the door into the engine are right against Mozilla's real data. Still never
+  seen in a real window or on a real mail of Jim's.
+- **Not built:** translating what is being written, choosing another target language from the line. (The
+  phone: §14.1.)
+
+### 14.1 The phone (2026-12-07; Jim: "phone should also have translation in eumail")
+
+**Later the same day:** the app is assembled (`android/out/eumail.apk`, 7 minutes, with the engine's page
+inside) and the phone's parts were run against Mozilla's REAL lists and files, the ones the desktop's one real
+run had fetched, with nothing more asked of any server (`android/tests/real_files_test.sh <kept folder>`): the
+phone reads the real lists (404 files) and picks the very files the desktop engine picked; its own unpacker
+gives exactly the bytes Mozilla's list names (model 21.6 → 31.6 MB in a quarter of a second on this computer);
+Mozilla's translator, started by the phone's `worker.js` with those bytes, turns the German test sentences
+into English with the link kept (in node). **Still never run on a phone:** whether Android's web view starts
+the translator, how fast and how heavy it is there, and how well Android tells languages are unknown. Where
+the lines below say "no real translation has ever been run", this is what has been run since.
+
+Thunderbird for Android has no translator inside, so the layer brings one. Built ahead; every choice below is
+Jim's to change. **Laid by apply.py on THUNDERBIRD_25_0; the changed module compiles (`:legacy:ui:legacy:compileReleaseKotlin`, `compileReleaseJavaWithJavac`, `mergeReleaseAssets`; release, offline, JDK 21); app not assembled, never run on a
+phone, and no real translation has ever been run** (no test may fetch from Mozilla, and the language files
+are Mozilla's).
+
+- **What the person sees.** A quiet line above the mail's text, under the header (the words can be selected
+  and copied): "This mail is in German." · **Translate to English** · **Never translate German**. Translated:
+  "Translated from German on this phone." · **Show original** / **Show translation** · **Never translate
+  German**. While files come: "Translating from German… This language's files are fetched from Mozilla once
+  (12 of 34 MB); the mail stays on this phone." Before fetching, when the size is known, the line says it
+  ("…fetches this language's files from Mozilla once (34 MB)…") and says when the phone is on a metered
+  connection. After "Never translate German": "Mails in German are left as they are." · **Undo**.
+- **Three choices**, Settings › Display › the message view's group › "Mails in another language": Translate |
+  Offer to translate | Leave as they are. **The phone's default is "offer"** (the desktop's is translate): the
+  files are 20–60 MB a language and the phone may be on mobile data. In "translate", a mail whose files would
+  have to come over a metered connection is offered, not fetched. Below it, only when there is something to
+  show: "Languages never translated" (untick one) and "Language files kept for translating" (size; Remove).
+  Kept in eumail's own preferences (`eumail_translate`), not in Thunderbird's settings store, so Thunderbird's
+  settings export does not carry them and its settings search does not find them.
+- **Telling the language:** Android's own on-device `TextClassifier.detectLanguage` (Android 10 and later;
+  an older phone, or one whose system has no language model, is offered nothing). Acted on from 0.7 sure.
+  The words are the mail's HTML without tags, styles and scripts, the first 6000 letters; under 40: left alone.
+- **The person's languages:** the app's own language when one is set, then the system's list
+  (`LocaleListCompat.getAdjustedDefault()`). The mail is turned into the first of them the translator writes.
+- **In "offer", opening a mail asks no server anything.** The lists are read from Mozilla only when the
+  person taps (the first time ever), so that first offer names the person's first other language without
+  knowing yet whether the translator knows the mail's ("The translator does not know that language yet." if
+  not). Once lists are kept, a mail in a language the translator does not know gets no line, and the offer
+  says the size beforehand. (The desktop reads the lists as soon as a foreign mail is opened, in "ask" too.)
+- **The translator** is the desktop's: Mozilla's Bergamot (WebAssembly), in an Android `WebView` that no
+  window ever holds (`EumailTranslateEngine.kt`). Its page is the layer's own, at a made-up address
+  (`https://eumail-translate.invalid/`); the app answers EVERY request of that view itself (the page's files
+  from the APK's assets, the language files from where they are kept, the mail in hand; "not there" for
+  anything else), so the page has no way to a network. The mail's HTML is read there into a document that is
+  never shown (`DOMParser`: nothing of the mail runs, no picture loads), cut into pieces by the desktop's rule
+  (every element holding words of its own; a plain-text mail paragraph by paragraph), each translated as HTML
+  and put back; the result is shown by the mail's own view (which keeps JavaScript off), the mail as it came
+  kept for "Show original". Not piece by piece on screen: the whole mail changes when it is done. The
+  translator stays loaded for the next mail in that language and is let go after 3 minutes idle.
+- **Mozilla's files in the layer** (`layer/assets/eumail-translate/`, MPL-2.0, headers kept):
+  `bergamot-translator.js` is taken **whole and unchanged** from the desktop engine,
+  `omni.ja!chrome/toolkit/content/global/translations/bergamot-translator.js` of **Thunderbird 161.0** (Gecko
+  161.0, build 20261120171716; Bergamot v0.6.0+eea6e5a8; SHA-256 `faff1ef6…e66797b47d`); `worker.js` is that
+  release's `translations-engine.worker.js` cut down (said in its header). `engine.js`, `engine.html` are ours.
+  **The glue file and the translator binary must be of the same major version**: this glue drives binaries of
+  major version 4 (`BERGAMOT_MAJOR_VERSION`) and models of major version 3
+  (`LANGUAGE_MODEL_MAJOR_VERSION_MIN/MAX`); `EumailTranslateCore.WASM_MAJOR` / `MODEL_MAJOR` say the same and
+  pick records as that engine's `getMaxSupportedVersionRecords` does. To renew: take the three from a newer
+  engine's omni.ja together (glue file, the two numbers from `actors/TranslationsParent.sys.mjs`, the worker's
+  changes by hand). When Mozilla retires version 4 binaries from its list, the phone says the translator does
+  not know the language until that is done.
+- **Where lists and files come from: exactly the desktop's** (§14): the lists `translations-models-v2` and
+  `translations-wasm-v2` from `firefox.settings.services.mozilla.com` (kept in `files/eumail-translate/`,
+  read again at most daily, the kept copy serving offline and for an hour after a failed read); each file from
+  `firefox-settings-attachments.cdn.mozilla.net/<attachment.location>`, used only if its size and SHA-256 are
+  the list's, kept in the same folder. Records: no variants, no `lex` files (the engine's default), each
+  pair's files at its model's version; a pair without English goes through English in two steps.
+  **Mozilla's signature on the lists is not checked**, as on the desktop. A record whose file place is not a
+  plain path on Mozilla's file server is left out. Requests carry no cookie and the client name "eumail".
+- **Unpacking.** Mozilla serves these files packed with Zstandard and Android has nothing that unpacks it,
+  so the layer has its own unpacker (`EumailZstd.kt`, plain Kotlin, RFC 8878, the frame's own checksum
+  checked). The unpacked copy lives in the app's cache (`cache/eumail-translate/`, made again when Android
+  clears it). So a language takes about twice its download on the phone.
+- **Upstream edits: three lines.** `MessageContainerView`: one where a mail's text is shown
+  (`EumailTranslateLine.consider`), one where the view redraws it, so "Show pictures" keeps the translation
+  (`EumailTranslateLine.shown`); `GeneralSettingsFragment`: one for the setting. No new permission
+  (INTERNET and ACCESS_NETWORK_STATE were Thunderbird's), no new dependency.
+- **Test:** `eumail/android/tests/translate_test.sh` (~1 min, no Gradle run, no phone). `TranslateTest.kt`,
+  75 checks: the unpacker against the `zstd` program's own output (levels 1–19, long windows, 24 MB, damaged
+  files), the version order, choosing records, the steps through English, when a mail is left alone, the
+  daily rule, the source against stand-in servers on 127.0.0.1 (fetched once, checked, kept; a wrong file
+  refused). `worker_selftest.js`, 12 checks: worker.js's messages against a stand-in for Mozilla's translator.
+  The page's three scripts' syntax. Nothing is asked of Mozilla. Not covered by any test: `engine.js` (the
+  page: cutting the mail into pieces, starting the worker), `EumailTranslateEngine.kt`,
+  `EumailTranslateLine.kt` (they need a phone).
+- **Not verified, said plainly.** Never run on a phone or an emulator. No real translation ever ran, on
+  phone or computer: the engine's page was only checked for syntax; whether Mozilla's binary starts in
+  Android's WebView (it falls back to its own slower arithmetic where Firefox has a built-in one), how long a
+  mail takes and how much memory a model needs there are unknown. **Known risk:** the WebView's process is
+  shared by every web view of the app; if Android ends it for memory while a large model is loaded, the
+  engine's own view says so in the line, but Thunderbird's mail view has no handling of a lost process
+  (upstream has none anywhere) and Android then ends the app. The line's look was never seen. The German,
+  French and Japanese texts are unreviewed. Error reasons inside "(…)" are English only.
+- **Not built:** translating a mail the phone could not tell the language of (no "Translate" entry in the
+  menu), choosing another target language from the line, translating what is being written, the unsigned
+  part of a signed mail (shown as plain text below the mail).
+
+## 15. Round 2026-12-07: a mail sent from eumail reads as an ordinary mail
+
+Jim: "pay attention that sent mail from eumail wont be identified as weird by receivers in any way, dont want
+my emails suddenly getting quarantined by filters". What a receiving server judges is the mail as it arrives
+and the server it came from. The second is the account's own mail service (Gmail's, …) on both computer and
+phone: eumail hands every mail to it exactly as Thunderbird does, so SPF, DKIM and DMARC are the service's and
+unchanged. The first was read line by line; two things of ours were wrong and are mended.
+
+- **Desktop, mended: the program's name in the mail.** Thunderbird writes `User-Agent: Mozilla Thunderbird`
+  from the brand's full name. eumail's brand (§10) answers that name with "eumail" for the windows, so every
+  mail sent, from our composer or Thunderbird's own, said `User-Agent: eumail`: a program name no receiving
+  filter has ever seen. `EumailUi.sys.mjs` `sentAsThunderbird` wraps Thunderbird's
+  `MimeMessage._gatherMimeHeaders` at run time and puts Thunderbird's own words back in that one line. The
+  person's own settings for the line (none at all, or the long form) stand. A release that renames the method:
+  logged, the line is "eumail" again, and `ui_test.py` fails on it.
+- **Phone, mended: a mail sent later carried the time it was written.** Send later (§10.21) keeps the finished
+  mail in the Outbox, Date line and all. Sent hours or days after, it would have arrived dated in the past:
+  filed far down the receiver's list, and a date long before the receiving time is a thing spam filters count
+  against a mail. `EumailSendLater.freshDate` (one more one-line edit in the send pass, "a mail that waited is
+  dated when it goes") gives a mail that waited the time it is really sent, as Gmail does for its own
+  scheduled mails. The person's "hide the time zone" choice is kept. Only the copy handed to the server is
+  changed; the copy in the phone's own Sent folder may still show the time it was written. Not yet run on a
+  phone. (The desktop's send later builds the mail afresh at its time, so its date was always right; checked.)
+- **Checked and found ordinary, desktop** (`ui_test.py`, new check on every mail its stand-in server receives:
+  a new mail with a file, a reply, a scheduled mail): From, To, Subject, Date, Message-ID, MIME-Version and
+  Content-Type each exactly once; the Message-ID Thunderbird's own, at the sender's domain; the date the time
+  of sending; no header of ours (`X-Eumail-Send-At` stays on the draft and never leaves), no Bcc, no
+  Thunderbird-internal line; HTML never without its plain-text twin; nothing of the composer's own markup in
+  the HTML; no over-long line; replies carry In-Reply-To and References. The mail is built and sent by
+  Thunderbird's own send code (§10.6), so encoding and structure are Thunderbird's.
+- **Checked and found ordinary, phone** (read in the source, not run): the mail is built by upstream's
+  `MessageBuilder`, untouched by the layer: `User-Agent: Thunderbird for Android` (the layer never renamed that
+  text), a Message-ID at the sender's domain, no default signature, nothing added by eumail. The name "eumail"
+  goes only to the person's own IMAP server as the client's name (IMAP ID), never into a mail. Undo send holds
+  a mail 10 seconds, which changes nothing a receiver could tell.
+- **What stays the person's own doing:** many recipients, link-heavy text, a From address that is not the
+  account's own (an identity added by hand whose domain does not allow the sending service) can still be
+  judged by a filter, in eumail as in any mail program.
+
+
+## 16. Round 2026-12-07 (evening): the split as the person left it; no pane unasked
+
+Jim, after opening eumail in eubrowser: the compose pane "randomly popped up … when i never hit the new button",
+and "the width of the email list vs selected mail area was way wack compared to where id last left it. i raised this
+as an issue once already … the problem was not fixed".
+
+- **The split.** He was right that it was not fixed: the round of 2026-12-04 (`EumailPanes.sys.mjs`) only made sure no
+  pane ran past the window's edge. The cause of a split that is not the one he left is elsewhere: Thunderbird keeps
+  the folders' and the mail's widths as pixels (his: folders 168, mail 1014) and gives the list what is left. Set in
+  one size, that is another split in every other size, and eumail is opened in many (its own window, a tab of
+  eubrowser, another screen). Now what is on screen when a splitter is let go is kept as shares of the tab's width
+  (`eumail.panes.shape`) and laid again at load and at every change of width. Thunderbird's own saved pixels are still
+  written only by Thunderbird. Before the first drag there is no share: Thunderbird's pixels stand unless they leave
+  the list under a fifth of the tab, in which case the first proportions are used. **One drag is needed once** for
+  eumail to know his split. `ui_test.py`: shares hold at 1300, 1000 and 1150; kept pixels from a large window do not
+  crush the list in a smaller one; a splitter let go is kept and laid in another size.
+- **The pane that opened by itself. Not reproduced; the cause is the likeliest one, not a proven one.** Nothing in
+  eumail opens a pane at start (no draft is reopened, the launcher passes no compose request). The one unasked way is
+  Gmail's single key `c` reaching eumail's window: as a tab of eubrowser the keyboard can be in eumail's window while
+  the person types for eubrowser. Now, while lent, single keys act only once eumail itself was touched since the
+  keyboard came to it (a click in it, or arrows/Tab/Page/Home/End/Enter), and until then they are swallowed (they
+  would otherwise fall to Thunderbird's own single keys, which mark mails read). A held key never repeats a command.
+  In eumail's own window nothing changes. If a pane opens unasked again, it is something else: what was on screen
+  and what was typed just before is what to note.
+
+
+## 17. Round 2026-12-08 (phone): never a lone Outbox without a word; Thunderbird for Android's common complaints; Drafts quiet; Reply and Reply all side by side
+
+Jim, from his phone: "eumail mobile I just see outbox, no actual mail, something buggy?"; "generally do a research and
+improvement pass for common thunderbird complaints"; of Drafts, "shouldnt be orange like its a new notifs"; "the reply and
+reply all buttons should be visible side by side both are equally important".
+
+**Nothing below was seen on a phone.** His phone was not looked at; the cause of his lone Outbox is read from the source,
+and which of the ways into that state was his is not known.
+
+### 17.1 "I just see outbox": what the source says
+
+- **Why it is the Outbox that shows.** A new account has one folder of its own making, the local Outbox
+  (`AccountCreator`: `createSpecialLocalFolders`); every other folder, the Inbox too, exists only once the folder list
+  has been fetched from the server (`refreshFolderListBlocking`, right after). The mail screen opens the account's
+  Inbox, and with no Inbox falls back to the Outbox: upstream's own comment in `DefaultFolderProvider` reads "Until the
+  UI can handle the case where no remote folders have been fetched yet, we fall back to the Outbox". The drawer lists
+  the account's folders, so it lists one. With a single account the unified inbox is switched off
+  (`UnifiedInboxConfigurator`), so there is nothing else to land on. In the Outbox, pulling down does nothing
+  (`isPullToRefreshAllowed` is false there); the ways out are the drawer's refresh button and the 15-minute check.
+- **Where the reason goes.** `MessagingController.refreshFolderListSynchronous`:
+  - nothing to sign in with (no password kept, or a provider sign-in that was never done): the fetch is skipped, and a
+    system notification "Authentication failed" is posted;
+  - the server refuses the sign-in: the same notification, without the server's words;
+  - anything else (no network at that moment, the server closing the connection, a server error): **the log only**.
+  In the release build the in-app notices upstream is building are off (`display_in_app_notifications` false), so the
+  notification is the only word, and it is seen only if notifications are allowed for the app (Android 13+ asks; a
+  "no" is silent). So the app can sit on an empty Outbox with no explanation anywhere on screen. That is the fault.
+- **How an account gets there.** Account setup checks the password with the server before the account is made
+  (`BaseServerValidationViewModel`: "Authentication error" with the server's message), so a wrong password stops setup
+  and makes no account. That leaves, in likelihood order as far as reading goes:
+  1. an account **brought in** rather than set up: Thunderbird's settings file, or the QR code from the desktop
+     ("Export for Mobile"). A file carries no passwords; a Gmail account from the desktop arrives set to Google's
+     own sign-in, which eumail cannot do until its own OAuth clients exist (§10.1; `oauth-clients.properties` is still
+     empty). Such an account is skipped at every fetch (`isAuthenticationProblem`): Outbox only, for good.
+     The import screens themselves were not traced step by step;
+  2. the fetch right after setup failing for a reason that is not the password (network, the server) with the next
+     15-minute checks failing too, or not yet run;
+  3. a password that worked at setup and was since withdrawn (an app password deleted in the Google account).
+- **Ruled out by reading:** the folder display mode (new accounts show every folder but "second class",
+  `FolderMode.NOT_SECOND_CLASS`; a fetched Inbox is always shown); push or the timer being off (the folder list is
+  fetched by setup itself, and every check fetches it again when it is missing; the default is every 15 minutes);
+  Android's background limits (they delay later mail, not the fetch setup makes on screen); the unified inbox being
+  hidden (it is, with one account, but the account's own Inbox takes its place when there is one).
+- **At the password field** nothing said that Google takes only an app password: setup's password step and the
+  server settings screens showed a bare field.
+
+### 17.2 What eumail does now (laid on THUNDERBIRD_25_0)
+
+- **The mail screen says it** (`EumailSignIn` in legacy/core keeps what happened, `EumailSignInNotice` in
+  legacy/ui/legacy shows it): under the top bar, above the mail, while any account cannot sign in or has never fetched
+  its folders: "Couldn't sign in to <account>: <the server's words>" (or "eumail has nothing to sign in to <account>
+  with…", or "Couldn't fetch the folders of <account>: <words>. Only the Outbox is shown until that works."), with
+  **Check password** (upstream's own incoming-server settings for that account), **Try again** (upstream's folder
+  fetch, then a mail check; "Trying…" until it answers) and **Not now** (put aside until eumail is next started).
+  For a Gmail account with a password it says once: "Google only takes an app password here, not the account's usual
+  one. It is made at Google account › Security › 2-Step Verification › App passwords." Yahoo, AOL, iCloud, Fastmail:
+  an app password, made in the account's security settings. Microsoft: no password is taken at all and eumail cannot
+  yet sign in on Microsoft's page. An account set to a provider's own sign-in: set Authentication to "Normal password"
+  under Check password. No link is opened; a server's words that hold an address are plain text; all of it can be
+  selected and copied. The line goes when a fetch or a sign-in works. What is kept: per account, the kind of trouble,
+  when, the words (`eumail_sign_in`, this app's own settings file), so it is still said after a restart.
+- **At the password field** (`EumailAppPasswordHint`, feature/account/server/settings): the same sentence under the
+  password in account setup's password step and in the incoming and outgoing server settings, whenever the server is
+  Google's (by host, so Google Workspace domains too, or by a gmail.com / googlemail.com address), one of the
+  app-password providers, or Microsoft's. Nothing for any other server.
+- **Upstream code changed:** MessagingController +5 lines (one each: nothing to sign in with, the folder list failed,
+  the folder list was fetched, a sync was refused, a sign-in worked); IncomingFormItems +1, OutgoingFormItems +1,
+  AccountAutoDiscoveryContent +4 (one call). The notice is attached from the line MessageHomeActivity already had.
+  Nothing above "a few lines" in any one file.
+- **Not done:** signing in to Google or Microsoft without a password still waits for Jim's OAuth clients (§10.1).
+  An account brought in from the desktop by QR code is therefore told what to do, not mended. A second account's
+  trouble shows after the first one's is solved or put aside (one line at a time).
+
+### 17.3 Common complaints about Thunderbird for Android, ranked (searched 2026-12-08)
+
+Sources read: Thunderbird's blog (mobile progress reports, April and July 2026), its Android roadmap, its own
+support-report dashboards (which count the themes of Play Store reviews each month), GitHub issues of
+thunderbird/thunderbird-android by comments and reactions. Reddit, support.mozilla.org question pages and Mozilla
+Connect refused automated reading, so anything from them is from search snippets only. The order follows Thunderbird's
+own Play-review counts first, then GitHub. Earlier research on the same ground: `docs/research/THUNDERBIRD_VS_GMAIL.md`
+§2 and §10.17's table.
+
+| # | Complaint | Evidence | eumail |
+|---|---|---|---|
+| 1 | New mail is late or never announced; it shows only when the app is opened | Top Play theme every month (51 mentions May 2026, 40 November); "our users' biggest pain point" (blog); #8434 #9239 #8751 #7839 #9326 #9402 | **Partly handled before** (push on for a new IMAP account's Inbox, the drawer's line, §10.21). **Fixed now:** the line says when notifications are off; "How new mail arrives" names notifications off and battery saving, each with the button to Android's own page. The sync code itself is upstream's |
+| 2 | Push is hard to set up: off by default, per folder, battery optimisation | Blog July 2026 ("has to change"); the dashboards blame phone makers' battery management | **Handled before** (on by default, one dialog); battery row **now** |
+| 3 | Switching accounts and folders takes more taps since the side rail went | #9568 (79 comments, open), #10161 | Not a small change (the drawer's structure); upstream is reworking it. Planned: nothing yet |
+| 4 | No calendar | Top wish on Mozilla Connect; second Play theme November 2026 | Not ours to fix (upstream "exploring") |
+| 5 | No spam filter, no filters | 8–11 Play mentions a month | Not ours to fix; Gmail filters on its servers |
+| 6 | Crashes and things broken after big updates | Lowest-rated Play theme (1.8 stars); #9737 #9567 #10486 #10889, mostly closed | eumail takes a release only when it is re-laid and built here (fetch.sh at a tag); nothing more to do in a layer |
+| 7 | Font size settings removed | #9709 (open), #9674 #9531 | **For Jim:** the old settings are still in the source behind upstream's flag `disable_font_size_config`; one line in the flag catalogue would bring them back, untested since upstream turned them off. Not done |
+| 8 | Sign-in and sending failures, Microsoft most | #9160 #9934 #10372 #10787; Gmail #8736 | **Fixed now** as far as saying it goes (§17.2). Signing in without a password waits for §10.1 |
+| 9 | Bringing accounts over from the desktop (QR, settings file) fails | #8520 (100 comments), #10347 | Not mended; in eumail such an account now says why it shows nothing (§17.2). Planned with §10.1 |
+| 10 | Writing is plain text only; signature editing | #1745 #8867 #8841 | Not possible in a layer (upstream's editor). Line breaks: see below |
+| 11 | Folders cannot be made, renamed or deleted | #1389 #10079 | Not ours to fix |
+| 12 | Dark theme, and read against unread in the list | #8448 (closed), #9688 #9684 | Dark by default in the family's tones (§10.19); **not checked on a phone** |
+| 13 | Delete: no undo, only a confirmation | #624 (open since 2015) | **Handled before** (every delete waits 10 s behind "Deleted · Undo", §10.21) |
+| 14 | No Gmail labels | #769 | Not possible in a layer cheaply |
+| 15 | A conversation stops at the folder; own replies missing | #735 | Not possible in a layer cheaply |
+| 16 | No send later, no undo send | #688 | **Handled before** (§10.21) |
+| 17 | Attachments and inline pictures awkward | #10989 #9450 | Not ours to fix (upstream's message view, phase 2 "2027") |
+| 18 | No Exchange, S/MIME, JMAP | #1003 #3272 | Not ours to fix |
+| – | Reply all behind a chooser | #3738 (open) | **Fixed now** (§17.4) |
+
+Looked for and **not found as a common complaint**: a missing "last checked" time, the standing "waiting for new
+emails" notification, app-password confusion, pictures not loading, a default "Sent from" signature, wrong unread
+counts, snooze, battery drain. An account showing only the Outbox turned up in search snippets of support threads
+that could not be opened, said there to follow a failed sign-in.
+
+Checked in the source for this round, no change needed: **line breaks when a mail is sent** (the desktop composer's
+fault of the same day): the phone's composer is a plain text field; sent as HTML (the default) the text goes through
+`TextToHtml` (each line break becomes `<br>`, pinned by upstream's `HtmlConverterTest`) beside the plain text as typed;
+sent as plain text it goes as typed (`MessageBuilderTest`'s body has a line break). Read, not run: upstream's unit
+tests need test libraries that are not in the offline cache. **Signature:** none by default (no "Sent from…").
+**Remote pictures:** never loaded unasked (upstream's default, a privacy choice) with upstream's "Show pictures" on
+the mail; left. **Conversations:** on by default upstream. **Swipes:** right archives (§10.18).
+
+### 17.4 Drafts, and Reply beside Reply all
+
+- **Drafts.** The phone's drawer never had the desktop's amber pill: every folder's figure is plain text in the row's
+  own colour (`NavigationDrawerItemBadge`), and the figure is the folder's unread count, so drafts written on the
+  phone (saved as read) show none. A draft made elsewhere and still unread did show like new mail in the Inbox. Now
+  Drafts' figure is its own (`EumailQuietBadge`, the drawer module): the muted tone, the smaller label type, no dot,
+  no star figure, the same whether the row is selected or not. FolderListItem +1 line. Not changed: the home-screen
+  "unread" widget, which shows a red pill for whatever folder the person points it at (upstream's; pointing it at
+  Drafts is the person's own choice). The account list's coloured unread figure is the account's total, not Drafts'.
+- **Reply and Reply all.** Upstream's mail header has one reply button; with several recipients a tap opens a sheet
+  asking which, and with one recipient Reply all is offered nowhere. Now a second button stands to its right, the same
+  48 dp box, padding and touch feedback: **Reply · Reply all**, on every mail that can be answered (one recipient
+  too), each acting at once (`EumailReplyButtons`, legacy/ui/legacy; MessageHeader.java +2 lines, MessageViewFragment
+  1 line changed so the header's Reply no longer asks). A mail with nobody to answer shows neither, as upstream. The ⋮
+  menu is upstream's. The date and names beside them have 48 dp less room.
+
+### 17.5 Files, checks, what was not verified
+
+Layer files (laid by apply.py "3g"…"3i"): `EumailSignInFacts.kt` (mail/common, plain Kotlin), `EumailSignIn.kt`
+(legacy/core), `EumailSignInNotice.kt` + `res-ui/layout/eumail_signin_notice.xml` + `eumail_signin_strings.xml`
+(legacy/ui/legacy), `EumailAppPasswordHint.kt` + `res-server/…/eumail_hint_strings.xml` (feature/account/server/settings),
+`EumailReplyButtons.kt` + `eumail_ids.xml` (legacy/ui/legacy), `EumailQuietBadge.kt` (the drawer), `EumailCheckLine.kt`
+and its texts (grown). Texts in en, de, fr, ja.
+
+**Checked on this computer (2026-12-08):**
+- `eumail/android/tests/signin_test.sh`: 25 passed (which servers want an app password, the words shown, what is kept);
+  plain Kotlin, nothing asked of any server. `translate_test.sh` still passes (75 + 12).
+- `apply.py` lays all of it on THUNDERBIRD_25_0; a second run leaves the tree identical.
+- Offline, JDK 21, heap held to 4 GB: `:mail:common:compileKotlin`, `:legacy:core:compileReleaseJavaWithJavac`,
+  `:feature:account:server:settings:compileReleaseKotlin`, `:feature:account:setup:compileReleaseKotlin`,
+  `:feature:navigation:drawer:dropdown:compileReleaseKotlin`, `:legacy:ui:legacy:compileReleaseJavaWithJavac`, the three
+  changed modules' `verifyReleaseResources`, and `:app-thunderbird:compileFossReleaseKotlin` +
+  `processFossReleaseResources`: all pass.
+
+**Not done, not verified:**
+- **The app was not assembled** (`build.sh` not run): the computer had 5.5 GB free with its swap full and another
+  session's build running, and the last step of Thunderbird's build (shrinking) wants more than that.
+  `eumail/android/out/eumail.apk` is still the build of 2026-12-07, **without this round**.
+- Never run, never seen on a phone: the notice's place under the top bar (also in the two-pane layout), its text
+  with a real server's words, Try again, the second reply button's place in the header on a narrow screen, the Drafts
+  figure, the two new rows of "How new mail arrives".
+- No real account was signed in to and no server was asked anything: what Gmail's server actually says to a usual
+  password is not known here (the notice shows whatever it says).
+- Whether Mozilla's settings list for gmail.com still offers a password at all (if it lists only Google's own
+  sign-in, setup goes to its manual screens, where the line under the password field appears once the server name is
+  imap.gmail.com). Not looked up: no outside service is asked from this computer.
+- The German, French and Japanese texts were written here and not read by a speaker.

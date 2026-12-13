@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the mail screen says when an account cannot sign in or never fetched its folders (layer/kotlin/EumailSignInNotice.kt; docs/EUMAIL.md §17). %1$s the account, %2$s the server's own words (ja). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_signin_failed">%1$s にサインインできませんでした: %2$s</string>
+    <string name="eumail_signin_failed_plain">%1$s にサインインできませんでした</string>
+    <string name="eumail_signin_missing">%1$s にサインインするための情報がありません（パスワードが保存されていません）。メールを取得できません</string>
+    <string name="eumail_signin_never">%1$s のフォルダーはまだ取得されていないため、送信トレイだけが表示されています</string>
+    <string name="eumail_signin_never_words">%1$s のフォルダーを取得できませんでした: %2$s。取得できるまで送信トレイだけが表示されます。</string>
+    <string name="eumail_signin_no_folders">解決するまで送信トレイだけが表示されます。</string>
+    <string name="eumail_signin_gmail">Google はここではアプリ パスワードのみ受け付けます（アカウントの通常のパスワードは使えません）。Google アカウント › セキュリティ › 2 段階認証プロセス › アプリ パスワード で作成します。</string>
+    <string name="eumail_signin_app_password">このプロバイダーはここではアプリ パスワードのみ受け付けます（通常のパスワードは使えません）。プロバイダーのサイトのアカウントのセキュリティ設定で作成します。</string>
+    <string name="eumail_signin_microsoft">Microsoft はメール アプリからのパスワードを受け付けなくなりました。eumail はまだ Microsoft のサインイン ページに対応していません。</string>
+    <string name="eumail_signin_oauth">このアカウントはプロバイダーのページでサインインする設定ですが、eumail はまだ対応していません。「パスワードを確認」で認証を「通常のパスワード認証」にしてください。</string>
+    <string name="eumail_signin_check">パスワードを確認</string>
+    <string name="eumail_signin_retry">再試行</string>
+    <string name="eumail_signin_trying">試行中…</string>
+    <string name="eumail_signin_hide">あとで</string>
+</resources>

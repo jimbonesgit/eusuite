@@ -334,6 +334,12 @@ class LogViewModel @Inject constructor(
                     gridUnit = gridUnit,
                     roomOwnedMetricIds = roomOwnedMetricIds,
                     dayOffsetMs = dayOffset,
+                    // the record's week start was collected here and never handed on
+                    weekStartDay = when (weekStartDay.value) {
+                        "SUN" -> java.util.Calendar.SUNDAY; "TUE" -> java.util.Calendar.TUESDAY; "WED" -> java.util.Calendar.WEDNESDAY
+                        "THU" -> java.util.Calendar.THURSDAY; "FRI" -> java.util.Calendar.FRIDAY; "SAT" -> java.util.Calendar.SATURDAY
+                        else -> java.util.Calendar.MONDAY
+                    },
                 ).copy(
                     // The annotation count is a COUNT of rows this screen
                     // already observes separately; the source above leaves

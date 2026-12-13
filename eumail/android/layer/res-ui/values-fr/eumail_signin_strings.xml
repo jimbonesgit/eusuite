@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the mail screen says when an account cannot sign in or never fetched its folders (layer/kotlin/EumailSignInNotice.kt; docs/EUMAIL.md §17). %1$s the account, %2$s the server's own words (fr). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_signin_failed">Connexion à %1$s impossible : %2$s</string>
+    <string name="eumail_signin_failed_plain">Connexion à %1$s impossible</string>
+    <string name="eumail_signin_missing">eumail n\'a rien pour se connecter à %1$s (aucun mot de passe enregistré) : son courrier ne peut pas être relevé</string>
+    <string name="eumail_signin_never">Les dossiers de %1$s n\'ont pas encore été relevés : seule la boîte d\'envoi est affichée</string>
+    <string name="eumail_signin_never_words">Impossible de relever les dossiers de %1$s : %2$s. Seule la boîte d\'envoi est affichée d\'ici là.</string>
+    <string name="eumail_signin_no_folders">D\'ici là, seule la boîte d\'envoi est affichée.</string>
+    <string name="eumail_signin_gmail">Google n\'accepte ici qu\'un mot de passe d\'application, pas le mot de passe habituel du compte. Il se crée dans Compte Google › Sécurité › Validation en deux étapes › Mots de passe des applications.</string>
+    <string name="eumail_signin_app_password">Ce fournisseur n\'accepte ici qu\'un mot de passe d\'application, pas le mot de passe habituel du compte. Il se crée dans les réglages de sécurité du compte, sur le site du fournisseur.</string>
+    <string name="eumail_signin_microsoft">Microsoft n\'accepte plus les mots de passe venant d\'applications de courrier, et eumail ne sait pas encore se connecter par la page de Microsoft.</string>
+    <string name="eumail_signin_oauth">Ce compte est réglé pour se connecter par la page du fournisseur, ce qu\'eumail ne sait pas encore faire pour lui. Sous « Vérifier le mot de passe », choisir l\'authentification « Mot de passe normal ».</string>
+    <string name="eumail_signin_check">Vérifier le mot de passe</string>
+    <string name="eumail_signin_retry">Réessayer</string>
+    <string name="eumail_signin_trying">Nouvel essai…</string>
+    <string name="eumail_signin_hide">Pas maintenant</string>
+</resources>

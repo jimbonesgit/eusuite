@@ -81,6 +81,16 @@ private class OpenBook(val book: Epub, val id: String) {
     val lengths: IntArray by lazy { IntArray(book.chapters.size) { book.chapters[it].text.length } }
     val total: Int by lazy { lengths.sum().coerceAtLeast(1) }
     fun percent(ch: Int, off: Int): Int = ((lengths.take(ch).sum() + off).toLong() * 100 / total).toInt().coerceIn(0, 100)
+    /**
+     * HOW FAR A PAGE IS (2026-12-08, second pass): where it starts, but THE BOOK'S LAST PAGE IS 100%. A page
+     * was only ever counted by its start, so a book read to its last page stood at 97% or so on the shelf and
+     * in the reader for good: a figure that said "not finished" of a finished book.
+     */
+    fun percent(page: Page): Int {
+        val lastOfChapter = pages[page.chapter]?.pages?.let { page.index >= it.lastIndex } ?: false
+        val nothingAfter = (page.chapter + 1 until lengths.size).all { lengths[it] == 0 }
+        return if (lastOfChapter && nothingAfter) 100 else percent(page.chapter, page.start)
+    }
     val images = HashMap<String, androidx.compose.ui.graphics.ImageBitmap?>()
 }
 
@@ -179,7 +189,7 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
         LaunchedEffect(pos) {
             val p = pos ?: return@LaunchedEffect
             val page = ob.pages[p.chapter]?.pages?.getOrNull(p.page) ?: return@LaunchedEffect
-            withContext(Dispatchers.IO) { store.savePlace(ob.id, p.chapter, page.start, ob.percent(p.chapter, page.start)) }
+            withContext(Dispatchers.IO) { store.savePlace(ob.id, p.chapter, page.start, ob.percent(page)) }
         }
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
@@ -210,7 +220,7 @@ private fun Reading(ob: OpenBook, store: Store, onClose: () -> Unit) {
 
         val footStyle = TextStyle(color = look.muted, fontSize = 11.sp)
         fun foot(page: Page?): androidx.compose.ui.text.TextLayoutResult? = page?.let {
-            footMeasurer.measure(AnnotatedString("${ob.percent(it.chapter, it.start)}%"), footStyle)
+            footMeasurer.measure(AnnotatedString("${ob.percent(it)}%"), footStyle)
         }
 
         fun highlightAt(page: Page, p: Offset): Annotation? {
@@ -436,7 +446,7 @@ private fun ReaderBars(ob: OpenBook, pos: Pos?, store: Store, onClose: () -> Uni
         Spacer(Modifier.weight(1f))
         Surface(color = colors.surface, tonalElevation = 2.dp) {
             val page = pos?.let { ob.pages[it.chapter]?.pages?.getOrNull(it.page) }
-            var pct by remember(page) { mutableStateOf(page?.let { ob.percent(it.chapter, it.start) }?.toFloat() ?: 0f) }
+            var pct by remember(page) { mutableStateOf(page?.let { ob.percent(it) }?.toFloat() ?: 0f) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Slider(pct, { pct = it }, Modifier.weight(1f), valueRange = 0f..100f, onValueChangeFinished = { onPercent(pct.toInt()) })
                 Spacer(Modifier.width(12.dp))

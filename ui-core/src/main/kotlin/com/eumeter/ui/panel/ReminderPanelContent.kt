@@ -191,7 +191,6 @@ fun ReminderPanelContent(
             // THE PREVIEW — one line per reminder, the to-do tile's shape:
             // dot, words, and when it next fires at the right. Rows scroll
             // when the list outgrows the panel.
-            val dayFmt = remember { SimpleDateFormat("EEE HH:mm", Locale.US) }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 items.take(PREVIEW_MAX_LINES).forEachIndexed { index, item ->
                     val hasTime = item.schedules.isNotEmpty()
@@ -236,7 +235,10 @@ fun ReminderPanelContent(
                             !item.armed    -> "off"
                             nextAt != null ->
                                 if (nextAt - now < 24 * 3_600_000L) com.eumeter.look.EuClock.time(timeFmt.format(Date(nextAt)))
-                                else if (com.eumeter.look.EuClock.hidden) SimpleDateFormat("EEE", Locale.US).format(Date(nextAt)) else dayFmt.format(Date(nextAt))
+                                // the day's own word: a weekday within the week, the date beyond it (ringDayWord)
+                                else (ringDayWord(nextAt, now) ?: SimpleDateFormat("EEE", Locale.US).format(Date(nextAt))).let { day ->
+                                    if (com.eumeter.look.EuClock.hidden) day else day + " " + timeFmt.format(Date(nextAt))
+                                }
                             else           -> "—"
                         }
                         if (right.isNotEmpty()) Text(
@@ -267,8 +269,10 @@ fun ReminderPanelContent(
 }
 
 /** "9h 12m" / "42m" / "under a minute" — coarse on purpose. */
-private fun formatWaitShort(ms: Long): String {
-    val mins = (ms / 60_000L).coerceAtLeast(0L)
+internal fun formatWaitShort(ms: Long): String {
+    // MINUTES ROUNDED UP (2026-12-08, second pass), so the wait and the clock agree: at 23:28:30, 07:00 is
+    // 7h 32m off by the clock on the wall (23:28 + 7h 32m), and cut off it read 7h 31m. Under a minute stays so.
+    val mins = if (ms < 60_000L) 0L else (ms + 59_999L) / 60_000L
     return when {
         mins >= 24 * 60L -> "${mins / (24 * 60)}d ${(mins % (24 * 60)) / 60}h"
         mins >= 60L      -> "${mins / 60}h ${mins % 60}m"

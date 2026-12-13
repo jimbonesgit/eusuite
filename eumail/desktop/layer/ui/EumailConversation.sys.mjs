@@ -653,7 +653,9 @@ export class ConversationView {
     this.older.style.order = 3;
     this.foot.style.order = n * 2 + 10;
     const newest = this.newest();
-    this.foot.querySelector('[data-cmd="cmd_replyall"]').hidden = !newest || (newest.mime2DecodedRecipients + newest.ccList).split("@").length <= 2;
+    // Reply and Reply all stand side by side on every mail (Jim, 2026-12-08: "both are equally important,
+    // shouldn't prioritise one"). Reply all used to be hidden when the mail had one recipient.
+    this.foot.querySelector('[data-cmd="cmd_replyall"]').hidden = !newest;
     for (const b of this.foot.children) if (b.dataset.cmd == "cmd_reply") b.textContent = newest && !mine(newest) ? "Reply to " + nameFrom(newest.mime2DecodedAuthor) : "Reply";
   }
   card(hdr) {
@@ -678,8 +680,9 @@ export class ConversationView {
     c.date = el("time", { class: "ec-date", title: when(hdr, true) }); c.date.textContent = when(hdr);
     c.star = this.button("ec-i-star", "Star", () => star([c.hdr], !c.hdr.isFlagged));
     c.reply = this.button("ec-i-reply", "Reply", () => compose(this.top, c.hdr, "cmd_reply"));
+    c.replyAll = this.button("ec-i-replyall", "Reply all", () => compose(this.top, c.hdr, "cmd_replyall"));
     c.more = this.button("ec-i-more", "More", (e, b) => this.menu(b, c.hdr));
-    c.el.append(av, main, clip, c.date, c.star, c.reply, c.more);
+    c.el.append(av, main, clip, c.date, c.star, c.reply, c.replyAll, c.more);
     c.main = main;
     const flip = () => {
       if (isDraft(c.hdr)) return compose(this.top, c.hdr, "cmd_editDraftMsg");

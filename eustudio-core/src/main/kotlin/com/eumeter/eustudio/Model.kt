@@ -127,13 +127,15 @@ data class DrumInstrument(
 data class Track(
     val id: String,
     val name: String,
-    /** The id of the instrument that plays it. */
+    /** The id of the instrument that plays it; empty for a track that has none and plays only the recordings placed on it. */
     val instrument: String,
     val gain: Double = 1.0,
     val pan: Double = 0.0,
     val mute: Boolean = false,
     val solo: Boolean = false,
     val extra: Extra = emptyMap(),
+    /** What its sound passes through, in order, before its gain and pan (Effects.kt). */
+    val effects: List<Effect> = emptyList(),
 )
 
 /** A pattern placed on a track's timeline. */
@@ -144,6 +146,26 @@ data class Placement(
     val at: Double,
     /** How long it plays, in beats: longer than the pattern repeats it, shorter cuts it. None is the pattern once. */
     val length: Double? = null,
+    val extra: Extra = emptyMap(),
+)
+
+/**
+ * A recording placed on a track's timeline and played as itself (not at a
+ * pitch, as a sampler plays one): a voice, a guitar, a take from the
+ * microphone. It goes through its track's effects, gain and pan with
+ * whatever else the track plays.
+ */
+data class Clip(
+    val track: String,
+    /** The WAV file, a path inside the project folder ("samples/take-1.wav"). */
+    val file: String,
+    /** Where it starts, in beats from the start of the piece. */
+    val at: Double,
+    /** Where in the recording playing begins, in seconds: what is before it has been trimmed away (the file is untouched). */
+    val start: Double = 0.0,
+    /** How much of the recording plays, in seconds. */
+    val length: Double,
+    val gain: Double = 1.0,
     val extra: Extra = emptyMap(),
 )
 
@@ -167,6 +189,10 @@ data class Project(
     /** By id, from `instruments/<id>.json` and `patterns/<id>.json`. */
     val instruments: Map<String, Instrument> = emptyMap(),
     val patterns: Map<String, Pattern> = emptyMap(),
+    /** What the whole mix passes through, in order, before the master gain and its ceiling (`master.effects`). */
+    val masterEffects: List<Effect> = emptyList(),
+    /** The recordings placed on the timeline. */
+    val clips: List<Clip> = emptyList(),
 ) {
     /** A bar's length in beats (quarter notes): 4 in 4/4, 3 in 3/4 and in 6/8. */
     val barBeats: Double get() = beatsPerBar * 4.0 / beatUnit
@@ -174,8 +200,11 @@ data class Project(
     /** How long a placement plays, in beats. */
     fun lengthOf(p: Placement): Double = p.length ?: patterns[p.pattern]?.length ?: 0.0
 
-    /** Where the last placement ends, in beats. */
-    val endBeats: Double get() = arrangement.maxOfOrNull { it.at + lengthOf(it) } ?: 0.0
+    /** How long a recording on the timeline plays, in beats (its length is in seconds: it does not stretch with the tempo). */
+    fun beatsOf(c: Clip): Double = c.length * tempo / 60.0
+
+    /** Where the last placement or recording ends, in beats. */
+    val endBeats: Double get() = maxOf(arrangement.maxOfOrNull { it.at + lengthOf(it) } ?: 0.0, clips.maxOfOrNull { it.at + beatsOf(it) } ?: 0.0)
 
     fun track(id: String?): Track? = tracks.firstOrNull { it.id == id }
 }

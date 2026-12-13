@@ -270,11 +270,34 @@ private fun GoalReadout(expr: GoalExpr?, owner: GoalOwner, result: ((GoalExpr) -
     }
 }
 
+/** The percent an UNMET goal prints: rounded, and never 100 (it is not met). */
+fun unmetPercent(progress: Float): Int = (progress.coerceIn(0f, 1f) * 100).roundToInt().coerceAtMost(99)
+
+/**
+ * A level (0..1) as the whole percent printed beside it: 100 only when full and 0 only when empty
+ * (2026-12-08, second pass: the information tile and the look editor read "100%" at 99.6%, of a goal not met).
+ */
+fun levelPercent(level: Float): Int {
+    val l = level.coerceIn(0f, 1f)
+    return when {
+        l >= 1f -> 100
+        l <= 0f -> 0
+        else -> (l * 100).roundToInt().coerceIn(1, 99)
+    }
+}
+
+/**
+ * How much of the bar is drawn. A met goal is a full bar: the level handed in may be the DIMMED colour level
+ * (0.85 for "met over its window, not done today"), and the dim is a colour, never a length
+ * (2026-12-08, second pass: a met goal drew an 85% bar beside "Met").
+ */
+fun goalBarFraction(met: Boolean, saturation: Float): Float = if (met) 1f else saturation.coerceIn(0f, 1f)
+
 /** Met or not, and how far along: a word and a small bar. */
 @Composable
 fun GoalNowBar(met: Boolean, saturation: Float, modifier: Modifier = Modifier, words: Boolean = true) {
     val c = MaterialTheme.colorScheme
-    val at = saturation.coerceIn(0f, 1f)
+    val at = goalBarFraction(met, saturation)
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.then(if (words) Modifier.weight(1f) else Modifier.fillMaxWidth()).height(6.dp).clip(RoundedCornerShape(50)).background(c.surfaceContainerHighest)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(at).clip(RoundedCornerShape(50)).background(if (met) c.primary else c.primary.copy(alpha = 0.55f)))
@@ -282,7 +305,8 @@ fun GoalNowBar(met: Boolean, saturation: Float, modifier: Modifier = Modifier, w
         if (words) {
             Spacer(Modifier.width(10.dp))
             Text(
-                if (met) "Met" else "Not met yet · ${(at * 100).roundToInt()}%",
+                // A goal that is not met never reads 100%: 99.5% and up rounded to it (2026-12-08).
+                if (met) "Met" else "Not met yet · ${unmetPercent(at)}%",
                 style = MaterialTheme.typography.labelMedium, color = if (met) c.primary else c.onSurfaceVariant,
             )
         }

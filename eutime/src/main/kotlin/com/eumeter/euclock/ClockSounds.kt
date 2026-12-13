@@ -49,7 +49,7 @@ object ClockSounds : RingSoundLibrary {
      * random, the phone's default, a phone sound, an older eumeter — as it is.
      */
     fun carry(ctx: Context, sound: String): String? {
-        if (sound.isBlank() || sound == com.eumeter.ui.phone.AlarmSounds.SYSTEM) return sound
+        if (sound.isBlank() || sound == com.eumeter.ui.phone.AlarmSounds.SYSTEM || sound == com.eumeter.ui.phone.AlarmSounds.TIMER || sound == com.eumeter.ui.phone.AlarmSounds.RANDOM_NAMED) return sound
         if (!Eumeter.keepsSounds(ctx)) return sound
         val ref = SoundStore.parse(sound) ?: RingSoundStore.adopt(ctx, sound) ?: return sound
         return when {

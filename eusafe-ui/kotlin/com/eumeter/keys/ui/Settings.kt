@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.horizontalScroll
@@ -15,6 +17,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ImportExport
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -49,38 +56,100 @@ import com.eumeter.keys.core.VaultSession
 import kotlinx.coroutines.delay
 
 /**
- * Settings' front page: a row for each thing a person comes here to do,
- * named by what it does. Plain things one tap away; the depth is on the pages.
+ * SETTINGS, ORGANISED (F4, 2026-12-07; eu-look EuSettings, as euview's): a
+ * few groups under one search, each its own page. Every row is one that
+ * stood here before, with its words: the front page's six destinations, the
+ * theme and tones rows, "About this vault" and the removal. "This phone" and
+ * "Recovery" show their pages' own rows in place, so search can land on one;
+ * bringing in, export and Protect stay the flows they are, a row away.
+ * [pages] is held by the caller so a flow left from a group comes back to it.
  */
 @Composable
-fun SettingsScreen(model: LockModel, back: () -> Unit, go: (Route) -> Unit = {}) {
+fun SettingsScreen(
+    model: LockModel, back: () -> Unit, go: (Route) -> Unit = {},
+    pages: com.eumeter.look.EuSettingsState = com.eumeter.look.rememberEuSettingsState(),
+) {
     val p = model.platform
     val r = model.record ?: return
     var askForget by remember { mutableStateOf(false) }
-    Page("Settings", onBack = back) {
-        Column {
-            NavRow("This ${p.deviceWord}", if (p.quickNeedsSecret) "Passphrase, locking by itself, the clipboard" else "PIN, fingerprint, locking by itself, the clipboard") { go(Route.Device()) }
-            NavRow("Recovery", (if (r.wordsKept) "Your 24 words" else "Your 24 words: not written down yet") + ", the backup folder, testing your way back") { go(Route.Recovery) }
-            p.fillName?.let { name -> NavRow(name, (if (p.fillOn()) "On. " else "Off. ") + p.fillAbout) { go(Route.Fill()) } }
-            NavRow("Bring in passwords", "From 1Password, Bitwarden, a browser, or an eusafe export") { go(Route.Import()) }
-            NavRow("Export", "Take everything out: a file for another password manager, or an encrypted copy") { go(Route.Export) }
-            if (model.protect != null) NavRow("Protect", "Backups of eumeter, eumessages and euweather that only your 24 words open") { go(Route.Protect()) }
-        }
-        HorizontalDivider()
-        com.eumeter.look.EuThemeRow(device = p.deviceWord)
-        com.eumeter.look.EuTonesRow()
-        HorizontalDivider()
-        Fold("About this vault") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Hint("${counted(model.vault.live.size, "entry", "entries")}, ${model.vault.bin.size} deleted, ${counted(model.vault.versionCount, "saved version", "saved versions")}")
-                Hint("This vault's name in its files: ${r.keyId}. It tells one vault from another and is no secret.")
-                Hint("This ${p.deviceWord}'s name in the backup folder: ${r.deviceId} (it writes the file vault/${Layout.ownFile(r.deviceId)})")
+    // Back and Esc step out of a group's page (or a search) first, then leave the settings
+    PageBack { if (!pages.back()) back() }
+    val removeLabel = SettingsWords.removeLabel(p.deviceWord)
+    val words = SettingsWords.of(
+        device = p.deviceWord, typedOnly = p.quickNeedsSecret, quickLabel = p.quickSwitchLabel, fillName = p.fillName,
+        protect = model.protect != null, problems = model.vault.problems.isNotEmpty(),
+    )
+    val groups = listOfNotNull(
+        com.eumeter.look.EuSettingsGroup(
+            GROUP_DEVICE, "This ${p.deviceWord}",
+            if (p.quickNeedsSecret) "Passphrase, locking by itself, the clipboard" else "PIN, fingerprint, locking by itself, the clipboard",
+            Icons.Outlined.Lock,
+            words.getValue(GROUP_DEVICE),
+        ) { GroupColumn { DeviceBody(model, words = { go(Route.Words()) }) } },
+        com.eumeter.look.EuSettingsGroup(
+            GROUP_RECOVERY, "Recovery",
+            (if (r.wordsKept) "Your 24 words" else "Your 24 words: not written down yet") + ", the backup folder, testing your way back",
+            Icons.Outlined.Key,
+            words.getValue(GROUP_RECOVERY),
+        ) { GroupColumn { RecoveryBody(model, go) } },
+        p.fillName?.let { name ->
+            com.eumeter.look.EuSettingsGroup(
+                GROUP_FILL, name, (if (p.fillOn()) "On. " else "Off. ") + p.fillAbout, Icons.Outlined.Password,
+                words.getValue(GROUP_FILL),
+            ) {
+                // as the page's Back did: filling in was offered and answered, taken or not
+                androidx.compose.runtime.DisposableEffect(Unit) { onDispose { model.fillAnswered() } }
+                GroupColumn { p.ExtraSettings(model) }
             }
-        }
-        HorizontalDivider()
-        TextButton(onClick = { askForget = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-            IconLabel(Icons.Outlined.Delete, "Remove eusafe from this ${p.deviceWord}…")
-        }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            GROUP_MOVING, "Bring in and export",
+            "From another password manager, a file to take out" + (if (model.protect != null) ", backups of the family's apps." else "."),
+            Icons.Outlined.ImportExport,
+            words.getValue(GROUP_MOVING),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Bring in passwords") {
+                NavRow("Bring in passwords", "From 1Password, Bitwarden, a browser, or an eusafe export") { go(Route.Import()) }
+            }
+            com.eumeter.look.EuSettingAnchor("Export") {
+                NavRow("Export", "Take everything out: a file for another password manager, or an encrypted copy") { go(Route.Export) }
+            }
+            if (model.protect != null) com.eumeter.look.EuSettingAnchor("Protect") {
+                NavRow("Protect", "Backups of eumeter, eumessages and euweather that only your 24 words open") { go(Route.Protect()) }
+            }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            GROUP_LOOK, "Look", "Dark or light, tones.", Icons.Outlined.Palette,
+            words.getValue(GROUP_LOOK),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Theme") { com.eumeter.look.EuThemeRow(device = p.deviceWord) }
+            com.eumeter.look.EuSettingAnchor(com.eumeter.look.EuTones.LABEL) { com.eumeter.look.EuTonesRow() }
+        },
+        com.eumeter.look.EuSettingsGroup(
+            GROUP_VAULT, "This vault", "What it holds, its names, removing eusafe from this ${p.deviceWord}.", Icons.Outlined.Info,
+            words.getValue(GROUP_VAULT),
+        ) {
+            com.eumeter.look.EuSettingAnchor("About this vault") {
+                // open: it is what this page is for (on the single column it was a closed fold)
+                Fold("About this vault", startOpen = true) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Hint("${counted(model.vault.live.size, "entry", "entries")}, ${model.vault.bin.size} deleted, ${counted(model.vault.versionCount, "saved version", "saved versions")}")
+                        Hint("This vault's name in its files: ${r.keyId}. It tells one vault from another and is no secret.")
+                        Hint("This ${p.deviceWord}'s name in the backup folder: ${r.deviceId} (it writes the file vault/${Layout.ownFile(r.deviceId)})")
+                    }
+                }
+            }
+            HorizontalDivider()
+            com.eumeter.look.EuSettingAnchor(removeLabel) {
+                TextButton(onClick = { askForget = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    IconLabel(Icons.Outlined.Delete, removeLabel)
+                }
+            }
+        },
+    )
+    // held to a page's readable width, as every eusafe page is
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
+        com.eumeter.look.EuSettingsPages(groups, pages, onBack = back, modifier = Modifier.widthIn(max = 640.dp))
     }
     if (askForget) AlertDialog(
         onDismissRequest = { askForget = false },
@@ -94,12 +163,82 @@ fun SettingsScreen(model: LockModel, back: () -> Unit, go: (Route) -> Unit = {})
 }
 
 /**
+ * WHAT THE SETTINGS' SEARCH READS, group by group and in the pages' own order:
+ * each setting by the words on its row or section, and other words a person
+ * might look for it by. Pure, so a test holds that every row can be found.
+ */
+object SettingsWords {
+    fun typedName(typedOnly: Boolean) = if (typedOnly) "Passphrase" else "PIN or passphrase"
+    fun removeLabel(device: String) = "Remove eusafe from this $device…"
+
+    fun of(
+        device: String, typedOnly: Boolean, quickLabel: String, fillName: String?, protect: Boolean, problems: Boolean = false,
+    ): Map<String, List<com.eumeter.look.EuSetting>> {
+        fun s(label: String, words: String) = com.eumeter.look.EuSetting(label, words)
+        return linkedMapOf(
+            GROUP_DEVICE to listOfNotNull(
+                s(typedName(typedOnly), "password code change set how eusafe opens here unlock"),
+                if (!typedOnly) s(quickLabel, "fingerprint biometric unlock") else null,
+                s("Lock by itself after", "auto lock minutes idle time"),
+                s("Clear copies after", "clipboard copy seconds password code"),
+            ),
+            GROUP_RECOVERY to listOfNotNull(
+                s("Your 24 words", "recovery words phrase paper show write down"),
+                s("Test your recovery", "drill check practice type"),
+                s("The backup folder", "move another folder copy sync"),
+                if (problems) s("Lines that couldn't be read", "problems damaged") else null,
+                s("If eusafe itself is gone", "Recover.java README without the app"),
+            ),
+            GROUP_FILL to listOfNotNull(fillName?.let { s(it, "autofill fill logins usernames passwords browser eubrowser save suggestions") }),
+            GROUP_MOVING to listOfNotNull(
+                s("Bring in passwords", "import 1Password Bitwarden browser csv eusafe export"),
+                s("Export", "csv encrypted copy take everything out another password manager"),
+                if (protect) s("Protect", "backups eumeter eumessages euweather restore 24 words") else null,
+            ),
+            GROUP_LOOK to listOf(
+                s("Theme", "dark light appearance $device"),
+                s(com.eumeter.look.EuTones.LABEL, "colour color"),
+            ),
+            GROUP_VAULT to listOf(
+                s("About this vault", "entries deleted saved versions name device files"),
+                s(removeLabel(device), "forget delete uninstall"),
+            ),
+        )
+    }
+}
+
+/** The settings' groups, by id (a link into the settings names one: `EuSettingsState.go`). */
+const val GROUP_DEVICE = "device"
+const val GROUP_RECOVERY = "recovery"
+const val GROUP_FILL = "fill"
+const val GROUP_MOVING = "moving"
+const val GROUP_LOOK = "look"
+const val GROUP_VAULT = "vault"
+
+/** A group's page, spaced as [Page] spaces its rows. */
+@Composable
+private fun GroupColumn(content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+
+/** A place the settings' search can land on (eu-look EuSettingAnchor), its rows spaced as the page's. */
+@Composable
+private fun Landing(label: String, content: @Composable ColumnScope.() -> Unit) =
+    com.eumeter.look.EuSettingAnchor(label) { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), content = content) }
+
+/**
  * This device: how eusafe opens here, when it locks by itself, how long a copy
  * lives. Changing how it opens takes a fresh PIN, passphrase or fingerprint
  * (2026-11-22: it took all 24 words) — the words only where nothing else is set.
  */
 @Composable
 fun DevicePage(model: LockModel, fingerOn: Boolean = false, back: () -> Unit, words: () -> Unit = {}) {
+    val p = model.platform
+    Page("This ${p.deviceWord}", onBack = back) { DeviceBody(model, fingerOn, words) }
+}
+
+/** [DevicePage]'s rows: the page's own, and the settings' "This phone" group. */
+@Composable
+fun DeviceBody(model: LockModel, fingerOn: Boolean = false, words: () -> Unit = {}) {
     val p = model.platform
     val r = model.record ?: return
     /** What is being changed: "typed" (set or change the PIN / passphrase) or "finger" (turn the fingerprint on); null = nothing. */
@@ -112,69 +251,79 @@ fun DevicePage(model: LockModel, fingerOn: Boolean = false, back: () -> Unit, wo
     val typedOn = model.hasTyped
     val name = if (p.quickNeedsSecret) "Passphrase" else "PIN or passphrase"
 
-    Page("This ${p.deviceWord}", onBack = back) {
-        Text("How eusafe opens here", style = MaterialTheme.typography.titleMedium)
-        // ---- the PIN or passphrase
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(name, style = MaterialTheme.typography.bodyMedium)
-                Text(when {
-                    typedOn && !r.wordsKept -> "On. Until your recovery words are written down it is the way in, and can't be turned off."
-                    typedOn -> "On. The 24 words still open eusafe if you forget it."
-                    else -> "Off."
-                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            FilledTonalButton(onClick = { if (doing == "typed") stop() else { stop(); doing = "typed" } }) { Label(if (typedOn) "Change" else "Set one") }
+    Text("How eusafe opens here", style = MaterialTheme.typography.titleMedium)
+    // ---- the PIN or passphrase
+    Landing(name) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(name, style = MaterialTheme.typography.bodyMedium)
+            Text(when {
+                typedOn && !r.wordsKept -> "On. Until your recovery words are written down it is the way in, and can't be turned off."
+                typedOn -> "On. The 24 words still open eusafe if you forget it."
+                else -> "Off."
+            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (doing == "typed") {
-            val e = proof
-            if (e == null) Reconfirm(model, if (typedOn) "First the one you use now" + (if (model.hasFinger) ", or your fingerprint." else ".") else "First, show it is you.") { proof = it }
-            else PassphrasePair("New ${model.typedWord}", p.typedMin,
-                if (p.quickNeedsSecret) "Used only on this computer." else "eusafe's own, not the PIN of your screen lock. Digits or words; longer is safer.",
-                "Use this", enabled = !model.busy) { secret -> proof = null; doing = null; model.setTyped(e, secret) }
+        FilledTonalButton(onClick = { if (doing == "typed") stop() else { stop(); doing = "typed" } }) { Label(if (typedOn) "Change" else "Set one") }
+    }
+    if (doing == "typed") {
+        val e = proof
+        if (e == null) Reconfirm(model, if (typedOn) "First the one you use now" + (if (model.hasFinger) ", or your fingerprint." else ".") else "First, show it is you.") { proof = it }
+        else PassphrasePair("New ${model.typedWord}", p.typedMin,
+            if (p.quickNeedsSecret) "Used only on this computer." else "eusafe's own, not the PIN of your screen lock. Digits or words; longer is safer.",
+            "Use this", enabled = !model.busy) { secret -> proof = null; doing = null; model.setTyped(e, secret) }
+        TextButton(onClick = { stop() }) { Label("Cancel") }
+    }
+    if (typedOn && doing == null) {
+        if (r.wordsKept) TextButton(onClick = { model.removeTyped() }, enabled = !model.busy) { Label("Stop using a ${model.typedWord}") }
+        else TextButton(onClick = words) { Label("Write down your recovery words") }
+    }
+    }
+
+    // ---- the fingerprint (the phone)
+    if (!p.quickNeedsSecret) Landing(p.quickSwitchLabel) {
+        val on = model.hasFinger
+        val can = p.quickAvailable()
+        SwitchRow(
+            p.quickSwitchLabel, on = on, enabled = on || can,
+            detail = when {
+                on -> "On, to open eusafe and to show or copy a password."
+                !can -> "This ${p.deviceWord} has no fingerprint set up. Add one in the ${p.deviceWord}'s own settings, then come back."
+                else -> "Off."
+            },
+        ) { if (on) model.fingerOff() else { stop(); doing = if (doing == "finger") null else "finger" } }
+        if (doing == "finger" && !on) {
+            if (p.quickNote.isNotEmpty()) Hint(p.quickNote)
+            Reconfirm(model, "Turning it on takes your ${if (typedOn) model.typedWord else "24 words"} once.", action = "Turn on") { e -> doing = null; model.fingerOn(e) }
             TextButton(onClick = { stop() }) { Label("Cancel") }
         }
-        if (typedOn && doing == null) {
-            if (r.wordsKept) TextButton(onClick = { model.removeTyped() }, enabled = !model.busy) { Label("Stop using a ${model.typedWord}") }
-            else TextButton(onClick = words) { Label("Write down your recovery words") }
-        }
+    }
 
-        // ---- the fingerprint (the phone)
-        if (!p.quickNeedsSecret) {
-            val on = model.hasFinger
-            val can = p.quickAvailable()
-            SwitchRow(
-                p.quickSwitchLabel, on = on, enabled = on || can,
-                detail = when {
-                    on -> "On, to open eusafe and to show or copy a password."
-                    !can -> "This ${p.deviceWord} has no fingerprint set up. Add one in the ${p.deviceWord}'s own settings, then come back."
-                    else -> "Off."
-                },
-            ) { if (on) model.fingerOff() else { stop(); doing = if (doing == "finger") null else "finger" } }
-            if (doing == "finger" && !on) {
-                if (p.quickNote.isNotEmpty()) Hint(p.quickNote)
-                Reconfirm(model, "Turning it on takes your ${if (typedOn) model.typedWord else "24 words"} once.", action = "Turn on") { e -> doing = null; model.fingerOn(e) }
-                TextButton(onClick = { stop() }) { Label("Cancel") }
-            }
-        }
+    Landing("Lock by itself after") {
+    Section("Lock by itself after")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (m in listOf(1, 5, 15, 60)) FilterChip(selected = r.lockMinutes == m, onClick = { model.setLockMinutes(m) }, label = { Label(lockWords(m)) })
+    }
+    Hint("Time without a touch. Leaving eusafe for more than ${LockModel.HIDDEN_GRACE_MS / 1000} s locks it too. What you were typing is kept and comes back when you unlock.")
 
-        Section("Lock by itself after")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (m in listOf(1, 5, 15, 60)) FilterChip(selected = r.lockMinutes == m, onClick = { model.setLockMinutes(m) }, label = { Label(lockWords(m)) })
-        }
-        Hint("Time without a touch. Leaving eusafe for more than ${LockModel.HIDDEN_GRACE_MS / 1000} s locks it too. What you were typing is kept and comes back when you unlock.")
-
-        Section("Clear copies after")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (c in DeviceRecord.CLIP_CHOICES) FilterChip(selected = r.clipSeconds == c, onClick = { model.setClipSeconds(c) }, label = { Label(LockModel.clipWords(c)) })
-        }
-        Hint("A copied password or code is taken off the clipboard again after this time.")
+    }
+    Landing("Clear copies after") {
+    Section("Clear copies after")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (c in DeviceRecord.CLIP_CHOICES) FilterChip(selected = r.clipSeconds == c, onClick = { model.setClipSeconds(c) }, label = { Label(LockModel.clipWords(c)) })
+    }
+    Hint("A copied password or code is taken off the clipboard again after this time.")
     }
 }
 
 /** Recovery: the words (write them, see them again, test them), the backup folder, and the way in that needs no eusafe. */
 @Composable
 fun RecoveryPage(model: LockModel, back: () -> Unit, go: (Route) -> Unit = {}) {
+    Page("Recovery", onBack = back) { RecoveryBody(model, go) }
+}
+
+/** [RecoveryPage]'s rows: the page's own, and the settings' "Recovery" group. Leaving it hides the words again (its state goes with it). */
+@Composable
+fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
     val p = model.platform
     val r = model.record ?: return
     var revealed by remember { mutableStateOf<List<String>?>(null) }
@@ -182,71 +331,77 @@ fun RecoveryPage(model: LockModel, back: () -> Unit, go: (Route) -> Unit = {}) {
     var practice by remember { mutableStateOf("") }
     var practiceVerdict by remember { mutableStateOf<String?>(null) }
 
-    Page("Recovery", onBack = { revealed = null; back() }) {
-        Text("Your 24 words", style = MaterialTheme.typography.titleMedium)
-        Hint("They are the way back into your vault: on a new ${p.deviceWord}, or when nothing else can open it. Keep the paper safe.")
-        if (!r.wordsKept) {
-            Warning("Not written down yet. Until they are, losing this ${p.deviceWord} or forgetting your ${model.typedWord} loses everything you keep here.")
-            FilledTonalButton(onClick = { go(Route.Words()) }, modifier = Modifier.fillMaxWidth()) { Label("Write down your recovery words") }
-        } else {
-            // LOST THE PAPER? (2026-11-22) The phone never showed the words again; whoever lost the paper had no way to
-            // make another. They are shown again behind a fresh PIN, passphrase or fingerprint — the same words.
-            val shown = revealed
-            when {
-                shown != null -> {
-                    WordGrid(shown)
-                    Warning("Paper only. No photo, no screenshot: whoever has these words can open your vault.")
-                    TextButton(onClick = { revealed = null }) { IconLabel(Icons.Outlined.VisibilityOff, "Hide them") }
+    Landing("Your 24 words") {
+    Text("Your 24 words", style = MaterialTheme.typography.titleMedium)
+    Hint("They are the way back into your vault: on a new ${p.deviceWord}, or when nothing else can open it. Keep the paper safe.")
+    if (!r.wordsKept) {
+        Warning("Not written down yet. Until they are, losing this ${p.deviceWord} or forgetting your ${model.typedWord} loses everything you keep here.")
+        FilledTonalButton(onClick = { go(Route.Words()) }, modifier = Modifier.fillMaxWidth()) { Label("Write down your recovery words") }
+    } else {
+        // LOST THE PAPER? (2026-11-22) The phone never showed the words again; whoever lost the paper had no way to
+        // make another. They are shown again behind a fresh PIN, passphrase or fingerprint — the same words.
+        val shown = revealed
+        when {
+            shown != null -> {
+                WordGrid(shown)
+                Warning("Paper only. No photo, no screenshot: whoever has these words can open your vault.")
+                TextButton(onClick = { revealed = null }) { IconLabel(Icons.Outlined.VisibilityOff, "Hide them") }
+            }
+            asking && (model.hasTyped || model.hasFinger) ->
+                Reconfirm(model, "Lost the paper, or want a second copy? They are shown after a fresh unlock.", action = "Show my recovery words") { e ->
+                    val ph = model.wordsOf(e); revealed = ph.words(); ph.wipe(); asking = false
                 }
-                asking && (model.hasTyped || model.hasFinger) ->
-                    Reconfirm(model, "Lost the paper, or want a second copy? They are shown after a fresh unlock.", action = "Show my recovery words") { e ->
-                        val ph = model.wordsOf(e); revealed = ph.words(); ph.wipe(); asking = false
-                    }
-                model.hasTyped || model.hasFinger -> TextButton(onClick = { asking = true }) { IconLabel(Icons.Outlined.Visibility, "Show my recovery words") }
-                else -> Hint("On this ${p.deviceWord} only the words themselves open eusafe, so it can't show them. Set a ${model.typedWord} in Settings › This ${p.deviceWord} to be able to see them again here.")
+            model.hasTyped || model.hasFinger -> TextButton(onClick = { asking = true }) { IconLabel(Icons.Outlined.Visibility, "Show my recovery words") }
+            else -> Hint("On this ${p.deviceWord} only the words themselves open eusafe, so it can't show them. Set a ${model.typedWord} in Settings › This ${p.deviceWord} to be able to see them again here.")
+        }
+    }
+
+    }
+    Landing("Test your recovery") {
+    Section("Test your recovery")
+    Hint("A drill worth doing now and then. Take your paper and type the words here: eusafe says whether they would open your vault. Nothing is changed.")
+    WordsField(practice, { practice = it; practiceVerdict = null }, "The words on your paper", minLines = 3)
+    WordsFeedback(practice)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = { practiceVerdict = model.checkWords(practice) }, enabled = practice.isNotBlank()) { Label("Check") }
+        practiceVerdict?.let { v -> SelectionContainer { Text(v, style = MaterialTheme.typography.bodyMedium) } }
+    }
+
+    }
+    Landing("The backup folder") {
+    Section("The backup folder")
+    Hint(when (val s = model.folderStatus) {
+        VaultSession.FolderStatus.NotChosen -> "None yet: your vault is only on this ${p.deviceWord}. If it is lost, the 24 words have nothing to open."
+        is VaultSession.FolderStatus.Ok -> "${r.folderLabel}, up to date. eusafe keeps a locked copy there; whatever syncs or carries that folder carries it."
+        is VaultSession.FolderStatus.Unavailable -> "${r.folderLabel} can't be reached (${s.reason}). Changes wait on this ${p.deviceWord}."
+        is VaultSession.FolderStatus.OtherVault -> "${r.folderLabel} holds a different vault. Nothing is written there; choose another folder."
+        is VaultSession.FolderStatus.Newer -> "${r.folderLabel} was written by a newer eusafe. Update eusafe to change it."
+    })
+    if (r.folderRef.isEmpty()) FilledTonalButton(onClick = { go(Route.Backup()) }, modifier = Modifier.fillMaxWidth()) { Label("Set up a backup folder") }
+    else {
+        p.FolderButton("Move to another folder", r.folderRef, weighty = true) { ref, label -> model.changeFolder(ref, label) }
+        Hint("Everything this ${p.deviceWord} holds is copied into the new folder. The old folder is left as it is.")
+    }
+
+    }
+    if (model.vault.problems.isNotEmpty()) Landing("Lines that couldn't be read") {
+        Section("Lines that couldn't be read")
+        Hint("Nothing is deleted. Everything else in the vault is shown.")
+        SelectionContainer { Column { model.vault.problems.forEach { Text(it, style = MaterialTheme.typography.bodySmall) } } }
+    }
+
+    Landing("If eusafe itself is gone") {
+    HorizontalDivider(Modifier.padding(top = 6.dp))
+    Fold("If eusafe itself is gone", "The folder and the words are enough") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Hint("Your backup folder carries a README that says how to open it without this app: a small program, Recover.java, " +
+                "that runs on any computer with Java. It asks for the 24 words and prints what you kept.")
+            SelectionContainer {
+                Text("java Recover.java /path/to/eulock", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)).padding(10.dp))
             }
         }
-
-        Section("Test your recovery")
-        Hint("A drill worth doing now and then. Take your paper and type the words here: eusafe says whether they would open your vault. Nothing is changed.")
-        WordsField(practice, { practice = it; practiceVerdict = null }, "The words on your paper", minLines = 3)
-        WordsFeedback(practice)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { practiceVerdict = model.checkWords(practice) }, enabled = practice.isNotBlank()) { Label("Check") }
-            practiceVerdict?.let { v -> SelectionContainer { Text(v, style = MaterialTheme.typography.bodyMedium) } }
-        }
-
-        Section("The backup folder")
-        Hint(when (val s = model.folderStatus) {
-            VaultSession.FolderStatus.NotChosen -> "None yet: your vault is only on this ${p.deviceWord}. If it is lost, the 24 words have nothing to open."
-            is VaultSession.FolderStatus.Ok -> "${r.folderLabel}, up to date. eusafe keeps a locked copy there; whatever syncs or carries that folder carries it."
-            is VaultSession.FolderStatus.Unavailable -> "${r.folderLabel} can't be reached (${s.reason}). Changes wait on this ${p.deviceWord}."
-            is VaultSession.FolderStatus.OtherVault -> "${r.folderLabel} holds a different vault. Nothing is written there; choose another folder."
-            is VaultSession.FolderStatus.Newer -> "${r.folderLabel} was written by a newer eusafe. Update eusafe to change it."
-        })
-        if (r.folderRef.isEmpty()) FilledTonalButton(onClick = { go(Route.Backup()) }, modifier = Modifier.fillMaxWidth()) { Label("Set up a backup folder") }
-        else {
-            p.FolderButton("Move to another folder", r.folderRef, weighty = true) { ref, label -> model.changeFolder(ref, label) }
-            Hint("Everything this ${p.deviceWord} holds is copied into the new folder. The old folder is left as it is.")
-        }
-
-        if (model.vault.problems.isNotEmpty()) {
-            Section("Lines that couldn't be read")
-            Hint("Nothing is deleted. Everything else in the vault is shown.")
-            SelectionContainer { Column { model.vault.problems.forEach { Text(it, style = MaterialTheme.typography.bodySmall) } } }
-        }
-
-        HorizontalDivider(Modifier.padding(top = 6.dp))
-        Fold("If eusafe itself is gone", "The folder and the words are enough") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Hint("Your backup folder carries a README that says how to open it without this app: a small program, Recover.java, " +
-                    "that runs on any computer with Java. It asks for the 24 words and prints what you kept.")
-                SelectionContainer {
-                    Text("java Recover.java /path/to/eulock", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)).padding(10.dp))
-                }
-            }
-        }
+    }
     }
 }
 

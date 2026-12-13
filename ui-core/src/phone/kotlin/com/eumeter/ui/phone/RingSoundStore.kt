@@ -73,7 +73,7 @@ object RingSoundStore {
      */
     fun adopt(ctx: Context, setting: String?, systemSounds: () -> Set<String> = { AlarmSounds.library(ctx).map { it.second }.toSet() }): SoundStore.Ref? {
         val s = setting?.trim().orEmpty()
-        if (s.isEmpty() || s == AlarmSounds.SYSTEM) return null
+        if (s.isEmpty() || s == AlarmSounds.SYSTEM || s == AlarmSounds.TIMER || s == AlarmSounds.RANDOM_NAMED) return null
         SoundStore.parse(s)?.let { return it }
         if (SoundStore.isRef(s)) return null
         runCatching { library(ctx).alias(s) }.getOrNull()?.let { if (library(ctx).has(it)) return it }
@@ -90,7 +90,7 @@ object RingSoundStore {
     /** [adopt] for every sound in [settings], on a thread of its own (never in the way of arming). */
     fun adoptAllAsync(ctx: Context, settings: Collection<String?>) {
         val wanted = settings.mapNotNull { it?.trim() }.filter {
-            it.isNotEmpty() && it != AlarmSounds.SYSTEM && !SoundStore.isRef(it) && it !in tried
+            it.isNotEmpty() && it != AlarmSounds.SYSTEM && it != AlarmSounds.TIMER && it != AlarmSounds.RANDOM_NAMED && !SoundStore.isRef(it) && it !in tried
         }.distinct()
         if (wanted.isEmpty() || !adopting.compareAndSet(false, true)) return
         val app = ctx.applicationContext

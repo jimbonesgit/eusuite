@@ -80,6 +80,10 @@ class Prefs(ctx: Context) {
     var metronomeVolume: Float
         get() = p.getFloat("metronomeVolume", 0.7f).coerceIn(0f, 1f)
         set(v) = p.edit().putFloat("metronomeVolume", v).apply()
+    /** What a tick sounds like (core TickSound's key); the woodblock until another is chosen. */
+    var metronomeSound: String
+        get() = p.getString("metronomeSound", "").orEmpty()
+        set(v) = p.edit().putString("metronomeSound", v).apply()
     /** "Lower other sound while it ticks": off unless switched on. */
     var metronomeQuieten: Boolean
         get() = p.getBoolean("metronomeQuieten", false)

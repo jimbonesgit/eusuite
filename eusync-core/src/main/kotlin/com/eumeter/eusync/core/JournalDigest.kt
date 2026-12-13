@@ -310,11 +310,15 @@ object JournalDigest {
         metricNames: Map<String, String>,
         limit: Int,
     ): String? {
-        val perTable = LinkedHashMap<String, Int>()
-        // Which metrics were touched, and how often — the single most useful
-        // thing in the whole digest, because "entries" alone says nothing
-        // about WHAT was tracked.
-        val perMetric = LinkedHashMap<String, Int>()
+        // ONE ROW IS ONE THING, HOWEVER OFTEN IT WAS SAVED (2026-12-08, second pass). A journal line is a row's
+        // whole state at one save, so a quick note typed over a minute is a dozen lines of the same row, and the
+        // digest counted lines: "12 quick notes" for one note, "4 for “weight”" for one entry corrected three
+        // times, and an entry added then removed as "1 entry, 1 entry removed". Rows are now told apart by
+        // their uid (within their table) and each is counted once, as its newest state in this window says.
+        // A row with no uid (not a thing the apps write) is still one per line, as before.
+        class Seen(var deleted: Boolean, var label: String?, var stamp: Long)
+        val rows = LinkedHashMap<String, Seen>()
+        var nameless = 0
 
         // A rolled journal's header carries the writer's watermark
         // ("since"): a row at or below it was already sent before the roll,
@@ -339,15 +343,29 @@ object JournalDigest {
             val row = obj.optJSONObject("row")
             if (since > 0 && row != null && row.optLong("updatedAt") <= since) continue
             val deleted = row != null && !row.isNull("deletedAt")
-            val key = if (deleted) "$table del" else table
-            perTable[key] = (perTable[key] ?: 0) + 1
-            if (table == "metricEntries" && !deleted && row != null) {
-                val uid = row.optString("metricUid").takeIf { it.isNotBlank() }
-                val label = uid?.let { metricNames[it] }?.takeIf { it.isNotBlank() }
-                if (label != null) perMetric[label] = (perMetric[label] ?: 0) + 1
-            }
+            val label = if (table == "metricEntries" && !deleted && row != null)
+                row.optString("metricUid").takeIf { it.isNotBlank() }?.let { metricNames[it] }?.takeIf { it.isNotBlank() }
+            else null
+            val uid = row?.optString("uid").orEmpty()
+            val stamp = row?.optLong("updatedAt") ?: 0L
+            val id = table + "\u0000" + (if (uid.isNotBlank()) uid else "#${nameless++}")
+            val seen = rows[id]
+            // the newest state stands; lines of one writer are in stamp order, so an equal stamp is the later line
+            if (seen == null) rows[id] = Seen(deleted, label, stamp)
+            else if (stamp >= seen.stamp) { seen.deleted = deleted; seen.label = label; seen.stamp = stamp }
         }
-        if (perTable.isEmpty()) return null
+        if (rows.isEmpty()) return null
+        val perTable = LinkedHashMap<String, Int>()
+        // Which metrics were touched, and how often — the single most useful
+        // thing in the whole digest, because "entries" alone says nothing
+        // about WHAT was tracked.
+        val perMetric = LinkedHashMap<String, Int>()
+        for ((id, seen) in rows) {
+            val table = id.substringBefore('\u0000')
+            val key = if (seen.deleted) "$table del" else table
+            perTable[key] = (perTable[key] ?: 0) + 1
+            seen.label?.let { perMetric[it] = (perMetric[it] ?: 0) + 1 }
+        }
 
         val parts = mutableListOf<String>()
         // Named metrics first: they are the most specific thing we can say.

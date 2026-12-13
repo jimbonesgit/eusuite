@@ -598,6 +598,7 @@ def main(src):
          "        if (!self)\n            return;\n"
          "        self->_saveInFlight = false; // no save runs: a close does not wait for one\n"
          "        self->evalJS(\"if (window.app && app.map) { app.map._euSaving = false; app.map._euCloseAfterSave = false; \"\n"
+         "                     \"if (app.map.saveState) app.map.saveState.showSaveFailedStatus(); \" // the Save button's wheel stops\n"
          "                     \"if (app.map._pendingNativeSave === 'close') { app.map._pendingNativeSave = null; \"\n"
          "                     \"window.postMobileMessage('CLOSE_CANCELLED'); } }\");\n    });\n"),
         ("… and the folder chosen is the next one proposed",

@@ -21,6 +21,7 @@ internal object EumailDeleteSnackbar {
     fun attach(activity: AppCompatActivity) {
         activity.lifecycle.addObserver(Shown(activity))
         EumailScheduledMenu.attach(activity) // "Scheduled" (send later) in the same screen's menu
+        EumailSignInNotice.attach(activity) // "Couldn't sign in to …" under the top bar (docs/EUMAIL.md §17)
     }
 
     private class Shown(private val activity: AppCompatActivity) : DefaultLifecycleObserver, EumailDeleteUndo.Listener {

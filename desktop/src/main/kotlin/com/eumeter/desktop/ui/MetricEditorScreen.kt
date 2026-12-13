@@ -1515,6 +1515,7 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
 private fun ringSoundLabel(sound: String): String = when {
     sound.isBlank() || sound == "random" -> "Random"
     sound == "system" -> "Phone's default alarm"
+    sound == "timer" -> "Timer beeps"
     else -> "Custom sound"
 }
 

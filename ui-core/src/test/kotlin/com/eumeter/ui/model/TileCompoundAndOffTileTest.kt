@@ -135,6 +135,21 @@ class TileCompoundAndOffTileTest {
         assertEquals(0, asked)
     }
 
+    @Test fun `a look follows how lately a standing note on no tile was edited`() {
+        val at = 1_800_000_000_000L
+        val note = PanelMetric(id = 7, uid = "u7", name = "a note", inputType = PanelInputType.NOTE, config = "{\"resetMode\":\"none\"}")
+        val panels = listOf(PanelWithContent(PanelBox(gridCol = 0, gridRow = 0), listOf(follower("u7", tileChoiceFirst(note)))))
+        // two saved versions, the newer 6 hours ago: a quarter of the day gone
+        val versions = listOf(
+            PanelEntry(id = 1, metricId = 7, timestamp = at - 30 * 3_600_000L, valueText = "first"),
+            PanelEntry(id = 2, metricId = 7, timestamp = at - 6 * 3_600_000L, valueText = "second"),
+        )
+        val out = enrichPanels(panels, versions, at, others = listOf(note), publishChoices = false).single()
+        assertEquals(0.75f, out.metricFill[9L]!!.fraction, 1e-6f)
+        // never edited: empty
+        assertEquals(0f, enrichPanels(panels, emptyList(), at, others = listOf(note), publishChoices = false).single().metricFill[9L]!!.fraction, 0f)
+    }
+
     @Test fun `the chooser lists tiles in place order and then the metrics on no tile, never by name`() {
         fun m(id: Long, n: String, t: PanelInputType = PanelInputType.NUMERIC, archived: Boolean = false) =
             PanelMetric(id = id, uid = "u$id", name = n, inputType = t, isArchived = archived)
@@ -147,8 +162,15 @@ class TileCompoundAndOffTileTest {
             m(7, "a note", PanelInputType.NOTE), m(4, "door", PanelInputType.ROOM), m(3, "beta"),
         )
         val choices = tileChoicesOf(panels, record)
-        assertEquals(listOf("yak", "beta", "zulu", "apple"), choices.map { it.name })
-        assertEquals(listOf(true, true, false, false), choices.map { it.onTile })
+        // a standing note on no tile is offered too, after the metrics; archived ones and doors still are not
+        assertEquals(listOf("yak", "beta", "zulu", "apple", "a note"), choices.map { it.name })
+        assertEquals(listOf(true, true, false, false, false), choices.map { it.onTile })
+        assertEquals(TILE_PLACE_NONE, choices[4].place)
+        assertEquals("Note", choices[4].what)
+        // a note starts on how lately it was edited; a metric on its goal, as before
+        assertEquals(TileSource.Fresh(NOTE_FRESH_HOURS), choices[4].first)
+        assertEquals(TileSource.Goal, choices[2].first)
+        assertEquals("", choices[2].what)
         assertEquals(TILE_PLACE_NONE, choices[2].place)
         assertEquals("Page 2", choices[1].place)
         // with no record handed over, only the tiles (as before)

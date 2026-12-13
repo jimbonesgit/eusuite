@@ -6,7 +6,7 @@
 #   ./install-desktop.sh eufiles          just that one
 #   ./install-desktop.sh eumeter eusafe   just those
 #
-# Apps: eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eustudio eubrowser eumail euoffice. Naming apps is
+# Apps: eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eubrowser eumail euoffice. Naming apps is
 # how a new or risky one goes on by itself (2026-11-16): only the named apps
 # are built and replaced; everything else is untouched.
 #
@@ -37,18 +37,31 @@ set -e
 cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
-ALL_APPS=(eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eustudio eubrowser eumail euoffice)
+ALL_APPS=(eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eubrowser eumail euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
     euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
-    eumeter|euhome|eusync|eufiles|euview|eumessages|eusafe|eutime|euweather|eubooks|eustudio|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
+    eumeter|euhome|eusync|eufiles|euview|eumessages|eusafe|eutime|euweather|eubooks|eucalendar|eustudio|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
 [ "${#APPS[@]}" -eq 0 ] && APPS=("${ALL_APPS[@]}")
 echo "Apps: ${APPS[*]}"
+# From here on, however this script ends, its LAST lines say what happened to each app (scripts/eu-build-report.sh).
+. scripts/eu-build-report.sh
+eu_report_begin "Computer" "${APPS[@]}"
+# res <app> <what happened>: a text starting with NOT counts as not installed, "will update when…" as waiting.
+res() {
+  case "$2" in
+    NOT\ updated:\ *)   eu_result "$1" no "${2#NOT updated: }" ;;
+    NOT\ installed:\ *) eu_result "$1" no "${2#NOT installed: }" ;;
+    NOT*|staged*)       eu_result "$1" no "$2" ;;
+    will\ update*)      eu_result "$1" wait "$2" ;;
+    *)                  eu_result "$1" ok "$2" ;;
+  esac
+}
 
 # The Gradle module each packaged app is built from. eubrowser is not a
 # Gradle module (see eubrowser/CLAUDE.md) and is handled at the end.
@@ -87,7 +100,7 @@ if [ "${#DEB_APPS[@]}" -gt 0 ] || [ "$WANT_EUOFFICE" = 1 ]; then
   sudo -v
   ( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null || exit; sleep 50; done ) &
   SUDO_KEEPALIVE=$!
-  trap 'kill "$SUDO_KEEPALIVE" 2>/dev/null || true' EXIT
+  # (ended by the report as the script ends: scripts/eu-build-report.sh)
   # "Update when it next closes": the root-owned helper and its systemd units,
   # put in place the first time and refreshed when they change (nothing to do
   # by hand). docs/DESKTOP_UPDATES.md.
@@ -104,8 +117,16 @@ if [ "${#DEB_APPS[@]}" -gt 0 ]; then
   EU_TMP="$HOME/.cache/eu-build-tmp"; mkdir -p "$EU_TMP"; export TMPDIR="$EU_TMP"
   # jpackage is its own Java process and ignores TMPDIR: without this it copied every runtime into /tmp and hit the quota (2026-12-02: four packageDeb FAILED)
   export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djava.io.tmpdir=$EU_TMP"
-  java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-    -Dorg.gradle.java.home="$JBR" -Djava.io.tmpdir="$EU_TMP" -Dorg.gradle.daemon=false -Pkotlin.compiler.execution.strategy=in-process "${TASKS[@]}"  # nothing left in memory after (2026-12-01: idle daemons held 3.5 GB)
+  # ONE build for all of them, but one app failing no longer stops the rest, a hung build is ended, and no
+  # failure ends this script: each app's fate is read from the build's output. Nothing is left in memory after
+  # (no daemon, the compiler inside the build: 2026-12-01, idle daemons held 3.5 GB).
+  eu_gradle "${TASKS[@]}" || echo "The build did not finish for every app; installing the ones it did finish."
+  BUILT=()
+  for app in "${DEB_APPS[@]}"; do
+    if [ "$(eu_task_state ":$(module_of "$app"):packageDeb")" = ok ] && ls "$(module_of "$app")"/build/compose/binaries/main/deb/*.deb >/dev/null 2>&1; then BUILT+=("$app")
+    else res "$app" "NOT updated: $(eu_build_why ":$(module_of "$app")")"; fi
+  done
+  DEB_APPS=("${BUILT[@]}")
 
   DEBS=()
   for app in "${DEB_APPS[@]}"; do
@@ -128,7 +149,7 @@ if [ "${#DEB_APPS[@]}" -gt 0 ]; then
       echo "$old is now called $app: the package $old goes when $app is installed (what you keep in it opens in $app)."
     fi
     sudo "$EU_UPDATE" stage "${DEBS[$i]}" "${extra[@]}" >/dev/null && STAGED+=("$app") \
-      || RESULTS+=("$app|NOT updated: its .deb could not be staged (see above)")
+      || res "$app" "NOT updated: its .deb could not be staged (see above)"
   done
   sudo systemctl start --no-block eu-updates.service
 
@@ -148,12 +169,12 @@ fi
 # alone and the launcher puts the new layer in place at the next start with
 # nothing of eubrowser's running.
 layer_result() { # layer_result <app> <its folder>
-  if [ -d "$2/next" ]; then RESULTS+=("$1|will update when it next closes")
-  else RESULTS+=("$1|installed now"); fi
+  if [ -d "$2/next" ]; then res "$1" "will update when it next closes"
+  else res "$1" "installed now"; fi
 }
 if [ "$WANT_EUBROWSER" = 1 ]; then
   if eubrowser/desktop/install.sh; then layer_result eubrowser "${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}"
-  else echo "eubrowser NOT installed — see the message above" >&2; RESULTS+=("eubrowser|NOT updated (see above)"); fi
+  else echo "eubrowser NOT installed — see the message above" >&2; res "eubrowser" "NOT updated (see above)"; fi
 fi
 
 # eumail: Thunderbird and our layer, installed the same way as eubrowser
@@ -162,7 +183,7 @@ fi
 # it has not taken yet waits in ~/.local/share/eumail/next for its next start.
 if [ "$WANT_EUMAIL" = 1 ]; then
   if eumail/desktop/install.sh; then layer_result eumail "${EUMAIL_HOME:-$HOME/.local/share/eumail}"
-  else echo "eumail NOT installed — see the message above" >&2; RESULTS+=("eumail|NOT updated (see above)"); fi
+  else echo "eumail NOT installed — see the message above" >&2; res "eumail" "NOT updated (see above)"; fi
 fi
 
 # euoffice: not a Gradle module either (euoffice/CLAUDE.md). Its .deb is made by
@@ -174,13 +195,13 @@ if [ "$WANT_EUOFFICE" = 1 ]; then
   EUOFFICE_DEB=$(ls -t euoffice/desktop/out/euoffice_*.deb 2>/dev/null | head -1 || true)
   if [ -z "$EUOFFICE_DEB" ]; then
     echo "euoffice: NOT installed — no build yet. Run euoffice/desktop/build.sh, then this again."
-    RESULTS+=("euoffice|NOT installed: no build yet (euoffice/desktop/build.sh)")
+    res "euoffice" "NOT installed: no build yet (euoffice/desktop/build.sh)"
   else
     echo "euoffice: the build of $(date -r "$EUOFFICE_DEB" '+%Y-%m-%d %H:%M') (rebuild: euoffice/desktop/build.sh)"
     # dpkg -i resolves nothing: what the package Depends on (Qt6 WebEngine)
     # is put on first by eu-apply-updates (apt-get satisfy, never removing).
     sudo "$EU_UPDATE" stage "$EUOFFICE_DEB" >/dev/null && STAGED+=(euoffice) \
-      || RESULTS+=("euoffice|NOT updated: its .deb could not be staged (see above)")
+      || res "euoffice" "NOT updated: its .deb could not be staged (see above)"
     sudo systemctl start --no-block eu-updates.service
     # Its Recommends (spelling dictionaries, the fonts for Japanese and for
     # Microsoft documents) are what make "check my French" and a .docx from
@@ -211,15 +232,12 @@ if [ "${#STAGED[@]}" -gt 0 ]; then
   for app in "${STAGED[@]}"; do
     read -r _ state ver _ detail <<<"$("$EU_UPDATE" status "$app")"
     case "$state" in
-      installed) RESULTS+=("$app|installed now ($ver)") ;;
-      waiting)   RESULTS+=("$app|will update when it next closes ($ver)") ;;
-      failed)    RESULTS+=("$app|NOT updated: the install failed, the version you had still works. Log: $detail") ;;
-      *)         RESULTS+=("$app|staged ($ver), not installed yet: sudo systemctl status eu-updates.service") ;;
+      installed) res "$app" "installed now ($ver)" ;;
+      waiting)   res "$app" "will update when it next closes ($ver)" ;;
+      failed)    res "$app" "NOT updated: the install failed, the version you had still works. Log: $detail" ;;
+      *)         res "$app" "staged ($ver), not installed yet: sudo systemctl status eu-updates.service" ;;
     esac
   done
 fi
-if [ "${#RESULTS[@]}" -gt 0 ]; then
-  echo
-  echo "Desktop apps:"
-  for r in "${RESULTS[@]}"; do printf '  %-11s %s\n' "${r%%|*}" "${r#*|}"; done
-fi
+# The report (scripts/eu-build-report.sh) is printed as the script ends: one line per app, and in capitals if
+# any app was NOT installed.

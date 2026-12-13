@@ -65,11 +65,12 @@ internal fun pageOf(link: String?): String? =
  * euweather's family socket (eu-desk), the phone's offers where they make
  * sense: `show` (a second launch brings this one forward), `open {link}` (a
  * place's page), `use` (the weather lived through, behind the phone's two
- * switches: DeskUse), `backup` / `restore` for eusafe's sealed backups.
+ * switches: DeskUse), `backup` / `restore` for eusafe's sealed backups,
+ * `triggers` (the notices it tells, offered to eumeter's routines).
  * Carrying for eusync needs no op here: eusync desktop picks up the carry
  * folder itself (DeskStore). `hello` and `tones` are answered by the socket.
  */
-private val door = FamilySocket("euweather", offers = listOf("open", com.eumeter.desk.TabWire.OP, DeskUse.OP, DeskBackup.BACKUP, DeskBackup.RESTORE) + com.eumeter.desk.DeskSwitches.OPS) { op, req ->
+private val door = FamilySocket("euweather", offers = listOf("open", com.eumeter.desk.TabWire.OP, DeskUse.OP, DeskBackup.BACKUP, DeskBackup.RESTORE, com.eumeter.common.FamilyTriggers.OP_OFFER) + com.eumeter.desk.DeskSwitches.OPS) { op, req ->
     // eumeter's "What is recorded": the very switches of Settings (WeatherSwitches), on the one store the window draws from
     com.eumeter.desk.DeskSwitches.answer(op, req, com.eumeter.euweather.WeatherSwitches.offers(deskStore, phone = false))?.let { return@FamilySocket it }
     when (op) {
@@ -81,6 +82,10 @@ private val door = FamilySocket("euweather", offers = listOf("open", com.eumeter
         "status" -> FamilySocket.ok()
         com.eumeter.desk.TabWire.OP -> pageTabs.answer(req)
         DeskUse.OP -> DeskUse.answer(deskStore, req)
+        // for eumeter's routines (docs/ROUTINES.md §11.1b): the notices euweather already tells, as triggers
+        com.eumeter.common.FamilyTriggers.OP_OFFER -> com.eumeter.desk.DeskTriggers.offerAnswer(
+            com.eumeter.euweather.core.WeatherTriggerOffers.offers("this computer", deskStore.conditions),
+        )
         // the places and settings, the weather history and the carry folder under "data/" (the phone's backup:
         // the last forecasts are the service's, fetched again); a restore is staged and put in place at the next start
         DeskBackup.BACKUP -> DeskBackup.answerBackup(req) { out -> writeBackup(out) }

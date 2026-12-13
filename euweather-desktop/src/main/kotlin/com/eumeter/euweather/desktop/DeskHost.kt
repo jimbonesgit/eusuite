@@ -172,6 +172,8 @@ object DeskTelling {
         for (a in due) {
             DeskNotify.post(a.title, listOf(a.text.trimEnd('.'), place).filter { it.isNotBlank() }.joinToString(" · "))
             store.markTold(a)
+            // eumeter's routines may start on a notice (docs/ROUTINES.md §11.1b): told only when one uses it, off this thread
+            runCatching { com.eumeter.desk.DeskTriggers.fire(com.eumeter.euweather.core.WeatherTriggerOffers.fire(a, System.currentTimeMillis())) }
         }
         if (due.isNotEmpty()) runCatching { onTold(System.currentTimeMillis()) }
     }

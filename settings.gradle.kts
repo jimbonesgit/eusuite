@@ -73,3 +73,9 @@ include(":eureferences-core")
 // eustudio (docs/EUSTUDIO.md): making music from nothing. The core (project files, engine, ways in), then the desktop window.
 include(":eustudio-core")
 include(":eustudio-desktop")
+// eustudio on the phone (docs/EUSTUDIO.md, 2026-12-09): the same studio as the desktop's (its studio/ folder is compiled by both), touch screens of its own.
+include(":eustudio")
+// eucalendar (docs/EUCALENDAR.md): the family's calendar. Its own events, calendar files (.ics) and the phone's calendars in one space.
+include(":eucalendar")
+// eucalendar desktop: the phone's core/ and shared/ (every screen, the files) compiled as source.
+include(":eucalendar-desktop")

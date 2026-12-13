@@ -146,7 +146,7 @@ fun MetricDataScreen(
 
     val semantics = remember(cfg, type) { com.eumeter.ui.model.effectiveEntrySemantics(cfg, type) }
     val resetMode = remember(cfg, type) { com.eumeter.ui.model.effectiveResetMode(cfg, type) }
-    val isEvent = semantics == "event"
+    val isEvent = com.eumeter.ui.data.readsAsEvents(semantics, duration)
     val periodInfo = remember(metricRow, resetMode) { periodInfoOf(metricRow.strOrNull("config"), resetMode) }
     val goal = remember(metricRow) { goalInfoOf(metricRow.strOrNull("config")) }
     // Default view = the metric's own shape: events bucket by their EXACT
@@ -205,6 +205,11 @@ fun MetricDataScreen(
         isAlarm = isAlarm, isNumeric = isNumeric, isBool = isBool,
         isTextual = isTextual, grouping = grouping, isEvent = isEvent,
     )
+    // The goal is judged only where a bar is the goal's own period (goalJudgedIn); the header still names it.
+    val judged = com.eumeter.ui.data.goalJudgedIn(goal, isEvent, grouping, periodInfo)
+    // ONE "now" for the page and for the rows behind its figures: the periods run to now (and a rolling window is
+    // counted back from it), so a bar and the entries it opens must be cut at the same moment.
+    val pageNow = remember(metricUid, panelEntries, grouping) { System.currentTimeMillis() }
     var figure by remember(metricUid) { mutableStateOf<DataFigure?>(null) }
     androidx.compose.runtime.DisposableEffect(figure != null) {
         onInnerBackChange(if (figure != null) ({ figure = null }) else null)
@@ -213,8 +218,8 @@ fun MetricDataScreen(
     // Kept across the visit to the entries, so Back lands where the tap was.
     val scroll = rememberScrollState()
     figure?.let { f ->
-        val behind = remember(f, view, panelEntries, grouping, agg, goal, duration, dayOffsetMs, weekStartDay, periodInfo) {
-            dataBehind(f, DataBehindInput(view, panelEntries, grouping, agg, goal, duration, dayOffsetMs, weekStartDay, periodInfo))
+        val behind = remember(f, view, panelEntries, grouping, agg, judged, duration, dayOffsetMs, weekStartDay, periodInfo, pageNow) {
+            dataBehind(f, DataBehindInput(view, panelEntries, grouping, agg, judged, duration, dayOffsetMs, weekStartDay, periodInfo, pageNow))
         }
         val tzIds = remember(entries) { entries.associate { it.optString("uid") to it.strOrNull("tzId") } }
         DataBehindPage(
@@ -332,8 +337,8 @@ fun MetricDataScreen(
             Spacer(Modifier.height(10.dp))
         }
 
-        val buckets = remember(panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo) {
-            buildBuckets(panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo)
+        val buckets = remember(panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo, pageNow) {
+            buildBuckets(panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo, pageNow)
         }
         // The per-type views live in :ui-core (MetricDataViews.kt) so the
         // phone and the desktop show the SAME reading of the same history.
@@ -342,10 +347,12 @@ fun MetricDataScreen(
             entries = panelEntries,
             buckets = buckets,
             agg = agg,
-            goal = goal,
+            goal = judged,
             unit = unit,
             duration = duration,
             onFigure = { figure = it },
+            period = periodInfo,
+            note = com.eumeter.ui.data.goalNotJudgedNote(goal, judged, periodInfo),
         )
 
         Spacer(Modifier.height(14.dp))
@@ -381,22 +388,14 @@ fun MetricDataScreen(
         // Final states: walk oldest→newest; each reset closes a period at the
         // LAST prior save; the newest non-reset tail is the current entry.
         val noteFinals: List<Pair<JSONObject, String>> = if (isNote && noteFinalOnly) {
-            val anchor2 = cfg.optString("periodResetAnchor", "").ifBlank { null }
-            val rollingMs2 = cfg.optDouble("periodHours", Double.NaN)
-                .takeIf { !it.isNaN() }?.let { (it * 3_600_000.0).toLong() }
+            // one rule for the phone and the desktop (ui-core finalStates): periods by the entry's own clock
             val ordered = (entries + resetRows).filter { !it.optBoolean("isSummary") }.sortedBy { it.optLong("timestamp") }
-            buildList {
-                var lastEntry: JSONObject? = null
-                for (e in ordered) {
-                    if (e.optBoolean("isReset")) {
-                        lastEntry?.takeIf { !it.strOrNull("valueText").isNullOrBlank() }?.let { fin ->
-                            add(fin to com.eumeter.ui.time.periodLabelFor(anchor2, rollingMs2, e.optLong("timestamp")))
-                        }
-                        lastEntry = null
-                    } else lastEntry = e
-                }
-                lastEntry?.takeIf { !it.strOrNull("valueText").isNullOrBlank() }?.let { add(it to "current") }
-            }.asReversed()
+            com.eumeter.ui.time.finalStates(
+                ordered, { it.optLong("timestamp") },
+                { if (it.has("tzOffsetMin") && !it.isNull("tzOffsetMin")) it.optInt("tzOffsetMin") else null },
+                { it.optBoolean("isReset") }, { !it.strOrNull("valueText").isNullOrBlank() },
+                periodInfo.anchor, periodInfo.rollingWindowMs,
+            )
         } else emptyList()
 
         val shown = if (isNote && noteFinalOnly) noteFinals.map { it.first }.take(300) else entries.take(300)
@@ -451,7 +450,7 @@ private fun typeDisplayName(type: PanelInputType): String = when (type) {
     PanelInputType.REMINDER -> "Reminder"
 }
 
-private fun JSONObject.toPanelEntry(metricId: Long) = PanelEntry(
+internal fun JSONObject.toPanelEntry(metricId: Long) = PanelEntry(
     id = optLong("id"),
     metricId = metricId,
     timestamp = optLong("timestamp"),
@@ -460,6 +459,8 @@ private fun JSONObject.toPanelEntry(metricId: Long) = PanelEntry(
     valueBool = opt("valueBool")?.takeIf { !isNull("valueBool") } as? Boolean,
     valueText = strOrNull("valueText"),
     note = strOrNull("note"),
+    isSummary = optBoolean("isSummary"),
+    isReset = optBoolean("isReset"),
     isBackfill = optBoolean("isBackfill"),
     tags = strOrNull("tags"),
     tzOffsetMin = opt("tzOffsetMin")?.takeIf { !isNull("tzOffsetMin") }?.let { (it as? Number)?.toInt() },

@@ -108,6 +108,43 @@ sealed class RoutineTrigger {
     data class Recorded(val metricUid: String, override val raw: String? = null) : RoutineTrigger()
 
     /**
+     * "When anything is recorded" (H7, 2026-12-07): a new entry of ANY
+     * general metric that [Routines.recordable] names is written on this
+     * device. Stored `{"kind":"metric","metric":"*","on":"record"}`, which
+     * a build from before reads as a trigger it cannot run. It fires often:
+     * "Only if" (has not run today, a time of day) is what tames it, and
+     * its Ask steps are skipped ([Routines.askSkipped]: every answer is an
+     * entry, and would start it again).
+     */
+    data class AnyRecorded(override val raw: String? = null) : RoutineTrigger()
+
+    /**
+     * "When a value goes above / below a level" (H7): a new entry of
+     * [metricUid] takes its value ([today] false: the metric's latest
+     * value) or today's total ([today] true: the sum of the person's day,
+     * eu-common FamilyDay) past [level], when before that entry it was not
+     * past it. THE CROSSING, not the state: further entries beyond the
+     * level start nothing until the value has come back ([Routines.crossed]).
+     * Strict, as the goals' own "over" and "under" are. Stored
+     * `{"kind":"metric","metric":"<uid>","on":"cross","dir":"above"|"below","level":n,"of":"latest"|"today"}`.
+     */
+    data class Crossed(
+        val metricUid: String,
+        val above: Boolean = true,
+        val level: Double = 0.0,
+        val today: Boolean = false,
+        override val raw: String? = null,
+    ) : RoutineTrigger()
+
+    /**
+     * "When a room is entered / left" (H7): the person walks into the room
+     * [roomUid] on this device, or out of it ([enter] false); any room when
+     * null. No session is needed: a session's start and end are the room's
+     * own calls (§11.3). Stored `{"kind":"room","room":"<uid>"|"*","on":"enter"|"leave"}`.
+     */
+    data class Room(val roomUid: String?, val enter: Boolean = true, override val raw: String? = null) : RoutineTrigger()
+
+    /**
      * "When another family app says so" (R2, eu-common FamilyTriggers): the
      * trigger [trigger] that [app] offers, with the parameter values the
      * routine asks for ([params]; absent or "*" = any). [label] and
@@ -307,12 +344,38 @@ object Routines {
                 else RoutineTrigger.Unknown(o.toString())
             "reminder" -> if (onIs(o, "done")) RoutineTrigger.Reminder(str(o, "reminder")?.takeIf { it != "*" }, o.toString())
                 else RoutineTrigger.Unknown(o.toString())
-            "metric" -> str(o, "metric")?.takeIf { it != "*" && onIs(o, "record") }?.let { RoutineTrigger.Recorded(it, o.toString()) }
-                ?: RoutineTrigger.Unknown(o.toString())
+            "metric" -> metricTriggerFrom(o)
+            "room" -> when (str(o, "on")) {
+                "enter", "leave" -> str(o, "room")?.let { RoutineTrigger.Room(it.takeIf { r -> r != "*" }, str(o, "on") == "enter", o.toString()) }
+                    ?: RoutineTrigger.Unknown(o.toString())
+                else -> RoutineTrigger.Unknown(o.toString())
+            }
             "family" -> {
                 val app = str(o, "app"); val trig = str(o, "trigger")
                 if (app == null || trig == null) RoutineTrigger.Unknown(o.toString())
                 else RoutineTrigger.Family(app, trig, strMap(o.optJSONObject("params")), o.optString("label", ""), strMap(o.optJSONObject("paramLabels")), o.toString())
+            }
+            else -> RoutineTrigger.Unknown(o.toString())
+        }
+    }
+
+    /**
+     * A metric's trigger: "record" (one metric, or "*" = any) or "cross" (a
+     * level). Anything this build cannot read whole (another moment, a
+     * direction or a basis from a later build, no number) is kept unknown,
+     * never read as the nearest thing it does know.
+     */
+    private fun metricTriggerFrom(o: JSONObject): RoutineTrigger {
+        val metric = str(o, "metric") ?: return RoutineTrigger.Unknown(o.toString())
+        return when (str(o, "on") ?: "record") {
+            "record" -> if (metric == "*") RoutineTrigger.AnyRecorded(o.toString()) else RoutineTrigger.Recorded(metric, o.toString())
+            "cross" -> {
+                val dir = str(o, "dir")
+                val of = str(o, "of") ?: "latest"
+                val level = if (o.has("level") && !o.isNull("level")) o.optDouble("level") else Double.NaN
+                if (metric == "*" || dir !in setOf("above", "below") || of !in setOf("latest", "today") || level.isNaN() || level.isInfinite())
+                    RoutineTrigger.Unknown(o.toString())
+                else RoutineTrigger.Crossed(metric, dir == "above", level, of == "today", o.toString())
             }
             else -> RoutineTrigger.Unknown(o.toString())
         }
@@ -422,6 +485,24 @@ object Routines {
             put("metric", t.metricUid)
             put("on", "record")
         }
+        is RoutineTrigger.AnyRecorded -> obj(t.raw).apply {
+            put("kind", "metric")
+            put("metric", "*")
+            put("on", "record")
+        }
+        is RoutineTrigger.Crossed -> obj(t.raw).apply {
+            put("kind", "metric")
+            put("metric", t.metricUid)
+            put("on", "cross")
+            put("dir", if (t.above) "above" else "below")
+            put("level", t.level)
+            put("of", if (t.today) "today" else "latest")
+        }
+        is RoutineTrigger.Room -> obj(t.raw).apply {
+            put("kind", "room")
+            put("room", t.roomUid ?: "*")
+            put("on", if (t.enter) "enter" else "leave")
+        }
         is RoutineTrigger.Hand -> obj(t.raw).apply { put("kind", "hand") }
         is RoutineTrigger.Unknown -> obj(t.raw)
     }
@@ -529,6 +610,13 @@ object Routines {
 
     /** Label of a recorded entry: the entry itself, so one entry is one firing wherever it is seen. */
     fun recordSlotLabel(entryUid: String): String = "m@$entryUid"
+
+    /**
+     * Label of a room walked into or out of on this device at [at]: each
+     * walk is its own slot (a second visit records again).
+     */
+    fun roomWalkSlotLabel(roomUid: String, at: Long, enter: Boolean): String =
+        "rw@$roomUid@$at@" + if (enter) "enter" else "leave"
 
     /** The instant [t] fires on [date] in [zone] (a DST gap moves it forward, an overlap takes the first). */
     private fun instantOn(date: LocalDate, t: RoutineTrigger.Time, zone: ZoneId): Long =
@@ -648,8 +736,12 @@ object Routines {
         }
     }
 
-    /** One line for a list: "17:00 every day", "When Wake up is turned off". */
-    fun describe(t: RoutineTrigger, alarmName: (String) -> String?): String = when (t) {
+    /**
+     * One line for a list: "17:00 every day", "When Wake up is turned off".
+     * [roomName]: a room's name by uid, for "When Lab is entered"; a caller
+     * with no rooms to hand says "a room".
+     */
+    fun describe(t: RoutineTrigger, roomName: (String) -> String? = { null }, alarmName: (String) -> String?): String = when (t) {
         // the clock hidden (EuClock): a list says which days, never at what time (the editor's own field still shows it)
         is RoutineTrigger.Time -> (com.eumeter.look.EuClock.phrase(t.hhmm + " ") + daysLabel(t.days))
         is RoutineTrigger.Alarm -> if (t.alarmUid == null) "When any alarm is turned off"
@@ -659,14 +751,22 @@ object Routines {
         is RoutineTrigger.Reminder -> if (t.reminderUid == null) "When a reminder is marked done"
             else "When a reminder in ${alarmName(t.reminderUid) ?: "a list no longer here"} is marked done"
         is RoutineTrigger.Recorded -> "When ${alarmName(t.metricUid) ?: "something no longer here"} is recorded"
+        is RoutineTrigger.AnyRecorded -> "When anything is recorded"
+        is RoutineTrigger.Crossed -> "When " + (if (t.today) "today's total of " else "") + (alarmName(t.metricUid) ?: "something no longer here") +
+            (if (t.above) " goes above " else " goes below ") + levelText(t.level)
+        is RoutineTrigger.Room -> "When " + (if (t.roomUid == null) "any room" else roomName(t.roomUid) ?: "a room") +
+            if (t.enter) " is entered" else " is left"
         is RoutineTrigger.Family -> familyLine(t)
         is RoutineTrigger.Hand -> "By hand"
         is RoutineTrigger.Unknown -> "A trigger this version can't run"
     }
 
     /** Every trigger of [r] on one line: "17:00 weekdays · When Wake up is turned off"; "By hand" when it has none. */
-    fun describeTriggers(r: Routine, alarmName: (String) -> String?): String =
-        r.triggers.takeIf { it.isNotEmpty() }?.joinToString(" · ") { describe(it, alarmName) } ?: "By hand"
+    fun describeTriggers(r: Routine, roomName: (String) -> String? = { null }, alarmName: (String) -> String?): String =
+        r.triggers.takeIf { it.isNotEmpty() }?.joinToString(" · ") { describe(it, roomName, alarmName) } ?: "By hand"
+
+    /** 7.0 → "7", 7.5 → "7.5": a level as the person typed it. */
+    fun levelText(d: Double): String = if (d == Math.floor(d) && !d.isInfinite() && Math.abs(d) < 1e15) d.toLong().toString() else d.toString()
 
     /** "eumaps · Arrive at a place · Home" — the app, the trigger, the values chosen (any = left out). */
     fun familyLine(t: RoutineTrigger.Family): String {
@@ -725,9 +825,80 @@ object Routines {
     fun startedByReminder(r: Routine, reminderUid: String): Boolean =
         r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Reminder && (it.reminderUid == null || it.reminderUid == reminderUid) }
 
-    /** Does a new entry of [metricUid] start [r]? */
-    fun startedByRecord(r: Routine, metricUid: String): Boolean =
-        r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Recorded && it.metricUid == metricUid }
+    /**
+     * Does a new entry of [metricUid] start [r]? Its own "recorded"
+     * trigger, "anything is recorded", or a level of that metric which this
+     * entry took its value past ([crossed] answers for one such trigger:
+     * the engines judge it from the record, [Routines.crossed]).
+     */
+    fun startedByRecord(r: Routine, metricUid: String, crossed: (RoutineTrigger.Crossed) -> Boolean = { false }): Boolean =
+        r.enabled && r.isGeneral && r.triggers.any {
+            when (it) {
+                is RoutineTrigger.Recorded -> it.metricUid == metricUid
+                is RoutineTrigger.AnyRecorded -> true
+                is RoutineTrigger.Crossed -> it.metricUid == metricUid && crossed(it)
+                else -> false
+            }
+        }
+
+    /** Could a new entry of [metricUid] start [r] at all? Cheap (no crossing judged): for deciding whether to look. */
+    fun wantsRecord(r: Routine, metricUid: String): Boolean = startedByRecord(r, metricUid) { true }
+
+    /**
+     * Is [r] started by an entry of [metricUid] ONLY because anything
+     * recorded starts it (no trigger of its own names that metric)? Its
+     * Ask steps are then skipped ([askSkipped]).
+     */
+    fun startedOnlyByAny(r: Routine, metricUid: String): Boolean =
+        r.triggers.any { it is RoutineTrigger.AnyRecorded } && r.triggers.none {
+            (it is RoutineTrigger.Recorded && it.metricUid == metricUid) || (it is RoutineTrigger.Crossed && it.metricUid == metricUid)
+        }
+
+    /**
+     * THE CROSSING (H7): did the entry just written take [t]'s value past
+     * its level? [before] = the metric's facts WITHOUT that entry, [after]
+     * = with it (ui-core MetricFact, as "Only if" reads a metric: a summary
+     * row is never a value, a reset holds none, today's total is the sum of
+     * the person's day). True when the value is past the level now and was
+     * not before: so the first entry past it fires, further ones beyond it
+     * do not, and it can fire again once the value has come back. With no
+     * value before (a first entry, the first after a reset) "not past"
+     * holds; today's total starts each day at 0. Strict: exactly at the
+     * level is not past it.
+     */
+    fun crossed(t: RoutineTrigger.Crossed, before: MetricFact, after: MetricFact): Boolean {
+        fun value(f: MetricFact): Double? = if (t.today) f.todayTotal else f.number.takeIf { f.state == MetricFact.State.VALUE }
+        fun past(v: Double?): Boolean = v != null && !v.isNaN() && if (t.above) v > t.level else v < t.level
+        // today's total with nothing recorded today is 0: "below 5" was already so, and is no crossing
+        return past(value(after)) && !past(value(before))
+    }
+
+    /** Does any routine in [all] watch a level of [metricUid]? Only then are the facts for [crossed] read. */
+    fun asksLevel(all: List<Routine>, metricUid: String): Boolean =
+        all.any { r -> r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Crossed && it.metricUid == metricUid } }
+
+    /** Does any routine in [all] start on a room walked into or out of? */
+    fun asksRooms(all: List<Routine>): Boolean = all.any { r -> r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Room } }
+
+    /** May a level be set on a metric of this kind? Numbers only. */
+    fun levelable(type: com.eumeter.ui.model.PanelInputType): Boolean =
+        type == com.eumeter.ui.model.PanelInputType.NUMERIC || type == com.eumeter.ui.model.PanelInputType.INTEGER
+
+    /** Does the person walking into ([enter]) or out of the room [roomUid] start [r]? */
+    fun startedByRoom(r: Routine, roomUid: String, enter: Boolean): Boolean =
+        r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Room && it.enter == enter && (it.roomUid == null || it.roomUid == roomUid) }
+
+    /** One walk: into ([enter]) or out of a room. */
+    data class RoomWalk(val roomUid: String, val enter: Boolean)
+
+    /**
+     * What a change of the room being in says, [before] → [now] (a room's
+     * uid, null = not in a room): the old one left, then the new one
+     * entered. Walking through a door inside a room leaves the outer room
+     * and enters the inner one. No change, no walk.
+     */
+    fun roomWalks(before: String?, now: String?): List<RoomWalk> =
+        if (before == now) emptyList() else listOfNotNull(before?.let { RoomWalk(it, false) }, now?.let { RoomWalk(it, true) })
 
     /**
      * WHAT "RECORDED" MEANS, by kind. An entry of these kinds is a value the
@@ -765,16 +936,21 @@ object Routines {
      * never deeper than [MAX_RUN_DEPTH]. The routines it does start, in the
      * store's order.
      */
-    fun startedByRecordIn(all: List<Routine>, metricUid: String, chain: List<String>): List<Routine> =
-        all.filter { startedByRecord(it, metricUid) && mayRun(chain, it.uid) }
+    fun startedByRecordIn(
+        all: List<Routine>, metricUid: String, chain: List<String>,
+        crossed: (RoutineTrigger.Crossed) -> Boolean = { false },
+    ): List<Routine> = all.filter { mayRun(chain, it.uid) && startedByRecord(it, metricUid, crossed) }
 
     /**
      * In a firing that [startedByMetric] being recorded began, an Ask for
      * that same metric is skipped: it was recorded a moment ago, and the
-     * answer would start the routine again, asking for ever.
+     * answer would start the routine again, asking for ever. [byAny]: the
+     * firing began because ANYTHING recorded starts its routine
+     * ([startedOnlyByAny]); every answer, to any Ask (a survey's too), is
+     * an entry that would start it again, so every Ask is skipped.
      */
-    fun askSkipped(step: RoutineStep.Ask, startedByMetric: String?): Boolean =
-        startedByMetric != null && step.surveyUid == null && step.metricUid == startedByMetric
+    fun askSkipped(step: RoutineStep.Ask, startedByMetric: String?, byAny: Boolean = false): Boolean =
+        startedByMetric != null && (byAny || (step.surveyUid == null && step.metricUid == startedByMetric))
 
     // ── Run another routine (§11.1) ───────────────────────────────────────
 

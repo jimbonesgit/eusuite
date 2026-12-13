@@ -551,15 +551,15 @@ fun MetricsScreen(
                 metricRow(s.metricId)?.let { row ->
                     val entry = if (s.isInteger) {
                         com.eumeter.desktop.store.Ops
-                            .logEntry(store, row, valueInt = s.value.toLong())
+                            .logEntry(store, row, valueInt = com.eumeter.ui.panel.sliderOverlayWhole(s.value))
                     } else {
                         com.eumeter.desktop.store.Ops
-                            .logEntry(store, row, valueNumeric = s.value.toDouble())
+                            .logEntry(store, row, valueNumeric = com.eumeter.ui.panel.sliderOverlayNumeric(s.value))
                     }
                     registerCapture(
                         recent, store, row, entry,
-                        if (s.isInteger) s.value.toLong().toString()
-                        else trimNum(s.value.toDouble()),
+                        if (s.isInteger) com.eumeter.ui.panel.sliderOverlayWhole(s.value).toString()
+                        else trimNum(com.eumeter.ui.panel.sliderOverlayNumeric(s.value)),
                     )
                 }
                 slider = null

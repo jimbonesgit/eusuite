@@ -35,9 +35,15 @@ class EuhomeOffers : EuOffers {
                     a.block?.let { putLong("endAt", it.endAt); putInt("apps", it.apps) }
                 }
             }
-            // eumeter's End: a gentle block only; a firm one answers "firm"
+            // Nothing sent over the seam ends a running block (H4): a firm one answers "firm" as ever, a gentle one
+            // "ask": eumeter's End opens this app's page on the block's own ask (MainActivity.EXTRA_END), the one
+            // way a gentle block is closed. Only a block already over is settled here.
             AppBlocks.OP_STOP -> {
-                val a = Blocks.stop(ctx, arg ?: return null)
+                val id = arg ?: return null
+                AppBlocks.seamStopRefusal(Blocks.get(ctx, id), System.currentTimeMillis())?.let { why ->
+                    return Bundle().apply { putBoolean("ok", false); putString("why", why) }
+                }
+                val a = Blocks.stop(ctx, id)
                 Bundle().apply { putBoolean("ok", a.ok); a.why?.let { putString("why", it) } }
             }
             AppBlocks.OP_STATE -> Bundle().apply {

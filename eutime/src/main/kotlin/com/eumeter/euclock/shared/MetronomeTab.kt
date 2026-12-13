@@ -58,6 +58,8 @@ interface Metronome {
     /** Whether this device can ask other sound to go quieter while it ticks (the phone can). */
     val canQuieten: Boolean get() = false
     fun setQuieten(on: Boolean) {}
+    /** What a tick sounds like; from the next tick while it runs. */
+    fun setSound(sound: com.eumeter.euclock.core.TickSound) {}
 }
 
 /**
@@ -111,6 +113,21 @@ fun ColumnScope.MetronomeTab(metronome: Metronome, onStarted: () -> Unit = {}) {
             Text(if (s.quieten) "It plays over whatever else is sounding. Nothing is recorded."
                 else "It plays over whatever else is sounding and leaves that as it is. Nothing is recorded.",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            // THE TICK'S SOUND (Jim, 2026-12-08): the name of the one chosen; pressed, the others. Choosing one while
+            // it is stopped plays nothing: Start is one press away, and a running one changes at the next tick.
+            Spacer(Modifier.height(12.dp))
+            EuLabel("Sound", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+            androidx.compose.foundation.layout.Box {
+                var open by remember { mutableStateOf(false) }
+                androidx.compose.material3.TextButton(onClick = { open = true }) { EuLabel(s.sound.label) }
+                androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    for (t in com.eumeter.euclock.core.TickSound.entries) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(t.label, fontWeight = if (t == s.sound) FontWeight.SemiBold else FontWeight.Normal) },
+                            onClick = { open = false; metronome.setSound(t) })
+                    }
+                }
+            }
             if (metronome.canQuieten) {
                 Spacer(Modifier.height(8.dp))
                 com.eumeter.look.EuSwitchRow("Lower other sound while it ticks", s.quieten, { metronome.setQuieten(it) },

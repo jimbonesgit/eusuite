@@ -1039,9 +1039,40 @@ window.euRecent = {
 		if (!m || !m.on) { if (++n > 600) clearInterval(t); return; }
 		clearInterval(t);
 		m.on('docloaded', function (e) { if (e && e.status) openedAs = m.options.doc; });
+		// the Save button's wheel ends: as saved (its tick), else plainly
+		var wheelOff = function () {
+			var s = m.saveState, el = s && s.saveEle;
+			if (!el || !el.classList.contains('saving')) return;
+			s.saveRunning = true;
+			s.showSavedStatus();
+			if (el.classList.contains('saving')) {
+				s.saveRunning = false;
+				el.classList.remove('saving');
+				el.removeAttribute('disabled');
+			}
+		};
+		var saveOver = function () {
+			m._euSaving = false;
+			m._euCloseAfterSave = false;
+			wheelOff();
+		};
+		// The wheel never turns over a document the engine calls unchanged: when a save's own answer is lost,
+		// the engine's word that nothing is unsaved ends it (two seconds on, the answer's usual time long past).
+		m.on('commandstatechanged', function (e) {
+			if (!window.ThisIsTheQtApp || !e || e.commandName !== '.uno:ModifiedStatus' || e.state !== 'false') return;
+			setTimeout(function () {
+				if (m.stateChangeHandler.getItemValue('.uno:ModifiedStatus') === 'false') wheelOff();
+			}, 2000);
+		});
 		m.on('postMessage', function (e) {
 			if (!window.ThisIsTheQtApp || !e || e.msgId !== 'Action_Save_Resp' || !e.args || !e.args.success) return;
-			if (m._pendingNativeSave !== 'close' || !openedAs || m.options.doc === openedAs) return;
+			if (!openedAs || m.options.doc === openedAs) return;
+			// 2026-12-06 (Jim: "saving wheel spinning a really excessively long time, its really not saved?"):
+			// the file is written and the document is now that file, so the save the page began is over. Nothing
+			// said so: the Save button kept its wheel and stayed off, and the window, told a save was still
+			// running, would not close.
+			saveOver();
+			if (m._pendingNativeSave !== 'close') { window.postMobileMessage('SAVECOMPLETED'); return; }
 			m._pendingNativeSave = null;
 			m.once('docloaded', function () {
 				setTimeout(function () { window.postMobileMessage('CLOSE_WINDOW'); }, 300);

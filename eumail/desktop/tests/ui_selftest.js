@@ -126,6 +126,11 @@
           win.focus(); about.threadTree.table.body.focus();
           about.threadTree.selectedIndex = 0;
           await wait(win, 300);
+          // only the inbox's count is the amber pill (Jim, 2026-12-09); every other folder's is plain figures
+          out.counts = Array.from(about.document.querySelectorAll("#folderTree li")).filter(function (li) { return !li.dataset.serverType && li.querySelector(":scope > .container > .unread-count"); }).map(function (li) {
+            var cs = about.getComputedStyle(li.querySelector(":scope > .container > .unread-count"));
+            return { type: li.dataset.folderType || "", plain: cs.backgroundColor == "rgba(0, 0, 0, 0)" || cs.backgroundColor == "transparent" };
+          });
           var tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
           tip.beginInputTransactionForTests(win);
           var press = function (key, code, keyCode) { var ev = new win.KeyboardEvent("", { key: key, code: code, keyCode: keyCode }); tip.keydown(ev); tip.keyup(ev); };
@@ -481,6 +486,52 @@
         } catch (e) { out.errors.push("open with: " + e + " @ " + e.stack); }
         // how often mail is checked, in words
         out.checked = ChromeUtils.importESModule("resource://eumail-ui/EumailUi.sys.mjs").checked().map(function (s) { return s.name + ": " + s.says; });
+        // ── lent to another program: a single key does nothing until eumail itself was touched ──
+        try {
+          var kl = {}, rootEl = doc.documentElement, n0 = C._panes().length;
+          var tip3 = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+          tip3.beginInputTransactionForTests(win);
+          var press = function (key, code, keyCode) { var ev = new win.KeyboardEvent("", { key: key, code: code, keyCode: keyCode }); tip3.keydown(ev); tip3.keyup(ev); };
+          tabmail.switchToTab(0); await wait(win, 300);
+          win.focus(); about.threadTree.table.body.focus(); await wait(win, 200);
+          rootEl.setAttribute("eu-lent", "true");
+          win.dispatchEvent(new win.Event("activate"));
+          press("c", "KeyC", 67); await wait(win, 800);
+          kl.untouched = C._panes().length - n0;
+          about.threadTree.table.body.dispatchEvent(new about.MouseEvent("mousedown", { bubbles: true, composed: true }));
+          press("c", "KeyC", 67); await until(win, function () { return C._panes().length > n0; }, 20);
+          kl.touched = C._panes().length - n0;
+          rootEl.removeAttribute("eu-lent");
+          for (var px of C._panes().slice(n0)) { try { await px.discard(); } catch (e) {} }
+          out.keysLent = kl;
+        } catch (e) { out.errors.push("keys while lent: " + e + " @ " + e.stack); }
+        // ── the split between list and mail is the person's, as shares of the width, in every size ──
+        try {
+          var sp = {}, pb = about.document.getElementById("paneLayout"), el3 = function (id) { return about.document.getElementById(id); };
+          var shares = function () { var W = pb.clientWidth; return { W: W, folders: Math.round(el3("folderPane").getBoundingClientRect().width / W * 1000) / 1000, list: Math.round(el3("threadPane").getBoundingClientRect().width / W * 1000) / 1000, mail: Math.round(el3("messagePane").getBoundingClientRect().width / W * 1000) / 1000,
+            inside: el3("messagePane").getBoundingClientRect().right <= W + 1 }; };
+          Services.prefs.setIntPref("mail.pane_config.dynamic", 2); await wait(win, 600);
+          about.threadTree.selectedIndex = 0; await wait(win, 600);
+          sp.layout = pb.className;
+          // Thunderbird's kept pixels from a large window, none of the person's shares yet, a smaller window: the list is not crushed
+          win.resizeTo(1300, 860); await wait(win, 900);
+          el3("messagePaneSplitter").width = 1000; await wait(win, 300);
+          win.resizeTo(1000, 700); await wait(win, 1200);
+          sp.noShare = shares();
+          // the person's shares, laid at three sizes
+          Services.prefs.setStringPref("eumail.panes.shape", JSON.stringify({ folders: 0.15, mail: 0.4 }));
+          win.resizeTo(1300, 860); await wait(win, 1200); sp.at1300 = shares();
+          win.resizeTo(1000, 700); await wait(win, 1200); sp.at1000 = shares();
+          win.resizeTo(1150, 800); await wait(win, 1200); sp.at1150 = shares();
+          // a splitter let go: what is seen becomes the shares kept
+          var ms = el3("messagePaneSplitter"), Wn = pb.clientWidth;
+          ms.width = Math.round(Wn * 0.55); await wait(win, 300);
+          ms.dispatchEvent(new about.CustomEvent("splitter-resized", { bubbles: true })); await wait(win, 500);
+          sp.kept = JSON.parse(Services.prefs.getStringPref("eumail.panes.shape", "{}"));
+          win.resizeTo(1000, 700); await wait(win, 1200); sp.afterDrag = shares();
+          Services.prefs.clearUserPref("eumail.panes.shape"); Services.prefs.clearUserPref("mail.pane_config.dynamic");
+          out.split = sp;
+        } catch (e) { out.errors.push("split: " + e + " @ " + e.stack); }
         // a size the person gives the window is kept for the next start
         win.resizeTo(940, 640);
         await wait(win, 4000);

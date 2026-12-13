@@ -124,11 +124,13 @@ object GoalAtoms {
      * The period a new condition starts with. A metric's goal looks at its
      * own current period. A compound tile has no period of its own in the
      * engine (its "reset" is the whole record), so a check made there
-     * starts on the family's day, which is what most tiles reset by.
+     * starts on the record's day (its day-change time, which is what most
+     * tiles reset by; "04:00" was written here whatever the record said,
+     * until 2026-12-07).
      */
     fun startPeriod(owner: GoalOwner, inSubPeriod: Boolean): GoalPeriod = when {
         inSubPeriod -> GoalPeriod.SubPeriod
-        owner.compound -> GoalPeriod.Fixed("04:00")
+        owner.compound -> GoalPeriod.Fixed(com.eumeter.ui.time.DayStart.anchor)
         else -> GoalPeriod.Reset
     }
 

@@ -188,7 +188,7 @@ class TileFillPreviewTest {
             com.eumeter.look.EuFamily(dark = true) { androidx.compose.material3.Surface(color = Color(0xFF14110E)) { content() } }
         }
         // Past the fill's and the colour's animations.
-        scene.render(0); scene.render(4_000_000_000L)
+        scene.render(0).close(); scene.render(4_000_000_000L).close()
         val dir = File("build/icon-preview").apply { mkdirs() }
         File(dir, name).writeBytes(scene.render(8_000_000_000L).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
         scene.close()

@@ -810,7 +810,8 @@ data class ReminderFiring(
 
 /** "9h 12m" / "42m" / "under a minute" — coarse on purpose. */
 private fun formatWaitShort(ms: Long): String {
-    val mins = (ms / 60_000L).coerceAtLeast(0L)
+    // minutes rounded up, as on the tile (ReminderPanelContent, 2026-12-08, second pass): the wait and the clock agree
+    val mins = if (ms < 60_000L) 0L else (ms + 59_999L) / 60_000L
     return when {
         mins >= 24 * 60L -> "in ${mins / (24 * 60)}d ${(mins % (24 * 60)) / 60}h"
         mins >= 60L      -> "in ${mins / 60}h ${mins % 60}m"

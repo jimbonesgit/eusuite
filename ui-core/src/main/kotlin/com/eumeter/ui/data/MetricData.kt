@@ -32,16 +32,49 @@ enum class DataAgg(val label: String) {
     SUM("Sum"), AVG("Avg"), LAST("Last"), MIN("Min"), MAX("Max")
 }
 
-/** One group of entries and what they hold. */
+/**
+ * One period (a day, a week, a month, one of the metric's own periods) and what it holds.
+ *
+ * EVERY PERIOD FROM THE FIRST ENTRY TO NOW IS ONE OF THESE, logged in or not
+ * (James, 2026-12-07: a yes/no that had stood at "no" untouched for over a
+ * month read "115/124 periods with a yes"; the month of no was simply not
+ * there, because a period used to exist only where an entry fell). Two
+ * readings follow from that, and a view must take the one its metric is:
+ *  - an EVENT metric (each entry something that happened): a period with no
+ *    entry is a period in which it did not happen. [count] 0, [yesCount] 0,
+ *    a sum of 0.
+ *  - a STATE metric (a value that holds until changed): a period with no
+ *    entry is a period the last value stood through. [stood] says which
+ *    entries' values stood in the period and for how long, the one carried in
+ *    from before the period included.
+ */
 data class DataBucket(
     val startMs: Long,
     val label: String,
-    /** Numeric values in the bucket; empty for text metrics. */
+    /** Numeric values LOGGED in the bucket; empty for text metrics. */
     val values: List<Double>,
+    /** Entries LOGGED in the bucket. */
     val count: Int,
-    /** BOOLEAN "yes" entries in the bucket. */
+    /** BOOLEAN "yes" entries LOGGED in the bucket. */
     val yesCount: Int,
+    /** Where the period ends: the next one's start; for the period now running, now. */
+    val endMs: Long = startMs,
+    /** What stood in the period, oldest first (state metrics read this; see the class comment). */
+    val stood: List<Stood> = emptyList(),
+    /** The newest period, still running: its figures are figures so far. */
+    val running: Boolean = false,
 )
+
+/** A stretch of one period through which [entry]'s value stood. */
+data class Stood(
+    val entry: PanelEntry,
+    val fromMs: Long,
+    val toMs: Long,
+    /** The entry was logged before this period and its value carried into it. */
+    val carried: Boolean,
+) {
+    val ms: Long get() = (toMs - fromMs).coerceAtLeast(0L)
+}
 
 /**
  * The metric's own period configuration — the EXACT anchors the reset engine
@@ -99,34 +132,60 @@ private fun bucketStart(
     dayOffsetMs: Long,
     weekStartDay: Int,
     period: MetricPeriodInfo,
+    now: Long,
 ): Long {
     if (grouping == DataGrouping.PERIOD) {
         // The metric's OWN periods, via the same function the reset engine
         // calls — so the two can never disagree about a boundary.
         period.anchor?.let { return periodAnchorMs(it, ts) }
+        // A ROLLING WINDOW HAS NO FIXED EDGES: what the metric holds is "the last N hours", counted back from now
+        // (PeriodStart.rolling). So its periods are that window and the ones before it, end to end back from now.
+        // They used to be cut on a grid from 1970 UTC, which split a "24 h" metric at an hour of the day that
+        // meant nothing where the person lives and matched no figure the tile ever showed (audit, 2026-12-07).
         period.rollingWindowMs?.takeIf { it > 0 }?.let { w ->
-            return ((ts - dayOffsetMs).floorDiv(w)) * w + dayOffsetMs
+            return now + 1 - ((now - ts).floorDiv(w) + 1) * w
         }
     }
     // Day/week/month use the GLOBAL calendar, so any two metrics' "by day"
     // are directly comparable. A metric's own anchors live only in "by period".
-    val cal = Calendar.getInstance().apply {
-        timeInMillis = ts - dayOffsetMs
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
+    // The day turns at the day-change time ON THE CLOCK (recordDayStart): it was taken off and put back as a
+    // count of milliseconds, an hour out on the days the clocks change (2026-12-08).
+    val cal = com.eumeter.ui.time.recordDayStart(ts, dayOffsetMs)
     when (grouping) {
         DataGrouping.WEEK -> {
+            val day = cal.timeInMillis
             cal.set(Calendar.DAY_OF_WEEK, weekStartDay)
-            if (cal.timeInMillis > ts - dayOffsetMs) cal.add(Calendar.DAY_OF_MONTH, -7)
+            if (cal.timeInMillis > day) cal.add(Calendar.DAY_OF_MONTH, -7)
         }
         DataGrouping.MONTH -> cal.set(Calendar.DAY_OF_MONTH, 1)
         else -> Unit
     }
-    return cal.timeInMillis + dayOffsetMs
+    return cal.timeInMillis
 }
+
+/** The start of the period after the one starting at [start] (the same rules as [bucketStart]). */
+private fun nextBucketStart(
+    start: Long,
+    grouping: DataGrouping,
+    dayOffsetMs: Long,
+    period: MetricPeriodInfo,
+): Long {
+    if (grouping == DataGrouping.PERIOD) {
+        period.anchor?.let { a -> com.eumeter.ui.time.nextAnchorMs(a, start)?.let { return it } }
+        period.rollingWindowMs?.takeIf { it > 0 }?.let { return start + it }
+    }
+    // A period starts at the day-change time on the clock, and so does the next: stepped by the calendar from there.
+    val cal = Calendar.getInstance().apply { timeInMillis = start }
+    when (grouping) {
+        DataGrouping.WEEK -> cal.add(Calendar.DAY_OF_MONTH, 7)
+        DataGrouping.MONTH -> cal.add(Calendar.MONTH, 1)
+        else -> cal.add(Calendar.DAY_OF_MONTH, 1)
+    }
+    return cal.timeInMillis
+}
+
+/** No history is cut into more periods than this (a rolling window of minutes over years); older ones are then left as logged. */
+private const val MAX_PERIODS = 20_000
 
 /**
  * Group [entries] for display. RAW returns nothing — each entry is shown as
@@ -138,7 +197,8 @@ fun buildBuckets(
     dayOffsetMs: Long = 0L,
     weekStartDay: Int = Calendar.MONDAY,
     period: MetricPeriodInfo = MetricPeriodInfo("none", null, null),
-): List<DataBucket> = bucketEntries(entries, grouping, dayOffsetMs, weekStartDay, period).map { it.bucket }
+    now: Long = System.currentTimeMillis(),
+): List<DataBucket> = bucketEntries(entries, grouping, dayOffsetMs, weekStartDay, period, now).map { it.bucket }
 
 /** A bucket and the very entries that were filed in it, oldest first. */
 data class BucketEntries(val bucket: DataBucket, val entries: List<PanelEntry>)
@@ -154,54 +214,94 @@ fun bucketEntries(
     dayOffsetMs: Long = 0L,
     weekStartDay: Int = Calendar.MONDAY,
     period: MetricPeriodInfo = MetricPeriodInfo("none", null, null),
+    now: Long = System.currentTimeMillis(),
 ): List<BucketEntries> {
-    if (grouping == DataGrouping.RAW) return emptyList()
-    val subDaily = grouping == DataGrouping.PERIOD &&
-        (period.rollingWindowMs ?: Long.MAX_VALUE) < 24 * 3_600_000L
+    if (grouping == DataGrouping.RAW || entries.isEmpty()) return emptyList()
+    // A rolling window starts at whatever time of day it starts, so its label says the time.
+    val timed = grouping == DataGrouping.PERIOD && period.anchor == null && (period.rollingWindowMs ?: 0L) > 0L
+    // "Mar 3" names two days once the history is longer than a year: then the year is said.
+    val years = Calendar.getInstance().run {
+        timeInMillis = entries.minOf { it.timestamp }; val a = get(Calendar.YEAR)
+        timeInMillis = maxOf(now, entries.maxOf { it.timestamp }); get(Calendar.YEAR) != a
+    }
     val fmt = SimpleDateFormat(
         when {
-            subDaily -> com.eumeter.look.EuClock.pattern("MMM d HH:mm", "MMM d")
+            timed -> com.eumeter.look.EuClock.pattern(if (years) "MMM d yyyy HH:mm" else "MMM d HH:mm", if (years) "MMM d yyyy" else "MMM d")
             grouping == DataGrouping.MONTH -> "MMM yyyy"
+            years -> "MMM d yyyy"
             else -> "MMM d"
         },
         Locale.getDefault(),
     )
-    return entries
-        .groupBy { entry ->
-            // Calendar groupings honour the day the USER experienced: shift by
-            // the recorded offset so travelling never re-files history under
-            // the wrong day. A FIXED period ("resets at 04:00") is a time on
-            // that same clock (PeriodStart), so "by period" shifts too — the
-            // reset engine judges membership by the entry's recorded clock,
-            // and this must agree with it. Only a rolling window is elapsed
-            // time and stays absolute.
-            val ts = when {
-                grouping == DataGrouping.DAY || grouping == DataGrouping.WEEK || grouping == DataGrouping.MONTH ->
-                    recordedLocalShift(entry.timestamp, entry.tzOffsetMin)
-                grouping == DataGrouping.PERIOD && period.anchor != null ->
-                    recordedLocalShift(entry.timestamp, entry.tzOffsetMin)
-                else -> entry.timestamp
-            }
-            bucketStart(ts, grouping, dayOffsetMs, weekStartDay, period)
+    // Calendar groupings honour the day the USER experienced: shift by
+    // the recorded offset so travelling never re-files history under
+    // the wrong day. A FIXED period ("resets at 04:00") is a time on
+    // that same clock (PeriodStart), so "by period" shifts too — the
+    // reset engine judges membership by the entry's recorded clock,
+    // and this must agree with it. Only a rolling window is elapsed
+    // time and stays absolute.
+    fun placed(entry: PanelEntry): Long = when {
+        grouping == DataGrouping.DAY || grouping == DataGrouping.WEEK || grouping == DataGrouping.MONTH ->
+            recordedLocalShift(entry.timestamp, entry.tzOffsetMin)
+        grouping == DataGrouping.PERIOD && period.anchor != null ->
+            recordedLocalShift(entry.timestamp, entry.tzOffsetMin)
+        else -> entry.timestamp
+    }
+    // Oldest first, whatever order the caller holds its entries in: both hosts
+    // hand them over NEWEST first, and "Last" read the last of that list, which
+    // was the period's OLDEST entry (found 2026-12-06 while writing what "Last" means).
+    val ordered = entries.sortedBy { it.timestamp }
+    val at = ordered.map(::placed)
+    val logged: Map<Long, List<PanelEntry>> = ordered.indices
+        .groupBy({ bucketStart(at[it], grouping, dayOffsetMs, weekStartDay, period, now) }, { ordered[it] })
+
+    // Every period from the first entry's to the one now running, logged in or not.
+    val starts = sortedSetOf<Long>().apply { addAll(logged.keys) }
+    val last = maxOf(starts.last(), bucketStart(now, grouping, dayOffsetMs, weekStartDay, period, now))
+    var s = starts.first()
+    var made = 0
+    while (s < last && made < MAX_PERIODS) {
+        val next = nextBucketStart(s, grouping, dayOffsetMs, period)
+        if (next <= s) break
+        // the walk and the filing must name the same periods: a step is taken as the filing would file it
+        s = bucketStart(next, grouping, dayOffsetMs, weekStartDay, period, now).let { if (it > s) it else next }
+        starts.add(s)
+        made++
+    }
+    val order = starts.toList()
+
+    // What stood where: each entry's value from its own moment to the next entry's, the newest up to now.
+    // A reset clears it sooner ([standsUntil]): from the reset to the next entry nothing stands.
+    val until = ordered.indices.map { i ->
+        minOf(if (i < ordered.lastIndex) maxOf(at[i + 1], at[i]) else maxOf(now, at[i]), standsUntil(at[i], period))
+    }
+    var from = 0   // the first entry that can still stand in the period being made
+    return order.mapIndexed { n, start ->
+        val end = if (n < order.lastIndex) order[n + 1] else maxOf(now, start)
+        val es = logged[start].orEmpty()
+        while (from < ordered.lastIndex && until[from] <= start) from++
+        val stood = ArrayList<Stood>()
+        var i = from
+        while (i < ordered.size && at[i] < end) {
+            val a = maxOf(at[i], start)
+            val b = minOf(until[i], end)
+            if (b > a || (at[i] >= start && i == ordered.lastIndex)) stood += Stood(ordered[i], a, maxOf(a, b), carried = at[i] < start)
+            i++
         }
-        .map { (start, unordered) ->
-            // Oldest first inside the bucket, whatever order the caller holds
-            // its entries in: both hosts hand them over NEWEST first, and
-            // "Last" read the last of that list, which was the period's
-            // OLDEST entry (found 2026-12-06 while writing what "Last" means).
-            val es = unordered.sortedBy { it.timestamp }
-            BucketEntries(
-                DataBucket(
-                    startMs = start,
-                    label = fmt.format(Date(start)),
-                    values = es.mapNotNull { it.valueNumeric ?: it.valueInt?.toDouble() },
-                    count = es.size,
-                    yesCount = es.count { it.valueBool == true },
-                ),
-                es,
-            )
-        }
-        .sortedBy { it.bucket.startMs }
+        BucketEntries(
+            DataBucket(
+                startMs = start,
+                label = fmt.format(Date(start)),
+                values = es.mapNotNull { it.valueNumeric ?: it.valueInt?.toDouble() },
+                count = es.size,
+                yesCount = es.count { it.valueBool == true },
+                endMs = end,
+                stood = stood,
+                running = n == order.lastIndex,
+            ),
+            es,
+        )
+    }
 }
 
 /**
@@ -260,13 +360,46 @@ fun summarise(entries: List<PanelEntry>): DataSummary {
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
+/**
+ * WHETHER A METRIC'S HISTORY IS READ AS THINGS THAT HAPPENED. The metric's
+ * own semantics say, with one correction: a length of time (a session, a
+ * stretch of screen on) is something that happened whatever its "accumulate"
+ * switch says. The phone-use metrics are made with that switch off, which the
+ * semantics rule reads as "a value that holds", and a 12-minute stretch would
+ * be weighed as a level that stood until the next stretch (audit, 2026-12-07).
+ */
+fun readsAsEvents(semantics: String, duration: Boolean): Boolean = semantics == "event" || duration
+
 /** Duration-family metrics store seconds, so they read as durations. */
 fun isDurationLike(type: PanelInputType): Boolean =
     type == PanelInputType.DURATION || type == PanelInputType.ALARM || type == PanelInputType.TIMER
 
 fun trimNum(d: Double): String =
     if (d == d.roundToLong().toDouble() && abs(d) < 1e15) d.roundToLong().toString()
-    else String.format(Locale.US, "%.2f", d)
+    // two decimals, and never a nought for what is not nought (0.004 read "0.00": 2026-12-08)
+    else String.format(Locale.US, "%.2f", d).let { if (abs(d) < 0.005) shownNumber(d) else it }
+
+/**
+ * A NUMBER AS A TILE SHOWS IT: the number itself. The tiles rounded to one
+ * decimal, so 0.04 read "0.0" and 72.45 read "72.5": a value was shown as a
+ * different value (2026-12-08). Now the decimals it has, up to [decimals] (4
+ * by default: past that is the arithmetic's own dust, 0.1 + 0.2 and a typed
+ * figure kept as a float), trailing noughts dropped; and a value that is not
+ * nought is never printed as nought: one too small for [decimals] keeps its
+ * first two figures (0.000012).
+ *
+ * A metric's config has no precision of its own: `allowDecimals` decides
+ * whether decimals can be ENTERED, and a whole value prints whole here
+ * whatever it says.
+ */
+fun shownNumber(v: Double, decimals: Int = 4): String {
+    if (v.isNaN() || v.isInfinite()) return v.toString()
+    if (v == v.roundToLong().toDouble() && abs(v) < 1e15) return v.roundToLong().toString()
+    val exact = java.math.BigDecimal(v)
+    val cut = exact.setScale(decimals, java.math.RoundingMode.HALF_UP)
+    val shown = if (cut.signum() == 0) exact.round(java.math.MathContext(2)) else cut
+    return shown.stripTrailingZeros().toPlainString()
+}
 
 fun formatMetricValue(d: Double, duration: Boolean): String =
     if (duration) formatDurationSecs(d.roundToLong()) else trimNum(d)
@@ -306,12 +439,39 @@ data class GoalInfo(
     val threshold: Double? = null,
     val over: Boolean = true,
     val countTarget: Int? = null,
+    /** A yes/no goal that names the answer to be at ("be yes" / "be no"). */
+    val answer: Boolean? = null,
 )
+
+/**
+ * THE GOAL A VIEW MAY JUDGE BY. A goal is set for the metric's OWN period
+ * ("3 a week", "at most 2 before the reset"). Judging each calendar day, week
+ * or month against it marks a weekly 3 "not met" on every single day, so for
+ * a metric of things that happen the goal is judged only where a bar IS that
+ * period: By period. A value that holds is different: its goal is about the
+ * value itself, true or not at every moment, whatever the bars are cut by.
+ * Null: this view shows the figures and judges nothing.
+ */
+fun goalJudgedIn(goal: GoalInfo?, isEvent: Boolean, grouping: DataGrouping, period: MetricPeriodInfo): GoalInfo? = when {
+    goal == null -> null
+    !isEvent || grouping == DataGrouping.RAW -> goal
+    grouping == DataGrouping.PERIOD && period.hasPeriod -> goal
+    else -> null
+}
+
+/** Said under a view that shows a goal it does not judge ([goalJudgedIn]); null when it judges it or there is none. */
+fun goalNotJudgedNote(goal: GoalInfo?, judged: GoalInfo?, period: MetricPeriodInfo): String? = when {
+    goal == null || judged != null || (goal.threshold == null && goal.countTarget == null) -> null
+    period.hasPeriod -> "the goal (${goal.summary}) is for this metric's own period, so it is not judged against these: By period judges it"
+    else -> "the goal (${goal.summary}) is for the metric as a whole, which has no period of its own, so it is not judged against these"
+}
 
 /** The phone's parseGoal. */
 fun goalInfoOf(config: String?): GoalInfo? {
     val cfg = runCatching { org.json.JSONObject(config ?: "{}") }
         .getOrDefault(org.json.JSONObject())
+    // a yes/no target is kept as true/false under the same key; it was read as a number, found none, and the goal vanished
+    (cfg.opt("goalValue") as? Boolean)?.let { return GoalInfo(summary = if (it) "be yes" else "be no", answer = it) }
     cfg.optDouble("goalValue", Double.NaN).takeIf { !it.isNaN() }?.let { v ->
         val over = cfg.optString("goalDirection", "over") != "under"
         return GoalInfo(
@@ -335,10 +495,10 @@ fun goalInfoOf(config: String?): GoalInfo? {
  * A state metric's value persists until changed, so the honest average is
  * time-weighted: a week at 80 followed by one reading of 79 is not "79.5".
  */
-fun <T> timeWeights(pairs: List<Pair<Long, T>>, now: Long = System.currentTimeMillis()): Map<T, Long> {
+fun <T> timeWeights(pairs: List<Pair<Long, T>>, now: Long = System.currentTimeMillis(), period: MetricPeriodInfo? = null): Map<T, Long> {
     if (pairs.isEmpty()) return emptyMap()
     val out = mutableMapOf<T, Long>()
-    val held = holds(pairs.map { it.first }, now)
+    val held = holds(pairs.map { it.first }, now, period)
     pairs.forEachIndexed { i, p -> out[p.second] = (out[p.second] ?: 0L) + held[i] }
     return out
 }
@@ -348,8 +508,53 @@ fun <T> timeWeights(pairs: List<Pair<Long, T>>, now: Long = System.currentTimeMi
  * [now]. The one rule [timeWeights] adds up, kept apart so the rows behind a
  * time-weighted figure can say how long each entry stood.
  */
-fun holds(times: List<Long>, now: Long = System.currentTimeMillis()): List<Long> =
-    times.indices.map { i -> ((if (i < times.lastIndex) times[i + 1] else now) - times[i]).coerceAtLeast(0L) }
+fun holds(times: List<Long>, now: Long = System.currentTimeMillis(), period: MetricPeriodInfo? = null): List<Long> =
+    times.indices.map { i -> (minOf(if (i < times.lastIndex) times[i + 1] else now, standsUntil(times[i], period)) - times[i]).coerceAtLeast(0L) }
+
+/**
+ * THE MOMENT A HELD VALUE STOPS STANDING BY ITSELF. A value that holds until
+ * changed stands from its entry to the next entry; where the metric also
+ * resets (a fixed time, or a rolling window), the reset clears it, and from
+ * then until the next entry the metric has NO value: that time is neither
+ * yes nor no, and belongs to no figure. Without a reset it stands for good.
+ * Every time-weighted figure asks this one rule ([holds], [bucketEntries]).
+ */
+fun standsUntil(at: Long, period: MetricPeriodInfo?): Long = when {
+    period == null -> Long.MAX_VALUE
+    period.resetMode == "fixed" && !period.anchor.isNullOrBlank() -> com.eumeter.ui.time.nextAnchorMs(period.anchor, at) ?: Long.MAX_VALUE
+    period.resetMode == "rolling" && (period.rollingWindowMs ?: 0L) > 0L -> at + period.rollingWindowMs!!
+    else -> Long.MAX_VALUE
+}
+
+/**
+ * A SHARE AS THE PAGES PRINT IT (2026-12-08, second pass): [part] of [total]
+ * in whole percent, and never the wrong end of the scale. Two hours of "no"
+ * in a year of "yes" rounded to "time no 0%" beside "time yes 100%", and the
+ * rows behind the 0% were two hours long. Nought is said only of nothing and
+ * 100% only of everything; what rounds to either without being it reads
+ * "<1%" or ">99%".
+ */
+fun shareText(part: Double, total: Double): String {
+    if (total <= 0.0 || part <= 0.0) return "0%"
+    if (part >= total) return "100%"
+    val p = Math.round(part * 100.0 / total)
+    return when { p <= 0L -> "<1%"; p >= 100L -> ">99%"; else -> "$p%" }
+}
+
+fun shareText(part: Long, total: Long): String = shareText(part.toDouble(), total.toDouble())
+
+/**
+ * THE AVERAGE OF VALUES THAT HOLD, each (value, time it stood). Where no
+ * time has gone by at all (one entry made this instant, or dated ahead) the
+ * weights are all nought, and dividing by a floor of one millisecond gave an
+ * average of 0 whatever the value was (2026-12-08, second pass): then it is
+ * the plain average of the values. Null for none.
+ */
+fun timeWeightedAverage(stood: List<Pair<Double, Long>>): Double? {
+    if (stood.isEmpty()) return null
+    val total = stood.sumOf { it.second }
+    return if (total > 0L) stood.sumOf { it.first * it.second.toDouble() } / total else stood.map { it.first }.average()
+}
 
 /** "3d 4h" / "5h 12m" / "42m" — humanised span for state durations. */
 fun formatStateSpan(ms: Long): String {
@@ -374,6 +579,8 @@ data class AlarmStats(
     val latencies: List<Long>,
     /** Mean minute-of-day the alarm was actually turned off, if known. */
     val typicalOffMinuteOfDay: Int?,
+    /** Times it was due and never sounded (the phone was off, the signal never came): not rings, and not missed by the person. */
+    val didNotRing: Int = 0,
 )
 
 fun alarmStatsOf(
@@ -382,23 +589,68 @@ fun alarmStatsOf(
 ): AlarmStats {
     val answered = entries.filter(::isAnsweredRing)
     val latencies = answered.mapNotNull(::ringLatencySecs)
+    // On the clock each ring was answered on (an alarm turned off at 07:00 abroad is a 07:00, not this zone's hour).
     val offMinutes = answered.mapNotNull { e ->
         val lat = ringLatencySecs(e) ?: return@mapNotNull null
-        val cal = Calendar.getInstance(zone).apply { timeInMillis = e.timestamp + lat * 1000L }
+        val cal = Calendar.getInstance(zone).apply { timeInMillis = recordedLocalShift(e.timestamp + lat * 1000L, e.tzOffsetMin) }
         cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     }
+    // An alarm that never sounded was counted as a ring AND as one the person missed: neither is true.
+    val silent = entries.count(::didNotRing)
     return AlarmStats(
-        rings = entries.size,
+        rings = entries.size - silent,
         answered = answered.size,
-        missed = entries.size - answered.size,
+        missed = entries.size - silent - answered.size,
+        didNotRing = silent,
         latencies = latencies,
-        typicalOffMinuteOfDay = offMinutes.takeIf { it.isNotEmpty() }?.average()?.toInt(),
+        typicalOffMinuteOfDay = meanMinuteOfDay(offMinutes),
     )
+}
+
+/**
+ * THE MIDDLE OF SOME TIMES OF DAY. A time of day goes round: 23:50 and 00:10
+ * are twenty minutes apart and their middle is midnight, where adding the
+ * minutes up and dividing says noon (what this did until 2026-12-07). Each
+ * time is a point on the day's circle and the answer is the direction of
+ * their sum. Null for none, and where they cancel out (06:00 and 18:00 have
+ * no middle).
+ */
+fun meanMinuteOfDay(minutes: List<Int>): Int? {
+    if (minutes.isEmpty()) return null
+    val x = minutes.sumOf { kotlin.math.cos(it * 2 * Math.PI / 1440) }
+    val y = minutes.sumOf { kotlin.math.sin(it * 2 * Math.PI / 1440) }
+    if (kotlin.math.hypot(x, y) < 1e-6 * minutes.size) return null
+    val m = Math.round(kotlin.math.atan2(y, x) * 1440 / (2 * Math.PI)).toInt()
+    return ((m % 1440) + 1440) % 1440
 }
 
 /** A ring that was turned off (the rule [alarmStatsOf] counts "answered" by). */
 fun isAnsweredRing(e: PanelEntry): Boolean =
     e.valueText == "off" || (e.valueText == null && (e.valueInt != null || e.valueNumeric != null))
+
+/**
+ * WHAT STOOD BETWEEN [from] AND [to] of a value that holds: each of [ordered]
+ * (oldest first, the metric's own entries) from its moment to the next
+ * entry's, the newest up to [now], ended sooner by the metric's reset
+ * ([standsUntil]). The entry carried in from before [from] is the first.
+ * The same rule [bucketEntries] cuts its periods by, for callers with
+ * periods of their own (the log's grid).
+ */
+fun stoodBetween(ordered: List<PanelEntry>, from: Long, to: Long, now: Long, period: MetricPeriodInfo?): List<Stood> {
+    val out = ArrayList<Stood>()
+    for (i in ordered.indices) {
+        val at = ordered[i].timestamp
+        if (at >= to) break
+        val until = minOf(if (i < ordered.lastIndex) ordered[i + 1].timestamp else maxOf(now, at), standsUntil(at, period))
+        val a = maxOf(at, from)
+        val b = minOf(until, to)
+        if (b > a) out += Stood(ordered[i], a, b, carried = at < from)
+    }
+    return out
+}
+
+/** An entry for a time the alarm was due and never sounded. */
+fun didNotRing(e: PanelEntry): Boolean = e.valueText == com.eumeter.ui.time.ClockConfig.DID_NOT_RING
 
 /** Seconds a ring rang before it was turned off, when the entry says. */
 fun ringLatencySecs(e: PanelEntry): Long? = e.valueInt ?: e.valueNumeric?.toLong()
@@ -433,6 +685,20 @@ fun numericSeries(entries: List<PanelEntry>): List<Pair<Long, Double>> =
 /** Boolean states in time order. */
 fun booleanSeries(entries: List<PanelEntry>): List<Pair<Long, Boolean>> =
     booleanEntries(entries).map { it.timestamp to it.valueBool!! }
+
+/**
+ * WHERE THE STANDING ANSWER BEGAN (James, 2026-12-07): the first entry of the
+ * unbroken run of the newest answer, so "yes for / no for" counts from when
+ * the answer last CHANGED. An entry that repeats the standing answer does not
+ * restart it. [series] is oldest first; the index into it, or null when empty.
+ */
+fun <T> standingSince(series: List<T>, answer: (T) -> Boolean): Int? {
+    if (series.isEmpty()) return null
+    val now = answer(series.last())
+    var i = series.lastIndex
+    while (i > 0 && answer(series[i - 1]) == now) i--
+    return i
+}
 
 /** Text values in time order, blanks excluded. */
 fun textSeries(entries: List<PanelEntry>): List<Pair<Long, String>> =

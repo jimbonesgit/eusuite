@@ -810,6 +810,12 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         com.eumeter.desktop.store.DesktopRoutineEvents.listener = listener
         onDispose { if (com.eumeter.desktop.store.DesktopRoutineEvents.listener === listener) com.eumeter.desktop.store.DesktopRoutineEvents.listener = null }
     }
+    // A ROOM ENTERED OR LEFT starts routines (H7): the room open in this window, as it changes.
+    // The first telling (the room the window opened in) starts nothing.
+    val roomUidNow = openRoom?.store?.roomUid?.takeIf { it.isNotBlank() }
+    if (!store.roomMode) LaunchedEffect(routineEngine, roomUidNow) {
+        runCatching { withContext(Dispatchers.IO) { routineEngine.onRoom(roomUidNow) } }
+    }
     LaunchedEffect(routineEngine) {
         while (true) {
             runCatching { withContext(Dispatchers.IO) { routineEngine.tick() } }
@@ -851,6 +857,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             runCatching {
                 reminderTicker.answeredElsewhere(com.eumeter.desktop.store.DesktopNotifs.shown.mapValues { it.value.fireUid })
                     .forEach(com.eumeter.desktop.store.DesktopNotifs::answered)
+            }
+            // The same for an alarm: turned off on the phone and synced in, its note here comes down.
+            runCatching {
+                reminderTicker.alarmsAnsweredElsewhere(com.eumeter.desktop.store.DesktopNotifs.alarmsShown())
+                    .forEach(com.eumeter.desktop.store.DesktopNotifs::alarmAnswered)
             }
             lastCheck = now
         }
@@ -1470,6 +1481,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         if (calendarOpen) com.eumeter.ui.time.CalendarGlancePopup(
                             onDismiss = { calendarOpen = false },
                             weekStartsOn = com.eumeter.desktop.store.RecordSettings.weekStartCalendar(store),
+                            // eucalendar's days and "Open eucalendar", only where eucalendar is; else the card as it was (CalendarLink)
+                            events = remember { com.eumeter.desktop.CalendarLink.glance() },
                         )
                     }
                     // No last-read time here. When the sync worked there is

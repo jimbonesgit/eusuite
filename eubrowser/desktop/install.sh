@@ -43,6 +43,8 @@ fi
 
 # The layer: a mirror of ./layer (a file removed from the repo goes from the install too).
 cp -r layer "$NEW/layer"
+# the reader's saved signatures, one set with eumail (the same file in both layers)
+install -Dm644 ../../scripts/mozilla/EuPdfSignatures.sys.mjs "$NEW/layer/tabs/EuPdfSignatures.sys.mjs"
 install -Dm644 carry_over.py "$NEW/carry_over.py"
 install -Dm644 eumeter_outbox.py "$NEW/eumeter_outbox.py"
 install -Dm644 eubrowser_options.py "$NEW/eubrowser_options.py"

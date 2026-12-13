@@ -98,22 +98,27 @@ class HomeAdapter(
      *  of a home repaint on a real record, and it ran per revision. */
     private fun allEntries(): List<PanelEntry> = entriesMemo.get() + phoneUseEntries()
 
-    // PHONE USE on home: only for its metrics, only the last week and a day
-    // of the phone's sealed files, recomputed when a new day file lands.
+    // PHONE USE on home: only for its metrics, each as far back as its own
+    // period reaches in the sealed files, recomputed when a new day file lands.
     private var phoneSig: String? = null
     private var phoneCache: List<PanelEntry> = emptyList()
-    /** How far back a browser-use metric's home total can reach: its own reset
-     *  stretch — a website tile may count 30 days, or everything (null = every file). */
-    private fun browserSince(m: org.json.JSONObject): String? {
-        val cfg = runCatching { org.json.JSONObject(m.optString("config")) }.getOrDefault(org.json.JSONObject())
-        return when (cfg.optString("resetMode").ifEmpty { cfg.optString("periodMode", "fixed") }) {
-            "none", "never" -> null
-            "fixed" -> com.eumeter.desktop.store.PhoneUseFiles.dateDaysAgo(8)
-            else -> com.eumeter.desktop.store.PhoneUseFiles.dateDaysAgo((cfg.optDouble("periodHours", 24.0) / 24.0).toInt() + 2)
-        }
-    }
+    /**
+     * The oldest day file a use metric's home tile reads (null = every file):
+     * where its own period begins, by the rule the phone asks too (ui-core
+     * useReadSince). Phone use and the family streams read 8 days whatever the
+     * tile, and a browser tile with a fixed reset the same, so a monthly tile
+     * or one that never resets showed 8 days as its whole period and not the
+     * phone's figure (2026-12-08).
+     */
+    private fun useSince(m: org.json.JSONObject, now: Long): String? =
+        com.eumeter.ui.data.useReadSince(m.optString("config"), now)?.let { com.eumeter.desktop.store.PhoneUseFiles.dateOf(it) }
+
+    /** The oldest of [dates] (null = every file, and one null makes it so); [none] when there are no dates. */
+    private fun oldest(dates: List<String?>, none: String?): String? =
+        if (dates.isEmpty()) none else if (dates.any { it == null }) null else dates.filterNotNull().min()
 
     private fun phoneUseEntries(): List<PanelEntry> {
+        val now = System.currentTimeMillis()
         val since = com.eumeter.desktop.store.PhoneUseFiles.dateDaysAgo(8)
         // …and BROWSER USE the same way (BrowserUseFiles): its metrics' entries
         // are eubrowser's rows, sealed days from the record and today's from the outbox.
@@ -123,26 +128,30 @@ class HomeAdapter(
                 com.eumeter.desktop.store.FamilyUseFiles.keyOf(it.optString("config")) != null)
         }
         if (phoneMetrics.isEmpty()) return emptyList()
-        val sig = com.eumeter.desktop.store.PhoneUseFiles.signature(store.folder, since) + "#" + phoneMetrics.size +
-            // the browser files as far back as the longest-reaching tile needs — every file only if one counts "all"
-            "#" + com.eumeter.desktop.store.BrowserUseFiles.signature(
-                store.folder,
-                phoneMetrics.filter { com.eumeter.app.domain.sync.BrowserUseFormat.keyOf(it.optString("config")) != null }
-                    .map { browserSince(it) }.let { if (it.isEmpty() || it.any { d -> d == null }) (if (it.isEmpty()) since else null) else it.filterNotNull().min() },
-            ) +
-            "#" + com.eumeter.desktop.store.FamilyUseFiles.signature(store.folder, since) +
-            "#" + phoneMetrics.joinToString(",") { it.optString("uid") + ":" + it.optString("updatedAt") }
+        // each kind's files as far back as the longest-reaching of its tiles needs: every file only if one counts "all"
+        fun reach(of: (String) -> Boolean) = oldest(phoneMetrics.filter { of(it.optString("config")) }.map { useSince(it, now) }, since)
+        val sig = com.eumeter.desktop.store.PhoneUseFiles.signature(store.folder,
+                reach { com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(it) != null }) + "#" + phoneMetrics.size +
+            "#" + com.eumeter.desktop.store.BrowserUseFiles.signature(store.folder,
+                reach { com.eumeter.app.domain.sync.BrowserUseFormat.keyOf(it) != null }) +
+            "#" + com.eumeter.desktop.store.FamilyUseFiles.signature(store.folder,
+                reach { com.eumeter.desktop.store.FamilyUseFiles.keyOf(it) != null }) +
+            "#" + phoneMetrics.joinToString(",") { it.optString("uid") + ":" + it.optString("updatedAt") + ":" + useSince(it, now) }
         if (sig == phoneSig) return phoneCache
         val idOf = metrics().second
         phoneCache = phoneMetrics.flatMap { m ->
             val id = idOf[m.optString("uid")] ?: return@flatMap emptyList()
-            (com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, m, since)
-                ?: com.eumeter.desktop.store.FamilyUseFiles.entryRows(store.folder, m, since)
-                ?: com.eumeter.desktop.store.BrowserUseFiles.entryRows(store.folder, m, browserSince(m))).orEmpty().map { r ->
+            val from = useSince(m, now)
+            (com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, m, from)
+                ?: com.eumeter.desktop.store.FamilyUseFiles.entryRows(store.folder, m, from)
+                ?: com.eumeter.desktop.store.BrowserUseFiles.entryRows(store.folder, m, from)).orEmpty().map { r ->
                 PanelEntry(
                     metricId = id,
                     timestamp = r.optLong("timestamp"),
-                    valueInt = r.optLong("valueInt"),
+                    // A family stream's figure with decimals (the weather's) comes as valueNumeric; it was read as a
+                    // whole number that is not there, and the tile stood at 0 (2026-12-08).
+                    valueNumeric = if (r.has("valueNumeric")) r.optDouble("valueNumeric") else null,
+                    valueInt = if (r.has("valueNumeric")) null else r.optLong("valueInt"),
                     isBackfill = true,
                     tzOffsetMin = if (r.has("tzOffsetMin")) r.optInt("tzOffsetMin") else null,
                     uid = r.optString("uid"),

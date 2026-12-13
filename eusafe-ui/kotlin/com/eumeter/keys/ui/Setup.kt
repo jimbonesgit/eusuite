@@ -83,6 +83,23 @@ val LocalBackKey = androidx.compose.runtime.staticCompositionLocalOf<@Composable
 val LocalKeys = androidx.compose.runtime.staticCompositionLocalOf { KeyDoors() }
 
 /**
+ * A page's way back, on both doors: the system's Back (the phone) and Esc (a
+ * real keyboard; see KeyDoors), while the page is shown. [Page] uses it; so
+ * does a screen that draws its own bar (the grouped settings).
+ */
+@Composable
+fun PageBack(onBack: (() -> Unit)?) {
+    if (onBack != null) LocalBackKey.current(onBack)
+    val keys = LocalKeys.current
+    val backNow by androidx.compose.runtime.rememberUpdatedState(onBack)
+    androidx.compose.runtime.DisposableEffect(onBack != null) {
+        val esc = { backNow?.invoke(); Unit }
+        if (onBack != null) keys.back = esc
+        onDispose { if (keys.back === esc) keys.back = null }
+    }
+}
+
+/**
  * A page shaped as eumeter's are: the bar (back arrow, title, icon actions)
  * over a rule, then the content, scrolling, held to a readable width. A page
  * with no title and no way back has no bar.
@@ -94,15 +111,7 @@ fun Page(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (onBack != null) LocalBackKey.current(onBack)
-    // Esc is this page's Back while it is shown (a real keyboard; see KeyDoors).
-    val keys = LocalKeys.current
-    val backNow by androidx.compose.runtime.rememberUpdatedState(onBack)
-    androidx.compose.runtime.DisposableEffect(onBack != null) {
-        val esc = { backNow?.invoke(); Unit }
-        if (onBack != null) keys.back = esc
-        onDispose { if (keys.back === esc) keys.back = null }
-    }
+    PageBack(onBack)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
             if (title.isNotEmpty() || onBack != null) {

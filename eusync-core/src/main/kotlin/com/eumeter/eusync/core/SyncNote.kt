@@ -125,7 +125,9 @@ object SyncNote {
      * "failed: … · last carried 3 h ago" says both facts, in order.
      */
     fun lastCarriedLine(lastSyncAt: Long, note: String, now: Long): String {
-        val carried = if (lastSyncAt > 0L) "last carried ${ago(lastSyncAt, now)}" else "not carried yet"
+        // "SYNCED", NOT "CARRIED" (Jim, 2026-12-08): the time is the last pass that SUCCEEDED, whether or not it had
+        // anything to move. "Last carried 3 days ago" read as "nothing has crossed for 3 days".
+        val carried = if (lastSyncAt > 0L) "last synced ${ago(lastSyncAt, now)}" else "not synced yet"
         return when {
             note.isBlank() -> if (lastSyncAt > 0L) carried.replaceFirstChar { it.uppercase() } else ""
             isTrouble(note) -> "$note \u00b7 $carried"

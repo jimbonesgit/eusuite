@@ -71,11 +71,8 @@ private class PhoneBlocking(private val context: android.content.Context) : com.
         com.eumeter.app.data.launcher.Euhome.people(context)
     }
     override fun setUpThrough() { com.eumeter.app.data.launcher.Euhome.askQuickGrant(context, "through") }
-    override fun end(blockId: String) {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            com.eumeter.app.data.launcher.Euhome.stopBlock(context, blockId)
-        }
-    }
+    // H4: asked and ended on euhome's own page, as its notification's End is; never at once from here
+    override fun end(blockId: String) { com.eumeter.app.data.launcher.Euhome.askEndBlock(context, blockId) }
 }
 
 private class PhoneRoutineHost(private val vm: RoutinesViewModel, context: android.content.Context) : RoutineHost {

@@ -126,4 +126,31 @@ class MetronomeTest {
         assertTrue(peak(1f) > 3 * peak(0.5f))
         assertEquals(0.25f, Beat.gain(0.5f), 1e-6f)
     }
+
+    /** Every sound offered (Jim, 2026-12-08): starts and ends at nothing, stays inside full scale, is heard, fits between the fastest ticks. */
+    @Test fun everyTickSoundIsSound() {
+        for (t in TickSound.entries) {
+            val a = Beat.tick(t)
+            assertTrue("${t.key} is not empty", a.size > 100)
+            assertTrue("${t.key} fits in the shortest interval", a.size.toLong() * 1_000_000L / Beat.RATE <= Beat.MIN_MICROS)
+            assertEquals("${t.key} starts at nothing", 0f, a.first(), 1e-6f)
+            assertEquals("${t.key} ends at nothing", 0f, a.last(), 1e-6f)
+            assertTrue("${t.key} stays inside full scale", a.all { it >= -1f && it <= 1f })
+            assertTrue("${t.key} is heard", a.maxOf { kotlin.math.abs(it) } > 0.5f)
+        }
+        assertTrue("the first is the one it always had", Beat.tick(TickSound.WOODBLOCK).contentEquals(Beat.tick()))
+        assertEquals(TickSound.WOODBLOCK, TickSound.of(null)); assertEquals(TickSound.WOODBLOCK, TickSound.of("nonsense")); assertEquals(TickSound.BELL, TickSound.of("bell"))
+        assertEquals("the sounds differ", TickSound.entries.size, TickSound.entries.map { Beat.tick(it).toList() }.toSet().size)
+    }
+
+    /** A sound chosen while it runs is the sound of the next tick, on the same beat. */
+    @Test fun aSoundChosenWhileRunningKeepsTheBeat() {
+        val s = TickStream(Beat.RATE, 500_000L, 1f)
+        val buf = ShortArray(Beat.RATE)            // one second: ticks at 0 and 0.5 s
+        s.fill(buf); assertEquals(2L, s.beats)
+        s.setSound(TickSound.BEEP)
+        s.fill(buf); assertEquals(4L, s.beats)
+        val beep = Beat.tick(TickSound.BEEP)
+        assertEquals((beep[200] * Short.MAX_VALUE).toInt().toShort(), buf[200])
+    }
 }

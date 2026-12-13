@@ -49,7 +49,7 @@ class ReminderManagerHarnessTest {
         var now = 0L
         fun frames(ms: Long) {
             var t = 0L
-            while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }
+            while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }
             now += ms
         }
         fun settle(ms: Long) { Thread.sleep(ms); frames(ms) }
@@ -153,7 +153,7 @@ class ReminderManagerHarnessTest {
         }
         val r = object {
             var now = 0L
-            fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }; now += ms }
+            fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }; now += ms }
             fun click(x: Float, y: Float) {
                 scene.sendPointerEvent(PointerEventType.Move, Offset(x, y), timeMillis = now); frames(16)
                 scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), timeMillis = now); frames(16)

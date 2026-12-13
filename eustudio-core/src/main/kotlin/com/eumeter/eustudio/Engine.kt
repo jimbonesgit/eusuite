@@ -18,6 +18,20 @@ class Score private constructor(
     val trackLeft: FloatArray,
     val trackRight: FloatArray,
     val masterGain: Float,
+    /** Each track's effects that are switched on, ready to run, and what each is set to (the same places in both). */
+    val trackFx: Array<Array<Fx>>,
+    val trackFxSet: Array<Array<Effect>>,
+    /** The whole mix's. */
+    val masterFx: Array<Fx>,
+    val masterFxSet: Array<Effect>,
+    /** The recordings on the timeline: which track, from which frame of the piece, for how many, from where in its samples, how loud. */
+    val clipCount: Int,
+    val clipTrack: IntArray,
+    val clipStart: LongArray,
+    val clipFrames: IntArray,
+    val clipFrom: IntArray,
+    val clipData: Array<FloatArray>,
+    val clipGain: FloatArray,
     val count: Int,
     val evStart: LongArray,
     val evLength: LongArray,
@@ -60,6 +74,24 @@ class Score private constructor(
                 left[n] = (g * if (pan > 0) 1.0 - pan else 1.0).toFloat()
                 right[n] = (g * if (pan < 0) 1.0 + pan else 1.0).toFloat()
             }
+            // the effects that are on; one that is off is not there at all, so the sound is exactly what it is without it
+            fun ready(list: List<Effect>, key: String): Pair<Array<Fx>, Array<Effect>> {
+                val on = list.withIndex().filter { it.value.on }
+                return Array(on.size) { bank.fxFor("$key:${on[it].index}", on[it].value, sampleRate) } to Array(on.size) { on[it].value }
+            }
+            val trackFx = tracks.map { ready(it.effects, "t:${it.id}") }
+            val masterFx = ready(project.masterEffects, "m")
+            // the recordings: each as the samples it plays, from which of them, and for how many frames (never past its end)
+            class Cl(val track: Int, val start: Long, val frames: Int, val from: Int, val data: FloatArray, val gain: Float)
+            val cls = ArrayList<Cl>()
+            for (c in project.clips) {
+                val track = tracks.indexOfFirst { it.id == c.track }
+                val data = if (track < 0) null else bank.recording(folder, c.file, sampleRate)
+                if (data == null) continue
+                val from = Math.round(c.start * sampleRate).toInt().coerceIn(0, data.size)
+                val frames = Math.round(c.length * sampleRate).toInt().coerceIn(0, data.size - from)
+                if (frames > 0) cls += Cl(track, Math.round(c.at * fpb), frames, from, data, c.gain.toFloat())
+            }
             class Ev(val start: Long, val length: Long, val track: Int, val pitch: Int, val velocity: Float)
             val evs = ArrayList<Ev>()
             placements@ for (pl in project.arrangement) {
@@ -89,7 +121,10 @@ class Score private constructor(
             val from = project.loop?.let { Math.round(it.from * fpb) } ?: 0L
             val to = project.loop?.let { Math.round(it.to * fpb) } ?: whole
             return Score(
-                sampleRate, project.tempo, tracks.size, sounds, left, right, project.masterGain.toFloat(), evs.size,
+                sampleRate, project.tempo, tracks.size, sounds, left, right, project.masterGain.toFloat(),
+                Array(tracks.size) { trackFx[it].first }, Array(tracks.size) { trackFx[it].second }, masterFx.first, masterFx.second,
+                cls.size, IntArray(cls.size) { cls[it].track }, LongArray(cls.size) { cls[it].start }, IntArray(cls.size) { cls[it].frames },
+                IntArray(cls.size) { cls[it].from }, Array(cls.size) { cls[it].data }, FloatArray(cls.size) { cls[it].gain }, evs.size,
                 LongArray(evs.size) { evs[it].start }, LongArray(evs.size) { evs[it].length }, IntArray(evs.size) { evs[it].track },
                 IntArray(evs.size) { evs[it].pitch }, FloatArray(evs.size) { evs[it].velocity },
                 end, from, if (to > from) to else from + 1,
@@ -164,6 +199,94 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
     private val nowRight = FloatArray(ProjectFiles.MAX_TRACKS)
     private var nowMaster = 0f
     private var primed = false
+
+    // THE EFFECTS. A track's run on its bus before its gain and pan; the master's on the whole mix before the master gain.
+    // An effect goes on sounding after what fed it has stopped (an echo, a room), so a list is run whenever something
+    // goes into it and for as long afterwards as any effect in it still holds something (Fx.idle). Beside that, for the
+    // one question "is the piece over": a list is still RINGING until nothing above a whisper has come out of it for
+    // longer than it can hold a sound unheard (the gap between two echoes).
+    private val fxQuiet = IntArray(ProjectFiles.MAX_TRACKS)
+    private val fxMemory = IntArray(ProjectFiles.MAX_TRACKS)
+    private var masterQuiet = 0
+    private var masterMemory = 0
+    private val mixL = FloatArray(BLOCK)
+    private val mixR = FloatArray(BLOCK)
+
+    // THE RECORDINGS ON THE TIMELINE are not voices: where the transport is says which samples of each are due, so a
+    // seek, a loop or a new score needs nothing done. So that they never begin or end with a click: each fades over its
+    // own first and last moment, the whole fades in from wherever the transport starts or comes round to, and when
+    // the transport stops what was sounding is played on for one more moment, falling.
+    private var sinceStart = 0
+    private var tailFrom = 0L
+    private var tailLeft = 0
+
+    /**
+     * The recordings due between [from] and [until] (frames of the piece) into their tracks' buses, the first of
+     * them at [at] in the block of [n]. [falling] counts down the frames of a fade to nothing after a stop (0: none).
+     */
+    private fun clips(s: Score, from: Long, until: Long, at: Int, n: Int, falling: Int) {
+        for (c in 0 until s.clipCount) {
+            val cs = s.clipStart[c]
+            val ce = cs + s.clipFrames[c]
+            if (ce <= from || cs >= until) continue
+            val t = s.clipTrack[c]
+            if (t >= bus.size) continue
+            val b = bus[t]
+            if (!busUsed[t]) { java.util.Arrays.fill(b, 0, n, 0f); busUsed[t] = true }
+            val a = maxOf(from, cs); val z = minOf(until, ce)
+            val data = s.clipData[c]
+            val g = s.clipGain[c]
+            var k = s.clipFrom[c] + (a - cs).toInt()
+            var o = at + (a - from).toInt()
+            var f = a
+            while (f < z) {
+                // its own edges; the transport's start or coming round; before the loop comes round; after a stop
+                var w = minOf(f - cs + 1, ce - f).toFloat() / CLIP_FADE
+                if (falling > 0) w = minOf(w, (falling - (f - from)).toFloat() / CLIP_FADE)
+                else {
+                    w = minOf(w, (sinceStart + (f - from) + 1).toFloat() / CLIP_FADE)
+                    if (looping) w = minOf(w, (s.loopTo - f).toFloat() / CLIP_FADE)
+                }
+                b[o] += data[k] * g * (if (w >= 1f) 1f else if (w <= 0f) 0f else w)
+                k++; o++; f++
+            }
+        }
+    }
+
+    /** Takes a new score's effects in hand: one this engine has not run before starts clean, and each is set to what the project now says. */
+    private fun takeEffects(s: Score) {
+        for (t in 0 until s.trackCount) {
+            val list = s.trackFx[t]
+            var memory = BLOCK
+            for (k in list.indices) {
+                val f = list[k]
+                if (f.owner !== this) { f.reset(); f.owner = this }
+                f.set(s.trackFxSet[t][k], s.tempo)
+                memory += f.memory
+            }
+            fxMemory[t] = memory; fxQuiet[t] = 0
+        }
+        var memory = BLOCK
+        for (k in s.masterFx.indices) {
+            val f = s.masterFx[k]
+            if (f.owner !== this) { f.reset(); f.owner = this }
+            f.set(s.masterFxSet[k], s.tempo)
+            memory += f.memory
+        }
+        masterMemory = memory; masterQuiet = 0
+    }
+
+    private fun idle(list: Array<Fx>): Boolean {
+        for (k in list.indices) if (!list[k].idle) return false
+        return true
+    }
+
+    /** The loudest of the first [n] values of [x]. */
+    private fun loudest(x: FloatArray, n: Int): Float {
+        var top = 0f
+        for (i in 0 until n) { val a = if (x[i] < 0f) -x[i] else x[i]; if (a > top) top = a }
+        return top
+    }
 
     private var score: Score = Score.EMPTY
     @Volatile private var nextScore: Score? = null
@@ -260,6 +383,7 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
             score = s
             cursor = s.firstAt(pos)
             beatFrames = s.framesPerBeat
+            takeEffects(s)
         }
         val s = score
         val seek = seekTo
@@ -268,14 +392,16 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
             pos = Math.round(seek * s.framesPerBeat)
             cursor = s.firstAt(pos)
             releaseTransport()
+            sinceStart = 0
         }
         val play = playing
         if (play && !wasPlaying) {
             // Play at the end of the piece starts it again
             if (!looping && pos >= s.endFrame) pos = 0
             cursor = s.firstAt(pos)
+            sinceStart = 0; tailLeft = 0
         }
-        if (!play && wasPlaying) releaseTransport()
+        if (!play && wasPlaying) { releaseTransport(); tailFrom = pos; tailLeft = CLIP_FADE }
         wasPlaying = play
 
         while (ringRead != ringWrite) {
@@ -296,7 +422,7 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
             var left = n
             val loop = looping
             while (left > 0) {
-                if (loop && pos >= s.loopTo) { pos = s.loopFrom; cursor = s.firstAt(pos) }
+                if (loop && pos >= s.loopTo) { pos = s.loopFrom; cursor = s.firstAt(pos); sinceStart = 0 }
                 val span = if (loop) minOf(left.toLong(), s.loopTo - pos).toInt() else left
                 val until = pos + span
                 while (cursor < s.count && s.evStart[cursor] < until) {
@@ -304,8 +430,15 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
                     val t = s.evTrack[c]
                     start(s.sounds[t], t, s.evPitch[c], s.evVelocity[c], at + (s.evStart[c] - pos).toInt(), s.evLength[c], false, c * 31 + 7)
                 }
+                if (s.clipCount > 0) clips(s, pos, until, at, n, 0)
+                if (sinceStart < CLIP_FADE) sinceStart += span
                 pos = until; at += span; left -= span
             }
+        } else if (tailLeft > 0) {
+            // just stopped: the recordings that were sounding fall away over a moment instead of being cut
+            val span = minOf(n, tailLeft)
+            if (s.clipCount > 0) clips(s, tailFrom, tailFrom + span, 0, n, tailLeft)
+            tailFrom += span; tailLeft -= span
         }
 
         // the voices, each into its track's bus
@@ -335,10 +468,24 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
         // the tracks into the master, their levels moving across the block when they changed
         java.util.Arrays.fill(out, off, off + n * 2, 0f)
         val inv = 1f / n
+        var ringing = false
         for (t in 0 until bus.size) {
             val toL = if (t < s.trackCount) s.trackLeft[t] else 0f
             val toR = if (t < s.trackCount) s.trackRight[t] else 0f
             if (!primed) { nowLeft[t] = toL; nowRight[t] = toR }
+            // the track's effects, on its bus: while notes feed it, and afterwards for as long as it still sounds
+            if (t < s.trackCount) {
+                val list = s.trackFx[t]
+                val fed = busUsed[t]
+                if (list.isNotEmpty() && (fed || !idle(list))) {
+                    val b = bus[t]
+                    if (!fed) java.util.Arrays.fill(b, 0, n, 0f)
+                    for (k in list.indices) list[k].process(b, null, n)
+                    if (fed || loudest(b, n) >= Fx.GONE) fxQuiet[t] = 0 else if (fxQuiet[t] < fxMemory[t]) fxQuiet[t] += n
+                    if (fxQuiet[t] < fxMemory[t]) ringing = true
+                    busUsed[t] = true
+                }
+            }
             if (busUsed[t]) {
                 val b = bus[t]
                 var l = nowLeft[t]; var r = nowRight[t]
@@ -348,6 +495,21 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
                 busUsed[t] = false
             }
             nowLeft[t] = toL; nowRight[t] = toR
+        }
+        // the whole mix's effects, before the master gain
+        if (s.masterFx.isNotEmpty()) {
+            var fed = false
+            for (i in off until off + n * 2) if (out[i] != 0f) { fed = true; break }
+            val list = s.masterFx
+            if (fed || !idle(list)) {
+                var o = off
+                for (i in 0 until n) { mixL[i] = out[o]; mixR[i] = out[o + 1]; o += 2 }
+                for (k in list.indices) list[k].process(mixL, mixR, n)
+                if (fed || loudest(mixL, n) >= Fx.GONE || loudest(mixR, n) >= Fx.GONE) masterQuiet = 0 else if (masterQuiet < masterMemory) masterQuiet += n
+                if (masterQuiet < masterMemory) ringing = true
+                o = off
+                for (i in 0 until n) { out[o] = mixL[i]; out[o + 1] = mixR[i]; o += 2 }
+            }
         }
         if (!primed) { nowMaster = s.masterGain; primed = true }
         var m = nowMaster
@@ -388,8 +550,8 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
             if (listen == null && nextListen == null) listening = false
         }
 
-        // the piece is over when its last placement has ended and its last note has died away
-        if (play && !looping && pos >= s.endFrame && !transportSounding) playing = false
+        // the piece is over when its last placement has ended, its last note has died away and its last echo with it
+        if (play && !looping && pos >= s.endFrame && !transportSounding && !ringing) playing = false
         positionFrames = pos
     }
 
@@ -535,6 +697,8 @@ class Engine(val sampleRate: Int = 44100, voices: Int = 96) {
         private const val RING = 256
         private const val END_FADE = 96.0
         private const val LISTEN_FADE = 256
+        /** Frames over which a recording on the timeline fades at its edges and at the transport's starts and stops (about 6 ms). */
+        private const val CLIP_FADE = 256
         const val CEILING_KNEE = 0.8f
         private val NO_TABLE = FloatArray(Wavetable.SIZE + 1)
     }

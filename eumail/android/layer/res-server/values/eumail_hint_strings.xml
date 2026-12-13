@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the line under a password field for providers that do not take the usual password (layer/kotlin/EumailAppPasswordHint.kt; docs/EUMAIL.md §17). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="account_server_settings_eumail_hint_google">Google only takes an app password here, not the account\'s usual one. It is made at Google account › Security › 2-Step Verification › App passwords.</string>
+    <string name="account_server_settings_eumail_hint_app_password">This provider only takes an app password here, not the account\'s usual one. It is made in the account\'s security settings on the provider\'s website.</string>
+    <string name="account_server_settings_eumail_hint_microsoft">Microsoft no longer takes passwords from mail apps, and eumail cannot yet sign in on Microsoft\'s own page: this account will most likely be refused.</string>
+</resources>

@@ -17,9 +17,11 @@ import com.eumeter.app.domain.repository.PanelRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import com.eumeter.app.ui.toPanelMetric
-import com.eumeter.app.data.local.entity.asEntry
+import com.eumeter.app.data.local.entity.asEntries
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -35,8 +37,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 ) {
     private companion object {
         /** Boolean multi-period: shown when frequency goal met but current reset not yet completed. */
-        const val DIM_FACTOR = 0.85f
-        const val PHONE_USE_WINDOW_MS = 8 * 24 * 3_600_000L
+        const val DIM_FACTOR = com.eumeter.ui.model.GOAL_DIM
     }
     /** The shared evaluator the tile channels use for a goal expression of their own. */
     private val tileEvaluator = com.eumeter.ui.model.GoalExprEvaluator()
@@ -75,9 +76,10 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
             others = others,
         )
         fun back(mine: PanelWithMetrics, theirs: com.eumeter.ui.model.PanelWithContent): PanelWithMetrics =
-            if (theirs.metricFill.isEmpty() && theirs.tileLook == null && theirs.metricSaturation == mine.metricSaturation && mine.childPanels.none(::any)) mine
+            if (theirs.metricFill.isEmpty() && theirs.tileLook == null && theirs.metricSaturation == mine.metricSaturation && theirs.metricProgress == mine.metricProgress && mine.childPanels.none(::any)) mine
             else mine.copy(
                 metricSaturation = theirs.metricSaturation,
+                metricProgress = theirs.metricProgress,
                 metricFill = theirs.metricFill,
                 tileLook = theirs.tileLook,
                 childPanels = mine.childPanels.zip(theirs.childPanels).map { (m, t) -> back(m, t) },
@@ -96,6 +98,39 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
         return com.eumeter.ui.model.TileOthers(all.map { it.toPanelMetric() }) { pm -> byId[pm.id]?.let { enrichLoose(it).toPanelWithContent() } }
     }
 
+    /**
+     * THE PHONE-USE ROWS THE HOME'S TILES READ, as entries of their metrics.
+     *
+     * Each tile's metric is asked for by its own key and from where its own
+     * period begins (ui-core useReadSince; everything, for one that never
+     * resets). Until 2026-12-08 this was every row of the last 8 days whatever
+     * the tile: a monthly tile, a rolling 720 h or a never-resetting one showed
+     * 8 days as its whole period, and the desktop's figures were another
+     * window's. The reason for a window stands (PhoneUseEntity: a few hundred
+     * rows a day, and every pass over them is paid for): nothing is read for a
+     * key no tile shows, and a tile with a daily or weekly period reads no
+     * more than it did. The start is cut to a whole day so the queries are not
+     * made again each time the panels are.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun phoneUseShown(): Flow<List<MetricEntry>> {
+        data class Read(val metricId: Long, val kind: String, val pkg: String, val since: Long, val config: String?)
+        val day = 86_400_000L
+        return panelRepository.observePanelsWithMetrics().map { ps ->
+            val now = System.currentTimeMillis()
+            ps.flatMap { pwm -> pwm.metrics + pwm.childPanels.flatMap { it.metrics } }.mapNotNull { m ->
+                com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(m.config)?.let { k ->
+                    Read(m.id, k.kind, k.pkg, com.eumeter.ui.data.useReadSince(m.config, now)?.let { it - Math.floorMod(it, day) } ?: 0L, m.config)
+                }
+            }.distinct()
+        }.distinctUntilChanged().flatMapLatest { reads ->
+            if (reads.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList<MetricEntry>())
+            else combine(reads.map { r ->
+                phoneUseDao.observeForSince(r.kind, r.pkg, r.since).map { rows -> rows.flatMap { it.asEntries(r.metricId, r.config) } }
+            }) { parts -> parts.toList().flatten() }
+        }
+    }
+
     operator fun invoke(): Flow<List<PanelWithMetrics>> =
         combine(
             panelRepository.observePanelsWithMetrics(),
@@ -103,29 +138,26 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
             // no note/to-do text. The old full feed rebuilt every saved
             // version of every note — megabytes of strings — on each write.
             // PHONE USE: its events live in their own table; a panel showing
-            // one of its metrics reads the recent ones (a week and a day —
-            // enough for daily and weekly periods) as that metric's entries.
+            // one of its metrics reads them as that metric's entries, as far
+            // back as that tile's own period reaches (phoneUseShown).
             combine(
                 metricRepository.observeAllEntriesLite(),
-                phoneUseDao.observeSince(System.currentTimeMillis() - PHONE_USE_WINDOW_MS),
+                phoneUseShown(),
                 panelRepository.observePanelsWithMetrics(),
             ) { lite, phone, ps ->
                 val shown = ps.flatMap { pwm -> pwm.metrics + pwm.childPanels.flatMap { it.metrics } }
-                // FAMILY USE (messages-use, weather-use): tiles on the home read their app live (cached a minute).
-                val familyMetrics = shown.mapNotNull { m -> com.eumeter.app.domain.usecase.FamilyUseLive.keyOf(m.config)?.let { m.id to it } }
+                // FAMILY USE (messages-use, weather-use): tiles on the home read their app live (cached a minute),
+                // each stream as far back as the longest-reaching of its tiles needs (ui-core useReadSince; it was a
+                // fortnight whatever the tile's period, 2026-12-08).
+                val readAt = System.currentTimeMillis()
+                val familyMetrics = shown.mapNotNull { m -> com.eumeter.app.domain.usecase.FamilyUseLive.keyOf(m.config)?.let { Triple(m.id, it, com.eumeter.ui.data.useReadSince(m.config, readAt) ?: 0L) } }
                 val family = if (familyMetrics.isEmpty()) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     familyMetrics.groupBy { it.second.first }.flatMap { (stream, ms) ->
-                        val rows = com.eumeter.app.domain.usecase.FamilyUseLive.recent(context, stream)
-                        ms.flatMap { (id, sk) -> com.eumeter.app.domain.usecase.FamilyUseLive.entries(stream, rows, sk.second, id) }
+                        val rows = com.eumeter.app.domain.usecase.FamilyUseLive.recent(context, stream, since = ms.minOf { it.third })
+                        ms.flatMap { (id, sk, _) -> com.eumeter.app.domain.usecase.FamilyUseLive.entries(stream, rows, sk.second, id) }
                     }
                 }
-                if (phone.isEmpty()) return@combine lite + family
-                val byKey = HashMap<Pair<String, String>, Long>()
-                shown.forEach { m ->
-                    com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(m.config)?.let { byKey[it.kind to it.pkg] = m.id }
-                }
-                if (byKey.isEmpty()) lite + family
-                else lite + family + phone.mapNotNull { r -> byKey[r.kind to r.pkg]?.let { id -> r.asEntry(id) } }
+                lite + family + phone
             },
             flow { while (true) { emit(Unit); delay(60_000L) } },
         ) { panels, liteEntries, _ ->
@@ -213,6 +245,15 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     metric.id to count
                 }
 
+                // What a goal must know about each metric it reads: does the value hold
+                // until changed, what clears it, what the tile shows in an untouched
+                // period (goalFactsOf). Until 2026-12-07 the goal code knew none of it and
+                // read every metric as a list of events.
+                val metricFacts: Map<Long, GoalExprEvaluator.MetricFacts> = pwm.metrics.associate { metric ->
+                    metric.id to goalFactsOf(safeCfg(metric.config), metric.config, metric.inputType,
+                        entriesByMetric[metric.id] ?: emptyList(), now)
+                }
+
                 // GoalExpr evaluation (§GOAL_LOGIC_SPEC): metrics with a `goalExpr` in their
                 // config bypass all legacy goal keys. Results are cached here and consumed by
                 // both metricSatisfied and metricSaturation below.
@@ -235,6 +276,10 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                             defaultWindowMs = now - goalWindow.cutoff,
                             ownerResetByWallClock    = ownerReset.byWallClock,
                             defaultWindowByWallClock = goalWindow.byWallClock,
+                            owner           = metricFacts[metric.id] ?: GoalExprEvaluator.MetricFacts(),
+                            // The record's own day and week, so a goal's days are the tile's days.
+                            dayStartMinute  = com.eumeter.ui.time.DayStart.minuteOfDay,
+                            weekStart       = com.eumeter.ui.time.DayStart.weekStart,
                         )
                         put(metric.id, goalExprEvaluator.evaluate(expr, entries, ctx))
                     }
@@ -262,7 +307,10 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                     metric.inputType == Metric.InputType.INTEGER || checkMode == "total")
                                 val useGoalPeriod = cfg.optString("goalPeriodMode", "same") != "same"
                                 val value     = when {
-                                    isAccum || checkMode == "total" -> goalPeriodTotals[metric.id] ?: 0.0
+                                    // A "total" goal on a value that HOLDS (accumulate off) added up
+                                    // figures that do not add: a weight entered twice was twice the
+                                    // weight. Such a metric is judged by its latest value (2026-12-07).
+                                    isAccum || (checkMode == "total" && metricFacts[metric.id]?.holds != true) -> goalPeriodTotals[metric.id] ?: 0.0
                                     useGoalPeriod -> {
                                         // Goal period wider than reset: bypass applyStateMode (which filters to
                                         // the shorter reset period) and look up the latest entry in goal window.
@@ -270,6 +318,9 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                         (entriesByMetric[metric.id] ?: emptyList())
                                             .filter { goalPeriod.contains(it) && !it.isReset && !it.isSummary }
                                             .maxByOrNull { it.timestamp }
+                                            // A value that HOLDS and still stands on the tile is the value in a window with no entry
+                                            // (spec 1.6; the yes/no branch already read it so): 2026-12-08, second pass.
+                                            .let { found -> found ?: latestEntries[metric.id].takeIf { metricFacts[metric.id]?.holds == true } }
                                             ?.let { it.valueNumeric ?: it.valueInt?.toDouble() } ?: Double.NaN
                                     }
                                     else -> latestEntries[metric.id]?.let {
@@ -302,7 +353,9 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                 val allInWindow = (entriesByMetric[metric.id] ?: emptyList())
                                     .filter { goalPeriod.contains(it) && !it.isSummary }
                                     .sortedBy { it.timestamp }
-                                required > 0 && countQualifyingSubPeriods(allInWindow, target) >= required
+                                val facts = metricFacts[metric.id] ?: GoalExprEvaluator.MetricFacts()
+                                required > 0 && countQualifyingSubPeriods(allInWindow, target, facts,
+                            entriesByMetric[metric.id] ?: emptyList(), goalPeriod, cfg, now) >= required
                             } else if (cfg.has("goalCount")) {
                                 // Count goal: N taps within the goal period.
                                 val required = cfg.optInt("goalCount", 0)
@@ -323,7 +376,12 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                     val latestInWindow = (entriesByMetric[metric.id] ?: emptyList())
                                         .filter { goalPeriod.contains(it) && !it.isReset && !it.isSummary }
                                         .maxByOrNull { it.timestamp }
-                                    latestInWindow?.valueBool == goalValue
+                                    // With no entry in the window, a goal of "No" was unmet while
+                                    // the tile showed the reset's No (null is not false). A value
+                                    // that holds is judged as the tile shows it; where the tile
+                                    // shows nothing, nothing is made up (2026-12-07).
+                                    (latestInWindow ?: latestEntries[metric.id].takeIf { metricFacts[metric.id]?.let { it.holds || it.emptyBool != null } == true })
+                                        ?.valueBool == goalValue
                                 } else {
                                     latestEntries[metric.id]?.valueBool == goalValue
                                 }
@@ -337,6 +395,12 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                 // Per-metric goal saturation (docs/SATURATION_SPEC.md). Only metrics with a
                 // goal configured contribute an entry; absence means "no goal — fall back to
                 // activity colour" for renderers.
+                // THE DIM IS A COLOUR, NOT A FIGURE (2026-12-08). A goal met over its window but not yet done this
+                // period is drawn at DIM_FACTOR of its colour, and that 0.85 was the only number kept, so the look
+                // editor and the information tile printed a met goal as "85%". The progress as it is, is kept
+                // beside the colour for every metric dimmed below; whatever prints a figure reads this.
+                val metricProgress = HashMap<Long, Float>()
+                fun dimmed(id: Long): Float { metricProgress[id] = 1f; return DIM_FACTOR }
                 val metricSaturation: Map<Long, Float> = buildMap {
                     pwm.metrics.forEach { metric ->
                         val cfg = safeCfg(metric.config)
@@ -347,6 +411,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                             // always carries the final render-ready value (UI does a plain lerp).
                             val renderSat = if (goalResult.dimState) goalResult.saturation * DIM_FACTOR
                                             else goalResult.saturation
+                            if (goalResult.dimState) metricProgress[metric.id] = goalResult.saturation
                             put(metric.id, renderSat)
                             return@forEach
                         }
@@ -362,7 +427,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                             val resetPeriod = periodStart(cfg, now)
                                             val done = (entriesByMetric[metric.id] ?: emptyList())
                                                 .any { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
-                                            if (done) 1f else DIM_FACTOR
+                                            if (done) 1f else dimmed(metric.id)
                                         } else progress
                                     }
                                 }
@@ -377,7 +442,10 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                             metric.inputType == Metric.InputType.INTEGER || checkMode == "total")
                                         val useGoalPeriod = cfg.optString("goalPeriodMode", "same") != "same"
                                         val value     = when {
-                                            isAccum || checkMode == "total" -> goalPeriodTotals[metric.id] ?: 0.0
+                                            // A "total" goal on a value that HOLDS (accumulate off) added up
+                                            // figures that do not add: a weight entered twice was twice the
+                                            // weight. Such a metric is judged by its latest value (2026-12-07).
+                                            isAccum || (checkMode == "total" && metricFacts[metric.id]?.holds != true) -> goalPeriodTotals[metric.id] ?: 0.0
                                             useGoalPeriod -> {
                                                 // Goal period wider than reset: bypass applyStateMode (which filters to
                                                 // the shorter reset period) and look up the latest entry in goal window.
@@ -385,6 +453,9 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                                 (entriesByMetric[metric.id] ?: emptyList())
                                                     .filter { goalPeriod.contains(it) && !it.isReset && !it.isSummary }
                                                     .maxByOrNull { it.timestamp }
+                                                    // A value that HOLDS and still stands on the tile is the value in a window with no entry
+                                                    // (spec 1.6; the yes/no branch already read it so): 2026-12-08, second pass.
+                                                    .let { found -> found ?: latestEntries[metric.id].takeIf { metricFacts[metric.id]?.holds == true } }
                                                     ?.let { it.valueNumeric ?: it.valueInt?.toDouble() } ?: Double.NaN
                                             }
                                             else -> latestEntries[metric.id]?.let {
@@ -400,7 +471,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                             val resetPeriod = periodStart(cfg, now)
                                             val done = (entriesByMetric[metric.id] ?: emptyList())
                                                 .any { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
-                                            if (done) 1f else DIM_FACTOR
+                                            if (done) 1f else dimmed(metric.id)
                                         } else progress
                                     }
                                 }
@@ -417,7 +488,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                         val resetPeriod = periodStart(cfg, now)
                                         val done = (entriesByMetric[metric.id] ?: emptyList())
                                             .any { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
-                                        if (done) 1f else DIM_FACTOR
+                                        if (done) 1f else dimmed(metric.id)
                                     } else progress
                                 }
                             }
@@ -437,7 +508,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                             val resetPeriod = periodStart(cfg, now)
                                             val done = (entriesByMetric[metric.id] ?: emptyList())
                                                 .any { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
-                                            if (done) 1f else DIM_FACTOR
+                                            if (done) 1f else dimmed(metric.id)
                                         } else progress
                                     }
                                 } else if (hasFrequency) {
@@ -449,7 +520,9 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                         val allInWindow = (entriesByMetric[metric.id] ?: emptyList())
                                             .filter { goalPeriod.contains(it) && !it.isSummary }
                                             .sortedBy { it.timestamp }
-                                        val n = countQualifyingSubPeriods(allInWindow, target)
+                                        val facts = metricFacts[metric.id] ?: GoalExprEvaluator.MetricFacts()
+                                        val n = countQualifyingSubPeriods(allInWindow, target, facts,
+                            entriesByMetric[metric.id] ?: emptyList(), goalPeriod, cfg, now)
                                         val progress = (n.toFloat() / required).coerceIn(0f, 1f)
                                         val goalMet = n >= required
                                         // doneThisReset: latest non-reset entry in the metric's
@@ -457,13 +530,17 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                         // periodStart — the metric period is the only relevant
                                         // boundary for "done this period?".
                                         val resetPeriod = periodStart(cfg, now)
-                                        val doneThisReset = (entriesByMetric[metric.id] ?: emptyList())
+                                        // For a value that holds, "done this period" is what the tile
+                                        // shows now (a reset's No is a No), not only an entry made
+                                        // inside the period (2026-12-07).
+                                        val doneThisReset = if (facts.holds || facts.emptyBool != null) latestEntries[metric.id]?.valueBool == target
+                                        else (entriesByMetric[metric.id] ?: emptyList())
                                             .filter { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
                                             .maxByOrNull { it.timestamp }
                                             ?.valueBool == target
                                         when {
                                             goalMet && doneThisReset  -> 1f
-                                            goalMet && !doneThisReset -> DIM_FACTOR
+                                            goalMet && !doneThisReset -> dimmed(metric.id)
                                             else                      -> progress
                                         }
                                     }
@@ -480,11 +557,13 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                         else -> {
                                             val goalValue = cfg.optBoolean("goalValue", true)
                                             val resetPeriod = periodStart(cfg, now)
-                                            val doneThisReset = (entriesByMetric[metric.id] ?: emptyList())
+                                            // As above: for a value that holds, what the tile shows now (2026-12-07).
+                                            val doneThisReset = if (metricFacts[metric.id]?.let { it.holds || it.emptyBool != null } == true) latestEntries[metric.id]?.valueBool == goalValue
+                                            else (entriesByMetric[metric.id] ?: emptyList())
                                                 .filter { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
                                                 .maxByOrNull { it.timestamp }
                                                 ?.valueBool == goalValue
-                                            if (doneThisReset) 1f else DIM_FACTOR
+                                            if (doneThisReset) 1f else dimmed(metric.id)
                                         }
                                     }
                                 }
@@ -589,9 +668,10 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     val constituentResults: Map<Long, GoalResult> = buildMap {
                         pwm.metrics.forEach { m ->
                             val gr = metricGoalResults[m.id] ?: GoalResult(
-                                saturation = finalMetricSaturation[m.id] ?: 0f,
+                                // the progress and the dim apart, as a built goal gives them (2026-12-08)
+                                saturation = metricProgress[m.id] ?: finalMetricSaturation[m.id] ?: 0f,
                                 met        = finalMetricSatisfied[m.id] == true,
-                                dimState   = false,
+                                dimState   = m.id in metricProgress,
                             )
                             put(m.id, gr)
                         }
@@ -602,6 +682,11 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                         defaultWindowMs    = 24L * 3_600_000L,
                         constituentResults = constituentResults,
                         metricHistories    = entriesByMetric,
+                        // A check on one of the tile's metrics is judged by that metric's
+                        // own facts (2026-12-07).
+                        metricFacts        = metricFacts,
+                        dayStartMinute     = com.eumeter.ui.time.DayStart.minuteOfDay,
+                        weekStart          = com.eumeter.ui.time.DayStart.weekStart,
                     )
                     goalExprEvaluator.evaluate(expr, emptyList(), panelCtx)
                 }
@@ -619,6 +704,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     compoundActiveThisPeriod = compoundActiveThisPeriod,
                     childPanels              = enrichedChildren,
                     metricDimState           = metricDimState,
+                    metricProgress           = metricProgress,
                     panelGoalResult          = panelGoalResult,
                 )
             }
@@ -689,35 +775,120 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
             .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     /**
-     * Counts how many metric reset sub-periods (delimited by [MetricEntry.isReset] entries)
-     * within [allInWindow] had a final non-reset entry with [target] as its boolean value.
+     * In how many of the metric's own periods inside the goal window the
+     * yes/no was [target]: the "frequency" goal ("Yes in at least 5 periods").
      *
-     * [allInWindow] must be sorted ascending by timestamp and may contain both reset and
-     * non-reset entries. Each reset entry marks the start of a new sub-period. The ongoing
-     * (current, not-yet-reset) sub-period is always evaluated last.
+     * The periods used to be told apart by the reset ROWS among
+     * [allInWindow], which are written late, one row however many periods
+     * passed, so untouched periods ran together into one. They are now the
+     * metric's own, from its config: the shared rule and its reasons are in
+     * ui-core FrequencyPeriods.kt (qualifyingPeriods), which both engines
+     * call (2026-12-08).
      *
-     * Used for the "frequency" boolean goal type: e.g. "true on at least 5 of the last 7 days".
+     * [allInWindow] is sorted ascending by timestamp and holds reset rows as
+     * well as entries; [all] is the metric's whole history.
      */
     private fun countQualifyingSubPeriods(
         allInWindow : List<MetricEntry>,
         target      : Boolean,
-    ): Int {
-        var count = 0
-        val current = mutableListOf<MetricEntry>()
-        for (entry in allInWindow) {
-            if (entry.isReset) {
-                // This reset entry closes the previous sub-period. Evaluate it.
-                val latest = current.maxByOrNull { it.timestamp }
-                if (latest?.valueBool == target) count++
-                current.clear()
-            } else {
-                current.add(entry)
+        facts       : GoalExprEvaluator.MetricFacts,
+        all         : List<MetricEntry>,
+        goalPeriod  : PeriodStart,
+        cfg         : JSONObject,
+        now         : Long,
+    ): Int = com.eumeter.ui.model.qualifyingPeriods(
+        rows        = allInWindow,
+        at          = { it.timestamp },
+        tzOffsetMin = { it.tzOffsetMin },
+        isReset     = { it.isReset },
+        isHandReset = { it.isReset && !isAutomaticResetUid(it.uid) },
+        bool        = { it.valueBool },
+        target      = target,
+        holds       = facts.holds,
+        opening     = openingValue(all, goalPeriod, facts),
+        // what a fixed reset leaves, which the tile shows in a period nobody touched (goalFactsOf)
+        leaves      = if (facts.emptyBool != null) cfg.optString("resetValue", "false") == "true" else null,
+        period      = facts.period,
+        windowStart = goalPeriod.cutoff,
+        now         = now,
+        usedBefore  = all.any { !it.isSummary && !goalPeriod.contains(it) },
+        emptyNow    = facts.emptyBool,
+        // no reset and more than one period asked: the periods are the record's days (2026-12-08, second pass)
+        dayAnchor   = com.eumeter.ui.time.DayStart.anchor.takeIf { cfg.optInt("goalFrequencyCount", 0) > 1 },
+    )
+
+    /**
+     * The yes/no a metric that holds stood at when [goalPeriod] began, for
+     * [countQualifyingSubPeriods]: the newest row before the window, a reset
+     * row giving the value it left, an entry its own value unless the
+     * metric's reset cleared it first. Null for an event metric and where
+     * nothing stood.
+     */
+    private fun openingValue(
+        entries    : List<MetricEntry>,
+        goalPeriod : PeriodStart,
+        facts      : GoalExprEvaluator.MetricFacts,
+    ): Boolean? {
+        if (!facts.holds) return null
+        val last = entries.filter { !it.isSummary && !goalPeriod.contains(it) }
+            .maxByOrNull { it.timestamp } ?: return null
+        if (last.isReset) return last.valueBool
+        val at = if (goalPeriod.byWallClock) com.eumeter.ui.time.wallClockMs(last.timestamp, last.tzOffsetMin) else last.timestamp
+        return if (com.eumeter.ui.data.standsUntil(at, facts.period) > goalPeriod.cutoff) last.valueBool else facts.emptyBool
+    }
+
+    /**
+     * What the goal evaluator must know about a metric, from the metric's own
+     * config ([GoalExprEvaluator.MetricFacts]).
+     *
+     * `emptyBool` is [applyStateMode]'s fixed branch read for a period nobody
+     * has touched: a reset row written by hand is the state; otherwise the
+     * boundary row carries the configured reset value, and where none is
+     * written yet the tile shows No. When the current period HAS an entry the
+     * tile shows that entry, and the figure serves only earlier untouched
+     * periods: the value a reset leaves (`resetValue`, No by default). Every
+     * yes/no that resets at a fixed time has one, whether it holds its value
+     * or counts each answer as an event ("timestamped"): [applyStateMode]
+     * shows No for both, and until 2026-12-08 only the one that holds was
+     * given it here, so a goal of "No" on the other was unmet in an empty
+     * period under a tile that showed No. Every other metric shows nothing
+     * in an untouched period, and nothing is made up.
+     */
+    private fun goalFactsOf(
+        cfg       : JSONObject,
+        config    : String?,
+        inputType : Metric.InputType,
+        entries   : List<MetricEntry>,
+        now       : Long,
+    ): GoalExprEvaluator.MetricFacts {
+        val resetMode = effectiveResetMode(cfg, inputType)
+        val holds = effectiveEntrySemantics(cfg, inputType) == "state"
+        val anchor = cfg.optString("periodResetAnchor", "04:00")
+        val emptyBool: Boolean? = if (inputType == Metric.InputType.BOOLEAN && resetMode == "fixed") {
+            val rows = entries.filter { !it.isSummary }
+            val raw  = rows.maxByOrNull { it.timestamp }
+            val user = rows.filter { !it.isReset }
+                .maxWithOrNull(compareBy<MetricEntry> { it.timestamp }.thenBy { it.id })
+            when {
+                raw?.isReset == true && !isAutomaticResetUid(raw.uid) -> raw.valueBool
+                user != null && PeriodStart.fixed(anchor, now).contains(user) ->
+                    cfg.optString("resetValue", "false") == "true"
+                raw?.isReset == true -> raw.valueBool
+                else -> false
             }
-        }
-        // Evaluate the ongoing (current) sub-period that has not been reset yet.
-        val latest = current.maxByOrNull { it.timestamp }
-        if (latest?.valueBool == target) count++
-        return count
+        } else null
+        val dayAnchorMinute: Int? = if (resetMode == "fixed") {
+            val tp = anchor.trim().split(" ").last().split(":")
+            val h = tp.getOrNull(0)?.trim()?.toIntOrNull()
+            val m = tp.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+            if (h != null && h in 0..23 && m in 0..59) h * 60 + m else null
+        } else null
+        return GoalExprEvaluator.MetricFacts(
+            holds           = holds,
+            period          = com.eumeter.ui.data.periodInfoOf(config, resetMode),
+            emptyBool       = emptyBool,
+            dayAnchorMinute = dayAnchorMinute,
+        )
     }
 
     // ── stateMode ─────────────────────────────────────────────────────────────

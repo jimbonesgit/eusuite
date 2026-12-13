@@ -137,6 +137,13 @@ data class GoalResult(
     }
 }
 
+/**
+ * How much of its colour a goal keeps when it is met over its window but not
+ * yet done in the current period. A matter of colour only: no figure is ever
+ * multiplied by it (2026-12-08, a met goal printed "85%").
+ */
+const val GOAL_DIM = 0.85f
+
 /** A panel together with everything drawn inside it. */
 data class PanelWithContent(
     val panel: PanelBox,
@@ -174,6 +181,15 @@ data class PanelWithContent(
      * never an analytic signal.
      */
     val metricDimState: Map<Long, Boolean> = emptyMap(),
+    /**
+     * THE REAL PROGRESS WHERE THE COLOUR IS DIMMED. [metricSaturation] is a
+     * colour: a goal met over its window but not yet done this period is drawn
+     * at 0.85 of it. That 0.85 was also the only figure anything could print,
+     * so a met goal read "85%" (2026-12-08). A metric has a key here only when
+     * its colour was dimmed; the value is its progress as it is (1.0 for a met
+     * goal). Whatever PRINTS a figure reads [progressOf], never the colour.
+     */
+    val metricProgress: Map<Long, Float> = emptyMap(),
     /** Layer-2 panel goal, when displayConfig carries a `panelGoalExpr`. */
     val panelGoalResult: GoalResult? = null,
     /**
@@ -189,6 +205,9 @@ data class PanelWithContent(
      */
     val tileLook: TileLook? = null,
 )
+
+/** A metric's goal progress as a figure may print it: the colour's level, without the dim ([PanelWithContent.metricProgress]). */
+fun PanelWithContent.progressOf(metricId: Long): Float? = metricProgress[metricId] ?: metricSaturation[metricId]
 
 /** All metric IDs in this panel and recursively in all nested child panels. */
 fun PanelWithContent.allMetricIds(): Set<Long> =
@@ -239,4 +258,6 @@ data class TileFill(val fraction: Float, val from: FillFrom = FillFrom.LEFT)
 data class TileLook(
     val saturation: Float? = null,
     val fill: TileFill? = null,
+    /** What [saturation] reads without the goal's dim, when that differs: the figure to print (2026-12-08). */
+    val progress: Float? = null,
 )

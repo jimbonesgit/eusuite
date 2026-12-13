@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eustudio on the phone (docs/EUSTUDIO.md). NO INTERNET.
+     RECORD_AUDIO   the microphone, for a take: hum to notes, tap to rhythm,
+                    a recording kept. Asked when the person first taps
+                    Record, with a sentence saying why; the app works
+                    without it (the tap pad, the keys, the note grid and the
+                    drawn sound need no microphone).
+     Nothing else: projects are kept in the app's own files, and one leaves
+     or comes in through the system's file chooser, which needs no storage
+     permission. A MIDI keyboard on the USB socket needs none either. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.software.midi" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.Eustudio">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- family links: eu://eustudio (open the app). Not BROWSABLE. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="eu" android:host="eustudio" />
+            </intent-filter>
+        </activity>
+
+        <!-- Share: a rendered sound file is handed to the app the person picks, by a one-time grant to that one file. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.eumeter.eustudio.shared"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_paths" />
+        </provider>
+    </application>
+</manifest>

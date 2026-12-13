@@ -405,7 +405,7 @@ private fun IngredientChooser(
         } + choices.map { c ->
             // The tiles in place order, then the record's metrics that are on no tile, each in its own closed group.
             Ingredient("of:" + c.uid, otherGroup(c), c.name, otherDetail(c, "after choosing")) {
-                TileSource.Of(c.uid, TileSource.Goal)
+                TileSource.Of(c.uid, c.first)
             }
         }
     }
@@ -443,8 +443,15 @@ private fun IngredientChooser(
 internal fun otherGroup(c: TileChoice): String = if (c.onTile) "Another tile" else com.eumeter.ui.model.TILE_PLACE_NONE
 
 /** A tile is said with where it sits; a metric on no tile has nowhere to say (its group says so already). */
-internal fun otherDetail(c: TileChoice, whenChanged: String): String =
-    (if (c.onTile) c.place + " · follows" else "Follows") + " its goal; change what of it " + whenChanged
+internal fun otherDetail(c: TileChoice, whenChanged: String): String {
+    val before = listOfNotNull(c.place.takeIf { c.onTile }, c.what.ifBlank { null }).joinToString(" · ")
+    // A note starts on how lately it was edited (it has versions, not values); everything else on its goal.
+    val follows = (c.first as? TileSource.Fresh)?.let { f ->
+        val h = f.hours.let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() }
+        "how lately it was edited (full at an edit, empty after $h h)"
+    } ?: "its goal"
+    return (if (before.isEmpty()) "Follows " else "$before · follows ") + follows + "; change what of it " + whenChanged
+}
 
 /**
  * A COMPOUND TILE'S OWN LOOK, in its tile settings on the phone and the

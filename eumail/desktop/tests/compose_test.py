@@ -16,7 +16,10 @@ INBOX = ([("Sarah Chen <sarah.chen@north.invalid>", ME, f"Plans {i}", i * 3) for
          + [("Sarah Old <sarah.old@past.invalid>", ME, "Long ago", 700)]
          + [("Sam Ward <sam@ward.invalid>", ME, f"Sam {i}", 40 + i) for i in range(3)]
          + [("Anna Berg <anna@berg.invalid>", ME, f"Anna {i}", 5 + i) for i in range(5)]
-         + [("Annika Lund <annika@lund.invalid>", ME, "Hej", 300)])
+         + [("Annika Lund <annika@lund.invalid>", ME, "Hej", 300)]
+         # Dana Moor: forty mails at an address left three years ago, two this week at the one in use
+         + [("Dana Moor <dana@old-job.invalid>", ME, f"Old {i}", 1100 + i * 5) for i in range(40)]
+         + [("Dana Moor <dana@now.invalid>", ME, f"New {i}", 2 + i) for i in range(2)])
 SENT = [(ME, "Tom Reed <tom@reed.invalid>", f"To Tom {i}", 2 + i) for i in range(4)]
 
 
@@ -98,6 +101,8 @@ def main():
     check("To: nothing for 'zz'", s.get("none") == 0, s.get("none"))
     check("To: an address-book card is offered", any("bob@book.invalid" in x["text"] for x in s.get("book", [])), s.get("book"))
     check("To: Esc closes the list", s.get("escClosed") is True, s.get("escClosed"))
+    dn = s.get("dana") or []
+    check("one person with two addresses: the one in use comes first, the one long left after it", len(dn) >= 2 and "dana@now.invalid" in dn[0] and "dana@old-job.invalid" in dn[1], dn)
     check("Cc: Tom (only written to, from Sent) is offered", any("tom@reed.invalid" in x for x in s.get("cc", [])), s.get("cc"))
     fr = r.get("from") or {}
     check("From: one address, no row", fr.get("oneHidden") is True, fr)
@@ -105,6 +110,28 @@ def main():
     check("From: that opens Thunderbird's identities of the account", fr.get("settingsTab") and fr.get("identitiesList"), fr)
     check("From: a second address → the row in the open pane and in a new one", fr.get("twoShown") and fr.get("newPaneShown") and len(fr.get("options") or []) == 2, fr)
     check("From: choosing it sends from it", fr.get("chosen") == "robin.alias@hale.invalid", fr.get("chosen"))
+    import re as _re
+    ln = r.get("lines") or {}
+    mails = {}
+    for part in _re.split(r"(?m)^From - ", ln.get("raw") or "")[1:]:
+        head, _, body = part.partition("\r\n\r\n")
+        m = _re.search(r"Subject: (.*)", head)
+        if m: mails[m.group(1).strip()] = (head, body)
+    WANT = "Hello Anna,\r\n\r\nFirst paragraph.\r\nSecond line.\r\n\r\nRobin"
+    check("lines: the three mails were queued, none sent anywhere", ln.get("queued") == 3 and not ln.get("error"), [ln.get("queued"), ln.get("error")])
+    h, b = mails.get("Lines plain", ("", ""))
+    check("lines: a mail with no formatting goes out as plain text with every line and blank line as typed", "text/plain" in h and b.rstrip("\r\n") == WANT, b)
+    h, b = mails.get("Lines rich", ("", ""))
+    check("lines: a mail with bold in it carries the same lines in its plain half, and the HTML", "multipart/alternative" in h and WANT + "*bold*" in b and "<div>First paragraph.</div><div>Second line.</div>" in b, b[:600])
+    h, b = mails.get("Lines chosen plain", ("", ""))
+    check("lines: with 'Plain text only' chosen, the same", ln.get("chosenPlain") is True and "text/plain" in h and b.rstrip("\r\n") == WANT, b)
+    check("lines: the pane's own plain text has one break a line, a blank line once", ln.get("text") == WANT.replace("\r\n", "\n") and ln.get("chosenPlainText") == WANT.replace("\r\n", "\n"), [ln.get("text"), ln.get("chosenPlainText")])
+    sp = r.get("spell") or {}
+    check("spelling: a misspelt word in the text is marked", (sp.get("underlined") or 0) >= 1, sp)
+    check("spelling: a right click on it opens a menu with suggestions, Add to dictionary and the editing commands",
+          sp.get("opened") and "misspelled" in (sp.get("items") or []) and all(x in sp["items"] for x in ("Add to dictionary", "Ignore this word", "Cut", "Copy", "Paste", "Select all")), sp.get("items"))
+    check("spelling: choosing a suggestion replaces the word", sp.get("after") == "The quick brown fox is misspelled today", sp.get("after"))
+    check("PDF attachments: eumail's hand-over to eubrowser is in place (Thunderbird's AttachmentInfo as expected)", r.get("pdfWrapped") is True, r.get("pdfWrapped"))
     print(f"\n{len(fails)} failed" if fails else "\nall passed", "  (log:", os.path.join(root, "thunderbird.log") + ")")
     shutil.rmtree(run, ignore_errors=True)
     sys.exit(1 if fails else 0)

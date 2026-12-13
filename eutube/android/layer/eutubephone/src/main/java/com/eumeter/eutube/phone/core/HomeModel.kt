@@ -13,8 +13,10 @@ sealed class HomeState {
         /** One untitled-or-lone shelf, all arrived, is shown as a grid; several are rows. */
         val asGrid: Boolean get() = !arriving && shelves.size == 1
     }
-    object Empty : HomeState()
-    data class Failed(val message: String) : HomeState()
+    /** Nothing to show, with why and what can be done (core/Blank.kt): never a bare blank. */
+    data class Empty(val blank: Blank) : HomeState()
+    /** [offline]: the phone had no connection when it failed. */
+    data class Failed(val message: String, val offline: Boolean = false) : HomeState()
 }
 
 /**
@@ -31,8 +33,19 @@ class HomeModel(private val data: PhoneData, private val onChange: (HomeState) -
     private var loading: Cancel = Cancel.NONE
     private val extending = HashMap<Int, Cancel>()
 
+    /** The channel shown instead of a section (the channel screen); null on home. */
+    var channelId: String? = null
+        private set
+
     fun open(section: Section) {
         this.section = section
+        channelId = null
+        load()
+    }
+
+    /** A channel's own shelves, by the same rules as a section's. */
+    fun openChannel(channelId: String) {
+        this.channelId = channelId
         load()
     }
 
@@ -42,23 +55,23 @@ class HomeModel(private val data: PhoneData, private val onChange: (HomeState) -
         stop()
         val mine = ++asked
         val shelves = ArrayList<Shelf>()
+        var leftOut = 0                        // things that came and are not videos
+        val channel = channelId
         set(HomeState.Loading)
-        loading = data.shelves(
-            section,
-            onBatch = { batch ->
+        val onBatch: (List<Shelf>) -> Unit = { batch ->
                 if (mine == asked) {
-                    for (shelf in batch) add(shelves, shelf)
+                    for (shelf in batch) { leftOut += shelf.leftOut; add(shelves, shelf) }
                     if (shelves.isNotEmpty()) set(HomeState.Shown(shelves.toList(), arriving = true))
                 }
-            },
-            onError = { message ->
-                // What already arrived stays on screen; only a load that showed nothing fails.
-                if (mine == asked) set(if (shelves.isEmpty()) HomeState.Failed(message) else HomeState.Shown(shelves.toList(), arriving = false))
-            },
-            onDone = {
-                if (mine == asked) set(if (shelves.isEmpty()) HomeState.Empty else HomeState.Shown(shelves.toList(), arriving = false))
-            },
-        )
+        }
+        val onError: (String) -> Unit = { message ->
+            // What already arrived stays on screen; only a load that showed nothing fails.
+            if (mine == asked) set(if (shelves.isEmpty()) HomeState.Failed(message, offline = !data.online()) else HomeState.Shown(shelves.toList(), arriving = false))
+        }
+        val onDone: () -> Unit = {
+            if (mine == asked) set(if (shelves.isEmpty()) HomeState.Empty(Blanks.of(if (channel != null) null else section, data.signedIn(), data.online(), leftOut)) else HomeState.Shown(shelves.toList(), arriving = false))
+        }
+        loading = if (channel != null) data.channel(channel, onBatch, onError, onDone) else data.shelves(section, onBatch, onError, onDone)
     }
 
     /** A shelf with nothing playable is not shown; a titled shelf sent again continues the one shown. */

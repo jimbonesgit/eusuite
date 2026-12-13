@@ -8,7 +8,7 @@ data class SessionState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val speed: Float = 1f,
-    /** Off while the player's screen is away: nothing plays in the background yet, so nothing may be started from outside. */
+    /** On while the player's screen is up, and while its sound goes on with the screen away (core/Away); off otherwise, so nothing is started from outside. */
     val active: Boolean = false,
     val canPlayPause: Boolean = false,
     val canSeek: Boolean = false,
@@ -26,6 +26,7 @@ object SessionRules {
     /** The place may be this far from where the last report said it would be before it is reported again. */
     const val DRIFT_MS = 1_500L
 
+    /** [visible]: the player can be reached, on screen or playing on behind it. */
     fun of(ui: PlayerUi, card: Card, speed: Float, hasNext: Boolean, hasPrevious: Boolean, visible: Boolean): SessionState {
         val play = when (ui.phase) {
             Phase.LOADING, Phase.BUFFERING -> SessionPlay.BUFFERING

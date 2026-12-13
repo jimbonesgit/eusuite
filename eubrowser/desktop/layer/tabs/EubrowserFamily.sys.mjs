@@ -24,7 +24,7 @@
    tab until the person chooses it. Its tabs show the owner's own icon, as a site's tab shows the site's. */
 
 import { setTimeout, setInterval } from "resource://gre/modules/Timer.sys.mjs";
-import { Line, shell, sleep, covered, eumailTo, openHere, mirror, follow, chosen, wearOrb, unwearOrb, away, hostAlert, unAlert, raiseWindow, openFor } from "resource://eubrowser-tabs/EubrowserTabs.sys.mjs";
+import { Line, shell, sleep, covered, eumailTo, openHere, mirror, follow, chosen, wearOrb, unwearOrb, away, hostAlert, unAlert, raiseWindow, openFor, openSaved } from "resource://eubrowser-tabs/EubrowserTabs.sys.mjs";
 
 const ME = "eubrowser";
 const PAGE = "about:eutab";
@@ -356,6 +356,8 @@ async function hostAnswer(o) {
     // A LINK CLICKED IN A LENT APP (§23): a tab of the window it is shown in, right after its tab
     case "open": {
       if (!found) return err("no lease");
+      // a PDF handed over as a file: this browser's download and reader (EubrowserTabs openSaved)
+      if (o.saved) return (await openSaved(all, o.saved, o.name)) ? ok() : err("not opened");
       return openFor(all, o.url, o.bg) ? ok() : err("not opened");
     }
     case "unnotify": {

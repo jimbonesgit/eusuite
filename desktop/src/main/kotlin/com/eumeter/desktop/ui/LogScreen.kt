@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.model.intOrNull
+import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.AudioPlayer
 import com.eumeter.desktop.store.DesktopStore
@@ -97,6 +98,12 @@ fun LogScreen(
     var gridUnit by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(GridPeriodUnit.DAY) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
     var showBackfill by remember { mutableStateOf(false) }
+    // The rows behind a "During it" figure (with the visit's clock), an open period report, and its tapped figure.
+    var useBehind by remember { mutableStateOf<Pair<com.eumeter.ui.data.DataBehind, Int?>?>(null) }
+    var openReport by remember { mutableStateOf<com.eumeter.ui.log.LogNote?>(null) }
+    var reportFigure by remember { mutableStateOf<Int?>(null) }
+    // "More" of the During it line, kept here so coming back from the rows finds it as it was left
+    val duringMore = remember { mutableStateOf(false) }
     // One player for the whole screen: playing a second recording stops the
     // first, which is what pressing play in a list means.
     val player = remember { AudioPlayer() }
@@ -119,13 +126,19 @@ fun LogScreen(
 
     val source = remember(revision) { adapter.source() }
     val roomOwned = remember(revision) { adapter.roomOwnedMetricIds() }
-    val state = remember(source, filter, mode, gridUnit) {
+    // The record's own day change and week start, as the phone's log and the data pages read them: without them an
+    // entry at 01:30 sat under Saturday here and under Friday on the phone (audit, 2026-12-07).
+    val dayOffsetMs = remember(revision) { com.eumeter.desktop.store.RecordSettings.dayOffsetMs(store) }
+    val weekStartDay = remember(revision) { com.eumeter.desktop.store.RecordSettings.weekStartCalendar(store) }
+    val state = remember(source, filter, mode, gridUnit, dayOffsetMs, weekStartDay) {
         buildLogState(
             source = source,
             filter = filter,
             viewMode = mode,
             gridUnit = gridUnit,
             roomOwnedMetricIds = roomOwned,
+            dayOffsetMs = dayOffsetMs,
+            weekStartDay = weekStartDay,
         )
     }
 
@@ -158,6 +171,70 @@ fun LogScreen(
                 showBackfill = false
             },
         )
+    }
+
+    // THE ROWS BEHIND A FIGURE (2026-12-07), in the log's place: a visit's
+    // "During it" figures (ui-core SessionUse.behind) and a period report's
+    // totals (ui-core ReportBehind.kt), both shown by the family's one page
+    // (DataBehindPage). A period report opens as a page of its own first:
+    // its log row shows only its first lines. Escape or the arrow goes back
+    // one step; the log underneath keeps its view and filter.
+    useBehind?.let { (behind, tz) ->
+        com.eumeter.ui.data.DataBehindPage(
+            behind = behind,
+            duration = false,
+            alarm = false,
+            onBack = { useBehind = null },
+            whenText = { e -> showAt(e.timestamp, tz, "MMM d, HH:mm:ss") },
+            modifier = Modifier.padding(16.dp),
+        )
+        return
+    }
+    openReport?.let { note ->
+        val parsed = remember(note.text) { com.eumeter.ui.data.parsePeriodReport(note.text) }
+        val span = remember(note.uid) { com.eumeter.ui.data.reportSpan(note.periodAnchor, note.timestamp) }
+        val metricRows = remember(revision) { store.rows(T.METRICS).filter { it.isLive } }
+        val reportMetrics = remember(metricRows) {
+            metricRows.map { m ->
+                val anchor = runCatching { org.json.JSONObject(m.strOrNull("config") ?: "{}").optString("periodResetAnchor", "") }.getOrDefault("")
+                val holds = runCatching {
+                    com.eumeter.ui.model.effectiveEntrySemantics(org.json.JSONObject(m.strOrNull("config") ?: "{}"),
+                        com.eumeter.ui.model.PanelInputType.valueOf(m.optString("inputType"))) == "state"
+                }.getOrDefault(false)
+                com.eumeter.ui.data.ReportMetric(m.optLong("id"), m.optString("name"), m.strOrNull("unit"), m.optString("inputType"), anchor.ifBlank { null }, holds)
+            }
+        }
+        val title = "Period report · " + showAt(note.timestamp, note.tzOffsetMin, com.eumeter.common.EuDate.WITH_DAY)
+        val section = reportFigure
+        val metric = section?.let { com.eumeter.ui.data.reportMetricFor(parsed, it, reportMetrics, note.periodAnchor) }
+        if (section != null && metric != null && span != null) {
+            val behind = remember(note.uid, section, revision) {
+                val row = metricRows.first { it.optLong("id") == metric.id }
+                // the metric's rows from where its data page reads them
+                val rows = com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, row)
+                    ?: com.eumeter.desktop.store.FamilyUseFiles.entryRows(store.folder, row)
+                    ?: com.eumeter.desktop.store.BrowserUseFiles.entryRows(store.folder, row)
+                    ?: store.entriesOf(row.optString("uid"))
+                com.eumeter.ui.data.reportBehind(parsed.sections[section], metric, rows.map { it.toPanelEntry(metric.id) }, span,
+                    "from ${showAt(span.first, note.tzOffsetMin)} to ${showAt(span.last, note.tzOffsetMin)}")
+            }
+            com.eumeter.ui.data.DataBehindPage(
+                behind = behind,
+                duration = false,
+                alarm = false,
+                onBack = { reportFigure = null },
+                whenText = { e -> showAt(e.timestamp, e.tzOffsetMin ?: note.tzOffsetMin, "MMM d, HH:mm") },
+                modifier = Modifier.padding(16.dp),
+            )
+        } else com.eumeter.ui.data.PeriodReportPage(
+            title = title,
+            text = note.text,
+            onBack = { openReport = null; reportFigure = null },
+            modifier = Modifier.padding(16.dp),
+            canOpen = { i -> span != null && com.eumeter.ui.data.reportMetricFor(parsed, i, reportMetrics, note.periodAnchor) != null },
+            onFigure = { i -> reportFigure = i },
+        )
+        return
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -240,6 +317,9 @@ fun LogScreen(
                 onNarrowSession = { sessionId ->
                     filter = filter.copy(sessionIdNarrow = sessionId)
                 },
+                duringMore = duringMore,
+                onUseBehind = { behind, tz -> useBehind = behind to tz },
+                onOpenReport = { note -> reportFigure = null; openReport = note },
                 // WHAT THE PHONE DID DURING IT (stage 6, desktop): for a room that asked
                 // ("Show what the phone did"), read from the record's sealed daily files.
                 duringOf = { id ->
@@ -257,7 +337,9 @@ fun LogScreen(
                             .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.pkg, it.start, it.end) }
                         val msgs = com.eumeter.desktop.store.FamilyUseFiles.rows(folder, com.eumeter.common.UseRows.MESSAGES, since)
                             .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.subject, it.start, it.end) }
-                        com.eumeter.ui.data.SessionUse.summarise(phone, sess.startedAt, to, msgs.ifEmpty { null })
+                        // only while the session ran: a pause in progress is left out, finished ones are said (SessionUse, 2026-12-08)
+                        com.eumeter.ui.data.SessionUse.summarise(phone, sess.startedAt, to, msgs.ifEmpty { null },
+                            paused = listOfNotNull(sess.pauseStartedAt?.let { it to to }), pausedUnplaced = sess.pausedAccumMs)
                     }
                 },
             )
@@ -407,6 +489,10 @@ private fun TimelineView(
     onNarrowSession: (Long?) -> Unit = {},
     /** What the phone did during a visit, when its room asked for it (blocking file reads: called off the UI thread). */
     duringOf: (Long) -> com.eumeter.ui.data.SessionUse.Summary? = { null },
+    /** The rows behind a tapped "During it" figure, with the visit's recorded offset for writing their moments. */
+    duringMore: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) },
+    onUseBehind: (com.eumeter.ui.data.DataBehind, Int?) -> Unit = { _, _ -> },
+    onOpenReport: (com.eumeter.ui.log.LogNote) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         // A narrowed view must SAY it is narrowed. Room content is hidden from
@@ -446,7 +532,12 @@ private fun TimelineView(
             }
             during?.takeIf { !it.isEmpty }?.let { d ->
                 // the phone's app names aren't on this computer: the package's last word stands in
-                com.eumeter.ui.data.SessionDuringLine(d) { pkg -> pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() } }
+                val label = { pkg: String -> pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() } }
+                com.eumeter.ui.data.SessionDuringLine(d, label, duringMore) { f ->
+                    val tz = state.days.flatMap { it.entries }.filterIsInstance<LogEntry.SessionLogEntry>()
+                        .firstOrNull { it.session.id == sid }?.session?.tzOffsetMin
+                    d.window?.let { w -> onUseBehind(com.eumeter.ui.data.SessionUse.behind(f, w, label) { ts -> showAt(ts, tz, "MMM d, HH:mm:ss") }, tz) }
+                }
             }
         }
         // ── Search, and everything else folded away ─────────────────────
@@ -592,6 +683,7 @@ private fun TimelineView(
                         onOpenSession = if (filter.sessionIdNarrow == null) {
                             { id -> onNarrowSession(id) }
                         } else null,
+                        onOpenReport = onOpenReport,
                     )
                 }
             }
@@ -620,6 +712,7 @@ private fun TimelineRow(
     onTogglePlay: (LogAudio) -> Unit = {},
     canPlay: (LogAudio) -> Boolean = { false },
     onOpenSession: ((Long) -> Unit)? = null,
+    onOpenReport: (com.eumeter.ui.log.LogNote) -> Unit = {},
 ) {
     val editable = entry is LogEntry.PulseLogEntry || entry is LogEntry.NoteLogEntry ||
         entry is LogEntry.AudioLogEntry || entry is LogEntry.MetricLogEntry
@@ -683,6 +776,10 @@ private fun TimelineRow(
                     enabled = playable,
                     onClick = { onTogglePlay(entry.audio) },
                 ) { EuLabel(if (playing) "Stop" else if (playable) "Play" else "Missing") }
+            }
+            // A period report's row shows its first lines only: Open is the whole report, its totals doors to their entries.
+            if (entry is LogEntry.NoteLogEntry && entry.note.type.uppercase() == "PERIOD_REPORT") {
+                TextButton(onClick = { onOpenReport(entry.note) }) { EuLabel("Open") }
             }
             Text(
                 showAt(entry.timestamp, tzOf(entry), "HH:mm"),
@@ -798,19 +895,24 @@ private fun GridView(
                         Box(
                             Modifier
                                 .padding(horizontal = 2.dp)
-                                .size(width = 26.dp, height = 22.dp)
+                                .size(width = 38.dp, height = 22.dp)
                                 .clip(RoundedCornerShape(4.dp))
+                                // lit for what the period HELD (LogEngine.buildGrid): a "no" is not lit, and a value
+                                // still standing from an earlier period is lit more faintly than one logged in this one
                                 .background(
-                                    if (cell.hasData) AmberGlow.copy(alpha = 0.85f)
-                                    else SurfaceOverlay,
+                                    when {
+                                        !cell.lit -> SurfaceOverlay
+                                        cell.carried -> AmberGlow.copy(alpha = 0.35f)
+                                        else -> AmberGlow.copy(alpha = 0.85f)
+                                    },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (cell.hasData) {
+                            if (cell.display.isNotEmpty()) {
                                 Text(
                                     cell.display,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = BackgroundDeep,
+                                    color = if (cell.lit && !cell.carried) BackgroundDeep else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
                             }

@@ -97,7 +97,12 @@ class BookTest {
         assertEquals("1:02:03.4", TimeText.watch(3_723_400))
         assertEquals("1:02:03", TimeText.watch(3_723_400, tenths = false))
         assertEquals("0:00.0", TimeText.watch(-5))
-        assertEquals("1 h 02 min", TimeText.length(3_723_400))
+        assertEquals("1 h 02 min 03 s", TimeText.length(3_723_400))
+        assertEquals("1 h 00 min 00 s", TimeText.length(3_600_000))
+        assertEquals("1 h", TimeText.set(3_600_000))
+        assertEquals("1 h 30 min", TimeText.set(5_400_000))
+        assertEquals("1 h 00 min 05 s", TimeText.set(3_605_000))
+        assertEquals("5 min", TimeText.set(300_000))
         assertEquals("4 min 07 s", TimeText.length(247_000))
         assertEquals("12 s", TimeText.length(12_900))
     }

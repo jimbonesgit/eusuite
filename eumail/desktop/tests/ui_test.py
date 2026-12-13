@@ -9,7 +9,7 @@ the tab and conversation defaults) — on a COPY of the engine, a throwaway HOME
 It starts eumail twice: the second start shows that the size given to the window in the
 first is the size it opens at.
 """
-import json, os, signal, socket, socketserver, stat, subprocess, sys, tempfile, threading, time
+import json, os, re, signal, socket, socketserver, stat, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import family_door_test as D
@@ -190,6 +190,9 @@ def main():
     check("gear: Dark · Light · As the device, keys, undo send, labels, Coming from Gmail",
           all(x in menu for x in ("Dark", "Light", "As the device", "Gmail labels under a mail", "Coming from Gmail"))
           and any(m.startswith("Gmail's keys") for m in menu) and any(m.startswith("Undo send") for m in menu), menu)
+    cn = r.get("counts") or []
+    check("folders: only the inbox's count is the amber pill", any(c["type"] == "inbox" for c in cn) and any(c["type"] != "inbox" for c in cn)
+          and all(c["plain"] == (c["type"] != "inbox") for c in cn), cn)
     check("keys: j goes to the next mail and junks nothing", (r.get("keyJ") or {}).get("index") == 1 and (r.get("keyJ") or {}).get("junked") is False
           and (r.get("keyJ") or {}).get("rows") == (r.get("keyJ") or {}).get("rowsBefore"), r.get("keyJ"))
     check("keys: k goes back, s stars", r.get("keyK") == 0 and r.get("keyS") is True, [r.get("keyK"), r.get("keyS")])
@@ -236,6 +239,42 @@ def main():
         subj = next((l[9:].strip() for l in raw.split("\r\n") if l.lower().startswith("subject: ")), "")
         mails[subj] = raw
     print("     mails the test's server got:", list(mails))
+    # What a receiver's server sees (Jim 2026-12-07: "sent mail from eumail wont be identified as weird by
+    # receivers in any way"): every mail the composer sent must read as an ordinary Thunderbird mail.
+    import email, email.policy
+    odd = []
+    for subj, raw in mails.items():
+        m = email.message_from_bytes(raw.encode("utf-8", "surrogateescape"), policy=email.policy.compat32)
+        names = [k.lower() for k in m.keys()]
+        for need in ("from", "to", "subject", "date", "message-id", "mime-version", "content-type"):
+            if names.count(need) != 1: odd.append((subj, "header %s x%d" % (need, names.count(need))))
+        if not re.fullmatch(r"<[^<>@\s]+@example\.invalid>", (m.get("Message-ID") or "").strip()): odd.append((subj, "Message-ID " + str(m.get("Message-ID"))))
+        try:
+            late = abs(time.time() - email.utils.parsedate_to_datetime(m.get("Date")).timestamp())
+            if late > 900: odd.append((subj, "Date %s is %d s from now" % (m.get("Date"), late)))
+        except Exception as e: odd.append((subj, "Date unreadable: %r" % m.get("Date")))
+        for k, v in m.items():
+            if "eumail" in k.lower() or "eumail" in str(v).lower() or k.lower() in ("x-identity-key", "x-account-key", "x-mozilla-draft-info", "fcc", "bcc", "x-mozilla-status", "x-mozilla-status2", "x-mozilla-keys"):
+                odd.append((subj, "header %s: %s" % (k, str(v)[:80])))
+        if (m.get("User-Agent") or "").strip() != "Mozilla Thunderbird": odd.append((subj, "User-Agent: %s" % m.get("User-Agent")))
+        if any(len(l) > 998 for l in raw.split("\r\n")): odd.append((subj, "a line over 998 characters"))
+        kinds = [p.get_content_type() for p in m.walk()]
+        if "text/html" in kinds and "text/plain" not in kinds: odd.append((subj, "HTML with no plain text beside it: %s" % kinds))
+        for p in m.walk():
+            if p.get_content_type() == "text/html":
+                h = (p.get_payload(decode=True) or b"").decode("utf-8", "replace")
+                for bad in ("contenteditable", "class=\"ec-", "eumail", "<script", "chrome://", "moz-extension", "\u200b", "spellcheck"):
+                    if bad in h: odd.append((subj, "in the HTML: %r" % bad))
+    one = next(iter(mails.values()), "")
+    print("     one mail's headers as sent:\n       " + one.split("\r\n\r\n")[0].replace("\r\n", "\n       "))
+    kl = r.get("keysLent") or {}
+    check("lent to another program: the key c does nothing until eumail was touched, then writes", kl.get("untouched") == 0 and kl.get("touched") == 1, kl)
+    sp = r.get("split") or {}
+    near = lambda d, k, v: abs(((sp.get(d) or {}).get(k) or 0) - v) < 0.03
+    check("the split: Thunderbird's pixels from a large window do not crush the list in a smaller one", (sp.get("noShare") or {}).get("list", 0) >= 0.2 and (sp.get("noShare") or {}).get("inside") is True, sp.get("noShare"))
+    check("the split: the person's shares (folders 15 %, mail 40 %) hold at 1300, 1000 and 1150", all(near(d, "folders", 0.15) and near(d, "mail", 0.4) and (sp.get(d) or {}).get("inside") is True for d in ("at1300", "at1000", "at1150")), [sp.get("layout"), sp.get("at1300"), sp.get("at1000"), sp.get("at1150")])
+    check("the split: a splitter let go is kept as shares and laid in another size", abs((sp.get("kept") or {}).get("mail", 0) - 0.55) < 0.03 and near("afterDrag", "mail", 0.55), [sp.get("kept"), sp.get("afterDrag")])
+    check("sent mails read as ordinary Thunderbird mails (headers whole and once, date now, nothing of eumail's, plain text beside HTML)", mails and not odd, odd)
     pt = mails.get("Pane test", "")
     check("compose: the mail as sent: from the identity, to Anna, the text, the file", "To: Anna <anna@example.invalid>" in pt and "From: Test Person <me@example.invalid>" in pt
           and "Hello from the pane." in pt and "notes.txt" in pt, pt[:1500])

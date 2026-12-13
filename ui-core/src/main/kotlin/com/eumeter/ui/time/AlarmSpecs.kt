@@ -398,7 +398,9 @@ fun alarmSetNotice(config: String?, now: Long = System.currentTimeMillis()): Str
     val hhmm = "%02d:%02d".format(at.get(Calendar.HOUR_OF_DAY), at.get(Calendar.MINUTE))
     val when_ = if (sameDay) "at $hhmm"
                 else java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(java.util.Date(next)) + " " + hhmm
-    val mins = ((next - now) / 60_000L).coerceAtLeast(0L)
+    // MINUTES ROUNDED UP (2026-12-08, second pass), so the wait and the clock agree: at 23:28:30, 07:00 is
+    // 7 h 32 min off by the clock on the wall, and cut off it read 7 h 31 min. Under a minute stays so.
+    val mins = if (next - now < 60_000L) 0L else (next - now + 59_999L) / 60_000L
     val d = mins / (24 * 60); val h = (mins % (24 * 60)) / 60; val m = mins % 60
     val gap = when {
         d > 0     -> "$d d $h h"

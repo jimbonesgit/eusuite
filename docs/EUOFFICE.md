@@ -1692,3 +1692,71 @@ needs the engine build (the sd library).
 1. Cut with every slide selected copies only (a presentation keeps one slide). PowerPoint lets the
    deck go empty. Keep?
 2. (Decided by the coordinator, 2026-11-24: mend it. Laid as item 14.)
+
+## 19. The phone, usable (2026-12-08)
+
+Jim, after testing the Android app: "edit button hidden behind menu buttons at bottom", "can't
+even access any menu or nothing … just a buggy thick wall of text and a button hidden that I can't
+press", "can't see or interact with comments", "zoom in out glitches". **Nothing below was seen on a
+phone.** What ran is the phone's own built editor page in headless Chrome set up as a phone, with a
+made-up kit in place of the engine (`euoffice/tests/phone/`), and the app build.
+
+### 19.1 Causes (proven = reproduced on this machine; read = from the source)
+
+| # | What he saw | Cause | How known |
+|---|---|---|---|
+| 1 | The Edit button under the navigation buttons; no menu, no bar: a wall of text | **Ours.** An app targeting Android 15+ is drawn under the status bar and the navigation buttons. Upstream keeps the editor's page out from under them (and above the keyboard) with a listener on the web view that turns the bars' sizes into margins, set in `onCreate`. Android hands those sizes out once at the start and then only when they change. Our 5f (2026-11-27: a document from another app is copied off the main thread before the editor is set up) moved the set-up, and with it the listener, to after that hand-out: the listener never ran. The page's top bar (Back, comments, More: 38 px) lay under the status bar, the Edit button (16 px above the page's bottom) and the editing toolbar under the navigation buttons, until a keyboard or a rotation changed the sizes. Upstream has the same hole on the first start after an update (its unpacking is asynchronous too). | **read** (the laid `LOActivity.java`; Android's `View.setOnApplyWindowInsetsListener` only stores the listener: SDK sources 36.1). The page itself is whole: in the page run as a phone, Back, comments, More and Edit are on the screen and touchable (proven) |
+| 2 | Comments neither seen nor reachable | Two things. The comments button is in the top bar (cause 1). And **upstream's**: while only looking (how every document opens on a phone) the bar hides its editing buttons and shows the comments button again; hiding is queued, showing first asks "is it hidden?" (not yet), so nothing is asked for and the queued hiding then runs. The button was gone until Edit was tapped. | **proven** (`phone.mjs` on the page inside the APK of 2026-11-27: the button has no size while looking) |
+| 3 | Pinch zoom glitches | **Upstream's**, this release (its zoom is being moved off the map): while two fingers move nothing is drawn; when they lift, the zoom jumps to the next whole level in that direction however small the move, and the place that was between the fingers is put in the middle of the screen. One owner already: the web view's own zoom is off (upstream's viewport), our desktop zoom keeper in `branding.js` leaves on Android. | **proven** (`pinch.mjs --upstream` on the APK of 2026-11-27: drawn ×1.00 throughout; a 3 % wobble moved a level; the place landed 1 800 to 5 500 twips away, 1 440 = an inch) |
+| 4 | Undo and Redo in the bar not in the family's glyphs (found on the way) | Ours: this release numbers the ids of the bar's engine commands (`undo14`; the name is in `modelid`), so `branding.css`'s `#undo` / `#redo` never matched. | proven (the page's own elements) |
+
+### 19.2 What is laid
+
+- **5g, the bars** (`android/apply.py`, one line in `LOActivity`): the sizes are asked for again
+  (`requestApplyInsets`) right after upstream's listener is set, wherever the set-up happens.
+  Upstream's margins then do the rest: status bar, navigation bar (buttons or gesture line), the
+  keyboard, the sides.
+- **5h, comments while looking** (one condition in `Control.MobileTopBar.ts`): the comments button
+  is not hidden in the first place. Looking: the button lists the comments and their replies.
+  Editing (one touch on Edit): upstream's own phone sheet does the rest: ＋ adds, a comment's menu
+  has Reply, Remove, Remove Thread, Resolve, Resolve Thread. Nothing of ours is drawn.
+- **5i, the pinch** (`ZoomControl.ts`: two methods of ours, three one-line hooks): the page follows
+  the fingers, drawn by the layout's own zoom frame (`beginZoom` / `stepZoom` / `endZoom`, what
+  upstream's animated zoom from the menu uses); when they lift the zoom settles on the NEAREST level
+  (a move of a third of a level or more never falls back to where it began; a wobble changes
+  nothing) and what was under the fingers stays under them (the layout centres the point it is
+  given: it is given the one that puts the pinched place back). A pinch the system takes away is
+  settled too. The multi-page and vector layouts, which place the anchor themselves, keep upstream's
+  way. Phone tree only.
+- **The bar's Undo and Redo** in the family's glyphs as meant since 2026-11-22, dimmed when there
+  is nothing to undo (`branding.css`; both ways of naming them).
+
+### 19.3 Checks (`euoffice/tests/phone/run.sh`, about a minute; `--apk` for the page inside a built APK)
+
+- `phone.mjs`, at 412 and 360 wide: looking, Back, comments, More and Edit are on the screen and a
+  finger reaches each; comments listed; More opens the menu; Edit starts editing (the app is told
+  `EDITMODE on`); editing, Done, Undo, Redo, formatting, Insert, comments, More and the bottom
+  toolbar are on the screen, also with the page shortened as by a keyboard; the comments sheet has
+  its add button, a comment's menu its entries, and Resolve asks the engine for that comment.
+  On the APK of 2026-11-27: 4 fail (the comments button while looking, both widths).
+- `pinch.mjs`: apart, together, a small pinch, a wobble, while looking and while editing, and after
+  a pinch cut short: the page follows (drawn at ×1.35, ×1.77 …), the place stays within 4 twips
+  (zooming out to the page's width it is centred across again), no script error.
+- `insets.py`: the laid Java has the listener, its four margins, and the new request after it. A
+  reading, not a run.
+- The made-up kit draws no page: tiles, blur and tearing while pinching were NOT seen. The frame
+  scales the tiles there are and the engine sends sharp ones after the zoom settles, as in
+  upstream's animated zoom.
+
+### 19.4 Still open
+
+- **A phone.** The first thing to look at: open a document from the Files app; the bar is under the
+  status bar's clock, the pencil above the navigation buttons; rotate; bring up the keyboard.
+- Entering editing sets a text document to 100 % (upstream: `_enterEditMode`), whatever was pinched
+  before. Question for Jim: keep the zoom the person had?
+- Reply / add / resolve need Edit first (upstream: looking is read-only). One touch now that the
+  pencil is reachable; a "reply" straight from looking would be ours to build.
+- The screen's cut-out in landscape is not in upstream's margins (status bar, navigation, keyboard
+  only); on most phones the bars' sizes cover it.
+- Upstream looks for `branding-mobile.css` and the build has none (a 404 in the page's log, harmless;
+  its hook for phone-only CSS, free to use).

@@ -401,7 +401,21 @@ private fun NumericOrIntegerContent(
 
     fun commitValue(value: Float) {
         if (isInteger) onSliderReleaseInt(value.roundToInt().toLong())
-        else onSliderRelease(value.toDouble())
+        // The slider's figure is a Float; 72.4f widened is 72.4000015. What is stored is the decimal shown
+        // (2026-12-08, second pass).
+        else onSliderRelease(sliderStored(value))
+    }
+    // A TYPED figure never passes through Float (2026-12-08, second pass): 72.45 was stored as 72.4499969,
+    // and a whole number above 16 777 216 lost its last digits. The store is a Double / a Long; so is this.
+    fun commitTyped(text: String): Boolean {
+        if (isInteger) {
+            val r = parseIntRange(metric.config)
+            onSliderReleaseInt(typedWhole(text, r.first, r.second) ?: return false)
+        } else {
+            val r = parseNumericRangeD(metric.config)
+            onSliderRelease(typedDecimal(text, r.first, r.second) ?: return false)
+        }
+        return true
     }
 
     // Per docs/design-system/COLOUR.md: incomplete colour at rest, complete
@@ -533,7 +547,7 @@ private fun NumericOrIntegerContent(
                                 manualEntryMode     = true
                                 manualOpenedViaDrag = true
                             }
-                            else -> commitValue(liveValue)
+                            else -> commitValue(if (isIntegerRange) liveValue.roundToInt().toFloat() else sliderShown(liveValue))
                         }
                         sliderActive = false
                         showIcons    = false
@@ -647,7 +661,7 @@ private fun NumericOrIntegerContent(
                 val display = when {
                     showTapPopup && !tapValueTouched -> " "
                     isIntegerRange -> "${liveValue.roundToInt()}$unit"
-                    else           -> formatNumeric(liveValue.toDouble()) + unit
+                    else           -> formatNumeric(sliderShown(liveValue).toDouble()) + unit
                 }
                 val valueDim by animateFloatAsState(
                     targetValue   = if (sliderActive && dragHover != 0) 0.15f else 1f,
@@ -775,7 +789,7 @@ private fun NumericOrIntegerContent(
                                 FilledTonalIconButton(
                                     onClick  = {
                                         showTapPopup = false
-                                        commitValue(liveValue)
+                                        commitValue(if (isIntegerRange) liveValue.roundToInt().toFloat() else sliderShown(liveValue))
                                     },
                                     enabled  = tapValueTouched,
                                     modifier = Modifier.size(40.dp),
@@ -875,7 +889,7 @@ private fun NumericOrIntegerContent(
                 var manualText by remember {
                     val prefill = if (!manualOpenedViaDrag && tapValueTouched) {
                         if (isIntegerRange) liveValue.roundToInt().toString()
-                        else formatNumeric(liveValue.toDouble())
+                        else formatNumeric(sliderShown(liveValue).toDouble())
                     } else ""
                     mutableStateOf(TextFieldValue(prefill, TextRange(prefill.length)))
                 }
@@ -921,12 +935,7 @@ private fun NumericOrIntegerContent(
                             ),
                             keyboardActions = KeyboardActions(
                                 onDone = {
-                                    val parsed = if (isInteger)
-                                        manualText.text.toLongOrNull()?.toFloat()
-                                    else
-                                        manualText.text.toDoubleOrNull()?.toFloat()
-                                    if (parsed != null) {
-                                        commitValue(parsed.coerceIn(minF, maxF))
+                                    if (commitTyped(manualText.text)) {
                                         showTapPopup        = false
                                         manualEntryMode     = false
                                         manualOpenedViaDrag = false
@@ -956,12 +965,7 @@ private fun NumericOrIntegerContent(
                                 EuLabel("Cancel")
                             }
                             TextButton(onClick = {
-                                val parsed = if (isInteger)
-                                    manualText.text.toLongOrNull()?.toFloat()
-                                else
-                                    manualText.text.toDoubleOrNull()?.toFloat()
-                                if (parsed != null) {
-                                    commitValue(parsed.coerceIn(minF, maxF))
+                                if (commitTyped(manualText.text)) {
                                     showTapPopup        = false
                                     manualEntryMode     = false
                                     manualOpenedViaDrag = false
@@ -977,9 +981,38 @@ private fun NumericOrIntegerContent(
     }
 }
 
-private fun formatNumeric(value: Double): String =
-    if (value == value.toLong().toDouble()) value.toLong().toString()
-    else "%.1f".format(value)
+// The value itself, not a rounding of it ("%.1f" showed 0.04 as "0.0" and 72.45 as "72.5": 2026-12-08).
+private fun formatNumeric(value: Double): String = com.eumeter.ui.data.shownNumber(value)
+
+/**
+ * What a decimal slider shows while it is dragged, and so what it logs: to one
+ * decimal. It showed one decimal and logged the pointer's exact place (3.4568
+ * under a "3.5"), which the tile, now printing the value itself, would show.
+ * What is logged is what was seen.
+ */
+private fun sliderShown(value: Float): Float = (Math.round(value * 10.0) / 10.0).toFloat()
+// (A slider with decimals off shows whole numbers and logged the pointer's exact place the same way; it logs the whole number shown.)
+
+/** What a slider release stores: the one decimal (or whole number) it showed, as the decimal itself. */
+internal fun sliderStored(value: Float): Double = Math.round(value * 10.0) / 10.0
+
+/** A typed decimal, kept as typed (a comma is read as the decimal point), held to the metric's range. Null: not a number. */
+internal fun typedDecimal(text: String, min: Double, max: Double): Double? {
+    val v = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+    return if (min <= max) v.coerceIn(min, max) else v
+}
+
+/** A typed whole number, held to the metric's range. Null: not a whole number. */
+internal fun typedWhole(text: String, min: Long, max: Long): Long? {
+    val v = text.trim().toLongOrNull() ?: return null
+    return if (min <= max) v.coerceIn(min, max) else v
+}
+
+private fun parseNumericRangeD(config: String?): Pair<Double, Double> =
+    try {
+        val obj = JSONObject(config ?: "{}")
+        obj.optDouble("min", 0.0) to obj.optDouble("max", 100.0)
+    } catch (_: Exception) { 0.0 to 100.0 }
 
 private fun parseNumericRange(config: String?): Pair<Float, Float> =
     try {

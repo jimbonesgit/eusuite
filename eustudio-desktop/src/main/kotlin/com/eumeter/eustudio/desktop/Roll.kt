@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilterChip
@@ -49,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eumeter.eustudio.Describe
+import com.eumeter.eustudio.DrawnLine
 import com.eumeter.eustudio.DrumInstrument
 import com.eumeter.eustudio.Note
 import com.eumeter.eustudio.NoteEdits
@@ -73,15 +76,24 @@ private val GRIDS = listOf(1.0 to "1/4", 0.5 to "1/8", 0.25 to "1/16", 0.125 to 
 /**
  * THE NOTES OF ONE PATTERN, as a grid: time left to right in beats, pitch
  * bottom to top. A click on an empty place writes a note (and sounds it); a
- * click on a note takes it away; a note is dragged to move it, by its right
- * end to change its length. On a drum track the rows are the kit's pieces.
+ * click on a note CHOOSES it (Jim, 2026-12-07: the convention of every
+ * piano roll; until then it took the note away); a note is dragged to move
+ * it, by its right end to change its length. A note is removed by a double
+ * click, by the right button, or by Delete once it is chosen. On a drum
+ * track the rows are the kit's pieces.
  *
- * SEVERAL NOTES AT ONCE, beside all of that: with Shift or Ctrl held, a click
- * on a note adds it to the chosen ones (or drops it), and a drag from an
- * empty place draws a band that takes what it touches. Chosen notes are
- * dragged together; Ctrl+C, X, V copy, cut and paste them, Delete removes
- * them, Ctrl+A takes all, Escape none. Under the grid, how hard each note is
- * played: draw across it to set it.
+ * SEVERAL NOTES AT ONCE: with Shift or Ctrl held, a click on a note adds it
+ * to the chosen ones (or drops it), and a drag from an empty place draws a
+ * band that takes what it touches. Chosen notes are dragged together;
+ * Ctrl+C, X, V copy, cut and paste them, Delete removes them, Ctrl+A takes
+ * all, Escape none. Under the grid, how hard each note is played: draw
+ * across it to set it.
+ *
+ * A LINE OF NOTES: with the draw tool on (the pencil), or with Alt held, a
+ * drag from an empty place lays a note at every grid step the pointer
+ * passes, on the row it is at; a level stretch is one held note (on a kit,
+ * a stroke per step). When the project's key names a scale, the line keeps
+ * to its notes unless that is switched off beside the pencil.
  */
 @Composable
 fun Roll(s: Studio, modifier: Modifier = Modifier) {
@@ -90,7 +102,12 @@ fun Roll(s: Studio, modifier: Modifier = Modifier) {
         val chosen = s.chosen
         var deleting by remember { mutableStateOf<String?>(null) }
         // the same row is the selection's while notes are chosen (the family's selection bar), at the same height so the grid does not move
-        if (chosen.isNotEmpty()) EuSelectionBar(chosen.size, onClose = { s.clearChosen() }, modifier = Modifier.height(40.dp), tooltip = EuMouseTooltip) {
+        if (chosen.isNotEmpty()) EuSelectionBar(chosen.size, onClose = { s.clearChosen() }, modifier = Modifier.height(40.dp), tooltip = EuMouseTooltip,
+            // one note chosen: which it is, in words
+            subtitle = chosen.singleOrNull()?.let { n ->
+                val piece = (s.instrument as? DrumInstrument)?.pieces?.firstOrNull { it.pitch == n.pitch }?.name
+                "${piece ?: Pitch.name(n.pitch)} · ${Describe.barBeat(p, n.start)}" + (if (piece == null) " · ${num(n.length)} ${if (n.length == 1.0) "beat" else "beats"}" else "")
+            }) {
             EuIconAction(Icons.Outlined.ContentCopy, "Copy (Ctrl+C)", { s.copyChosen() }, tooltip = EuMouseTooltip)
             EuIconAction(Icons.Outlined.ContentCut, "Cut (Ctrl+X)", { s.cutChosen() }, tooltip = EuMouseTooltip)
             EuIconAction(Icons.Outlined.ContentPaste, "Paste (Ctrl+V)", { s.paste() }, enabled = s.clip != null, tooltip = EuMouseTooltip)
@@ -116,7 +133,16 @@ fun Roll(s: Studio, modifier: Modifier = Modifier) {
                     EuMouseTooltip("Notes are set on a grid of $name notes") { FilterChip(Math.abs(s.grid - g) < 1e-9, { s.grid = g }, { EuLabel(name) }) }
                     Gap(4.dp)
                 }
-                IconAct(Icons.Outlined.SelectAll, "Choose every note (Ctrl+A). With Shift or Ctrl held: a drag from an empty place chooses with a band, a click on a note adds or drops it. Chosen notes are dragged together, copied, cut, pasted and removed (Ctrl+C, X, V, Delete); Escape chooses none.",
+                // THE DRAW TOOL, and beside it (while it is on, and the project's key is understood) whether the line keeps to the key
+                val scale = s.scale
+                if (s.drawTool && scale != null && s.instrument !is DrumInstrument) {
+                    EuMouseTooltip("A drawn line keeps to the notes of ${scale.name}, the project's key") { FilterChip(s.inKey, { s.inKey = !s.inKey }, { EuLabel(scale.name) }) }
+                    Gap(4.dp)
+                }
+                IconAct(Icons.Outlined.Draw, if (s.drawTool) "Drawing a line of notes: on. Drag across an empty part of the grid; a level stretch is one long note. Click here to stop."
+                    else "Draw a line of notes: drag across an empty part of the grid and a note is laid at every step the pointer passes (also: hold Alt and drag)",
+                    tint = if (s.drawTool) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) { s.drawTool = !s.drawTool }
+                IconAct(Icons.Outlined.SelectAll, "Choose every note (Ctrl+A). A click on a note chooses it; with Shift or Ctrl held a click adds or drops it, and a drag from an empty place chooses with a band. Chosen notes are dragged together, copied, cut, pasted and removed (Ctrl+C, X, V, Delete); Escape chooses none. A double click or the right button removes one note.",
                     enabled = pat.notes.isNotEmpty()) { s.chooseAll() }
                 // ghosted while nothing is copied, never hidden: the row does not shift when something is
                 IconAct(Icons.Outlined.ContentPaste, "Paste the copied notes (Ctrl+V)", enabled = s.clip != null) { s.paste() }
@@ -138,7 +164,7 @@ fun Roll(s: Studio, modifier: Modifier = Modifier) {
     }
 }
 
-private enum class Drag { NONE, MOVE, LENGTH, GROUP, BAND }
+private enum class Drag { NONE, MOVE, LENGTH, GROUP, BAND, LINE }
 
 /** What a drag of several notes, or of a band, began from. */
 private class Began {
@@ -147,6 +173,12 @@ private class Began {
     var grabbed = -1
     var beat = 0.0
     var row = 0
+    /** The line being drawn with the draw tool. */
+    var line: DrawnLine? = null
+    /** The last plain click on a note: a second one soon after, on the same note, removes it. */
+    var clickAt = 0L
+    var clickOn: Note? = null
+    var clickPlace = Offset.Zero
 }
 
 @Composable
@@ -206,7 +238,23 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
         }
         drawing = e.chosen.firstOrNull()?.velocity
     }
-    fun replace(old: Note, new: Note, save: Boolean) { s.pattern?.let { cur -> val k = cur.notes.indexOf(old); if (k >= 0) s.setPattern(cur.copy(notes = cur.notes.toMutableList().also { it[k] = new }), save) }; held = new }
+    fun replace(old: Note, new: Note, save: Boolean) {
+        s.pattern?.let { cur -> val k = cur.notes.indexOf(old); if (k >= 0) s.setPattern(cur.copy(notes = cur.notes.toMutableList().also { it[k] = new }), save) }
+        // the note in hand is the chosen one, as it now is (a note is chosen by what it is)
+        if (s.chosen == setOf(old)) s.choose(setOf(new))
+        held = new
+    }
+    /** The draw tool: the line goes on to where the pointer is, and the pattern is what it was plus the line. */
+    fun lineTo(at: Offset) {
+        val cur = s.pattern ?: return
+        val l = began.line ?: return
+        val steps = Math.ceil(cur.length / s.grid - 1e-9).toInt()
+        val step = Math.floor(at.x / ppb / s.grid + 1e-9).toInt().coerceIn(0, maxOf(0, steps - 1))
+        val pitch = l.to(step, ((at.y - top) / line).toInt().coerceIn(0, rows.size - 1))
+        val e = NoteEdits.line(began.notes, l.steps, s.grid, cur.length, join = kit == null)
+        if (e.notes != cur.notes) s.setPattern(cur.copy(notes = e.notes), save = false)
+        sound(pitch)
+    }
 
     Row(modifier.fillMaxWidth().onSizeChanged { wide = it.width }) {
         Column(Modifier.weight(1f)) {
@@ -244,20 +292,39 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                                             true
                                         }
                                         else if (hit != null && secondary) { s.choose(s.chosen - hit); s.setPattern(cur.copy(notes = cur.notes - hit)); false }
-                                        else if (hit != null && hit in s.chosen) {
-                                            // one of the chosen notes: they all go where it is dragged
+                                        else if (hit != null && hit == began.clickOn && System.currentTimeMillis() - began.clickAt < 450 && (at - began.clickPlace).getDistance() < 8 * d.density) {
+                                            // A DOUBLE CLICK on a note takes it away (the single click before it had chosen it)
+                                            began.clickOn = null
+                                            s.choose(s.chosen - hit); s.setPattern(cur.copy(notes = cur.notes - hit)); false
+                                        }
+                                        else if (hit != null && hit in s.chosen && s.chosen.size > 1) {
+                                            // one of several chosen notes: they all go where it is dragged (let go without a drag, it alone stays chosen)
                                             held = hit; fresh = false; drag = Drag.GROUP
                                             began.notes = cur.notes; began.chosen = s.chosen; began.grabbed = cur.notes.indexOf(hit); began.beat = b; began.row = r
+                                            began.clickOn = hit; began.clickAt = System.currentTimeMillis(); began.clickPlace = at
                                             sound(pitch); true
                                         }
                                         else if (hit != null) {
-                                            s.clearChosen()
+                                            // A CLICK ON A NOTE CHOOSES IT, and it alone; held and dragged, it moves
+                                            s.choose(setOf(hit))
+                                            began.clickOn = hit; began.clickAt = System.currentTimeMillis(); began.clickPlace = at
                                             held = hit; fresh = false; grab = b - hit.start
                                             // a kit's strokes have no length to pull at
                                             drag = if (kit == null && at.x > ((hit.start + hit.length) * ppb).toFloat() - 6 * d.density && hit.length * ppb > 14 * d.density) Drag.LENGTH else Drag.MOVE
                                             sound(pitch); true
+                                        } else if (s.drawTool || mods.alt) {
+                                            // THE DRAW TOOL: a line of notes from here, following the pointer
+                                            began.clickOn = null
+                                            s.clearChosen()
+                                            if (Math.floor(b / s.grid + 1e-9) * s.grid >= cur.length) false else {
+                                                held = null; fresh = true; drag = Drag.LINE
+                                                began.notes = cur.notes
+                                                began.line = DrawnLine(rows, if (kit == null && s.inKey) s.scale else null)
+                                                lineTo(at); true
+                                            }
                                         } else {
                                             val start = Math.floor(b / s.grid + 1e-9) * s.grid
+                                            began.clickOn = null
                                             s.clearChosen()
                                             if (start >= cur.length) false else {
                                                 val n = Note(r3(start), if (kit == null) lastLength else s.grid, pitch)
@@ -271,7 +338,8 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                                 onMove = { at ->
                                     val n = held
                                     val cur = s.pattern
-                                    if (drag == Drag.BAND && cur != null) {
+                                    if (drag == Drag.LINE) lineTo(at)
+                                    else if (drag == Drag.BAND && cur != null) {
                                         val from = bandFrom ?: at
                                         bandTo = at
                                         val r0 = ((from.y - top) / line).toInt().coerceIn(0, rows.size - 1)
@@ -305,9 +373,15 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                                     val cur = s.pattern
                                     sound(-1)
                                     if (drag == Drag.BAND) bandFrom = null
-                                    // a click on a note that was already there takes it away (a chosen one too: only that one)
-                                    else if (n != null && cur != null && !moved && !fresh) { s.choose(s.chosen - n); s.setPattern(cur.copy(notes = cur.notes - n)) }
-                                    else if (drag != Drag.NONE) { s.commit(); if (n != null && kit == null && drag != Drag.GROUP) lastLength = n.length }
+                                    // a click, without a drag, on one of several chosen notes: that one alone is chosen
+                                    else if (drag == Drag.GROUP && !moved) { if (n != null) s.choose(setOf(n)) }
+                                    // (a click on a note that was already there chose it at the press, and leaves it as it is)
+                                    else if (drag != Drag.NONE) {
+                                        s.commit()
+                                        if (moved) began.clickOn = null
+                                        if (n != null && kit == null && drag != Drag.GROUP) lastLength = n.length
+                                    }
+                                    began.line = null
                                     held = null; drag = Drag.NONE
                                 },
                             )) {
@@ -317,6 +391,9 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                                     if (kit == null && Math.floorMod(pitch, 12) in setOf(1, 3, 6, 8, 10)) drawRect(colors.surfaceContainerLowest.copy(alpha = 0.6f), Offset(0f, y), Size(size.width, line))
                                     if (kit != null || Math.floorMod(pitch, 12) == 0) drawLine(colors.outline, Offset(0f, y + line), Offset(size.width, y + line))
                                 }
+                                // while a line is drawn in the project's key, the rows of the key are lit a little: where the line can land
+                                val key = if (s.drawTool && s.inKey && kit == null) s.scale else null
+                                if (key != null) rows.forEachIndexed { r, pitch -> if (key.has(pitch)) drawRect(colors.primary.copy(alpha = 0.07f), Offset(0f, top + r * line), Size(size.width, line)) }
                                 // the grid: every step faint, every beat clearer, every bar clearest and numbered
                                 val steps = Math.round(pat.length / s.grid).toInt()
                                 if (s.grid * ppb >= 7 * density) for (k in 0..steps) {

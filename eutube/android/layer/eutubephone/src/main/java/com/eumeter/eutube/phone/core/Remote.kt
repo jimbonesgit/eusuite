@@ -61,6 +61,14 @@ interface RemoteTransport {
         onError(""); return Cancel.NONE
     }
 
+    /**
+     * A TV found on this network (core/Dial.kt), asked which screen it is. No code is typed and
+     * nothing is compared: the TV is asked on the local network, as YouTube's own app asks it.
+     */
+    fun pairFound(tv: FoundTv, onResult: (RemoteDevice) -> Unit, onError: (String) -> Unit): Cancel {
+        onError(""); return Cancel.NONE
+    }
+
     /** True for a screen that plays an http(s) media address as well as a video of YouTube's. */
     fun takesAddresses(device: RemoteDevice): Boolean = false
 
@@ -76,6 +84,7 @@ class Transports(private val other: RemoteTransport, private val carrier: Remote
     private fun of(device: RemoteDevice) = if (device.id.startsWith(CARRIER)) carrier else other
     override fun pair(code: String, onResult: (RemoteDevice) -> Unit, onError: (String) -> Unit) = other.pair(code, onResult, onError)
     override fun pairAt(address: String, onCode: (String, (Boolean) -> Unit) -> Unit, onResult: (RemoteDevice) -> Unit, onError: (String) -> Unit) = carrier.pairAt(address, onCode, onResult, onError)
+    override fun pairFound(tv: FoundTv, onResult: (RemoteDevice) -> Unit, onError: (String) -> Unit) = other.pairFound(tv, onResult, onError)
     override fun connect(device: RemoteDevice, onEvent: (RemoteEvent) -> Unit): Cancel { current = of(device); return current.connect(device, onEvent) }
     override fun send(command: RemoteCommand) = current.send(command)
     override fun takesAddresses(device: RemoteDevice) = of(device).takesAddresses(device)
@@ -88,6 +97,9 @@ enum class Link { OFF, PAIRING, CONNECTING, ON, FAILED }
 
 /** Something this phone sent to the screen: the screen only names videos by id, so the title is kept here. */
 data class Queued(val videoId: String, val title: String, /** A media address instead of a video of YouTube's; [videoId] is then the same address. */ val address: String? = null)
+
+/** One TV on the "Play on TV" screen: linked before ([device]), found on this network now ([found]), or both. */
+data class TvRow(val name: String, val device: RemoteDevice?, val found: FoundTv?, val current: Boolean)
 
 /** Everything the remote screen draws. */
 data class RemoteUi(
@@ -117,7 +129,32 @@ data class RemoteUi(
     val addressProblem: Boolean = false,
     /** What the screen calls what it plays, when it says. */
     val saidTitle: String? = null,
+    /** The TVs that answered on this network since the "Play on TV" screen last looked. */
+    val found: List<FoundTv> = emptyList(),
+    /** A look for TVs on this network is going on. */
+    val looking: Boolean = false,
+    /** A look has finished since the screen opened: only then is "none found" true enough to say. */
+    val looked: Boolean = false,
+    /** False when the last look could not be made because the phone is on no local network. */
+    val onLocalNetwork: Boolean = true,
+    /** The found TV being linked or that could not be: its name, for the words on screen. */
+    val linkingFound: String? = null,
+    /** Which linked screen a found TV is, by the id the TV announces ([FoundTv.usn] to [RemoteDevice.id]). */
+    val foundIds: Map<String, String> = emptyMap(),
 ) {
+    /**
+     * The TVs to offer, each one tap: the ones linked before first, newest first (with where they
+     * are now when they answered on this network), then the ones found and never linked.
+     */
+    val tvs: List<TvRow> get() {
+        val linked = devices.map { device ->
+            val here = found.firstOrNull { foundIds[it.usn] == device.id }
+            TvRow(device.name, device, here, current = this.device?.id == device.id && link != Link.OFF && link != Link.FAILED)
+        }
+        val known = devices.mapTo(HashSet()) { it.id }
+        return linked + found.filter { foundIds[it.usn] !in known }.map { TvRow(it.name, null, it, current = link == Link.PAIRING && linkingFound == it.name && device == null) }
+    }
+
     val connected: Boolean get() = link == Link.ON
     /** The title of what plays, when this phone sent it. */
     val title: String? get() = queue.firstOrNull { it.videoId == videoId }?.title?.takeIf { it.isNotEmpty() } ?: saidTitle?.takeIf { it.isNotEmpty() }
@@ -136,13 +173,15 @@ class RemoteModel(
     private val now: () -> Long,
     private val onChange: (RemoteUi) -> Unit,
 ) {
-    var ui = RemoteUi(devices = load())
+    var ui = RemoteUi(devices = load(), foundIds = loadFound())
         private set
 
     private var session: Cancel = Cancel.NONE
     private var pairing: Cancel = Cancel.NONE
     private val forgotten = HashMap<String, String?>()
     private var sameCode: ((Boolean) -> Unit)? = null
+    private var lastFound: FoundTv? = null
+    private val forgottenFound = HashMap<String, List<String>>()
     private var generation = 0       // the link whose answers are still wanted
     private var basePositionMs = 0L  // where the screen said it was…
     private var baseAt = 0L          // …and when it said so
@@ -154,8 +193,9 @@ class RemoteModel(
         val code = pairingCode(codeText)
         if (code == null) { set(ui.copy(codeProblem = true)); return false }
         close()
+        lastFound = null
         val mine = ++generation
-        set(ui.copy(link = Link.PAIRING, device = null, error = null, screenGone = false, codeProblem = false))
+        set(ui.copy(link = Link.PAIRING, device = null, error = null, screenGone = false, codeProblem = false, linkingFound = null))
         pairing = transport.pair(code,
             onResult = { device -> if (mine == generation) { remember(device); connect(device) } },
             onError = { message -> if (mine == generation) set(ui.copy(link = Link.FAILED, error = message)) })
@@ -170,8 +210,9 @@ class RemoteModel(
         val address = screenAddress(addressText)
         if (address == null) { set(ui.copy(addressProblem = true)); return false }
         close()
+        lastFound = null
         val mine = ++generation
-        set(ui.copy(link = Link.PAIRING, device = null, error = null, screenGone = false, codeProblem = false, addressProblem = false, compare = null))
+        set(ui.copy(link = Link.PAIRING, device = null, error = null, screenGone = false, codeProblem = false, addressProblem = false, compare = null, linkingFound = null))
         pairing = transport.pairAt(address,
             onCode = { code, answer -> if (mine == generation) { sameCode = answer; set(ui.copy(compare = code)) } else answer(false) },
             onResult = { device -> if (mine == generation) { sameCode = null; set(ui.copy(compare = null)); remember(device); connect(device) } },
@@ -187,21 +228,84 @@ class RemoteModel(
         else { answer(false); close(); generation++; set(ui.copy(link = Link.OFF, compare = null)) }
     }
 
-    fun connect(device: RemoteDevice) {
+    // ── the TVs on this network ──
+
+    /** The "Play on TV" screen began a look for TVs on this network. What was found before stays until the look says otherwise. */
+    fun looking() { set(ui.copy(looking = true)) }
+
+    /** What has answered so far in the look going on. */
+    fun found(tvs: List<FoundTv>) { set(ui.copy(found = tvs.distinctBy { it.usn })) }
+
+    /**
+     * The look is over. With a video waiting for a TV, no TV linked before and exactly one TV
+     * found, that TV is the one meant: it is linked and the video goes there, without a tap.
+     * Two or more, or none, and the person chooses.
+     */
+    fun looked(onLocalNetwork: Boolean = true) {
+        set(ui.copy(looking = false, looked = true, onLocalNetwork = onLocalNetwork, found = if (onLocalNetwork) ui.found else emptyList()))
+        val only = ui.found.singleOrNull() ?: return
+        if (ui.waiting != null && ui.waiting?.address == null && ui.link == Link.OFF && ui.devices.isEmpty()) linkFound(only)
+    }
+
+    /** The screen went away: what was found is not kept, the next look starts clean. */
+    fun stoppedLooking() { set(ui.copy(looking = false, looked = false, found = emptyList())) }
+
+    /** A row of [RemoteUi.tvs] tapped: a TV that answered on this network is asked there; one that did not is reached as it was linked. */
+    fun choose(row: TvRow) {
+        val found = row.found
+        if (found != null && row.device?.id?.startsWith(Transports.CARRIER) != true) linkFound(found) else row.device?.let { connect(it) }
+    }
+
+    /** A TV found on this network: asked which screen it is, remembered, and connected to. */
+    fun linkFound(tv: FoundTv) {
         close()
+        lastFound = tv
         val mine = ++generation
-        set(ui.copy(link = Link.CONNECTING, device = device, error = null, screenGone = false, codeProblem = false,
+        val known = ui.devices.firstOrNull { it.id == ui.foundIds[tv.usn] }
+        set(ui.copy(link = Link.PAIRING, device = known, error = null, screenGone = false, codeProblem = false, addressProblem = false, compare = null, linkingFound = known?.name ?: tv.name))
+        pairing = transport.pairFound(tv,
+            onResult = { device -> if (mine == generation) { val kept = rememberFound(tv, device); connect(kept, viaFound = tv) } },
+            onError = { message -> if (mine == generation) set(ui.copy(link = Link.FAILED, error = message)) })
+    }
+
+    /**
+     * A found TV now linked: it goes first, under the name the person gave it before if it was
+     * linked before, even when the service knows its screen by a new id since.
+     */
+    private fun rememberFound(tv: FoundTv, device: RemoteDevice): RemoteDevice {
+        val oldId = ui.foundIds[tv.usn]
+        val before = ui.devices.firstOrNull { it.id == oldId } ?: ui.devices.firstOrNull { it.id == device.id }
+        val kept = RemoteDevice(device.id, before?.name ?: tv.name.trim().ifEmpty { device.name.trim().ifEmpty { device.id } })
+        val next = listOf(kept) + ui.devices.filter { it.id != device.id && it.id != oldId }
+        val ids = ui.foundIds.filterValues { it != oldId && it != device.id } + (tv.usn to device.id)
+        save(next); saveFound(ids)
+        set(ui.copy(devices = next, foundIds = ids))
+        return kept
+    }
+
+    fun connect(device: RemoteDevice) = connect(device, viaFound = null)
+
+    private fun connect(device: RemoteDevice, viaFound: FoundTv?) {
+        close()
+        lastFound = viaFound
+        val mine = ++generation
+        set(ui.copy(link = Link.CONNECTING, device = device, error = null, screenGone = false, codeProblem = false, linkingFound = null,
             phase = TvPhase.IDLE, videoId = null, positionMs = 0, durationMs = 0, volume = null, queue = emptyList()))
         session = transport.connect(device) { event -> if (mine == generation) on(event) }
     }
 
-    /** After a failure: the same screen again. */
-    fun retry() { ui.device?.let { connect(it) } }
+    /** After a failure: the same screen again, the way it was reached. */
+    fun retry() { val found = lastFound; if (found != null) linkFound(found) else ui.device?.let { connect(it) } }
 
     fun disconnect() {
         close(); generation++
-        set(RemoteUi(devices = ui.devices))
+        lastFound = null
+        set(cleared(ui.devices))
     }
+
+    /** Nothing linked, nothing playing; what the screen knows of this network stays. */
+    private fun cleared(devices: List<RemoteDevice>, foundIds: Map<String, String> = ui.foundIds) =
+        RemoteUi(devices = devices, found = ui.found, looking = ui.looking, looked = ui.looked, onLocalNetwork = ui.onLocalNetwork, foundIds = foundIds)
 
     /** The screen leaves the list; if it is the one linked, the link ends. */
     fun forget(device: RemoteDevice) {
@@ -210,7 +314,12 @@ class RemoteModel(
         val left = ui.devices.filter { it.id != device.id }
         save(left)
         forgotten[device.id] = transport.forgot(device)
-        set(if (current) RemoteUi(devices = left) else ui.copy(devices = left))
+        // A forgotten TV that is on this network is a TV never linked again: found, not known.
+        forgottenFound[device.id] = ui.foundIds.filterValues { it == device.id }.keys.toList()
+        val ids = ui.foundIds.filterValues { it != device.id }
+        saveFound(ids)
+        if (current) lastFound = null
+        set(if (current) cleared(left, ids) else ui.copy(devices = left, foundIds = ids))
     }
 
     /** Undo of [forget]: the screen is known again, at [at] in the list. The link it had is not reopened. */
@@ -219,7 +328,9 @@ class RemoteModel(
         forgotten.remove(device.id)?.let { transport.recalled(device, it) }
         val next = ui.devices.toMutableList().also { it.add(at.coerceIn(0, it.size), device) }
         save(next)
-        set(ui.copy(devices = next))
+        val ids = ui.foundIds + forgottenFound.remove(device.id).orEmpty().filter { it !in ui.foundIds }.map { it to device.id }
+        saveFound(ids)
+        set(ui.copy(devices = next, foundIds = ids))
     }
 
     fun rename(device: RemoteDevice, name: String) {
@@ -382,6 +493,11 @@ class RemoteModel(
 
     private fun save(devices: List<RemoteDevice>) = store.write(KEY, Rows.encode(devices.map { listOf(it.id, it.name) }))
 
+    private fun loadFound(): Map<String, String> =
+        Rows.decode(store.read(KEY_FOUND)).mapNotNull { row -> row.takeIf { it.size >= 2 && it[0].isNotEmpty() && it[1].isNotEmpty() }?.let { it[0] to it[1] } }.toMap()
+
+    private fun saveFound(ids: Map<String, String>) = store.write(KEY_FOUND, Rows.encode(ids.map { listOf(it.key, it.value) }))
+
     private fun set(next: RemoteUi) {
         if (next == ui) return
         ui = next
@@ -390,6 +506,8 @@ class RemoteModel(
 
     companion object {
         const val KEY = "remote.devices"
+        /** Which linked screen a TV found on the network is: kept on this phone only, never in the settings file. */
+        const val KEY_FOUND = "remote.found"
         const val CODE_DIGITS = 12
 
         /** Only YouTube's videos can be sent: a screen is told an id and fetches the video itself. */

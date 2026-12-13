@@ -1,0 +1,10 @@
+# eu_round.sh <text> [branding.js]: fresh start, new document, type, Save, accept the window, state, close the window
+cd ~/Documents/GitHub/euoffice-collabora/perf; export GH=~/Documents/GitHub
+mine(){ for p in $(pgrep -f "bin/coda-qt"); do tr '\0' '\n' </proc/$p/environ 2>/dev/null | grep -qx "HOME=$PWD/home" && echo $p; done; }
+for p in $(mine); do kill $p; done; sleep 6; for p in $(mine); do kill -9 $p; done; sleep 2
+(BRJS=$2 SCALE=1 nohup setsid ${APPSH:-./app.sh} > app.log 2>&1 &); sleep 22
+node newdoc.mjs; sleep 9
+node savewheel.mjs "[...document.querySelectorAll('button')].filter(b=>/^\\s*(Skip|Later)\\s*\$/.test(b.textContent)).forEach(x=>x.click());app.map.sendUnoCommand('.uno:InsertText',{Text:{type:'string',value:'$1'}});'typed'" 1500
+node savewheel.mjs "app.map.save(false,false);'save asked'" 2500
+python3 act.py c 389 204 w 4
+node savewheel.mjs "'window cancelled, 4 s on'" 100

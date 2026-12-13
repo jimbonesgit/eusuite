@@ -145,6 +145,13 @@
         sug.book = rows();
         press("Escape"); await wait(win, 50);
         sug.escClosed = rows().length == 0;
+        // one person, two addresses: years of mail at the one they left, a little and lately at the one in use
+        p.bccBtn && p.bccBtn.click(); await wait(win, 100);
+        p.bccIn.focus(); p.bccIn.value = ""; await type("dana");
+        await until(win, function () { var l = p.bccRow.querySelector(".ec-suggest"); return l && l.children.length; }, 20);
+        var lb = p.bccRow.querySelector(".ec-suggest");
+        sug.dana = lb ? [...lb.children].map(function (r) { return r.textContent; }) : [];
+        press("Escape"); p.bccIn.value = "";
         // Cc too
         p.ccIn.focus(); p.ccIn.value = ""; await type("tom");
         await until(win, function () { var l = p.ccRow.querySelector(".ec-suggest"); return l && l.children.length; }, 20);
@@ -185,6 +192,75 @@
         fr.newPaneShown = !p2.fromRow.hidden;
         p2.fromSel.value = id2.key; p2.fromSel.dispatchEvent(new win.Event("change"));
         fr.chosen = p2.identity && p2.identity.email;
+        // right click on a misspelt word in the text: suggestions, Add to dictionary, the editing commands
+        var sp = out.spell = {};
+        p.setText("The quick brown fox is mispeled today"); p.editor.focus();
+        var word = function () {
+          var w = doc.createTreeWalker(p.editor, 4), n;
+          while ((n = w.nextNode())) { var i = n.data.indexOf("mispeled"); if (i >= 0) { var r = doc.createRange(); r.setStart(n, i + 2); r.setEnd(n, i + 3); return r; } }
+          return null;
+        };
+        var marked = function () {
+          try {
+            var sc = win.docShell.editor.selectionController;
+            return sc.getSelection(sc.SELECTION_SPELLCHECK).rangeCount;
+          } catch (e) { return 0; }
+        };
+        await until(win, marked, 40);
+        sp.underlined = marked();
+        var r0 = word(), box = r0 && r0.getBoundingClientRect();
+        sp.found = !!box;
+        if (box) {
+          // the caret into the word, then the menu asked for at that place (as the Menu key or a right click does)
+          win.getSelection().collapse(r0.startContainer, r0.startOffset);
+          var cm = new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: win, button: 2, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
+            screenX: win.mozInnerScreenX + box.left, screenY: win.mozInnerScreenY + box.top });
+          sp.rangeParent = !!cm.rangeParent;
+          r0.startContainer.parentNode.dispatchEvent(cm);
+          var tm = await until(win, function () { var m = doc.getElementById("eumail-compose-text-menu"); return m && m.state == "open" && m; }, 20);
+          sp.opened = !!tm;
+          if (tm) {
+            sp.items = [...tm.children].map(function (m) { return m.localName == "menuseparator" ? "-" : m.getAttribute("label"); });
+            var fix = [...tm.children].find(function (m) { return m.getAttribute("label") == "misspelled"; });
+            if (fix) fix.doCommand();
+            tm.hidePopup();
+            await wait(win, 300);
+            sp.after = p.editor.innerText.trim();
+          }
+        }
+        // THE LINES OF A MAIL AS SENT (Jim, 2026-12-08: "the message sent was entirely f***ed with no linebreaks"):
+        // a plain mail of several paragraphs, and one with bold in it, queued for sending (Outbox, nothing goes
+        // anywhere), then read back as the bytes that would go.
+        var ln = out.lines = {};
+        try {
+          var EC = ChromeUtils.importESModule("resource://eumail-ui/EumailCompose.sys.mjs");
+          var p3 = win.eumailCompose.open({ kind: "new" });
+          await wait(win, 400);
+          p3.toIn.value = "anna@berg.invalid"; p3.subjectIn.value = "Lines plain";
+          p3.setText(""); p3.editor.focus();
+          await type("Hello Anna,"); press("Enter"); press("Enter"); await type("First paragraph."); press("Enter"); await type("Second line."); press("Enter"); press("Enter"); await type("Robin");
+          ln.typedHtml = p3.editor.innerHTML;
+          var c1 = p3.collect();
+          ln.text = c1.text;
+          await EC.deliver(c1, Ci.nsIMsgCompDeliverMode.Later);
+          p3.subjectIn.value = "Lines rich";
+          var b = doc.createElement("b"); b.textContent = "bold"; p3.editor.lastChild.appendChild(b);
+          await EC.deliver(p3.collect(), Ci.nsIMsgCompDeliverMode.Later);
+          // and with "Plain text only" chosen by the person
+          p3.editor.lastChild.lastChild.remove();
+          p3.setPlain(true); await wait(win, 200);
+          p3.subjectIn.value = "Lines chosen plain";
+          ln.chosenPlain = p3.plain;
+          ln.chosenPlainText = p3.collect().text; ln.chosenPlainHtml = p3.editor.innerHTML;
+          await EC.deliver(p3.collect(), Ci.nsIMsgCompDeliverMode.Later);
+          p3.dirty = false; p3.remove();
+          await wait(win, 1500);
+          var q = MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+          ln.queued = q ? q.getTotalMessages(false) : -1;
+          ln.raw = q ? await win.IOUtils.readUTF8(q.filePath.path) : "";
+        } catch (e) { ln.error = String(e) + " @ " + e.stack; }
+        // EumailPdf.sys.mjs took its place in front of Thunderbird's way of opening an attachment
+        try { out.pdfWrapped = String(ChromeUtils.importESModule("resource:///modules/AttachmentInfo.sys.mjs").AttachmentInfo.prototype.open).includes("toHolder"); } catch (e) { out.pdfWrapped = String(e); }
         p2.dirty = false; p2.remove(); p.dirty = false; p.remove();
       } catch (e) { out.errors.push(String(e) + " @ " + e.stack); }
       out.stage = "done"; save();

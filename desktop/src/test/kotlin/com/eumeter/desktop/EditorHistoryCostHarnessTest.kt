@@ -69,7 +69,7 @@ class EditorHistoryCostHarnessTest {
             }
         }
         var now = 0L
-        fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }; now += ms }
+        fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }; now += ms }
         val toCompose = Class.forName("androidx.compose.ui.input.key.KeyEvent_desktopKt")
             .getMethod("toComposeEvent", java.awt.event.KeyEvent::class.java)
         val comp = java.awt.Canvas()

@@ -186,6 +186,7 @@ fun PanelWithMetrics.toPanelWithContent(): PanelWithContent = PanelWithContent(
     childPanels             = childPanels.map { it.toPanelWithContent() },
     metricPositions         = metricPositions,
     metricDimState          = metricDimState,
+    metricProgress          = metricProgress,
     panelGoalResult         = panelGoalResult?.toShared(),
     metricFill              = metricFill,
     tileLook                = tileLook,

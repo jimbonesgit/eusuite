@@ -45,7 +45,7 @@ class PanelGesturesButtonsHarnessTest {
             val end = System.currentTimeMillis() + ms
             while (System.currentTimeMillis() < end) {
                 now = System.currentTimeMillis() - t0
-                scene.render(now * 1_000_000L)
+                scene.render(now * 1_000_000L).close()
                 Thread.sleep(4)
             }
             now = System.currentTimeMillis() - t0

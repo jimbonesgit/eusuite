@@ -17,15 +17,16 @@ window.
 ### On the computer
 
     cd ~/Documents/GitHub/measure
-    ./install-desktop.sh eumeter euweather eumail eustudio euview eufiles eutime
+    ./install-desktop.sh eumeter euweather eumail eubrowser eustudio euview eufiles eutime eusafe euhome
 
 Start each from the menu afterwards. What is new in each:
 
 | App | What to look at |
 |---|---|
 | **eumeter** | A metric's settings › Tile look › More › **Open the composer**: drag ingredients onto Colour and Bar, onto a card (it asks how to join), off to remove; every drag has a tap. A compound tile now has the same Tile look. "Another tile" also lists metrics that are **Not on a tile**. Settings › Manage goals. A routine can start **when a timer ends, when a reminder is marked done, or when something is recorded** (the trigger editor's chips; "Only if latest value is over N" gives a level). An alarm's ring sound is a row in the plain form, no longer behind More. On a metric's data page, tap any figure, bar or square for the entries behind it. |
-| **euweather** | The three fixes from 4 December. |
-| **eumail** | The arrow keys no longer jump the list. An older update was also waiting; it goes in with this one. |
+| **euweather** | The three fixes from 4 December. **New 7 Dec:** the tray panel's graph has an arrow on the right for the next day and one on the left to come back (from now → Tomorrow → each day the forecast has); it opens at now every time. |
+| **eumail** | The arrow keys no longer jump the list. An older update was also waiting; it goes in with this one. **New 7 Dec: a mail in another language is translated** on this computer (a line under its header: Show original · Never translate …; the gear's "Mails in another language": translate / offer / leave). The first mail in a language fetches that language's files from Mozilla (20–60 MB). One real translation was run on a throwaway copy with your word (German → English: good English, the link kept, under 3 seconds with the fetch); never yet seen in your own window. **Also 7 Dec: mails you send say "Mozilla Thunderbird" as their program again** (they said "eumail", a name no receiving filter knows); every sent mail is now checked to read as an ordinary Thunderbird mail (`docs/EUMAIL.md` §15). |
+| **eubrowser** | Translate this page: "to" is already your language whenever Firefox used to leave it at "Choose a language". |
 | **eustudio** | First install. A sound comes out when you play (never heard yet). Then: the microphone (hum a line), a MIDI keyboard if you have one, the computer's keys as a piano, dragging notes. New: redo, several notes at once (Shift or Ctrl), copy and paste, a velocity lane, Listen before keeping a take, Export, deleting a pattern or an instrument. |
 | **euview** | An animated GIF or WebP plays, with Pause (key P). |
 | **eufiles** | A row's menu: **Move to…** and **Copy to…** with a folder chooser (Undo as for a paste). A Recent row: Remove from Recent. Right-click a tab: Duplicate, Close, Close others. Under the search field: chips for kind and date. |
@@ -46,12 +47,17 @@ named for the app, so they should be the same build). Then:
 | **euview** | A picture's ⋮ › **Crop…**; Save asks before writing over the original, Save a copy sits beside it. |
 | **eumessages** | Settings › Mirror: tap either half of the top sentence, any square, the night line or an app's bar for the arrivals behind it; a row opens its conversation. |
 | **euview** (settings) | Settings are in three groups with search. |
-| **eumail** | Rebuilt today (`eumail/android/out/eumail.apk`): Undo after delete and after send, send later, push on by default, the "checks every…" line. First run ever of these. |
+| **eumail** | Rebuilt 7 Dec, evening (`eumail/android/out/eumail.apk`; `./install-phone.sh eumail`): Undo after delete and after send, send later, push on by default, the "checks every…" line. **New: a mail in another language offers "Translate to English"** above its text (on the phone itself; a language's files come from Mozilla on the first tap, 20–60 MB; Settings › Display: translate / offer / leave). Its parts pass against Mozilla's real files on the computer; on a phone it has never run: open a foreign mail on Wi-Fi and say what the line says. **A mail sent later now carries the time it is sent**, not the time it was written. |
 | **eusync + eumessages** | The device link over Bluetooth (`docs/DEVICE_LINK.md` §7 has the walk): pair, send a link, the clipboard, a file, a one-time code. Never run over real Bluetooth. |
 
-### eutube (phone and TV, not in the install scripts)
+### eutube (phone and TV)
 
-    adb install -r eutube/android/out/eutube-arm64-v8a.apk
+    ./install-phone.sh eutube
+
+It goes on with the whole family too (`./install-phone.sh`), as the build
+for the phone's own processor. The television takes the same file by hand:
+`adb -s <the TV> install -r eutube/android/out/eutube-arm64-v8a.apk` (or
+`-armeabi-v7a` on an older set).
 
 It has never been opened on any device. On the phone: browse, search, play;
 in the player the top-right button holds Quality, Speed, Captions, When it
@@ -70,7 +76,9 @@ would be its first real run: I have never called your Zotero.
 
 ## 1. Decisions
 
-Each line says what happens if you say nothing. Answer by number
+Each line says what happens if you say nothing. Since 7 December ("better to build ahead, tell me what
+you did so i can correct small things") the ordinary ones are built on my best reasoning and marked
+**Built**: those are for correcting, not answering. Answer by number
 ("T2 join, H4 yes") or in your own words.
 
 ### eumeter tiles (`docs/TILE_COLOUR_CHANNELS.md`)
@@ -78,22 +86,22 @@ Each line says what happens if you say nothing. Answer by number
 | # | Question | If you say nothing |
 |---|---|---|
 | T1 | An ingredient dropped on a channel's heading: replace what the channel followed, or join it? | Replaces; Undo brings it back. |
-| T2 | Offer standing notes under "Not on a tile"? | No: metrics only. |
+| T2 | Offer standing notes under "Not on a tile"? | **Built 7 Dec:** standing notes are offered under "Not on a tile". |
 | T3 | On a compound tile, "entries / total / freshness" read all its metrics together. Right meaning? | Yes; one member alone is "of another tile". |
-| T4 | Should the home-screen widget show a compound tile's own look? | Not now: the widget has no compound face. |
-| T5 | Data page, yes/no metrics: "yes for / no for" counts from the newest entry, so an entry repeating the answer restarts it. Count from when the answer last changed? | Unchanged; the sentence behind the figure says so. |
+| T4 | Should the home-screen widget show a compound tile's own look? | **Built 7 Dec:** the widget shows a compound tile's own look. |
+| T5 | Data page, yes/no metrics: "yes for / no for" counts from the newest entry, so an entry repeating the answer restarts it. Count from when the answer last changed? | **Built 7 Dec:** counts from when the answer last changed; the sentence behind the figure says so. |
 | T6 | Data page, by period: "Last" was showing the period's oldest entry; it now shows the newest. Right? | Newest. |
-| T7 | The same "rows behind" for a session's "During it" line and for period reports (about half a day each)? | Not built. |
+| T7 | The same "rows behind" for a session's "During it" line and for period reports (about half a day each)? | **Built 7 Dec:** a session's "During it" line and period reports open the rows behind them (phone and computer). |
 
 ### eutube (`docs/EUTUBE.md` "Open questions", `eutube/docs/remote.md` §7 and §12, `eutube/docs/sources.md` §6)
 
 | # | Question | If you say nothing |
 |---|---|---|
-| U1 | After the first run, what next: settings and menus, sign-in with subscriptions and history, or background play and picture-in-picture? | The plan's order: settings, then sign-in, then background play, then the home grid of tiles. |
+| U1 | After the first run, what next: settings and menus, sign-in with subscriptions and history, or background play and picture-in-picture? | **Built 7 Dec (phone):** settings, a channel's page, background play as a service. Sign-in not built. |
 | U2 | Keep SmartTube's defaults on the phone: the next video plays by itself, and SponsorBlock is on (it asks SponsorBlock's server about each video opened)? | Kept; both are one tap in the player. |
 | U3 | The remote: any http(s) media address over our own carrier, or YouTube only? The pairing code compared, not typed? Pairing only while the TV's settings are open? The TV announcing itself on the network while on? | As built: any address, compared, settings open, announces. |
 | U4 | Should the link to a TV stay while the phone does other things? Should the computer be a remote too? | Stays (a notification with controls); computer: not built. |
-| U5 | Your own sources: fetch only when opened, or also in the background? http as well as https? A "Follow" button that adds a channel's feed? | Only when opened; http accepted; no Follow button yet. |
+| U5 | Your own sources: fetch only when opened, or also in the background? http as well as https? A "Follow" button that adds a channel's feed? | **Built 7 Dec:** fetched only when opened; http accepted; a Follow button on a channel's page. |
 | U6 | May a phone open the TV interface from a setting (phone plugged into a television)? | No setting. |
 | U7 | The mark also in the corner of SmartTube's home screen? SmartTube's donation addresses in About? Keep "Enable voice search" (it installs SmartTube's bridge app)? | Corner empty; About as it is; voice search kept. |
 | U8 | How it is given out, and under which key. | Not given out. |
@@ -102,9 +110,9 @@ Each line says what happens if you say nothing. Answer by number
 
 | # | Question | If you say nothing |
 |---|---|---|
-| S1 | A plain click on a note: choose it, or remove it as now? | Removes, as before; choosing is Shift or Ctrl. |
+| S1 | A plain click on a note: choose it, or remove it as now? | **Built 7 Dec:** a plain click chooses; the pencil (or Alt) draws and removes. |
 | S2 | The helper inside the window (start one, show its words, hand it what is selected), or only beside it? | Only beside it. |
-| S3 | What next: the editor as tiles, effects, audio tracks, drawing a melody, a phone version? | Nothing until you have heard it. |
+| S3 | What next: the editor as tiles, effects, audio tracks, drawing a melody, a phone version? | **Built 7 Dec, unheard:** effects, audio clips in the project, drawing a melody in a key and scale. No tiles editor, no phone. |
 
 ### eureferences (`docs/EUREFERENCES.md`)
 
@@ -123,10 +131,10 @@ Each line says what happens if you say nothing. Answer by number
 | H1 | "Turn everything off" also switches off the lock / power-menu service, which watches nothing? | Yes: the name says everything. |
 | H2 | "Turn everything off" is refused while a block runs? | Yes, or it would be a way round the block. |
 | H3 | Test blocking opens the sample app itself? | Yes: 20 seconds is too short to find it by hand. |
-| H4 | eumeter's own End still ends a gentle block at once. Close it the way euhome's is closed? | Left as it is. |
+| H4 | eumeter's own End still ends a gentle block at once. Close it the way euhome's is closed? | **Built 7 Dec:** eumeter's End on a gentle block asks through euhome, as euhome's own does. |
 | H5 | "When something is recorded" and the other new triggers fire only on the device where it happened, not for entries arriving by sync. Right? | Yes, or a sync would set off a burst of routines. |
 | H6 | An entry a routine records may start another routine (never itself, at most 4 deep). Or should routine-written entries start nothing? | Chaining kept. |
-| H7 | More triggers: a metric crossing a level as its own trigger, "any metric recorded", entering or leaving a room, euhome's first unlock, weather from euweather. | Not built. |
+| H7 | More triggers: a metric crossing a level as its own trigger, "any metric recorded", entering or leaving a room, euhome's first unlock, weather from euweather. | **Built 7 Dec:** a level crossed, anything recorded, entering or leaving a room, weather from euweather. Not built: euhome's first unlock. |
 
 ### eutime
 
@@ -181,7 +189,8 @@ Each line says what happens if you say nothing. Answer by number
 | F1 | One shared runtime, one class archive and process groups for the desktop apps: decided 27 November (`docs/SHARED_RUNTIME.md`), not built; it is large and touches every package. Build it now? | Each app keeps its own runtime. |
 | F2 | Should eumeter know people, or only hold links to eumessages threads? A calendar as a family app? (`docs/INTEGRATION.md` §11) | Neither built. |
 | F3 | Device link: one computer, or several? | One. |
-| F4 | Grouped settings in eusafe and euhome too? | Left as they are. |
+| F4 | Grouped settings in eusafe and euhome too? | **Built 7 Dec:** eusafe's and euhome's settings are in groups with search. |
+| F6 | eumail's translator takes Mozilla's language lists over HTTPS without checking Mozilla's signature on them (Thunderbird's checking code only speaks to Thunderbird's server; `docs/EUMAIL.md` §14). Each file is checked against the list. Acceptable, or should translating wait for a checked list? | Stays as built: on, automatic. |
 | F5 | Published builds and an update channel for eubrowser, eumail, euoffice, eutube (under jimbonesgit). The biggest missing piece for anyone but you. | Not published. |
 
 ---

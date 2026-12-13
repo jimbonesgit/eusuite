@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the line under a password field for providers that do not take the usual password (layer/kotlin/EumailAppPasswordHint.kt; docs/EUMAIL.md §17) (fr). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="account_server_settings_eumail_hint_google">Google n\'accepte ici qu\'un mot de passe d\'application, pas le mot de passe habituel du compte. Il se crée dans Compte Google › Sécurité › Validation en deux étapes › Mots de passe des applications.</string>
+    <string name="account_server_settings_eumail_hint_app_password">Ce fournisseur n\'accepte ici qu\'un mot de passe d\'application, pas le mot de passe habituel du compte. Il se crée dans les réglages de sécurité du compte, sur le site du fournisseur.</string>
+    <string name="account_server_settings_eumail_hint_microsoft">Microsoft n\'accepte plus les mots de passe venant d\'applications de courrier, et eumail ne sait pas encore se connecter par la page de Microsoft : ce compte sera très probablement refusé.</string>
+</resources>

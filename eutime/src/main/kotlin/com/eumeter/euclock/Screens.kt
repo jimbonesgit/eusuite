@@ -145,6 +145,7 @@ fun SettingsPage(
                 sound = timerSound,
                 onPick = { timerSound = it; Prefs(ctx).timerSound = it },
                 onClear = { timerSound = ""; Prefs(ctx).timerSound = "" },
+                timer = true,
             )
         }
         if (eumeter == false) {

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: 別の言語のメールをこの電話で翻訳する (layer/kotlin/EumailTranslateLine.kt). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_translate_in">このメールは%1$sです。</string>
+    <string name="eumail_translate_in_fetch">このメールは%1$sです。翻訳するには、この言語のファイルを一度だけ Mozilla から取得します（%2$d MB）。メールはこの電話から出ません。</string>
+    <string name="eumail_translate_in_fetch_metered">このメールは%1$sです。翻訳するには、この言語のファイルを一度だけ Mozilla から取得します（%2$d MB）。電話は現在、従量制の接続を使っています。メールはこの電話から出ません。</string>
+    <string name="eumail_translate_to">%1$sに翻訳</string>
+    <string name="eumail_translate_busy">%1$sから翻訳中…</string>
+    <string name="eumail_translate_fetching">%1$sから翻訳中… この言語のファイルを一度だけ Mozilla から取得しています（%3$d MB 中 %2$d MB）。メールはこの電話から出ません。</string>
+    <string name="eumail_translate_done">この電話で%1$sから翻訳しました。</string>
+    <string name="eumail_translate_show_original">原文を表示</string>
+    <string name="eumail_translate_show_translation">翻訳を表示</string>
+    <string name="eumail_translate_never">%1$sは翻訳しない</string>
+    <string name="eumail_translate_never_done">%1$sのメールはそのままにします。</string>
+    <string name="eumail_translate_failed">このメールは%1$sです。翻訳できませんでした（%2$s）。</string>
+    <string name="eumail_translate_again">もう一度試す</string>
+    <string name="eumail_translate_cannot">このメールは%1$sです。翻訳機能はまだこの言語に対応していません。</string>
+    <string name="eumail_translate_setting">別の言語のメール</string>
+    <string name="eumail_translate_choice_auto">翻訳する</string>
+    <string name="eumail_translate_choice_ask">翻訳を提案する</string>
+    <string name="eumail_translate_choice_off">そのままにする</string>
+    <string name="eumail_translate_never_list">翻訳しない言語</string>
+    <string name="eumail_translate_files">翻訳用に保存した言語ファイル</string>
+    <string name="eumail_translate_files_size">この電話に %1$d MB</string>
+    <string name="eumail_translate_files_remove_ask">この電話に保存した言語ファイルを削除しますか？次にその言語のメールを翻訳するとき、ファイルはもう一度 Mozilla から取得されます。</string>
+    <string name="eumail_translate_files_remove">削除</string>
+</resources>

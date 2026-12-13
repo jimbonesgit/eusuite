@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eucalendar's mark: K2 (Jim, 2026-12-09), from the sheet eucalendar/art/mark-candidates.png
+     (eucalendar/art/candidates.py draws it). Never changed without his word. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<path android:pathData="M 38.94,37.06 L 69.06,37.06 A 7.133,7.133 0 0,1 76.19,44.19 L 76.19,71.14 A 7.133,7.133 0 0,1 69.06,78.27 L 38.94,78.27 A 7.133,7.133 0 0,1 31.81,71.14 L 31.81,44.19 A 7.133,7.133 0 0,1 38.94,37.06 Z M 38.94,40.55 L 69.06,40.55 A 3.645589564731988,3.645589564731988 0 0,1 72.71,44.19 L 72.71,71.14 A 3.645589564731988,3.645589564731988 0 0,1 69.06,74.79 L 38.94,74.79 A 3.645589564731988,3.645589564731988 0 0,1 35.29,71.14 L 35.29,44.19 A 3.645589564731988,3.645589564731988 0 0,1 38.94,40.55 Z" android:fillType="evenOdd"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="26" android:startY="54" android:endX="82" android:endY="54" android:startColor="#FD5F3A" android:endColor="#FBB82E" /></aapt:attr></path>
+<path android:pathData="M 41.16,31.51 L 41.16,40.23 A 1.743705217634006,1.743705217634006 0 0,0 44.65,40.23 L 44.65,31.51 A 1.743705217634006,1.743705217634006 0 0,0 41.16,31.51 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="26" android:startY="54" android:endX="82" android:endY="54" android:startColor="#FD5F3A" android:endColor="#FBB82E" /></aapt:attr></path>
+<path android:pathData="M 63.35,31.51 L 63.35,40.23 A 1.743705217634006,1.743705217634006 0 0,0 66.84,40.23 L 66.84,31.51 A 1.743705217634006,1.743705217634006 0 0,0 63.35,31.51 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="26" android:startY="54" android:endX="82" android:endY="54" android:startColor="#FD5F3A" android:endColor="#FBB82E" /></aapt:attr></path>
+<path android:fillColor="#FC7737" android:pathData="M 39.18,50.53 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FC8535" android:pathData="M 47.90,50.53 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FC9233" android:pathData="M 56.62,50.53 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FCA031" android:pathData="M 65.33,50.53 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FC7737" android:pathData="M 39.18,58.85 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FC8535" android:pathData="M 47.90,58.85 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FC9233" android:pathData="M 54.71,58.85 a 3.65,3.65 0 1,0 7.29,0 a 3.65,3.65 0 1,0 -7.29,0 Z" />
+<path android:fillColor="#FCA031" android:pathData="M 65.33,58.85 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FC7737" android:pathData="M 39.18,67.18 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FC8535" android:pathData="M 47.90,67.18 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FC9233" android:pathData="M 56.62,67.18 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+<path android:fillColor="#FCA031" android:pathData="M 65.33,67.18 a 1.74,1.74 0 1,0 3.49,0 a 1.74,1.74 0 1,0 -3.49,0 Z" />
+</vector>

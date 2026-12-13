@@ -97,7 +97,7 @@ class TileComposerPreviewTest {
         try {
             // The live tile and the other tiles arrive a moment after the first frame.
             var t = 0L
-            repeat(30) { scene.render(t); t += 30_000_000L; Thread.sleep(5) }
+            repeat(30) { scene.render(t).close(); t += 30_000_000L; Thread.sleep(5) }
             save(scene, name, t + 700_000_000L)
         } finally { scene.close() }
     }
@@ -118,7 +118,7 @@ class TileComposerPreviewTest {
             val end = System.currentTimeMillis() + ms
             while (System.currentTimeMillis() < end) {
                 nowMs = System.currentTimeMillis() - t0
-                scene.render(nowMs * 1_000_000L)
+                scene.render(nowMs * 1_000_000L).close()
                 Thread.sleep(4)
             }
         }

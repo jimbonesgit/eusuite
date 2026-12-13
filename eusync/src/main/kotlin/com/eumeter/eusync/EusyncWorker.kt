@@ -387,17 +387,8 @@ class EusyncWorker(
                         lastSyncNote = result.note(),
                     ),
                 )
-                // A SCOPED run of the record was a shared-in-place room's
-                // own sync: say so on THAT room's row, not only the
-                // record's, so its card reads "last carried" like any
-                // other shared room's.
-                if (scope != null && room.kind == "main") {
-                    store.rooms()
-                        .filter { it.kind != "main" && !it.mirrored && recordRoomScope(it.name) == scope }
-                        .forEach {
-                            store.putRoom(it.copy(lastSyncAt = System.currentTimeMillis(), lastSyncNote = result.note()))
-                        }
-                }
+                // The in-place rooms this run covered are stamped by RoomSync itself (stampInPlaceRooms): every
+                // record run that covers a room is that room's run, not only one narrowed to it.
                 anySucceeded = true
                 recordCarried = true
             }.onFailure { e ->

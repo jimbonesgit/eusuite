@@ -45,7 +45,8 @@ class MessagesWidget : EuWidgetProvider() {
         // what eumessages keeps.)
         val shows = Eumail.effective(ctx, store)
         val kind = MailView.kindFor(shows, emailSide = false)
-        val unread = store.conversations(null, "", archived = false, unreadOnly = true, kind = kind)
+        // muted conversations are out of the count, as in the inbox's own total (Store.unreadCount)
+        val unread = store.conversations(null, "", archived = false, unreadOnly = true, kind = kind).filter { !it.conv.quiet }
         val count = unread.size
         if (face.tile) {
             face.glyph(EuGlyph.MESSAGE)

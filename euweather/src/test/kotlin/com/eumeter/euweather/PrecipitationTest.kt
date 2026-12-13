@@ -129,6 +129,17 @@ class PrecipitationTest {
         assertEquals("rain", dayDetail(forecast(1f, 63, 0f), t0.toLocalDate())!!.kind)
     }
 
+    // 2026-12-08, second pass: an hour's rain is the hour ENDING then, so a day is the hours ending 01:00 to midnight
+    @Test fun aDaysWetHoursAreItsOwnNotTheEveningBefores() {
+        val f = forecast(0f, 3, 0f)
+        f.hourly.rain[0] = 5f      // fell 23:00 to midnight the evening BEFORE the first day
+        f.hourly.rain[24] = 2f     // fell 23:00 to midnight of the first day itself
+        val d = dayDetail(f, t0.toLocalDate())!!
+        assertEquals(1, d.wetHours)
+        assertEquals(2f, d.rainPeak, 1e-4f)
+        assertEquals(t0.plusHours(23), d.rainPeakFrom)
+    }
+
     @Test fun amounts() {
         val u = Units()
         assertEquals("1.2 mm", fallAmount(1.2f, nan, u))

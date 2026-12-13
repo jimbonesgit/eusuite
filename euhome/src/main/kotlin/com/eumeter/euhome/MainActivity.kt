@@ -12,7 +12,6 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -28,12 +27,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,8 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.AppBlocks
 import com.eumeter.common.EuApps
@@ -63,7 +63,6 @@ import com.eumeter.look.EuFamily
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
-import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.delay
 
 /**
@@ -134,8 +133,6 @@ class MainActivity : ComponentActivity() {
     /** The section a link or a status row asked for: scrolled to and lit for a moment (U45). */
     private var focus by mutableStateOf<String?>(null)
     private var focusNonce by mutableStateOf(0)
-    /** Each section's top inside the scrolling column, as laid out. */
-    private val tops = HashMap<String, Int>()
     /** What didn't happen, said where the person is looking (F1). */
     private val chips = EuChips()
 
@@ -497,99 +494,33 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Screen() {
-        // THE FAMILY'S PAGE (docs/FAMILY_UI.md): the bar, then one scrolling
-        // column in the 16 dp gutter (8 of it each section's own, so a lit
-        // section's tint has a margin round its words). Clear of the
-        // status bar and the bottom buttons: Android draws apps edge to edge
-        // now, and the last rows hid under the navigation bar.
-        val scroll = rememberScrollState()
+        // THE FAMILY'S ORGANISED PAGE (F4; eu-look EuSettings, HomePages): the
+        // first page says what runs and where each thing stands, then a few
+        // groups under one search, each its own page with the sections that
+        // stood in the single column. Clear of the status bar and the bottom
+        // buttons: Android draws apps edge to edge now.
+        val pages = com.eumeter.look.rememberEuSettingsState()
+        // Back steps out of a group's page (or a search) first; on the first page it is the system's
+        androidx.activity.compose.BackHandler(enabled = pages.open != null || pages.query.isNotEmpty()) { pages.back() }
+        // A LINK OR A STATUS ROW ASKED FOR ONE SECTION (U45): its group's page opens at it, and it is lit for a moment
         LaunchedEffect(focusNonce) {
             val key = focus ?: return@LaunchedEffect
-            // laid out first: on a cold start the sections have no place yet
-            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-            tops[key]?.let { scroll.animateScrollTo(it) }
-            delay(2_600L)
-            if (focus == key) focus = null
+            focus = null
+            val (group, label) = HomePages.place(key)
+            if (group == null) { while (pages.back()) Unit } else pages.go(group, label)
         }
         val through = BlockWords.throughMissing(contactsOn, screenOn, dndOn, notifsOn)
         val notifs = BlockWords.service(notifsOn, notifBound, BlockService.processAgeMs())
         val canThrough = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            EuTopBar("euhome", onBack = null)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp)) {
+        val running: @Composable () -> Unit = {
                     // RUNNING NOW (U107): it was one line far down the page, with no End
                     if (blocks.isNotEmpty()) Sect("blocks") {
                         EuSection(if (blocks.size == 1) "Running now" else "Running now (${blocks.size})")
                         for (b in blocks) { Gap(8); BlockCard(b, through) }
                     }
-                    // WHERE EACH THING STANDS (U47): the first screen answers "what is on, what needs me"
-                    Sect("status") {
-                        Text(
-                            if (eumeterHere) "What euhome does for eumeter, and where each stands. Everything is off until you switch it on; " +
-                                "eumeter asks for each the first time you use what needs it, so nothing has to be set up beforehand."
-                            else "eumeter isn't on this phone. euhome is a helper for eumeter, the family's home screen and tracker: " +
-                                "it holds the Android accesses eumeter's home uses, so eumeter itself holds none. Without eumeter nothing here does anything, and there is nothing to set up.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Gap(8)
-                        StatusRow("Lock, power menu, shade", BlockWords.mark(lock), key = "lock")
-                        StatusRow("Notification dots and bell", BlockWords.mark(notifs), key = "notifs")
-                        StatusRow("Phone use", if (usageOn) Mark.ON else Mark.OFF, key = "usage")
-                        StatusRow(
-                            "App blocking",
-                            // a block that nothing enforces needs the person, whether the switch is off or stalled
-                            if (blocks.isNotEmpty() && !BlockWords.working(block)) Mark.ATTENTION else BlockWords.mark(block),
-                            key = "block",
-                        )
-                        StatusRow(
-                            "Letting people through a block",
-                            when {
-                                !canThrough -> Mark.OFF
-                                through.isEmpty() -> Mark.ON
-                                blocks.any { it.through != null } -> Mark.ATTENTION
-                                else -> Mark.OFF
-                            },
-                            key = "through",
-                            word = when {
-                                !canThrough -> "Needs Android 10"
-                                through.isEmpty() || through.size == 4 || blocks.any { it.through != null } -> null
-                                else -> "${4 - through.size} of 4 allowed"
-                            },
-                        )
-                        StatusRow(
-                            "Hiding the clock in other apps",
-                            BlockWords.mark(clock),
-                            key = "clock",
-                            word = if (clockActive && BlockWords.working(clock)) "Covering now" else null,
-                        )
-                        val quick = listOfNotNull(settingsOn, dndOn, bluetoothOn.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S })
-                        StatusRow(
-                            "Quick-settings switches",
-                            if (quick.all { it }) Mark.ON else Mark.OFF,
-                            key = "quick",
-                            word = if (quick.all { it } || quick.none { it }) null else "${quick.count { it }} of ${quick.size} allowed",
-                        )
-                        StatusRow(
-                            "Other apps' widgets",
-                            if (held.isNotEmpty()) Mark.ON else Mark.OFF,
-                            key = "widgets",
-                            word = when {
-                                Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> "Needs Android 11"
-                                held.isEmpty() -> "Nothing to switch on"
-                                else -> "${held.size} held"
-                            },
-                        )
-                        About(
-                            "eumeter keeps working and nothing in your record is lost. What stops: locking the screen, the power menu and the shade from eumeter's home; " +
-                                "notification dots and the bell (what the bell kept on this phone goes with euhome); phone-use entries; " +
-                                "app blocks — a running block ends at once, and finished blocks eumeter has not collected yet are lost; " +
-                                "the cover over the clock in other apps; " +
-                                "letting people through a block; the quick-settings switches; other apps' widgets on eumeter's home. " +
-                                "Android takes back every access euhome was given.",
-                            title = "If you uninstall euhome",
-                        )
-                    }
+        }
+        val content: Map<String, @Composable () -> Unit> = mapOf(
+            HomePages.HOME to {
                     Sect("lock") {
                         EuSection("Screen lock, power menu, notification shade")
                         Gap(8)
@@ -614,6 +545,58 @@ class MainActivity : ComponentActivity() {
                                 "It reads nothing on screen and does nothing else.",
                         )
                     }
+                    // QUICK-SETTINGS SWITCHES (Jim, 2026-11-07): the few Android
+                    // lets any app flip, each behind its own grant.
+                    Sect("quick") {
+                        EuSection("Quick-settings switches")
+                        Gap(8)
+                        Grant(
+                            "Brightness slider", "Modify system settings", settingsOn,
+                            "Android opens “Modify system settings” for euhome: switch “Allow modifying system settings” on.",
+                        ) { askWriteSettings() }
+                        Gap(8)
+                        Grant(
+                            "Do not disturb", "Do not disturb access", dndOn,
+                            "Android opens euhome's row under Do not disturb access, or the list: pick “euhome” and switch it on.",
+                        ) { dndAccess() }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Gap(8)
+                            Grant(
+                                "Bluetooth", "Nearby devices", bluetoothOn,
+                                "Android asks for “Nearby devices”: choose Allow. After two refusals it stops asking; the button then opens euhome's App info, where it is Permissions › Nearby devices.",
+                            ) { askBluetooth() }
+                        }
+                        InEumeter("The switches themselves are tiles on eumeter's home: add one there, under Quick settings among its new widgets.")
+                        About(
+                            "Lets a tap on eumeter's quick-settings tiles switch the few things Android lets an app switch. " +
+                                "Wi-Fi, mobile data, airplane mode, location, hotspot, battery saver and NFC have no such switch for any app; " +
+                                "eumeter opens the phone's own sheet for those.",
+                        )
+                    }
+                    // OTHER APPS' WIDGETS (WidgetProvider): nothing to switch on, but a person
+                    // looking for "where do widgets come from" finds the answer here
+                    Sect("widgets") {
+                        EuSection("Other apps' widgets")
+                        Gap(8)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            Stand(Mark.OFF, if (held.isEmpty()) "Nothing to switch on. None held yet." else "Nothing to switch on. Held for eumeter's home:")
+                            // WHAT IT HOLDS, each with Release: one a removed tile left behind stays bound
+                            // otherwise. Releasing is what eumeter asks when a tile goes; a tile still
+                            // there shows that its widget is gone.
+                            for (w in held) Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(if (w.widget.isBlank()) w.app else "${w.app} · ${w.widget}", style = MaterialTheme.typography.bodyMedium)
+                                    if (w.onShow) Text("On eumeter's home now", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { releasingId = w.id }) { EuLabel("Release") }
+                            }
+                            InEumeter("A widget is added on eumeter's home, among its new widgets; Android asks once per app whether euhome may show its widgets.")
+                            About("Widgets from other apps (music playing, a calendar) on eumeter's home are held here, so eumeter itself holds no widget access.")
+                        } else Stand(Mark.OFF, "Widgets from other apps on eumeter's home need Android 11 or newer.")
+                    }
+                    Gap(56)
+            },
+            HomePages.NOTIFS to {
                     // NOTIFICATION DOTS (presence only) AND EUMETER'S BELL (Bell.kt):
                     // what the bell keeps is read only once it is turned on in eumeter.
                     Sect("notifs") {
@@ -670,6 +653,11 @@ class MainActivity : ComponentActivity() {
                                 "every stretch an app was open — as entries in your own record. euhome reads the log and keeps nothing.",
                         )
                     }
+                    Gap(56)
+            },
+            HomePages.BLOCKING to {
+                    // what runs is at the top of this page too: the App blocking section says so
+                    running()
                     // APP BLOCKING (docs/ROUTINES.md §8): eumeter's routines' Block
                     // apps steps, kept here; a separate switch from the lock's.
                     Sect("block") {
@@ -783,7 +771,7 @@ class MainActivity : ComponentActivity() {
                                 "Android opens euhome's row under Do not disturb access, or the list: pick “euhome” and switch it on.",
                             ) { dndAccess() }
                             Gap(8)
-                            State(notifsOn, "Messages — notification access allowed (above).", "Messages — allow notification access above.")
+                            State(notifsOn, "Messages — notification access allowed (under Notifications and phone use).", "Messages — allow notification access under Notifications and phone use.")
                             if (!notifsOn) TextButton(onClick = { focusOn("notifs") }, contentPadding = PaddingValues(0.dp)) { EuLabel("Show notification access") }
                         } else Text(
                             "Letting people through a block needs Android 10 or newer.",
@@ -797,6 +785,9 @@ class MainActivity : ComponentActivity() {
                                 "Nothing here is used unless a block asks for it.",
                         )
                     }
+                    Gap(56)
+            },
+            HomePages.CLOCK to {
                     // HIDE THE CLOCK IN OTHER APPS (docs/ROUTINES.md §11.4; Jim, 2026-11-22):
                     // a third, separate switch, asked for only when eumeter's "…and in other
                     // apps (euhome)" is turned on. Said plainly: what the access is, and what
@@ -878,55 +869,9 @@ class MainActivity : ComponentActivity() {
                                 "The patch is black or white with the phone's dark mode: it can't take the bar's exact colour without reading the screen, which euhome does not do.",
                         )
                     }
-                    // QUICK-SETTINGS SWITCHES (Jim, 2026-11-07): the few Android
-                    // lets any app flip, each behind its own grant.
-                    Sect("quick") {
-                        EuSection("Quick-settings switches")
-                        Gap(8)
-                        Grant(
-                            "Brightness slider", "Modify system settings", settingsOn,
-                            "Android opens “Modify system settings” for euhome: switch “Allow modifying system settings” on.",
-                        ) { askWriteSettings() }
-                        Gap(8)
-                        Grant(
-                            "Do not disturb", "Do not disturb access", dndOn,
-                            "Android opens euhome's row under Do not disturb access, or the list: pick “euhome” and switch it on.",
-                        ) { dndAccess() }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Gap(8)
-                            Grant(
-                                "Bluetooth", "Nearby devices", bluetoothOn,
-                                "Android asks for “Nearby devices”: choose Allow. After two refusals it stops asking; the button then opens euhome's App info, where it is Permissions › Nearby devices.",
-                            ) { askBluetooth() }
-                        }
-                        InEumeter("The switches themselves are tiles on eumeter's home: add one there, under Quick settings among its new widgets.")
-                        About(
-                            "Lets a tap on eumeter's quick-settings tiles switch the few things Android lets an app switch. " +
-                                "Wi-Fi, mobile data, airplane mode, location, hotspot, battery saver and NFC have no such switch for any app; " +
-                                "eumeter opens the phone's own sheet for those.",
-                        )
-                    }
-                    // OTHER APPS' WIDGETS (WidgetProvider): nothing to switch on, but a person
-                    // looking for "where do widgets come from" finds the answer here
-                    Sect("widgets") {
-                        EuSection("Other apps' widgets")
-                        Gap(8)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            Stand(Mark.OFF, if (held.isEmpty()) "Nothing to switch on. None held yet." else "Nothing to switch on. Held for eumeter's home:")
-                            // WHAT IT HOLDS, each with Release: one a removed tile left behind stays bound
-                            // otherwise. Releasing is what eumeter asks when a tile goes; a tile still
-                            // there shows that its widget is gone.
-                            for (w in held) Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(if (w.widget.isBlank()) w.app else "${w.app} · ${w.widget}", style = MaterialTheme.typography.bodyMedium)
-                                    if (w.onShow) Text("On eumeter's home now", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                TextButton(onClick = { releasingId = w.id }) { EuLabel("Release") }
-                            }
-                            InEumeter("A widget is added on eumeter's home, among its new widgets; Android asks once per app whether euhome may show its widgets.")
-                            About("Widgets from other apps (music playing, a calendar) on eumeter's home are held here, so eumeter itself holds no widget access.")
-                        } else Stand(Mark.OFF, "Widgets from other apps on eumeter's home need Android 11 or newer.")
-                    }
+                    Gap(56)
+            },
+            HomePages.OFF to {
                     // ONE ACT FOR EVERYTHING THAT WATCHES OR BLOCKS (OffPlan). It asks first and names each part;
                     // what only Android's settings can switch off is listed as that, each with its own way there.
                     Sect("off") {
@@ -957,6 +902,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    Gap(56)
+            },
+            HomePages.LOOK to {
                     // EUMETER'S ROOMS: a room's "notifications only in the bell" is carried
                     // out here (Bell.kt) — no switch: the room's own is the consent.
                     Sect("look") {
@@ -964,9 +912,90 @@ class MainActivity : ComponentActivity() {
                         com.eumeter.look.EuThemeRow(device = "phone")
                         com.eumeter.look.EuTonesRow()
                     }
-                    // room for the words at the foot (EuChipHost) over the last row
                     Gap(56)
-                }
+            },
+        )
+        val groups = HomePages.groups.map { g ->
+            com.eumeter.look.EuSettingsGroup(g.id, g.title, g.about, groupIcon(g.id), g.items, content = content.getValue(g.id))
+        }
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                com.eumeter.look.EuSettingsPages(
+                    groups, pages, onBack = null, title = "euhome",
+                    lead = {
+                        running()
+                    // WHERE EACH THING STANDS (U47): the first screen answers "what is on, what needs me"
+                    Sect("status") {
+                        Text(
+                            if (eumeterHere) "What euhome does for eumeter, and where each stands. Everything is off until you switch it on; " +
+                                "eumeter asks for each the first time you use what needs it, so nothing has to be set up beforehand."
+                            else "eumeter isn't on this phone. euhome is a helper for eumeter, the family's home screen and tracker: " +
+                                "it holds the Android accesses eumeter's home uses, so eumeter itself holds none. Without eumeter nothing here does anything, and there is nothing to set up.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Gap(8)
+                        StatusRow("Lock, power menu, shade", BlockWords.mark(lock), key = "lock")
+                        StatusRow("Notification dots and bell", BlockWords.mark(notifs), key = "notifs")
+                        StatusRow("Phone use", if (usageOn) Mark.ON else Mark.OFF, key = "usage")
+                        StatusRow(
+                            "App blocking",
+                            // a block that nothing enforces needs the person, whether the switch is off or stalled
+                            if (blocks.isNotEmpty() && !BlockWords.working(block)) Mark.ATTENTION else BlockWords.mark(block),
+                            key = "block",
+                        )
+                        StatusRow(
+                            "Letting people through a block",
+                            when {
+                                !canThrough -> Mark.OFF
+                                through.isEmpty() -> Mark.ON
+                                blocks.any { it.through != null } -> Mark.ATTENTION
+                                else -> Mark.OFF
+                            },
+                            key = "through",
+                            word = when {
+                                !canThrough -> "Needs Android 10"
+                                through.isEmpty() || through.size == 4 || blocks.any { it.through != null } -> null
+                                else -> "${4 - through.size} of 4 allowed"
+                            },
+                        )
+                        StatusRow(
+                            "Hiding the clock in other apps",
+                            BlockWords.mark(clock),
+                            key = "clock",
+                            word = if (clockActive && BlockWords.working(clock)) "Covering now" else null,
+                        )
+                        val quick = listOfNotNull(settingsOn, dndOn, bluetoothOn.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S })
+                        StatusRow(
+                            "Quick-settings switches",
+                            if (quick.all { it }) Mark.ON else Mark.OFF,
+                            key = "quick",
+                            word = if (quick.all { it } || quick.none { it }) null else "${quick.count { it }} of ${quick.size} allowed",
+                        )
+                        StatusRow(
+                            "Other apps' widgets",
+                            if (held.isNotEmpty()) Mark.ON else Mark.OFF,
+                            key = "widgets",
+                            word = when {
+                                Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> "Needs Android 11"
+                                held.isEmpty() -> "Nothing to switch on"
+                                else -> "${held.size} held"
+                            },
+                        )
+                        About(
+                            "eumeter keeps working and nothing in your record is lost. What stops: locking the screen, the power menu and the shade from eumeter's home; " +
+                                "notification dots and the bell (what the bell kept on this phone goes with euhome); phone-use entries; " +
+                                "app blocks — a running block ends at once, and finished blocks eumeter has not collected yet are lost; " +
+                                "the cover over the clock in other apps; " +
+                                "letting people through a block; the quick-settings switches; other apps' widgets on eumeter's home. " +
+                                "Android takes back every access euhome was given.",
+                            title = "If you uninstall euhome",
+                        )
+                    }
+                    },
+                    leadWords = HomePages.LEAD_WORDS,
+                    // room for the words at the foot (EuChipHost) over the last row
+                    foot = { Gap(56) },
+                )
                 // WHAT DIDN'T HAPPEN (F1), where the person is looking; long enough to read a sentence
                 EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(16.dp), lifeMs = 12_000)
             }
@@ -1010,19 +1039,37 @@ class MainActivity : ComponentActivity() {
 
     // ── The page's parts ──────────────────────────────────────────────────
 
-    /** One section: its place is noted for links to it, and it lights for a moment when one arrives (U45). */
+    /**
+     * One section: a place a link, a status row or the search lands on (eu-look EuSettingAnchor, named by the
+     * section's own words: HomePages), scrolled to and lit for a moment when one arrives (U45).
+     */
     @Composable
     private fun Sect(key: String, content: @Composable ColumnScope.() -> Unit) {
-        val tint by animateColorAsState(
-            if (focus == key) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent, label = "lit",
-        )
-        Column(
-            Modifier.fillMaxWidth()
-                .onGloballyPositioned { tops[key] = it.positionInParent().y.toInt() }
-                .background(tint, RoundedCornerShape(12.dp))
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            content = content,
-        )
+        com.eumeter.look.EuSettingAnchor(HomePages.label(key)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), content = content)
+        }
+    }
+
+    /** A group's icon on the first page: Material's core set, and two drawn here (euhome carries no icon library). */
+    private fun groupIcon(id: String): androidx.compose.ui.graphics.vector.ImageVector = when (id) {
+        HomePages.HOME -> Icons.Outlined.Home
+        HomePages.NOTIFS -> Icons.Outlined.Notifications
+        HomePages.BLOCKING -> Icons.Outlined.Lock
+        HomePages.CLOCK -> PageGlyphs.Clock
+        HomePages.OFF -> Icons.Outlined.Close
+        else -> PageGlyphs.Look
+    }
+
+    private object PageGlyphs {
+        private fun glyph(name: String, path: String) = androidx.compose.ui.graphics.vector.ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
+            androidx.compose.ui.graphics.vector.addPathNodes(path),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
+            pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd,
+        ).build()
+        /** A clock face: a ring and two hands. */
+        val Clock by lazy { glyph("Clock", "M12,2a10,10 0,1 0,0 20a10,10 0,1 0,0 -20zM12,4a8,8 0,1 1,0 16a8,8 0,1 1,0 -16zM11,7h2v4.6l3.2,1.9l-1,1.7l-4.2,-2.5z") }
+        /** Look: a disc, half light and half dark (as euview's settings draw it). */
+        val Look by lazy { glyph("Look", "M12,2a10,10 0,1 0,0 20a10,10 0,1 0,0 -20zM12,4a8,8 0,0 1,0 16z") }
     }
 
     @Composable

@@ -67,9 +67,11 @@ object Behinds {
     /** The run that started at [runStart] and the laps inside it. */
     fun lapsOf(rows: List<UseRows.Row>, runStart: Long): Behind {
         val run = rows.of(ClockUse.RUN).firstOrNull { it.start == runStart }
-        val laps = if (run == null) emptyList() else rows.of(ClockUse.LAP).filter { it.end in run.start..run.end }
+        // the same one-run rule as the figure (ClockUse.runOfLap; 2026-12-08, second pass)
+        val runs = rows.of(ClockUse.RUN)
+        val laps = if (run == null) emptyList() else rows.of(ClockUse.LAP).filter { ClockUse.runOfLap(runs, it) == run }
         return Behind("Laps of ${run?.label?.ifBlank { null } ?: "this run"}",
-            "A lap belongs to the run whose time holds its moment. The run comes first, then its laps in order.",
+            "A lap belongs to the run it was taken on. The run comes first, then its laps in order.",
             listOfNotNull(run) + laps.sortedBy { it.end })
     }
 

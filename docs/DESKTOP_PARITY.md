@@ -98,7 +98,7 @@ never on a device.**
 | Event number, each entry | entries, total, avg/entry: every numbered entry (a reset is none of them). largest: the entry or entries that are it. The line and "running total": the entries it draws (the newest 120), each with the total after it. A week square: the entries logged in that hour of the week, on the clock of where each was logged |
 | Number that holds, each entry | latest: the newest entry. avg over time: every entry with how long it held (value × time ÷ whole time). min / max: the entries that are it. met goal: every entry marked met or not (it counts entries, not time). The line and "last 90 entries": the entries it draws |
 | Number by period / day / week / month | a bar, and the first and last date under the chart: that period's entries (the bar is the chosen Sum / Avg / Last / Min / Max of them). periods, x/period, met goal: every period as a heading with its figure and its entries. highest: the period or periods that are it. The sentence says that a period with nothing logged is left out, not counted as zero |
-| Yes/no that holds | time yes / time no: those entries with how long each held, and the share of the whole time. switches: the entries that changed the answer. yes for / no for: the newest entry (the sentence says it counts from the newest entry, even one that repeated the answer). A stretch of the band: its entry. The caption: every entry with its time |
+| Yes/no that holds | time yes / time no: those entries with how long each held, and the share of the whole time. switches: the entries that changed the answer. yes for / no for: the run of the standing answer, from the entry that last changed it to the newest (since 2026-12-07; the sentence says which entry it counts from and how many only repeated the answer). A stretch of the band: its entry. The caption: every entry with its time |
 | Yes/no as events | yes, no: those entries. yes rate: all of them. current run: the newest entries with the same answer. The dots: the newest 30 answers |
 | Yes/no by period | a bar: that period's entries (the bar counts the yes ones). periods, met goal / periods with a yes: every period marked. yes total: the yes entries, period by period |
 | Text that holds | a value's row: its entries with how long each held and the share. The caption: every entry with its time |
@@ -108,21 +108,59 @@ never on a device.**
 Two things came up while writing the sentences. **"Last" was the period's
 oldest entry**: both hosts hand the views their entries newest first and the
 bucket read the last of that list; a bucket now puts its entries in time
-order itself (`bucketEntries`, tested). **"yes for / no for" counts from the
-newest entry**, so an entry repeating the standing answer restarts it; left
-as it is and said in the figure's sentence, for Jim to decide.
+order itself (`bucketEntries`, tested). **"yes for / no for" counted from the
+newest entry**, so an entry repeating the standing answer restarted it.
+**T5, built 2026-12-07:** it counts from when the answer last CHANGED, the
+first entry of the unbroken run of the newest answer (`standingSince` in
+`MetricData.kt`; the chip and the rows behind it read the same start). The
+rows behind it are the whole run, newest first, and their held times add up
+to the figure. The data page is the only place that shows this length: a
+tile's "freshness" ingredient is a different thing (time since the newest
+entry, whatever it said) and is unchanged, and no tile or widget writes
+"yes for".
 
 Covered by the same work, being metric data pages: the phone-use,
 messages-use, clock-use and browser-use metrics (on the desktop their
 entries are read from the sealed day files, as for the list under the views).
 
-Not done, same class: the session page's "During it: screen on …, N
-unlocks, N messages arrived" (ui-core `data/SessionDuringLine.kt`, on the
-phone's session page and the desktop's visit): its rows are phone-use events,
-not entries, so it needs its own choice of rows, as eumessages' Mirror has.
-The period reports (phone `PeriodReportsScreen`) are written text that
-already lists every entry under each metric's total, so nothing is hidden
-there, though a total cannot be tapped.
+**T7, built 2026-12-07** (compiled, unit-tested, drawn and clicked off
+screen; never on a device): the same for a session's "During it" line and
+for the period reports.
+
+*During it* (ui-core `data/SessionUse.kt` `behind`, `SessionDuringLine.kt`;
+phone `SessionDetailScreen`, desktop `LogScreen`). The summary keeps the
+events it was counted from, and every figure is a door, in the accent:
+
+| Figure | What opens |
+|---|---|
+| screen on | each stretch the screen was on with a part inside the session, with that part; a stretch reaching outside says its whole span too. Total to the second (the line shows whole minutes) |
+| N unlocks | each unlock from the start up to, not including, the end |
+| N messages arrived | each arrival, by app, most first: the app and the moment only |
+| an app under More | that app's stretches, as for the screen |
+| an app's messages under More | that app's arrivals |
+
+The rows are phone-use events, not entries, so no row opens an editor.
+Moments are written on the session's own clock. More stays as it was left
+when coming back.
+
+*Period reports* (ui-core `data/ReportBehind.kt`, `PeriodReportView.kt`;
+phone `PeriodReportsScreen`, desktop `LogScreen`). A report is stored text;
+each metric's bold figure ("Total: …", "N / M yes", "N entries") is now a
+door. The entries are chosen as the report writer chose them: the metric's
+entries from the period's start (the anchor's last occurrence at or before
+the report's stamp) to the stamp, both included, resets and summaries left
+out. The figure is worked out again from the entries as the record holds
+them now; where it no longer matches the written one (an entry added,
+changed or removed since) the sentence says both. The metric is found by
+the heading as written (name and unit); of several written alike, one that
+still has the report's anchor. A figure stays plain text when nothing can
+be shown: a report from before anchors were kept (its period is unknown), or
+a metric that no longer exists. On the phone the report's dialog is as it
+was (now selectable) and Back from the entries lands on it. On the desktop
+a period report's log row gains **Open**: the whole report as a page, where
+the row shows three lines; the row's own click (edit) is unchanged. Not
+done: the phone log's inline expansion of a report stays plain text; the
+doors are in Period reports.
 
 ## eusync
 

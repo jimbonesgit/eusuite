@@ -14,6 +14,12 @@ interface PhoneData {
     fun suggestions(text: String, onResult: (List<String>) -> Unit): Cancel
     /** The next part of a shelf that says it has more; null when there was none after all. */
     fun more(shelf: Shelf, onResult: (Shelf?) -> Unit, onError: (String) -> Unit): Cancel
+    /** A channel's own page: its shelves, as a section's. */
+    fun channel(channelId: String, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel
+    /** Whether an account is signed in. Asked when a place came back empty, to say why (core/Blank.kt). */
+    fun signedIn(): Boolean = false
+    /** False only when the phone is known to have no connection. */
+    fun online(): Boolean = true
 }
 
 fun interface Cancel {
@@ -48,6 +54,10 @@ data class Card(
     val link: String? = null,
     val description: String = "",
     val fromSource: Boolean = false,
+    /** YouTube's id of the channel it is on, when the data layer said; null for a source's entry and when not known yet. */
+    val channelId: String? = null,
+    /** The channel's name alone, when known ([subtitle] is the whole line of detail). */
+    val author: String? = null,
 )
 
 /** A titled run of cards: one row of home, one group of a search. */
@@ -57,6 +67,8 @@ data class Shelf(
     val hasMore: Boolean = false,
     /** The data layer's own handle for asking for more; opaque here. */
     val handle: Any? = null,
+    /** How many things the data layer sent in this run that are not videos and so are not among [cards]. */
+    val leftOut: Int = 0,
 )
 
 /** Cards of [more] that [have] does not hold yet, in order. A video is one card however often it is sent. */

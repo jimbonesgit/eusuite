@@ -164,4 +164,46 @@ class SoundBank {
         made[i.id] = Made(i, sampleRate, stamp, s)
         return s
     }
+
+    private class Heard(val stamp: Long, val rate: Int, val data: FloatArray)
+    private val recordings = HashMap<String, Heard>()
+
+    /**
+     * A recording as the engine plays it on the timeline: one channel at the
+     * engine's own rate (one recorded at another rate is brought to it once,
+     * here, away from the audio thread). Kept until its file changes. Null
+     * when the file is not there or cannot be read.
+     */
+    @Synchronized
+    fun recording(folder: File?, path: String, sampleRate: Int): FloatArray? {
+        val file = folder?.let { ProjectFiles.sampleFile(it, path) }?.takeIf { it.isFile } ?: return null
+        val stamp = file.lastModified() xor file.length()
+        recordings[file.absolutePath]?.let { if (it.stamp == stamp && it.rate == sampleRate) return it.data }
+        val wav = runCatching { Samples.load(file) }.getOrNull() ?: return null
+        val data = if (wav.sampleRate == sampleRate) wav.mono else {
+            val step = wav.sampleRate.toDouble() / sampleRate
+            FloatArray((wav.mono.size / step).toInt()) { i ->
+                val x = i * step
+                val k = x.toInt()
+                val a = wav.mono[k]; val b = wav.mono[minOf(k + 1, wav.mono.size - 1)]
+                a + (b - a) * (x - k).toFloat()
+            }
+        }
+        recordings[file.absolutePath] = Heard(stamp, sampleRate, data)
+        return data
+    }
+
+    private val effects = HashMap<String, Fx>()
+
+    /**
+     * The running effect for one place in one list ([key]: the track's id, or
+     * the master, and the place in its list): the same one again while that
+     * place holds the same kind of effect, so what it remembers (an echo still
+     * sounding) outlives a change to the project.
+     */
+    @Synchronized
+    fun fxFor(key: String, e: Effect, sampleRate: Int): Fx {
+        effects[key]?.let { if (it.sampleRate == sampleRate && it.fits(e)) return it }
+        return Fx.make(e, sampleRate).also { effects[key] = it }
+    }
 }

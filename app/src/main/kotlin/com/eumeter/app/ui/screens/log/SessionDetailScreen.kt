@@ -89,6 +89,7 @@ class SessionDetailViewModel @Inject constructor(
     audioDao: AudioDao,
     tagRepository: TagRepository,
     private val phoneUseDao: com.eumeter.app.data.local.dao.PhoneUseDao,
+    private val phoneUseImport: com.eumeter.app.domain.usecase.PhoneUseImportUseCase,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
 
@@ -103,14 +104,25 @@ class SessionDetailViewModel @Inject constructor(
     private val _during = kotlinx.coroutines.flow.MutableStateFlow<com.eumeter.ui.data.SessionUse.Summary?>(null)
     val during: StateFlow<com.eumeter.ui.data.SessionUse.Summary?> = _during
 
-    fun loadDuring(from: Long, to: Long) {
+    /**
+     * [pauseStartedAt]: the start of a pause in progress, left out of the
+     * figures; [pausedAccumMs]: the finished pauses, known only as a total
+     * (SessionUse: the line says the figures include them).
+     */
+    fun loadDuring(from: Long, to: Long, pausedAccumMs: Long = 0L, pauseStartedAt: Long? = null) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // The phone-use table was brought up to date only when the app's process started, so a session
+            // shown hours later had no rows for its last hours (2026-12-08). Asked for here, before reading:
+            // the import keeps its own quarter-hour throttle, passed over only for a session that reaches
+            // into that last quarter of an hour. It does nothing where Phone use is off.
+            runCatching { phoneUseImport.run(force = to > System.currentTimeMillis() - 15 * 60_000L) }
             val phone = runCatching { phoneUseDao.startingBetween(from - 12 * 3_600_000L, to) }.getOrDefault(emptyList())
                 .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.pkg, it.start, it.end) }
             val msgs = com.eumeter.seam.EuSeam.call(appContext, com.eumeter.common.EuApps.EUMESSAGES, "use", "$from..$to", timeoutMs = 3_000)
                 ?.getString("rows")?.let { com.eumeter.common.UseRows.parse(it) }
                 ?.map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.subject, it.start, it.end) }
-            _during.value = com.eumeter.ui.data.SessionUse.summarise(phone, from, to, msgs)
+            _during.value = com.eumeter.ui.data.SessionUse.summarise(phone, from, to, msgs,
+                paused = listOfNotNull(pauseStartedAt?.let { it to to }), pausedUnplaced = pausedAccumMs)
         }
     }
 
@@ -191,11 +203,34 @@ fun SessionDetailScreen(
     val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
     val sess = data.session
 
+    // THE ROWS BEHIND A FIGURE OF "During it" (2026-12-07): a tap on screen
+    // time, unlocks, messages, or an app under More opens the stretches and
+    // moments it was counted from, in this page's place (ui-core
+    // SessionUse.behind chooses them, DataBehindPage shows them). Back closes
+    // it first, and the page is where it was left.
+    var useBehind by remember { mutableStateOf<com.eumeter.ui.data.DataBehind?>(null) }
+    val pageScroll = rememberScrollState()
+    val duringMore = remember { mutableStateOf(false) }
+    useBehind?.let { behind ->
+        val tz = sess?.tzOffsetMin
+        com.eumeter.ui.data.DataBehindPage(
+            behind = behind,
+            duration = false,
+            alarm = false,
+            onBack = { useBehind = null },
+            // on the session's own clock, as its header is
+            whenText = { e -> com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, tz, "MMM d, HH:mm:ss", "MMM d").substringBeforeLast(' ') },
+            modifier = Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
+            barModifier = Modifier.euBarBleed(),
+        )
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(pageScroll)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp)
             .padding(bottom = 112.dp),
@@ -231,8 +266,8 @@ fun SessionDetailScreen(
         val during by viewModel.during.collectAsStateWithLifecycle()
         // only for a room that asked for it (Jim, 2026-11-18: opt-in, never automatic)
         val windowOn = data.sessionWindow
-        androidx.compose.runtime.LaunchedEffect(sess.startedAt, sess.endedAt, windowOn) {
-            if (windowOn) viewModel.loadDuring(sess.startedAt, sess.endedAt ?: System.currentTimeMillis())
+        androidx.compose.runtime.LaunchedEffect(sess.startedAt, sess.endedAt, sess.pausedAccumMs, sess.pauseStartedAt, windowOn) {
+            if (windowOn) viewModel.loadDuring(sess.startedAt, sess.endedAt ?: System.currentTimeMillis(), sess.pausedAccumMs, sess.pauseStartedAt)
         }
 
         // ── Header facts ─────────────────────────────────────────────────
@@ -259,7 +294,15 @@ fun SessionDetailScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (windowOn) during?.takeIf { !it.isEmpty }?.let { d -> com.eumeter.ui.data.SessionDuringLine(d, viewModel::appLabel) }
+        if (windowOn) during?.takeIf { !it.isEmpty }?.let { d ->
+            com.eumeter.ui.data.SessionDuringLine(d, viewModel::appLabel, duringMore) { f ->
+                d.window?.let { w ->
+                    useBehind = com.eumeter.ui.data.SessionUse.behind(f, w, viewModel::appLabel) { ts ->
+                        com.eumeter.app.domain.showAtRecordedOffset(ts, sess.tzOffsetMin, "MMM d, HH:mm:ss", "MMM d").substringBeforeLast(' ')
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         HorizontalDivider()
 

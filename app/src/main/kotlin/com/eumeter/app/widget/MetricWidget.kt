@@ -29,6 +29,8 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.ui.theme.BackgroundDeep
 import com.eumeter.ui.theme.OnSurfaceWarm
+import com.eumeter.app.ui.toPanelEntry
+import com.eumeter.app.ui.toPanelMetric
 import kotlinx.coroutines.flow.first
 
 /**
@@ -59,8 +61,12 @@ class MetricWidget : GlanceAppWidget() {
                 owner  = hit.first
                 metric = hit.second
             } else {
-                // Not on any home panel (archived, or panel deleted) — still render it.
+                // Not on any home panel (archived, or panel deleted) — still render it,
+                // and from its own entries: with no tile to read it had no value at all,
+                // so a counter at 12 showed "0", a yes showed "—", and it was drawn lit
+                // whatever its goal or period said (2026-12-08).
                 metric = runCatching { entry.metricRepository().getMetricById(metricId) }.getOrNull()
+                owner  = metric?.let { m -> runCatching { looseMetricAsTile(entry, m) }.getOrNull() }
             }
         }
         // NOTHING TO SHOW (its metric was deleted, or none was ever picked):
@@ -116,4 +122,44 @@ private fun MetricWidgetContent(owner: PanelWithMetrics?, metric: Metric?, repic
             modifier = GlanceModifier.fillMaxSize(),
         )
     }
+}
+
+/**
+ * A METRIC THAT IS ON NO TILE, JUDGED AS A TILE OF ITS OWN WOULD BE, for the
+ * one-metric widget: its own entries, read by the shared engine (ui-core
+ * enrichPanels, the rules the tiles are drawn by: which entry counts now,
+ * the period's total, the goal, lit or not), handed back in the shape the
+ * widget's cell reads.
+ */
+internal suspend fun looseMetricAsTile(entry: WidgetEntryPoint, metric: Metric): PanelWithMetrics {
+    val rows = entry.metricRepository().observeEntriesForMetric(metric.id).first()
+    val byId = rows.associateBy { it.id }
+    val tile = com.eumeter.ui.model.enrichPanels(
+        listOf(com.eumeter.ui.model.PanelWithContent(
+            com.eumeter.ui.model.PanelBox(-1, 0, 0), listOf(metric.toPanelMetric()), metricPositions = mapOf(metric.id to 0),
+        )),
+        rows.map { it.toPanelEntry() },
+        publishChoices = false,
+    ).first()
+    return PanelWithMetrics(
+        panel = com.eumeter.app.domain.model.Panel(id = -1, gridCol = 0, gridRow = 0),
+        metrics = listOf(metric),
+        // the row itself where the engine chose one; where it made the reset's value up, that value
+        latestEntries = tile.latestEntries.mapValues { (_, e) ->
+            e?.let { byId[it.id]?.takeIf { row -> row.timestamp == e.timestamp }
+                ?: com.eumeter.app.domain.model.MetricEntry(metricId = metric.id, timestamp = e.timestamp, valueBool = e.valueBool) }
+        },
+        periodTotals = tile.periodTotals,
+        periodCounts = tile.periodCounts,
+        metricSatisfied = tile.metricSatisfied,
+        compoundSatisfied = tile.compoundSatisfied,
+        metricSaturation = tile.metricSaturation,
+        compoundSaturation = tile.compoundSaturation,
+        metricActiveThisPeriod = tile.metricActiveThisPeriod,
+        compoundActiveThisPeriod = tile.compoundActiveThisPeriod,
+        metricPositions = mapOf(metric.id to 0),
+        metricDimState = tile.metricDimState,
+        metricProgress = tile.metricProgress,
+        metricFill = tile.metricFill,
+    )
 }

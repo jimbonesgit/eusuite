@@ -62,6 +62,25 @@ object AlarmSounds {
     const val RANDOM = ""
     /** The phone's own default alarm tone — what blank used to mean. */
     const val SYSTEM = "system"
+    /**
+     * THE TIMER BEEPS (Jim, 2026-12-08: "alarms and timers shouldn't be same sounds? Android default distinguishes").
+     * Android itself keeps no timer sound for apps to use (its Clock app carries one of its own inside it), so the
+     * family makes one: four short high beeps and a rest, the sound of a kitchen timer ([TimerBeeps]). It is what a
+     * TIMER rings with while its setting is blank; an alarm can choose it too.
+     */
+    const val TIMER = "timer"
+    /** Random, said outright: for a timer, whose blank setting means the timer beeps. */
+    const val RANDOM_NAMED = "random"
+
+    /** The setting as it acts for an alarm or a [timer]: blank is random for an alarm, the timer beeps for a timer. */
+    fun effective(setting: String?, timer: Boolean): String {
+        val s = setting?.trim().orEmpty()
+        return when {
+            s.isEmpty() -> if (timer) TIMER else RANDOM
+            s == RANDOM_NAMED -> RANDOM
+            else -> s
+        }
+    }
 
     /** Every system alarm sound as (title, uri). */
     fun library(context: Context): List<Pair<String, String>> = runCatching {
@@ -85,8 +104,8 @@ object AlarmSounds {
      * choice; the phone's default tone for SYSTEM; else the chosen sound.
      * A null uri means the phone's default tone.
      */
-    fun resolve(context: Context, config: String?, avoid: String? = null): Pair<String?, String> {
-        val setting = alarmSoundUri(config) ?: RANDOM
+    fun resolve(context: Context, config: String?, avoid: String? = null, timer: Boolean = false): Pair<String?, String> {
+        val setting = effective(alarmSoundUri(config), timer)
         fun titleOf(uri: String?): String = runCatching {
             val u = uri?.let { android.net.Uri.parse(it) }
                 ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
@@ -99,6 +118,8 @@ object AlarmSounds {
                 pool.randomOrNull()?.let { (title, uri) -> uri to title } ?: (null to titleOf(null))
             }
             SYSTEM -> null to titleOf(null)
+            // the family's own timer beeps; if the file can't be made, the phone's default alarm
+            TIMER -> runCatching { TimerBeeps.uri(context) }.getOrNull()?.let { it to TimerBeeps.TITLE } ?: (null to titleOf(null))
             // A CUSTOM SOUND: the URI handed to the ring is one this app can always
             // open — its own copy (RingSoundStore; a stored `eusound:` reference, or
             // an old picker URI already copied). Not on this phone: null, the
@@ -120,6 +141,59 @@ object AlarmSounds {
     }
 }
 
+
+/**
+ * THE FAMILY'S TIMER SOUND, made here (no sound file shipped, nothing fetched): four beeps of 70 ms at 2 kHz with a
+ * third above it, 70 ms apart, then a rest, 1.2 s in all; the ring plays it round and round. Written once into the
+ * app's own files as a WAV and played from there, as the kept custom sounds are.
+ */
+object TimerBeeps {
+    const val TITLE = "Timer beeps"
+    private const val RATE = 44_100
+    private const val NAME = "timer-beeps-1.wav"
+
+    /** The samples of one round, 16-bit, one channel. Pure arithmetic (tested on the JVM). */
+    fun samples(rate: Int = RATE): ShortArray {
+        val total = rate * 12 / 10
+        val beep = rate * 70 / 1000
+        val edge = rate * 4 / 1000                     // 4 ms in and out: no click
+        val out = ShortArray(total)
+        for (k in 0 until 4) {
+            val start = k * beep * 2
+            for (i in 0 until beep) {
+                val t = i.toDouble() / rate
+                val env = minOf(1.0, i.toDouble() / edge, (beep - 1 - i).toDouble() / edge)
+                val v = 0.62 * kotlin.math.sin(2 * Math.PI * 2000.0 * t) + 0.30 * kotlin.math.sin(2 * Math.PI * 2520.0 * t)
+                out[start + i] = (v * env * Short.MAX_VALUE).toInt().toShort()
+            }
+        }
+        return out
+    }
+
+    /** One round as a WAV file's bytes. */
+    fun wav(rate: Int = RATE): ByteArray {
+        val pcm = samples(rate)
+        val b = java.nio.ByteBuffer.allocate(44 + pcm.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray(Charsets.US_ASCII)).putInt(36 + pcm.size * 2).put("WAVE".toByteArray(Charsets.US_ASCII))
+        b.put("fmt ".toByteArray(Charsets.US_ASCII)).putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+        b.put("data".toByteArray(Charsets.US_ASCII)).putInt(pcm.size * 2)
+        for (s in pcm) b.putShort(s)
+        return b.array()
+    }
+
+    /** The file's `file://` address, the file written first if it is not there (or not whole). */
+    @Synchronized fun uri(context: Context): String {
+        val dir = java.io.File(context.filesDir, "made-sounds").apply { mkdirs() }
+        val f = java.io.File(dir, NAME)
+        val bytes = wav()
+        if (!f.isFile || f.length() != bytes.size.toLong()) {
+            val tmp = java.io.File(dir, "$NAME.tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }
+        return android.net.Uri.fromFile(f).toString()
+    }
+}
 
 /**
  * A SOUND PREVIEW for the picker: one play on the ALARM stream (what the
@@ -160,8 +234,9 @@ object RingPreview {
 val LocalRingSoundLibrary = androidx.compose.runtime.staticCompositionLocalOf<RingSoundLibrary> { OwnRingSounds }
 
 /** The words for a sound setting, as the picker shows them ("Random", "Phone's default alarm", a title, "Custom sound"). */
-fun ringSoundName(context: Context, sound: String, library: List<Pair<String, String>> = AlarmSounds.library(context)): String =
-    if (sound.isBlank()) "Random"
+fun ringSoundName(context: Context, sound: String, library: List<Pair<String, String>> = AlarmSounds.library(context), timer: Boolean = false): String =
+    if (AlarmSounds.effective(sound, timer) == AlarmSounds.RANDOM) "Random"
+    else if (AlarmSounds.effective(sound, timer) == AlarmSounds.TIMER) TimerBeeps.TITLE
     else if (sound == AlarmSounds.SYSTEM) "Phone's default alarm"
     else library.firstOrNull { it.second == sound }?.first
         ?: com.eumeter.common.SoundStore.parse(sound)?.let { RingSoundStore.title(context, it) ?: "Custom sound" }
@@ -186,6 +261,8 @@ fun RingSoundRow(
     preview    : (Context, String?) -> Unit = RingPreview::play,
     stopPreview: () -> Unit = RingPreview::stop,
     library    : RingSoundLibrary = LocalRingSoundLibrary.current,
+    /** A timer's row: its default (blank) is the timer beeps, and Random is a choice said outright. */
+    timer      : Boolean = com.eumeter.ui.time.LocalRingForTimer.current,
 ) {
     Spacer(Modifier.height(4.dp))
     val soundContext = androidx.compose.ui.platform.LocalContext.current
@@ -225,7 +302,7 @@ fun RingSoundRow(
     // still be read is copied now and the form takes its reference (saved with
     // the edit; nothing changes unless it is saved). Unreadable: left as it is.
     androidx.compose.runtime.LaunchedEffect(sound) {
-        if (sound.isBlank() || sound == AlarmSounds.SYSTEM || com.eumeter.common.SoundStore.isRef(sound)) return@LaunchedEffect
+        if (sound.isBlank() || sound == AlarmSounds.SYSTEM || sound == AlarmSounds.TIMER || sound == AlarmSounds.RANDOM_NAMED || com.eumeter.common.SoundStore.isRef(sound)) return@LaunchedEffect
         if (systemSounds.any { it.second == sound }) return@LaunchedEffect
         if (!sound.startsWith("content://") && !sound.startsWith("file://")) return@LaunchedEffect
         val kept = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -244,8 +321,8 @@ fun RingSoundRow(
         }
     }
     var soundMenuOpen by remember { mutableStateOf(false) }
-    val currentSoundName = remember(sound, customSounds) {
-        customSounds.firstOrNull { it.second == sound }?.first ?: ringSoundName(soundContext, sound, systemSounds)
+    val currentSoundName = remember(sound, customSounds, timer) {
+        customSounds.firstOrNull { it.second == sound }?.first ?: ringSoundName(soundContext, sound, systemSounds, timer)
     }
     Row(
         modifier          = Modifier.fillMaxWidth(),
@@ -266,15 +343,26 @@ fun RingSoundRow(
                     stopPreview()
                 },
             ) {
-                // RANDOM FIRST — the default: a different alarm sound every
-                // ring. The preview plays one of them.
+                // THE DEFAULT FIRST. An alarm's: Random, a different alarm sound every ring (the preview plays one of
+                // them), then the timer beeps as a choice. A timer's: the timer beeps, then Random said outright.
+                val beeps = @Composable {
+                    DropdownMenuItem(
+                        text    = { EuLabel(TimerBeeps.TITLE) },
+                        onClick = {
+                            onPick(if (timer) "" else AlarmSounds.TIMER)
+                            preview(soundContext, runCatching { TimerBeeps.uri(soundContext) }.getOrNull())
+                        },
+                    )
+                }
+                if (timer) beeps()
                 DropdownMenuItem(
                     text    = { EuLabel("Random") },
                     onClick = {
-                        onPick(AlarmSounds.RANDOM)
+                        onPick(if (timer) AlarmSounds.RANDOM_NAMED else AlarmSounds.RANDOM)
                         preview(soundContext, systemSounds.randomOrNull()?.second)
                     },
                 )
+                if (!timer) beeps()
                 DropdownMenuItem(
                     text    = { EuLabel("Phone's default alarm") },
                     onClick = {

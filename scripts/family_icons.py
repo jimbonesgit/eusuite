@@ -81,6 +81,7 @@ MARKS = {
     "eumail": "eumail/android/layer/res/drawable/eu_mark_placeholder.xml",   # M12 (eumail/art/mark-M12.xml) as the phone takes it
     "euoffice": "euoffice/branding/android/drawable/eu_mark.xml",
     "eubooks": "eubooks/src/main/res/drawable/ic_launcher_foreground.xml",   # B3a (Jim, 2026-11-27)
+    "eucalendar": "eucalendar/src/main/res/drawable/ic_launcher_foreground.xml",   # K2 (Jim, 2026-12-09)
     "eustudio": "docs/marks/eustudio/mark-S6.xml",                           # S6 (Jim, 2026-12-04); desktop only so far, no phone vector yet
 }
 
@@ -99,6 +100,7 @@ DESKTOP_PNGS = {
     "eusafe": "eusafe-desktop/src/main/resources/eusafe-icon.png",
     "eubooks": "eubooks-desktop/src/main/resources/eubooks-icon.png",
     "eustudio": "eustudio-desktop/src/main/resources/eustudio-icon.png",
+    "eucalendar": "eucalendar-desktop/src/main/resources/eucalendar-icon.png",
 }
 
 def src(app):

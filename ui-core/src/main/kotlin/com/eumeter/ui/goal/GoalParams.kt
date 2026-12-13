@@ -229,7 +229,7 @@ internal fun GoalPeriodChip(period: GoalPeriod?, onChange: (GoalPeriod?) -> Unit
         add((owner.resetWords?.takeIf { !owner.compound }?.let { "$reset ($it)" } ?: reset) to { onChange(GoalPeriod.Reset) })
         if (period == null) add(GoalEnglish.periodWords(null, owner).cap() to { onChange(null) })
         add("In the last…" to { if (period !is GoalPeriod.Rolling) onChange(GoalPeriod.Rolling(24.0)) })
-        add("Since a set time…" to { if (period !is GoalPeriod.Fixed) onChange(GoalPeriod.Fixed("04:00")) })
+        add("Since a set time…" to { if (period !is GoalPeriod.Fixed) onChange(GoalPeriod.Fixed(com.eumeter.ui.time.DayStart.anchor)) })
     }
     val label = when (period) {
         is GoalPeriod.Rolling -> "in the last"

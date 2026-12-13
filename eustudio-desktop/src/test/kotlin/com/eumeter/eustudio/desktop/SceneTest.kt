@@ -61,7 +61,7 @@ class SceneTest {
 
     @Test fun makeDrawWriteAndFollowTheFiles() {
         val dir = File(Files.createTempDirectory("eustudio-scene").toFile(), "first-idea")
-        val s = Studio(CoroutineScope(SupervisorJob() + Dispatchers.Main), quiet = true)
+        val s = deskStudio(CoroutineScope(SupervisorJob() + Dispatchers.Main), quiet = true)
         val scene = ImageComposeScene(w, h, Density(1f)) {
             EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StudioScreen(s) } }
         }
@@ -82,10 +82,12 @@ class SceneTest {
             assertEquals(s.line, 3, s.pattern!!.notes.size)
             assertEquals(3, ProjectFiles.read(dir).project!!.patterns.getValue(s.patternId!!).notes.size)
             assertEquals(listOf(0.0), s.pattern!!.notes.map { it.start }.take(1))
-            // a drag moves the first note two beats later; a click on the second takes it away
+            // a drag moves the first note two beats later; a double click on the second takes it away
             val before = s.pattern!!.notes.minBy { it.start }
             drag(scene, Offset(64f + 40f, gridTop + 60f), Offset(64f + 40f + 590f, gridTop + 60f)); t = pump(scene, t, 4)
             assertTrue(s.pattern!!.notes.none { it == before })
+            assertEquals(3, s.pattern!!.notes.size)
+            click(scene, 64f + 340f, gridTop + 110f); t = pump(scene, t, 4)
             assertEquals(3, s.pattern!!.notes.size)
             click(scene, 64f + 340f, gridTop + 110f); t = pump(scene, t, 4)
             assertEquals(2, s.pattern!!.notes.size)

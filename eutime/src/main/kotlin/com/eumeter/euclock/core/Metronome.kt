@@ -110,7 +110,40 @@ object Beat {
      * tick at the same slider. It starts from nothing and ends at exactly
      * nothing, so it never clicks off. Samples in -1..1.
      */
-    fun tick(rate: Int = RATE): FloatArray {
+    fun tick(rate: Int = RATE): FloatArray = tick(TickSound.WOODBLOCK, rate)
+
+    /**
+     * ONE TICK IN THE SOUND CHOSEN (Jim, 2026-12-08: "should be able to customize sounds … for metronome, fixed at
+     * one sound only"). All are made here, no sound file; each starts from nothing and ends at exactly nothing, and
+     * none is longer than the shortest time between two ticks (0.2 s). Samples in -1..1.
+     */
+    fun tick(sound: TickSound, rate: Int = RATE): FloatArray = when (sound) {
+        TickSound.WOODBLOCK -> woodblock(rate)
+        // a dry click: 8 ms of the three high tones, gone almost at once
+        TickSound.CLICK -> shaped(rate, ms = 12, decay = 0.0018, drive = 6.0) { t -> sin(2 * PI * 3000.0 * t) + 0.8 * sin(2 * PI * 4500.0 * t) + 0.6 * sin(2 * PI * 6000.0 * t) }
+        // the plain electronic beep: one clear tone, even for most of its length
+        TickSound.BEEP -> shaped(rate, ms = 70, decay = 0.060, drive = 1.2) { t -> sin(2 * PI * 1000.0 * t) }
+        // a low knock, for when the high ones tire
+        TickSound.KNOCK -> shaped(rate, ms = 90, decay = 0.020, drive = 4.0) { t -> sin(2 * PI * 440.0 * t) + 0.6 * sin(2 * PI * 880.0 * t) + 0.25 * sin(2 * PI * 1320.0 * t) }
+        // a small bell: it rings on between the ticks
+        TickSound.BELL -> shaped(rate, ms = 190, decay = 0.055, drive = 1.6) { t -> sin(2 * PI * 1760.0 * t) + 0.5 * sin(2 * PI * 3520.0 * t) + 0.3 * sin(2 * PI * 4698.0 * t) }
+    }
+
+    /** A tone [ms] long dying away at [decay] seconds, pushed by [drive] into the soft limit; in from nothing in a quarter millisecond, out over its last 5 ms (or its last third when shorter). */
+    private fun shaped(rate: Int, ms: Int, decay: Double, drive: Double, wave: (Double) -> Double): FloatArray {
+        val n = rate * ms / 1000
+        val attack = rate / 4000
+        val tail = minOf(rate * 5 / 1000, n / 3)
+        val top = Math.tanh(drive)
+        return FloatArray(n) { i ->
+            val t = i.toDouble() / rate
+            val env = exp(-t / decay) * (if (i < attack) i.toDouble() / attack else 1.0) * (if (i >= n - tail) (n - 1 - i).toDouble() / tail else 1.0)
+            // several tones together pass the limit's own top at a gentle drive: held just inside full scale
+            (0.98 * Math.tanh(drive * env * wave(t)) / top).coerceIn(-0.98, 0.98).toFloat()
+        }
+    }
+
+    private fun woodblock(rate: Int): FloatArray {
         val n = rate * TICK_MS / 1000
         val attack = rate / 4000          // a quarter of a millisecond in
         val tail = rate * 5 / 1000        // the last 5 ms down to zero
@@ -125,11 +158,24 @@ object Beat {
     private const val DRIVE = 5.0
 }
 
+/**
+ * THE TICK'S SOUND, chosen on the metronome's page and kept as this device's setting ([key]). The first is the one
+ * it always had and what it is until another is chosen. In the order the page offers them.
+ */
+enum class TickSound(val key: String, val label: String) {
+    WOODBLOCK("woodblock", "Woodblock"), CLICK("click", "Click"), BEEP("beep", "Beep"), KNOCK("knock", "Low knock"), BELL("bell", "Bell");
+    companion object {
+        fun of(key: String?): TickSound = entries.firstOrNull { it.key == key } ?: WOODBLOCK
+    }
+}
+
 /** The metronome as its page shows it. Nothing of it is ever written to a record; the last interval and volume are this device's settings. */
 data class MetronomeState(
     val running: Boolean = false, val micros: Long = Beat.DEFAULT_MICROS, val volume: Float = 0.7f, val problem: String? = null,
     /** "Lower other sound while it ticks": off unless the person switched it on (phone only). */
     val quieten: Boolean = false,
+    /** What a tick sounds like. */
+    val sound: TickSound = TickSound.WOODBLOCK,
 )
 
 /**
@@ -142,8 +188,8 @@ data class MetronomeState(
  * tick heard (the next comes one new interval after it, or at once when that
  * moment has already gone by). The volume changes from the next sample.
  */
-class TickStream(val rate: Int = Beat.RATE, micros: Long = Beat.DEFAULT_MICROS, volume: Float = 1f) {
-    private val tick = Beat.tick(rate)
+class TickStream(val rate: Int = Beat.RATE, micros: Long = Beat.DEFAULT_MICROS, volume: Float = 1f, sound: TickSound = TickSound.WOODBLOCK) {
+    private var tick = Beat.tick(sound, rate)
     @Volatile private var gain = Beat.gain(volume)
     private var micros = micros
     /** The next frame to be written. */
@@ -160,6 +206,9 @@ class TickStream(val rate: Int = Beat.RATE, micros: Long = Beat.DEFAULT_MICROS, 
         private set
 
     fun setVolume(volume: Float) { gain = Beat.gain(volume) }
+
+    /** Another sound, from the next tick: one that is sounding now is cut (it is a few hundredths of a second). */
+    @Synchronized fun setSound(sound: TickSound) { tick = Beat.tick(sound, rate); pos = -1 }
 
     @Synchronized fun setInterval(m: Long) {
         if (m == micros || !Beat.inRange(m)) return

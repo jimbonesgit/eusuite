@@ -18,7 +18,9 @@ import java.time.ZonedDateTime
  * THE SEAM (eu-seam, euhome's family door; eumeter alone may ask):
  *
  *     block-start  arg = a [Block] as JSON     → {ok, ready, endAt, apps}
- *     block-stop   arg = the block's id        → {ok} — a FIRM block refuses
+ *     block-stop   arg = the block's id        → {ok, why} — a FIRM block refuses ("firm"), and so does a
+                                                 GENTLE one ("ask"): it is ended on euhome's own page, which
+                                                 asks first and takes the pause ([seamStopRefusal])
  *     blocks       (no arg)                    → {ready, blocks: JSON array of the active ones}
  *     use          arg = "from..to"            → {rows} — finished blocks as UseRows ([BLOCK_STREAM])
  *
@@ -29,6 +31,25 @@ object AppBlocks {
     const val OP_START = "block-start"
     const val OP_STOP = "block-stop"
     const val OP_STATE = "blocks"
+
+    /** `block-stop` refused for a gentle block: ending it is asked on euhome's own page. */
+    const val WHY_ASK = "ask"
+
+    /**
+     * ONE WAY TO END A GENTLE BLOCK (Jim, 2026-12-07, H4). eumeter's End
+     * used to end a gentle block at once over the seam while every door of
+     * euhome's asks first and takes the pause "Open anyway" takes. Now
+     * nothing sent over the seam ends a running block: eumeter's End opens
+     * euhome's page on that block's own ask, the notification's very End.
+     * Why `block-stop` is refused for [b] at [now], or null when the book
+     * should answer (a block it doesn't know, or one already over: nothing
+     * is left to guard). A firm block answers "firm", exactly as before.
+     */
+    fun seamStopRefusal(b: Block?, now: Long): String? = when {
+        b == null || b.finished || now >= b.endAt -> null
+        b.firm -> "firm"
+        else -> WHY_ASK
+    }
 
     /** The longest block anyone can set: a day. Longer is a misreading, not a wish. */
     const val MAX_MS = 24 * 3_600_000L

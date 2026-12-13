@@ -73,7 +73,12 @@ interface RoutineBlocking {
     fun setUp()
     /** The blocks routine [routineUid] has running now (euhome's word; empty when it can't be asked). */
     suspend fun active(routineUid: String): List<AppBlocks.Block>
-    /** End a gentle block early (a firm one refuses: only euhome's screen ends it, as an emergency). */
+    /**
+     * End a gentle block early, the way euhome ends it (H4): this opens
+     * euhome's own ask for that block, which waits out the pause "Open
+     * anyway" takes; nothing ends at once from eumeter. (A firm block has
+     * no End here: only euhome's screen ends it, as an emergency.)
+     */
     fun end(blockId: String)
     /**
      * LET THROUGH (§8.6): the sets and people that can be chosen, and what
@@ -496,7 +501,8 @@ private fun PeoplePickDialog(
 internal fun ActiveBlocksLine(routineUid: String, blocking: RoutineBlocking) {
     var tick by remember { mutableStateOf(0) }
     val blocks by produceState(emptyList<AppBlocks.Block>(), routineUid, tick) {
-        while (true) { value = runCatching { blocking.active(routineUid) }.getOrDefault(emptyList()); delay(30_000L) }
+        // after End… was pressed the answer is given in euhome: looked at again sooner, so the line goes when the block does
+        while (true) { value = runCatching { blocking.active(routineUid) }.getOrDefault(emptyList()); delay(if (tick > 0) 3_000L else 30_000L) }
     }
     blocks.forEach { b ->
         val end = remember(b.endAt) {
@@ -510,7 +516,8 @@ internal fun ActiveBlocksLine(routineUid: String, blocking: RoutineBlocking) {
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f).padding(vertical = 4.dp),
             )
-            if (!b.firm) TextButton(onClick = { blocking.end(b.id); tick++ }) { EuLabel("End") }
+            // "End…": it opens euhome's ask, it does not end the block by itself
+            if (!b.firm) TextButton(onClick = { blocking.end(b.id); tick++ }) { EuLabel("End…") }
         }
     }
 }

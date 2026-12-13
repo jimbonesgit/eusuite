@@ -84,7 +84,7 @@ class SystemAskActivity : Activity() {
                         is SystemAsk.Timer -> {
                             val secs = ask.secs!!
                             if (ringing.timer(FamilyClock.Act.QUICK, secs = secs, name = ask.label.ifBlank { null }))
-                                "Timer started · " + com.eumeter.euclock.core.TimeText.length(secs * 1000)
+                                "Timer started · " + com.eumeter.euclock.core.TimeText.set(secs * 1000)
                             else "eutime couldn't start the timer."
                         }
                         else -> null

@@ -450,7 +450,7 @@ private fun ChannelZone(env: ComposerEnv, channel: Int) {
                     val about = when {
                         aimed -> "Let go and it follows only this"
                         root == null -> if (channel == TileTree.COLOUR) "Steady" else null
-                        else -> env.read?.let { "Now at ${(it(root) * 100).roundToInt()}%" }
+                        else -> env.read?.let { "Now at ${com.eumeter.ui.goal.levelPercent(it(root))}%" }
                     }
                     if (about != null) Text(about, style = MaterialTheme.typography.labelSmall, color = if (aimed) c.primary else c.onSurfaceVariant)
                 }
@@ -671,7 +671,7 @@ private fun TileShelf(
             )
         } + choices.map { ch ->
             // The tiles in place order, then the record's metrics that are on no tile, each in its own closed group.
-            ShelfItem("of:" + ch.uid, otherGroup(ch), ch.name, otherDetail(ch, "once it is placed"), n++, source = { TileSource.Of(ch.uid, TileSource.Goal) })
+            ShelfItem("of:" + ch.uid, otherGroup(ch), ch.name, otherDetail(ch, "once it is placed"), n++, source = { TileSource.Of(ch.uid, ch.first) })
         }
     }
     var query by remember { mutableStateOf("") }

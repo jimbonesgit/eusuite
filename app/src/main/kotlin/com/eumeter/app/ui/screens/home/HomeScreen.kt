@@ -617,7 +617,7 @@ fun HomeScreen(
     val backdropLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(backdropLifecycle) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) viewModel.refreshBackground()
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) { viewModel.refreshBackground(); viewModel.refreshPhoneUse() }
         }
         backdropLifecycle.lifecycle.addObserver(obs)
         onDispose { backdropLifecycle.lifecycle.removeObserver(obs) }
@@ -2549,6 +2549,8 @@ private fun HomeHeader(
                 "SUN" -> java.util.Calendar.SUNDAY
                 else  -> java.util.Calendar.MONDAY
             },
+            // eucalendar's days and "Open eucalendar", only where eucalendar is installed; else the card as it was (family/CalendarLink)
+            events = androidx.compose.ui.platform.LocalContext.current.let { c -> remember { com.eumeter.app.family.CalendarLink.glance(c) } },
         )
         Column(
             modifier = Modifier
@@ -4378,6 +4380,7 @@ private fun CompoundFolderAccessOverlay(
                                 periodCount       = panelWithMetrics.periodCounts[item.id] ?: 0,
                                 goalSatisfied     = panelWithMetrics.metricSatisfied[item.id],
                                 goalSaturation    = panelWithMetrics.metricSaturation[item.id],
+                                goalProgress      = panelWithMetrics.metricProgress[item.id],
                                 activeThisPeriod  = panelWithMetrics.metricActiveThisPeriod[item.id] ?: true,
                                 onTapBoolean      = onTapBoolean,
                                 onTapIncrement    = onTapIncrement,
@@ -5059,11 +5062,7 @@ private fun drawerListItems(
     return out
 }
 
-private fun humanSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    else -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
-}
+private fun humanSize(bytes: Long): String = com.eumeter.ui.files.humanSize(bytes)
 
 /** Open a cabinet file in whatever app handles it — the SAF document uri with a read grant, no FileProvider. */
 /**

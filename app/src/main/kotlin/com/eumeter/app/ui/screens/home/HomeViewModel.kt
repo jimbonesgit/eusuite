@@ -62,6 +62,7 @@ sealed class HomeUiState {
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val observePanels: ObservePanelsWithLatestEntriesUseCase,
+    private val phoneUseImport: com.eumeter.app.domain.usecase.PhoneUseImportUseCase,
     private val logMetricEntry: LogMetricEntryUseCase,
     private val panelRepository: PanelRepository,
     private val metricRepository: MetricRepository,
@@ -555,6 +556,14 @@ class HomeViewModel @Inject constructor(
 
     /** Another device may have carried a picture in while eumeter was away. */
     fun refreshBackground() = backgrounds.bump()
+
+    /**
+     * Phone use is brought in when home comes to the front (2026-12-08, second pass): it was imported at
+     * process start and from settings only, so a phone-use tile could stand hours stale while eumeter lived.
+     * The import does nothing unless phone use is on and access is given, and keeps its own 15-minute
+     * throttle; no permission, no alarm, no service. The tiles follow the table by themselves.
+     */
+    fun refreshPhoneUse() { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { phoneUseImport.run() } } }
 
     /**
      * Something housed on the active surface with no panel or door on it:
@@ -2148,7 +2157,10 @@ class HomeViewModel @Inject constructor(
     fun tapBoolean(metricId: Long, currentValue: Boolean?, explicitValue: Boolean? = null) {
         if (!sessionGateOk(metricId)) return
         viewModelScope.launch {
-            val latest = metricRepository.getLatestEntry(metricId)?.valueBool ?: currentValue
+            // the answer that stands now (answerStandingNow): a row its reset has cleared is not flipped
+            val row = metricRepository.getLatestEntry(metricId)
+            val latest = if (row == null) currentValue
+                else com.eumeter.app.domain.answerStandingNow(metricRepository.getMetricById(metricId), row)
             val next   = explicitValue ?: !(latest ?: false)
             val entryId = logMetricEntry(metricId = metricId, valueBool = next)
             markRecentlyLogged(metricId, entryId)
@@ -3489,8 +3501,8 @@ class HomeViewModel @Inject constructor(
         val s = _sliderState.value ?: return
         _sliderState.value = null
         viewModelScope.launch {
-            val entryId = if (s.isInteger) logMetricEntry(metricId = s.metricId, valueInt = s.value.toLong())
-                          else             logMetricEntry(metricId = s.metricId, valueNumeric = s.value.toDouble())
+            val entryId = if (s.isInteger) logMetricEntry(metricId = s.metricId, valueInt = com.eumeter.ui.panel.sliderOverlayWhole(s.value))
+                          else             logMetricEntry(metricId = s.metricId, valueNumeric = com.eumeter.ui.panel.sliderOverlayNumeric(s.value))
             markRecentlyLogged(s.metricId, entryId)
         }
     }

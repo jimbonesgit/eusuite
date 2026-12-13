@@ -42,7 +42,7 @@ class DrawerShrinkCrashTest {
                     } }
                 }
             }
-            scene.render(); scene.close()
+            scene.render().close(); scene.close()
         }
     }
 }

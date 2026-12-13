@@ -50,6 +50,8 @@ PREFS = {
     "mail.server.server2.userName": "nobody",
     "mail.server.server2.name": "Local Folders",
     "mail.server.server2.directory-rel": "[ProfD]Mail/Local Folders",
+    # a test asks nothing of Mozilla: mails are not translated (translate_test.py turns it on, with its own stand-in servers)
+    "eumail.translate": "off",
     # a test needs no start page and no update
     "mailnews.start_page.enabled": False,
     "app.update.auto": False,

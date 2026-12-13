@@ -56,6 +56,22 @@ class BehindTest {
         assertEquals(0, Behinds.lapsOf(rows, 1L).count)
     }
 
+    // 2026-12-08, second pass: two stopwatches going at once; a lap is one run's, never both's
+    @Test fun `a lap taken while two stopwatches run is counted to its own run only`() {
+        val two = listOf(
+            run(mon + 9 * h, 3600, "", "Reading"),
+            run(mon + 9 * h + 10 * 60_000, 600, "", "Tea"),
+            UseRows.Row(ClockUse.LAP, "", mon + 9 * h, mon + 9 * h + 15 * 60_000, 0, null, 900, "Reading · lap 1"),
+            UseRows.Row(ClockUse.LAP, "", mon + 9 * h + 10 * 60_000, mon + 9 * h + 16 * 60_000, 0, null, 360, "Tea · lap 1"),
+            UseRows.Row(ClockUse.LAP, "", mon + 9 * h + 15 * 60_000, mon + 9 * h + 40 * 60_000, 0, null, 1500, "Reading · lap 2"),
+        )
+        val sum = ClockUse.summary(two)
+        assertEquals(listOf(mon + 9 * h to 2, mon + 9 * h + 10 * 60_000 to 1), sum.lapsPerRun)
+        assertEquals(sum.laps, sum.lapsPerRun.sumOf { it.second })
+        assertEquals(listOf("Reading", "Reading · lap 1", "Reading · lap 2"), Behinds.lapsOf(two, mon + 9 * h).rows.map { it.label })
+        assertEquals(listOf("Tea", "Tea · lap 1"), Behinds.lapsOf(two, mon + 9 * h + 10 * 60_000).rows.map { it.label })
+    }
+
     @Test fun `the own alarm figures and weeks`() {
         assertEquals(s.answered, Behinds.ownAnswered(rows).count)
         assertEquals(s.missed, Behinds.ownMissed(rows).count)

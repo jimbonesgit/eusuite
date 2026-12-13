@@ -51,7 +51,7 @@ class MetricEditorOrderShotTest {
                 }
                 try {
                     var now = 0L
-                    repeat(20) { now += 16; Thread.sleep(8); scene.render(now * 1_000_000L) }
+                    repeat(20) { now += 16; Thread.sleep(8); scene.render(now * 1_000_000L).close() }
                     File(d, "$name.png").writeBytes(scene.render((now + 1) * 1_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)
                 } finally { scene.close() }
             }

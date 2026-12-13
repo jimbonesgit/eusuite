@@ -1,0 +1,175 @@
+package com.eumeter.eucalendar.core
+
+import com.eumeter.common.SafeFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * THE SHARED SPACE, ON DISK (docs/EUCALENDAR.md §2): plain files in
+ * eucalendar's own folder, written with the family's safe write.
+ *
+ *     calendars.json     the calendars in the person's own order, and the settings
+ *     cal/<id>.ics       one calendar file per calendar: its events as iCalendar
+ *
+ * A calendar is [OWN] (made here; its events are added, edited and deleted
+ * here) or a [FILE] (imported from a .ics the person picked: read-only here,
+ * updated by importing a newer export). The calendars already on a phone
+ * (Android's Calendar Provider) and eumeter's alarms and reminders are not
+ * files of ours: they are layers read where they live, with only their
+ * switches kept here ([Settings]).
+ *
+ * Plain Kotlin (java.io, org.json, eu-common's SafeFile): the phone's screens,
+ * the phone's family door (which may answer with no screen open) and the
+ * desktop all read the same files through this.
+ */
+class Shelf(val dir: File) {
+    private val index = File(dir, "calendars.json")
+    private val calDir = File(dir, "cal")
+
+    enum class Kind { OWN, FILE }
+
+    data class Cal(
+        val id: String,
+        val name: String,
+        val kind: Kind,
+        /** Index into [Dots.COLOURS]. */
+        val colour: Int = 0,
+        val on: Boolean = true,
+        /** FILE: the picked file's name, and when it was last read in. */
+        val source: String = "",
+        val importedAt: Long = 0L,
+    )
+
+    data class Settings(
+        /** MON … SUN: the day a week starts on. */
+        val weekStart: String = "MON",
+        /** eumeter's alarms and reminders on their days. */
+        val eumeterLayer: Boolean = true,
+        /** eumeter's calendar glance may read the days (FamilyCalendar.OP_EVENTS). */
+        val lendToEumeter: Boolean = true,
+        /** The person asked for "the calendars on this phone". */
+        val device: Boolean = false,
+        /** Device calendars switched off, by the phone's own id for them. */
+        val deviceOff: Set<String> = emptySet(),
+        /** Minutes before, offered first for a new event's reminder; null = none. */
+        val defaultReminder: Int? = null,
+    )
+
+    data class State(val calendars: List<Cal>, val settings: Settings)
+
+    /** What is kept, or a first own calendar when nothing is yet. Never throws: an index that cannot be read is treated as none (the calendar files stay). */
+    fun load(): State {
+        val o = runCatching { JSONObject(index.readText()) }.getOrNull()
+        val cals = o?.optJSONArray("calendars")?.let { a ->
+            (0 until a.length()).mapNotNull { i ->
+                val c = a.optJSONObject(i) ?: return@mapNotNull null
+                val id = c.optString("id").takeIf { ID.matches(it) } ?: return@mapNotNull null
+                Cal(id, c.optString("name").ifBlank { "Calendar" }, if (c.optString("kind") == "file") Kind.FILE else Kind.OWN,
+                    c.optInt("colour", 0).coerceIn(0, Dots.COLOURS.size - 1), c.optBoolean("on", true), c.optString("source"), c.optLong("importedAt"))
+            }
+        }.orEmpty().toMutableList()
+        // calendar files with no row (an index lost or cut short): found again, never orphaned
+        calDir.listFiles { f -> f.isFile && f.name.endsWith(".ics") && !SafeFile.isTemp(f.name) }.orEmpty().sortedBy { it.name }.forEach { f ->
+            val id = f.name.removeSuffix(".ics")
+            if (ID.matches(id) && cals.none { it.id == id }) cals += Cal(id, if (id == FIRST_ID) FIRST_NAME else "Calendar", if (id.startsWith("own")) Kind.OWN else Kind.FILE, cals.size % Dots.COLOURS.size)
+        }
+        if (cals.none { it.kind == Kind.OWN }) cals.add(0, Cal(FIRST_ID, FIRST_NAME, Kind.OWN, 0))
+        val s = o?.optJSONObject("settings")
+        val settings = Settings(
+            weekStart = s?.optString("weekStart")?.takeIf { it in DAYS } ?: "MON",
+            eumeterLayer = s?.optBoolean("eumeterLayer", true) ?: true,
+            lendToEumeter = s?.optBoolean("lendToEumeter", true) ?: true,
+            device = s?.optBoolean("device", false) ?: false,
+            deviceOff = s?.optJSONArray("deviceOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet() }.orEmpty(),
+            defaultReminder = s?.takeIf { it.has("defaultReminder") }?.optInt("defaultReminder")?.takeIf { it >= 0 },
+        )
+        return State(cals, settings)
+    }
+
+    fun save(state: State) {
+        dir.mkdirs()
+        val o = JSONObject().put("v", 1)
+        o.put("calendars", JSONArray().apply {
+            for (c in state.calendars) put(JSONObject().put("id", c.id).put("name", c.name).put("kind", if (c.kind == Kind.FILE) "file" else "own")
+                .put("colour", c.colour).put("on", c.on).apply { if (c.source.isNotBlank()) put("source", c.source); if (c.importedAt > 0) put("importedAt", c.importedAt) })
+        })
+        val s = state.settings
+        o.put("settings", JSONObject().put("weekStart", s.weekStart).put("eumeterLayer", s.eumeterLayer).put("lendToEumeter", s.lendToEumeter)
+            .put("device", s.device).put("deviceOff", JSONArray(s.deviceOff.sorted())).apply { s.defaultReminder?.let { put("defaultReminder", it) } })
+        SafeFile.writeText(index, o.toString(2))
+    }
+
+    /** One calendar's file as read; an empty calendar when there is none yet or it cannot be read. */
+    fun read(id: String): IcalFile =
+        runCatching { Ical.parse(file(id).readText()) }.getOrNull() ?: IcalFile(null, emptyList(), emptyList(), 0)
+
+    fun write(cal: Cal, events: List<Event>, other: List<String> = emptyList()) {
+        calDir.mkdirs()
+        SafeFile.writeText(file(cal.id), Ical.write(cal.name, events, other))
+    }
+
+    fun delete(id: String) { runCatching { file(id).delete() } }
+
+    fun file(id: String): File = File(calDir, "$id.ics")
+
+    /** An id no calendar in [taken] has: "own-2", "file-3". */
+    fun newId(kind: Kind, taken: Collection<Cal>): String {
+        val stem = if (kind == Kind.OWN) "own" else "file"
+        var n = taken.size + 1
+        while (taken.any { it.id == "$stem-$n" } || file("$stem-$n").exists()) n++
+        return "$stem-$n"
+    }
+
+    companion object {
+        const val FIRST_ID = "own-1"
+        const val FIRST_NAME = "My calendar"
+        val DAYS = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+        private val ID = Regex("^[a-z]+-[0-9]{1,6}$")
+    }
+}
+
+/** The dots calendars wear: the family's amber and orange first, then tones that stay apart on the dark ground. 0xRRGGBB. */
+object Dots {
+    val COLOURS: List<Int> = listOf(0xFBB82E, 0xFD5F3A, 0xE8B84B, 0x8FB98A, 0x7FB2D9, 0xD98A9B, 0xA99AD6, 0xC9B38C)
+    /** The quiet tone of eumeter's layer (the family's muted text colour). */
+    const val EUMETER: Int = 0x9A8878
+    fun hex(rgb: Int): String = "#%06X".format(rgb and 0xFFFFFF)
+}
+
+/**
+ * A NEWER EXPORT OF THE SAME CALENDAR, read in over the one kept: matched by
+ * UID (and, for a changed occurrence, which occurrence), so nothing doubles.
+ * An event in both takes the file's version; one only in the file is added.
+ * One only in what was kept STAYS (an export of "this year" must not delete
+ * last year), and is counted, so the person is told.
+ */
+object Reimport {
+    data class Result(val events: List<Event>, val added: Int, val updated: Int, val same: Int, val kept: Int)
+
+    fun merge(kept: List<Event>, file: List<Event>): Result {
+        val incoming = LinkedHashMap<String, Event>()
+        for (e in file) incoming[e.key] = e           // a uid twice in one file: the later one stands
+        val out = ArrayList<Event>()
+        var updated = 0; var same = 0; var only = 0
+        val seen = HashSet<String>()
+        for (old in kept) {
+            if (!seen.add(old.key)) continue
+            val now = incoming.remove(old.key)
+            when {
+                now == null -> { out += old; only++ }
+                now == old -> { out += old; same++ }
+                else -> { out += now; updated++ }
+            }
+        }
+        val added = incoming.size
+        out += incoming.values
+        return Result(out, added, updated, same, only)
+    }
+
+    /** How many of [file]'s events [kept] already has (by uid): how eucalendar recognises "the same calendar". */
+    fun shared(kept: List<Event>, file: List<Event>): Int {
+        val uids = kept.map { it.uid }.toHashSet()
+        return file.map { it.uid }.distinct().count { it in uids }
+    }
+}

@@ -7,6 +7,7 @@ import com.eumeter.eutube.phone.core.CaptionLines
 import com.eumeter.eutube.phone.core.Card
 import com.eumeter.eutube.phone.core.Engine
 import com.eumeter.eutube.phone.core.Segment
+import com.eumeter.eutube.phone.core.StepDown
 import com.eumeter.eutube.phone.core.Track
 import com.google.android.exoplayer2.text.Cue
 import com.google.android.exoplayer2.text.TextOutput
@@ -21,6 +22,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.listener.PlayerEventListener
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.controller.ExoPlayerController
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.ExoPlayerInitializer
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.ExoFormatItem
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.renderer.CustomOverridesRenderersFactory
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.selector.RestoreTrackSelector
@@ -36,8 +38,10 @@ import com.liskovsoft.youtubeapi.service.YouTubeServiceManager
  * qualities, sound tracks and captions and its speed, restores the formats their settings
  * remember, asks their service what plays next and which parts SponsorBlock marks, and shows
  * captions. The rules of what to do with all that are core/Watching and core/Segments; the stores
- * are theirs (data/Watched). It still does not run their controller chain, so none of their
- * recovery when a stream fails: that chain is welded to their presenter and its TV dialogs.
+ * are theirs (data/Watched). It still does not run their controller chain (it is welded to their
+ * presenter and its TV dialogs), so of their recovery when a stream fails it has only its own
+ * copy of one part: a video decoder that gives up is answered by opening the video again a rung
+ * lower (core/StepDown), where their ErrorFixerController drops to 1080p AVC.
  */
 class PhonePlayback(context: Context, private val surface: SurfaceView, private val captions: SubtitleView?, private val listener: Listener, private val cannotPlay: String) : Engine {
     interface Listener {
@@ -55,6 +59,8 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         fun details(next: Card?, channelId: String?)
         /** The parts SponsorBlock marks, in the categories asked for. */
         fun segments(segments: List<Segment>)
+        /** The phone's decoder gave up on [from] ("2160p60"; null: not known); the video is being opened again at [to]. */
+        fun steppedDown(from: String?, to: String)
     }
 
     enum class Kind { VIDEO, AUDIO, CAPTIONS }
@@ -68,6 +74,10 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
     private var askingSegments: Cancel = Cancel.NONE
     private val listed = HashMap<Kind, List<FormatItem>>()
     private val lines = CaptionLines()
+    private var opened: Card? = null
+    private var openedUrl: Pair<String, String?>? = null
+    /** Where the video was when its decoder gave up, to go on from once it is open again; -1 = nowhere. */
+    private var goOnAt = -1L
 
     /** SmartTube's own record of what is playing: what their stores are keyed by. Null before anything was opened. */
     var video: Video? = null
@@ -77,6 +87,7 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
 
     fun open(card: Card) {
         val videoId = card.videoId
+        opened = card; openedUrl = null
         prepare(Watched.video(card))
         asking = SmartTubeData.ask(
             YouTubeServiceManager.instance().mediaItemService.getFormatInfoObserve(videoId),
@@ -121,6 +132,7 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
      */
     fun openUrl(url: String, title: String?) {
         val controller = prepare(Video().also { it.title = title })
+        opened = null; openedUrl = url to title
         live = false
         controller.openUrlList(listOf(url))
         controller.setPlayWhenReady(true)
@@ -204,6 +216,7 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         val format = listed[kind]?.getOrNull(index) ?: return
         controller?.selectFormat(format)
         val settings = PlayerData.instance(app)
+        if (kind == Kind.VIDEO) ceiling = null      // the person asked for this picture: it is tried as asked
         if (kind == Kind.VIDEO && settings.getFormat(FormatItem.TYPE_VIDEO)?.isPreset == true) settings.tempVideoFormat = format else settings.setFormat(format)
         if (kind == Kind.CAPTIONS) { lines.reset(); captions?.setCues(emptyList()) }
     }
@@ -213,6 +226,34 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         val settings = PlayerData.instance(app)
         if (!settings.isSubtitlesPerChannelEnabled) return
         controller?.selectFormat(if (settings.isSubtitlesPerChannelEnabled(channelId)) settings.lastSubtitleFormat else FormatItem.SUBTITLE_NONE)
+    }
+
+    /**
+     * The video decoder gave up: the same video again, one rung under what failed, from where it
+     * was. False when there is no rung left, or nothing to open again; the failure is then shown.
+     */
+    private fun stepDown(said: String): Boolean {
+        val failed = StepDown.read(said) ?: rung(player?.videoFormat?.let { ExoFormatItem.from(it) }) ?: ceiling
+        val next = StepDown.after(failed) ?: return false
+        val at = positionMs.takeIf { it > 0 } ?: goOnAt
+        val card = opened; val url = openedUrl
+        if (card == null && url == null) return false
+        ceiling = next
+        listener.steppedDown(failed?.label, next.label)
+        // Not from inside the engine's own report of the failure: the engine is taken down by opening again.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (opened !== card || openedUrl !== url) return@post       // the person has moved on meanwhile
+            if (card != null) open(card) else openUrl(url!!.first, url.second)
+            goOnAt = at
+        }
+        return true
+    }
+
+    private fun rung(format: FormatItem?): StepDown.Rung? {
+        val height = format?.height ?: return null
+        if (height <= 0) return null
+        val fps = Math.round(format.frameRate).takeIf { it > 0 } ?: 30
+        return StepDown.Rung(height, fps, format.track?.format?.codecs?.startsWith("avc") == true)
     }
 
     fun release() {
@@ -232,18 +273,31 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         override fun onPause() = listener.paused()
         override fun onPlayEnd() = listener.ended()
         override fun onBuffering() = listener.buffering()
-        override fun onEngineError(type: Int, rendererIndex: Int, error: Throwable?) = listener.failed(SmartTubeData.say(error))
+        override fun onEngineError(type: Int, rendererIndex: Int, error: Throwable?) {
+            val said = SmartTubeData.say(error)
+            if ((type == PlayerEventListener.ERROR_TYPE_RENDERER && rendererIndex == PlayerEventListener.RENDERER_INDEX_VIDEO) || StepDown.isDecoder(said)) {
+                if (stepDown(said)) return
+            }
+            listener.failed(said)
+        }
         override fun onSeekEnd() {}
         override fun onSeekPositionChanged(positionMs: Long) {}
         override fun onSpeedChanged(speed: Float) {}
         /** Their VideoStateController.restoreFormats: the remembered quality, sound and captions, before the stream loads. */
         override fun onSourceChanged(item: Video?) {
             val settings = PlayerData.instance(app)
-            controller?.selectFormat(settings.tempVideoFormat ?: settings.getFormat(FormatItem.TYPE_VIDEO))
+            val wanted = settings.tempVideoFormat ?: settings.getFormat(FormatItem.TYPE_VIDEO)
+            // A phone whose decoder gave up on a picture is not sent back to it by the next video.
+            val held = StepDown.held(rung(wanted), ceiling)
+            controller?.selectFormat(if (held != null) ExoFormatItem.fromVideoSpec(held.spec, false) else wanted)
             controller?.selectFormat(settings.getFormat(FormatItem.TYPE_AUDIO))
             controller?.selectFormat(settings.getFormat(FormatItem.TYPE_SUBTITLE))
         }
-        override fun onVideoLoaded(item: Video?) = listener.loaded()
+        override fun onVideoLoaded(item: Video?) {
+            listener.loaded()
+            val at = goOnAt; goOnAt = -1
+            if (at > 0 && !live) controller?.setPositionMs(at)
+        }
         override fun onEngineInitialized() {}
         override fun onEngineReleased() {}
         override fun onTrackChanged(track: FormatItem?) {}
@@ -268,5 +322,14 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         override fun onMetadata(metadata: MediaItemMetadata?) {}
         override fun onInit() {}
         override fun onFinish() {}
+    }
+
+    companion object {
+        /**
+         * The rung this phone's decoder last had to be brought down to, kept while the app runs:
+         * later videos start no higher, until the person picks a picture themselves. Not written
+         * anywhere, so a decoder that was only busy is asked again the next time the app starts.
+         */
+        @Volatile private var ceiling: StepDown.Rung? = null
     }
 }

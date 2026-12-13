@@ -143,7 +143,15 @@ class RoomSync(
             // ("listing rooms/x — 3 folders…") with no subject, so a run
             // over three rooms read as one run that kept restarting. Now
             // each step says which surface it is on.
-            val subject = if (room.kind == "main") "Your record" else "Room \u201C${room.name}\u201D"
+            // A ROOM KEPT INSIDE THE RECORD HAS ITS OWN NAME ON ITS OWN RUN. Its Sync button runs the record's mirror
+            // narrowed to the room's folder (scope), and that run used to announce itself as "Your record": the
+            // person pressed a room's button and watched the record start (Jim, 2026-12-08).
+            val scopedRoom = if (scope != null && room.kind == "main") inPlaceRooms().firstOrNull { recordRoomScope(it.name) == scope } else null
+            val subject = when {
+                scopedRoom != null -> "Room \u201C${scopedRoom.name}\u201D"
+                room.kind == "main" -> "Your record"
+                else -> "Room \u201C${room.name}\u201D"
+            }
             currentOp = "$subject \u2014 starting"
             lastOp = currentOp
             // Deliberately NOT reporting "started" here: most runs now end
@@ -215,6 +223,7 @@ class RoomSync(
                 skipped = result.skipped,
                 digest = digest,
             )
+            if (room.kind == "main" && changedPath == null) stampInPlaceRooms(result, scope, digest)
             if (room.kind == "main") {
                 reportToEumeter(
                     context, true, result.note(), pulled = result.pulled,
@@ -251,12 +260,57 @@ class RoomSync(
                 room.name, ok = false, note = why,
                 tookMs = System.currentTimeMillis() - runningSince,
             )
+            // a run asked of an in-place room that failed is in THAT room's history and on its card too
+            if (scope != null && room.kind == "main") inPlaceRooms().firstOrNull { recordRoomScope(it.name) == scope }?.let { r ->
+                store.addSyncEvent(r.name, ok = false, note = why, tookMs = System.currentTimeMillis() - runningSince)
+                store.putRoom(r.copy(lastSyncNote = "failed: $why"))
+            }
             if (room.kind == "main") reportToEumeter(false, why)
             throw e
         } finally {
             runningSince = 0L
             currentOp = ""
             LOCK.unlock()
+        }
+    }
+
+    /** The shared rooms that are folders inside the record (not mirrors of their own): carried by the record's runs. */
+    private fun inPlaceRooms(): List<EusyncStore.Room> = store.rooms().filter { it.kind != "main" && !it.mirrored }
+
+    /**
+     * A RECORD RUN IS ALSO EVERY IN-PLACE ROOM'S RUN, AND SAYS SO ON THE ROOM
+     * (Jim, 2026-12-08). Each such room is a folder under the record's
+     * rooms/, and every pass of the record, quick or full, exchanges it. But
+     * only a run narrowed to one room stamped that room: its card read "last
+     * carried 6 days ago" while it had crossed minutes before, and its
+     * history stayed empty because every event was filed under the record.
+     *
+     * The time is the last SUCCESSFUL pass that covered the room, moved
+     * anything or not. The history gets a row whenever something of the
+     * room's moved, and for every run asked of the room itself. A run of one
+     * named file (changedPath) covers no room and stamps none.
+     */
+    private fun stampInPlaceRooms(result: MirrorSync.Result, scope: String?, digest: String?) {
+        val now = System.currentTimeMillis()
+        for (r in inPlaceRooms()) {
+            val own = recordRoomScope(r.name)
+            if (scope != null && scope != own && !own.startsWith("$scope/")) continue
+            fun mine(paths: List<String>) = paths.filter { it == own || it.startsWith("$own/") }
+            val pulled = mine(result.pulledPaths); val pushed = mine(result.pushedPaths)
+            val deleted = mine(result.deletedPaths); val conflicts = mine(result.conflictPaths)
+            val moved = pulled.size + pushed.size + deleted.size + conflicts.size
+            val note = com.eumeter.eusync.core.SyncNote.summarise(
+                pulled = pulled.size, pushed = pushed.size, conflicts = conflicts.size, deleted = deleted.size,
+                skipped = moved == 0 && result.skipped, declined = result.declined,
+            )
+            // re-read: the row may have changed while the run was going
+            store.rooms().firstOrNull { it.key == r.key }?.let { store.putRoom(it.copy(lastSyncAt = now, lastSyncNote = note)) }
+            if (moved > 0 || scope == own) store.addSyncEvent(
+                r.name, ok = true, note = note, pulled = pulled, pushed = pushed, deleted = deleted, conflicts = conflicts,
+                tookMs = now - runningSince, skipped = moved == 0 && result.skipped,
+                // the digest names what moved in the whole run: it is this room's only when the run was this room's
+                digest = if (scope == own) digest else null,
+            )
         }
     }
 

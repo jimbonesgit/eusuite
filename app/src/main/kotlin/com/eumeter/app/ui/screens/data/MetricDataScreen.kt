@@ -168,6 +168,7 @@ class MetricDataViewModel @Inject constructor(
             _metric.value = m
             val cfg = runCatching { JSONObject(m.config ?: "{}") }.getOrDefault(JSONObject())
             val semantics = effectiveEntrySemantics(cfg, m.inputType)
+                .let { if (com.eumeter.ui.data.readsAsEvents(it, isDurationLike(m.inputType.toPanelInputType()))) "event" else it }
             val resetMode = effectiveResetMode(cfg, m.inputType)
             _isEvent.value = semantics == "event"
 
@@ -295,19 +296,22 @@ fun MetricDataScreen(
     val isNote      = inputType?.isNoteLike == true
 
     val panelEntries = loaded?.panelEntries.orEmpty()
-    val buckets = remember(m?.id, panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo) {
+    // ONE "now" for the page and for the rows behind its figures: the periods run to now (and a rolling window is
+    // counted back from it), so a bar and the entries it opens must be cut at the same moment.
+    val pageNow = remember(m?.id, panelEntries, grouping) { System.currentTimeMillis() }
+    val buckets = remember(m?.id, panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo, pageNow) {
         // Not before the metric is here: its own grouping is not chosen yet.
         if (m == null) emptyList()
-        else buildBuckets(panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo)
+        else buildBuckets(panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo, pageNow)
     }
     val duration = remember(m?.config, inputType) {
         inputType != null && isDurationLike(inputType.toPanelInputType())
     }
     val isEvent = remember(m?.config, inputType) {
         inputType != null && runCatching {
-            com.eumeter.app.domain.effectiveEntrySemantics(
+            com.eumeter.ui.data.readsAsEvents(com.eumeter.app.domain.effectiveEntrySemantics(
                 org.json.JSONObject(m?.config ?: "{}"), inputType,
-            ) == "event"
+            ), isDurationLike(inputType.toPanelInputType()))
         }.getOrDefault(false)
     }
 
@@ -320,25 +324,14 @@ fun MetricDataScreen(
 
     // Final states: walk oldest→newest; each reset closes a period at the
     // LAST prior save; the newest non-reset tail is the current entry.
-    val noteFinals: List<Pair<MetricEntry, String>> = remember(loaded, m?.config, finalsOnly) {
+    val noteFinals: List<Pair<MetricEntry, String>> = remember(loaded, m?.config, finalsOnly, periodInfo) {
         if (!finalsOnly || loaded == null) emptyList() else {
-            val cfg2 = runCatching { org.json.JSONObject(m?.config ?: "{}") }.getOrDefault(org.json.JSONObject())
-            val anchor2    = cfg2.optString("periodResetAnchor", "").ifBlank { null }
-            val rollingMs2 = cfg2.optDouble("periodHours", Double.NaN)
-                .takeIf { !it.isNaN() }?.let { (it * 3_600_000.0).toLong() }
+            // one rule for the phone and the desktop (ui-core finalStates): periods by the entry's own clock
             val ordered = (loaded.entries + loaded.resets).filter { !it.isSummary }.sortedBy { it.timestamp }
-            buildList {
-                var lastEntry: MetricEntry? = null
-                for (e in ordered) {
-                    if (e.isReset) {
-                        lastEntry?.takeIf { !it.valueText.isNullOrBlank() }?.let { fin ->
-                            add(fin to com.eumeter.ui.time.periodLabelFor(anchor2, rollingMs2, e.timestamp))
-                        }
-                        lastEntry = null
-                    } else lastEntry = e
-                }
-                lastEntry?.takeIf { !it.valueText.isNullOrBlank() }?.let { add(it to "current") }
-            }.asReversed()
+            com.eumeter.ui.time.finalStates(
+                ordered, { it.timestamp }, { it.tzOffsetMin }, { it.isReset }, { !it.valueText.isNullOrBlank() },
+                periodInfo.anchor, periodInfo.rollingWindowMs,
+            )
         }
     }
     val shown = remember(noteFinals, entries, finalsOnly) {
@@ -362,13 +355,15 @@ fun MetricDataScreen(
         isAlarm = isAlarm, isNumeric = isNumeric, isBool = isBool,
         isTextual = isTextual, grouping = grouping, isEvent = isEvent,
     )
+    // The goal is judged only where a bar is the goal's own period (goalJudgedIn); the header still names it.
+    val judged = com.eumeter.ui.data.goalJudgedIn(goal, isEvent, grouping, periodInfo)
     var figure by remember(m?.id) { mutableStateOf<DataFigure?>(null) }
     // Kept across the visit to the entries, so Back lands where the tap was.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val shownFigure = figure
     if (shownFigure != null && m != null) {
-        val behind = remember(shownFigure, view, panelEntries, grouping, agg, goal, duration, dayOffsetMs, weekStartDay, periodInfo) {
-            dataBehind(shownFigure, DataBehindInput(view, panelEntries, grouping, agg, goal, duration, dayOffsetMs, weekStartDay, periodInfo))
+        val behind = remember(shownFigure, view, panelEntries, grouping, agg, judged, duration, dayOffsetMs, weekStartDay, periodInfo, pageNow) {
+            dataBehind(shownFigure, DataBehindInput(view, panelEntries, grouping, agg, judged, duration, dayOffsetMs, weekStartDay, periodInfo, pageNow))
         }
         val tzIds = remember(entries) { entries.associate { it.id to it.tzId } }
         DataBehindPage(
@@ -533,10 +528,12 @@ fun MetricDataScreen(
                     entries = panelEntries,
                     buckets = buckets,
                     agg = agg,
-                    goal = goal,
+                    goal = judged,
                     unit = m.unit,
                     duration = duration,
                     onFigure = { figure = it },
+                    period = periodInfo,
+                    note = com.eumeter.ui.data.goalNotJudgedNote(goal, judged, periodInfo),
                 )
 
                 Spacer(Modifier.height(14.dp))

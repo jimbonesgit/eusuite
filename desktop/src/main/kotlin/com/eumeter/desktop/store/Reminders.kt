@@ -37,11 +37,17 @@ class ReminderTicker(
     /** A reminder is about to notify: (metric id, firing uid) — its panels'
      *  dot (DesktopNotifs). */
     private val onShown: (Long, String) -> Unit = DesktopNotifs::fired,
+    /** An alarm is about to notify: (metric id, the ring's instant). Its
+     *  note is taken down again once the ring is dealt with elsewhere. */
+    private val onAlarmShown: (Long, Long) -> Unit = DesktopNotifs::alarmFired,
 ) {
 
     private companion object {
         /** An alarm ring older than this at tick time is not announced. */
         const val ALARM_STALE_MS = 10 * 60_000L
+        /** The phone stamps a ring's entry with the moment it fired, which
+         *  can sit a little either side of the scheduled instant. */
+        const val RING_SLACK_MS = 60_000L
         /** A reminder moment further behind the tick than this was MISSED
          *  here (the laptop slept, eumeter was closed) — see [waiting]. */
         const val LATE_MS = 2 * 60_000L
@@ -222,6 +228,7 @@ class ReminderTicker(
     fun tickAlarms(from: Long, to: Long): Int {
         var fired = 0
         com.eumeter.ui.time.DayStart.set(RecordSettings.dayChangeTime(store))
+        com.eumeter.ui.time.DayStart.setWeekStart(RecordSettings.weekStartDay(store))
         store.rows(T.METRICS)
             .filter { it.isLive && !it.optBoolean("isArchived") && it.optString("inputType") == "ALARM" }
             .forEach { metric ->
@@ -242,8 +249,12 @@ class ReminderTicker(
                 if (to - latest > ALARM_STALE_MS) return@forEach
                 val name = metric.optString("name")
                 val title = com.eumeter.ui.time.alarmMessage(config) ?: name.ifBlank { "Alarm" }
-                notify(title, "Alarm · ${fmt.format(Date(latest))}", icon = "alarm-clock")
-                fired++
+                // Turned off on the phone already, and that is here: nothing to say.
+                if (!ringSettled(metric, latest)) {
+                    onAlarmShown(metric.optLong("id"), latest)
+                    notify(title, "Alarm · ${fmt.format(Date(latest))}", icon = "alarm-clock")
+                    fired++
+                }
                 // A ONE-OFF STANDS DOWN ONCE IT HAS RUNG — the phone's rule
                 // (AlarmEngine.onFired), now kept here too. Without it a
                 // desktop that never heard back from the phone showed the
@@ -260,6 +271,28 @@ class ReminderTicker(
                 }
             }
         return fired
+    }
+
+    /** The phone's word on the ring at [ringAt] is in the record: its one
+     *  entry (off, missed, did not ring), written when the ring ended. */
+    private fun ringSettled(metric: JSONObject, ringAt: Long): Boolean =
+        store.entriesOf(metric.optString("uid")).any {
+            !it.optBoolean("isReset") && !it.optBoolean("isSummary") && it.optLong("timestamp") >= ringAt - RING_SLACK_MS
+        }
+
+    /**
+     * The alarms whose note here is DONE WITH ELSEWHERE: of the ones showing
+     * ([shown]: metric id → the ring's instant), those whose ring the phone
+     * has since written down (turned off, or written off as missed) and
+     * synced in, and those whose alarm is gone, archived or switched off.
+     * Before, an alarm's note stayed up on the desktop however long ago it
+     * was cleared on the phone: only reminders were looked at (Jim,
+     * 2026-12-09).
+     */
+    fun alarmsAnsweredElsewhere(shown: Map<Long, Long>): List<Long> = shown.mapNotNull { (metricId, ringAt) ->
+        val metric = store.rows(T.METRICS).firstOrNull { it.optLong("id") == metricId }
+        val gone = metric == null || !metric.isLive || metric.optBoolean("isArchived") || metric.optString("inputType") != "ALARM"
+        metricId.takeIf { gone || ringSettled(metric!!, ringAt) }
     }
 
     /** The system's own notification — native chrome, native sound rules.

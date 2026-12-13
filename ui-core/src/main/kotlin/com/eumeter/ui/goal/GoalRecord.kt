@@ -142,7 +142,9 @@ object SimpleGoal {
                 }
             type == PanelInputType.BOOLEAN -> when {
                 cfg.has("goalFrequencyCount") -> cfg.optInt("goalFrequencyCount", 0).takeIf { it > 0 }?.let {
-                    "${GoalEnglish.yn(cfg.optBoolean("goalFrequencyTarget", true))} in at least $it ${if (it == 1) "period" else "periods"}".tail(w)
+                    // a metric with no reset has no periods: more than one is counted in days (FrequencyPeriods.kt; 2026-12-08, second pass)
+                    if (it > 1 && effectiveResetMode(cfg, type) == "none") "${GoalEnglish.yn(cfg.optBoolean("goalFrequencyTarget", true))} on at least $it days".tail(w)
+                    else "${GoalEnglish.yn(cfg.optBoolean("goalFrequencyTarget", true))} in at least $it ${if (it == 1) "period" else "periods"}".tail(w)
                 }
                 cfg.has("goalCount") -> cfg.optInt("goalCount", 0).takeIf { it > 0 }?.let { "Logged at least ${times(it)}".tail(w) }
                 cfg.opt("goalValue") is Boolean -> "Latest entry is ${GoalEnglish.yn(cfg.optBoolean("goalValue", true))}".tail(w)
@@ -236,7 +238,7 @@ object TileRule {
 // ── Met right now ───────────────────────────────────────────────────────────
 
 /** The engine dims a goal met over its window but not yet this period; the same factor as the tiles'. */
-private const val DIM = 0.85f
+private const val DIM = com.eumeter.ui.model.GOAL_DIM
 
 object GoalNow {
 

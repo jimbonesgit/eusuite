@@ -104,7 +104,7 @@ class GoalBuilderPreviewTest {
     private fun shot(name: String, w: Int, h: Int, dialect: PointerDialect = PointerDialect.Touch, content: @Composable () -> Unit) {
         val scene = ImageComposeScene(width = 2 * w, height = 2 * h, density = Density(2f)) { Framed(dialect, content) }
         try {
-            scene.render(0); scene.render(400_000_000L)
+            scene.render(0).close(); scene.render(400_000_000L).close()
             save(scene, name, 800_000_000L)
         } finally { scene.close() }
     }
@@ -163,7 +163,7 @@ class GoalBuilderPreviewTest {
             val end = System.currentTimeMillis() + ms
             while (System.currentTimeMillis() < end) {
                 nowMs = System.currentTimeMillis() - t0
-                scene.render(nowMs * 1_000_000L)
+                scene.render(nowMs * 1_000_000L).close()
                 Thread.sleep(4)
             }
         }

@@ -114,7 +114,11 @@ data class MetricFact(
          * its state now, resets included (ui-core HomeRules.liveEntry: a
          * reset IS the current state); today's are those in [dayStart, dayEnd).
          */
-        fun of(entries: Iterable<Entry>, dayStart: Long, dayEnd: Long): MetricFact {
+        fun of(
+            entries: Iterable<Entry>, dayStart: Long, dayEnd: Long,
+            /** The metric's config and stored type name, and the instant judged: with them a value its reset has cleared reads CLEARED. */
+            config: String? = null, typeName: String? = null, at: Long? = null,
+        ): MetricFact {
             var newest: Entry? = null
             var total = 0.0; var count = 0
             for (e in entries) {
@@ -123,7 +127,15 @@ data class MetricFact(
                 if (!e.isReset && e.at >= dayStart && e.at < dayEnd) { total += e.numeric ?: e.int?.toDouble() ?: 0.0; count++ }
             }
             val n = newest ?: return NONE
-            return if (n.isReset) MetricFact(State.CLEARED, todayTotal = total, todayCount = count)
+            // A RESET CLEARS THE VALUE WHETHER OR NOT ITS ROW IS WRITTEN YET. A rolling reset never writes a row and a
+            // fixed one is written when the app next looks, so "is yes" stayed TRUE for days after the tile had gone
+            // empty, and a routine ran on it (audit, 2026-12-07). The reset is worked out from the metric's own period.
+            val lapsed = at != null && config != null && typeName != null && runCatching {
+                val type = com.eumeter.ui.model.PanelInputType.valueOf(typeName)
+                val mode = com.eumeter.ui.model.effectiveResetMode(org.json.JSONObject(config), type)
+                com.eumeter.ui.data.standsUntil(n.at, com.eumeter.ui.data.periodInfoOf(config, mode)) <= at
+            }.getOrDefault(false)
+            return if (n.isReset || lapsed) MetricFact(State.CLEARED, todayTotal = total, todayCount = count)
             else MetricFact(State.VALUE, n.bool, n.numeric ?: n.int?.toDouble(), total, count)
         }
     }

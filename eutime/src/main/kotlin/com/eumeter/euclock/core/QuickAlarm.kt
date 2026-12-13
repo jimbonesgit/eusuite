@@ -78,10 +78,18 @@ object QuickAlarm {
     }
 
     /** "Rings in 9 h 12 min" — the word after the save. Rounded UP to the minute, so "in 1 min" is never already past. */
-    fun ringsIn(at: Long, now: Long): String {
+    fun ringsIn(at: Long, now: Long): String = "Rings in " + gap(at, now)
+
+    /**
+     * HOW LONG UNTIL [at], in words, ONE RULE (2026-12-08, second pass): rounded UP to the minute, which is
+     * the sum a person does from the clock (23:58 to 07:30 is 7 h 32 min, whatever the seconds). "Next:" on
+     * the Clock tab rounded DOWN, so it said "in 7 h 31 min" for the alarm the save had just said "Rings in
+     * 7 h 32 min" of; both now say this.
+     */
+    fun gap(at: Long, now: Long): String {
         val mins = ((at - now + 59_999L) / 60_000L).coerceAtLeast(0L)
         val d = mins / 1440; val h = (mins % 1440) / 60; val m = mins % 60
-        return "Rings in " + when {
+        return when {
             d > 0 -> "$d d $h h"
             h > 0 -> "$h h $m min"
             m > 0 -> "$m min"

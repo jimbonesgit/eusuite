@@ -13,12 +13,17 @@ import com.eumeter.seam.EuOffers
  *    keeps it AND "Let eumeter record these" is on. arg = "from..to" (epoch ms);
  *  - `backup` / `restore` for eusafe's sealed backups (EuBackup);
  *  - `switches` / `switch` — its switches for eumeter's "What is recorded"
- *    (WeatherSwitches; eumeter alone, EuSwitches checks the caller).
+ *    (WeatherSwitches; eumeter alone, EuSwitches checks the caller);
+ *  - `triggers` — for eumeter's routines (docs/ROUTINES.md §11.1b): the
+ *    notices it already tells (rain within two hours, frost tonight, a
+ *    weather to look out for beginning), answered to eumeter alone. A
+ *    firing is sent when a notice is told (Background.kt Telling) and only
+ *    while a routine uses it; it carries no place and no forecast.
  */
 class FamilyOffers : EuOffers {
     override fun offers(ctx: Context): List<String> {
         val s = Store(ctx)
-        return EuCarry.offers(ctx) + com.eumeter.seam.EuSwitches.OPS + if (s.keepingHistory && s.offeringHistory) listOf("use") else emptyList()
+        return EuCarry.offers(ctx) + com.eumeter.seam.EuSwitches.OPS + com.eumeter.common.FamilyTriggers.OP_OFFER + if (s.keepingHistory && s.offeringHistory) listOf("use") else emptyList()
     }
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
@@ -26,6 +31,9 @@ class FamilyOffers : EuOffers {
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
         if (method in com.eumeter.seam.EuSwitches.OPS)
             return com.eumeter.seam.EuSwitches.answer(method, arg, caller, WeatherSwitches.offers(liveStore(ctx), phone = true))
+        if (method == com.eumeter.common.FamilyTriggers.OP_OFFER) return com.eumeter.seam.EuTriggers.answerOffer(
+            com.eumeter.euweather.core.WeatherTriggerOffers.offers("this phone", liveStore(ctx).conditions), caller,
+        )
         if (method != "use") return EuCarry.answer(ctx, method, arg, extras, caller)
         val s = Store(ctx)
         if (!s.keepingHistory || !s.offeringHistory) return null
