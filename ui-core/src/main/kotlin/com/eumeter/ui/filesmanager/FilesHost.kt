@@ -15,6 +15,11 @@ import com.eumeter.ui.files.core.Inventory
  * the implementation, so the screens follow it.
  */
 interface FilesHost {
+    /**
+     * What kind a file of this [name] is, as THIS device's own table says (the listing's answer): a file met
+     * outside a listing (pinned, starred) must be the same kind there, or it opens with another program.
+     */
+    fun mimeOf(name: String): String? = java.net.URLConnection.guessContentTypeFromName(name)
     val deviceId: String
     val deviceName: String
     /** "phone" / "computer", for words like "only on this phone". */

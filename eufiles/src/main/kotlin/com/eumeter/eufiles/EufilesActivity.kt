@@ -274,6 +274,7 @@ class EufilesActivity : ComponentActivity() {
     }
 
     private inner class AndroidHost : FilesHost {
+        override fun mimeOf(name: String): String? = PhoneStorage.mimeOf(name)
         override val canPutOnHome: Boolean get() = com.eumeter.seam.EuPin.supported(this@EufilesActivity)
         override fun putOnHome(loc: com.eumeter.ui.filesmanager.Loc, label: String) {
             com.eumeter.seam.EuPin.request(this@EufilesActivity, com.eumeter.ui.filesmanager.FolderLinks.of(loc, label), label, R.mipmap.ic_launcher)

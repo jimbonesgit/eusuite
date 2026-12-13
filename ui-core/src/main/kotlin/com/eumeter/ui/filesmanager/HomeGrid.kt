@@ -115,7 +115,7 @@ private fun ArrangeHomeFace(k: String, c: FolderLayout.Cell, title: String, heig
  */
 @Composable
 internal fun HomePin(lib: FilesHost, pin: Bookmark, rows: Int, onBrowse: (Loc) -> Unit, onNewTab: ((Loc) -> Unit)? = null) {
-    val item = Item(pin.loc, pin.label, pin.isDir, mime = if (pin.isDir) null else java.net.URLConnection.guessContentTypeFromName(pin.label))
+    val item = Item(pin.loc, pin.label, pin.isDir, mime = if (pin.isDir) null else lib.mimeOf(pin.label))
     val newTab by rememberUpdatedState(onNewTab)
     val h = GRID_ROW * rows + GRID_GAP * (rows - 1)
     BoxWithConstraints(Modifier.fillMaxWidth().height(h + GRID_GAP).padding(GRID_GAP / 2).clip(MaterialTheme.shapes.medium)

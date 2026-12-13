@@ -425,7 +425,8 @@ class SettingsDataStore @Inject constructor(
         val legacy = context.dataStore.data.map { it[installIdKey] }.first()
         val id = legacy ?: java.util.UUID.randomUUID().toString()
         val persisted = runCatching {
-            f.writeText(id)
+            // whole and on the disk before it is trusted: a torn id read back blank, and the phone became a new device
+            com.eumeter.common.SafeFile.writeText(f, id)
             f.readText().trim() == id
         }.getOrDefault(false)
         if (persisted) {

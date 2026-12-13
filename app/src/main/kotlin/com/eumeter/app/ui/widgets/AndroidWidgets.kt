@@ -470,7 +470,7 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
     private fun writeCachedApps(list: List<LaunchableApp>) = runCatching {
         val arr = org.json.JSONArray()
         list.forEach { arr.put(org.json.JSONObject().put("p", it.packageName).put("l", it.label)) }
-        appsFile.writeText(arr.toString())
+        com.eumeter.common.SafeFile.writeText(appsFile, arr.toString())
     }
 
     /** What this phone does with [kind] by itself, without a link. */

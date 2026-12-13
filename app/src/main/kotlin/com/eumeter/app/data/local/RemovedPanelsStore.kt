@@ -41,7 +41,8 @@ class RemovedPanelsStore @Inject constructor(@ApplicationContext context: Contex
         // Tombstones and old rows fall off after twice the shelf life, once every device has had time to see them.
         val kept = list.filter { now - it.optLong("removedAt", it.optLong("updatedAt")) < 2 * LayoutDiff.KEEP_MS }
         _rows.value = kept
-        runCatching { file.writeText(JSONArray().apply { kept.forEach { put(it) } }.toString()) }
+        // whole or not at all: a torn file read back as an empty list, and every removed tile's row was gone
+        runCatching { com.eumeter.common.SafeFile.writeText(file, JSONArray().apply { kept.forEach { put(it) } }.toString()) }
     }
 
     /** Rows this device's diff produced; the same loss seen twice within a day is kept once. */
@@ -82,5 +83,5 @@ class RemovedPanelsStore @Inject constructor(@ApplicationContext context: Contex
     fun exportRows(): JSONArray = JSONArray().apply { _rows.value.forEach { put(it) } }
 
     fun lastLayout(): JSONObject? = runCatching { JSONObject(layoutFile.readText()) }.getOrNull()
-    fun setLastLayout(row: JSONObject) { runCatching { layoutFile.writeText(row.toString()) } }
+    fun setLastLayout(row: JSONObject) { runCatching { com.eumeter.common.SafeFile.writeText(layoutFile, row.toString()) } }
 }

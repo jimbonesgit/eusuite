@@ -21,7 +21,10 @@ import java.nio.file.StandardOpenOption
 class PathSource(val file: File) : FileSource {
     override val name: String get() = file.name
     /** What the system calls this kind (shared-mime-info, by name and first bytes); the viewers go by the name when it says nothing. */
-    override val mime: String? by lazy { runCatching { Files.probeContentType(file.toPath()) }.getOrNull() }
+    override val mime: String? by lazy {
+        // the family's one table first (the kind eufiles and the desktop itself give this name); Java's own knows fewer
+        runCatching { com.eumeter.desk.MimeTable.system.of(file.name) }.getOrNull() ?: runCatching { Files.probeContentType(file.toPath()) }.getOrNull()
+    }
     override val size: Long? get() = file.length().takeIf { file.isFile }
 
     /** The path the person sees and copies. */

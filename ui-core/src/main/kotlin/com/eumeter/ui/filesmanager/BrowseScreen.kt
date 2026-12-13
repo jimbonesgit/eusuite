@@ -1888,7 +1888,7 @@ internal fun StarredScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
         item { TopBar("Starred", null, onBack = onBack) { MenuDoor(onMenu) } }
         if (prefs.starred.isEmpty()) item { Quiet("Nothing starred. A file's or folder's ⋮ › Star keeps it here, one tap away.") }
         itemsIndexed(prefs.starred.reversed(), key = { _, b -> b.loc.root + "|" + b.loc.path }) { _, b ->
-            val i = Item(b.loc, b.label, b.isDir, mime = if (b.isDir) null else java.net.URLConnection.guessContentTypeFromName(b.label))
+            val i = Item(b.loc, b.label, b.isDir, mime = if (b.isDir) null else lib.mimeOf(b.label))
             val menu = remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().then(if (keyOf(i) == chosen) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
                 .onRightClick { menu.value = true }.clickable {

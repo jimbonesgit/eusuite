@@ -244,7 +244,9 @@ class NearbyDesk(
             val f = File(p)
             if (!f.isFile) { problems += "${f.name}: not a file."; continue }
             if (f.length() > LinkFrames.FILE_CAP) { problems += "${f.name}: larger than 50 MB."; continue }
-            val mime = runCatching { java.nio.file.Files.probeContentType(f.toPath()) }.getOrNull() ?: "application/octet-stream"
+            // the family's one table first, so the phone is told the kind this computer itself gives the file
+            val mime = runCatching { com.eumeter.desk.MimeTable.system.of(f.name) }.getOrNull()
+                ?: runCatching { java.nio.file.Files.probeContentType(f.toPath()) }.getOrNull() ?: "application/octet-stream"
             session.sendFile(f.inputStream(), f.name, mime)?.let { problems += "${f.name}: $it" }
         }
         return problems.takeIf { it.isNotEmpty() }?.joinToString(" ")

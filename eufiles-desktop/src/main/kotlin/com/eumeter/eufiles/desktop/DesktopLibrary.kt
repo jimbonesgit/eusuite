@@ -313,6 +313,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
 
     private fun mimeOf(f: File): String? = MimeTable.system.of(f.name)
+    override fun mimeOf(name: String): String? = MimeTable.system.of(name)
     private fun attrsOf(f: File, follow: Boolean = false): java.nio.file.attribute.BasicFileAttributes? = runCatching {
         if (follow) Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
         else Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
