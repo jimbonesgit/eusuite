@@ -227,6 +227,10 @@ change is Jim's call).
   arrows (an editable `<div>` in a chrome document gets none of a web editor's keys; the window's own took them, Ctrl+U
   the mail's source). EumailCompose.sys.mjs `formatKey`: Ctrl/⌘ + B I U, K (link), \\ (remove formatting), Z / Shift+Z / Y,
   Shift+7 8 9 (numbered, bulleted, quote), only with the keyboard in the text; the buttons' tips name them. compose_test.py.
+- **A paste keeps its form, not the page's dress** (2026-12-13): EumailCompose.sys.mjs `cleanPaste` / `undress`: text pasted
+  from a web page keeps bold, links and lists and drops colours, grounds, typefaces and sizes (black text pasted into the
+  dark composer could not be read, and the composer has no tool for those). Ctrl+Shift+V and pasted files stay Gecko's.
+  Pref `eumail.compose.cleanPaste`, the gear's "Pasted text drops the page's colours and typefaces". compose_test.py.
 - **A lent window's size is never its own** (2026-12-02, docs/SHARED_TABS.md §26): while lent, `EumailTabs.keepOwn` takes
   `screenX screenY width height sizemode` out of the main window's `persist`, so Thunderbird neither saves the tab's size
   as eumail's own (before: eumail remembering "maximised" was left "normal, 952×652" after one lending) nor, born for a tab

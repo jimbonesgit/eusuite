@@ -319,6 +319,7 @@ class Pane {
     });
     for (const input of [this.toIn, this.ccIn, this.bccIn]) suggest(this, input);
     caretKeys(this.editor);
+    cleanPaste(this);
     for (const n of [this.editor, this.subjectIn]) n.addEventListener("contextmenu", ev => { try { textMenu(this, n, ev); } catch (e) { H.report("text menu", e); } });
     this.laterBtn.hidden = !H.pref(P.later, true);
   }
@@ -1287,6 +1288,42 @@ function caretBox(sel, doc) {
     if (r) return r;
   }
   return null;
+}
+
+/**
+ * Text pasted from a web page keeps its form (bold, links, lists) and drops the page's dress: its colours, grounds,
+ * typefaces and sizes. The composer has no tool for those, so they could only arrive by a paste: black text pasted
+ * into the dark composer was unreadable while writing, and went out as black-on-nothing to a reader in the dark.
+ * Ctrl+Shift+V (the words alone) and pasted files are Gecko's own. `eumail.compose.cleanPaste` false: as pasted.
+ */
+export function undress(html, win) {
+  const d = new win.DOMParser().parseFromString(sanitize(html), "text/html");
+  for (const n of d.body.querySelectorAll("*")) {
+    for (const a of ["color", "bgcolor", "face", "size", "class", "id"]) n.removeAttribute(a);
+    if (n.style && n.getAttribute("style") != null) {
+      for (const k of ["color", "background", "background-color", "background-image", "font-family", "font-size", "font", "line-height", "-webkit-text-fill-color"]) n.style.removeProperty(k);
+      if (!n.getAttribute("style")?.trim()) n.removeAttribute("style");
+    }
+  }
+  return d.body.innerHTML;
+}
+function cleanPaste(pane) {
+  const ed = pane.editor;
+  let plain = false; // Ctrl+Shift+V: the same paste event, without the form
+  ed.addEventListener("keydown", ev => { if ((ev.key || "").toLowerCase() == "v") plain = ev.shiftKey; }, true);
+  ed.addEventListener("paste", ev => {
+    const words = plain; plain = false;
+    if (words || ev.defaultPrevented || !Services.prefs.getBoolPref("eumail.compose.cleanPaste", true)) return;
+    let html = "";
+    try { html = ev.clipboardData?.getData("text/html") || ""; } catch (e) { return; }
+    if (!html) return;
+    let clean;
+    try { clean = undress(html, pane.win); } catch (e) { return; } // Gecko's own paste then
+    if (!clean) return;
+    ev.preventDefault();
+    pane.doc.execCommand("insertHTML", false, clean);
+    pane.changed();
+  });
 }
 
 /** The format a key asks for in the text (Ctrl or ⌘ held), by the letter typed, Caps Lock or not; Gmail's keys for the rest. */

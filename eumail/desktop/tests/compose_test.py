@@ -97,8 +97,8 @@ def main():
     check("Ctrl+X, Ctrl+V cut and paste; Ctrl+Backspace and Ctrl+Delete take a word; Ctrl+Z gives it back",
           k.get("cut") == " line" and k.get("paste") == "first line" and k.get("wordBack") == " line" and k.get("undoType") == "first line"
           and k.get("wordDel") == "first" and k.get("end") == "first line" and k.get("focus") is True, k)
-    check("Ctrl+V keeps what a web page gave; Ctrl+Shift+V pastes the words alone; undo takes either back",
-          "<b" in (k.get("richPaste") or "") and k.get("plainPaste") == "PASTEDfirst line" and k.get("afterPaste") == "first line", k)
+    check("Ctrl+V keeps a web page's form without its colours and typeface; Ctrl+Shift+V pastes the words alone; undo takes either back",
+          "<b" in (k.get("richPaste") or "") and "color" not in (k.get("richPaste") or "") and "Comic" not in (k.get("richPaste") or "") and k.get("plainPaste") == "PASTEDfirst line" and k.get("afterPaste") == "first line", k)
     sc = e.get("scroll") or {}
     check("the long text scrolls", sc.get("scrolls") is True, sc)
     check("an arrow with the caret in sight leaves the scroll alone", sc.get("moved") and all(m == 0 for m in sc["moved"]), sc.get("moved"))
