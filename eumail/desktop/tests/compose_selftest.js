@@ -134,6 +134,20 @@
         ctrl("Delete"); ed.keys.wordDel = p.editor.firstChild.textContent;
         ctrl("z"); ed.keys.focus = still();
         ed.keys.end = p.editor.firstChild.textContent;
+        // text copied from a web page: Ctrl+V keeps its form, Ctrl+Shift+V pastes the words alone
+        try {
+          var tr = Cc["@mozilla.org/widget/transferable;1"].createInstance(Ci.nsITransferable); tr.init(null);
+          var str = function (v) { var x = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString); x.data = v; return x; };
+          tr.addDataFlavor("text/html"); tr.setTransferData("text/html", str('<b style="color:#000;font-family:Comic Sans MS">PASTED</b>'));
+          tr.addDataFlavor("text/plain"); tr.setTransferData("text/plain", str("PASTED"));
+          Services.clipboard.setData(tr, null, Services.clipboard.kGlobalClipboard);
+          sel.collapse(p.editor.firstChild.firstChild, 0);
+          ctrl("v"); ed.keys.richPaste = p.editor.firstChild.innerHTML.slice(0, 160);
+          ctrl("z");
+          sel.collapse(p.editor.firstChild.firstChild, 0);
+          ctrl("V", true); ed.keys.plainPaste = p.editor.firstChild.innerHTML.slice(0, 160);
+          ctrl("z"); ed.keys.afterPaste = p.editor.firstChild.textContent;
+        } catch (e) { ed.keys.pasteError = String(e); }
         ed.focusAll = still();
         // a long text with empty lines, scrolled to its middle: an arrow with the caret in sight never moves the scroll
         // (an empty line's caret has no box; Jim 2026-12-04), one that takes the caret out of sight follows it
