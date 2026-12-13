@@ -194,4 +194,15 @@ class TextPiecesRulingTest {
         assertEquals(0, TextPieces.unresolvedCount(TextPieces.keepMerged(pieces)))
         assertEquals(0, TextPieces.unresolvedCount(TextPieces.keepOnly(pieces, TextPieces.Side.THEIRS)))
     }
+
+    @Test fun `two versions of a very long note are split without a table of the whole note`() {
+        // 30 000 lines each: lines x lines would be 900 million cells (3.6 GB)
+        val mine = (1..30_000).map { "line $it" }.toMutableList().also { it[15_000] = "mine here" }
+        val theirs = (1..30_000).map { "line $it" }.toMutableList().also { it[15_000] = "theirs here"; it += "one more" }
+        val pieces = TextPieces.of(mine.joinToString("\n"), theirs.joinToString("\n"))
+        assertEquals(mine.joinToString("\n"), TextPieces.apply(TextPieces.keepOnly(pieces, TextPieces.Side.MINE)))
+        assertEquals(theirs.joinToString("\n"), TextPieces.apply(TextPieces.keepOnly(pieces, TextPieces.Side.THEIRS)))
+        // what differs is itself too long to compare line by line here: shown as each side's whole, nothing lost
+        assertEquals(2, TextPieces.decisionCount(pieces))
+    }
 }

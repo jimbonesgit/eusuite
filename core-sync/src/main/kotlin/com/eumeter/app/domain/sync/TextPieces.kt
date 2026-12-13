@@ -246,27 +246,11 @@ object TextPieces {
 
     private fun lines(n: Int) = if (n == 1) "1 line" else "$n lines"
 
-    private fun lcsPairs(a: List<String>, b: List<String>): List<Pair<Int, Int>> {
-        if (a.isEmpty() || b.isEmpty()) return emptyList()
-        val n = a.size
-        val m = b.size
-        val dp = Array(n + 1) { IntArray(m + 1) }
-        for (i in n - 1 downTo 0) {
-            for (j in m - 1 downTo 0) {
-                dp[i][j] = if (a[i] == b[j]) dp[i + 1][j + 1] + 1
-                else maxOf(dp[i + 1][j], dp[i][j + 1])
-            }
-        }
-        val out = mutableListOf<Pair<Int, Int>>()
-        var i = 0
-        var j = 0
-        while (i < n && j < m) {
-            when {
-                a[i] == b[j] -> { out += i to j; i++; j++ }
-                dp[i + 1][j] >= dp[i][j + 1] -> i++
-                else -> j++
-            }
-        }
-        return out
-    }
+    /**
+     * TextMerge's own comparison, not a second copy of it: this one still
+     * built a table of lines × lines of the WHOLE note after TextMerge's was
+     * made to hold only what differs (2026-12-13), so the two-way view of a
+     * very long note ended out of memory where the merge no longer did.
+     */
+    private fun lcsPairs(a: List<String>, b: List<String>): List<Pair<Int, Int>> = TextMerge.lcsPairs(a, b)
 }

@@ -289,7 +289,7 @@ object TextMerge {
      * person is shown both and picks, which is slower for them and loses
      * nothing.
      */
-    private fun lcsPairs(a: List<String>, b: List<String>): List<Pair<Int, Int>> {
+    internal fun lcsPairs(a: List<String>, b: List<String>): List<Pair<Int, Int>> {
         if (a.isEmpty() || b.isEmpty()) return emptyList()
         var head = 0
         while (head < a.size && head < b.size && a[head] == b[head]) head++

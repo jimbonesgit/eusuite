@@ -170,12 +170,30 @@ class Store(private val host: BooksHost, deviceName: String) {
     /** The newest place per device for [book] (this device's included). */
     fun places(book: String): List<Place> =
         placesDir.listFiles { f -> f.name.endsWith(".jsonl") }.orEmpty().mapNotNull { f ->
-            runCatching { f.readLines() }.getOrDefault(emptyList()).asReversed().firstNotNullOfOrNull { l ->
-                runCatching { JSONObject(l) }.getOrNull()?.takeIf { it.optString("book") == book }?.let {
-                    Place(book, it.optInt("chapter"), it.optInt("offset"), it.optInt("percent"), it.optLong("at"), it.optString("device"), it.optString("name"))
-                }
+            // by the time in the line, not its place in the file (core/Places)
+            com.eumeter.eubooks.core.Places.newest(runCatching { f.readLines() }.getOrDefault(emptyList()), book)?.let {
+                Place(book, it.optInt("chapter"), it.optInt("offset"), it.optInt("percent"), it.optLong("at"), it.optString("device"), it.optString("name"))
             }
         }
+
+    /**
+     * This device's own places file made small when it has grown long: a line
+     * was added at every page turned and none ever went, and the whole file is
+     * read each time a place is asked for. Only this device's file (another
+     * device's is never written here); each book's newest place is kept.
+     */
+    private fun compactPlaces() {
+        runCatching {
+            val f = File(placesDir, "$deviceId.jsonl")
+            if (!f.isFile) return
+            val lines = f.readLines()
+            if (lines.size <= com.eumeter.eubooks.core.Places.COMPACT_OVER_LINES) return
+            val small = com.eumeter.eubooks.core.Places.compact(lines)
+            if (small.size < lines.size) SafeFile.writeText(f, small.joinToString("\n", postfix = "\n"))
+        }
+    }
+
+    init { compactPlaces() }
 
     fun myPlace(book: String): Place? = places(book).firstOrNull { it.device == deviceId }
 
