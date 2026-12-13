@@ -117,4 +117,19 @@ class MidWalkLocalChangeTest {
         assertEquals(2, r.pulled)
         assertEquals(1, r.deleted)
     }
+
+    @Test fun `what a killed write left behind is never sent as a file`() {
+        File(dir, "plan.txt").writeText("v1")
+        File(dir, "plan.txt.part").writeText("v")          // a write cut short
+        File(dir, ".notes.json.part").writeText("{")       // SafeFile's
+        walk()
+        assertEquals(setOf("plan.txt"), remote.files.keys)
+
+        // …and one already in the folder (sent by an older eusync) is not brought here
+        remote.files["old.json.part"] = "x".toByteArray()
+        walk()
+        assertEquals(null, text("old.json.part"))
+        assertEquals("v", text("plan.txt.part"))
+        assertEquals("v1", text("plan.txt"))
+    }
 }

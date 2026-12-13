@@ -54,6 +54,7 @@ class RoomsManageViewModel @Inject constructor(
     private val settings: com.eumeter.app.data.local.SettingsDataStore,
     private val sharedRoomSync: com.eumeter.app.domain.usecase.SharedRoomSyncUseCase,
     private val backupRunner: com.eumeter.app.domain.usecase.BackupRunner,
+    private val leaveRoom: com.eumeter.app.domain.usecase.LeaveRoomUseCase,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
 
@@ -285,6 +286,7 @@ class RoomsManageViewModel @Inject constructor(
             // Door/interior cleanup mirrors HomeViewModel.deleteRoom; from the
             // manage hub the common case is an already-archived room (no door).
             val uid = rooms.value.firstOrNull { it.id == roomId }?.uid
+            leaveRoom.endOwnSession(roomId)
             val allPanels = panelRepository.observePanelsWithMetrics().first()
             allPanels.filter { it.panel.roomId == roomId }
                 .forEach { panelRepository.deletePanel(it.panel) }

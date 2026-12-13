@@ -166,6 +166,8 @@ class SharedRoomSyncUseCase @Inject constructor(
     ): RoomIngestResult {
         val listing = runCatching { dir.listFiles() }.getOrNull()
             ?: return RoomIngestResult(0, emptyList(), 0, false, "folder unreadable")
+        // Metrics an earlier ingest took in and never got to place (below).
+        val placedLate = runCatching { placePending(roomUid) }.getOrDefault(0)
         // A room is a self-contained sub-record and gets the SAME care as
         // the main one: copies and journals STREAMED, only journal lines not
         // read before, and only rows the ingest could act on held — bulk
@@ -254,6 +256,14 @@ class SharedRoomSyncUseCase @Inject constructor(
 
         // Names are judged within THIS room's record, never against the
         // personal record or other rooms.
+        // Which metrics are about to arrive is written down BEFORE they do:
+        // a metric of this room is the room's only through its tile inside
+        // it, and the tile is laid after the ingest. Killed in between (a
+        // background run), the metric was here with no tile: outside the
+        // room's scope, so in the personal record, and refused from the
+        // room's folder ever after ("uid exists locally outside this room").
+        val arriving = acceptedMetricUids - preMetricUids
+        if (arriving.isNotEmpty()) runCatching { notePending(roomUid, arriving) }
         val r = runCatching { syncIngest(guarded.accepted, scopeRoomUid = roomUid) }.getOrNull()
             ?: return RoomIngestResult(0, guarded.rejected, 0, false, "ingest failed")
         // Rows held back for a parent not here yet are read again next time.
@@ -274,7 +284,8 @@ class SharedRoomSyncUseCase @Inject constructor(
             val arrivedIds = metricDao.getAllForBackup()
                 .filter { it.uid in acceptedMetricUids && it.uid !in preMetricUids && it.deletedAt == null }
                 .map { it.id }
-            placed = placeInRoomInterior(roomIdNow, arrivedIds)
+            placed = placedLate + placeInRoomInterior(roomIdNow, arrivedIds)
+            runCatching { pendingFile(roomUid).delete() }
         }
         runCatching { repairCabinets(newDrawerIds = r.newDrawerIds) }
 
@@ -294,6 +305,36 @@ class SharedRoomSyncUseCase @Inject constructor(
             placedInRoom = placed,
             roomArrived = r.newRoomIds.isNotEmpty(),
         )
+    }
+
+    private fun pendingFile(roomUid: String) =
+        java.io.File(context.filesDir, "room-pending-place-$roomUid.json")
+
+    private fun notePending(roomUid: String, metricUids: Set<String>) {
+        val f = pendingFile(roomUid)
+        val all = (readPending(f) + metricUids).sorted()
+        com.eumeter.common.SafeFile.writeText(f, JSONArray(all).toString())
+    }
+
+    private fun readPending(f: java.io.File): Set<String> = runCatching {
+        if (!f.exists()) return emptySet()
+        val arr = JSONArray(f.readText())
+        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { u -> u.isNotBlank() } }.toSet()
+    }.getOrDefault(emptySet())
+
+    /** Lays the tiles an ingest that was cut short owed this room; the list
+     *  is kept until the room is here to take them. */
+    private suspend fun placePending(roomUid: String): Int {
+        val f = pendingFile(roomUid)
+        val uids = readPending(f)
+        if (uids.isEmpty()) return 0
+        val roomId = roomDao.getAllRoomsForBackup()
+            .firstOrNull { it.uid == roomUid && it.deletedAt == null }?.id ?: return 0
+        val ids = metricDao.getAllForBackup()
+            .filter { it.uid in uids && it.deletedAt == null }.map { it.id }
+        val placed = placeInRoomInterior(roomId, ids)
+        f.delete()
+        return placed
     }
 
     private suspend fun localEntities() = RoomSyncSupport.LocalEntities(

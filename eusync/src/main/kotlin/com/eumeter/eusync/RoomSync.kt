@@ -955,6 +955,8 @@ internal class SafTree(
     private val root: DocumentFile,
 ) : LocalTree {
 
+    private companion object { const val WHOLE = ".whole.part" }
+
     private fun dirFor(relpath: String, create: Boolean): DocumentFile? {
         var dir = root
         for (p in relpath.split('/').dropLast(1)) {
@@ -991,7 +993,10 @@ internal class SafTree(
         val out = mutableSetOf<String>()
         var failed = false
         fun walk(dir: DocumentFile, prefix: String) {
-            val kids = runCatching { dir.listFiles() }.getOrElse { failed = true; return }
+            var kids = runCatching { dir.listFiles() }.getOrElse { failed = true; return }
+            if (kids.any { it.name?.endsWith(".part") == true } && mend(kids)) {
+                kids = runCatching { dir.listFiles() }.getOrElse { failed = true; return }
+            }
             if (strict && kids.isEmpty() && !confirmsEmpty(dir)) { failed = true; return }
             for (f in kids) {
                 val name = f.name ?: run { failed = true; null } ?: continue
@@ -1038,6 +1043,7 @@ internal class SafTree(
             ?: throw IllegalStateException("cannot create local dir for $relpath")
         val name = relpath.substringAfterLast('/')
         val partName = "$name.part"
+        val wholeName = name + WHOLE
         val done = runCatching {
             dir.findFile(partName)?.delete()
             val part = dir.createFile("application/octet-stream", partName)
@@ -1045,13 +1051,47 @@ internal class SafTree(
             if (part.name != partName) part.renameTo(partName)
             context.contentResolver.openOutputStream(part.uri, "wt")?.use { it.write(bytes) }
                 ?: return@runCatching false
+            // SAF cannot rename over a file: the old one has to go first, and
+            // killed between the two the name is gone. So the finished bytes
+            // are first NAMED whole: a `.whole.part` found with no file of
+            // its name is that file, and the next listing gives it its name
+            // (mend). A bare `.part` is never more than a write cut short.
+            if (!(part.renameTo(wholeName) && part.name == wholeName)) return@runCatching false
             dir.findFile(name)?.takeIf { !it.isDirectory }?.delete()
             part.renameTo(name) && part.name == name
         }.getOrDefault(false)
         if (!done) {
             runCatching { dir.findFile(partName)?.delete() }
+            runCatching { dir.findFile(wholeName)?.delete() }
             writeInPlace(dir, name, bytes)
         }
+    }
+
+    /**
+     * Puts right what a killed [write] left in one folder, given its listing:
+     * `<name>.whole.part` with no `<name>` beside it IS that file (the old one
+     * was already removed) and takes its name; beside a `<name>` it is a spare
+     * and goes, as does a bare `.part` nobody has touched for ten minutes (a
+     * write still under way is left alone). True when a name changed, so the
+     * caller lists the folder again.
+     */
+    private fun mend(kids: Array<DocumentFile>): Boolean {
+        var renamed = false
+        val names = kids.mapNotNull { it.name }.toSet()
+        for (f in kids) {
+            val n = f.name ?: continue
+            if (f.isDirectory || !n.endsWith(".part")) continue
+            runCatching {
+                if (n.endsWith(WHOLE)) {
+                    val target = n.removeSuffix(WHOLE)
+                    if (target.isNotEmpty() && target !in names) { if (f.renameTo(target)) renamed = true }
+                    else f.delete()
+                } else if (System.currentTimeMillis() - f.lastModified() > 10 * 60_000L) {
+                    f.delete()
+                }
+            }
+        }
+        return renamed
     }
 
     private fun writeInPlace(dir: DocumentFile, name: String, bytes: ByteArray) {

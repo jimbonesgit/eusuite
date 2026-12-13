@@ -146,6 +146,11 @@ class AlarmRingService : Service() {
         vibrate()
         playingMetricId = metricId
         playingSince = System.currentTimeMillis()
+        // Only a ring that MADE A SOUND counts as playing for the guard and
+        // the alarm screen. It was "playing" whatever happened, so a ring no
+        // sound could be started for was never tried again (eutime's engine
+        // always retried).
+        soundingNow = sounding
         if (sounding) reportSounding(metricId)
         handler.removeCallbacks(timeout)
         handler.postDelayed(timeout, MAX_RING_MS)
@@ -181,7 +186,11 @@ class AlarmRingService : Service() {
                 MediaPlayer().apply {
                     setAudioAttributes(attrs)
                     setOnErrorListener { _, what, extra ->
-                        AlarmLog.append(this@AlarmRingService, "service: player error $what/$extra"); false
+                        // A sound that dies after it started is a silent ring
+                        // too: said, so the guard starts the ring again.
+                        AlarmLog.append(this@AlarmRingService, "service: player error $what/$extra — no longer sounding")
+                        soundingNow = false
+                        false
                     }
                     setDataSource(this@AlarmRingService, uri)
                     isLooping = true
@@ -261,6 +270,7 @@ class AlarmRingService : Service() {
         runCatching { vibrator?.cancel() }
         vibrator = null
         sounding = false
+        soundingNow = false
     }
 
     /** The ring is over: silence, the timeout, the volume put back. */
@@ -303,7 +313,9 @@ class AlarmRingService : Service() {
             private set
         @Volatile var playingSince: Long = 0L
             private set
-        fun playing(metricId: Long): Boolean = playingMetricId == metricId
+        /** A sound is going right now (see [playing]). */
+        @Volatile private var soundingNow = false
+        fun playing(metricId: Long): Boolean = playingMetricId == metricId && soundingNow
 
         /** (metric, when) of the last ring whose SOUND actually started in
          *  this process — the engine writes it onto the pending ring, so

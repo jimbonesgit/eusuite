@@ -162,8 +162,10 @@ class MirrorSync(
      * a pass of its own, scoped to it.
      */
     private fun inScope(path: String): Boolean =
-        if (scopeDir == null) !isSuitePath(path)
-        else path == scopeDir || path.startsWith("$scopeDir/")
+        !isInFlight(path) && (
+            if (scopeDir == null) !isSuitePath(path)
+            else path == scopeDir || path.startsWith("$scopeDir/")
+        )
 
     /** Should the remote walk descend into directory [path] — on the way to the scope, or inside it? */
     private fun onScopePath(path: String): Boolean =
@@ -1487,6 +1489,15 @@ class MirrorSync(
             val now = com.eumeter.common.RecordPaths.toCurrent(path) ?: return false
             return now !in remoteFiles
         }
+
+        /**
+         * A write in flight, or what a write that was killed left behind:
+         * `<name>.part` ([FileTree.write], the phone's SAF tree, SafeFile's
+         * `.<name>.part`). Never a file of the record: listed, it was pushed
+         * to the folder and pulled onto every other device as one, where
+         * nothing ever removed it. Left alone on both sides.
+         */
+        fun isInFlight(path: String): Boolean = path.endsWith(".part")
 
         /** Reserved state key holding the remote root's listing signature.
          *  Prefixed so it can never collide with a real relative path. */

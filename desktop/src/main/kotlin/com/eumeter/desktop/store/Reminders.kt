@@ -265,9 +265,14 @@ class ReminderTicker(
                 // again for the next time the clock reads it.
                 val specs = com.eumeter.ui.time.parseAlarmSpecs(config)
                 if (specs.isNotEmpty() && specs.all { it is AlarmSpec.Once }) {
-                    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { JSONObject() }
-                    cfg.put("alarmsOn", false)
-                    store.editRow(T.METRICS, metric.optString("uid")) { put("config", cfg.toString()) }
+                    // The switch alone, on the config AS IT STANDS when written: the
+                    // copy read at the top of this pass could be older than an edit
+                    // that came in since (a sync), and writing it back undid that edit.
+                    store.editRow(T.METRICS, metric.optString("uid")) {
+                        val cfg = runCatching { JSONObject(optString("config").ifBlank { "{}" }) }.getOrElse { JSONObject() }
+                        cfg.put("alarmsOn", false)
+                        put("config", cfg.toString())
+                    }
                 }
             }
         return fired
