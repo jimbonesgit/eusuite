@@ -519,9 +519,7 @@ function closeMail(win) {
   x.addEventListener("click", close);
   win.addEventListener("keydown", e => {
     if (e.key != "Escape" || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-    const t = e.target;
-    const tag = (t && t.localName) || "";
-    if (tag == "input" || tag == "textarea" || tag == "search-bar" || (t && t.isContentEditable)) return;
+    if (typing(e.target)) return; // one answer to "is the person typing" (the search box at the top was missed here)
     if (!shown()) return;
     close();
     e.preventDefault();
