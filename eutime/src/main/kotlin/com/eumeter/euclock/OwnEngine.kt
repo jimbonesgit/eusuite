@@ -23,7 +23,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.TimeZone
 import java.util.UUID
@@ -197,7 +201,34 @@ class OwnEngine private constructor(private val app: Context) {
      * what stays in the book (not taken, or ringing) is still armed here.
      */
     fun reschedule() {
-        scope.launch {
+        // ONE AT A TIME, EACH READING THE BOOK AS IT IS WHEN ITS TURN COMES (2026-12-13). Two of these used to run
+        // side by side: one that had read the book before an alarm was switched on could finish last, and its
+        // "take away the rest" cancelled the signal the newer one had just set. The alarm showed as on and had
+        // no signal behind it.
+        val job = scope.launch { arming.withLock { arm() } }
+        synchronized(armingJobs) { armingJobs.removeAll { it.isCompleted }; armingJobs += job }
+    }
+
+    private val arming = Mutex()
+    private val armingJobs = ArrayList<Job>()
+
+    /**
+     * Waits until every [reschedule] asked for so far has set its signals (at most [limitMs]). A receiver waits
+     * here before it lets go of its broadcast: after a restart nothing else keeps the process, and Android may
+     * freeze it the moment the broadcast is finished, before a single alarm was set again.
+     */
+    suspend fun settled(limitMs: Long = 8_000L) {
+        withTimeoutOrNull(limitMs) {
+            while (true) {
+                val waiting = synchronized(armingJobs) { armingJobs.filter { !it.isCompleted } }
+                if (waiting.isEmpty()) break
+                waiting.forEach { it.join() }
+            }
+        } ?: log("signal: setting the signals took longer than ${limitMs / 1000}s; the broadcast was let go")
+    }
+
+    private fun arm() {
+        run {
             val eumeter = runCatching { Eumeter.present(app) }.getOrDefault(false)
             // ALARMS MUST RING: with eumeter here, hand over FIRST, then keep armed whatever is
             // still in this book — what eumeter did not take (a refused edit, a custom sound that
@@ -216,7 +247,7 @@ class OwnEngine private constructor(private val app: Context) {
                 setExact(s.at, pi(SignalReceiver.FIRE, s.id, s.kind), alarmClock = true)
                 e.putLong(key, s.at)
             }
-            e.apply()
+            e.commit()      // on this thread: the next turn reads what this one set
             // custom sounds picked before the sound store: copied now while readable (RingSoundStore.adopt)
             if (!eumeter) runCatching {
                 com.eumeter.ui.phone.RingSoundStore.adoptAllAsync(app, _book.value.alarms.map { it.sound } + _book.value.timers.map { it.sound } + Prefs(app).timerSound)
@@ -447,6 +478,7 @@ class SignalReceiver : BroadcastReceiver() {
                     OFF -> engine.off(id)
                     SNOOZE -> engine.snooze(id, intent.getIntExtra(EXTRA_MINUTES, 10))
                 }
+                engine.settled()        // the next ring is set before the broadcast is let go
             } finally { pending.finish() }
         }
     }
@@ -468,7 +500,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { OwnEngine.get(ctx).afterBoot() } finally { pending.finish() }
+            try { OwnEngine.get(ctx).run { afterBoot(); settled() } } finally { pending.finish() }
         }
     }
 }

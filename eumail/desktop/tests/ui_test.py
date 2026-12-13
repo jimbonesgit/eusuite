@@ -318,6 +318,10 @@ def main():
           and cap.get("link") == "eu://eumail/thread/lunch1%40example.invalid" and isinstance(cap.get("at"), int) and "eumeter has the reminder" in (fm.get("reply") or ""), [asked, fm])
     check("eumeter / labels: on a mail's menu", fm.get("menu") == [True, True, True, True], fm.get("menu"))
     ow = r.get("openWith") or {}
+    check("attachments: the kind is the file's own, the sender's label only when the name says nothing",
+          ow.get("kinds") == ["text/csv", "text/markdown", "application/zip", "application/octet-stream", "message/rfc822", "image/png", "image/png", "application/octet-stream"], ow.get("kinds"))
+    check("attachments: Thunderbird's own Open is asked with the file's kind, and the label is put back",
+          ow.get("wrapped") is True and ow.get("live") == ow.get("asked") and ow.get("asked") not in (None, "application/vnd.ms-excel") and ow.get("after") == "application/vnd.ms-excel", [ow.get("live"), ow.get("asked"), ow.get("after")])
     check("open with: the programs that open the kind are listed", "Test viewer" in (ow.get("apps") or []) and ow.get("menu") is True, ow)
     D.until(lambda: os.path.exists(marker), 15)
     check("open with: the attachment opened with the program chosen", ow.get("attachment") == "notes.txt" and os.path.exists(marker) and open(marker).read() == "eumail notes\n", ow)

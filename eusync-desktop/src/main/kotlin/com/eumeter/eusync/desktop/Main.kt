@@ -476,7 +476,8 @@ class SyncManager {
                     val updated = Revocations.parse(revokedText).map {
                         if (it.writerId == me) it.copy(acknowledgedAt = System.currentTimeMillis()) else it
                     }
-                    File(room.localDir, Revocations.FILE_NAME).writeText(Revocations.render(updated))
+                    // whole or not at all: half a revocation list would read as nobody revoked
+                    com.eumeter.common.SafeFile.writeText(File(room.localDir, Revocations.FILE_NAME), Revocations.render(updated))
                 }
             }
             throw IllegalStateException("stopped syncing — this device was removed$who")

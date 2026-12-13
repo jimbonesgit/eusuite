@@ -113,8 +113,9 @@ class ClockChangeReceiver : BroadcastReceiver() {
         engine.log(if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) "clock: time zone changed to ${java.util.TimeZone.getDefault().id} — signals set again"
             else "clock: the time was set — signals set again")
         engine.reschedule()
-        // the signals are set on the engine's own thread: the process is kept a moment so they are
+        // the signals are set on the engine's own thread: the broadcast is held until they are (it used to be held
+        // for a flat four seconds, set or not)
         val pending = goAsync()
-        Thread({ runCatching { Thread.sleep(4_000L) }; pending.finish() }, "eutime-clock-change").start()
+        Thread({ runCatching { kotlinx.coroutines.runBlocking { engine.settled() } }; pending.finish() }, "eutime-clock-change").start()
     }
 }

@@ -465,6 +465,17 @@
         // Open with: the programs that take the kind, the attachment opened with one
         var ow = out.openWith = {};
         try {
+          // the kind is the file's, not the sender's label
+          var sys = function (e) { return { csv: "text/csv", md: "text/markdown", zip: "application/zip", bin: "application/octet-stream" }[e] || ""; };
+          ow.kinds = [UI.kindOf("a.csv", "application/vnd.ms-excel", sys), UI.kindOf("notes.MD", "text/plain; charset=utf-8", sys), UI.kindOf("x.zip", "application/x-zip-compressed", sys),
+            UI.kindOf("photo.heic", "application/octet-stream", sys), UI.kindOf("fwd.eml", "message/rfc822", sys), UI.kindOf("noext", "IMAGE/PNG", sys), UI.kindOf("x.bin", "image/png", sys), UI.kindOf(".hidden", "", sys)];
+          ow.live = UI.attachmentKind({ name: "table.csv", contentType: "application/vnd.ms-excel" });
+          var { AttachmentInfo: AI0 } = ChromeUtils.importESModule("resource:///modules/AttachmentInfo.sys.mjs");
+          ow.wrapped = AI0.prototype.eumailKinds === true;
+          var seenKind = null, probe = new AI0({ contentType: "application/vnd.ms-excel", url: "about:blank", name: "table.csv", uri: "", isExternalAttachment: false });
+          Object.defineProperty(probe, "hasFile", { get: function () { seenKind = this.contentType; return false; } });
+          await probe.open(win.browsingContext);
+          ow.asked = seenKind; ow.after = probe.contentType;
           var apps = await UI.appsFor("text/plain");
           ow.apps = apps.map(function (a) { return a.name; });
           var testApp = apps.find(function (a) { return a.name == "Test viewer"; });

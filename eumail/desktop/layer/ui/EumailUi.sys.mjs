@@ -68,6 +68,7 @@ const P = {
   later: "eumail.compose.send_later",
   family: "eumail.family.menu",
   openWith: "eumail.attachments.open_with",
+  trueKinds: "eumail.attachments.kind_by_file",
   conversation: "eumail.conversation",   // false: Thunderbird's plain view of mails
   familyTabs: "eumail.familyTabs",      // false: the flat tab strip of before (eumail-chrome.css)
 };
@@ -138,6 +139,7 @@ export function init(dir) {
   // links in a mail: a tab of the eubrowser window eumail is lent to, else the default browser (EumailLinks.sys.mjs)
   try { Links.init(); } catch (e) { report("links", e); }
   // a PDF attachment while lent to eubrowser: the browser's reader and its downloads (EumailPdf.sys.mjs)
+  try { truthfulKinds(); } catch (e) { report("attachment kinds", e); }
   try { Pdf.init(); } catch (e) { report("pdf", e); }
   // the PDF reader's saved signatures, one set with eubrowser (scripts/mozilla/EuPdfSignatures.sys.mjs, laid by install.sh)
   try { ChromeUtils.importESModule("resource://eumail-ui/EuPdfSignatures.sys.mjs").init(); } catch (e) { report("pdf signatures", e); }
@@ -409,6 +411,7 @@ function fillGear(win, popup) {
   check("Edit Gmail labels from a mail", pref(P.labelsEdit, true), () => Services.prefs.setBoolPref(P.labelsEdit, !pref(P.labelsEdit, true)));
   check("eumeter on a mail's menu (link, reminder, home)", pref(P.family, true), () => Services.prefs.setBoolPref(P.family, !pref(P.family, true)));
   check("\"Open with\" on attachments", pref(P.openWith, true), () => Services.prefs.setBoolPref(P.openWith, !pref(P.openWith, true)));
+  check("Attachments open by what the file is, not the sender's label", pref(P.trueKinds, true), () => Services.prefs.setBoolPref(P.trueKinds, !pref(P.trueKinds, true)));
   // A mail in another language (Jim 2026-12-07; EumailTranslate.sys.mjs): translated on this computer, offered, or left
   sep();
   popup.appendChild(el(doc, "menuitem", { label: "Mails in another language", disabled: "true" }, true));
@@ -1525,15 +1528,71 @@ export function parseDesktop(text) {
   return { name: v.Name || "?", mimes: v.MimeType.split(";").map(x => x.trim().toLowerCase()).filter(Boolean), exec: v.Exec };
 }
 
-/** The programs for [mime], the system's default first. */
+// ── what kind of file an attachment IS ───────────────────────────────────────────────────────
+// Jim, 2026-12-13: "eumail opening an attachment was wrong about what the default for a filetype supposed
+// to be". CAUSE: the kind was the one the SENDER's mail program wrote into the mail (Content-Type), which is
+// often wrong or vague (a .csv sent as "application/vnd.ms-excel", a .md as "text/plain", a .heic as
+// "application/octet-stream", Windows' "application/x-zip-compressed"). Thunderbird picks the default program
+// by that label, remembers "always open with" under it, and our Open with list was read by it too; the file
+// manager, asked about the very same file once saved, goes by the file. Now there is ONE answer, used by
+// Thunderbird's own Open, its "how to open" question, what it remembers, and Open with: the system's kind
+// for the file's NAME, and the sender's label only when the system knows nothing for that name.
+const KEEP_KINDS = new Set(["message/rfc822", "text/x-moz-deleted"]);
+const VAGUE_KINDS = new Set(["", "application/octet-stream", "application/unknown", "application/x-unknown", "binary/octet-stream", "application/x-download", "application/force-download"]);
+
+/** [byExtension]: extension → the system's kind for it ("" when it knows none). Pure but for that. */
+export function kindOf(name, declared, byExtension) {
+  const said = String(declared || "").split(";")[0].trim().toLowerCase();
+  if (KEEP_KINDS.has(said)) return said;
+  const dot = String(name || "").lastIndexOf(".");
+  const ext = dot > 0 ? String(name).slice(dot + 1).toLowerCase() : "";
+  let known = "";
+  if (ext && /^[a-z0-9_+-]{1,16}$/.test(ext)) { try { known = String(byExtension(ext) || "").toLowerCase(); } catch (e) {} }
+  if (known && !VAGUE_KINDS.has(known)) return known;
+  return said || "application/octet-stream";
+}
+
+function systemKindFor(ext) {
+  try { return Cc["@mozilla.org/gio-service;1"].getService(Ci.nsIGIOService).getMimeTypeFromExtension(ext); } catch (e) {}
+  try { return Cc["@mozilla.org/mime;1"].getService(Ci.nsIMIMEService).getTypeFromExtension(ext); } catch (e) {}
+  return "";
+}
+
+/** The kind eumail opens [att] as (Thunderbird's AttachmentInfo, or anything with name + contentType). */
+export function attachmentKind(att) { return kindOf(att && att.name, att && att.contentType, systemKindFor); }
+
+/** Thunderbird's own Open, asked with the file's kind in place of the sender's label (put back after). */
+function truthfulKinds() {
+  const { AttachmentInfo } = ChromeUtils.importESModule("resource:///modules/AttachmentInfo.sys.mjs");
+  const own = AttachmentInfo.prototype.open;
+  if (typeof own != "function" || AttachmentInfo.prototype.eumailKinds) return;
+  AttachmentInfo.prototype.eumailKinds = true;
+  AttachmentInfo.prototype.open = async function (browsingContext) {
+    if (!pref(P.trueKinds, true)) return own.call(this, browsingContext);
+    const said = this.contentType;
+    let real = said;
+    try { real = attachmentKind(this); } catch (e) { report("attachment kind", e); }
+    if (real == said) return own.call(this, browsingContext);
+    this.contentType = real;
+    try { return await own.call(this, browsingContext); } finally { this.contentType = said; }
+  };
+}
+
+/** The programs for [mime], the system's default first: also when that default takes the kind only through a
+ *  wider kind it names (a text editor that lists text/plain is the default for a .md), where it used to be
+ *  left out and another program stood first as though it were the default. */
 export async function appsFor(mime) {
   mime = (mime || "").toLowerCase();
   const group = mime.split("/")[0] + "/*";
-  const apps = (await desktopApps()).filter(a => a.mimes.includes(mime) || a.mimes.includes(group));
+  const all = await desktopApps();
+  const apps = all.filter(a => a.mimes.includes(mime) || a.mimes.includes(group));
   let def = null;
   try { def = Cc["@mozilla.org/gio-service;1"].getService(Ci.nsIGIOService).getAppForMimeType(mime); } catch (e) {}
   const defId = def && def.id;
-  if (defId) apps.sort((a, b) => (b.id == defId) - (a.id == defId));
+  if (defId) {
+    if (!apps.some(a => a.id == defId)) { const d = all.find(a => a.id == defId); if (d) apps.push(d); }
+    apps.sort((a, b) => (b.id == defId) - (a.id == defId));
+  }
   return apps;
 }
 
@@ -1576,7 +1635,7 @@ function openWithMenu(win) {
     const wait = el(doc, "menuitem", { label: "Looking…", disabled: "true" }, true);
     popup.appendChild(wait);
     let apps = [];
-    try { apps = await appsFor(att.contentType); } catch (x) { report("open with", x); }
+    try { apps = await appsFor(attachmentKind(att)); } catch (x) { report("open with", x); }
     popup.replaceChildren();
     for (const app of apps) {
       const m = el(doc, "menuitem", { label: app.name }, true);

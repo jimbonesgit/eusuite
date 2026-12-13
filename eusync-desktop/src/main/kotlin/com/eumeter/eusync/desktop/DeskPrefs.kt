@@ -298,7 +298,7 @@ object DeskPrefs {
             if (!present) arr.put(roomName)
             o.put("unshare", arr)
             unshareFile.parentFile?.mkdirs()
-            unshareFile.writeText(o.toString())
+            com.eumeter.common.SafeFile.writeText(unshareFile, o.toString())
         }
     }
 
@@ -343,7 +343,7 @@ object DeskPrefs {
             if (!present) arr.put(writerId)
             o.put("purge", arr)
             purgeFile.parentFile?.mkdirs()
-            purgeFile.writeText(o.toString())
+            com.eumeter.common.SafeFile.writeText(purgeFile, o.toString())
         }
     }
 
@@ -361,7 +361,7 @@ object DeskPrefs {
             }
             o.put("rooms", roomsO)
             identityFile.parentFile?.mkdirs()
-            identityFile.writeText(o.toString())
+            com.eumeter.common.SafeFile.writeText(identityFile, o.toString())
         }
     }
 
@@ -557,7 +557,7 @@ object DeskPrefs {
                     }
                 }
             }
-            logFile.writeText(arr.toString())
+            com.eumeter.common.SafeFile.writeText(logFile, arr.toString())
         }
     }
 
