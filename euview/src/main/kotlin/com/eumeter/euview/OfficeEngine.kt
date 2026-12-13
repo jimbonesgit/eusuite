@@ -99,6 +99,46 @@ object Office {
     val available: Boolean by lazy { runCatching { Odr.version(); true }.getOrDefault(false) }
 }
 
+/**
+ * ONE EDITOR IN THE FAMILY (Jim, 2026-12-13: "euview having its own editing is wack, that's entirely separate from
+ * euoffice? … use what we have"). euoffice is the family's office editor. With it on the phone, euview's Edit on an
+ * office file hands the file to euoffice (the same file, with the grant euview holds), and euview's own in-page
+ * editing is not offered: one way to edit, the full one. Alone, euview keeps its light in-page edit ("basics alone,
+ * richer together", docs/INTEGRATION.md §10.1). "Open with…" stays for any other program, and is where a file
+ * euoffice would not take goes.
+ */
+object EuofficeDoor {
+    val PACKAGE: String = com.eumeter.common.EuApps.EUOFFICE.androidPackage ?: "com.eumeter.euoffice"
+
+    fun here(ctx: android.content.Context): Boolean =
+        runCatching { ctx.packageManager.getPackageInfo(PACKAGE, 0); true }.getOrDefault(false)
+
+    /** The kind to ask euoffice with: the file's own when it says one, else by its name. */
+    fun mimeFor(name: String, mime: String?): String {
+        if (!mime.isNullOrBlank() && mime != "application/octet-stream" && mime != "*/*") return mime
+        val ext = FileKinds.extensionOf(name)
+        return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: BY_EXTENSION[ext] ?: "*/*"
+    }
+    private val BY_EXTENSION = mapOf(
+        "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "odt" to "application/vnd.oasis.opendocument.text", "ods" to "application/vnd.oasis.opendocument.spreadsheet",
+        "odp" to "application/vnd.oasis.opendocument.presentation", "doc" to "application/msword",
+        "xls" to "application/vnd.ms-excel", "ppt" to "application/vnd.ms-powerpoint", "rtf" to "application/rtf",
+    )
+
+    /** Opens [src] in euoffice to edit. False when euoffice would not take it (the caller says so). */
+    fun edit(ctx: android.content.Context, src: UriSource): Boolean {
+        var flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        if (src.writable) flags = flags or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val edit = android.content.Intent(android.content.Intent.ACTION_EDIT)
+            .setDataAndType(src.uri, mimeFor(src.name, src.mime)).setPackage(PACKAGE).addFlags(flags)
+        if (ctx !is android.app.Activity) edit.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { ctx.startActivity(edit); true }.getOrDefault(false)
+    }
+}
+
 /** One open office file: the decoded file, its document (when it has one), and its pages. */
 private class OfficeDoc(
     val file: DecodedFile, val doc: Document?, val service: HtmlService, val views: List<Pair<String, String>>, val copy: File,
@@ -132,6 +172,8 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     val writable = canSave && (source as? UriSource)?.writable == true
     val controls = LocalEuview.current
 
+    // the family's editor, when it is on the phone and this is a file it can be handed (FilePlatform.editInOffice)
+    val inOffice = remember(source) { platform.editInOffice?.invoke(source) }
     var state by remember(source) { mutableStateOf<OfficeState>(OfficeState.Opening) }
     var password by remember(source) { mutableStateOf<String?>(null) }
     var textView by remember(source) { mutableStateOf(false) }
@@ -290,7 +332,8 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
             }
             if (!textView && ready != null) {
                 EuIconAction(EuIcons.Search, "Find", onClick = { find.open = !find.open })
-                if (ready.doc != null && ready.editable) TextButton(
+                if (inOffice != null && !editing && !changed) TextButton(onClick = inOffice) { EuLabel("Edit in euoffice") }
+                else if (ready.doc != null && ready.editable) TextButton(
                     onClick = { call(if (editing) "odr.editing.disable()" else "odr.editing.enable()"); editing = !editing },
                 ) { EuLabel(if (editing) "Stop editing" else "Edit in page", color = if (editing) scheme.primary else Color.Unspecified) }
             }

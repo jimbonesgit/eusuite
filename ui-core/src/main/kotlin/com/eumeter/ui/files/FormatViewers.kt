@@ -347,7 +347,9 @@ private fun RichDocView(doc: RichDoc, source: FileSource, docx: ByteArray?, onDo
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             ToolIcon(EuIcons.Search, "Find", on = find.open) { if (find.open) find.close() else find.open = true }
             // in words: the pencil alone means three things across the viewers
-            if (canEdit) TextButton(onClick = { find.close(); editing = true }) { EuLabel("Edit text") }
+            val inOffice = platform.editInOffice?.invoke(source)
+            if (inOffice != null) TextButton(onClick = inOffice) { EuLabel("Edit in euoffice") }
+            else if (canEdit) TextButton(onClick = { find.close(); editing = true }) { EuLabel("Edit text") }
             Spacer(Modifier.weight(1f))
             platform.saveCopy?.let { copy ->
                 var menu by remember { mutableStateOf(false) }

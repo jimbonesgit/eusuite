@@ -50,6 +50,13 @@ class FilePlatform(
     val renderMarkdown: ((source: String, accent: Color, onSurface: Color, codeBg: Color) -> AnnotatedString)? = null,
     val openWith: ((FileSource) -> Unit)? = null,
     /**
+     * ONE EDITOR IN THE FAMILY (Jim, 2026-12-13): euoffice is the family's office editor. Where it is installed
+     * and this file can be handed to it, this answers the action that opens the file there to edit, and the
+     * viewers offer "Edit in euoffice" INSTEAD of their own light editing; null (it is not installed, or this is
+     * not a file that can be handed on) leaves the viewer's own light edit: basics alone, richer together.
+     */
+    val editInOffice: ((FileSource) -> (() -> Unit)?)? = null,
+    /**
      * Plays audio (V7) or video (V8): MediaPlayer in euview. The host owns the
      * player and its controls and releases it when this leaves composition.
      * null = the info card with Open with.

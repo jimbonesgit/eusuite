@@ -553,6 +553,11 @@ class ViewActivity : ComponentActivity() {
         renderMarkdown = { src, accent, onSurface, codeBg ->
             com.eumeter.ui.note.renderLiveMarkdown(src, accent, onSurface, codeBg, revealRange = null).text
         },
+        // euoffice on this phone edits office files; one it would not take goes to the person's own choice
+        editInOffice = { src ->
+            (src as? UriSource)?.takeIf { Office.isOffice(it) && EuofficeDoor.here(this) }
+                ?.let { u -> { if (!EuofficeDoor.edit(this, u)) openElsewhere(u) } }
+        },
         openWith = { src -> (src as? UriSource)?.let { openElsewhere(it) } ?: chips.say("${src.name} isn't a file on this phone: there is nothing to hand to another app. Share sends its text.") },
         media = { src, video, modifier -> MediaView(src, video, modifier) },
         share = { src -> shareElsewhere(src) },

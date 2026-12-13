@@ -7,6 +7,13 @@ decisions, the findings and the open questions. Background research:
 
 ## 1. Decisions made (Jim, 2026-11-20)
 
+0. **One editor in the family (Jim, 2026-12-13, supersedes point 1 where euoffice is installed):** euview's Edit
+   on an office file says "Edit in euoffice" and hands over the same file (phone: `ACTION_EDIT` to
+   `com.eumeter.euoffice` with euview's grant; desktop: the `euoffice` program started with the file), and
+   euview's own editing (OpenDocument.core's in-page edit, the shared viewers' docx text edit) is not offered.
+   Without euoffice, euview keeps its light edit: basics alone, richer together. The hook is
+   `FilePlatform.editInOffice` (ui-core), filled by each host. Seen on the emulator 2026-12-14: a made-up .docx
+   opened in euview shows the button, and it opens the file in euoffice. This is row E5's hand-off, built.
 1. **euview keeps light office editing** (OpenDocument.core, another
    agent's work). euoffice is the separate app for FULL editing; euview may
    offer "Edit fully in euoffice" — offered, never forced.

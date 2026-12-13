@@ -551,6 +551,19 @@ class Win(val id: Int) {
         renderMarkdown = { src, accent, onSurface, codeBg ->
             com.eumeter.ui.note.renderLiveMarkdown(src, accent, onSurface, codeBg, revealRange = null).text
         },
+        // euoffice on this computer edits office files (FilePlatform.editInOffice): started with the file, as its menu entry does
+        editInOffice = { src ->
+            val bin = com.eumeter.desk.FamilyOpen.program(com.eumeter.common.EuApps.EUOFFICE.desktopProgram ?: "euoffice")
+            (src as? PathSource)?.takeIf { bin != null }?.let { p ->
+                {
+                    val started = runCatching {
+                        ProcessBuilder(bin!!.absolutePath, p.file.absolutePath)
+                            .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                    }.isSuccess
+                    if (!started) chips.say("euoffice didn't start. ⋮ › Open with… lists the other programs.")
+                }
+            }
+        },
         openWith = { src ->
             (src as? PathSource)?.let { askOpenWith(it) }
                 ?: chips.say("${src.name} lies inside another file: there is nothing to hand to another app yet. Its ⋮ › Save a copy… puts it in a folder first.")
