@@ -244,6 +244,9 @@ class Studio(
 
     fun undo() {
         if (before != null) commit()
+        // the files as they stand first: a step writes the project whole, and what a helper wrote since the last
+        // look would have been written over unseen (now it is in the history, and this step is taken from there)
+        diskChanged()
         val now = project ?: return
         step(history.undo(now) ?: return, "Undone")
     }
@@ -251,6 +254,9 @@ class Studio(
     /** What was last undone, done again (Ctrl+Shift+Z, Ctrl+Y). A new act in between leaves nothing to redo. */
     fun redo() {
         if (before != null) commit()
+        // the files as they stand first: a step writes the project whole, and what a helper wrote since the last
+        // look would have been written over unseen (now it is in the history, and this step is taken from there)
+        diskChanged()
         val now = project ?: return
         step(history.redo(now) ?: return, "Redone")
     }

@@ -177,6 +177,31 @@ class KindleDoorTest {
         assertEquals(3, File(dir, "kindle/arrived").listFiles()!!.size)
     }
 
+    /** A highlight made longer at its start on the Kindle is still one highlight after the next import (2026-12-13). */
+    @Test fun aHighlightMadeLongerAtItsStartIsNotDoubled() {
+        fun clip(loc: String, words: String, at: String) = "Pride and Prejudice (Austen, Jane)\n- Your Highlight on page 5 | Location $loc | Added on Sunday, 16 November 2026 $at\n\n$words\n==========\n"
+        val short = clip("99-100", "He had always intended to visit him, though to the last always assuring his wife that he should not go;", "21:04:11")
+        val long = clip("98-100", "Mr. Bennet was among the earliest of those who waited on Mr. Bingley. He had always intended to visit him, though to the last always assuring his wife that he should not go;", "21:09:30")
+        for (removedHere in listOf(false, true)) {
+            val t = KindleTransfer(File(Files.createTempDirectory("kindle-longer").toFile(), "kindle"), "phone")
+            val rows = Rows()
+            fun settle() = t.settle(t.status(listOf(pp)), { BookText(chapters) }, rows::of, rows::write, now = 1)
+            t.receive("My Clippings.txt", short.toByteArray(), now = 1); settle()
+            val first = rows.current("pp").single()
+            rows.write(first.copy(colour = "blue"))                  // the person's colour, set here
+            if (removedHere) rows.write(first.copy(deleted = true))
+            // the e-reader's file is a log: the old entry stays in it and the longer one is added
+            t.receive("My Clippings.txt", (short + long).toByteArray(), now = 2); settle()
+            val now = rows.current("pp")
+            if (removedHere) assertTrue("removed here: the longer one is not brought back", now.isEmpty())
+            else {
+                assertEquals("one highlight, not two over each other", 1, now.size)
+                assertTrue(now.single().quote.startsWith("Mr. Bennet was among")); assertEquals("blue", now.single().colour)
+            }
+            assertTrue("nothing changed, nothing placed again", settle().isEmpty())
+        }
+    }
+
     @Test fun unsureWaitsForAYesAndCopiesAreFound() {
         val dir = Files.createTempDirectory("kindle-door").toFile()
         val t = KindleTransfer(dir, "computer")

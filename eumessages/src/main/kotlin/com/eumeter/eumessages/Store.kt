@@ -81,6 +81,12 @@ data class Incoming(val sender: String, val text: String, val time: Long, val ou
 data class Parsed(
     val key: String, val title: String, val group: Boolean, val styled: Boolean, val messages: List<Incoming>,
     val addr: String = "", val context: String = "", val raw: String = "", val kind: Int = Rules.MESSAGES,
+    /**
+     * Delivered to eumessages ITSELF (a text as the SMS app, a linked Signal), not read off another app's
+     * notification: nothing here is an app showing the person's own reply back, so the echo rule does not apply.
+     * (It dropped the other person's "ok" when the person had just sent "ok".)
+     */
+    val own: Boolean = false,
 )
 
 /** What landing a notification did: the conversation, and how many of its messages were new, not the person's own, and to be told about. */
@@ -446,7 +452,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                     changed = true
                     continue
                 }
-                if (!m.out && echoOfMine(db, id, m)) continue
+                if (!m.out && !p.own && echoOfMine(db, id, m)) continue
                 if (!p.styled && sameAsLatest(db, id, m)) continue
                 val row = db.insert("msg", null, ContentValues().apply {
                     put("conv", id); put("sender", m.sender); put("text", m.text); put("time", m.time); put("out", if (m.out) 1 else 0); put("media", m.media)
@@ -795,16 +801,14 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         var added = 0
         db.beginTransaction()
         try {
-            val have = HashMap<String, MutableList<Long>>()
-            db.rawQuery("SELECT text, time, out FROM msg WHERE conv=?", arrayOf(conv.toString())).use { c ->
-                while (c.moveToNext()) have.getOrPut(c.getInt(2).toString() + c.getString(0)) { ArrayList() } += c.getLong(1)
+            // one row answers for one message of the file (HeldOnce): "ok", "ok" a minute apart are two messages
+            val have = com.eumeter.eumessages.wabackup.HeldOnce()
+            db.rawQuery("SELECT id, text, time, out FROM msg WHERE conv=?", arrayOf(conv.toString())).use { c ->
+                while (c.moveToNext()) have.held(c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) != 0)
             }
             var newest: Incoming? = null
             for (m in messages) {
-                val k = (if (m.out) "1" else "0") + m.text
-                val times = have.getOrPut(k) { ArrayList() }
-                if (times.any { abs(it - m.time) < 90_000 }) continue
-                times += m.time
+                if (have.find(m.text, m.time, m.out) != null) continue
                 db.insert("msg", null, ContentValues().apply {
                     put("conv", conv); put("sender", m.sender); put("text", m.text); put("time", m.time); put("out", if (m.out) 1 else 0); put("media", m.media)
                 })
@@ -860,7 +864,6 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                     put("conv", conv); put("sender", m.sender); put("text", m.text); put("time", m.time); put("out", if (m.out) 1 else 0); put("ref", m.file)
                 })
                 if (row < 0) continue
-                merge.held(row, m.text, m.time, m.out)
                 rowOf[m.ref] = row
                 added++
                 if (newest == null || m.time >= newest.time) newest = m

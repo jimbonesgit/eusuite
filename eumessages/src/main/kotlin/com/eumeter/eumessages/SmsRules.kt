@@ -30,6 +30,7 @@ object SmsRules {
     /** Telephony's message types (Telephony.TextBasedSmsColumns.TYPE): inbox and sent are the person's conversation; drafts, outbox and failed are not news. */
     const val TYPE_INBOX = 1
     const val TYPE_SENT = 2
+    const val TYPE_FAILED = 5
     fun isOut(type: Int) = type != TYPE_INBOX
     fun kept(type: Int) = type == TYPE_INBOX || type == TYPE_SENT
 

@@ -173,7 +173,9 @@ object Ical {
                 val block = lines.subList(i, end + 1)
                 if (kind == "VEVENT") {
                     val e = runCatching { event(block) }.getOrNull()
-                    if (e != null) events += e else skipped++
+                    // an event that cannot be read is counted AND KEPT, as the lines it was, with the other components:
+                    // the next save writes the whole file from what was read, and a skipped event was gone from it
+                    if (e != null) events += e else { skipped++; other += block }
                 } else other += block
                 i = end + 1
                 continue
@@ -322,7 +324,7 @@ class IcalFile(
     val events: List<Event>,
     /** Whole components that are not events (VTIMEZONE, VTODO, …), as the lines they were. */
     val other: List<String>,
-    /** VEVENTs that could not be read (no start that makes sense). */
+    /** VEVENTs that could not be read (no start that makes sense). Their lines are kept in [other], so a save writes them back. */
     val skipped: Int,
     /**
      * A kept calendar whose file is there and could not be read ([Shelf.read]): shown empty, and NOTHING may be

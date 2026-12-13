@@ -38,15 +38,23 @@ class Saf(private val cr: ContentResolver) {
         if (isPath(tree)) File(parentId, name).let { f -> if (!f.exists() && !f.createNewFile()) error("can't create $name"); Uri.fromFile(f) }
         else DocumentsContract.createDocument(cr, docUri(tree, parentId), mime.ifBlank { "application/octet-stream" }, name) ?: error("can't create $name")
 
-    fun children(tree: Uri, docId: String): List<Child> {
-        if (isPath(tree)) return File(docId).listFiles().orEmpty().map { f ->
+    /**
+     * What is in a folder, FOR A COPY: a folder that cannot be read throws. [children] answers "nothing" then, and a
+     * move that copied "nothing" out of a folder it could not read went on to remove the original.
+     */
+    fun childrenToCopy(tree: Uri, docId: String): List<Child> = children(tree, docId, strict = true)
+
+    fun children(tree: Uri, docId: String, strict: Boolean = false): List<Child> {
+        if (isPath(tree)) return (File(docId).listFiles() ?: if (strict) error("can't read the folder ${File(docId).name}") else emptyArray()).map { f ->
             Child(f.absolutePath, f.name, if (f.isDirectory) Document.MIME_TYPE_DIR else mimeOf(f.name), if (f.isDirectory) 0L else f.length(), f.lastModified())
         }
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
         val cols = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,
             Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
         val out = ArrayList<Child>()
-        cr.query(uri, cols, null, null, null)?.use { c ->
+        val cursor = cr.query(uri, cols, null, null, null)
+        if (cursor == null && strict) error("can't read the folder")
+        cursor?.use { c ->
             while (c.moveToNext()) {
                 out += Child(
                     c.getString(0) ?: continue, c.getString(1) ?: continue, c.getString(2) ?: "application/octet-stream",
@@ -113,7 +121,7 @@ class Saf(private val cr: ContentResolver) {
     }
 
     fun delete(uri: Uri): Boolean = runCatching {
-        if (uri.scheme == "file") File(uri.path!!).deleteRecursively() else DocumentsContract.deleteDocument(cr, uri)
+        if (uri.scheme == "file") { com.eumeter.ui.files.core.FileWalk.deleteTree(File(uri.path!!)); true } else DocumentsContract.deleteDocument(cr, uri)
     }.getOrDefault(false)
 
     fun rename(uri: Uri, newName: String): Uri? = runCatching {
@@ -145,8 +153,9 @@ class Saf(private val cr: ContentResolver) {
         if (srcIsDir) {
             val newDir = makeDir(dstTree, dstDirId, name)
             var n = 0
-            for (ch in children(srcTree, srcId)) {
-                if (IgnoredNames.ignored(ch.name)) continue
+            // everything is copied, the names a listing leaves out too: a move is this copy and then the original
+            // removed, and what the copy left out went with it
+            for (ch in childrenToCopy(srcTree, srcId)) {
                 n += copyInto(srcTree, ch.docId, ch.isDir, ch.name, ch.mime, dstTree, newDir, onFile)
             }
             return n

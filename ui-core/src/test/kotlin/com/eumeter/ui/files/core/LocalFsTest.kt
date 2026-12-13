@@ -58,4 +58,67 @@ class LocalFsTest {
         val back = bin.restore(items[0].id)
         assertEquals("pdf", back.readText()); assertTrue(bin.list().isEmpty())
     }
+
+    // ── 2026-12-13: a move to another disk is a copy and then the original removed ──
+
+    @Test fun aMoveBetweenDisksCarriesTheNamesAListingLeavesOut() {
+        val a = File(tmp, "proj").apply { mkdirs() }
+        File(a, "main.c").writeText("int"); File(a, ".git").mkdirs(); File(a, ".git/HEAD").writeText("ref: main")
+        File(a, "notes.txt~").writeText("draft"); File(a, ".nomedia").writeText("")
+        val b = File(tmp, "usb/proj").apply { parentFile.mkdirs() }
+        FileWalk.moveByCopy(a, b)
+        assertFalse(a.exists())
+        assertEquals("ref: main", File(b, ".git/HEAD").readText())
+        assertEquals("draft", File(b, "notes.txt~").readText())
+        assertTrue(File(b, ".nomedia").exists())
+        assertEquals(4 to 17L, FileWalk.count(listOf(b)))
+    }
+
+    @Test fun aMoveBetweenDisksNeverEmptiesWhatALinkPointsTo() {
+        val kept = File(tmp, "Documents").apply { mkdirs() }; File(kept, "thesis.txt").writeText("years")
+        val a = File(tmp, "work").apply { mkdirs() }; File(a, "x.txt").writeText("x")
+        Files.createSymbolicLink(File(a, "docs").toPath(), kept.toPath())
+        Files.createSymbolicLink(File(a, "up").toPath(), a.toPath()) // a link to the folder it is in: no end if followed
+        val b = File(tmp, "usb2/work").apply { parentFile.mkdirs() }
+        FileWalk.moveByCopy(a, b)
+        assertFalse(a.exists())
+        assertEquals("years", File(kept, "thesis.txt").readText())
+        assertTrue(Files.isSymbolicLink(File(b, "docs").toPath()))
+        assertEquals(kept.toPath(), Files.readSymbolicLink(File(b, "docs").toPath()))
+    }
+
+    @Test fun emptyingTheTrashNeverEmptiesWhatALinkPointsTo() {
+        val kept = File(tmp, "Pictures").apply { mkdirs() }; File(kept, "a.jpg").writeText("picture")
+        val root = File(tmp, "Trash"); File(root, "files/old").mkdirs(); File(root, "info").mkdirs()
+        Files.createSymbolicLink(File(root, "files/old/pics").toPath(), kept.toPath())
+        File(root, "info/old.trashinfo").writeText("[Trash Info]\nPath=${tmp.absolutePath}/old\nDeletionDate=2026-12-01T10:00:00\n")
+        FreedesktopTrash(root).deleteForever("old")
+        assertFalse(File(root, "files/old").exists())
+        assertEquals("picture", File(kept, "a.jpg").readText())
+        // the phone's own trash, the same
+        val vol = File(tmp, "vol2").apply { mkdirs() }
+        val d = File(vol, "d").apply { mkdirs() }; Files.createSymbolicLink(File(d, "pics").toPath(), kept.toPath())
+        val bin = EufilesTrash(vol); val item = bin.trash(d); bin.deleteForever(item.id)
+        assertEquals("picture", File(kept, "a.jpg").readText())
+    }
+
+    @Test fun twoOfOneNameDeletedInTheSameMomentAreBothInTheTrash() {
+        val vol = File(tmp, "vol3").apply { mkdirs() }
+        val one = File(vol, "a/photo.jpg").apply { parentFile.mkdirs(); writeText("first") }
+        val two = File(vol, "b/photo.jpg").apply { parentFile.mkdirs(); writeText("second") }
+        val bin = EufilesTrash(vol)
+        val i1 = bin.trash(one, at = 1_000L); val i2 = bin.trash(two, at = 1_000L)
+        assertEquals(2, bin.list().size)
+        assertEquals("first", bin.restore(i1.id).readText()); assertEquals("second", bin.restore(i2.id).readText())
+    }
+
+    @Test fun aFolderThatCannotBeReadIsNotCopiedAsAnEmptyOne() {
+        val a = File(tmp, "locked").apply { mkdirs() }; File(a, "in").mkdirs(); File(a, "in/secret.txt").writeText("s")
+        File(a, "in").setReadable(false)
+        try {
+            if (File(a, "in").listFiles() != null) return // running as root: nothing is unreadable
+            val failed = runCatching { FileWalk.moveByCopy(a, File(tmp, "locked-moved")) }.isFailure
+            assertTrue(failed); assertTrue(a.exists()); assertFalse(File(tmp, "locked-moved").exists())
+        } finally { File(a, "in").setReadable(true) }
+    }
 }

@@ -363,7 +363,7 @@ object SignalLink {
         }
         if (text.isBlank()) return
         val sender = if (out) "" else if (group) sstore.person(other).second.ifBlank { "Signal contact" } else title
-        val landed = store.ingest(SIGNAL, Parsed(key, title, group = group, styled = true, messages = listOf(Incoming(sender, text, d.timestamp, out))))
+        val landed = store.ingest(SIGNAL, Parsed(key, title, group = group, styled = true, messages = listOf(Incoming(sender, text, d.timestamp, out)), own = true))
         // Linking IS the consent to be told (no stacked opt-ins, U22): a message the link brings raises eumessages'
         // notification whether or not "eumessages delivers the notifications" is on for the other apps. (Without
         // Android's own permission nothing can show: the settings page says so, with the button that asks.)

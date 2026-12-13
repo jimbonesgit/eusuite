@@ -163,6 +163,8 @@ object Archives {
         ZipOutputStream(zip.outputStream().buffered()).use { zos ->
             fun add(f: File, name: String) {
                 if (IgnoredNames.ignored(f.name)) return
+                // a link to a folder is not gone through (one that points above itself has no end); a link to a file packs the file
+                if (f.isDirectory && java.nio.file.Files.isSymbolicLink(f.toPath())) return
                 if (f.isDirectory) {
                     zos.putNextEntry(ZipEntry("$name/").also { it.time = f.lastModified() }); zos.closeEntry()
                     f.listFiles().orEmpty().forEach { add(it, "$name/${it.name}") }

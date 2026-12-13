@@ -236,7 +236,8 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
     fun rename(item: Item, newName: String) {
         if (item.loc.root == "fs") {
             val f = File(item.loc.path); val to = File(f.parentFile, newName)
-            if (to.exists()) error("Something called “$newName” is already there.")
+            // phone storage ignores case: "a.txt" → "A.txt" finds ITSELF there, and that is no clash
+            if (to.exists() && !newName.equals(f.name, ignoreCase = true)) error("Something called “$newName” is already there.")
             if (!f.renameTo(to)) error("Couldn't rename ${f.name}.")
         } else {
             val (tree, id) = safDoc(item.loc) ?: error("Can't reach it.")
@@ -345,7 +346,7 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
             Pasted(item.copy(loc = child(into, name), name = name), n, old != null)
         } else {
             val (dst, replaced) = fsTarget(File(into.path), item.name, how, null) ?: return Pasted(null, 0, false)
-            val n = try { safToFs(item, dst, onFile, stop) } catch (e: Throwable) { dst.deleteRecursively(); throw e }
+            val n = try { safToFs(item, dst, onFile, stop) } catch (e: Throwable) { runCatching { FileWalk.deleteTree(dst) }; throw e }
             Pasted(item.copy(loc = Loc("fs", dst.absolutePath), name = dst.name), n, replaced)
         }
         if (move) delete(item)
@@ -359,7 +360,7 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         if (src.isDirectory) {
             saf.ensureDir(dt, did, name)
             val sub = child(into, name)
-            return src.listFiles().orEmpty().sumOf { fsToSaf(it, sub, it.name, onFile, stop) }
+            return (src.listFiles() ?: error("Couldn't read the folder ${src.name}")).sumOf { fsToSaf(it, sub, it.name, onFile, stop) }
         }
         onFile(src.name)
         src.inputStream().use { saf.copyStream(dt, did, name, mimeOf(src.name) ?: "", it, src.length()) }
@@ -372,7 +373,7 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         if (stop()) throw com.eumeter.ui.files.core.OpStopped()
         if (item.isDir) {
             dst.mkdirs()
-            return saf.children(st, sid).sumOf { c ->
+            return saf.childrenToCopy(st, sid).sumOf { c ->
                 safToFs(Item(Loc(item.loc.root, "${item.loc.path}/${c.name}".trimStart('/')), c.name, c.isDir, c.size, c.modified, c.mime), File(dst, c.name), onFile, stop)
             }
         }

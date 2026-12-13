@@ -557,9 +557,9 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             if (!src.exists()) error("“${entry.name}” isn't there any more.")
             val dst = File(dstDir, freeName(dstDir, src.name))
             if (move && fromDevice == null) {
-                runCatching { Files.move(src.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE) }.getOrElse {
-                    copyTree(src, dst); verifyTree(src, dst); src.deleteRecursively()
-                }
+                // the family's one move: to another disk it copies EVERYTHING and checks it before the original goes
+                // (this one's own copy leaves names out, and the original went with them)
+                FileWalk.move(src, dst)
                 "Moved ${entry.name}"
             } else {
                 val n = copyTree(src, dst); verifyTree(src, dst)
@@ -609,7 +609,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                 if (p.waitFor() != 0) error("Couldn't move ${f.name} to the Trash: " + p.inputStream.bufferedReader().readText().trim())
                 "Moved ${f.name} to the Trash"
             } else {
-                if (!f.deleteRecursively()) error("Couldn't delete ${f.name}.")
+                runCatching { deleteTree(f) }.onFailure { error("Couldn't delete ${f.name}.") }
                 "Deleted ${f.name}"
             }
         }
@@ -991,16 +991,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
      * GONE FOR GOOD, never following a link: a link is removed, not what it points to, and a folder's walk doesn't go
      * through the links inside it (File.deleteRecursively would — it emptied the folder a link pointed at).
      */
-    internal fun deleteTree(f: File) {
-        val p = f.toPath()
-        if (Files.isSymbolicLink(p) || !Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) { Files.delete(p); return }
-        Files.walkFileTree(p, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
-            override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                Files.delete(file); return java.nio.file.FileVisitResult.CONTINUE }
-            override fun postVisitDirectory(dir: java.nio.file.Path, exc: java.io.IOException?): java.nio.file.FileVisitResult {
-                if (exc != null) throw exc; Files.delete(dir); return java.nio.file.FileVisitResult.CONTINUE }
-        })
-    }
+    internal fun deleteTree(f: File) = FileWalk.deleteTree(f)
 
     // ── 2026-11-23, GNOME's Files: delete for good, links, searching inside files, templates, permissions ──
     override val canDeleteForever = true
@@ -1091,6 +1082,9 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val landed = ArrayList<Pair<Item, Item>>()
         var skipped = 0; var replaced = 0
         for (i in items) {
+            // WITHOUT A TRASH, what Replace replaces is set aside until the new one is whole: a copy that failed
+            // (no space left) had already removed the one that was there, and the person had neither
+            var aside: Pair<File, File>? = null
             try {
                 if (stop) throw com.eumeter.ui.files.core.OpStopped()
                 val src = File(i.loc.path)
@@ -1101,13 +1095,22 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                     val self = dst.canonicalFile == src.canonicalFile || FileWalk.isInside(src, dst)
                     when (collide[src.name] ?: Collide.KEEP_BOTH) {
                         Collide.SKIP -> { skipped++; continue }
-                        Collide.REPLACE -> if (self) dst = File(dir, FileWalk.freeName(dir, src.name)) else { bin(dst); replaced++ }
+                        Collide.REPLACE -> if (self) dst = File(dir, FileWalk.freeName(dir, src.name))
+                            else if (deletesToTrash) { bin(dst); replaced++ }
+                            else {
+                                val kept = File(dir, FileWalk.freeName(dir, ".${dst.name}.replaced"))
+                                if (!dst.renameTo(kept)) error("“${dst.name}” couldn't be replaced")
+                                aside = kept to dst; replaced++
+                            }
                         Collide.KEEP_BOTH -> dst = File(dir, FileWalk.freeName(dir, src.name))
                     }
                 }
                 if (move) FileWalk.move(src, dst, tick) { stop } else n += FileWalk.copyFresh(src, dst, tick) { stop }
+                aside?.let { (kept, _) -> runCatching { deleteTree(kept) } }
                 landed += i to i.copy(loc = Loc("fs", dst.absolutePath), name = dst.name)
             } catch (e: Throwable) {
+                // the one set aside goes back where it was when nothing took its place
+                aside?.let { (kept, was) -> if (kept.exists() && !was.exists() && kept.renameTo(was)) replaced-- }
                 // one that fails stops the rest: how far it got and where, in words — and the screen is told what DID land
                 val why = com.eumeter.ui.files.core.OpWords.partial(verbed, landed.size, items.size - skipped, i.name, e) +
                     if (replaced > 0) (if (deletesToTrash) " What was replaced is in the Trash." else " What was replaced is gone.") else ""

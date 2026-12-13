@@ -109,7 +109,24 @@ class WaBackupTest {
         assertNull(m.find("see you at 6", 1_000_000 + 200_000, false))        // too far apart
         assertEquals(2L, m.find("the station", 2_000_000, true))
         assertEquals(3L, m.find("look", 3_000_000, false))
-        assertEquals(3L, m.find("[picture: IMG-1.jpg]\nlook", 3_000_000, false))
+        val again = BackupMerge().apply { held(3, "[picture: IMG-1.jpg]\nlook", 3_000_000, out = false) }
+        assertEquals(3L, again.find("[picture: IMG-1.jpg]\nlook", 3_000_000, false))
+    }
+
+    /** "ok", "ok" a minute apart are two messages: one row held answers for one of them, never for both (2026-12-13). */
+    @Test fun oneRowAnswersForOneMessage() {
+        val m = BackupMerge()
+        m.held(1, "ok", 1_000_000, out = false)
+        assertEquals(1L, m.find("ok", 1_000_000, false))
+        assertNull(m.find("ok", 1_000_000 + 60_000, false))       // the second "ok" is new
+        // a file imported a second time: each message finds its own row, the nearest
+        val twice = BackupMerge().apply { held(1, "ok", 1_000_000, false); held(2, "ok", 1_060_000, false) }
+        assertEquals(1L, twice.find("ok", 1_000_000, false)); assertEquals(2L, twice.find("ok", 1_060_000, false))
+        assertNull(twice.find("ok", 1_030_000, false))
+        // the history files' rule, the same (an exported chat's clock is to the minute)
+        val h = HeldOnce()
+        h.held(7, "haha", 10 * 60_000L + 40_000, out = true)     // a notification brought it, to the second
+        assertEquals(7L, h.find("haha", 10 * 60_000L, true)); assertNull(h.find("haha", 11 * 60_000L, true)); assertNull(h.find("haha", 10 * 60_000L, false))
     }
 
     // ── the database inside ─────────────────────────────────────────────────

@@ -65,6 +65,15 @@ class UnreadableShelfTest {
         shelf.file("own-1").writeText("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nSUMMARY:no start\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
         assertFalse(shelf.read("own-1").unreadable)
         assertEquals(1, shelf.read("own-1").skipped)
+        // …and the event that cannot be read is still in the file after the next save (it used to be gone from it)
+        val read = shelf.read("own-1")
+        shelf.write(mine, read.events + event("b", "2026-12-21"), read.other)
+        val text = shelf.file("own-1").readText()
+        assertTrue(text.contains("UID:x") && text.contains("SUMMARY:no start"))
+        val again = shelf.read("own-1")
+        assertEquals(listOf("b"), again.events.map { it.uid }); assertEquals(1, again.skipped)
+        shelf.write(mine, again.events, again.other)
+        assertEquals("kept once, not once more each save", 1, Regex("UID:x").findAll(shelf.file("own-1").readText()).count())
     }
 
     @Test fun removedItIsSetAsideNeverDeleted() {

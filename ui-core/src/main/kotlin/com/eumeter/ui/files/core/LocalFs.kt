@@ -41,15 +41,28 @@ object FileWalk {
      * Copies a file or folder tree; returns the files copied. Short copies fail loudly. [onFile] reports each file as it starts.
      * [stop]: asked before each file and between its blocks — true ends the copy with [OpStopped], the half-written
      * file removed (a Cancel that has to wait for a 4 GB video to finish is no Cancel).
+     *
+     * EVERYTHING in the tree is copied, the names a listing leaves out too (`.git`, `.nomedia`, `notes.txt~`): a move
+     * to another disk is this copy and then the original removed, and what the copy left out was removed with it.
+     * A LINK is copied as a link, never as what it points to (a link to a folder above itself has no end); where the
+     * place keeps no links (a USB stick), a link to a file is copied as that file and a link to a folder is refused.
      */
     fun copyTree(src: File, dst: File, onFile: (String) -> Unit = {}, stop: (() -> Boolean)? = null): Int {
-        if (src.isDirectory) {
+        val sp = src.toPath()
+        if (Files.isSymbolicLink(sp)) {
+            if (stop?.invoke() == true) throw OpStopped()
+            if (dst.exists() || Files.isSymbolicLink(dst.toPath())) throw java.nio.file.FileAlreadyExistsException(dst.path)
+            val linked = runCatching { Files.createSymbolicLink(dst.toPath(), Files.readSymbolicLink(sp)) }.isSuccess
+            if (linked) { onFile(src.name); return 1 }
+            if (!src.isFile) error("“${src.name}” is a link to a folder, and that place can't keep links")
+        } else if (src.isDirectory) {
             if (!dst.mkdirs() && !dst.isDirectory) error("Couldn't make ${dst.name}")
-            return src.listFiles().orEmpty().filter { !IgnoredNames.ignored(it.name) }.sumOf { copyTree(it, File(dst, it.name), onFile, stop) }
+            // a folder that cannot be read is an error, never an empty folder (a move would go on to remove it)
+            return (src.listFiles() ?: error("Couldn't read the folder ${src.name}")).sumOf { copyTree(it, File(dst, it.name), onFile, stop) }
         }
         if (stop?.invoke() == true) throw OpStopped()
         onFile(src.name)
-        if (stop == null) Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
+        if (stop == null) Files.copy(sp, dst.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
         else {
             if (dst.exists()) throw java.nio.file.FileAlreadyExistsException(dst.path)
             try {
@@ -69,23 +82,47 @@ object FileWalk {
      * written goes again, so a stopped copy never leaves half a folder that looks whole.
      */
     fun copyFresh(src: File, dst: File, onFile: (String) -> Unit = {}, stop: (() -> Boolean)? = null): Int {
-        val fresh = !dst.exists()
-        return try { copyTree(src, dst, onFile, stop) } catch (e: Throwable) { if (fresh) dst.deleteRecursively(); throw e }
+        val fresh = !dst.exists() && !Files.isSymbolicLink(dst.toPath())
+        return try { copyTree(src, dst, onFile, stop) } catch (e: Throwable) { if (fresh) runCatching { deleteTree(dst) }; throw e }
     }
 
-    /** How many files (and bytes) a copy of [items] involves — for "Copying 12 of 340". */
+    /** How many files (and bytes) a copy of [items] involves — for "Copying 12 of 340". Counts what [copyTree] copies: a link is one, never entered. */
     fun count(items: List<File>): Pair<Int, Long> {
         var n = 0; var b = 0L
-        items.forEach { f -> f.walkTopDown().filter { it.isFile && !IgnoredNames.ignored(it.name) }.forEach { n++; b += it.length() } }
+        fun one(f: File) {
+            if (Files.isSymbolicLink(f.toPath())) { n++; return }
+            if (f.isDirectory) f.listFiles().orEmpty().forEach(::one) else { n++; b += f.length() }
+        }
+        items.forEach(::one)
         return n to b
+    }
+
+    /**
+     * GONE FOR GOOD, never following a link: a link is removed, not what it points to, and a folder's walk does not
+     * go through the links inside it. (File.deleteRecursively does: it emptied the folder a link pointed at.)
+     * Nothing there is not an error; anything that cannot be removed throws.
+     */
+    fun deleteTree(f: File) {
+        val p = f.toPath()
+        if (!Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+        if (Files.isSymbolicLink(p) || !Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) { Files.delete(p); return }
+        Files.walkFileTree(p, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+            override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                Files.delete(file); return java.nio.file.FileVisitResult.CONTINUE }
+            override fun postVisitDirectory(dir: java.nio.file.Path, exc: java.io.IOException?): java.nio.file.FileVisitResult {
+                if (exc != null) throw exc; Files.delete(dir); return java.nio.file.FileVisitResult.CONTINUE }
+        })
     }
 
     /** Moves (instantly when on one disk), else copies, checks, then deletes the original. A copy that fails or is [stop]ped leaves the original whole and nothing half-made. */
     fun move(src: File, dst: File, onFile: (String) -> Unit = {}, stop: (() -> Boolean)? = null) {
-        runCatching { Files.move(src.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE) }.getOrElse {
-            copyFresh(src, dst, onFile, stop)
-            if (!src.deleteRecursively()) error("Copied ${src.name}, but couldn't remove the original")
-        }
+        runCatching { Files.move(src.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE) }.getOrElse { moveByCopy(src, dst, onFile, stop) }
+    }
+
+    /** The move between two disks: the whole tree copied and checked, and only then the original removed (links and all, never through them). */
+    fun moveByCopy(src: File, dst: File, onFile: (String) -> Unit = {}, stop: (() -> Boolean)? = null) {
+        copyFresh(src, dst, onFile, stop)
+        runCatching { deleteTree(src) }.onFailure { error("Copied ${src.name}, but couldn't remove the original") }
     }
 
     /** Is [inner] the same as, or inside, [outer]? (So a folder is never pasted into itself.) */
@@ -159,11 +196,15 @@ class EufilesTrash(val volumeRoot: File) : TrashBin {
     private val files get() = File(dir, "files")
     private val info get() = File(dir, "info")
 
-    fun trash(f: File): TrashItem {
+    fun trash(f: File, at: Long = System.currentTimeMillis()): TrashItem {
         files.mkdirs(); info.mkdirs()
         File(dir, ".nomedia").takeIf { !it.exists() }?.createNewFile()
-        val now = System.currentTimeMillis()
-        val id = "$now-" + f.name.take(80)
+        val now = at
+        // two of one name deleted in the same millisecond (a batch of duplicates) must not share an id: the second
+        // was renamed over the first in the trash, and the first was gone
+        var id = "$now-" + f.name.take(80)
+        var k = 2
+        while (File(files, id).exists() || File(info, "$id.json").exists()) id = "$now.${k++}-" + f.name.take(80)
         val item = TrashItem(id, f.name, f.absolutePath, now, f.isDirectory, if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else f.length())
         FileWalk.move(f, File(files, id))
         File(info, "$id.json").writeText(JSONObject().put("name", item.name).put("path", item.originalPath).put("at", now)
@@ -189,7 +230,7 @@ class EufilesTrash(val volumeRoot: File) : TrashBin {
         return to
     }
 
-    override fun deleteForever(id: String) { File(files, id).deleteRecursively(); File(info, "$id.json").delete() }
+    override fun deleteForever(id: String) { FileWalk.deleteTree(File(files, id)); File(info, "$id.json").delete() }
 
     /** Empties what has waited longer than [KEEP_DAYS]. */
     fun purgeOld(now: Long = System.currentTimeMillis()) =
@@ -232,5 +273,5 @@ class FreedesktopTrash(private val root: File = File(System.getProperty("user.ho
         return to
     }
 
-    override fun deleteForever(id: String) { File(files, id).deleteRecursively(); File(info, "$id.trashinfo").delete() }
+    override fun deleteForever(id: String) { FileWalk.deleteTree(File(files, id)); File(info, "$id.trashinfo").delete() }
 }

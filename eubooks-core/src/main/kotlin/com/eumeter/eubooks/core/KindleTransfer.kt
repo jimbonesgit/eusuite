@@ -199,9 +199,21 @@ class KindleTransfer(val dir: File, private val device: String) {
             val text = textOf(book.id) ?: continue
             val rows = rowsOf(book.id)
             var written = 0
-            for (r in Placer.place(text, inc.book, book.id, device, now)) {
+            val placed = Placer.place(text, inc.book, book.id, device, now)
+            // A HIGHLIGHT THE PERSON MADE LONGER AT ITS START on Kindle comes back under another id (the id is where it
+            // starts and how it begins): the row an earlier import wrote for it is the same highlight, not a second
+            // one. It gives way to the new row (its colour and note, when the person set them here, go with it); and
+            // when the person had removed it here, the longer one is not brought back either.
+            val fresh = placed.mapTo(HashSet()) { it.uid }
+            val older = rows.values.filter { it.kind == Kind.HIGHLIGHT && it.source.startsWith("kindle") && it.uid !in fresh }
+            for (r in placed) {
                 val had = rows[r.uid]
+                val was = if (had == null && r.kind == Kind.HIGHLIGHT) older.filter { KindleImport.sameHighlight(clipOf(it), clipOf(r)) } else emptyList()
+                if (was.isNotEmpty() && was.all { it.deleted }) continue
+                val kept = was.firstOrNull { !it.deleted }
+                for (o in was) if (!o.deleted) { write(o.copy(deleted = true, updatedAt = now)); written++ }
                 val row = when {
+                    kept != null -> r.copy(colour = kept.colour.ifEmpty { r.colour }, note = kept.note.ifEmpty { r.note })
                     had == null -> r
                     had.deleted -> if (r.uid in revivable) r else null
                     !had.source.startsWith("kindle") -> null
@@ -214,6 +226,12 @@ class KindleTransfer(val dir: File, private val device: String) {
             out += Settled(book, inc.book, written)
         }
         return out
+    }
+
+    /** A row as the clip it came from, for [KindleImport.sameHighlight]: its words and Kindle's own location ("98-100"). */
+    private fun clipOf(a: Annotation): KindleClip {
+        val loc = a.kindleLocation.split('-').mapNotNull { it.trim().toIntOrNull() }
+        return KindleClip(Kind.HIGHLIGHT, a.quote, locStart = loc.getOrNull(0), locEnd = loc.getOrNull(1), source = a.source, seq = 0)
     }
 
     private fun better(n: Annotation, had: Annotation): Boolean =

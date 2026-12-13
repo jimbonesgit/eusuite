@@ -146,7 +146,7 @@ object Sms {
             val conv = convFor(context, store, t.from)
             val title = store.conv(conv)?.title ?: t.from
             val parsed = Parsed(SmsRules.key(t.from), title, group = false, styled = true,
-                messages = listOf(Incoming(title, t.body, t.time, out = false)), addr = t.from)
+                messages = listOf(Incoming(title, t.body, t.time, out = false)), addr = t.from, own = true)
             val landed = store.ingest(PKG, parsed)
             if (landed.fresh > 0) Codes.offer(context, landed.conv, title, parsed)
             // eumessages is the only one who tells of a text now: it always notifies (a quiet conversation stays quiet)
@@ -175,7 +175,7 @@ object Sms {
             if (from != null) {
                 val conv = convFor(context, store, from)
                 val title = store.conv(conv)?.title ?: from
-                store.ingest(PKG, Parsed(SmsRules.key(from), title, group = false, styled = true, messages = listOf(Incoming(title, line, now, out = false)), addr = from))
+                store.ingest(PKG, Parsed(SmsRules.key(from), title, group = false, styled = true, messages = listOf(Incoming(title, line, now, out = false)), addr = from, own = true))
             } else store.ingest(PKG, Parsed("t:$MMS_NOBODY", MMS_NOBODY, group = false, styled = true, messages = listOf(Incoming(MMS_NOBODY, line, now, out = false))))
         }.getOrNull() ?: return
         if (landed.fresh > 0 && Notifier.allowed(context)) Notifier.post(context, store, landed.conv, quiet = false)
@@ -194,15 +194,25 @@ object Sms {
         return sendTo(context, to, text, conv.id, row)
     }
 
-    @Suppress("DEPRECATION")
     /** [msg] = the message's row in eumessages' store: the phone's report on each part is written there (SmsSentReceiver). */
-    internal fun sendTo(context: Context, to: String, text: String, conv: Long = -1, msg: Long = -1): Boolean = runCatching {
+    internal fun sendTo(context: Context, to: String, text: String, conv: Long = -1, msg: Long = -1): Boolean {
+        var row: Uri? = null
+        return runCatching { row = handOver(context, to, text, conv, msg) { row = it }; true }.getOrElse {
+            // the phone refused it outright (no service, no SIM): the phone's own sent box must not say it went
+            row?.let { r -> runCatching { context.contentResolver.update(r, ContentValues().apply { put(Telephony.Sms.TYPE, SmsRules.TYPE_FAILED) }, null, null) } }
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handOver(context: Context, to: String, text: String, conv: Long, msg: Long, wrote: (Uri?) -> Unit): Uri? {
         val sms = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else SmsManager.getDefault()
         // written down as sent first: the SMS app keeps the sent box (Android writes it only for other apps)
         val row = context.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, ContentValues().apply {
             put(Telephony.Sms.ADDRESS, to); put(Telephony.Sms.BODY, text); put(Telephony.Sms.DATE, System.currentTimeMillis())
             put(Telephony.Sms.READ, 1); put(Telephony.Sms.TYPE, SmsRules.TYPE_SENT)
         })
+        wrote(row)
         val parts = sms.divideMessage(text)
         val sent = ArrayList<PendingIntent>()
         for (i in parts.indices) sent += PendingIntent.getBroadcast(
@@ -211,8 +221,8 @@ object Sms {
             PendingIntent.FLAG_IMMUTABLE,
         )
         sms.sendMultipartTextMessage(to, null, parts, sent, null)
-        true
-    }.getOrDefault(false)
+        return row
+    }
 
     // ── read ────────────────────────────────────────────────────────────────
 
@@ -289,7 +299,10 @@ class SmsSentReceiver : BroadcastReceiver() {
         val ok = resultCode == Activity.RESULT_OK
         val row = intent.getStringExtra("row")?.let(Uri::parse)
         if (row != null) runCatching {
-            context.contentResolver.update(row, ContentValues().apply { put(Telephony.Sms.TYPE, if (ok) SmsRules.TYPE_SENT else 5 /* failed */) }, null, null)
+            // a long text reports once per part: one part that failed stays failed, whatever the others say after it
+            // (as the message's own row does, Store.sendResult)
+            if (ok) context.contentResolver.update(row, ContentValues().apply { put(Telephony.Sms.TYPE, SmsRules.TYPE_SENT) }, Telephony.Sms.TYPE + "!=" + SmsRules.TYPE_FAILED, null)
+            else context.contentResolver.update(row, ContentValues().apply { put(Telephony.Sms.TYPE, SmsRules.TYPE_FAILED) }, null, null)
         }
         val conv = intent.getLongExtra("conv", -1)
         val msg = intent.getLongExtra("msg", -1)
