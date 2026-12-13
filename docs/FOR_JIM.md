@@ -5,10 +5,124 @@ then every open decision across the family, then the longer jobs (publishing
 eumaps, the long builds, linking Signal). Tick things off here or tell me and
 I keep the list current.
 
-Last updated 2026-12-06. What "built" means below: compiled and tested off
+Last updated 2026-12-14 (the round of 13–14 December is the next section; the rest is as of 6–7 December). What "built" means below: compiled and tested off
 the device (unit tests, screens drawn and driven off screen). Unless a line
 says otherwise, nothing here has been seen on your phone, TV or in a real
 window.
+
+---
+
+## Round of 13–14 December
+
+Everything below is committed on main and **not pushed**. Nothing has been on your phone or TV. "Tested" means a
+test that runs on this computer; "emulator" means the Android emulator on this computer (new this round);
+"compiled only" means exactly that.
+
+### First: install, because much of what you reported is fixed but not on your devices
+
+    ./install-desktop.sh eumail          # with eumail closed
+    ./install-phone.sh eufiles euview    # or the whole family: ./install-phone.sh
+
+- **Your eumail on the computer is the layer of 7 December.** It has none of: line breaks in sent mail, the
+  8 December name-suggestion order, Drafts / Sent counts, Ctrl+B. If the install script says eumail is NOT YET or
+  NOT INSTALLED, send me its last lines.
+- **Your eufiles on the phone is the build that crashes at start.**
+
+### What you reported, and where it stands
+
+| You said | Cause | Now |
+|---|---|---|
+| eufiles (phone) crashes every time | Android refuses to load the browsing screen: it was one function too large for the phone's verifier (the desktop's Java tolerates it). Reproduced on the emulator with your build. | Split into parts, nothing changed in what it does. On the emulator: starts, browse, search, row menu, Move to…, new folder, delete + undo, rename. |
+| eumail: Ctrl+B / Ctrl+I don't work | The composer's text sits in Thunderbird's main window, where none of a web editor's keys exist; the window's own keys took them (Ctrl+U opened the mail's source). | Ctrl+B I U, K (link), \ (remove formatting), Z / Shift+Z / Y, Shift+7 8 9 (lists, quote). Tested; failed before. |
+| eumail: name suggestions, an old contact above a frequent one | (1) your install predates the 8 December fix; (2) found now: the lookup took every address containing the typed letters anywhere and kept an arbitrary 2000 before counting anyone, so a frequent contact could be cut. | Looks only where a name or address word starts with what you typed; everyone found is counted. Search test passes. |
+| eumail: only Inbox is news | | Only the Inbox count is the amber pill, on computer and phone. Drafts, Sent and the rest are plain. |
+| eumail: an attachment opened as the wrong kind | It trusted the sender's label over the file's name. | Opens as the kind the file is; the same table now answers in eufiles, euview and eusync on the computer. |
+| euview has its own editor, separate from euoffice | euview's office view is an upstream engine (OpenDocument.core) from before euoffice existed, and its light editing was kept beside euoffice; the hand-off was planned and never built. | **One editor:** with euoffice installed, Edit on an office file says "Edit in euoffice" and hands the same file over (phone and computer); euview's own editing is not offered then. Alone, euview keeps its light edit. Seen on the emulator. |
+| eutube: decoder failed on a 2160p60 video | The phone's decoder refuses that format. | Steps down (1080p60 → 1080p → 720p → 360p) and says so. Built; not seen on your phone. |
+| eutube: home shows nothing | **Not diagnosed.** With no network the phone home draws and says it could not fetch. I have not loaded YouTube (your rule). | See question **Y1** below. |
+| An alarm cleared on the phone stays up on the computer | The computer's notification was never taken down when the firing was answered elsewhere. | Taken down when the synced record shows it answered. Tested. |
+| "know thy tune" | | eustudio's motto is "know thy sounds". |
+
+### Rooms: I got this wrong, and it needs your word (R1)
+
+I told a helper to make every room delete archive the room's metrics, "because otherwise they fall back into the
+main record". You were right to stop it: archiving only hides room content inside your personal record. It is
+reverted and was never committed.
+
+What the code does today, on every phone path: a room's metric is the room's only through its tile. When the room
+is deleted or left, the tiles go and the metrics, their entries and the room-only notes stay in the database tied
+to nothing, so they count as general content and are written into your main `data.json`. `docs/SYNC_ENGINE_SPEC.md`
+§10.6 has said so since the August build ("content of DEAD rooms … reverts to the general record"), under your
+separation ruling, which it contradicts. Other people's rows are still kept out; your own entries made in someone
+else's room are not.
+
+What I think your rules require: a deleted or left room keeps its content tied to the dead room, out of the main
+record, home, Manage and every general stream; it comes back only if the room is restored; erasing is a separate,
+explicit act; and content that already reverted from rooms you deleted in the past is pulled back out.
+
+**R1. A deleted room's content: kept on the device, tied to the dead room and restorable, or erased with the room?**
+Nothing is built until you say.
+
+### Decided by reasoning and built (correct me where wrong)
+
+| What | The answer taken, and why |
+|---|---|
+| Two edits of one row in the same millisecond | The later stamp wins; on an equal stamp the greater device id wins, everywhere through one function. Each device used to keep its own version for good. No format change. Tested. |
+| A row the phone could not take while reading a journal | A row that can never be read is passed over (one bad row must not block the journal). One refused for a passing reason (its parent not here yet, the database busy, the disk full) is read again, up to 8 runs, then the run says so and asks for the full check. |
+| A second firing of a reminder on the computer | As on the phone: it replaces the earlier note, which is taken down, so no note is left that can't be withdrawn. |
+| The phone's `data.json` | Written beside and renamed into place, so eusync can never send a short one. |
+| WebDAV uploads | Sent under a temporary name, then moved over the target; a server that refuses the move gets the old direct upload. Tested against a stand-in server. |
+| A room folder with rows held back | Not marked as read, so the next run reads it again (same limit of 8). |
+| Pasted text in eumail's composer | Keeps bold, links and lists; drops the page's colours and typefaces (black text on the dark composer could not be read). Ctrl+Shift+V still pastes the words alone. Gear: "Pasted text drops the page's colours and typefaces". |
+| eufiles: a plain copy | Now also carries `.git` and the other hidden names (leaving them out lost them on a move). Compress still leaves them out. |
+| A 7-hour (or any interval) alarm | One steady chain from when it was set, not restarted each midnight. |
+| eucalendar | Mark K2. No internet, no exact-alarm permission: it coordinates with the other apps. |
+| eustudio | A phone app exists (the same studio under touch screens). |
+
+### Bugs found by reading, not reported by you (five read-throughs)
+
+The serious ones; the commits carry the rest.
+
+- **Survey answers from another device overwrote this one's** when both answered before syncing. Fixed, tested.
+- **eufiles: moving a folder to another disk could lose files** (hidden names left behind, links followed and
+  their targets emptied, an unreadable folder copied as empty); emptying the Trash could empty a folder a trashed
+  link pointed at. Fixed, tested.
+- **eumeter never re-armed alarms when the time zone changed.** After a flight, 07:00 rang at the old zone's
+  seven. Fixed; the behaviour itself is not test-proven.
+- **eutime alone: an alarm could go silent for good** after two rings went unanswered at once. Fixed, tested.
+- **eusync on the computer: a Drive download cut short was taken for the whole file.** Fixed, tested.
+- **eucalendar: a calendar file that could not be read was taken for an empty calendar** and would have been
+  overwritten by the next event; an event it could not read was dropped on save. Fixed, tested.
+- **eumessages: the other person's "ok" was dropped if you had just sent "ok"**; repeated short messages were
+  dropped on import; a failed long text could show as sent. Fixed; the first and third compiled only.
+- **A shared room's new metric could land in the personal record** if the app was killed mid-ingest. Fixed,
+  compiled only.
+- **A session paused on two devices kept one pause;** a very long note could run the merge out of memory; a ring
+  with no sound counted as playing; a missed eutime alarm rang a day late. Fixed.
+
+What ran, all passing: core-sync 253, eusync-core 272, the phone app's unit tests 121, eumeter desktop 412, ui-core
+1297, eutime 141, eumessages 193, eucalendar 60, eubooks-core 32, eufiles-desktop 22, eumessages-desktop 70, and
+eumail's composer, UI and search tests.
+
+### New: every phone app is started on an emulator
+
+`scripts/phone-smoke.sh [app…]` installs each built app on the emulator (it refuses a real phone), asks Android to
+verify every class, starts the app and prints one line each. It would have caught eufiles. Last run: every app
+started; eucalendar has no build yet. Largest functions to watch, all loading today: eumeter's `performBackup`
+and `applyAll`.
+
+### Questions from this round
+
+| # | Question | If you say nothing |
+|---|---|---|
+| R1 | A deleted room's content: kept tied to the dead room and restorable, or erased with the room? (above) | Nothing changes; the reversion stays, which I think is wrong. |
+| Y1 | eutube's empty home: is it the phone or the TV, are you signed in there, and may I load YouTube's Home once on the emulator? Signed out, YouTube sends no Home; SmartTube opens another section then, and I can make eutube do the same. | Not looked at further. |
+| K3 | eucalendar still shows its own plain notification for an event's reminder. You said it needs no alarms of its own. Remove it, or keep it as a quiet fallback? | Kept. |
+| M6 | eumail: your own folders with unread mail stay bold (a filter moving new mail there is news). Plain instead? | Bold. |
+| C2 | "Every N days" alarms count their days from a fixed date, not from when the alarm was made. Count from its making? | As built. |
+
+Still not looked at: the phone's snapshot export, eusync's phone worker and its desktop app, most of
+eumessages-desktop, eubooks' highlight placement, euweather and euhome beyond a scan.
 
 ---
 
