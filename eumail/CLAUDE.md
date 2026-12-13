@@ -223,6 +223,10 @@ change is Jim's call).
   or more addresses across accounts (as before); ⋯ "Send from another address…" opens Thunderbird's own "Manage
   Identities…" for the account (account settings tab, its identities list opened there); a pane picks up a new address the
   next time it is used. `tests/compose_test.py` (+ `compose_selftest.js`).
+- **The composer's format keys** (2026-12-13, Jim: "ctrl i ctrl b for text editing dont even work"): same cause as the
+  arrows (an editable `<div>` in a chrome document gets none of a web editor's keys; the window's own took them, Ctrl+U
+  the mail's source). EumailCompose.sys.mjs `formatKey`: Ctrl/⌘ + B I U, K (link), \\ (remove formatting), Z / Shift+Z / Y,
+  Shift+7 8 9 (numbered, bulleted, quote), only with the keyboard in the text; the buttons' tips name them. compose_test.py.
 - **A lent window's size is never its own** (2026-12-02, docs/SHARED_TABS.md §26): while lent, `EumailTabs.keepOwn` takes
   `screenX screenY width height sizemode` out of the main window's `persist`, so Thunderbird neither saves the tab's size
   as eumail's own (before: eumail remembering "maximised" was left "normal, 952×652" after one lending) nor, born for a tab

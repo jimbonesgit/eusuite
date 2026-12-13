@@ -260,8 +260,8 @@ class Pane {
     this.filesEl = e("div", { class: "ec-files" });
     this.formatBar = e("div", { class: "ec-format", hidden: "hidden" });
     for (const [cmd, text, title] of [["bold", "B", "Bold (Ctrl+B)"], ["italic", "I", "Italic (Ctrl+I)"], ["underline", "U", "Underline (Ctrl+U)"],
-      ["insertUnorderedList", "•", "Bulleted list"], ["insertOrderedList", "1.", "Numbered list"], ["formatBlock:blockquote", "❝", "Quote"],
-      ["createLink", "Link", "Link"], ["removeFormat", "Tx", "Remove formatting"]]) {
+      ["insertUnorderedList", "•", "Bulleted list (Ctrl+Shift+8)"], ["insertOrderedList", "1.", "Numbered list (Ctrl+Shift+7)"], ["formatBlock:blockquote", "❝", "Quote (Ctrl+Shift+9)"],
+      ["createLink", "Link", "Link (Ctrl+K)"], ["removeFormat", "Tx", "Remove formatting (Ctrl+\\)"]]) {
       const btn = b("ec-fmt-" + cmd.replace(/\W.*/, ""), text, title);
       btn.addEventListener("mousedown", ev => ev.preventDefault()); // keep the selection in the text
       btn.addEventListener("click", () => this.format(cmd));
@@ -295,7 +295,16 @@ class Pane {
     this.moreBtn.addEventListener("click", () => this.moreMenu());
     this.discardBtn.addEventListener("click", () => this.discard());
     root.addEventListener("keydown", ev => {
-      if (ev.key == "Enter" && (ev.ctrlKey || ev.metaKey) && !ev.altKey) { ev.preventDefault(); ev.stopPropagation(); this.send(); }
+      if (ev.key == "Enter" && (ev.ctrlKey || ev.metaKey) && !ev.altKey) { ev.preventDefault(); ev.stopPropagation(); this.send(); return; }
+      // The keys the format buttons name (Jim 2026-12-13: "ctrl i ctrl b … dont even work"). The text is an editable
+      // <div> in Thunderbird's main window: a web page's editor would take these itself, a chrome document's does not,
+      // and the window's own keys (Ctrl+U = the mail's source, Ctrl+K = the search box…) took them instead.
+      if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.isComposing || !this.editor.contains(ev.target)) return;
+      const cmd = formatKey(ev);
+      if (!cmd) return;
+      ev.preventDefault(); ev.stopPropagation();
+      if (ev.repeat) return;
+      this.format(cmd);
     });
     // files dropped onto the pane are attached
     root.addEventListener("dragover", ev => { if (ev.dataTransfer && ev.dataTransfer.types.includes("application/x-moz-file")) ev.preventDefault(); });
@@ -1277,6 +1286,17 @@ function caretBox(sel, doc) {
     else if (k.nodeType == 3 && k.length) { const probe = doc.createRange(); probe.selectNodeContents(k); const rs = probe.getClientRects(); r = real(k === kids[at] ? rs[0] : rs[rs.length - 1]); }
     if (r) return r;
   }
+  return null;
+}
+
+/** The format a key asks for in the text (Ctrl or ⌘ held), by the letter typed, Caps Lock or not; Gmail's keys for the rest. */
+function formatKey(ev) {
+  const k = (ev.key || "").toLowerCase();
+  if (!ev.shiftKey) return { b: "bold", i: "italic", u: "underline", k: "createLink", "\\": "removeFormat", z: "undo", y: "redo" }[k] || null;
+  if (k == "z") return "redo";
+  if (ev.code == "Digit7") return "insertOrderedList";
+  if (ev.code == "Digit8") return "insertUnorderedList";
+  if (ev.code == "Digit9") return "formatBlock:blockquote";
   return null;
 }
 

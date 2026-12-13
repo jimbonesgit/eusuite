@@ -85,6 +85,12 @@ def main():
     check("arrows in the text: Home, End, Ctrl+Home", e.get("afterHome") == [2, 0] and e.get("afterEnd") == [2, 10] and e.get("afterCtrlHome") == [0, 0], e)
     check("arrows in the text: the keyboard stays in the text (it went to the side bar's button)", e.get("focusLeft") and e.get("focusUp") and e.get("focusEnd") and e.get("focusAll"), e)
     check("Shift+End still selects", e.get("shiftEnd") == "first line", e.get("shiftEnd"))
+    f = e.get("fmt") or {}
+    check("Ctrl+B, Ctrl+I, Ctrl+U format the selection and leave it selected, the keyboard in the text",
+          f.get("bold") is True and f.get("italic") is True and f.get("underline") is True and f.get("stillSelected") == "first line" and f.get("focus") is True, f)
+    check("Ctrl+B again takes bold off; Caps Lock makes no difference", f.get("boldOff") is True and f.get("capsLock") is True, f)
+    check("Ctrl+Z undoes a format, Ctrl+Shift+Z brings it back", f.get("undo") is True and f.get("redo") is True, f)
+    check("formats taken off again leave plain text", f.get("plainAgain") is True, f)
     sc = e.get("scroll") or {}
     check("the long text scrolls", sc.get("scrolls") is True, sc)
     check("an arrow with the caret in sight leaves the scroll alone", sc.get("moved") and all(m == 0 for m in sc["moved"]), sc.get("moved"))

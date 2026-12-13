@@ -99,6 +99,28 @@
         tip.keydown(new win.KeyboardEvent("", { key: "Shift", code: "ShiftLeft", keyCode: 16 }));
         press("End"); ed.shiftEnd = sel.toString();
         tip.keyup(new win.KeyboardEvent("", { key: "Shift", code: "ShiftLeft", keyCode: 16 }));
+        // the keys the format buttons name (Jim 2026-12-13: "ctrl i ctrl b … dont even work"), over that selection
+        var ctrl = function (k, shift) {
+          tip.keydown(new win.KeyboardEvent("", { key: "Control", code: "ControlLeft", keyCode: 17 }));
+          if (shift) tip.keydown(new win.KeyboardEvent("", { key: "Shift", code: "ShiftLeft", keyCode: 16 }));
+          var r = press(k);
+          if (shift) tip.keyup(new win.KeyboardEvent("", { key: "Shift", code: "ShiftLeft", keyCode: 16 }));
+          tip.keyup(new win.KeyboardEvent("", { key: "Control", code: "ControlLeft", keyCode: 17 }));
+          return r;
+        };
+        var state = function (c) { try { return doc.queryCommandState(c); } catch (e) { return String(e); } };
+        ed.fmt = {};
+        ctrl("b"); ed.fmt.bold = state("bold"); ed.fmt.boldHtml = p.editor.innerHTML.slice(0, 80);
+        ctrl("i"); ed.fmt.italic = state("italic");
+        ctrl("u"); ed.fmt.underline = state("underline");
+        ed.fmt.stillSelected = sel.toString(); ed.fmt.focus = still();
+        ctrl("b"); ed.fmt.boldOff = !state("bold");
+        ctrl("B"); ed.fmt.capsLock = state("bold"); ctrl("b");
+        ctrl("z"); ed.fmt.undo = state("bold");
+        ctrl("Z", true); ed.fmt.redo = !state("bold");
+        ctrl("i"); ctrl("u");
+        ed.fmt.plainAgain = !state("bold") && !state("italic") && !state("underline") && !/<(b|i|u|strong|em)\b/i.test(p.editor.innerHTML);
+        ed.fmt.html = p.editor.innerHTML.slice(0, 120);
         ed.focusAll = still();
         // a long text with empty lines, scrolled to its middle: an arrow with the caret in sight never moves the scroll
         // (an empty line's caret has no box; Jim 2026-12-04), one that takes the caret out of sight follows it
