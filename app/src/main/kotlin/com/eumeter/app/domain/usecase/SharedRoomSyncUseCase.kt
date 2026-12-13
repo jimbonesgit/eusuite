@@ -157,6 +157,11 @@ class SharedRoomSyncUseCase @Inject constructor(
         val placedInRoom: Int,
         val roomArrived: Boolean,
         val error: String? = null,
+        /** Rows were held back for a reason that may pass (IngestSkips): the folder must be read again, so its
+         *  digest is not to be recorded as seen. */
+        val heldBack: Boolean = false,
+        /** How many such rows were given up on after IngestSkips.HOLD_LIMIT runs (0 = none): to be said. */
+        val gaveUpOn: Int = 0,
     )
 
     suspend fun ingestRoomFolder(
@@ -164,7 +169,7 @@ class SharedRoomSyncUseCase @Inject constructor(
         dir: DocumentFile,
         roomUid: String,
     ): RoomIngestResult {
-        val listing = runCatching { dir.listFiles() }.getOrNull()
+        val listing = runCatching { RecordFileWrite.mended(dir) }.getOrNull()
             ?: return RoomIngestResult(0, emptyList(), 0, false, "folder unreadable")
         // Metrics an earlier ingest took in and never got to place (below).
         val placedLate = runCatching { placePending(roomUid) }.getOrDefault(0)
@@ -177,8 +182,7 @@ class SharedRoomSyncUseCase @Inject constructor(
         // and nothing else — the whole-database load below never happens.
         val stamps = LocalStamps(
             ROOM_BULK.associateWith { t ->
-                runCatching { syncDao.uidStampsOf(t) }.getOrDefault(emptyList())
-                    .associate { it.uid to it.updatedAt }
+                LocalStamps.of(runCatching { syncDao.uidStampsOf(t) }.getOrDefault(emptyList()))
             },
         )
         val rows = ForeignRows { t, row -> t !in ROOM_BULK || stamps.isCandidate(t, row) }
@@ -266,8 +270,14 @@ class SharedRoomSyncUseCase @Inject constructor(
         if (arriving.isNotEmpty()) runCatching { notePending(roomUid, arriving) }
         val r = runCatching { syncIngest(guarded.accepted, scopeRoomUid = roomUid) }.getOrNull()
             ?: return RoomIngestResult(0, guarded.rejected, 0, false, "ingest failed")
-        // Rows held back for a parent not here yet are read again next time.
-        if (r.skipped.none { "unresolved" in it }) saveMarks()
+        // Rows held back for a parent not here yet (or a database busy or
+        // full) are read again next time; a row that cannot be read never
+        // holds the folder, and holding ends after a bounded number of runs
+        // (IngestSkips), so one row that can never resolve does not make
+        // every pass read the whole folder for good.
+        val held = com.eumeter.app.domain.sync.IngestSkips.marks(r.skipped, marks.heldRuns())
+        marks.setHeldRuns(held.heldRuns)
+        if (held.advance) saveMarks()
 
         if (r.newRoomIds.isNotEmpty()) runCatching { repairMissingDoors(r.newRoomIds) }
 
@@ -304,6 +314,8 @@ class SharedRoomSyncUseCase @Inject constructor(
             rejected = guarded.rejected,
             placedInRoom = placed,
             roomArrived = r.newRoomIds.isNotEmpty(),
+            heldBack = !held.advance,
+            gaveUpOn = if (held.gaveUp) r.skipped.count(com.eumeter.app.domain.sync.IngestSkips::isPassing) else 0,
         )
     }
 

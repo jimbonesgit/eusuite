@@ -154,7 +154,7 @@ object SessionsHere {
         fun offer(row: JSONObject) {
             val uid = MergeCore.uidOf(row) ?: return
             val cur = newest[uid]
-            if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) newest[uid] = row
+            if (cur == null || MergeCore.newer(row, cur)) newest[uid] = row
         }
         fun offerWriter(row: JSONObject) {
             val id = row.optString("writerId").ifBlank { return }

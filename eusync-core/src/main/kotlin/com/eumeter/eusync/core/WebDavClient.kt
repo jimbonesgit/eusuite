@@ -159,7 +159,63 @@ class WebDavClient(
         }
     }
 
+    /** Set once this server has refused a MOVE (or the other name): direct uploads from then on. */
+    @Volatile private var noMove = false
+
+    /**
+     * AN UPLOAD IS NEVER SEEN HALF DONE (2026-12-13). A PUT straight onto
+     * the file's name lets a server that writes as the bytes arrive give
+     * another device a short file part-way through; that device took it for
+     * the whole one. The bytes go to `<name>.up.part` beside it (a name no
+     * device carries, MirrorSync.isInFlight) and take the file's name in one
+     * MOVE (RFC 4918 §9.9, Overwrite: T). A server that will not MOVE, or
+     * will not take the other name, gets the direct PUT it always got.
+     */
     private fun put(url: String, bytes: ByteArray): String? {
+        if (noMove || url.endsWith(".part")) return putDirect(url, bytes)
+        val temp = url + UP_PART
+        val staged = runCatching { putDirect(temp, bytes); true }.getOrElse { e ->
+            // The line failing, the server in trouble (5xx), not signed in or out of room: that is this upload
+            // failing, as before. Any other "no" means the server will not take that name.
+            if (e is HttpRefused && e.code in 400..499 && e.code !in setOf(401, 407, 408, 413, 429)) false else throw e
+        }
+        if (!staged) { noMove = true; return putDirect(url, bytes) }
+        val req = Request.Builder()
+            .url(temp)
+            .method("MOVE", null)
+            .header("Destination", url)
+            .header("Overwrite", "T")
+            .auth()
+            .build()
+        val moved = try {
+            http.newCall(req).execute().use { resp ->
+                when {
+                    resp.code in 200..299 -> true to cleanSig(resp.header("ETag"))
+                    resp.code in MOVE_REFUSED -> false to null
+                    else -> throw IOException("upload failed: HTTP ${resp.code} moving the file into place")
+                }
+            }
+        } catch (e: IOException) {
+            // Nothing is known of where the bytes are: the temp is cleared if it can be, the next run uploads again.
+            runCatching { delete(temp) }
+            throw e
+        }
+        if (moved.first) return moved.second ?: runCatching { stat(url)?.sig }.getOrNull()
+        noMove = true
+        runCatching { delete(temp) }
+        return putDirect(url, bytes)
+    }
+
+    /** The server answered, and the answer was no. */
+    private class HttpRefused(val code: Int, message: String) : IOException(message)
+
+    private companion object {
+        const val UP_PART = ".up.part"
+        /** Not allowed, not implemented, forbidden: this server does not MOVE for us. */
+        val MOVE_REFUSED = setOf(403, 405, 501)
+    }
+
+    private fun putDirect(url: String, bytes: ByteArray): String? {
         val req = Request.Builder()
             .url(url)
             .put(bytes.toRequestBody("application/octet-stream".toMediaType()))
@@ -167,7 +223,7 @@ class WebDavClient(
             .build()
         http.newCall(req).execute().use { resp ->
             if (resp.code !in 200..299) {
-                throw IOException("upload failed: HTTP ${resp.code} — the invite may be view-only")
+                throw HttpRefused(resp.code, "upload failed: HTTP ${resp.code} — the invite may be view-only")
             }
             return cleanSig(resp.header("ETag")) ?: runCatching { stat(url)?.sig }.getOrNull()
         }

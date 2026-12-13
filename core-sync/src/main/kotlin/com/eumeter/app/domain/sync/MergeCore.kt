@@ -101,6 +101,26 @@ object MergeCore {
     /** A row's edit stamp; 0 for pre-sync rows so any stamped version beats them. */
     fun stampOf(row: JSONObject): Long = (row.opt("updatedAt") as? Number)?.toLong() ?: 0L
 
+    /** Who wrote this version of a row; "" for rows from before writers were recorded. */
+    fun writerOf(row: JSONObject): String = (row.opt("writerId") as? String).orEmpty()
+
+    /**
+     * THE ONE ANSWER TO "WHICH VERSION OF A ROW WINS" (Jim, 2026-12-13).
+     * The later stamp; and when two devices stamped the same row in the same
+     * millisecond, the greater writer id (a version with no writer loses to
+     * one with). Before, an equal stamp left "the one I hold" standing on
+     * every device, so each kept its own version for good. Every newer-wins
+     * comparison on the phone and the computer asks here, so they cannot
+     * pick different winners. The same version (same stamp, same writer) is
+     * never newer than itself, so a second look changes nothing.
+     */
+    fun newer(stamp: Long, writer: String?, thanStamp: Long, thanWriter: String?): Boolean =
+        stamp > thanStamp || (stamp == thanStamp && writer.orEmpty() > thanWriter.orEmpty())
+
+    /** [newer] for two versions of one row. */
+    fun newer(row: JSONObject, than: JSONObject): Boolean =
+        newer(stampOf(row), writerOf(row), stampOf(than), writerOf(than))
+
     /**
      * Merge-retention for data.json — uid-first since sync stage 2.
      *
@@ -159,7 +179,7 @@ object MergeCore {
                 val at = byUid[uid]
                 if (at != null) {
                     val cur = freshArr.optJSONObject(at)
-                    if (cur != null && stampOf(entry) > stampOf(cur)) {
+                    if (cur != null && newer(entry, cur)) {
                         freshArr.put(at, entry)
                     }
                     return

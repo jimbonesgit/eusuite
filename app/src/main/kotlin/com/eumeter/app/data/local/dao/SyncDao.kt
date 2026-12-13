@@ -68,11 +68,11 @@ interface SyncDao {
     @RawQuery
     suspend fun uidStamps(query: SupportSQLiteQuery): List<UidStamp>
 
-    /** uid → updatedAt for one synced table — what an ingest needs to know
+    /** uid → (updatedAt, writerId) for one synced table — what an ingest needs to know
      *  whether a foreign row is new or newer, without loading any rows. */
     suspend fun uidStampsOf(recordTable: String): List<UidStamp> {
         val t = SQL_TABLE[recordTable] ?: return emptyList()
-        return uidStamps(SimpleSQLiteQuery("SELECT uid, updatedAt FROM $t WHERE uid != ''"))
+        return uidStamps(SimpleSQLiteQuery("SELECT uid, updatedAt, writerId FROM $t WHERE uid != ''"))
     }
 
     companion object {
@@ -99,4 +99,4 @@ interface SyncDao {
     }
 }
 
-data class UidStamp(val uid: String, val updatedAt: Long)
+data class UidStamp(val uid: String, val updatedAt: Long, val writerId: String? = null)

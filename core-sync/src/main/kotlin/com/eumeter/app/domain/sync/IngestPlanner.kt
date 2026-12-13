@@ -17,8 +17,10 @@ import org.json.JSONObject
  *    local row: that is the same logical row from before the uid upgrade
  *    (both sides backfilled different uids) — ADOPT the lexically smaller
  *    uid on both sides, then LWW between the versions.
- *  - Known uid → LWW: strictly newer foreign updatedAt wins the row;
- *    ties and older versions leave the local row standing.
+ *  - Known uid → LWW: strictly newer foreign updatedAt wins the row; an
+ *    equal stamp goes to the greater writer id (MergeCore.newer), so two
+ *    devices that stamped one row in the same millisecond pick one winner;
+ *    older versions and the very same version leave the local row standing.
  *  - uid-less foreign rows are not ingested (the snapshot retains them;
  *    after any stage-1 device's first backup the same logical rows exist
  *    WITH uids, and the pre-uid copies converge away in the merge).
@@ -66,6 +68,8 @@ object IngestPlanner {
          *  for its table (null where it has none). Empty = not said: the
          *  legacy key alone decides, as it always did. */
         val parentUids: List<String?> = emptyList(),
+        /** Who wrote the version held ("" = not recorded): settles an equal stamp (MergeCore.newer). */
+        val writerId: String = "",
     )
 
     /**
@@ -146,7 +150,7 @@ object IngestPlanner {
                 }
                 maxStamp = maxOf(maxStamp, MergeCore.stampOf(row))
                 val cur = candidates[uid]
-                if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) {
+                if (cur == null || MergeCore.newer(row, cur)) {
                     candidates[uid] = row
                 }
             }
@@ -160,7 +164,7 @@ object IngestPlanner {
             for ((uid, row) in candidates) {
                 val known = byUid[uid]
                 if (known != null) {
-                    if (MergeCore.stampOf(row) > known.updatedAt) {
+                    if (beats(row, known)) {
                         updates += Update(known.id, uid, row)
                     } else if (table in HEARD) {
                         heard += Update(known.id, uid, row)
@@ -189,7 +193,7 @@ object IngestPlanner {
                     val adopted = minOf(uid, legacyMatch.uid)
                     // Newer content wins under the surviving uid; otherwise
                     // only the identity moves (when ours is the larger).
-                    if (MergeCore.stampOf(row) > legacyMatch.updatedAt) {
+                    if (beats(row, legacyMatch)) {
                         updates += Update(legacyMatch.id, adopted, row)
                     } else if (adopted != legacyMatch.uid) {
                         adoptions += Adopt(legacyMatch.id, adopted)
@@ -199,7 +203,7 @@ object IngestPlanner {
                 if (legacyMatch != null && legacyMatch.uid.isBlank() && legacyMatch.id !in claimedLocalIds) {
                     // A uid-less local row: give it this uid.
                     claimedLocalIds += legacyMatch.id
-                    if (MergeCore.stampOf(row) > legacyMatch.updatedAt) {
+                    if (beats(row, legacyMatch)) {
                         updates += Update(legacyMatch.id, uid, row)
                     } else {
                         adoptions += Adopt(legacyMatch.id, uid)
@@ -212,6 +216,9 @@ object IngestPlanner {
         }
         return Plan(tables, maxStamp, skipped)
     }
+
+    private fun beats(row: JSONObject, local: LocalRow): Boolean =
+        MergeCore.newer(MergeCore.stampOf(row), MergeCore.writerOf(row), local.updatedAt, local.writerId)
 
     /** True when [row] and the local row its legacy key matched belong to
      *  different parents: both name one, and the names are neither equal

@@ -93,7 +93,7 @@ class RoutineStore @Inject constructor(@ApplicationContext context: Context) {
             val key = keyOf(r)
             if (!Routines.isRoutineKey(key)) continue
             val cur = byKey[key]
-            if (cur == null || MergeCore.stampOf(r) > MergeCore.stampOf(cur)) {
+            if (cur == null || MergeCore.newer(r, cur)) {
                 byKey[key] = JSONObject(r.toString()).put("uid", key).put("key", key)
                 SyncStamp.observe(MergeCore.stampOf(r))
                 changed++

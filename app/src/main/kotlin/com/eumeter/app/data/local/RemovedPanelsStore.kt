@@ -63,7 +63,7 @@ class RemovedPanelsStore @Inject constructor(@ApplicationContext context: Contex
             val uid = r.optString("uid")
             if (uid.isBlank()) continue
             val cur = byUid[uid]
-            if (cur == null || MergeCore.stampOf(r) > MergeCore.stampOf(cur)) { byUid[uid] = r; changed = true }
+            if (cur == null || MergeCore.newer(r, cur)) { byUid[uid] = r; changed = true }
         }
         if (changed) write(byUid.values.toList())
     }

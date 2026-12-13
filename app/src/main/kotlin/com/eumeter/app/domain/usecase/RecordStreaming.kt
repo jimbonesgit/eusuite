@@ -190,7 +190,7 @@ internal class ForeignRows(
         }
         val m = byTable.getOrPut(table) { LinkedHashMap() }
         val cur = m[uid]
-        if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) m[uid] = row
+        if (cur == null || MergeCore.newer(row, cur)) m[uid] = row
     }
 
     fun toMap(): Map<String, List<JSONObject>> =
@@ -227,6 +227,14 @@ internal class JournalReadMarks(private val file: File) {
             tmp.writeText(o.toString())
             if (!tmp.renameTo(file)) file.writeText(o.toString())
         }
+    }
+
+    /** Runs in a row the marks were held back for rows that may yet be taken (IngestSkips.marks). */
+    fun heldRuns(): Int = runCatching { File(file.parentFile, file.name + ".held").readText().trim().toInt() }.getOrDefault(0)
+
+    fun setHeldRuns(n: Int) {
+        val f = File(file.parentFile, file.name + ".held")
+        runCatching { if (n <= 0) f.delete() else if (heldRuns() != n) f.writeText(n.toString()) }
     }
 
     companion object {
@@ -285,10 +293,24 @@ internal class JournalReadMarks(private val file: File) {
  * has no uid, its uid is unknown here, or it is newer — exactly the rows
  * IngestPlanner acts on; everything else it would skip.
  */
-internal class LocalStamps(private val byTable: Map<String, Map<String, Long>>) {
+internal class LocalStamps(private val byTable: Map<String, Map<String, Held>>) {
+    /** The version held: its stamp and who wrote it (an equal stamp goes to the greater writer, MergeCore.newer). */
+    class Held(val updatedAt: Long, val writerId: String)
+
     fun isCandidate(table: String, row: JSONObject): Boolean {
         val uid = MergeCore.uidOf(row) ?: return true
         val local = byTable[table]?.get(uid) ?: return true
-        return MergeCore.stampOf(row) > local
+        return MergeCore.newer(MergeCore.stampOf(row), MergeCore.writerOf(row), local.updatedAt, local.writerId)
+    }
+
+    companion object {
+        /** A table's index from its (uid, stamp, writer) rows; the few writer ids are held once each. */
+        fun of(rows: List<com.eumeter.app.data.local.dao.UidStamp>): Map<String, Held> {
+            val names = HashMap<String, String>()
+            return rows.associate { r ->
+                val w = r.writerId.orEmpty()
+                r.uid to Held(r.updatedAt, names.getOrPut(w) { w })
+            }
+        }
     }
 }

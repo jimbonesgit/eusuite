@@ -77,6 +77,7 @@ object RecordExport {
         private val byUid = HashMap<String, Int>()
         private val seenLegacy = HashSet<String>()
         private val stamps = ArrayList<Long>(base.size)
+        private val writers = ArrayList<String>(base.size)
         private val replaced = HashMap<Int, JSONObject>()
         private val appended = ArrayList<JSONObject>()
 
@@ -85,6 +86,7 @@ object RecordExport {
                 MergeCore.uidOf(row)?.let { byUid[it] = i }
                 seenLegacy += MergeCore.identityKey(row, keyFields)
                 stamps += MergeCore.stampOf(row)
+                writers += MergeCore.writerOf(row)
             }
         }
 
@@ -93,8 +95,9 @@ object RecordExport {
             if (uid != null) {
                 val at = byUid[uid]
                 if (at != null) {
-                    if (MergeCore.stampOf(entry) > stamps[at]) {
+                    if (MergeCore.newer(MergeCore.stampOf(entry), MergeCore.writerOf(entry), stamps[at], writers[at])) {
                         stamps[at] = MergeCore.stampOf(entry)
+                        writers[at] = MergeCore.writerOf(entry)
                         if (at < base.size) replaced[at] = entry else appended[at - base.size] = entry
                     }
                     return
@@ -107,6 +110,7 @@ object RecordExport {
                 seenLegacy += key
             }
             stamps += MergeCore.stampOf(entry)
+            writers += MergeCore.writerOf(entry)
             appended += entry
         }
 

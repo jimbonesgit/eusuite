@@ -483,9 +483,11 @@ class BackupUseCase @Inject constructor(
                     }
                 }.getOrDefault(true)
             if (dataChanged) {
-                cr.openOutputStream(target.uri, "wt")
-                    ?.use { out -> mergedFile.inputStream().use { it.copyTo(out, 64 * 1024) } }
-                    ?: throw IOException("Cannot open output stream for: data.json")
+                // Never in place: a kill part-way left a short data.json that
+                // eusync could push (RecordFileWrite).
+                if (!RecordFileWrite.write(cr, root, target, mergedFile)) {
+                    diag("RECORD-WRITE in place (this folder cannot swap a whole file in): ${label ?: "main"}")
+                }
                 written++
                 changedPaths += (label?.let { "$it/" } ?: "") + "data.json"
             }
@@ -865,7 +867,7 @@ class BackupUseCase @Inject constructor(
                 }
             }
         }
-        val listing = dir.listFiles()
+        val listing = RecordFileWrite.mended(dir)
         val roomCopies = listing.filter {
             !it.isDirectory && (it.name == "data.json" || it.name?.matches(MergeCore.DATA_JSON_CONFLICT) == true)
         }
@@ -1111,6 +1113,27 @@ class BackupUseCase @Inject constructor(
         journalGaps += note
     }
 
+    /**
+     * Rows of other devices' journals that could not be taken for
+     * [IngestSkips.HOLD_LIMIT] runs running: the read marks move on, and the
+     * rows are left to the record (data.json holds every row a journal did).
+     * Said with the journal gaps, which is also what asks eusync for the
+     * record's full check.
+     */
+    private fun noteRowsLeftToRecord(rows: Int) {
+        val note = "$rows change${if (rows == 1) "" else "s"} from another device could not be taken from its journal after " +
+            "${com.eumeter.app.domain.sync.IngestSkips.HOLD_LIMIT} tries; fetching its record for them"
+        diag("JOURNAL-HELD-GIVEN-UP rows=$rows")
+        journalGaps += note
+    }
+
+    /** The same for a shared room's folder: after the limit its folder is recorded as read all the same. */
+    private fun noteRoomRowsGivenUp(rows: Int) {
+        diag("ROOM-INGEST-GIVEN-UP rows=$rows")
+        journalGaps += "$rows change${if (rows == 1) "" else "s"} in a shared room could not be taken after " +
+            "${com.eumeter.app.domain.sync.IngestSkips.HOLD_LIMIT} tries; a full check reads them again"
+    }
+
     private fun shortStamp(ms: Long): String = runCatching {
         java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
     }.getOrDefault(ms.toString())
@@ -1192,8 +1215,7 @@ class BackupUseCase @Inject constructor(
 
     private suspend fun localStamps(): LocalStamps = LocalStamps(
         IngestPlanner.APPLY_ORDER.associateWith { t ->
-            runCatching { syncDao.uidStampsOf(t) }.getOrDefault(emptyList())
-                .associate { it.uid to it.updatedAt }
+            LocalStamps.of(runCatching { syncDao.uidStampsOf(t) }.getOrDefault(emptyList()))
         },
     )
 
@@ -1575,13 +1597,22 @@ class BackupUseCase @Inject constructor(
                 val r = runCatching { syncIngest(foreign) }
                     .onFailure { diag("INGEST-FAIL ${it.message}") }
                     .getOrNull()
-                applied = r != null && r.skipped.none { "unresolved" in it }
+                // Which skips hold the read marks (IngestSkips): a row that
+                // cannot be read never does; one that failed for the moment
+                // (a parent not here yet, the database busy or full) does,
+                // for a bounded number of runs, then it is left to the record.
+                val marks = r?.let { com.eumeter.app.domain.sync.IngestSkips.marks(it.skipped, journalReadMarks.heldRuns()) }
+                applied = marks?.advance == true
+                if (marks != null) {
+                    journalReadMarks.setHeldRuns(marks.heldRuns)
+                    if (marks.gaveUp) noteRowsLeftToRecord(r.skipped.count(com.eumeter.app.domain.sync.IngestSkips::isPassing))
+                }
                 if (r != null) {
                     r.skipped.take(20).forEach { diag("INGEST-SKIP $it") }
                     // Rows deferred for a parent not here yet are retried
                     // only by a run that reads the folder — so this one
                     // must not hand out a "nothing changed" fingerprint.
-                    if (r.skipped.any { "unresolved" in it }) deferredRowsThisRun = true
+                    if (r.skipped.any(com.eumeter.app.domain.sync.IngestSkips::isPassing) && marks?.gaveUp != true) deferredRowsThisRun = true
                     if (r.changedAnything) {
                         diag(
                             "INGEST applied: ${r.inserted} inserted, ${r.updated} updated, " +
@@ -1763,8 +1794,13 @@ class BackupUseCase @Inject constructor(
                             res.rejected.take(10).forEach { diag("ROOM-GUARD-REJECT $it") }
                             // Recorded only after a SUCCESSFUL ingest: a
                             // failed read must be retried next run, never
-                            // marked as seen.
-                            if (digest.isNotEmpty()) newDigests[roomUid] = digest
+                            // marked as seen. Nor is a folder with rows held
+                            // back for a parent not here yet: recorded, it
+                            // was skipped until the folder next changed, and
+                            // the rows waited for that or the thorough pass.
+                            if (res.heldBack) diag("ROOM-INGEST-HELD rooms/$path: rows held back, folder to be read again")
+                            else if (digest.isNotEmpty()) newDigests[roomUid] = digest
+                            if (res.gaveUpOn > 0) noteRoomRowsGivenUp(res.gaveUpOn)
                         }
                     }
                 }
@@ -1797,6 +1833,7 @@ class BackupUseCase @Inject constructor(
             applied += res.applied
             placed += res.placedInRoom
             res.rejected.take(10).forEach { diag("ROOM-GUARD-REJECT ${link.roomUid.take(8)} $it") }
+            if (res.gaveUpOn > 0) noteRoomRowsGivenUp(res.gaveUpOn)
             if (!link.joined &&
                 roomDao.getAllRoomsForBackup().any { it.uid == link.roomUid && it.deletedAt == null }
             ) {
@@ -2587,14 +2624,14 @@ class BackupUseCase @Inject constructor(
         // notes/ and data.json siblings: everything looked "missing", got
         // recreated, and Drive happily keeps same-named siblings. Abort
         // instead; the next run will see a sane listing.
-        var rootFiles   = root.listFiles()
+        var rootFiles   = RecordFileWrite.mended(root)
         val initialized = settings.backupInitializedUri.first() == folderUri.toString()
         if (!initialized) { manifest?.entries?.clear(); manifest?.names?.clear() }
         if (initialized) {
             var attempts = 0
             while (rootFiles.none { it.name == "data.json" } && attempts < 3) {
                 delay(1_500)
-                rootFiles = root.listFiles()
+                rootFiles = RecordFileWrite.mended(root)
                 attempts++
             }
             if (rootFiles.none { it.name == "data.json" }) {
@@ -4801,7 +4838,10 @@ class BackupUseCase @Inject constructor(
                 add(Regex("^" + Regex.escape(base) + " \\(\\d+\\)\\." + Regex.escape(ext) + "$"))
             }
         }
-        val strays = byName.filterKeys { n -> strayPatterns.any { n.matches(it) } }
+        // Never a write under way or cut short ("data.json.part" has the
+        // shape of an appended extension, and was adopted AS data.json when
+        // the file itself was not there yet: eusync still downloading it).
+        val strays = byName.filterKeys { n -> !n.endsWith(RecordFileWrite.PART) && strayPatterns.any { n.matches(it) } }
             .values.flatten()
         if (strays.isNotEmpty()) {
             val adopted = strays.first()

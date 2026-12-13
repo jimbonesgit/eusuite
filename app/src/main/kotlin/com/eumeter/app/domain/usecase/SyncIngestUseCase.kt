@@ -269,10 +269,13 @@ class SyncIngestUseCase @Inject constructor(
                     ),
                 )
                 written++
-            }.onFailure { skipped += "roomSessions heard ${h.uid.take(8)}: ${it.message}" }
+            }.onFailure { skipped += com.eumeter.app.domain.sync.IngestSkips.say("roomSessions heard ${h.uid.take(8)}", it) }
         }
         return written
     }
+
+    /** One held row, as the index needs it. */
+    private class Held(val id: Long, val uid: String, val updatedAt: Long, val writerId: String?)
 
     private suspend fun applyAll(
         foreign: Map<String, List<JSONObject>>,
@@ -300,56 +303,61 @@ class SyncIngestUseCase @Inject constructor(
         val tagRows = tagDao.getAllForBackup()
         val drawers = drawerDao.getAllForBackup()
 
-        // What each row belongs to, by uid (IngestPlanner.PARENT_REFS order):
-        // a row of another device that shares ours' legacy key but hangs
-        // under a different parent is another row, not ours renamed.
-        fun idx(rows: List<Triple<Long, String, Long>>, keys: List<String>, parents: List<List<String?>>? = null) =
-            rows.mapIndexed { i, (id, uid, upd) ->
-                IngestPlanner.LocalRow(id, uid, upd, keys[i], parents?.get(i).orEmpty())
-            }
-        val surveyUidOf = surveys.associate { it.id to it.uid }
-        val questionUidOf = questions.associate { it.id to it.uid }
-        val responseUidOf = responses.associate { it.id to it.uid }
-        val metricUidOf = metrics.associate { it.id to it.uid }
-        val roomUidOf = rooms.associate { it.id to it.uid }
+        // The light index of what is held, with who wrote each version (an equal stamp goes to the greater
+        // writer, MergeCore.newer). A function of its own: applyAll is at the JVM's limit for one method.
+        fun localIndex(): Map<String, List<IngestPlanner.LocalRow>> {
+            // What each row belongs to, by uid (IngestPlanner.PARENT_REFS order):
+            // a row of another device that shares ours' legacy key but hangs
+            // under a different parent is another row, not ours renamed.
+            fun idx(rows: List<Held>, keys: List<String>, parents: List<List<String?>>? = null) =
+                rows.mapIndexed { i, h ->
+                    IngestPlanner.LocalRow(h.id, h.uid, h.updatedAt, keys[i], parents?.get(i).orEmpty(), h.writerId.orEmpty())
+                }
+            val surveyUidOf = surveys.associate { it.id to it.uid }
+            val questionUidOf = questions.associate { it.id to it.uid }
+            val responseUidOf = responses.associate { it.id to it.uid }
+            val metricUidOf = metrics.associate { it.id to it.uid }
+            val roomUidOf = rooms.associate { it.id to it.uid }
 
-        val local = mapOf(
-            "pulses" to idx(pulses.map { Triple(it.id, it.uid, it.updatedAt) },
-                pulses.map { key(it.id, it.timestamp) }),
-            "notes" to idx(notes.map { Triple(it.id, it.uid, it.updatedAt) },
-                notes.map { key(it.id, it.timestamp) }),
-            "hues" to idx(hues.map { Triple(it.id, it.uid, it.updatedAt) },
-                hues.map { key(it.id, it.timestamp) }),
-            "audioRecordings" to idx(audios.map { Triple(it.id, it.uid, it.updatedAt) },
-                audios.map { key(it.id, it.timestamp) }),
-            "metrics" to idx(metrics.map { Triple(it.id, it.uid, it.updatedAt) },
-                metrics.map { key(it.id, it.createdAt) }),
-            "metricEntries" to idx(entries.map { Triple(it.id, it.uid, it.updatedAt) },
-                entries.map { key(it.id, it.metricId, it.timestamp) }, entries.map { listOf(metricUidOf[it.metricId]) }),
-            "surveys" to idx(surveys.map { Triple(it.id, it.uid, it.updatedAt) },
-                surveys.map { key(it.id, it.createdAt) }),
-            "surveyQuestions" to idx(questions.map { Triple(it.id, it.uid, it.updatedAt) },
-                questions.map { key(it.id, it.surveyId, it.prompt) }, questions.map { listOf(surveyUidOf[it.surveyId]) }),
-            "surveyResponses" to idx(responses.map { Triple(it.id, it.uid, it.updatedAt) },
-                responses.map { key(it.id, it.surveyId, it.completedAt) }, responses.map { listOf(surveyUidOf[it.surveyId]) }),
-            "answers" to idx(answers.map { Triple(it.id, it.uid, it.updatedAt) },
-                answers.map { key(it.id, it.responseId, it.questionId) },
-                answers.map { listOf(responseUidOf[it.responseId], questionUidOf[it.questionId]) }),
-            "surveyVersions" to idx(versions.map { Triple(it.id, it.uid, it.updatedAt) },
-                versions.map { key(it.id, it.surveyId, it.effectiveFrom) }, versions.map { listOf(surveyUidOf[it.surveyId]) }),
-            "rooms" to idx(rooms.map { Triple(it.id, it.uid, it.updatedAt) },
-                rooms.map { key(it.id, it.createdAt) }),
-            "roomSessions" to idx(sessions.map { Triple(it.id, it.uid, it.updatedAt) },
-                sessions.map { key(it.id, it.roomId, it.startedAt) }, sessions.map { listOf(roomUidOf[it.roomId]) }),
-            "annotations" to idx(annotations.map { Triple(it.id, it.uid, it.updatedAt) },
-                annotations.map { key(it.id, it.entryKind, it.entryId) }),
-            "goalExprHistory" to idx(goalHist.map { Triple(it.id, it.uid, it.updatedAt) },
-                goalHist.map { key(it.id, it.metricId, it.effectiveFrom) }, goalHist.map { listOf(metricUidOf[it.metricId]) }),
-            "tags" to idx(tagRows.map { Triple(it.id, it.uid, it.updatedAt) },
-                tagRows.map { key(it.id, it.name) }),
-            "drawers" to idx(drawers.map { Triple(it.id, it.uid, it.updatedAt) },
-                drawers.map { key(it.id, it.createdAt) }),
-        )
+            return mapOf(
+                "pulses" to idx(pulses.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    pulses.map { key(it.id, it.timestamp) }),
+                "notes" to idx(notes.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    notes.map { key(it.id, it.timestamp) }),
+                "hues" to idx(hues.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    hues.map { key(it.id, it.timestamp) }),
+                "audioRecordings" to idx(audios.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    audios.map { key(it.id, it.timestamp) }),
+                "metrics" to idx(metrics.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    metrics.map { key(it.id, it.createdAt) }),
+                "metricEntries" to idx(entries.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    entries.map { key(it.id, it.metricId, it.timestamp) }, entries.map { listOf(metricUidOf[it.metricId]) }),
+                "surveys" to idx(surveys.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    surveys.map { key(it.id, it.createdAt) }),
+                "surveyQuestions" to idx(questions.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    questions.map { key(it.id, it.surveyId, it.prompt) }, questions.map { listOf(surveyUidOf[it.surveyId]) }),
+                "surveyResponses" to idx(responses.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    responses.map { key(it.id, it.surveyId, it.completedAt) }, responses.map { listOf(surveyUidOf[it.surveyId]) }),
+                "answers" to idx(answers.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    answers.map { key(it.id, it.responseId, it.questionId) },
+                    answers.map { listOf(responseUidOf[it.responseId], questionUidOf[it.questionId]) }),
+                "surveyVersions" to idx(versions.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    versions.map { key(it.id, it.surveyId, it.effectiveFrom) }, versions.map { listOf(surveyUidOf[it.surveyId]) }),
+                "rooms" to idx(rooms.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    rooms.map { key(it.id, it.createdAt) }),
+                "roomSessions" to idx(sessions.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    sessions.map { key(it.id, it.roomId, it.startedAt) }, sessions.map { listOf(roomUidOf[it.roomId]) }),
+                "annotations" to idx(annotations.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    annotations.map { key(it.id, it.entryKind, it.entryId) }),
+                "goalExprHistory" to idx(goalHist.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    goalHist.map { key(it.id, it.metricId, it.effectiveFrom) }, goalHist.map { listOf(metricUidOf[it.metricId]) }),
+                "tags" to idx(tagRows.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    tagRows.map { key(it.id, it.name) }),
+                "drawers" to idx(drawers.map { Held(it.id, it.uid, it.updatedAt, it.writerId) },
+                    drawers.map { key(it.id, it.createdAt) }),
+            )
+        }
+        val local = localIndex()
 
         val plan = IngestPlanner.plan(foreign, local)
         onPlanned(plan.tables.sumOf { it.inserts.size + it.updates.size })
@@ -447,7 +455,7 @@ class SyncIngestUseCase @Inject constructor(
                     }
                     uidId[t]?.put(a.uid, a.localId)
                     adopted++
-                }.onFailure { skipped += "$t adopt ${a.localId}: ${it.message}" }
+                }.onFailure { skipped += com.eumeter.app.domain.sync.IngestSkips.say("$t adopt ${a.localId}", it) }
             }
 
             // ── inserts, then updates, references resolving as we go ──────
@@ -565,7 +573,7 @@ class SyncIngestUseCase @Inject constructor(
                         inserted++
                         ingestedTagCsvs += (row.opt("tags") as? String)
                     }
-                }.onFailure { skipped += "$t insert ${ins.uid.take(8)}: ${it.message}" }
+                }.onFailure { skipped += com.eumeter.app.domain.sync.IngestSkips.say("$t insert ${ins.uid.take(8)}", it) }
             }
 
             for (u in tablePlan.updates) {
@@ -696,7 +704,7 @@ class SyncIngestUseCase @Inject constructor(
                     uidId[t]?.put(u.uid, u.localId)
                     updated++
                     ingestedTagCsvs += (u.row.opt("tags") as? String)
-                }.onFailure { skipped += "$t update ${u.uid.take(8)}: ${it.message}" }
+                }.onFailure { skipped += com.eumeter.app.domain.sync.IngestSkips.say("$t update ${u.uid.take(8)}", it) }
             }
 
             if (t == "roomSessions") updated += hearSessions(tablePlan.heard, sessionById, skipped)

@@ -438,7 +438,7 @@ class DesktopStore(
                 synchronized(pausedSessionsSeen) { pausedSessionsSeen.getOrPut(uid) { ArrayList(2) } += row }
             }
             val cur = map[uid]
-            if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) map[uid] = row
+            if (cur == null || MergeCore.newer(row, cur)) map[uid] = row
         }
 
         val fresh = tableKeys.associateWith { LinkedHashMap<String, JSONObject>() }
@@ -493,7 +493,7 @@ class DesktopStore(
                 if (!moved) {
                     for ((uid, row) in next) {
                         val cur = map[uid]
-                        if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) { moved = true; break }
+                        if (cur == null || MergeCore.newer(row, cur)) { moved = true; break }
                     }
                 }
                 if (!moved) continue
@@ -522,7 +522,7 @@ class DesktopStore(
                         val row = arr.optJSONObject(i) ?: continue
                         val uid = MergeCore.uidOf(row) ?: continue
                         val held = map[uid] ?: continue
-                        if (held !== row && MergeCore.stampOf(held) == MergeCore.stampOf(row)) arr.put(i, held)
+                        if (held !== row && MergeCore.stampOf(held) == MergeCore.stampOf(row) && MergeCore.writerOf(held) == MergeCore.writerOf(row)) arr.put(i, held)
                     }
                 }
             }
@@ -1175,7 +1175,7 @@ class DesktopStore(
                     val row = arr.optJSONObject(i) ?: continue
                     val uid = MergeCore.uidOf(row) ?: continue
                     val cur = map[uid]
-                    if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) {
+                    if (cur == null || MergeCore.newer(row, cur)) {
                         map[uid] = row
                         // Only a table that actually moved loses its row
                         // list: the lists' identity is what tells the

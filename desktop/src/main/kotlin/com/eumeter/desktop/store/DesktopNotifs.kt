@@ -39,10 +39,14 @@ object DesktopNotifs {
 
     /** Takes [s]'s notification down wherever it was put up: eumeter's connection, the family's, or the host it is lent to. */
     private fun takeDown(s: Shown) {
+        takeDownForTest?.let { it(s); return }
         s.notifId?.let { Bus.close(it) }
         s.familyId?.let { runCatching { com.eumeter.desk.FamilyNotify.close(it) } }
         if (s.notifId == null && s.familyId == null) com.eumeter.desk.FamilyNotify.withdraw(s.fireUid)
     }
+
+    /** Tests only: stands in for the system when a notification is taken down. */
+    internal var takeDownForTest: ((Shown) -> Unit)? = null
 
     /** Metric id → its showing notification. Snapshot state: the dots follow. */
     var shown by mutableStateOf<Map<Long, Shown>>(emptyMap())
@@ -55,7 +59,17 @@ object DesktopNotifs {
     /** A reminder of [metricId] is about to notify, for firing [fireUid]. */
     fun fired(metricId: Long, fireUid: String) {
         pendingTag.set(fireUid)
-        synchronized(lock) { shown = shown + (metricId to Shown(fireUid, System.currentTimeMillis())) }
+        synchronized(lock) {
+            // ONE NOTE A METRIC, AS ON THE PHONE (its notification id is the
+            // metric's, so a reminder's next time replaces the note of the
+            // one before; alarms here already did). The earlier firing's
+            // note used to stay up with nothing left that knew it: answered
+            // here or on the phone, only the newer one was withdrawn and the
+            // older stayed in the system's list for good.
+            val before = shown[metricId]
+            shown = shown + (metricId to Shown(fireUid, System.currentTimeMillis()))
+            before?.takeIf { it.fireUid != fireUid }
+        }?.let { takeDown(it) }
     }
 
     /**
