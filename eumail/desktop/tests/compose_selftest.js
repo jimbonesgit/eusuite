@@ -121,6 +121,19 @@
         ctrl("i"); ctrl("u");
         ed.fmt.plainAgain = !state("bold") && !state("italic") && !state("underline") && !/<(b|i|u|strong|em)\b/i.test(p.editor.innerHTML);
         ed.fmt.html = p.editor.innerHTML.slice(0, 120);
+        // the other keys any text box has: all of it, a word at a time, cut and paste
+        ed.keys = {};
+        var whole = p.editor.textContent;
+        ctrl("a"); ed.keys.all = sel.toString().replace(/\s+/g, "") == whole.replace(/\s+/g, "");
+        sel.collapse(p.editor.firstChild.firstChild, 0);
+        ctrl("ArrowRight", true); ed.keys.wordSel = sel.toString().trim();
+        ctrl("x"); ed.keys.cut = p.editor.firstChild.textContent;
+        ctrl("v"); ed.keys.paste = p.editor.firstChild.textContent;
+        ctrl("Backspace"); ed.keys.wordBack = p.editor.firstChild.textContent;
+        ctrl("z"); ed.keys.undoType = p.editor.firstChild.textContent;
+        ctrl("Delete"); ed.keys.wordDel = p.editor.firstChild.textContent;
+        ctrl("z"); ed.keys.focus = still();
+        ed.keys.end = p.editor.firstChild.textContent;
         ed.focusAll = still();
         // a long text with empty lines, scrolled to its middle: an arrow with the caret in sight never moves the scroll
         // (an empty line's caret has no box; Jim 2026-12-04), one that takes the caret out of sight follows it

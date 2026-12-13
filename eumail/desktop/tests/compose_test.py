@@ -91,6 +91,12 @@ def main():
     check("Ctrl+B again takes bold off; Caps Lock makes no difference", f.get("boldOff") is True and f.get("capsLock") is True, f)
     check("Ctrl+Z undoes a format, Ctrl+Shift+Z brings it back", f.get("undo") is True and f.get("redo") is True, f)
     check("formats taken off again leave plain text", f.get("plainAgain") is True, f)
+    k = e.get("keys") or {}
+    k = {n: (v.replace("\xa0", " ") if isinstance(v, str) else v) for n, v in k.items()}  # the editor keeps a leading space as a hard one
+    check("Ctrl+A takes the whole text; Ctrl+Shift+→ a word", k.get("all") is True and k.get("wordSel") == "first", k)
+    check("Ctrl+X, Ctrl+V cut and paste; Ctrl+Backspace and Ctrl+Delete take a word; Ctrl+Z gives it back",
+          k.get("cut") == " line" and k.get("paste") == "first line" and k.get("wordBack") == " line" and k.get("undoType") == "first line"
+          and k.get("wordDel") == "first" and k.get("end") == "first line" and k.get("focus") is True, k)
     sc = e.get("scroll") or {}
     check("the long text scrolls", sc.get("scrolls") is True, sc)
     check("an arrow with the caret in sight leaves the scroll alone", sc.get("moved") and all(m == 0 for m in sc["moved"]), sc.get("moved"))
