@@ -59,6 +59,31 @@ object IngestPlanner {
         val updatedAt: Long,
         /** MergeCore.identityKey of the row's legacy fields. */
         val legacyKey: String,
+        /** The uids of the rows this one belongs to, in [PARENT_REFS] order
+         *  for its table (null where it has none). Empty = not said: the
+         *  legacy key alone decides, as it always did. */
+        val parentUids: List<String?> = emptyList(),
+    )
+
+    /**
+     * WHAT A ROW BELONGS TO, per table: (the row's uid field, the parent's
+     * table). The legacy key names parents by LOCAL id, which means nothing
+     * on another device; two devices that have not met mint the same next
+     * ids, so their rows can share a whole legacy key while being different
+     * rows (MergeCore.Retention keeps both for the same reason). Answers are
+     * the certain case: (id, responseId, questionId) carries no time at all,
+     * so the same survey answered on two devices before a sync matched every
+     * time, and one sitting's answers replaced the other's. A legacy match
+     * whose parent is a DIFFERENT row is therefore not a twin.
+     */
+    val PARENT_REFS: Map<String, List<Pair<String, String>>> = mapOf(
+        "surveyQuestions" to listOf("surveyUid" to "surveys"),
+        "surveyResponses" to listOf("surveyUid" to "surveys"),
+        "answers" to listOf("responseUid" to "surveyResponses", "questionUid" to "surveyQuestions"),
+        "surveyVersions" to listOf("surveyUid" to "surveys"),
+        "roomSessions" to listOf("roomUid" to "rooms"),
+        "metricEntries" to listOf("metricUid" to "metrics"),
+        "goalExprHistory" to listOf("metricUid" to "metrics"),
     )
 
     /** Insert [row] as a new local row under [uid]. */
@@ -96,6 +121,9 @@ object IngestPlanner {
     ): Plan {
         var maxStamp = 0L
         val skipped = mutableMapOf<String, Int>()
+        // Foreign uid → the local uid it was judged to be the same row as
+        // (twins), per table: a child of the one is a child of the other.
+        val twinOf = HashMap<String, HashMap<String, String>>()
         val tables = APPLY_ORDER.map { table ->
             val keyFields = MergeCore.MERGE_IDENTITY.getValue(table)
             val localRows = local[table].orEmpty()
@@ -131,6 +159,7 @@ object IngestPlanner {
                     continue
                 }
                 val legacyMatch = byLegacy[MergeCore.identityKey(row, keyFields)]
+                    ?.takeUnless { otherParent(table, row, it, twinOf) }
                 if (legacyMatch != null && legacyMatch.uid != uid && legacyMatch.uid.isNotBlank()) {
                     // Same logical row, two backfilled uids — a TWIN. The
                     // smaller uid is the survivor everywhere.
@@ -145,6 +174,7 @@ object IngestPlanner {
                     // uid is adopted onto the local row, the larger is
                     // dropped here (the snapshot's retention keeps it, but
                     // no device grows a second row).
+                    twinOf.getOrPut(table) { HashMap() }[uid] = legacyMatch.uid
                     if (legacyMatch.id in claimedLocalIds) continue
                     claimedLocalIds += legacyMatch.id
                     val adopted = minOf(uid, legacyMatch.uid)
@@ -172,5 +202,20 @@ object IngestPlanner {
             TablePlan(table, inserts, updates, adoptions)
         }
         return Plan(tables, maxStamp, skipped)
+    }
+
+    /** True when [row] and the local row its legacy key matched belong to
+     *  different parents: both name one, and the names are neither equal
+     *  nor twins of each other. Nothing said on either side = not known. */
+    private fun otherParent(
+        table: String, row: JSONObject, local: LocalRow, twinOf: Map<String, Map<String, String>>,
+    ): Boolean {
+        val refs = PARENT_REFS[table] ?: return false
+        for ((i, ref) in refs.withIndex()) {
+            val theirs = (row.opt(ref.first) as? String)?.takeIf { it.isNotBlank() } ?: continue
+            val ours = local.parentUids.getOrNull(i)?.takeIf { it.isNotBlank() } ?: continue
+            if (theirs != ours && twinOf[ref.second]?.get(theirs) != ours) return true
+        }
+        return false
     }
 }

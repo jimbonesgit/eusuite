@@ -317,6 +317,7 @@ class DesktopStore(
         val changed = synchronized(loadLock) { loadHoldingLock() }
         if (changed) bumpRevision()
         keepSessionEnds()
+        keepSessionPauses()
     }
 
     /** Ended session versions this load saw (uid → the ended row) — see [keepSessionEnds]. */
@@ -339,6 +340,39 @@ class DesktopStore(
                 put("pauseStartedAt", JSONObject.NULL)
                 put("pausedAccumMs", fixed.optLong("pausedAccumMs"))
                 if (fixed.has("pauses")) put("pauses", fixed.optString("pauses"))
+            }
+        }
+    }
+
+    /** Every session version this load saw that holds pauses with times (uid → the rows) — see [keepSessionPauses]. */
+    private val pausedSessionsSeen = HashMap<String, MutableList<JSONObject>>()
+
+    /**
+     * NO PAUSE IS LOST TO A NEWER VERSION THAT NEVER SAW IT (core-sync
+     * SessionPauses.kept): a session paused here and on the phone before the
+     * two met has one pause in each row, and the newer row alone would stand.
+     * Where a version this load saw holds a pause the winning row does not,
+     * the winner takes it — a fresh write, so it travels. A winner that holds
+     * them all is left alone, so a second load writes nothing.
+     */
+    private fun keepSessionPauses() {
+        val seen = synchronized(pausedSessionsSeen) { pausedSessionsSeen.toMap().also { pausedSessionsSeen.clear() } }
+        for ((uid, versions) in seen) {
+            val winner = synchronized(this) { tables[com.eumeter.desktop.model.T.SESSIONS]?.get(uid) } ?: continue
+            if (winner.has("deletedAt") && !winner.isNull("deletedAt")) continue      // a discard is left to LWW
+            var total = winner.optLong("pausedAccumMs")
+            var pauses = winner.optString("pauses").ifBlank { null }
+            var moved = false
+            for (v in versions) {
+                val k = com.eumeter.app.domain.sync.SessionPauses.kept(
+                    total, pauses, v.optLong("pausedAccumMs"), v.optString("pauses").ifBlank { null },
+                ) ?: continue
+                total = k.first; pauses = k.second; moved = true
+            }
+            if (!moved) continue
+            editRow(com.eumeter.desktop.model.T.SESSIONS, uid) {
+                put("pausedAccumMs", total)
+                put("pauses", pauses)
             }
         }
     }
@@ -399,6 +433,9 @@ class DesktopStore(
             maxStamp = maxOf(maxStamp, MergeCore.stampOf(row))
             if (map === sessionsMap && row.has("endedAt") && !row.isNull("endedAt")) {
                 synchronized(endedSessionsSeen) { endedSessionsSeen.putIfAbsent(uid, row) }
+            }
+            if (map === sessionsMap && row.optString("pauses").isNotBlank()) {
+                synchronized(pausedSessionsSeen) { pausedSessionsSeen.getOrPut(uid) { ArrayList(2) } += row }
             }
             val cur = map[uid]
             if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) map[uid] = row

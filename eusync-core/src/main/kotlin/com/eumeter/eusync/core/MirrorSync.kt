@@ -1079,6 +1079,25 @@ class MirrorSync(
             // REMOTE COPY as a healed-away file. One failed read of a
             // journal deleted that journal from the server. Skip it: the
             // agreement stands, and the next run reads it again.
+            /**
+             * THE FILE HERE IS NO LONGER WHAT THIS PASS LISTED. The local
+             * side is listed once, at the start; a walk then takes minutes,
+             * and the apps keep writing. Judged "unchanged here" from that
+             * listing, a file edited since was overwritten by the pull (or
+             * deleted, when the folder's copy had gone) with no copy kept.
+             * Such a file is left alone for this run; the next one sees
+             * both sides changed and keeps both.
+             */
+            fun movedSinceListed(): Boolean {
+                if (path in writtenThisRun) return false
+                if (!hasLocal) return local.stat(path) != null
+                if (localStats == null || nowStat == null) return false
+                return local.stat(path) != nowStat
+            }
+            fun leftForNextRun() {
+                onProgress("$path changed here during the check \u2014 left for the next run")
+                skippedUnreadable++
+            }
             if (hasLocal && !localUsable) {
                 onProgress("could not read $path — left for the next run")
                 skippedUnreadable++
@@ -1128,7 +1147,9 @@ class MirrorSync(
 
             when {
                 remote != null && !localUsable -> {
-                    if (known == null || remoteChanged) {
+                    if ((known == null || remoteChanged || journalNeverDeleted) && movedSinceListed()) {
+                        leftForNextRun()
+                    } else if (known == null || remoteChanged) {
                         onProgress("pulling $path")
                         val bytes = timed { endpoint.download(remote.ref) }
                         local.write(path, bytes); writtenThisRun += path
@@ -1204,6 +1225,8 @@ class MirrorSync(
                         pushed++
                         pushedPaths += path
                         checkpoint(state)
+                    } else if (movedSinceListed()) {
+                        leftForNextRun()
                     } else {
                         // Remotely healed away, local unchanged — follow.
                         local.delete(path)
@@ -1288,6 +1311,7 @@ class MirrorSync(
                                 remote.ref, known?.remoteSig ?: remote.sig ?: "",
                                 known?.localMd5 ?: localMd5!!,
                             )
+                        remoteChanged && !localChanged && movedSinceListed() -> leftForNextRun()
                         remoteChanged && !localChanged -> {
                             onProgress("pulling $path")
                             val bytes = timed { endpoint.download(remote.ref) }

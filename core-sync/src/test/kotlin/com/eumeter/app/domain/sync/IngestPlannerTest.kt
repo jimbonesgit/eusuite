@@ -190,4 +190,75 @@ class IngestPlannerTest {
         // Older content: nothing at all — ours stands, nothing is inserted.
         assertTrue(planPulses(listOf(row("bb", 50, 5, 10)), local).isEmpty)
     }
+
+    // ── Two devices answer the same survey before they meet ──────────────
+    //
+    // Both mint the same next response id and the same next answer ids, and
+    // the answers' legacy key (id, responseId, questionId) has no time in
+    // it: the other device's answers matched ours and were taken for OUR
+    // rows under another uid. One sitting's answers were overwritten by the
+    // other's, on every device after the next export.
+
+    private fun answer(uid: String, stamp: Long, id: Long, responseId: Long, responseUid: String, text: String) =
+        JSONObject().put("id", id).put("uid", uid).put("updatedAt", stamp)
+            .put("responseId", responseId).put("responseUid", responseUid)
+            .put("questionId", 3L).put("questionUid", "q3").put("valueText", text)
+
+    private fun response(uid: String, stamp: Long, id: Long, completedAt: Long) =
+        JSONObject().put("id", id).put("uid", uid).put("updatedAt", stamp)
+            .put("surveyId", 1L).put("surveyUid", "s1").put("completedAt", completedAt)
+
+    private fun local(table: String, r: JSONObject, vararg parents: String?) = IngestPlanner.LocalRow(
+        id = r.optLong("id"), uid = r.optString("uid"), updatedAt = r.optLong("updatedAt"),
+        legacyKey = MergeCore.identityKey(r, MergeCore.MERGE_IDENTITY.getValue(table)),
+        parentUids = parents.toList(),
+    )
+
+    @Test
+    fun `answers of another sitting that share id and question are inserted, never taken for ours`() {
+        val mineR = response("r-mine", 1_000, 7, completedAt = 1_000)
+        val mineA = answer("zz-mine", 1_000, 40, 7, "r-mine", "mine")
+        val theirR = response("r-theirs", 2_000, 7, completedAt = 2_000)
+        val theirA = answer("aa-theirs", 2_000, 40, 7, "r-theirs", "theirs")
+        val plan = IngestPlanner.plan(
+            mapOf("surveyResponses" to listOf(theirR, mineR), "answers" to listOf(theirA, mineA)),
+            mapOf(
+                "surveyResponses" to listOf(local("surveyResponses", mineR, "s1")),
+                "answers" to listOf(local("answers", mineA, "r-mine", "q3")),
+            ),
+        )
+        val answers = plan.tables.first { it.table == "answers" }
+        assertEquals(listOf("aa-theirs"), answers.inserts.map { it.uid })
+        assertTrue("ours is left as it is", answers.updates.isEmpty() && answers.adoptions.isEmpty())
+    }
+
+    @Test
+    fun `a twin whose parent is the same row under its other uid is still a twin`() {
+        // The pre-uid case the legacy key exists for: the response AND its
+        // answer were each given two uids; the stale pair still comes back
+        // in the snapshot and must not grow a second answer.
+        val mineR = response("r-aa", 1_000, 7, completedAt = 1_000)
+        val mineA = answer("a-aa", 1_000, 40, 7, "r-aa", "same")
+        val staleR = response("r-bb", 1_000, 7, completedAt = 1_000)
+        val staleA = answer("a-bb", 1_000, 40, 7, "r-bb", "same")
+        val plan = IngestPlanner.plan(
+            mapOf("surveyResponses" to listOf(staleR, mineR), "answers" to listOf(staleA, mineA)),
+            mapOf(
+                "surveyResponses" to listOf(local("surveyResponses", mineR, "s1")),
+                "answers" to listOf(local("answers", mineA, "r-aa", "q3")),
+            ),
+        )
+        assertTrue(plan.tables.all { it.inserts.isEmpty() })
+    }
+
+    @Test
+    fun `a legacy match with nothing said about parents is a twin, as before`() {
+        val mineA = answer("a-aa", 1_000, 40, 7, "r-aa", "same")
+        val stale = JSONObject(mineA.toString()).put("uid", "a-bb").apply { remove("responseUid"); remove("questionUid") }
+        val plan = IngestPlanner.plan(
+            mapOf("answers" to listOf(stale)),
+            mapOf("answers" to listOf(local("answers", mineA, "r-aa", "q3"))),
+        )
+        assertTrue(plan.tables.all { it.inserts.isEmpty() })
+    }
 }

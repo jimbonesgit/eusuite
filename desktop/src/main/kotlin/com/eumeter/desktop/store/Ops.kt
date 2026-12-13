@@ -139,15 +139,17 @@ object Ops {
         }
     }
 
+    /**
+     * The pause is read from the row AS IT STANDS when the write is made,
+     * never from [session]: that is what a screen was holding, and a sync
+     * may have brought pauses (or a resume) since. Written from the held
+     * row, the total and the pauses of the held row replaced the newer ones.
+     */
     fun resumeSession(store: DesktopStore, session: JSONObject) {
         if (!mayControl(store, session)) return
-        val startedPause = session.lngOrNull("pauseStartedAt") ?: return
-        val now = System.currentTimeMillis()
-        val accrued = session.optLong("pausedAccumMs") + (now - startedPause).coerceAtLeast(0L)
-        store.editRow(T.SESSIONS, session.optString("uid")) {
-            put("pauseStartedAt", JSONObject.NULL)
-            put("pausedAccumMs", accrued)
-            pauseWritten(this, session, startedPause, now)
+        store.atomically {
+            val startedPause = store.row(T.SESSIONS, session.optString("uid"))?.lngOrNull("pauseStartedAt") ?: return@atomically
+            store.editRow(T.SESSIONS, session.optString("uid")) { pauseClosed(this, startedPause, System.currentTimeMillis()) }
         }
     }
 
@@ -158,18 +160,18 @@ object Ops {
     fun endSession(store: DesktopStore, session: JSONObject) {
         if (!mayControl(store, session)) return
         val now = System.currentTimeMillis()
-        val extraPause = session.lngOrNull("pauseStartedAt")?.let { now - it } ?: 0L
         store.editRow(T.SESSIONS, session.optString("uid")) {
             put("endedAt", now)
-            put("pauseStartedAt", JSONObject.NULL)
-            put("pausedAccumMs", session.optLong("pausedAccumMs") + extraPause)
-            session.lngOrNull("pauseStartedAt")?.let { pauseWritten(this, session, it, now) }
+            lngOrNull("pauseStartedAt")?.let { pauseClosed(this, it, now) }
         }
     }
 
-    /** The pause just closed, written down with its times beside the total (core-sync SessionPauses). */
-    private fun pauseWritten(row: JSONObject, session: JSONObject, start: Long, end: Long) {
-        com.eumeter.app.domain.sync.SessionPauses.closed(session.optString("pauses").ifBlank { null }, start, end)?.let { row.put("pauses", it) }
+    /** The running pause closed in [row]: folded into the total and written down with its times
+     *  (core-sync SessionPauses), as the phone's RoomSessionEntity.pauseClosed does. */
+    private fun pauseClosed(row: JSONObject, start: Long, end: Long) {
+        row.put("pauseStartedAt", JSONObject.NULL)
+        row.put("pausedAccumMs", row.optLong("pausedAccumMs") + (end - start).coerceAtLeast(0L))
+        com.eumeter.app.domain.sync.SessionPauses.closed(row.optString("pauses").ifBlank { null }, start, end)?.let { row.put("pauses", it) }
     }
 
     /** Throw the visit away — it was not a data point. */

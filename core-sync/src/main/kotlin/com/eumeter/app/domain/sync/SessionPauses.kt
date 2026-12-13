@@ -51,4 +51,28 @@ object SessionPauses {
      */
     fun merged(a: String?, b: String?): String? =
         encode((parse(a) + parse(b)).groupBy { it.first }.map { (s, same) -> s to same.maxOf { it.second } }.sortedBy { it.first })
+
+    /**
+     * NO PAUSE IS LOST TO A NEWER VERSION THAT NEVER SAW IT. One session
+     * paused on two devices before they met: each row holds its own pause,
+     * the newer row wins as every row does, and the other pause (its times,
+     * and its share of the total) was gone. A pause is a fact with times;
+     * nothing un-pauses a session after the event, so both stand.
+     *
+     * What the winning version must hold to keep the other's pauses: (the
+     * paused total, the intervals), or null when it already holds every one
+     * of them. The total is the intervals' own sum plus the larger of what
+     * either version could not place. The caller writes it as a fresh edit
+     * so it travels; a row that already holds everything gives null, so the
+     * same merge made twice, or on two devices, settles.
+     */
+    fun kept(winnerAccumMs: Long, winnerPauses: String?, otherAccumMs: Long, otherPauses: String?): Pair<Long, String?>? {
+        val mine = parse(winnerPauses)
+        val theirs = parse(otherPauses)
+        if (theirs.isEmpty()) return null
+        val all = parse(merged(winnerPauses, otherPauses))
+        if (all == mine) return null
+        val loose = maxOf(unplaced(winnerAccumMs, mine), unplaced(otherAccumMs, theirs))
+        return (loose + all.sumOf { it.second - it.first }) to encode(all)
+    }
 }

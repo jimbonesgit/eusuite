@@ -215,10 +215,18 @@ class SyncIngestUseCase @Inject constructor(
         val tagRows = tagDao.getAllForBackup()
         val drawers = drawerDao.getAllForBackup()
 
-        fun idx(rows: List<Triple<Long, String, Long>>, keys: List<String>) =
+        // What each row belongs to, by uid (IngestPlanner.PARENT_REFS order):
+        // a row of another device that shares ours' legacy key but hangs
+        // under a different parent is another row, not ours renamed.
+        fun idx(rows: List<Triple<Long, String, Long>>, keys: List<String>, parents: List<List<String?>>? = null) =
             rows.mapIndexed { i, (id, uid, upd) ->
-                IngestPlanner.LocalRow(id, uid, upd, keys[i])
+                IngestPlanner.LocalRow(id, uid, upd, keys[i], parents?.get(i).orEmpty())
             }
+        val surveyUidOf = surveys.associate { it.id to it.uid }
+        val questionUidOf = questions.associate { it.id to it.uid }
+        val responseUidOf = responses.associate { it.id to it.uid }
+        val metricUidOf = metrics.associate { it.id to it.uid }
+        val roomUidOf = rooms.associate { it.id to it.uid }
 
         val local = mapOf(
             "pulses" to idx(pulses.map { Triple(it.id, it.uid, it.updatedAt) },
@@ -232,25 +240,26 @@ class SyncIngestUseCase @Inject constructor(
             "metrics" to idx(metrics.map { Triple(it.id, it.uid, it.updatedAt) },
                 metrics.map { key(it.id, it.createdAt) }),
             "metricEntries" to idx(entries.map { Triple(it.id, it.uid, it.updatedAt) },
-                entries.map { key(it.id, it.metricId, it.timestamp) }),
+                entries.map { key(it.id, it.metricId, it.timestamp) }, entries.map { listOf(metricUidOf[it.metricId]) }),
             "surveys" to idx(surveys.map { Triple(it.id, it.uid, it.updatedAt) },
                 surveys.map { key(it.id, it.createdAt) }),
             "surveyQuestions" to idx(questions.map { Triple(it.id, it.uid, it.updatedAt) },
-                questions.map { key(it.id, it.surveyId, it.prompt) }),
+                questions.map { key(it.id, it.surveyId, it.prompt) }, questions.map { listOf(surveyUidOf[it.surveyId]) }),
             "surveyResponses" to idx(responses.map { Triple(it.id, it.uid, it.updatedAt) },
-                responses.map { key(it.id, it.surveyId, it.completedAt) }),
+                responses.map { key(it.id, it.surveyId, it.completedAt) }, responses.map { listOf(surveyUidOf[it.surveyId]) }),
             "answers" to idx(answers.map { Triple(it.id, it.uid, it.updatedAt) },
-                answers.map { key(it.id, it.responseId, it.questionId) }),
+                answers.map { key(it.id, it.responseId, it.questionId) },
+                answers.map { listOf(responseUidOf[it.responseId], questionUidOf[it.questionId]) }),
             "surveyVersions" to idx(versions.map { Triple(it.id, it.uid, it.updatedAt) },
-                versions.map { key(it.id, it.surveyId, it.effectiveFrom) }),
+                versions.map { key(it.id, it.surveyId, it.effectiveFrom) }, versions.map { listOf(surveyUidOf[it.surveyId]) }),
             "rooms" to idx(rooms.map { Triple(it.id, it.uid, it.updatedAt) },
                 rooms.map { key(it.id, it.createdAt) }),
             "roomSessions" to idx(sessions.map { Triple(it.id, it.uid, it.updatedAt) },
-                sessions.map { key(it.id, it.roomId, it.startedAt) }),
+                sessions.map { key(it.id, it.roomId, it.startedAt) }, sessions.map { listOf(roomUidOf[it.roomId]) }),
             "annotations" to idx(annotations.map { Triple(it.id, it.uid, it.updatedAt) },
                 annotations.map { key(it.id, it.entryKind, it.entryId) }),
             "goalExprHistory" to idx(goalHist.map { Triple(it.id, it.uid, it.updatedAt) },
-                goalHist.map { key(it.id, it.metricId, it.effectiveFrom) }),
+                goalHist.map { key(it.id, it.metricId, it.effectiveFrom) }, goalHist.map { listOf(metricUidOf[it.metricId]) }),
             "tags" to idx(tagRows.map { Triple(it.id, it.uid, it.updatedAt) },
                 tagRows.map { key(it.id, it.name) }),
             "drawers" to idx(drawers.map { Triple(it.id, it.uid, it.updatedAt) },
@@ -590,6 +599,14 @@ class SyncIngestUseCase @Inject constructor(
                             // here, paused/resumed there before the end
                             // arrived — the session stays ended, restamped
                             // so the other device takes it.
+                            // NO PAUSE IS LOST to a newer version that never
+                            // saw it (core-sync SessionPauses.kept): paused
+                            // here and there before the two met, both pauses
+                            // stand, restamped so the other device takes them.
+                            val pausesKept = if (old == null || incoming.deletedAt != null) null else
+                                com.eumeter.app.domain.sync.SessionPauses.kept(
+                                    incoming.pausedAccumMs, incoming.pauses, old.pausedAccumMs, old.pauses,
+                                )
                             roomDao.updateSessionRaw(
                                 if (old != null && com.eumeter.app.domain.sync.SessionEnd.mustKeepEnd(
                                         incoming.endedAt, incoming.deletedAt != null, old.endedAt,
@@ -599,6 +616,11 @@ class SyncIngestUseCase @Inject constructor(
                                     pauseStartedAt = null,
                                     pausedAccumMs = maxOf(incoming.pausedAccumMs, old.pausedAccumMs),
                                     pauses = com.eumeter.app.domain.sync.SessionPauses.merged(incoming.pauses, old.pauses),
+                                    updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
+                                    writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
+                                ) else if (pausesKept != null) incoming.copy(
+                                    pausedAccumMs = pausesKept.first,
+                                    pauses = pausesKept.second,
                                     updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
                                     writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
                                 ) else incoming,

@@ -245,6 +245,26 @@ object SyncRowCodec {
         uid = uid, updatedAt = row.stamp(), writerId = row.writer(),
     )
 
+    /**
+     * A session's own fields as the record carries them: the other half of
+     * [roomSession], kept beside it so a field added to one is seen missing
+     * from the other (the round trip is tested). The writer adds the sync
+     * stamp and the uid references.
+     */
+    fun roomSessionFields(rs: RoomSessionEntity): JSONObject = JSONObject().apply {
+        put("id", rs.id)
+        put("roomId", rs.roomId)
+        put("startedAt", rs.startedAt)
+        put("endedAt", rs.endedAt ?: JSONObject.NULL)
+        put("pausedAccumMs", rs.pausedAccumMs)
+        put("pauseStartedAt", rs.pauseStartedAt ?: JSONObject.NULL)
+        if (rs.pauses != null) put("pauses", rs.pauses)       // each finished pause with its times (SessionPauses)
+        put("paramsJson", rs.paramsJson ?: JSONObject.NULL)
+        put("deletedAt", rs.deletedAt ?: JSONObject.NULL)
+        put("tzOffsetMin", rs.tzOffsetMin ?: JSONObject.NULL)
+        put("tzId", rs.tzId ?: JSONObject.NULL)
+    }
+
     /** [paramsJson] arrives already rewritten (startSurveyResponseId → local id). */
     fun roomSession(row: JSONObject, roomId: Long, paramsJson: String?, uid: String) = RoomSessionEntity(
         roomId = roomId,

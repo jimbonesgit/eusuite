@@ -53,4 +53,30 @@ class SessionPausesTest {
         val plain = SessionEnd.keepEnd(JSONObject().put("pausedAccumMs", 5L), JSONObject().put("endedAt", 9L))!!
         assertEquals(false, plain.has("pauses"))
     }
+
+    @Test fun `a pause the newer version never saw is kept, with its share of the total`() {
+        val here = SessionPauses.closed(null, 1_000, 3_000)       // 2 s
+        val there = SessionPauses.closed(null, 10_000, 15_000)    // 5 s, written later, never saw ours
+        val (total, pauses) = SessionPauses.kept(5_000, there, 2_000, here)!!
+        assertEquals(listOf(1_000L to 3_000L, 10_000L to 15_000L), SessionPauses.parse(pauses))
+        assertEquals(7_000L, total)
+        // Kept once, there is nothing more to keep: from either side, or again.
+        assertNull(SessionPauses.kept(total, pauses, 2_000, here))
+        assertNull(SessionPauses.kept(total, pauses, 5_000, there))
+        assertNull(SessionPauses.kept(total, pauses, total, pauses))
+    }
+
+    @Test fun `an older version of the same row asks for nothing`() {
+        val v1 = SessionPauses.closed(null, 1_000, 3_000)
+        val v2 = SessionPauses.closed(v1, 10_000, 15_000)
+        assertNull(SessionPauses.kept(7_000, v2, 2_000, v1))
+        assertNull(SessionPauses.kept(7_000, v2, 0, null))
+    }
+
+    @Test fun `time paused before pauses had times stays in the total`() {
+        // Both versions grew from a session that already had 60 s paused with no times.
+        val here = SessionPauses.closed(null, 1_000, 3_000)
+        val there = SessionPauses.closed(null, 10_000, 15_000)
+        assertEquals(67_000L, SessionPauses.kept(65_000, there, 62_000, here)!!.first)
+    }
 }

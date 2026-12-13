@@ -2283,18 +2283,7 @@ class BackupUseCase @Inject constructor(
             })
             put("roomSessions", JSONArray().also { arr ->
                 roomSessions.forEach { rs ->
-                    arr.put(JSONObject().apply {
-                        put("id", rs.id)
-                        put("roomId", rs.roomId)
-                        put("startedAt", rs.startedAt)
-                        put("endedAt", rs.endedAt ?: JSONObject.NULL)
-                        put("pausedAccumMs", rs.pausedAccumMs)
-                        put("pauseStartedAt", rs.pauseStartedAt ?: JSONObject.NULL)
-                        if (rs.pauses != null) put("pauses", rs.pauses)       // each finished pause with its times (SessionPauses)
-                        put("paramsJson", rs.paramsJson ?: JSONObject.NULL)
-                        put("deletedAt", rs.deletedAt ?: JSONObject.NULL)
-                        put("tzOffsetMin", rs.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", rs.tzId ?: JSONObject.NULL)
+                    arr.put(com.eumeter.app.data.local.entity.SyncRowCodec.roomSessionFields(rs).apply {
                         sync(rs.uid, rs.updatedAt, rs.writerId)
                         ref("roomUid", roomUidOf[rs.roomId])
                         val startResponseId = rs.paramsJson?.let { pj ->

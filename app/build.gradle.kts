@@ -179,6 +179,8 @@ dependencies {
     // Real org.json for JVM unit tests — android.jar's stubs throw "not mocked".
     // Lets domain/sync (MergeCore) be tested off-device.
     testImplementation(libs.org.json)
+    // A real SQLite for the migration tests (the version eumessages' tests already use).
+    testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(platform(libs.compose.bom))
