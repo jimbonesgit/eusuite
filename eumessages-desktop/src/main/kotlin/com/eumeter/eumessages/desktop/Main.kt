@@ -475,13 +475,16 @@ private fun Inbox(
     val sideLists = List(3) { rememberLazyListState() }
     val sources = loaded(store, initial = emptyList()) { store.sources().filter { it.included && it.lastTime > 0 } }
     val archivedCount = loaded(store, initial = 0) { store.archivedCount() }
-    val unreadConvs = loaded(store, initial = emptyList<Conv>()) { store.conversations(null, "", archived = false, unreadOnly = true).map { it.conv } }
+    val unreadConvs = loaded(store, initial = emptyList<Conv>()) { store.conversations(null, "", archived = false, unreadOnly = true).map { it.conv }.filter { !it.quiet } }
     // what the list searches: the typed words once typing pauses (the search reads every message, on the window's
     // thread: one per key pressed made typing stutter on a long history). Clearing is at once.
     var asked by remember { mutableStateOf("") }
     LaunchedEffect(query) { if (query.isBlank()) asked = query else { kotlinx.coroutines.delay(250); asked = query } }
     // null = not read yet: the empty inbox's card is for an inbox known to be empty, not one still loading
-    val read = loaded<List<Hit>?>(store, asked, unreadOnly, archived, pkg, initial = null) { store.conversations(pkg, asked, archived, unreadOnly) }
+    val read = loaded<List<Hit>?>(store, asked, unreadOnly, archived, pkg, initial = null) {
+        // "Unread N" opens the N it counted: a muted conversation is out of that total, so out of this list too
+        store.conversations(pkg, asked, archived, unreadOnly).let { found -> if (unreadOnly && asked.isBlank()) found.filter { !it.conv.quiet } else found }
+    }
     val allHits = read.orEmpty()
     // the conversations holding a message that did not go: their rows say so (the failure is seen without opening them)
     val notSent = loaded(store, initial = emptyMap()) { store.notSent() }
@@ -845,7 +848,9 @@ private fun ConvRow(
                 Text(shortWhen(c.lastTime), style = MaterialTheme.typography.labelMedium, color = if (unread) colors.primary else colors.onSurfaceVariant)
                 if (unread) {
                     Spacer(Modifier.height(4.dp))
-                    Box(Modifier.clip(CircleShape).background(accentBrush()).padding(horizontal = 7.dp, vertical = 1.dp)) {
+                    // a muted conversation's count is a plain grey figure: it is not news (the phone's rule)
+                    if (c.quiet) Text(c.unread.toString(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    else Box(Modifier.clip(CircleShape).background(accentBrush()).padding(horizontal = 7.dp, vertical = 1.dp)) {
                         Text(c.unread.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = onAccent())
                     }
                 }

@@ -90,6 +90,17 @@ fun reportHeading(m: ReportMetric): String = m.name + (m.unit?.let { " ($it)" } 
  * occurrence at or before the stamp. Null for a report from before anchors
  * were kept: its period cannot be known, and nothing is guessed.
  */
+/**
+ * Whether an entry belongs to a report's period: by the clock WHERE IT WAS MADE against the period's own
+ * clock times, the rule its tile uses ([com.eumeter.ui.time.PeriodStart]). By instant, an entry made at
+ * 23:00 abroad could sit in the next day's report while its tile counted it today (found 2026-12-08).
+ */
+fun inReportSpan(timestamp: Long, tzOffsetMin: Int?, span: LongRange): Boolean =
+    com.eumeter.ui.time.wallClockMs(timestamp, tzOffsetMin) in span
+
+/** How far an entry's recorded clock can stand from this device's: the widest a fetch must reach either side of a period. */
+const val REPORT_ZONE_REACH_MS = 27L * 3_600_000L
+
 fun reportSpan(anchor: String?, timestamp: Long): LongRange? {
     val a = anchor?.takeIf { it.isNotBlank() } ?: return null
     val start = periodAnchorMs(a, timestamp)
@@ -173,10 +184,10 @@ fun reportFigureText(m: ReportMetric, entries: List<PanelEntry>, endMs: Long? = 
 fun reportEntryText(inputType: String, e: PanelEntry): String? = when (inputType) {
     "ALARM" -> when {
         didNotRing(e) -> "did not ring"
-        isAnsweredRing(e) -> ringLatencySecs(e)?.let { "turned off after ${formatDurationSecs(it)}" } ?: "turned off"
+        isAnsweredRing(e) -> ringLatencySecs(e)?.let { "turned off after ${formatExactSecs(it)}" } ?: "turned off"
         else -> "missed"
     }
-    "TIMER" -> "ran ${formatDurationSecs(reportSecs(e))}" + when (e.valueText) {
+    "TIMER" -> "ran ${formatExactSecs(reportSecs(e))}" + when (e.valueText) {
         com.eumeter.ui.time.TIMER_END_FINISHED -> " · finished"
         com.eumeter.ui.time.TIMER_END_STOPPED -> " · stopped early"
         else -> ""
@@ -209,7 +220,16 @@ fun reportFigureTextOld(m: ReportMetric, entries: List<PanelEntry>): String {
  * [spanText] writes the period for the sentence.
  */
 fun reportBehind(section: ReportSection, m: ReportMetric, entries: List<PanelEntry>, span: LongRange, spanText: String): DataBehind {
-    val mine = entries.filter { it.timestamp in span && !it.isReset && !it.isSummary }.sortedByDescending { it.timestamp }
+    fun inside(byClock: Boolean) = entries.filter { (if (byClock) inReportSpan(it.timestamp, it.tzOffsetMin, span) else it.timestamp in span) && !it.isReset && !it.isSummary }
+        .sortedByDescending { it.timestamp }
+    val byClock = inside(true)
+    val byInstant = inside(false)
+    // A report from before 2026-12-13 took its entries by instant. Where that makes a difference (an entry made in
+    // another zone near the period's edge) and the report's figure is the instant reading's, it is read as written.
+    val instantRule = section.figure != null && byClock != byInstant &&
+        section.figure != reportFigureText(m, byClock, span.last) && section.figure != reportFigureTextOld(m, byClock) &&
+        (section.figure == reportFigureText(m, byInstant, span.last) || section.figure == reportFigureTextOld(m, byInstant))
+    val mine = if (instantRule) byInstant else byClock
     val now = reportFigureText(m, mine, span.last)
     val old = reportFigureTextOld(m, mine)
     val numeric = m.inputType == "NUMERIC" || m.inputType == "INTEGER"
@@ -240,6 +260,8 @@ fun reportBehind(section: ReportSection, m: ReportMetric, entries: List<PanelEnt
                 else -> "2026-12-07, when figures were written to four digits"
             }) +
             ". The entries are the same; read as above they come to “$now”." else "") +
+        (if (instantRule) " This report was written before 2026-12-13, when an entry made in another time zone was filed by the moment it was made " +
+            "and not by the clock where it was made; it is shown as the report took it." else "") +
         if (moved) " The report was written when the period ended and says “${section.figure}”; the entries now come to “$now”, " +
             "so one was added, changed or removed since." else ""
     val n = if (mine.size == 1) "1 entry" else "${mine.size} entries"
@@ -257,5 +279,5 @@ fun reportBehind(section: ReportSection, m: ReportMetric, entries: List<PanelEnt
     return DataBehind(section.heading, how, tally,
         // a duration's row is kept in seconds: its length is said beside it as time
         if (mine.isEmpty()) emptyList() else listOf(BehindGroup("", "", null, null, null,
-            mine.map { BehindRow(it, extra = if (duration) formatDurationSecs(reportSecs(it)) else reportEntryText(m.inputType, it)) })), value)
+            mine.map { BehindRow(it, extra = if (duration) formatExactSecs(reportSecs(it)) else reportEntryText(m.inputType, it)) })), value)
 }

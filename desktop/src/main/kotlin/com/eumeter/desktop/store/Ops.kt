@@ -142,10 +142,12 @@ object Ops {
     fun resumeSession(store: DesktopStore, session: JSONObject) {
         if (!mayControl(store, session)) return
         val startedPause = session.lngOrNull("pauseStartedAt") ?: return
-        val accrued = session.optLong("pausedAccumMs") + (System.currentTimeMillis() - startedPause)
+        val now = System.currentTimeMillis()
+        val accrued = session.optLong("pausedAccumMs") + (now - startedPause).coerceAtLeast(0L)
         store.editRow(T.SESSIONS, session.optString("uid")) {
             put("pauseStartedAt", JSONObject.NULL)
             put("pausedAccumMs", accrued)
+            pauseWritten(this, session, startedPause, now)
         }
     }
 
@@ -161,7 +163,13 @@ object Ops {
             put("endedAt", now)
             put("pauseStartedAt", JSONObject.NULL)
             put("pausedAccumMs", session.optLong("pausedAccumMs") + extraPause)
+            session.lngOrNull("pauseStartedAt")?.let { pauseWritten(this, session, it, now) }
         }
+    }
+
+    /** The pause just closed, written down with its times beside the total (core-sync SessionPauses). */
+    private fun pauseWritten(row: JSONObject, session: JSONObject, start: Long, end: Long) {
+        com.eumeter.app.domain.sync.SessionPauses.closed(session.optString("pauses").ifBlank { null }, start, end)?.let { row.put("pauses", it) }
     }
 
     /** Throw the visit away — it was not a data point. */

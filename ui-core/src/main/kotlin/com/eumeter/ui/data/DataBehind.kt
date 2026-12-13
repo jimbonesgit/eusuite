@@ -323,11 +323,11 @@ fun weekHourOf(e: PanelEntry): Pair<Int, Int> {
 fun entryValueText(e: PanelEntry, duration: Boolean, alarm: Boolean): String = when {
     alarm -> when {
         e.valueText == "missed" -> "missed"
-        e.valueInt != null -> "off after " + formatDurationSecs(e.valueInt)
+        e.valueInt != null -> "off after " + formatExactSecs(e.valueInt)
         else -> e.valueText.orEmpty()
     }
-    e.valueNumeric != null -> formatMetricValue(e.valueNumeric, duration)
-    e.valueInt != null -> if (duration) formatDurationSecs(e.valueInt) else e.valueInt.toString()
+    e.valueNumeric != null -> formatEntryValue(e.valueNumeric, duration)
+    e.valueInt != null -> if (duration) formatExactSecs(e.valueInt) else e.valueInt.toString()
     e.valueBool != null -> if (e.valueBool) "yes" else "no"
     else -> e.valueText.orEmpty()
 }

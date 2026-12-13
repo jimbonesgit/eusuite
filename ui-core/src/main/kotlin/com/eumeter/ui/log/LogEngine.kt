@@ -287,7 +287,14 @@ fun buildLogState(
     }
 
     // ── Browse index: counts and latest per data type ───────────────────────
-    val byKind = all.groupBy { it.kind() }
+    // COUNTED FROM THE GENERAL TIMELINE, whatever the timeline was last narrowed to (2026-12-13): [all] lets a
+    // room's own entries in while a metric, room or visit is opened, so "Notes 12" read 15 after a room had been
+    // looked into and went back to 12 later. A category's count is what its own tap opens: the general timeline.
+    val narrowed = filter.metricIdNarrow.isNotEmpty() || filter.roomIdNarrow != null || filter.sessionIdNarrow != null
+    val general = if (!narrowed) all else source.allEntries(
+        roomOwnedMetricIds = roomOwnedMetricIds, showSystemEntries = filter.showSystemEntries, metricNarrowed = false,
+    )
+    val byKind = general.groupBy { it.kind() }
     fun cat(
         kind: LogEntryKind, title: String, desc: String,
         metricRows: List<BrowseMetric> = emptyList(),

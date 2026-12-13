@@ -417,6 +417,23 @@ fun formatDurationSecs(secs: Long): String {
     }
 }
 
+/**
+ * ONE MEASURED LENGTH, TO THE SECOND: 3723 → "1h 2m 3s" (2026-12-13). [formatDurationSecs] drops the seconds
+ * past an hour, which is right for a sum or an average and wrong for one run, one lap or one ring's answer
+ * time: the record holds that length to the second and the page showed a rounder one. Seconds that are
+ * nought are not written ("1h 2m"), so a whole length reads as it always did.
+ */
+fun formatExactSecs(secs: Long): String {
+    val s = secs.coerceAtLeast(0L)
+    val h = s / 3600
+    val sec = s % 60
+    return if (h > 0 && sec > 0) "${h}h ${(s % 3600) / 60}m ${sec}s" else formatDurationSecs(s)
+}
+
+/** One entry's own value: a length to the second ([formatExactSecs]), any other number as [formatMetricValue] writes it. */
+fun formatEntryValue(d: Double, duration: Boolean): String =
+    if (duration) formatExactSecs(d.roundToLong()) else trimNum(d)
+
 /** A span of milliseconds, in the largest unit that reads cleanly. */
 fun formatSpan(ms: Long): String {
     val mins = ms / 60_000L

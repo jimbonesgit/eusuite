@@ -19,6 +19,24 @@ class BusTest {
     private val signal = "/opt/Signal/signal-desktop"
     private val eubrowser = "/home/x/.local/share/eubrowser/firefox/firefox"
 
+    /** A muted conversation still counts what comes in (its own grey figure) and is out of every total (2026-12-13). */
+    @Test fun mutedCountsItsOwnAndIsOutOfTheTotals() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Signal", "Ada", "one", signal))
+        val ada = store.conversations(null, "", false, false).single().conv
+        store.markRead(ada.id); store.setNotify(ada.id, 1)
+        bus.take(note("Signal", "Ada", "two", signal, 2))
+        bus.take(note("Signal", "Ada", "three", signal, 3))
+        bus.take(note("Signal", "Bo", "hi", signal, 4))
+        val now = store.conversations(null, "", false, false).associate { it.conv.title to it.conv.unread }
+        assertEquals(mapOf("Ada" to 2, "Bo" to 1), now)
+        assertEquals(1, store.unreadCount())
+        assertEquals(listOf(Sources.SIGNAL), store.unreadSources())
+        // unmuted again, it is news like any other
+        store.setNotify(ada.id, 0)
+        assertEquals(2, store.unreadCount())
+    }
+
     @Test fun signalDirectAndGroup() {
         val store = Store(tmp.newFolder()); val bus = Bus(store)
         bus.take(note("Signal", "Ada", "see you at 7", signal))
@@ -189,7 +207,8 @@ class BusTest {
         assertEquals("", store.conv(id)!!.draft); assertTrue(store.conv(id)!!.lastOut)
         store.setNotify(id, 1)
         bus.take(note("Signal", "Ada", "quietly", signal, 9))
-        assertEquals(0, store.conv(id)!!.unread)
+        // a quiet conversation counts its own (the phone's rule) and is out of the inbox's total
+        assertEquals(1, store.conv(id)!!.unread); assertEquals(0, store.unreadCount())
         store.deleteConv(id)
         assertNull(store.conv(id))
     }

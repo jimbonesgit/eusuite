@@ -69,6 +69,8 @@ tasks.withType<Test>().configureEach {
     forkEvery = 12
     // The suite ends by itself (2026-12-07): one harness test deadlocked (its own thread drawing a scene while the
     // event thread flushed the same scene) and the run sat for 25 minutes holding the family's build lock.
+    // That test now touches its scene from the event thread only and has its own four-minute limit (2026-12-13);
+    // this limit stays for whatever hangs next.
     timeout.set(Duration.ofMinutes(60))
     systemProperty("eumeter.prefsDir", layout.buildDirectory.dir("test-prefs").get().asFile.absolutePath)
     // Nor knock on the eusync that is RUNNING on this machine: opening and leaving a note asks eusync for a quick

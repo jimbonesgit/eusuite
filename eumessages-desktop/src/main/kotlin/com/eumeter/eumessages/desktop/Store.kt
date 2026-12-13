@@ -303,9 +303,12 @@ class Store(val home: File) {
                 if (at >= com.eumeter.eumessages.MailTime.kept(lastTime, now)) x("UPDATE conv SET last_time=?, last_text=?, last_sender=?, last_out=? WHERE id=?", at, n.text, n.sender, n.out, id)
             }
             if (fresh > 0) {
-                // a quiet conversation takes its messages in without raising anything; news brings any other back out of the archive
+                // a quiet conversation takes its messages in without raising anything; news brings any other back out of the archive.
+                // It still COUNTS them (2026-12-13, the phone's rule since 2026-11): a grey figure on its row, out of the
+                // inbox's total. Here the count was dropped, so a muted chat that had new messages looked as if it had none,
+                // while a call in the same chat (below) was counted.
                 val quiet = long("SELECT notify FROM conv WHERE id=?", id, none = 0) == 1L
-                if (quiet) fresh = 0
+                if (quiet) { if (id != openConv) x("UPDATE conv SET unread=unread+? WHERE id=?", fresh, id); fresh = 0 }
                 else if (id == openConv) x("UPDATE conv SET archived=0 WHERE id=?", id)
                 else x("UPDATE conv SET unread=unread+?, archived=0 WHERE id=?", fresh, id)
             }
@@ -663,11 +666,13 @@ class Store(val home: File) {
         return null
     }
 
-    fun unreadCount(): Int = long("SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0" + mailClause(), none = 0).toInt()
+    // WHAT IS NEWS: unread, not archived, and not muted. A muted conversation keeps its own grey count and is out of
+    // every total, the orb and the Unread list, as on the phone (Store.unreadCount there).
+    fun unreadCount(): Int = long("SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0 AND notify!=1" + mailClause(), none = 0).toInt()
     /** The newest message come in to a conversation still unread (its row, rows only grow), null when nothing is unread: the orb on a lent tab (OnePageTabs.news). */
-    fun newestUnread(): Long? = long("SELECT MAX(msg.id) FROM msg JOIN conv ON msg.conv=conv.id WHERE conv.unread>0 AND conv.archived=0 AND msg.out=0" + mailClause().replace(" pkg ", " conv.pkg "), none = -1).takeIf { it > 0 }
+    fun newestUnread(): Long? = long("SELECT MAX(msg.id) FROM msg JOIN conv ON msg.conv=conv.id WHERE conv.unread>0 AND conv.archived=0 AND conv.notify!=1 AND msg.out=0" + mailClause().replace(" pkg ", " conv.pkg "), none = -1).takeIf { it > 0 }
     /** The app of each unread conversation (not archived): a side counts its own ([DeskEumail.sideUnread]). */
-    fun unreadSources(): List<String> = q("SELECT pkg FROM conv WHERE unread>0 AND archived=0" + mailClause()) { buildList { while (it.next()) add(it.getString(1)) } }
+    fun unreadSources(): List<String> = q("SELECT pkg FROM conv WHERE unread>0 AND archived=0 AND notify!=1" + mailClause()) { buildList { while (it.next()) add(it.getString(1)) } }
     /** Puts each conversation's unread count back as it was ([com.eumeter.eumessages.ReadSnapshot]): one transaction, one redraw. */
     fun restoreUnread(counts: Map<Long, Int>) {
         if (counts.isEmpty()) return

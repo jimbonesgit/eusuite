@@ -78,6 +78,9 @@ data class RoomSessionEntity(
     val endedAt: Long? = null,
     val pausedAccumMs: Long = 0,
     val pauseStartedAt: Long? = null,
+    /** The finished pauses with their times, `[[start,end],…]` (core-sync SessionPauses; DB v42). Null for a
+     *  session that was never paused, and for one from before the field: [pausedAccumMs] is then all there is. */
+    val pauses: String? = null,
     /** Answers to the room's start prompts, as a JSON object {prompt: answer}. */
     val paramsJson: String? = null,
     val deletedAt: Long? = null,
@@ -93,3 +96,17 @@ data class RoomSessionEntity(
     /** Sync: install id that produced the current version ("" = pre-sync legacy row). */
     val writerId: String = com.eumeter.app.domain.sync.SyncStamp.writerId,
 )
+
+/**
+ * The pause in progress closed at [now]: folded into the paused total and written down with its times.
+ * A session that is not paused comes back as it is. Every way a pause ends (resume, save, discard, the
+ * room being removed) goes through here, so no pause is ever known only as a total again.
+ */
+fun RoomSessionEntity.pauseClosed(now: Long): RoomSessionEntity {
+    val at = pauseStartedAt ?: return this
+    return copy(
+        pauseStartedAt = null,
+        pausedAccumMs = pausedAccumMs + (now - at).coerceAtLeast(0L),
+        pauses = com.eumeter.app.domain.sync.SessionPauses.closed(pauses, at, now),
+    )
+}

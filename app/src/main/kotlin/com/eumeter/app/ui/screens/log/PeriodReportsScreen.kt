@@ -91,7 +91,7 @@ class PeriodReportsViewModel @Inject constructor(
         val span = com.eumeter.ui.data.reportSpan(report.periodAnchor, report.timestamp) ?: return null
         val metric = com.eumeter.ui.data.reportMetricFor(parsed, section, reportMetrics.value, report.periodAnchor) ?: return null
         val rows = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            metricRepository.getRawEntriesInRange(metric.id, span.first, span.last).map { it.toPanelEntry() }
+            metricRepository.getRawEntriesInRange(metric.id, span.first - com.eumeter.ui.data.REPORT_ZONE_REACH_MS, span.last + com.eumeter.ui.data.REPORT_ZONE_REACH_MS).map { it.toPanelEntry() }
         }
         fun at(ts: Long) = com.eumeter.app.domain.showAtRecordedOffset(ts, report.tzOffsetMin, com.eumeter.common.EuDate.withTime()).substringBeforeLast(' ')
         return com.eumeter.ui.data.reportBehind(parsed.sections[section], metric, rows, span, "from ${at(span.first)} to ${at(span.last)}")

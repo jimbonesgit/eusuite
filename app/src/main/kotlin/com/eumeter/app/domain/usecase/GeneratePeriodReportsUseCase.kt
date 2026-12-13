@@ -125,7 +125,12 @@ class GeneratePeriodReportsUseCase @Inject constructor(
             // an entry that was never made (Jim, 2026-10-18). Reset rows
             // are machinery; a metric with none of its own
             // entries in the period is simply not in the report.
-            val allRows = metricRepository.getRawEntriesInRange(metric.id, startMs, endMs)
+            // BY THE CLOCK WHERE IT WAS MADE, as the tile takes it (ui-core inReportSpan, 2026-12-13): the fetch
+            // reaches a day either side and each entry is kept by its recorded clock. The period's own reset
+            // rows are this device's clock's and stay by instant.
+            val reach = com.eumeter.ui.data.REPORT_ZONE_REACH_MS
+            val fetched = metricRepository.getRawEntriesInRange(metric.id, startMs - reach, endMs + reach)
+            val allRows = fetched.filter { if (it.isReset) it.timestamp in startMs..endMs else com.eumeter.ui.data.inReportSpan(it.timestamp, it.tzOffsetMin, startMs..endMs) }
             // Reset rows are the clock's, not the person's. A BACKFILLED entry
             // is the person's own — added later for a past time — and counts.
             val rawEntries = allRows.filter { !it.isReset }
@@ -172,7 +177,7 @@ class GeneratePeriodReportsUseCase @Inject constructor(
             com.eumeter.ui.data.reportEntryText(metric.inputType.name, entry.toPanelEntry()) ?: "—"
         // a length of time is kept in seconds: written as time, not as a bare number (2026-12-08, second pass)
         metric.inputType == Metric.InputType.DURATION && (entry.valueInt != null || entry.valueNumeric != null) ->
-            com.eumeter.ui.data.formatDurationSecs(com.eumeter.ui.data.reportSecs(entry.toPanelEntry()))
+            com.eumeter.ui.data.formatExactSecs(com.eumeter.ui.data.reportSecs(entry.toPanelEntry()))
         // "%.4g" wrote 12345 as 1.235e+04 and 5 as 5.000: the value as the tile and the data page write it
         entry.valueNumeric != null -> com.eumeter.ui.data.reportNum(entry.valueNumeric)
         entry.valueInt     != null -> entry.valueInt.toString()

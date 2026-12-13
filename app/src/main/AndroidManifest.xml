@@ -402,6 +402,10 @@
              that holds that one access; eumeter only taps it on the
              shoulder (data/launcher/Euhome.kt). -->
 
+        <!-- A widget redrawn at its metric's reset with the process gone (widget/WidgetResetTick): an ordinary
+             inexact alarm lands here. Not exported; no permission. -->
+        <receiver android:name=".widget.WidgetResetTick" android:exported="false" />
+
         <!-- Re-arm alarm and reminder schedules after a reboot.
              BOOT_COMPLETED is a protected broadcast: only the system sends it. -->
         <receiver

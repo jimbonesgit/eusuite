@@ -31,7 +31,18 @@ object DesktopNotifs {
     private const val ALARM_WATCH_MS = 24 * 60 * 60_000L
 
     /** A reminder's notification: its firing row, when, and the system's id once known. */
-    data class Shown(val fireUid: String, val at: Long, val notifId: Int? = null)
+    data class Shown(
+        val fireUid: String, val at: Long, val notifId: Int? = null,
+        /** The id on the family's own kept connection (eu-desk FamilyNotify.own), when eumeter's own could not post it. */
+        val familyId: Long? = null,
+    )
+
+    /** Takes [s]'s notification down wherever it was put up: eumeter's connection, the family's, or the host it is lent to. */
+    private fun takeDown(s: Shown) {
+        s.notifId?.let { Bus.close(it) }
+        s.familyId?.let { runCatching { com.eumeter.desk.FamilyNotify.close(it) } }
+        if (s.notifId == null && s.familyId == null) com.eumeter.desk.FamilyNotify.withdraw(s.fireUid)
+    }
 
     /** Metric id → its showing notification. Snapshot state: the dots follow. */
     var shown by mutableStateOf<Map<Long, Shown>>(emptyMap())
@@ -62,7 +73,7 @@ object DesktopNotifs {
         pendingTag.set(tag)
         synchronized(lock) {
             // an older ring's note of the same alarm gives way to the new one
-            alarmNotes.put(metricId, Shown(tag, ringAt))?.notifId?.let { Bus.close(it) }
+            alarmNotes.put(metricId, Shown(tag, ringAt))?.let { takeDown(it) }
         }
     }
 
@@ -71,7 +82,7 @@ object DesktopNotifs {
 
     /** [metricId]'s ring was dealt with (ReminderTicker.alarmsAnsweredElsewhere): its note is withdrawn. */
     fun alarmAnswered(metricId: Long) {
-        synchronized(lock) { alarmNotes.remove(metricId) }?.notifId?.let { Bus.close(it) }
+        synchronized(lock) { alarmNotes.remove(metricId) }?.let { takeDown(it) }
     }
 
     /** Dots older than an hour go (the reminder ticker calls this each pass). */
@@ -89,14 +100,25 @@ object DesktopNotifs {
         // FamilyNotify; Jim, 2026-11-23), in place of the system's stock
         // pictures ("appointment-soon", "alarm-symbolic") callers used to name.
         val orb = com.eumeter.desk.FamilyNotify.orb
-        val id = Bus.notify(title, body, orb)
-        if (id == null) { com.eumeter.desk.FamilyNotify.post("eumeter", title, body, urgent = quietHeld()); return }
-        idFor(tag, id)
+        // eumeter's own connection, opened again once if it had gone (a session bus restarted under a long run)
+        val id = Bus.notify(title, body, orb) ?: Bus.notify(title, body, orb)
+        if (id != null) { idFor(tag, id); return }
+        // THE OTHER WAY, AND STILL ONE THAT CAN BE TAKEN DOWN (2026-12-13). It used to go out through
+        // FamilyNotify.post and be forgotten: answered on the phone, it stayed up here for good. Now: through the
+        // host while eumeter is lent (told the firing's name, so the host can take it down), else on the family's
+        // kept connection, whose id is kept; only a one-shot sender, when even that fails, leaves nothing to close.
+        val urgent = quietHeld()
+        when (com.eumeter.desk.FamilyNotify.routed(title, body, urgent, tag.ifEmpty { null }, null)) {
+            true -> return
+            false -> if (!urgent) return
+            null -> Unit
+        }
+        com.eumeter.desk.FamilyNotify.own("eumeter", title, body, urgent)?.let { familyIdFor(tag, it) }
     }
 
     /** Withdraws [metricId]'s notification, if this run posted it. */
     internal fun withdraw(metricId: Long) {
-        shown[metricId]?.notifId?.let { Bus.close(it) }
+        shown[metricId]?.let { takeDown(it) }
     }
 
     /** [metricId]'s firing was answered or done with, here or elsewhere
@@ -105,6 +127,13 @@ object DesktopNotifs {
     fun answered(metricId: Long) {
         withdraw(metricId)
         synchronized(lock) { if (metricId in shown) shown = shown - metricId }
+    }
+
+    private fun familyIdFor(tag: String, id: Long) = synchronized(lock) {
+        if (tag.isEmpty()) return@synchronized
+        alarmNotes.entries.firstOrNull { it.value.fireUid == tag }?.let { it.setValue(it.value.copy(familyId = id)); return@synchronized }
+        val e = shown.entries.firstOrNull { it.value.fireUid == tag } ?: return@synchronized
+        shown = shown + (e.key to e.value.copy(familyId = id))
     }
 
     private fun idFor(tag: String, id: Int) = synchronized(lock) {

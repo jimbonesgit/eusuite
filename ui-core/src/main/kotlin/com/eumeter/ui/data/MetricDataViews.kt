@@ -214,7 +214,7 @@ private fun EventRaw(entries: List<PanelEntry>, duration: Boolean, open: ((DataF
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         StatChip("entries", values.size.toString(), onClick = open.opens(FigureKind.EVENT_ENTRIES))
         StatChip("total", formatMetricValue(values.sum(), duration), onClick = open.opens(FigureKind.EVENT_TOTAL))
-        StatChip("largest", formatMetricValue(values.max(), duration), onClick = open.opens(FigureKind.EVENT_LARGEST))
+        StatChip("largest", formatEntryValue(values.max(), duration), onClick = open.opens(FigureKind.EVENT_LARGEST))
         StatChip("avg/entry", formatMetricValue(values.average(), duration), onClick = open.opens(FigureKind.EVENT_AVG))
     }
     Spacer(Modifier.height(10.dp))
@@ -251,10 +251,10 @@ private fun NumericRaw(entries: List<PanelEntry>, goal: GoalInfo?, duration: Boo
     // no time gone by at all (one entry, this instant) is the value itself, not 0 (2026-12-08, second pass)
     val twAvg = timeWeightedAverage(weights.entries.map { it.key to it.value }) ?: values.last()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        StatChip("latest", formatMetricValue(values.last(), duration), onClick = open.opens(FigureKind.NUM_LATEST))
+        StatChip("latest", formatEntryValue(values.last(), duration), onClick = open.opens(FigureKind.NUM_LATEST))
         StatChip("avg over time", formatMetricValue(twAvg, duration), onClick = open.opens(FigureKind.NUM_AVG_OVER_TIME))
-        StatChip("min", formatMetricValue(values.min(), duration), onClick = open.opens(FigureKind.NUM_MIN))
-        StatChip("max", formatMetricValue(values.max(), duration), onClick = open.opens(FigureKind.NUM_MAX))
+        StatChip("min", formatEntryValue(values.min(), duration), onClick = open.opens(FigureKind.NUM_MIN))
+        StatChip("max", formatEntryValue(values.max(), duration), onClick = open.opens(FigureKind.NUM_MAX))
         goal?.threshold?.let { t ->
             // a value that holds meets its goal for as long as it stands there: by time, not by how often it was typed
             val metMs = weights.entries.filter { (v, _) -> if (goal.over) v >= t else v <= t }.sumOf { it.value }

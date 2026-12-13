@@ -1,5 +1,6 @@
 package com.eumeter.app.family
 
+import com.eumeter.app.data.local.entity.pauseClosed
 import com.eumeter.app.data.local.dao.DrawerDao
 import com.eumeter.app.data.local.dao.MetricDao
 import com.eumeter.app.data.local.dao.RoomDao
@@ -81,11 +82,7 @@ class FamilyDeletes @Inject constructor(
                 val room = roomDao.getRoomById(a.rowId) ?: return
                 mySessions.active(room.id)?.let { s -> // the person's own; another person's session in a shared room is theirs (view only)
                     val now = System.currentTimeMillis()
-                    roomDao.updateSession(s.copy(
-                        endedAt = now,
-                        pauseStartedAt = null,
-                        pausedAccumMs = s.pausedAccumMs + (s.pauseStartedAt?.let { now - it } ?: 0L),
-                    ))
+                    roomDao.updateSession(s.pauseClosed(now).copy(endedAt = now))
                 }
                 val all = panelRepository.observePanelsWithMetrics().first()
                 val inside = all.filter { it.panel.roomId == room.id }.flatMap { it.allMetricIds() }.toSet()

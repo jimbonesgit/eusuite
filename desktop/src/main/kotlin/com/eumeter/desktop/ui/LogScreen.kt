@@ -339,7 +339,8 @@ fun LogScreen(
                             .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.subject, it.start, it.end) }
                         // only while the session ran: a pause in progress is left out, finished ones are said (SessionUse, 2026-12-08)
                         com.eumeter.ui.data.SessionUse.summarise(phone, sess.startedAt, to, msgs.ifEmpty { null },
-                            paused = listOfNotNull(sess.pauseStartedAt?.let { it to to }), pausedUnplaced = sess.pausedAccumMs)
+                            paused = com.eumeter.ui.data.SessionUse.pausedSpans(sess.pauses, sess.pauseStartedAt, to),
+                            pausedUnplaced = com.eumeter.ui.data.SessionUse.pausedUnplaced(sess.pausedAccumMs, sess.pauses))
                     }
                 },
             )

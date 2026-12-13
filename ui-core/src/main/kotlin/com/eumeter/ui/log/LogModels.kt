@@ -136,6 +136,8 @@ data class LogSession(
     /** Set while the visit is paused — a running visit that is paused says so
      *  rather than counting time it is not spending. */
     val pauseStartedAt: Long? = null,
+    /** The finished pauses with their times, as stored (core-sync SessionPauses); null where only the total is known. */
+    val pauses: String? = null,
 )
 
 /** A completed survey sitting. */

@@ -490,11 +490,11 @@ private fun EntryRow(
     val value = when {
         isAlarmRow -> when {
             valueText == "missed" -> "missed"
-            valueInt != null -> "off after " + formatDurationSecs(valueInt)
+            valueInt != null -> "off after " + com.eumeter.ui.data.formatExactSecs(valueInt)
             else -> valueText.orEmpty()
         }
-        valueNumeric != null -> formatMetricValue(valueNumeric, duration)
-        valueInt != null -> if (duration) formatDurationSecs(valueInt) else valueInt.toString()
+        valueNumeric != null -> com.eumeter.ui.data.formatEntryValue(valueNumeric, duration)
+        valueInt != null -> if (duration) com.eumeter.ui.data.formatExactSecs(valueInt) else valueInt.toString()
         valueBool != null -> if (valueBool) "yes" else "no"
         else -> valueText.orEmpty()
     }

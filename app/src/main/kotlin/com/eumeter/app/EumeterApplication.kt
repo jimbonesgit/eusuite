@@ -241,6 +241,8 @@ class EumeterApplication : Application() {
                 manager.getGlanceIds(PanelWidget::class.java).isNotEmpty() ||
                     manager.getGlanceIds(com.eumeter.app.widget.MetricWidget::class.java).isNotEmpty()
             }.getOrDefault(true)
+            // the redraw at the next reset, for when this process is gone (every start: a restart of the phone, an update)
+            com.eumeter.app.widget.WidgetResetTick.arm(this@EumeterApplication)
             if (!hasWidgets) return@launch
             merge(
                 // A change SIGNAL — the old form materialised the whole
@@ -257,8 +259,8 @@ class EumeterApplication : Application() {
                 // launcher's half-hourly redraw came round (2026-12-08). Once a minute, while the process
                 // lives, the reset times of the live metrics are asked whether one has passed since the last
                 // look; when one has, the widgets are redrawn. Wall clock against wall clock, so it holds
-                // through sleep. No alarm is set and no permission asked: with the process gone the
-                // launcher's own half-hourly redraw is all there is, and the picture is right when drawn.
+                // through sleep. With the process gone, widget/WidgetResetTick does the same from an ordinary
+                // inexact alarm (no permission), set again here at every start.
                 kotlinx.coroutines.flow.flow {
                     var looked = System.currentTimeMillis()
                     while (true) {

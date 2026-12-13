@@ -105,6 +105,7 @@ fun RoomSessionEntity.toLogSession(roomName: String): LogSession = LogSession(
     pausedAccumMs = pausedAccumMs,
     paramsJson     = paramsJson,
     pauseStartedAt = pauseStartedAt,
+    pauses = pauses,
 )
 
 /** [surveyTitle] is looked up by the caller, which holds the survey list. */

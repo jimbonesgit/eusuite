@@ -65,7 +65,7 @@ import com.eumeter.app.data.local.entity.TagEntity
         DrawerEntity::class,
         com.eumeter.app.data.local.entity.PhoneUseEntity::class,
     ],
-    version = 41,
+    version = 42,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -611,6 +611,15 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
                 "`writerId` TEXT NOT NULL)",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_41_42 = object : Migration(41, 42) {
+    // A room session keeps each finished pause with its times (RoomSessionEntity.pauses,
+    // core-sync SessionPauses), where it kept only their total. One nullable column;
+    // sessions already there keep their total and have no intervals.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `room_sessions` ADD COLUMN `pauses` TEXT")
     }
 }
 

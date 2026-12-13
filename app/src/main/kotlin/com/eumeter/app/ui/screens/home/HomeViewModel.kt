@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.home
 
+import com.eumeter.app.data.local.entity.pauseClosed
 import com.eumeter.app.ui.toPanelWithContent
 import com.eumeter.ui.organise.*
 import com.eumeter.ui.note.*
@@ -1738,11 +1739,8 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val sess = mySessions.active(roomId) ?: return@launch
             val now = System.currentTimeMillis()
-            val extraPause = sess.pauseStartedAt?.let { now - it } ?: 0L
-            roomDao.updateSession(sess.copy(
+            roomDao.updateSession(sess.pauseClosed(now).copy(
                 endedAt        = now,
-                pauseStartedAt = null,
-                pausedAccumMs  = sess.pausedAccumMs + extraPause,
                 deletedAt      = now,
             ))
             // A discarded session still leaves the room clean.
@@ -1787,11 +1785,8 @@ class HomeViewModel @Inject constructor(
     fun resumeSession(roomId: Long) {
         viewModelScope.launch {
             val s = mySessions.active(roomId) ?: return@launch
-            val pausedAt = s.pauseStartedAt ?: return@launch
-            roomDao.updateSession(s.copy(
-                pauseStartedAt = null,
-                pausedAccumMs  = s.pausedAccumMs + (System.currentTimeMillis() - pausedAt),
-            ))
+            if (s.pauseStartedAt == null) return@launch
+            roomDao.updateSession(s.pauseClosed(System.currentTimeMillis()))
             quickPush.request("session-resume")
         }
     }
@@ -1801,12 +1796,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val s = mySessions.active(roomId) ?: return@launch
             val now = System.currentTimeMillis()
-            val extraPause = s.pauseStartedAt?.let { now - it } ?: 0L
-            roomDao.updateSession(s.copy(
-                endedAt        = now,
-                pauseStartedAt = null,
-                pausedAccumMs  = s.pausedAccumMs + extraPause,
-            ))
+            roomDao.updateSession(s.pauseClosed(now).copy(endedAt = now))
             // Saving CLOSES the slate: the content lives in the session now,
             // not on the room's desk — the standing note included.
             writeCleanSlateResets(roomId)
@@ -1873,12 +1863,7 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun endSessionRow(s: RoomSessionEntity) {
         val now = System.currentTimeMillis()
-        val extraPause = s.pauseStartedAt?.let { now - it } ?: 0L
-        roomDao.updateSession(s.copy(
-            endedAt        = now,
-            pauseStartedAt = null,
-            pausedAccumMs  = s.pausedAccumMs + extraPause,
-        ))
+        roomDao.updateSession(s.pauseClosed(now).copy(endedAt = now))
     }
 
     private suspend fun doorPanelsFor(roomId: Long) =

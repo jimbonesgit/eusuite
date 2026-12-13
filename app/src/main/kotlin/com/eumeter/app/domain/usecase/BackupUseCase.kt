@@ -138,7 +138,7 @@ class BackupUseCase @Inject constructor(
                     )
                 }
                 val n = JSONObject().also { names.forEach { (k, v) -> it.put(k, v) } }
-                file.writeText(JSONObject().put("files", files).put("names", n).toString())
+                com.eumeter.common.SafeFile.writeText(file, JSONObject().put("files", files).put("names", n).toString())
             }
         }
         fun recordWritten(key: String, sig: String, uri: String? = null) {
@@ -1117,7 +1117,8 @@ class BackupUseCase @Inject constructor(
 
     private fun archiveLocally(name: String, content: String): Boolean = runCatching {
         val dir = File(context.filesDir, "journal-archive").apply { mkdirs() }
-        File(dir, name).writeText(content)
+        // on the disk before the caller trims the journal on the strength of this
+        com.eumeter.common.SafeFile.writeText(File(dir, name), content)
         true
     }.getOrDefault(false)
 
@@ -2289,6 +2290,7 @@ class BackupUseCase @Inject constructor(
                         put("endedAt", rs.endedAt ?: JSONObject.NULL)
                         put("pausedAccumMs", rs.pausedAccumMs)
                         put("pauseStartedAt", rs.pauseStartedAt ?: JSONObject.NULL)
+                        if (rs.pauses != null) put("pauses", rs.pauses)       // each finished pause with its times (SessionPauses)
                         put("paramsJson", rs.paramsJson ?: JSONObject.NULL)
                         put("deletedAt", rs.deletedAt ?: JSONObject.NULL)
                         put("tzOffsetMin", rs.tzOffsetMin ?: JSONObject.NULL)

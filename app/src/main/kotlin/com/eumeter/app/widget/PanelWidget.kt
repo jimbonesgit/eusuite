@@ -117,6 +117,11 @@ class PanelWidget : GlanceAppWidget() {
 
 class PanelWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = PanelWidget()
+    /** Placed, redrawn by the launcher, or the last one taken away: the redraw at the next reset is set to match. */
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        super.onReceive(context, intent)
+        WidgetResetTick.armSoon(context)
+    }
 }
 
 // ── Hilt access from non-injectable Glance classes ────────────────────────────

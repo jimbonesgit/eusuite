@@ -89,6 +89,10 @@ class MetricWidget : GlanceAppWidget() {
 
 class MetricWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = MetricWidget()
+    override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+        super.onReceive(context, intent)
+        WidgetResetTick.armSoon(context)
+    }
 }
 
 @androidx.compose.runtime.Composable

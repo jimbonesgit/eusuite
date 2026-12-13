@@ -338,6 +338,7 @@ class DesktopStore(
                 put("endedAt", fixed.opt("endedAt"))
                 put("pauseStartedAt", JSONObject.NULL)
                 put("pausedAccumMs", fixed.optLong("pausedAccumMs"))
+                if (fixed.has("pauses")) put("pauses", fixed.optString("pauses"))
             }
         }
     }
@@ -866,9 +867,11 @@ class DesktopStore(
             val name = Journal.segmentName(writerId, Journal.maxStamp(text))
             // The local archive stays as this machine's own history, outside
             // the sync surface (load() reads it back).
-            File(archiveDir.apply { mkdirs() }, name).writeText(segment)
-            File(journalDir, name).writeText(segment)
-            ownJournal.writeText(live)
+            // Each of the three whole or not at all (written beside, flushed, moved over): a kill or a power cut
+            // mid-way used to be able to leave half a segment for eusync to carry, or half a live journal.
+            com.eumeter.common.SafeFile.writeText(File(archiveDir.apply { mkdirs() }, name), segment)
+            com.eumeter.common.SafeFile.writeText(File(journalDir, name), segment)
+            com.eumeter.common.SafeFile.writeText(ownJournal, live)
         }
     }
 

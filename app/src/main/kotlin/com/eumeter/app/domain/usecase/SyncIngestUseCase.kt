@@ -598,6 +598,7 @@ class SyncIngestUseCase @Inject constructor(
                                     endedAt = old.endedAt,
                                     pauseStartedAt = null,
                                     pausedAccumMs = maxOf(incoming.pausedAccumMs, old.pausedAccumMs),
+                                    pauses = com.eumeter.app.domain.sync.SessionPauses.merged(incoming.pauses, old.pauses),
                                     updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
                                     writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
                                 ) else incoming,

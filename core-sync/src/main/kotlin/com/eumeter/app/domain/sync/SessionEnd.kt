@@ -36,6 +36,10 @@ object SessionEnd {
             .put("endedAt", loserEnded)
             .put("pauseStartedAt", JSONObject.NULL)
             .put("pausedAccumMs", maxOf(winner.optLong("pausedAccumMs"), ended.optLong("pausedAccumMs")))
+            .also { fixed ->
+                SessionPauses.merged(winner.optString("pauses").ifBlank { null }, ended.optString("pauses").ifBlank { null })
+                    ?.let { fixed.put("pauses", it) }
+            }
     }
 
     private fun JSONObject.optLongOrNull(k: String): Long? =

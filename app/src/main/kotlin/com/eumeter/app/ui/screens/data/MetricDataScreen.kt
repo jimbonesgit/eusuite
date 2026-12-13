@@ -705,7 +705,7 @@ private fun EntryRow(
             e.valueInt != null      -> "off after " + com.eumeter.app.data.time.formatDurationSecs(e.valueInt)
             else                    -> e.valueText.orEmpty()
         }
-        e.valueNumeric != null -> formatMetricValue(e.valueNumeric, duration)
+        e.valueNumeric != null -> com.eumeter.ui.data.formatEntryValue(e.valueNumeric, duration)
         e.valueInt     != null -> if (duration) com.eumeter.app.data.time.formatDurationSecs(e.valueInt) else e.valueInt.toString()
         e.valueBool    != null -> if (e.valueBool) "yes" else "no"
         else                   -> e.valueText.orEmpty()

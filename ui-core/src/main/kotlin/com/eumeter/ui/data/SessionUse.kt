@@ -51,6 +51,14 @@ object SessionUse {
     /** Whether the moment [at] is inside the session while it ran: from its start up to, not including, its end, and in no known pause. */
     private fun ran(at: Long, w: Window): Boolean = at in w.from until w.to && w.pauses.none { (p, q) -> at in p until q }
 
+    /** The pauses whose times are known: the finished ones as stored ([stored], core-sync SessionPauses) and the one in progress, to [to]. */
+    fun pausedSpans(stored: String?, pauseStartedAt: Long?, to: Long): List<Pair<Long, Long>> =
+        com.eumeter.app.domain.sync.SessionPauses.parse(stored) + listOfNotNull(pauseStartedAt?.let { it to to })
+
+    /** What of the paused total the stored times do not account for: all of it for a session from before pauses kept their times. */
+    fun pausedUnplaced(accumMs: Long, stored: String?): Long =
+        com.eumeter.app.domain.sync.SessionPauses.unplaced(accumMs, com.eumeter.app.domain.sync.SessionPauses.parse(stored))
+
     /**
      * [paused]: the pauses whose times are known, as (start, end); [pausedUnplaced]:
      * paused time known only as a total (see the note at the top).

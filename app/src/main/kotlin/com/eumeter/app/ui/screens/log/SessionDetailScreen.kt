@@ -106,10 +106,12 @@ class SessionDetailViewModel @Inject constructor(
 
     /**
      * [pauseStartedAt]: the start of a pause in progress, left out of the
-     * figures; [pausedAccumMs]: the finished pauses, known only as a total
+     * figures; [pauses]: the finished pauses with their times, left out too;
+     * [pausedAccumMs]: their total, of which only what the times do not cover
+     * (a session from before 2026-12-13) is still known only as a total
      * (SessionUse: the line says the figures include them).
      */
-    fun loadDuring(from: Long, to: Long, pausedAccumMs: Long = 0L, pauseStartedAt: Long? = null) {
+    fun loadDuring(from: Long, to: Long, pausedAccumMs: Long = 0L, pauseStartedAt: Long? = null, pauses: String? = null) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             // The phone-use table was brought up to date only when the app's process started, so a session
             // shown hours later had no rows for its last hours (2026-12-08). Asked for here, before reading:
@@ -122,7 +124,8 @@ class SessionDetailViewModel @Inject constructor(
                 ?.getString("rows")?.let { com.eumeter.common.UseRows.parse(it) }
                 ?.map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.subject, it.start, it.end) }
             _during.value = com.eumeter.ui.data.SessionUse.summarise(phone, from, to, msgs,
-                paused = listOfNotNull(pauseStartedAt?.let { it to to }), pausedUnplaced = pausedAccumMs)
+                paused = com.eumeter.ui.data.SessionUse.pausedSpans(pauses, pauseStartedAt, to),
+                pausedUnplaced = com.eumeter.ui.data.SessionUse.pausedUnplaced(pausedAccumMs, pauses))
         }
     }
 
@@ -266,8 +269,8 @@ fun SessionDetailScreen(
         val during by viewModel.during.collectAsStateWithLifecycle()
         // only for a room that asked for it (Jim, 2026-11-18: opt-in, never automatic)
         val windowOn = data.sessionWindow
-        androidx.compose.runtime.LaunchedEffect(sess.startedAt, sess.endedAt, sess.pausedAccumMs, sess.pauseStartedAt, windowOn) {
-            if (windowOn) viewModel.loadDuring(sess.startedAt, sess.endedAt ?: System.currentTimeMillis(), sess.pausedAccumMs, sess.pauseStartedAt)
+        androidx.compose.runtime.LaunchedEffect(sess.startedAt, sess.endedAt, sess.pausedAccumMs, sess.pauseStartedAt, sess.pauses, windowOn) {
+            if (windowOn) viewModel.loadDuring(sess.startedAt, sess.endedAt ?: System.currentTimeMillis(), sess.pausedAccumMs, sess.pauseStartedAt, sess.pauses)
         }
 
         // ── Header facts ─────────────────────────────────────────────────

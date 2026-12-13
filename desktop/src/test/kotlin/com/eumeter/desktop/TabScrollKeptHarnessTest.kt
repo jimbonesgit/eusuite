@@ -32,6 +32,25 @@ import java.nio.file.Files
 @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 class TabScrollKeptHarnessTest {
 
+    /**
+     * ONE THREAD TOUCHES THE SCENE (2026-12-13). On 2026-12-07 this class deadlocked and the whole suite sat for 25
+     * minutes: the test's own thread was drawing a scene while the event thread, where the app's effects that ask
+     * for the main dispatcher run, was flushing the same scene, each holding what the other wanted. Every touch of
+     * a scene here (making it, drawing, sending a pointer or a key, closing) now happens ON the event thread, one
+     * short step at a time, so the app's own work there runs between the steps and never beside them.
+     */
+    private fun <T> ui(step: () -> T): T {
+        if (java.awt.EventQueue.isDispatchThread()) return step()
+        var out: Result<T>? = null
+        java.awt.EventQueue.invokeAndWait { out = runCatching(step) }
+        return out!!.getOrThrow()
+    }
+
+    /** And should it ever hang again, it fails by itself in minutes, naming the thread that is stuck and where. */
+    @get:org.junit.Rule
+    val limit: org.junit.rules.Timeout = org.junit.rules.Timeout.builder()
+        .withTimeout(4, java.util.concurrent.TimeUnit.MINUTES).withLookingForStuckThread(true).build()
+
     private fun seeded(): DesktopStore {
         val dir = Files.createTempDirectory("tabscroll").toFile()
         val s = DesktopStore(dir, writerId = "desk-1", deviceName = "desk").also { it.load() }
@@ -58,12 +77,12 @@ class TabScrollKeptHarnessTest {
     private companion object { const val PAGE_A_X = 180f; const val PAGE_B_X = 270f; const val PAGE_Y = 169f }
 
     private fun ctrl(k: Key, shift: Boolean = false) {
-        Hotkeys.handler?.invoke(KeyEvent(k, KeyEventType.KeyDown, isCtrlPressed = true, isShiftPressed = shift))
+        ui { Hotkeys.handler?.invoke(KeyEvent(k, KeyEventType.KeyDown, isCtrlPressed = true, isShiftPressed = shift)) }
     }
 
     /** The pixels below the strips (the clock and the tab titles above may change on their own). */
     private fun body(scene: ImageComposeScene, t0: Long, shot: String? = null): IntArray {
-        val img = scene.render(System.nanoTime() - t0)
+        val img = ui { scene.render(System.nanoTime() - t0) }
         if (shot != null) java.io.File("build/tabscroll").apply { mkdirs() }.resolve("$shot.png").writeBytes(img.encodeToData()!!.bytes)
         val bmp = org.jetbrains.skia.Bitmap.makeFromImage(img)
         // the screen itself: below the greeting and the strip, above the capture bar (its orb breathes)
@@ -78,9 +97,9 @@ class TabScrollKeptHarnessTest {
     private class Drive(val scene: ImageComposeScene, val settle: (Long) -> Unit)
     private fun click(d: Drive, at: Offset) = click(d.scene, at)
     private fun click(scene: ImageComposeScene, at: Offset) {
-        scene.sendPointerEvent(PointerEventType.Move, at)
-        scene.sendPointerEvent(PointerEventType.Press, at, buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Primary)
-        scene.sendPointerEvent(PointerEventType.Release, at, button = androidx.compose.ui.input.pointer.PointerButton.Primary)
+        ui { scene.sendPointerEvent(PointerEventType.Move, at) }
+        ui { scene.sendPointerEvent(PointerEventType.Press, at, buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Primary) }
+        ui { scene.sendPointerEvent(PointerEventType.Release, at, button = androidx.compose.ui.input.pointer.PointerButton.Primary) }
     }
 
     /**
@@ -102,12 +121,12 @@ class TabScrollKeptHarnessTest {
         Prefs.setWorkspacesJson(JSONArray().put(first).toString())
         Prefs.setNoteCaret(noteUid, 0, 0)
         val t0 = System.nanoTime()
-        val scene = ImageComposeScene(width = 1200, height = 900, density = Density(1f)) {
+        val scene = ui { ImageComposeScene(width = 1200, height = 900, density = Density(1f)) {
             EumeterTheme { MainScaffold(s, onRelink = {}) }
-        }
+        } }
         fun settle(ms: Long) {
             val end = System.currentTimeMillis() + ms
-            while (System.currentTimeMillis() < end) { scene.render(System.nanoTime() - t0).close(); Thread.sleep(8) }
+            while (System.currentTimeMillis() < end) { ui { scene.render(System.nanoTime() - t0).close() }; Thread.sleep(8) }
         }
         val drive = Drive(scene, ::settle)
         try {
@@ -119,8 +138,8 @@ class TabScrollKeptHarnessTest {
             prep(drive); settle(1_500)
             val atTop = body(scene, t0, "$name-top")
             repeat(12) {
-                scene.sendPointerEvent(PointerEventType.Move, Offset(600f, 600f))
-                scene.sendPointerEvent(PointerEventType.Scroll, Offset(600f, 600f), scrollDelta = Offset(0f, if (up) -3f else 3f))
+                ui { scene.sendPointerEvent(PointerEventType.Move, Offset(600f, 600f)) }
+                ui { scene.sendPointerEvent(PointerEventType.Scroll, Offset(600f, 600f), scrollDelta = Offset(0f, if (up) -3f else 3f)) }
                 settle(40)
             }
             settle(1_000)
@@ -129,12 +148,12 @@ class TabScrollKeptHarnessTest {
             away(drive); settle(1_500)
             body(scene, t0, "$name-away")
             back(drive)
-            scene.sendPointerEvent(PointerEventType.Move, Offset(600f, 600f))   // where the scrolling pointer was
+            ui { scene.sendPointerEvent(PointerEventType.Move, Offset(600f, 600f)) }   // where the scrolling pointer was
             settle(1_500)
             val again = body(scene, t0, "$name-back")
             val differ = left.indices.count { left[it] != again[it] }
             assertTrue("$name came back changed: $differ pixels differ", differ == 0)
-        } finally { scene.close() }
+        } finally { ui { scene.close() } }
     }
 
     /** A RESTART: the tab's screen scrolled, eumeter closed, started again on the saved strip — where it was. */
@@ -142,10 +161,10 @@ class TabScrollKeptHarnessTest {
         val s = seeded()
         Prefs.setWorkspacesJson(JSONArray().put(JSONObject().put("tab", tab.name).put("active", true)).toString())
         val t0 = System.nanoTime()
-        fun scene() = ImageComposeScene(width = 1200, height = 900, density = Density(1f)) { EumeterTheme { MainScaffold(s, onRelink = {}) } }
+        fun scene() = ui { ImageComposeScene(width = 1200, height = 900, density = Density(1f)) { EumeterTheme { MainScaffold(s, onRelink = {}) } } }
         fun settle(scene: ImageComposeScene, ms: Long) {
             val end = System.currentTimeMillis() + ms
-            while (System.currentTimeMillis() < end) { scene.render(System.nanoTime() - t0).close(); Thread.sleep(8) }
+            while (System.currentTimeMillis() < end) { ui { scene.render(System.nanoTime() - t0).close() }; Thread.sleep(8) }
         }
         val first = scene()
         val left: IntArray
@@ -153,24 +172,24 @@ class TabScrollKeptHarnessTest {
             settle(first, 2_500)
             val atTop = body(first, t0, "RESTART-$tab-top")
             repeat(12) {
-                first.sendPointerEvent(PointerEventType.Move, Offset(600f, 600f))
-                first.sendPointerEvent(PointerEventType.Scroll, Offset(600f, 600f), scrollDelta = Offset(0f, 3f))
+                ui { first.sendPointerEvent(PointerEventType.Move, Offset(600f, 600f)) }
+                ui { first.sendPointerEvent(PointerEventType.Scroll, Offset(600f, 600f), scrollDelta = Offset(0f, 3f)) }
                 settle(first, 40)
             }
-            first.sendPointerEvent(PointerEventType.Move, Offset(1150f, 860f))
+            ui { first.sendPointerEvent(PointerEventType.Move, Offset(1150f, 860f)) }
             settle(first, 2_000)
             left = body(first, t0, "RESTART-$tab-left")
             assertFalse("the $tab screen did not scroll (the control)", left.contentEquals(atTop))
-        } finally { first.close() }
+        } finally { ui { first.close() } }
         println("strip after the first run: " + Prefs.workspacesJson())
         val second = scene()
         try {
-            second.sendPointerEvent(PointerEventType.Move, Offset(1150f, 860f))
+            ui { second.sendPointerEvent(PointerEventType.Move, Offset(1150f, 860f)) }
             settle(second, 2_500)
             val again = body(second, t0, "RESTART-$tab-again")
             val differ = left.indices.count { left[it] != again[it] }
             assertTrue("$tab came back elsewhere after a restart: $differ pixels differ", differ == 0)
-        } finally { second.close() }
+        } finally { ui { second.close() } }
     }
 
     @Test fun `the metrics list comes back where it was after a restart`() = keptAcrossRestart(Tab.METRICS)
@@ -187,7 +206,7 @@ class TabScrollKeptHarnessTest {
         kept(Tab.STANDING, "PAGES", away = {
             // page B, read from its top: its place must not become A's
             click(this, Offset(PAGE_B_X, PAGE_Y)); settle(400)
-            repeat(40) { scene.sendPointerEvent(PointerEventType.Scroll, Offset(600f, 600f), scrollDelta = Offset(0f, -6f)); settle(10) }
+            repeat(40) { ui { scene.sendPointerEvent(PointerEventType.Scroll, Offset(600f, 600f), scrollDelta = Offset(0f, -6f)) }; settle(10) }
             settle(800)
         }, back = { click(this, Offset(PAGE_A_X, PAGE_Y)) }, up = true)
 }

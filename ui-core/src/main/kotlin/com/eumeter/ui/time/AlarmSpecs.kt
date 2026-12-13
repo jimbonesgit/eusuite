@@ -32,7 +32,7 @@ sealed class AlarmSpec {
          *  reads hour:minute, the original one-off. */
         val date: String? = null,
     ) : AlarmSpec()
-    /** Sub-daily repetition: every N minutes, day-anchored at local midnight. */
+    /** Sub-daily repetition: every N minutes, one steady chain on the wall clock ([nextIntervalAt]). */
     data class Interval(val minutes: Int) : AlarmSpec()
     /** Multi-day repetition: every N days at a time of day ("every 2 days at 08:00");
      *  weeks are expressed as N*7. Phase is epoch-day based, so it's stable. */
@@ -64,17 +64,7 @@ sealed class AlarmSpec {
                 }.timeInMillis
             }.getOrNull()?.takeIf { it > now }
         }
-        is Interval -> {
-            if (minutes <= 0) null else {
-                val intervalMs = minutes * 60_000L
-                val midnight = Calendar.getInstance().apply {
-                    timeInMillis = now
-                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0);      set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                midnight + ((now - midnight) / intervalMs + 1) * intervalMs
-            }
-        }
+        is Interval -> nextIntervalAt(minutes, now, java.util.TimeZone.getDefault().toZoneId())
         is IntervalDays -> {
             if (days <= 0) null else {
                 val cal = Calendar.getInstance().apply {
@@ -94,6 +84,41 @@ sealed class AlarmSpec {
             }
         }
     }
+}
+
+/**
+ * "EVERY N MINUTES" AS ONE STEADY CHAIN. The chain is counted on the WALL
+ * CLOCK from one fixed moment, local midnight of 1970-01-01, so every step is
+ * N minutes after the one before for as long as the alarm lives.
+ *
+ * Before (to 2026-12-13) the count began again at each local midnight. For an
+ * N that divides a day (30 min, 2 h, 6 h) that is the same thing, and those
+ * alarms ring exactly when they did: 00:00, 06:00, 12:00, 18:00. For one that
+ * does not (7 h, 45 min) the last step of a day was cut short or stretched,
+ * and worse, the answer depended on when it was asked: at 22:00 a 7 h alarm's
+ * next ring was 04:00, but asked again after midnight it was 07:00, so what a
+ * tile announced and what rang could differ, and phone and desktop could
+ * derive different firings for the same alarm.
+ *
+ * Wall-clock steps, so a clock change does not move the pattern: a 6 h alarm
+ * still rings at 06:00 on the day the clocks go forward. A step that falls in
+ * the hour that does not exist rings that much later, on the far side of the jump; none is
+ * ever dropped, and the result is always after [now].
+ */
+fun nextIntervalAt(minutes: Int, now: Long, zone: java.time.ZoneId): Long? {
+    if (minutes <= 0) return null
+    val step = minutes * 60_000L
+    val origin = java.time.LocalDateTime.of(1970, 1, 1, 0, 0)
+    val wallNow = java.time.Duration.between(origin, java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDateTime()).toMillis()
+    var k = Math.floorDiv(wallNow, step) + 1
+    // In the repeated hour of an autumn change the wall clock runs back: a step may resolve to
+    // a moment not after now. Walk on; a handful of steps always passes it.
+    repeat(4 + (2 * 3_600_000L / step).toInt()) {
+        val at = origin.plus(java.time.Duration.ofMillis(k * step)).atZone(zone).toInstant().toEpochMilli()
+        if (at > now) return at
+        k++
+    }
+    return now + step
 }
 
 // ── The seeded draw ────────────────────────────────────────────────────────

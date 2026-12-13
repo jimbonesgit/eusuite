@@ -308,6 +308,7 @@ class LogAdapter(private val store: DesktopStore) {
             pausedAccumMs = row.lngOrNull("pausedAccumMs") ?: 0L,
             paramsJson = row.strOrNull("paramsJson"),
             pauseStartedAt = row.lngOrNull("pauseStartedAt"),
+            pauses = row.strOrNull("pauses"),
         )
 
     /**

@@ -252,6 +252,7 @@ object SyncRowCodec {
         endedAt = row.lng("endedAt"),
         pausedAccumMs = row.lng("pausedAccumMs") ?: 0L,
         pauseStartedAt = row.lng("pauseStartedAt"),
+        pauses = row.str("pauses"),
         paramsJson = paramsJson,
         deletedAt = row.lng("deletedAt"),
         tzOffsetMin = row.intOrNull("tzOffsetMin"),
