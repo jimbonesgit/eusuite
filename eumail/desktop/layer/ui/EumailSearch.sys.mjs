@@ -152,8 +152,12 @@ async function findPeople(ws, prefix) {
   let where = "", binds = [];
   if (/^[a-z0-9]+$/.test(first)) {
     // LIKE: the start of the name, of a later word of it, or of the address (ASCII case-insensitive)
-    where = "AND (c.name LIKE ?1 ESCAPE '\\' OR c.name LIKE ?2 ESCAPE '\\' OR i.value LIKE ?3 ESCAPE '\\')";
-    binds = [first + "%", "% " + first + "%", "%" + first + "%"];
+    // Only where a word of the address STARTS with it, as personMatch will ask: "%da%" took every address with "da"
+    // anywhere, thousands in a large mailbox, and the LIMIT below then kept an arbitrary 2000 of them, so the person
+    // written to every week could be cut before anyone was counted (two letters typed, an old contact on top).
+    where = "AND (c.name LIKE ?1 ESCAPE '\\' OR c.name LIKE ?2 ESCAPE '\\' OR i.value LIKE ?1 ESCAPE '\\'" +
+      [".", "\\_", "-", "@", "+"].map((sep, k) => ` OR i.value LIKE ?${k + 3} ESCAPE '\\'`).join("") + ")";
+    binds = [first + "%", "% " + first + "%"].concat([".", "\\_", "-", "@", "+"].map(sep => "%" + sep + first + "%"));
   }
   const rows = await sql(`SELECT i.id AS id, i.value AS addr, c.name AS name FROM identities i JOIN contacts c ON c.id = i.contactID
     WHERE i.kind = 'email' ${where} LIMIT 2000`, binds, ["id", "addr", "name"]);
@@ -453,7 +457,9 @@ export async function suggest(text) {
   const ws = words(text);
   if (!ws.length || !conn()) return null;
   const who = await findPeople(ws, true);
-  const [counts, got] = await Promise.all([peopleCounts(who.slice(0, 60).map(p => p.id)), candidates(ws, { prefix: true, limit: 400, people: who })]);
+  who.sort((a, b) => (b.exact ? 1 : 0) - (a.exact ? 1 : 0));
+  // everyone found is counted, as for the composer: counting the first 60 as the index listed them left the rest out
+  const [counts, got] = await Promise.all([peopleCounts(who.slice(0, 500).map(p => p.id)), candidates(ws, { prefix: true, limit: 400, people: who })]);
   const people = rankPeople(who, counts, now);
   const groups = conversations(got.rows, now).sort((a, b) => b.score - a.score || b.date - a.date);
   const mails = [];
