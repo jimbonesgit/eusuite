@@ -88,6 +88,7 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
     fun open(card: Card) {
         val videoId = card.videoId
         opened = card; openedUrl = null
+        goOnAt = -1     // a place kept for another video's step-down is not this one's
         prepare(Watched.video(card))
         asking = SmartTubeData.ask(
             YouTubeServiceManager.instance().mediaItemService.getFormatInfoObserve(videoId),
@@ -133,6 +134,7 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
     fun openUrl(url: String, title: String?) {
         val controller = prepare(Video().also { it.title = title })
         opened = null; openedUrl = url to title
+        goOnAt = -1
         live = false
         controller.openUrlList(listOf(url))
         controller.setPlayWhenReady(true)
@@ -234,7 +236,8 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
      */
     private fun stepDown(said: String): Boolean {
         val failed = StepDown.read(said) ?: rung(player?.videoFormat?.let { ExoFormatItem.from(it) }) ?: ceiling
-        val next = StepDown.after(failed) ?: return false
+        // No rung left: the trouble is not the picture's size. The hold is lifted, so the next video is asked as set.
+        val next = StepDown.after(failed) ?: run { ceiling = null; return false }
         val at = positionMs.takeIf { it > 0 } ?: goOnAt
         val card = opened; val url = openedUrl
         if (card == null && url == null) return false
