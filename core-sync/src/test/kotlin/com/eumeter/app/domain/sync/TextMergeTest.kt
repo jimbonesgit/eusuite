@@ -274,4 +274,27 @@ class TextMergeDeletionVsAppendTest {
             h.first(),
         )
     }
+
+    // ── a long note: the comparison is only as big as what differs (2026-12-13) ──
+
+    @Test fun `a very long note edited in two places merges without a table of the whole note`() {
+        val base = (0 until 12_000).map { "line $it" }
+        // mine: a line changed near the top and one added; theirs: a line changed near the end
+        val mine = base.toMutableList().also { it[3] = "line 3, mine"; it.add(10, "added by me") }
+        val theirs = base.toMutableList().also { it[11_990] = "line 11990, theirs" }
+        val r = TextMerge.merge(base.joinToString("\n"), mine.joinToString("\n"), theirs.joinToString("\n"))
+        assertTrue(r.clean)
+        val want = base.toMutableList().also { it[3] = "line 3, mine"; it[11_990] = "line 11990, theirs"; it.add(10, "added by me") }
+        assertEquals(want.joinToString("\n"), r.merged)
+    }
+
+    @Test fun `a long note whose two versions share nothing in the middle asks the person instead of dying`() {
+        val base = (0 until 3_200).map { "b$it" }
+        val mine = listOf("top") + (0 until 3_200).map { "m$it" } + listOf("end")
+        val theirs = listOf("top") + (0 until 3_200).map { "t$it" } + listOf("end")
+        val r = TextMerge.merge((listOf("top") + base + listOf("end")).joinToString("\n"), mine.joinToString("\n"), theirs.joinToString("\n"))
+        assertTrue(!r.clean)                                   // nothing decided for the person
+        assertTrue(r.merged.contains("m17") && r.merged.contains("t17"))   // and nothing of either version lost
+        assertTrue(r.merged.startsWith("top") && r.merged.endsWith("end"))
+    }
 }

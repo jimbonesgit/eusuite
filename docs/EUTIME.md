@@ -869,4 +869,13 @@ Compiled and unit-tested (`:eutime:testDebugUnitTest` 129, `:eutime-desktop:test
 - **eumeter, reminders:** a signal that is late is neither replaced by the next time when something arms again
   meanwhile, nor does it skip what came due while it was on its way (`reminderSignalAwaited`,
   `reminderRearmFloor`, ReminderLateSignalTest). **Timers:** the stored runs are in before `loaded` says so.
+- **Own engine, later the same day: an alarm whose time passed without its signal is judged by eumeter's rule**
+  (ui-core `LateFire.kt`, moved there from eumeter's AlarmEngine so the two cannot differ): the phone was off
+  then, or it is more than half an hour ago, and it is written down as did not ring, said in a notification,
+  and a one-off is switched off (it used to ring a day late); a running phone that lost the signal rings late.
+  `OwnBook.lostAlarms`, `OwnEngine.settleLost`. **Answering one ring leaves the other sounding**: Off and Snooze
+  stop the one ring service whole, on purpose, and with two rings at once the other fell silent until its guard
+  came round; it is started again at once (`OwnBook.soundingBeside`). One ring signalled twice is one ring.
+- **eumeter, routines:** a slot due and not yet fired keeps its signal when something arms again meanwhile
+  (`Routines.signalAt`), as reminders do.
 - Nothing of this was run on a phone.

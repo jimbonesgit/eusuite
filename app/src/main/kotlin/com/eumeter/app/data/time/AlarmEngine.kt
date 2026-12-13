@@ -1003,12 +1003,12 @@ internal const val OVERDUE_SNOOZE_MS = 45_000L
 internal const val OPEN_AUDIT_EVERY_MS = 30_000L
 
 /** An armed alarm's signal is given this long to land before it counts as lost. */
-internal const val FIRE_GRACE_MS = 90_000L
+internal const val FIRE_GRACE_MS = com.eumeter.ui.time.FIRE_GRACE_MS
 
 /** A lost alarm signal found this soon after its time still rings (late) —
  *  on a phone that was running then; found later, or on a phone that was
  *  off at the time, it is only recorded and announced ([lateFireVerdict]). */
-internal const val LATE_FIRE_RING_MS = 30 * 60_000L
+internal const val LATE_FIRE_RING_MS = com.eumeter.ui.time.LATE_FIRE_RING_MS
 
 /** The entry value of a ring that was due and never sounded. */
 internal const val DID_NOT_RING = "did not ring"
@@ -1030,10 +1030,10 @@ internal fun overdueArmed(armed: Map<Long, Long>, now: Long, bootedAt: Long = Lo
  * of the phone began after that moment. However the miss is found — the
  * boot receiver, the app starting, the check on open — the answer is the same.
  */
-internal fun phoneWasOffAt(at: Long, now: Long, upForMs: Long): Boolean = upForMs >= 0 && now - at > upForMs
+internal fun phoneWasOffAt(at: Long, now: Long, upForMs: Long): Boolean = com.eumeter.ui.time.phoneWasOffAt(at, now, upForMs)
 
 /** What becomes of an armed alarm whose time passed without its signal. */
-internal enum class LateFire { RING_LATE, PHONE_WAS_OFF, TOO_LATE }
+internal typealias LateFire = com.eumeter.ui.time.LateFire
 
 /**
  * A phone that was OFF at the alarm's time never rings late — found at boot,
@@ -1041,11 +1041,8 @@ internal enum class LateFire { RING_LATE, PHONE_WAS_OFF, TOO_LATE }
  * that was running and lost the signal rings late within [LATE_FIRE_RING_MS];
  * later than that it too is only recorded and announced.
  */
-internal fun lateFireVerdict(dueAt: Long, now: Long, upForMs: Long): LateFire = when {
-    phoneWasOffAt(dueAt, now, upForMs) -> LateFire.PHONE_WAS_OFF
-    now - dueAt <= LATE_FIRE_RING_MS   -> LateFire.RING_LATE
-    else                               -> LateFire.TOO_LATE
-}
+internal fun lateFireVerdict(dueAt: Long, now: Long, upForMs: Long): LateFire =
+    com.eumeter.ui.time.lateFireVerdict(dueAt, now, upForMs)   // one rule with eutime's own engine (ui-core LateFire.kt)
 
 /** The history note of an armed alarm that was never signalled; [due] is its "HH:mm". */
 internal fun neverFiredNote(due: String, phoneWasOff: Boolean): String =

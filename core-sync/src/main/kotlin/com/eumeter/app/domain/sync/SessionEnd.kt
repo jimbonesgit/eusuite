@@ -24,7 +24,7 @@ object SessionEnd {
 
     /**
      * The corrected row for JSON records (desktop): [winner] with the
-     * ended version's end and paused total, or null when [winner] needs
+     * ended version's end and the two versions' paused total (SessionPauses.total), or null when [winner] needs
      * nothing. The caller restamps (updatedAt / writerId) as its own write.
      */
     fun keepEnd(winner: JSONObject, ended: JSONObject): JSONObject? {
@@ -35,10 +35,11 @@ object SessionEnd {
         return JSONObject(winner.toString())
             .put("endedAt", loserEnded)
             .put("pauseStartedAt", JSONObject.NULL)
-            .put("pausedAccumMs", maxOf(winner.optLong("pausedAccumMs"), ended.optLong("pausedAccumMs")))
             .also { fixed ->
-                SessionPauses.merged(winner.optString("pauses").ifBlank { null }, ended.optString("pauses").ifBlank { null })
-                    ?.let { fixed.put("pauses", it) }
+                val mine = winner.optString("pauses").ifBlank { null }
+                val theirs = ended.optString("pauses").ifBlank { null }
+                fixed.put("pausedAccumMs", SessionPauses.total(winner.optLong("pausedAccumMs"), mine, ended.optLong("pausedAccumMs"), theirs))
+                SessionPauses.merged(mine, theirs)?.let { fixed.put("pauses", it) }
             }
     }
 

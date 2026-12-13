@@ -1126,10 +1126,15 @@ class BackupUseCase @Inject constructor(
      *  or OOM mid-writeText, which truncates first) dropped it and re-sent
      *  old rows as news. Write beside, then rename over: all or nothing. */
     internal fun writeMirror(mirror: File, content: String) {
-        runCatching {
-            val tmp = File(mirror.parentFile, mirror.name + ".tmp")
-            tmp.writeText(content)
-            if (!tmp.renameTo(mirror)) { mirror.writeText(content); tmp.delete() }
+        // ON THE DISK before it is renamed over (SafeFile: written beside, synced, moved). The rename alone was
+        // all-or-nothing against a crash of the app, not against the phone losing power: a renamed file whose
+        // bytes had not reached the disk came back empty, the watermark with it.
+        runCatching { com.eumeter.common.SafeFile.writeText(mirror, content) }.onFailure {
+            runCatching {
+                val tmp = File(mirror.parentFile, mirror.name + ".tmp")
+                tmp.writeText(content)
+                if (!tmp.renameTo(mirror)) { mirror.writeText(content); tmp.delete() }
+            }
         }
     }
 

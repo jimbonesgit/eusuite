@@ -226,8 +226,8 @@ class RoutineEngine @Inject constructor(
         val now = System.currentTimeMillis()
         // The first look on this device: nothing before now is owed.
         if (prefs.getLong(KEY_HANDLED, 0L) <= 0L) prefs.edit().putLong(KEY_HANDLED, now).apply()
-        val after = maxOf(now, prefs.getLong(KEY_HANDLED, now))
-        val next = timeRoutines().mapNotNull { r -> Routines.nextFireAt(r, after, zone()) }.minOrNull()
+        // a slot already due and not yet fired keeps its signal (ui-core Routines.signalAt)
+        val next = Routines.signalAt(timeRoutines(), prefs.getLong(KEY_HANDLED, now), now, LATE_LIMIT_MS, zone())
         if (next != null) scheduler.scheduleRoutine(next) else scheduler.cancelRoutine()
     }
 

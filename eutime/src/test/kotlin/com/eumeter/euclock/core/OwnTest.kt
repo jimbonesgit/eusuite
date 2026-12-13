@@ -198,4 +198,45 @@ class OwnTest {
         assertEquals(listOf(OwnBook.Signal.SNOOZE), snoozed.signals(mon0600).map { it.kind })
         assertTrue(snoozed.staleRings(mon0600).isEmpty())
     }
+
+    // ── an alarm whose time passed without its signal: eumeter's rule (ui-core LateFire) ──
+
+    @Test fun aOneOffMissedWhileThePhoneWasOffIsWrittenOffNotRungTomorrow() {
+        val due = at(2026, 11, 16, 5, 0)                                   // set for 05:00, the phone off until 05:58
+        val book = OwnBook(alarms = listOf(alarm("a", """[{"anchor":"05:00","once":true}]""")))
+        assertTrue(book.alarm("a")!!.oneShot)
+        // what the arming did until now: nothing looked, the next 05:00 (tomorrow) was simply set
+        assertEquals(at(2026, 11, 17, 5, 0), book.alarm("a")!!.nextAt(mon0600))
+        val lost = book.lostAlarms(mapOf("a" to due), mon0600, upForMs = 2 * 60_000L)
+        assertEquals(listOf(OwnBook.Lost("a", due, com.eumeter.ui.time.LateFire.PHONE_WAS_OFF)), lost)
+        // off even a moment before: no grace, the signal died with the restart
+        assertEquals(1, book.lostAlarms(mapOf("a" to due), due + 20_000L, upForMs = 5_000L).size)
+    }
+
+    @Test fun aLostSignalOnARunningPhoneRingsLateWithinHalfAnHourThenIsWrittenOff() {
+        val due = at(2026, 11, 16, 5, 50)
+        val up = 24 * 3600_000L
+        val book = OwnBook(alarms = listOf(alarm("a", """[{"anchor":"05:50"}]""")))
+        assertEquals(com.eumeter.ui.time.LateFire.RING_LATE, book.lostAlarms(mapOf("a" to due), mon0600, up).single().verdict)
+        assertEquals(com.eumeter.ui.time.LateFire.TOO_LATE, book.lostAlarms(mapOf("a" to due), due + 31 * 60_000L, up).single().verdict)
+        // within its grace the signal is still on its way
+        assertTrue(book.lostAlarms(mapOf("a" to due), due + 60_000L, up).isEmpty())
+        // one still to come, one that rang (its ring is in the book), one switched off, one deleted: none is lost
+        assertTrue(book.lostAlarms(mapOf("a" to mon0600 + 60_000L), mon0600, up).isEmpty())
+        assertTrue(book.put(OwnRing("a", timer = false, firedAt = due)).lostAlarms(mapOf("a" to due), mon0600, up).isEmpty())
+        assertTrue(OwnBook(alarms = listOf(alarm("a", """[{"anchor":"05:50"}]""", on = false))).lostAlarms(mapOf("a" to due), mon0600, up).isEmpty())
+        assertTrue(OwnBook().lostAlarms(mapOf("a" to due), mon0600, up).isEmpty())
+    }
+
+    @Test fun answeringOneRingLeavesTheOtherSounding() {
+        val book = OwnBook(rings = listOf(
+            OwnRing("a", timer = false, firedAt = mon0600 - 60_000L),
+            OwnRing("b", timer = false, firedAt = mon0600 - 30_000L),
+            OwnRing("c", timer = false, firedAt = mon0600 - 90_000L, snoozedUntil = mon0600 + 60_000L),
+            OwnRing("d", timer = true, firedAt = mon0600 - 2 * OwnRing.MAX_RING_MS),
+        ))
+        assertEquals("b", book.soundingBeside("a", mon0600)?.id)          // not the snoozed one, not the one past its hour
+        assertEquals("a", book.soundingBeside("b", mon0600)?.id)
+        assertNull(book.dropRing("b").soundingBeside("a", mon0600))        // a single ring: Off leaves silence
+    }
 }

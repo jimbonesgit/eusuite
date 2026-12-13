@@ -53,6 +53,17 @@ object SessionPauses {
         encode((parse(a) + parse(b)).groupBy { it.first }.map { (s, same) -> s to same.maxOf { it.second } }.sortedBy { it.first })
 
     /**
+     * The paused total of two versions of one session taken together: what the merged intervals add up to, plus
+     * the larger of what either version could not place. Never the larger of the two totals: two versions that
+     * each hold a pause the other never saw were paused for both (2026-12-13; an end kept over a pause took the
+     * larger total and the session read longer than it ran).
+     */
+    fun total(aAccumMs: Long, aPauses: String?, bAccumMs: Long, bPauses: String?): Long {
+        val all = parse(merged(aPauses, bPauses))
+        return maxOf(unplaced(aAccumMs, parse(aPauses)), unplaced(bAccumMs, parse(bPauses))) + all.sumOf { it.second - it.first }
+    }
+
+    /**
      * NO PAUSE IS LOST TO A NEWER VERSION THAT NEVER SAW IT. One session
      * paused on two devices before they met: each row holds its own pause,
      * the newer row wins as every row does, and the other pause (its times,

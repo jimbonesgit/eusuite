@@ -139,6 +139,15 @@ class DriveRest(
             }
             val bytes = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.use { it.readBytes() } ?: ByteArray(0)
+            // AN ANSWER CUT SHORT IS A FAILURE, NOT A SHORTER FILE (2026-12-13). The server said how long its answer
+            // is; a connection that dies part-way ends the stream early, and on the desktop's Java that reads as an
+            // ordinary end: the pull wrote the short file over the local one and recorded it as agreed. An
+            // IOException here is retried like any dropped connection. (An answer the platform unpacked itself
+            // reports no length, and is left alone.)
+            val promised = runCatching { conn.contentLengthLong }.getOrDefault(-1L)
+            if (code in 200..299 && promised >= 0 && conn.contentEncoding.isNullOrBlank() && bytes.size.toLong() != promised) {
+                throw IOException("the answer was cut short: ${bytes.size} of $promised bytes")
+            }
             return code to bytes
         } finally {
             conn.disconnect()

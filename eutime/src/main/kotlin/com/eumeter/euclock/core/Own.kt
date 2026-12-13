@@ -197,6 +197,31 @@ data class OwnBook(
     /** Rings nobody answered within their hour and nothing wrote off: the engine records them as missed and lets them go. */
     fun staleRings(now: Long): List<OwnRing> = rings.filter { !it.live(now) }
 
+    /**
+     * AN ALARM THAT WAS SET FOR A TIME NOW PAST AND NEVER RANG, judged by eumeter's rule (ui-core LateFire).
+     * [armed]: alarm id → the time its last signal was set for. Lost = that time is past its grace (none when
+     * the phone was off then: the signal died with the restart), the alarm is still on, and no ring of it is in
+     * the book. Until 2026-12-13 nothing looked: the arming simply set the next time, so an undated one-off
+     * missed while the phone was off rang a day later, where eumeter writes it down as did not ring.
+     */
+    fun lostAlarms(armed: Map<String, Long>, now: Long, upForMs: Long): List<Lost> = armed.mapNotNull { (id, at) ->
+        val a = alarm(id) ?: return@mapNotNull null
+        if (!a.armed || ring(id) != null) return@mapNotNull null
+        if (now - at <= com.eumeter.ui.time.FIRE_GRACE_MS && !com.eumeter.ui.time.phoneWasOffAt(at, now, upForMs)) return@mapNotNull null
+        Lost(id, at, com.eumeter.ui.time.lateFireVerdict(at, now, upForMs))
+    }
+
+    data class Lost(val id: String, val at: Long, val verdict: com.eumeter.ui.time.LateFire)
+
+    /**
+     * The ring that should be SOUNDING once [except] has been answered: another one unanswered, not snoozed,
+     * within its hour (the oldest first). The one ring service is stopped whole on every Off and Snooze, on
+     * purpose (stopping never depends on anything); with two rings at once that silenced the other too, until
+     * its guard came round up to a minute later.
+     */
+    fun soundingBeside(except: String, now: Long): OwnRing? =
+        rings.filter { it.id != except && it.snoozedUntil == null && it.live(now) }.minByOrNull { it.ringingSince }
+
     data class Signal(val id: String, val at: Long, val kind: String) {
         companion object { const val ALARM = "alarm"; const val TIMER = "timer"; const val SNOOZE = "snooze" }
     }

@@ -271,11 +271,47 @@ object TextMerge {
         return Ops(insertions, changes)
     }
 
-    /** Longest common subsequence as (baseIndex, sideIndex) match pairs. */
+    /** The most cells the comparison table may hold (4 bytes each: 32 MB). */
+    internal const val HEAVY_CELLS = 8_000_000L
+
+    /**
+     * Longest common subsequence as (baseIndex, sideIndex) match pairs.
+     *
+     * THE TABLE IS ONLY AS BIG AS WHAT DIFFERS (2026-12-13). It used to be
+     * lines × lines of the whole note: two versions of a 10 000-line note
+     * asked for 400 MB and the merge died out of memory, on every sync,
+     * with the note never merged (the phone's ingest and the desktop's load
+     * both run this). The lines both versions start with are matched
+     * directly, exactly as the walk below always matched them, so every
+     * note that merged before merges the same way. Only when what is left
+     * is still too heavy are the lines both END with matched directly too,
+     * and if even the middle is too heavy it is read as changed whole: the
+     * person is shown both and picks, which is slower for them and loses
+     * nothing.
+     */
     private fun lcsPairs(a: List<String>, b: List<String>): List<Pair<Int, Int>> {
         if (a.isEmpty() || b.isEmpty()) return emptyList()
-        // Classic DP table. Standing notes are documents, not repositories —
-        // sizes here are lines of prose, so the quadratic table is fine.
+        var head = 0
+        while (head < a.size && head < b.size && a[head] == b[head]) head++
+        val out = mutableListOf<Pair<Int, Int>>()
+        for (k in 0 until head) out += k to k
+        var aEnd = a.size
+        var bEnd = b.size
+        val tail = mutableListOf<Pair<Int, Int>>()
+        if ((aEnd - head).toLong() * (bEnd - head) > HEAVY_CELLS) {
+            while (aEnd > head && bEnd > head && a[aEnd - 1] == b[bEnd - 1]) { aEnd--; bEnd--; tail += aEnd to bEnd }
+            tail.reverse()
+        }
+        if ((aEnd - head).toLong() * (bEnd - head) <= HEAVY_CELLS) {
+            for ((x, y) in lcsTable(a.subList(head, aEnd), b.subList(head, bEnd))) out += (x + head) to (y + head)
+        }
+        out += tail
+        return out
+    }
+
+    private fun lcsTable(a: List<String>, b: List<String>): List<Pair<Int, Int>> {
+        if (a.isEmpty() || b.isEmpty()) return emptyList()
+        // Classic DP table over the part that differs.
         val n = a.size
         val m = b.size
         val dp = Array(n + 1) { IntArray(m + 1) }

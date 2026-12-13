@@ -811,6 +811,21 @@ object Routines {
     fun nextFireAt(r: Routine, after: Long, zone: ZoneId): Long? =
         r.triggers.filterIsInstance<RoutineTrigger.Time>().mapNotNull { nextFireAt(it, after, zone) }.minOrNull()
 
+    /**
+     * WHEN THE ROUTINES' ONE SIGNAL IS TO BE SET, looked at [now] with every slot up to [handled] already fired.
+     * A slot whose time has come and which has not fired yet (its signal is still on its way: a phone without
+     * exact alarms, or dozing, delivers minutes late) is OWED: the answer is [now], so the signal that fires it
+     * stays due. Until 2026-12-13 any look in that gap (a routine saved, a sync, the clock set) set the signal
+     * for the slot AFTER it, in place of the one in flight, and the owed slot was never fired: by the next
+     * signal it was past [lateLimitMs] and dropped. Slots before a routine's last edit are not owed, and
+     * nothing older than [lateLimitMs] is (the engine's own rules). Null = no time starts anything.
+     */
+    fun signalAt(routines: List<Routine>, handled: Long, now: Long, lateLimitMs: Long, zone: ZoneId): Long? {
+        val from = maxOf(minOf(handled, now), now - lateLimitMs)
+        if (routines.any { r -> timeSlots(r, from, now, zone).any { it.at > r.updatedAt } }) return now
+        return routines.mapNotNull { nextFireAt(it, maxOf(now, handled), zone) }.minOrNull()
+    }
+
     /** Does the alarm [alarmUid] being turned off start [r]? (On, general, and one of its triggers names it or any alarm.) */
     fun startedByAlarm(r: Routine, alarmUid: String): Boolean =
         r.enabled && r.isGeneral && r.triggers.any { it is RoutineTrigger.Alarm && (it.alarmUid == null || it.alarmUid == alarmUid) }

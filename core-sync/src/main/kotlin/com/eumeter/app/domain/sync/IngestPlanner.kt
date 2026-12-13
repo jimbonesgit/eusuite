@@ -52,6 +52,9 @@ object IngestPlanner {
         "annotations",
     )
 
+    /** Tables whose losing foreign versions the caller still looks at (TablePlan.heard). */
+    val HEARD = setOf("roomSessions")
+
     /** Light local index row — everything a decision needs, nothing more. */
     data class LocalRow(
         val id: Long,
@@ -103,6 +106,9 @@ object IngestPlanner {
         val inserts: List<Insert>,
         val updates: List<Update>,
         val adoptions: List<Adopt>,
+        /** Foreign versions of rows we hold that did NOT win (ours is as new or newer), for the tables in
+         *  [HEARD]: a session's older version can still hold an end or a pause ours never saw. */
+        val heard: List<Update> = emptyList(),
     ) {
         val isEmpty: Boolean get() = inserts.isEmpty() && updates.isEmpty() && adoptions.isEmpty()
     }
@@ -148,6 +154,7 @@ object IngestPlanner {
             val inserts = mutableListOf<Insert>()
             val updates = mutableListOf<Update>()
             val adoptions = mutableListOf<Adopt>()
+            val heard = mutableListOf<Update>()
             val claimedLocalIds = mutableSetOf<Long>()
 
             for ((uid, row) in candidates) {
@@ -155,6 +162,8 @@ object IngestPlanner {
                 if (known != null) {
                     if (MergeCore.stampOf(row) > known.updatedAt) {
                         updates += Update(known.id, uid, row)
+                    } else if (table in HEARD) {
+                        heard += Update(known.id, uid, row)
                     }
                     continue
                 }
@@ -199,7 +208,7 @@ object IngestPlanner {
                 }
                 inserts += Insert(uid, row)
             }
-            TablePlan(table, inserts, updates, adoptions)
+            TablePlan(table, inserts, updates, adoptions, heard)
         }
         return Plan(tables, maxStamp, skipped)
     }

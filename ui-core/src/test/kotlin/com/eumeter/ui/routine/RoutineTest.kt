@@ -278,4 +278,25 @@ class RoutineTest {
         // ended while the app was not looking: nobody knows when, so nothing is run after the fact
         assertTrue(RoomCalls.calls(RoomCalls.remember(listOf(old)), true, emptyList(), rulesOf, 9_000_000L, late).isEmpty())
     }
+
+    // ── the one signal: a slot due and not yet fired keeps it (2026-12-13) ──
+
+    @Test fun `a look between a slot's time and its late signal keeps that slot owed`() {
+        val r = evening()                                           // 17:00 every day
+        val limit = 30 * 60_000L
+        val handled = at(2026, 11, 20, 9, 0)                        // everything up to the morning has fired
+        // before the slot: the signal is for 17:00
+        assertEquals(at(2026, 11, 20, 17, 0), Routines.signalAt(listOf(r), handled, at(2026, 11, 20, 16, 0), limit, berlin))
+        // 17:02, its signal not here yet, and something re-arms: it was set for TOMORROW 17:00 and today's slot never fired
+        assertEquals(at(2026, 11, 21, 17, 0), Routines.nextFireAt(r, at(2026, 11, 20, 17, 2), berlin))
+        assertEquals(at(2026, 11, 20, 17, 2), Routines.signalAt(listOf(r), handled, at(2026, 11, 20, 17, 2), limit, berlin))
+        // once it has fired (handled moves on), the next one
+        assertEquals(at(2026, 11, 21, 17, 0), Routines.signalAt(listOf(r), at(2026, 11, 20, 17, 2), at(2026, 11, 20, 17, 3), limit, berlin))
+        // long past (the phone was off): not owed, as the engine never fires it late
+        assertEquals(at(2026, 11, 21, 17, 0), Routines.signalAt(listOf(r), handled, at(2026, 11, 20, 18, 0), limit, berlin))
+        // edited after the slot: "from now on"
+        val edited = r.copy(updatedAt = at(2026, 11, 20, 17, 1))
+        assertEquals(at(2026, 11, 21, 17, 0), Routines.signalAt(listOf(edited), handled, at(2026, 11, 20, 17, 2), limit, berlin))
+        assertNull(Routines.signalAt(emptyList(), handled, at(2026, 11, 20, 17, 2), limit, berlin))
+    }
 }

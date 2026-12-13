@@ -189,6 +189,91 @@ class SyncIngestUseCase @Inject constructor(
         }
     }
 
+    /** The incoming version of a session won; written with what [old] (ours) held that it never saw. */
+    private suspend fun writeSessionKeeping(
+        incoming: com.eumeter.app.data.local.entity.RoomSessionEntity,
+        old: com.eumeter.app.data.local.entity.RoomSessionEntity?,
+    ) {
+            // AN END IS STICKY (core-sync SessionEnd): ended
+            // here, paused/resumed there before the end
+            // arrived — the session stays ended, restamped
+            // so the other device takes it.
+            // NO PAUSE IS LOST to a newer version that never
+            // saw it (core-sync SessionPauses.kept): paused
+            // here and there before the two met, both pauses
+            // stand, restamped so the other device takes them.
+            val pausesKept = if (old == null || incoming.deletedAt != null) null else
+                com.eumeter.app.domain.sync.SessionPauses.kept(
+                    incoming.pausedAccumMs, incoming.pauses, old.pausedAccumMs, old.pauses,
+                )
+            roomDao.updateSessionRaw(
+                if (old != null && com.eumeter.app.domain.sync.SessionEnd.mustKeepEnd(
+                        incoming.endedAt, incoming.deletedAt != null, old.endedAt,
+                    )
+                ) incoming.copy(
+                    endedAt = old.endedAt,
+                    pauseStartedAt = null,
+                    pausedAccumMs = com.eumeter.app.domain.sync.SessionPauses.total(
+                        incoming.pausedAccumMs, incoming.pauses, old.pausedAccumMs, old.pauses,
+                    ),
+                    pauses = com.eumeter.app.domain.sync.SessionPauses.merged(incoming.pauses, old.pauses),
+                    updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
+                    writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
+                ) else if (pausesKept != null) incoming.copy(
+                    pausedAccumMs = pausesKept.first,
+                    pauses = pausesKept.second,
+                    updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
+                    writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
+                ) else incoming,
+            )
+    }
+
+    /**
+     * OUR ROW IS THE NEWER ONE, and the older version still holds an end or
+     * a pause ours never saw (IngestPlanner.HEARD). The rules in [applyAll]
+     * ran only when the incoming row won; with ours the winner nothing
+     * looked, and two phones in a shared room (no desktop to do the merge)
+     * each kept their own for good. Same rules, the other way round; a row
+     * that already holds everything writes nothing, so it settles. Returns
+     * how many rows were written. (Its own function: applyAll is at the
+     * JVM's limit for one method.)
+     */
+    private suspend fun hearSessions(
+        heard: List<IngestPlanner.Update>,
+        sessionById: Map<Long, com.eumeter.app.data.local.entity.RoomSessionEntity>,
+        skipped: MutableList<String>,
+    ): Int {
+        var written = 0
+        for (h in heard) {
+            runCatching {
+                val mine = sessionById[h.localId] ?: return@runCatching
+                if (mine.deletedAt != null) return@runCatching
+                fun lng(k: String) = if (h.row.has(k) && !h.row.isNull(k)) (h.row.opt(k) as? Number)?.toLong() else null
+                if (lng("deletedAt") != null) return@runCatching
+                val theirEnd = lng("endedAt")
+                val theirAccum = lng("pausedAccumMs") ?: 0L
+                val theirPauses = if (h.row.isNull("pauses")) null else h.row.optString("pauses").ifBlank { null }
+                val keepEnd = com.eumeter.app.domain.sync.SessionEnd.mustKeepEnd(mine.endedAt, false, theirEnd)
+                val kept = com.eumeter.app.domain.sync.SessionPauses.kept(mine.pausedAccumMs, mine.pauses, theirAccum, theirPauses)
+                if (!keepEnd && kept == null) return@runCatching
+                roomDao.updateSessionRaw(
+                    mine.copy(
+                        endedAt = if (keepEnd) theirEnd else mine.endedAt,
+                        pauseStartedAt = if (keepEnd) null else mine.pauseStartedAt,
+                        pausedAccumMs = com.eumeter.app.domain.sync.SessionPauses.total(
+                            mine.pausedAccumMs, mine.pauses, theirAccum, theirPauses,
+                        ),
+                        pauses = com.eumeter.app.domain.sync.SessionPauses.merged(mine.pauses, theirPauses),
+                        updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
+                        writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
+                    ),
+                )
+                written++
+            }.onFailure { skipped += "roomSessions heard ${h.uid.take(8)}: ${it.message}" }
+        }
+        return written
+    }
+
     private suspend fun applyAll(
         foreign: Map<String, List<JSONObject>>,
         scopeRoomUid: String?,
@@ -594,37 +679,7 @@ class SyncIngestUseCase @Inject constructor(
                             )
                             val incoming = SyncRowCodec.roomSession(row, req(t, row, "roomUid", "rooms"), params, u.uid)
                                 .copy(id = u.localId)
-                            val old = sessionById[u.localId]
-                            // AN END IS STICKY (core-sync SessionEnd): ended
-                            // here, paused/resumed there before the end
-                            // arrived — the session stays ended, restamped
-                            // so the other device takes it.
-                            // NO PAUSE IS LOST to a newer version that never
-                            // saw it (core-sync SessionPauses.kept): paused
-                            // here and there before the two met, both pauses
-                            // stand, restamped so the other device takes them.
-                            val pausesKept = if (old == null || incoming.deletedAt != null) null else
-                                com.eumeter.app.domain.sync.SessionPauses.kept(
-                                    incoming.pausedAccumMs, incoming.pauses, old.pausedAccumMs, old.pauses,
-                                )
-                            roomDao.updateSessionRaw(
-                                if (old != null && com.eumeter.app.domain.sync.SessionEnd.mustKeepEnd(
-                                        incoming.endedAt, incoming.deletedAt != null, old.endedAt,
-                                    )
-                                ) incoming.copy(
-                                    endedAt = old.endedAt,
-                                    pauseStartedAt = null,
-                                    pausedAccumMs = maxOf(incoming.pausedAccumMs, old.pausedAccumMs),
-                                    pauses = com.eumeter.app.domain.sync.SessionPauses.merged(incoming.pauses, old.pauses),
-                                    updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
-                                    writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
-                                ) else if (pausesKept != null) incoming.copy(
-                                    pausedAccumMs = pausesKept.first,
-                                    pauses = pausesKept.second,
-                                    updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
-                                    writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
-                                ) else incoming,
-                            )
+                            writeSessionKeeping(incoming, sessionById[u.localId])
                         }
                         "annotations" -> {
                             val old = annotationById.getValue(u.localId)
@@ -643,6 +698,8 @@ class SyncIngestUseCase @Inject constructor(
                     ingestedTagCsvs += (u.row.opt("tags") as? String)
                 }.onFailure { skipped += "$t update ${u.uid.take(8)}: ${it.message}" }
             }
+
+            if (t == "roomSessions") updated += hearSessions(tablePlan.heard, sessionById, skipped)
         }
 
         // ── Tag registry: names arriving on ingested rows become real tags ──
