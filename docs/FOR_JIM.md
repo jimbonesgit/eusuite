@@ -52,6 +52,16 @@ stopped it for your CPU). May I run that start-up check again (about 10 minutes 
    sheet. A row of its own in Android's dropdown needs a device to check.
 6. Suggestions are passwords only, no passphrases.
 
+**B7. eusafe, the first build-out stage** (built 14 December: nine more kinds incl. Wi-Fi with a join code,
+card, identity; favourites, tags, archive; the per-site page; password health). Choices I took, say if wrong:
+1. "Old password" warnings are off by default (age alone is not a fault in a long random password); 1, 2, 3 or
+   5 years can be chosen.
+2. "Weak" means under 60 bits or one of the commonest passwords; the page shows the figures for each verdict.
+3. A card's last four digits are not shown on the home row.
+4. Closed folds on home are not remembered across restarts.
+5. An entry another manager's export marks as archived still arrives in Deleted (to change with the imports).
+6. Wi-Fi security choices: WPA, WPA3 only, WEP, Open.
+
 **Your list of 14 December (five points), where each stands:**
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
 - eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
