@@ -278,6 +278,10 @@ def main():
     pt = mails.get("Pane test", "")
     check("compose: the mail as sent: from the identity, to Anna, the text, the file", "To: Anna <anna@example.invalid>" in pt and "From: Test Person <me@example.invalid>" in pt
           and "Hello from the pane." in pt and "notes.txt" in pt, pt[:1500])
+    lw = mails.get("Lines on the wire", "")
+    check("compose: typed lines and blank lines arrive as typed (a plain mail through the real send)",
+          cm.get("linesSent") is True and "\r\n\r\nHello Anna,\r\n\r\nFirst paragraph.\r\nSecond line.\r\n\r\nRobin" in lw, [cm.get("linesSent"), lw[-600:]])
+    check("compose: the lines of a mail with a file arrive as typed too", "Hello from the pane.\r\nSecond line." in pt, pt[:1500])
     rp = cm.get("reply") or {}
     check("reply (Gmail's r): to the sender, Re:, quote folded under the text, in a pane",
           rp.get("to") == "Carla <carla@example.invalid>" and rp.get("subject") == "Re: The plan for the garden" and rp.get("quote") is True

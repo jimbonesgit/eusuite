@@ -347,6 +347,14 @@
           await wait(win, 800);
           cm.forward = { subject: pf.subjectIn.value, body: pf.editor.textContent.includes("Forwarded Message"), to: pf.toIn.value };
           await pf.discard();
+          // typed lines with blank lines between, no formatting, through the real send (the test's SMTP server):
+          // the mail on the wire must have every line break (Jim, 2026-12-08 and again 2026-12-14)
+          win.MsgNewMessage(null);
+          await until(win, function () { return C._panes().length == 1; }, 20);
+          var pl = C._panes()[0];
+          pl.toIn.value = "anna@example.invalid"; pl.subjectIn.value = "Lines on the wire"; pl.setText("Hello Anna,\n\nFirst paragraph.\nSecond line.\n\nRobin");
+          cm.linesSent = await pl.sendNow();
+          await wait(win, 1500);
           // a draft opened from Drafts comes back into a pane
           win.MsgNewMessage(null);
           await until(win, function () { return C._panes().length == 1; }, 20);
