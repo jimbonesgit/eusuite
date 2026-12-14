@@ -327,8 +327,9 @@ fork surfacing, writer names) applies to the smaller surface unchanged.
 **Jim's rulings (2026-08-24):**
 
 - **Leave = delete the room from your own homescreen.** Data recorded while a
-  member stays in your record; no new data flows after leaving; the room row
-  is tombstoned LOCALLY. The tombstone must never reach the shared folder —
+  member stays on your devices, tied to the room you left (§10.6, "A deleted
+  room keeps what it holds"), never in your general record; no new data flows
+  after leaving; the room row is tombstoned LOCALLY. The tombstone must never reach the shared folder —
   leaving severs the link first, so one person's leave can never kill the room
   for everyone. There is no "delete for everyone": the room dies when everyone
   has left and the folder's owner removes the folder in their own storage.
@@ -379,8 +380,12 @@ record.
   accounts, no server, consistent with §1.
 - **Leaving:** deleting the room locally is detected on the next run — the
   link is dropped (joined) or the shared mark removed (host) BEFORE any export,
-  so the tombstone stays private. The shared folder is never deleted and never
-  written again. Rejoining later = linking again.
+  so the tombstone stays private. The shared folder is never deleted.
+  Someone else's folder (a room you JOINED) is never written again. A room
+  you HOSTED keeps its folder under your own `rooms/`, and your copy of
+  what the room holds goes on being kept there (§10.6); the room's row in
+  that folder is never touched by your delete. Rejoining later = linking
+  again.
 - **Invites (thought through, camera work deferred):** the folder share happens
   in the user's channel; eumeter's part is a small invite token
   (RoomCodec-style text: roomUid, room name, inviter's userName) the host can
@@ -436,8 +441,43 @@ with personal data and vice versa." As built:
   separation strip (`RoomScope.stripRoomScope`, pure, tested) runs after the
   retention merge, using the just-built room records as the closures so
   export and strip can never disagree. "Both"-scope captures stay in main
-  too (the user chose both). Content of DEAD rooms outside every live
-  closure reverts to the general record rather than being stranded.
+  too (the user chose both).
+- **A deleted room keeps what it holds (Jim, 2026-12-14: "tied to dead
+  room and restorable"). Nothing reverts to the general record.** Deleting
+  or leaving a room does four things and no more: ends your own running
+  session there, takes its door away, tombstones its row, severs the share
+  or link (phone: `LeaveRoomUseCase`, the one function behind every delete
+  path; desktop: `RoomOps.deleteRoom`). Its tiles, cabinets, metrics, notes,
+  entries and sessions are not touched, archived or moved. Every notion of
+  "which room owns this" therefore runs over every room that has a ROW,
+  deleted ones included (`RoomSyncSupport.scopeRooms`): ownership
+  (`roomOwned`), the room records cut for the strip, the folders, the quick
+  push. Only what a person can enter, pick or join is live-only.
+  - The deleted room's record goes on being written to its own folder under
+    `rooms/`, without the room's own row: the tombstone is the person's own,
+    travels in main, and never reaches a folder others may sync. The
+    readable projections in that folder (home/, exports/, sessions/) are
+    left as they were at the delete.
+  - Folder names: live rooms are named exactly as before, from the live
+    rooms alone, so no live room's folder is ever renamed or moved by a
+    deletion. A deleted room keeps its name unless another room has it,
+    then `<name>-<id>`; a nested one resolves through its parent, deleted or
+    not.
+  - `personalRecord` keeps its meaning for a deleted unshared room (its
+    content stays in the personal file, by the person's own choice) but its
+    things are in no general view. A room that was shared when it went
+    (config `leftShared`, written at the delete) never reads as opted in.
+  - Restore (Manage › Rooms › Deleted rooms, both apps): the tombstone is
+    lifted under a newer stamp, the door returns, the inside is as it was.
+    A room that was shared comes back unshared. A tombstone or a restore
+    arriving by sync does what the local act does.
+  - Rooms deleted before this rule: once per room, what the old delete let
+    go is tied back where it is certain (captures the release stamped after
+    the delete in a room-scoped kind; metrics the room's folder record lists
+    that the delete archived and that stand on no tile). A metric that
+    stands on a home tile is never moved; it is counted in the diagnostics.
+  - A capture is released to the general record only when its room has no
+    row at all (`RepairOrphanRoomCapturesUseCase`).
 - **The balance (Jim, 2026-08-25): an UNSHARED room may explicitly opt
   back into the personal record** — "Store in personal data", a toggle on
   the create-room form and in room settings (config `personalRecord`, rides

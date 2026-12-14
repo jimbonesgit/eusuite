@@ -186,7 +186,9 @@ do, move destinations), `RecordAsk.kt` (the ask, both sides), and the screen
   roomOwned rule); otherwise the main record. A room folder's things are the
   room's. A room whose row the main record tombstoned keeps no things here:
   its folder is listed under Tidy up › Rooms with no door, "deleted — only
-  its folder is left", and nothing can be asked about it.
+  its folder is left", and nothing can be asked about it. (The folder is
+  where eumeter keeps what a deleted room holds; eumeter's Manage › Rooms ›
+  Deleted rooms restores the room.)
 - **Order** (no-alphabetical rule): tiles on that surface first, by the
   newest layout's page, row, column (a tile inside a drawer takes its
   drawer's place); then the most recently changed; names only to break ties.
