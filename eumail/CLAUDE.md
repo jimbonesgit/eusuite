@@ -249,9 +249,9 @@ change is Jim's call).
   of the same program carries it (it freed the window to its own place, maximised if it had been). ui_test.py's third
   start: lent to a stand-in host with a stand-in eushell, Drafts and Sent on the stand-in server.
 - **A saved draft is read** (2026-12-14, Jim: "anything i made on eumail is 'unread' - what? i wrote them"):
-  Thunderbird uploads a draft to a mail server flagged `\\Draft` only (seen with `imap_standin.py`), so Gmail's own
+  Thunderbird uploads a draft to a mail server flagged `\Draft` only (seen with `imap_standin.py`), so Gmail's own
   pages showed eumail's drafts as new. EumailCompose.sys.mjs `keptAsRead`, from `deliver` after every save that is
-  not a send: the server is told `\\Seen` by the number the save was given (`storeImapFlags`), a copy the list
+  not a send: the server is told `\Seen` by the number the save was given (`storeImapFlags`), a copy the list
   already holds is marked read. ui_test.py's third start checks every copy uploaded to Drafts and Sent.
 - **A lent window's size is never its own** (2026-12-02, docs/SHARED_TABS.md §26): while lent, `EumailTabs.keepOwn` takes
   `screenX screenY width height sizemode` out of the main window's `persist`, so Thunderbird neither saves the tab's size
