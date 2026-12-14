@@ -597,7 +597,7 @@ internal fun RoomSettingsDialog(
                     }
                     if (showDeleteConfirm) {
                         Text(
-                            text  = "Delete this room? What you recorded in it stays in your data; the room, its room door and its layout are removed. Tap Delete again to confirm.",
+                            text  = "Delete this room? It goes with everything recorded in it, kept together and apart from the rest; Rooms \u203a Deleted rooms brings it back. Tap Delete again to confirm.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

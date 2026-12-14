@@ -49,7 +49,7 @@ class RoomOwnedTest {
             panels = listOf(p),
             panelMetrics = listOf(PanelMetricEntity(panelId = p.id, metricId = m.id)),
             metrics = listOf(m),
-            liveRooms = emptyList(),
+            scopeRooms = emptyList(),
         )
         assertNull(owned[m.id])
     }
@@ -63,7 +63,7 @@ class RoomOwnedTest {
             panels = listOf(p),
             panelMetrics = listOf(PanelMetricEntity(panelId = p.id, metricId = m.id)),
             metrics = listOf(m),
-            liveRooms = listOf(a),
+            scopeRooms = listOf(a),
         )
         assertEquals(a.id, owned[m.id])
     }
@@ -78,7 +78,7 @@ class RoomOwnedTest {
             panels = listOf(outer, inner),
             panelMetrics = listOf(PanelMetricEntity(panelId = inner.id, metricId = m.id)),
             metrics = listOf(m),
-            liveRooms = listOf(a),
+            scopeRooms = listOf(a),
         )
         assertEquals(a.id, owned[m.id])
     }
@@ -92,7 +92,7 @@ class RoomOwnedTest {
             panels = listOf(window),
             panelMetrics = listOf(PanelMetricEntity(panelId = window.id, metricId = m.id)),
             metrics = listOf(m),
-            liveRooms = listOf(a),
+            scopeRooms = listOf(a),
         )
         assertNull(owned[m.id])
     }
@@ -120,7 +120,7 @@ class RoomOwnedTest {
             panels = listOf(door, inside),
             panelMetrics = listOf(PanelMetricEntity(panelId = inside.id, metricId = m.id)),
             metrics = listOf(m),
-            liveRooms = listOf(a, b),
+            scopeRooms = listOf(a, b),
         )
         assertEquals("child's metric must belong to the child room", b.id, owned[m.id])
     }
@@ -148,7 +148,7 @@ class RoomOwnedTest {
                 PanelMetricEntity(panelId = pb.id, metricId = m.id),
             ),
             metrics = listOf(m),
-            liveRooms = listOf(a, b),
+            scopeRooms = listOf(a, b),
         )
         assertEquals(minOf(a.id, b.id), owned[m.id])
     }
@@ -165,7 +165,7 @@ class RoomOwnedTest {
             panels = emptyList(),
             panelMetrics = emptyList(),
             metrics = listOf(m),
-            liveRooms = listOf(a),
+            scopeRooms = listOf(a),
         )
         assertEquals(a.id, owned[m.id])
     }

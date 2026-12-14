@@ -50,7 +50,8 @@ class RoutineCatalog @Inject constructor(
     private suspend fun roomOwned(): Map<Long, Long> = runCatching {
         RoomSyncSupport.roomOwned(
             panelDao.getAllPanelsSuspend(), panelDao.getAllPanelMetricsSuspend(), metricDao.getAllLiveSuspend(),
-            roomDao.getAllRoomsForBackup().filter { it.deletedAt == null },
+            // every room with a row: a deleted room's metrics are not general either
+            RoomSyncSupport.scopeRooms(roomDao.getAllRoomsForBackup()),
             drawers = drawerDao.getAllForBackup().filter { it.deletedAt == null },
         )
     }.getOrDefault(emptyMap())

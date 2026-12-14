@@ -82,13 +82,15 @@ interface PulseDao {
     )
     suspend fun getUnlockedBefore(graceCutoff: Long): List<PulseEntity>
 
-    /** BLACK-HOLE rescue: a room-only capture whose room is gone (or was
-     *  never recorded) can be displayed NOWHERE — releasing it to the
-     *  general streams is the only non-destructive resolution. Keeps roomId
-     *  as provenance. Returns rows released. */
+    /** BLACK-HOLE rescue: a room-only capture whose room has NO ROW AT ALL
+     *  (or was never recorded) can be displayed NOWHERE — releasing it to
+     *  the general streams is the only non-destructive resolution. Keeps
+     *  roomId as provenance. A DELETED room's captures are not orphans:
+     *  they stay the room's (RepairOrphanRoomCapturesUseCase). Returns rows
+     *  released. */
     @Query(
         "UPDATE pulses SET inRoomOnly = 0, updatedAt = :stamp, writerId = :writer WHERE inRoomOnly = 1 AND " +
-            "(roomId IS NULL OR roomId NOT IN (SELECT id FROM rooms WHERE deletedAt IS NULL))"
+            com.eumeter.app.domain.usecase.RepairOrphanRoomCapturesUseCase.ORPHAN_WHERE
     )
     suspend fun releaseOrphanRoomCapturesRaw(stamp: Long, writer: String): Int
 

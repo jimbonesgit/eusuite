@@ -142,6 +142,11 @@ class SharedRoomSyncUseCase @Inject constructor(
         removeLink(roomUid)
     }
 
+    /** Is [room] shared right now: hosted (the mark, a folder share, its own "sharedLive") or joined (a link)? */
+    suspend fun isShared(room: com.eumeter.app.data.local.entity.RoomEntity): Boolean =
+        room.uid in settings.sharedRoomUids.first() || links().any { it.roomUid == room.uid } ||
+            runCatching { JSONObject(room.config).optBoolean("sharedLive") }.getOrDefault(false)
+
     /** Marks one of this user's own rooms as shared (folder becomes
      *  bidirectional on the next run) — or unshares it. */
     suspend fun setShared(roomUid: String, shared: Boolean) {
@@ -227,9 +232,11 @@ class SharedRoomSyncUseCase @Inject constructor(
         val skeleton = RoomSyncSupport.scopeSkeleton(entities)
         val panels = panelDao.getAllPanelsSuspend()
         val joins = panelDao.getAllPanelMetricsSuspend()
-        val liveRooms = entities.rooms.filter { it.deletedAt == null }
+        // Ownership over EVERY room with a row (RoomSyncSupport.scopeRooms):
+        // a deleted room's content is outside this room's scope because it
+        // is that room's, never because it is general.
         val owned = RoomSyncSupport.roomOwned(
-            panels, joins, entities.metrics, liveRooms,
+            panels, joins, entities.metrics, RoomSyncSupport.scopeRooms(entities.rooms),
             drawers = entities.drawers.filter { it.deletedAt == null },
         )
         val localRoomId = entities.rooms.firstOrNull { it.uid == roomUid }?.id
@@ -370,7 +377,7 @@ class SharedRoomSyncUseCase @Inject constructor(
 
     /** 2×2 free-slot placement inside the room's grid — same shape the other
      *  auto-placements use. Skips metrics that already sit on any panel. */
-    private suspend fun placeInRoomInterior(roomId: Long, metricIds: List<Long>): Int {
+    internal suspend fun placeInRoomInterior(roomId: Long, metricIds: List<Long>): Int {
         if (metricIds.isEmpty()) return 0
         val panels = panelDao.getAllPanelsSuspend()
         val joins = panelDao.getAllPanelMetricsSuspend()

@@ -84,8 +84,10 @@ class StripRoomScopeTest {
         // Definitions of MY rooms stay (deletion propagates between my
         // devices); the joined room's row leaves entirely.
         assertEquals(setOf("roomMine", "roomDead"), main.uids("rooms"))
-        // Live-room content is gone from main; DEAD-room content reverts to
-        // the general record (no live file home elsewhere).
+        // The strip takes out exactly what the records it is given list.
+        // Given the live room's record ALONE, the deleted room's content is
+        // left in main: which is why the caller must pass a record for
+        // every room that has a row (the next test).
         assertEquals(setOf("sessDead"), main.uids("roomSessions"))
         assertEquals(setOf("metGeneral", "metDead"), main.uids("metrics"))
         assertEquals(setOf("entGeneral", "entDead"), main.uids("metricEntries"))
@@ -98,6 +100,33 @@ class StripRoomScopeTest {
         // even attached to a general metric.
         assertEquals(false, main.uids("metricEntries").contains("entPeer"))
         assertEquals(2, removed["metricEntries"]) // entRoom (closure) + entPeer (foreign)
+    }
+
+    /**
+     * NOTHING REVERTS (Jim, 2026-12-14: a deleted room's content is "tied
+     * to dead room and restorable"). The deleted room's record is cut like
+     * any room's and passed with the others: its content leaves main exactly
+     * as a live room's does, and the record holds it. The record carries no
+     * row of the room itself (its tombstone stays the owner's own, in main).
+     */
+    @Test
+    fun `a deleted room's content leaves main like a live room's, and its record holds it`() {
+        val main = mainRecord()
+        val dead = RoomScope.filterRecord(main, "roomDead", setOf("metDead")).put("rooms", JSONArray())
+        assertEquals(setOf("sessDead"), dead.uids("roomSessions"))
+        assertEquals(setOf("metDead"), dead.uids("metrics"))
+        assertEquals(setOf("entDead"), dead.uids("metricEntries"))
+        RoomScope.stripRoomScope(
+            main,
+            roomRecords = listOf(liveRoomRecord(), dead),
+            linkedRoomUids = setOf("roomJoined"),
+            foreignWriterIds = setOf("wPeer"),
+        )
+        assertEquals("the tombstone stays in main: how the deletion reaches my devices", setOf("roomMine", "roomDead"), main.uids("rooms"))
+        assertEquals(emptySet<String>(), main.uids("roomSessions"))
+        assertEquals(setOf("metGeneral"), main.uids("metrics"))
+        assertEquals(setOf("entGeneral"), main.uids("metricEntries"))
+        assertEquals(setOf("pulGeneral", "pulBoth"), main.uids("pulses"))
     }
 
     @Test

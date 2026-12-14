@@ -73,6 +73,11 @@ class SyncIngestUseCase @Inject constructor(
          *  the caller derives doors (and cabinet doors on home) for them,
          *  scoped exactly like room doors. */
         val newDrawerIds: List<Long> = emptyList(),
+        /** Rooms whose tombstone arrived (live here before), and rooms whose
+         *  tombstone was lifted (deleted here before): the caller does on
+         *  this device what the other one did (LeaveRoomUseCase.followArrived). */
+        val deletedRoomIds: List<Long> = emptyList(),
+        val restoredRoomIds: List<Long> = emptyList(),
     ) {
         val changedAnything: Boolean get() = inserted + updated + adopted > 0
     }
@@ -372,6 +377,8 @@ class SyncIngestUseCase @Inject constructor(
         var adopted = 0
         val skipped = mutableListOf<String>()
         val newRoomIds = mutableListOf<Long>()
+        val deletedRoomIds = mutableListOf<Long>()
+        val restoredRoomIds = mutableListOf<Long>()
         val newDrawerIds = mutableListOf<Long>()
         val ingestedTagCsvs = mutableListOf<String?>()
 
@@ -418,7 +425,8 @@ class SyncIngestUseCase @Inject constructor(
 
         // Metric names are UNIQUE PER RECORD (MetricNames, below).
         val names = MetricNames(
-            metrics, rooms.filter { it.deletedAt == null }, drawers.filter { it.deletedAt == null },
+            // every room with a row: a deleted room's metrics keep its name scope (RoomSyncSupport.scopeRooms)
+            metrics, RoomSyncSupport.scopeRooms(rooms), drawers.filter { it.deletedAt == null },
             panelDao.getAllPanelsSuspend(), panelDao.getAllPanelMetricsSuspend(), scopeRoomUid,
         )
 
@@ -677,7 +685,11 @@ class SyncIngestUseCase @Inject constructor(
                                 row.optString("config", "{}"), "startSurveyId",
                                 res("surveys", row, "startSurveyUid"),
                             ) ?: "{}"
-                            roomDao.updateRoomRaw(SyncRowCodec.room(row, cfg, u.uid).copy(id = u.localId))
+                            val arrived = SyncRowCodec.room(row, cfg, u.uid).copy(id = u.localId)
+                            roomDao.updateRoomRaw(arrived)
+                            // Deleted or restored on another of the person's devices: the caller follows (LeaveRoomUseCase.followArrived).
+                            if (old.deletedAt == null && arrived.deletedAt != null) deletedRoomIds += u.localId
+                            if (old.deletedAt != null && arrived.deletedAt == null) restoredRoomIds += u.localId
                         }
                         "roomSessions" -> {
                             val params = SyncRowCodec.rewriteEmbeddedId(
@@ -730,7 +742,7 @@ class SyncIngestUseCase @Inject constructor(
                 }
         }
 
-        return Result(inserted, updated, adopted, skipped, newRoomIds, plan.maxForeignStamp, newDrawerIds)
+        return Result(inserted, updated, adopted, skipped, newRoomIds, plan.maxForeignStamp, newDrawerIds, deletedRoomIds, restoredRoomIds)
     }
 
     companion object {

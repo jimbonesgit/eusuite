@@ -83,13 +83,14 @@ object FamilyDeleteAsk {
         Kind.ROOM, uid, rowId,
         title = "Leave ${quoted(name, "this room")}?",
         body = "Another app asked eumeter to delete this room. It is shared with you, so it is left, not deleted: " +
-            "what you recorded stays yours, nothing new arrives, and the room lives on for the others.",
+            "what you recorded in it stays with the room on this device (eumeter's Deleted rooms brings it back), " +
+            "nothing new arrives, and the room lives on for the others.",
         confirm = "Leave room",
     ) else Ask(
         Kind.ROOM, uid, rowId,
         title = "Delete ${quoted(name, "this room")}?",
-        body = "Another app asked eumeter to delete this room — its whole record. What you recorded in it stays in your data; " +
-            "the room, its room door and its layout are removed, and things that lived only in it are archived.",
+        body = "Another app asked eumeter to delete this room — its whole record. It goes with everything recorded in it, " +
+            "kept together and apart from the rest; eumeter's Deleted rooms brings it back.",
         confirm = "Delete room",
     )
 

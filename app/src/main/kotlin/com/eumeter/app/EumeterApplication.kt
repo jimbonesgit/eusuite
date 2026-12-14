@@ -40,6 +40,7 @@ class EumeterApplication : Application() {
     @Inject lateinit var repairDuplicateSessions: RepairDuplicateSessionsUseCase
     @Inject lateinit var repairSuffixedNames: com.eumeter.app.domain.usecase.RepairSuffixedNamesUseCase
     @Inject lateinit var repairOrphanRoomCaptures: RepairOrphanRoomCapturesUseCase
+    @Inject lateinit var leaveRoom: com.eumeter.app.domain.usecase.LeaveRoomUseCase
     @Inject lateinit var settings: SettingsDataStore
     @Inject lateinit var phoneUseImport: com.eumeter.app.domain.usecase.PhoneUseImportUseCase
     @Inject lateinit var familyUseImport: com.eumeter.app.domain.usecase.FamilyUseImportUseCase
@@ -137,6 +138,8 @@ class EumeterApplication : Application() {
         }
         appScope.launch {
             repairOrphanRoomCaptures()
+            // No door leads to a deleted room (LeaveRoomUseCase).
+            runCatching { leaveRoom.settleDoors() }
         }
         // NOTE: no startup door repair — doors are derived ONLY for rooms
         // arriving via sync ingestion (BackupUseCase). Running it over all

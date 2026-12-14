@@ -90,6 +90,7 @@ class HomeViewModel @Inject constructor(
     private val exactAlarmAskFlag: com.eumeter.app.data.time.ExactAlarmAsk,
     private val tagRepository: TagRepository,
     private val sharedRoomSync: com.eumeter.app.domain.usecase.SharedRoomSyncUseCase,
+    private val leaveRoom: com.eumeter.app.domain.usecase.LeaveRoomUseCase,
     private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
     private val settingsDataStore: com.eumeter.app.data.local.SettingsDataStore,
     private val roomLayouts: com.eumeter.app.domain.usecase.RoomLayoutUseCase,
@@ -1836,27 +1837,16 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Delete: soft-deletes the room and removes its door and interior panels.
-     * Sessions are DATA and always survive (soft-deletable individually some
-     * day, never here); metrics that lived only inside the room are archived,
-     * not touched, exactly like removing any panel.
+     * Delete: the one delete (LeaveRoomUseCase). The room's door goes and
+     * the room is tombstoned; everything inside stays tied to it, out of
+     * the main record and of every general list, and comes back with the
+     * room (Manage › Rooms › Deleted rooms). Deleting a shared room IS
+     * leaving it: the share or link is severed, so the tombstone stays
+     * private and the room lives on for everyone else (SYNC_ENGINE_SPEC.md §10).
      */
     fun deleteRoom(roomId: Long) {
         viewModelScope.launch {
-            val room = roomDao.getRoomById(roomId) ?: return@launch
-            mySessions.active(roomId)?.let { endSessionRow(it) }
-            val allPanels = panelRepository.observePanelsWithMetrics().first()
-            val interior  = allPanels.filter { it.panel.roomId == roomId }
-            val interiorMetricIds = interior.allMetricIds()
-            val elsewhere = allPanels.filter { it.panel.roomId != roomId }.allMetricIds()
-            (interiorMetricIds - elsewhere).forEach { metricRepository.setArchived(it, true) }
-            interior.forEach { panelRepository.deletePanel(it.panel) }
-            doorPanelsFor(roomId).forEach { panelRepository.deletePanel(it) }
-            roomDao.softDeleteRoom(roomId, System.currentTimeMillis())
-            // Deleting a shared room from your homescreen IS leaving it: the
-            // share/link is severed NOW so the tombstone stays private and
-            // the room lives on for everyone else (SYNC_ENGINE_SPEC.md §10).
-            sharedRoomSync.leave(room.uid)
+            leaveRoom(roomId)
             if (activeRoomStore.activeRoomId.value == roomId) exitRoomView()
         }
     }

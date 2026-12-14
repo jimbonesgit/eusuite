@@ -190,6 +190,8 @@ fun RoomsScreen(
             .map { (f, _) -> Triple(f.dir, f.path, f.uid) }
 
     val linked = linkedDirs.map { File(it) }
+    var deletedTick by remember { mutableStateOf(0) }
+    val deletedRooms = remember(deadUids, deletedTick) { RoomOpsAlias.deletedRooms(store) }
 
     ScrollableList(Modifier.fillMaxSize().padding(16.dp)) {
         item {
@@ -236,6 +238,25 @@ fun RoomsScreen(
             )
         }
 
+        if (deletedRooms.isNotEmpty()) item {
+            // DELETED ROOMS: each still holds what was recorded in it; Restore
+            // brings it back. The phone's own fold (ui-core DeletedRoomsFold).
+            Spacer(Modifier.padding(4.dp))
+            com.eumeter.ui.room.DeletedRoomsFold(deletedRooms, onRestore = { r ->
+                val parentUid = store.row(T.ROOMS, r.uid)?.strOrNull("parentRoomUid")
+                // A room that sits inside a live room gets its door there; else on home.
+                val doorStore = parentUid
+                    ?.takeIf { p -> store.row(T.ROOMS, p)?.isLive == true }
+                    ?.let { p ->
+                        roomFolderFor(store, p)?.let { dir ->
+                            DesktopStore(dir, store.writerId, store.deviceName, roomMode = true).also { it.load(); it.roomUid = p }
+                        }
+                    }
+                    ?: store
+                RoomOpsAlias.restoreRoom(store, r.uid, doorStore)
+                deletedTick++
+            })
+        }
         item {
             Spacer(Modifier.padding(8.dp))
             Text("Shared rooms joined from elsewhere",

@@ -10,6 +10,7 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.repository.MetricRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
@@ -24,14 +25,47 @@ class MetricRepositoryImpl @Inject constructor(
     private val entryDao: MetricEntryDao,
     private val phoneUseDao: com.eumeter.app.data.local.dao.PhoneUseDao,
     private val goalExprHistoryDao: GoalExprHistoryDao,
+    private val roomDao: com.eumeter.app.data.local.dao.RoomDao,
+    private val panelDao: com.eumeter.app.data.local.dao.PanelDao,
+    private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
 ) : MetricRepository {
 
+    /**
+     * THE METRICS OF DELETED ROOMS, by id. A deleted room keeps its content
+     * tied to it (James, 2026-12-14: "tied to dead room and restorable"):
+     * the rows stay, with their tiles inside the room, and are in the
+     * room's record and folder. They are not general: [observeActive] and
+     * [observeAll], which every list, picker, search and engine (alarms,
+     * reminders, timers, resets, reports) reads, leave them out until the
+     * room is restored, when they are back at once. Nobody without a
+     * deleted room pays for this: the set is then empty without a query.
+     */
+    private val deadRoomMetricIds: Flow<Set<Long>> = roomDao.observeAllRooms()
+        .map { all -> all.any { it.deletedAt != null } }
+        .distinctUntilChanged()
+        .flatMapLatest { anyDead ->
+            if (!anyDead) kotlinx.coroutines.flow.flowOf(emptySet())
+            else kotlinx.coroutines.flow.combine(
+                roomDao.observeAllRooms(), panelDao.observeAll(), panelDao.observeAllPanelMetrics(),
+                drawerDao.observeLive(), metricDao.observeAll(),
+            ) { rooms, panels, joins, drawers, metrics ->
+                com.eumeter.app.domain.usecase.RoomSyncSupport.deadOwnedMetricIds(panels, joins, metrics, rooms, drawers)
+            }
+        }
+        .distinctUntilChanged()
+
+    private fun Flow<List<MetricEntity>>.withoutDeletedRooms(): Flow<List<MetricEntity>> =
+        kotlinx.coroutines.flow.combine(this, deadRoomMetricIds) { list, dead ->
+            if (dead.isEmpty()) list else list.filter { it.id !in dead }
+        }
+
+
     override fun observeActive(): Flow<List<Metric>> =
-        metricDao.observeActive().map { list -> list.map { it.toDomain() } }
+        metricDao.observeActive().withoutDeletedRooms().map { list -> list.map { it.toDomain() } }
             .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     override fun observeAll(): Flow<List<Metric>> =
-        metricDao.observeAll().map { list -> list.map { it.toDomain() } }
+        metricDao.observeAll().withoutDeletedRooms().map { list -> list.map { it.toDomain() } }
             .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     override fun observeAllEntries(): Flow<List<MetricEntry>> =

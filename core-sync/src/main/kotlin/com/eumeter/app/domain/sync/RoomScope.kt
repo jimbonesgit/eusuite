@@ -193,17 +193,28 @@ object RoomScope {
      *    a deletion propagates between the user's own devices), but NOT rows
      *    of rooms joined from someone else ([linkedRoomUids]);
      *  - captures whose user chose "both" (inRoomOnly=false with a room
-     *    link) — deliberately general too;
-     *  - content of DEAD rooms that no longer resolves to any live room
-     *    (outside every closure): it reverts to the general record rather
-     *    than being stranded with no live file home.
+     *    link) — deliberately general too.
+     *
+     * NOTHING REVERTS. A DELETED (or left) room keeps its content tied to
+     * it (Jim, 2026-12-14: "tied to dead room and restorable"; the day
+     * before: "rooms are nested, they are NOT equivalent to just a
+     * subfolder… why would metrics go from a room to the main record like
+     * that??"). The caller therefore passes a record for EVERY room that has
+     * a row, tombstoned ones included, and a deleted room's content is
+     * stripped exactly as a live room's is; its file home stays its own
+     * folder under rooms/. Until that day only live rooms' records were
+     * passed, and a deleted room's content, outside every closure, was
+     * written into the main record.
      *
      * A second net independent of scope: any row authored by ANOTHER PERSON
      * ([foreignWriterIds]) never enters the main record — foreign rows'
      * only file home is the room folder they arrived through.
      *
      * [roomRecords] are the just-built per-room records — their uid sets ARE
-     * the live closures, so export and strip can never disagree.
+     * the closures, so export and strip can never disagree. A record need
+     * not carry the room's own row (a deleted room's does not: its
+     * tombstone is the owner's and stays in the main record); the closure
+     * is what the record lists.
      * Returns table → removed count for diagnostics.
      */
     fun stripRoomScope(

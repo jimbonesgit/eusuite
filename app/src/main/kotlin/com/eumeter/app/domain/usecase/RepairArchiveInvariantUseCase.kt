@@ -67,8 +67,11 @@ class RepairArchiveInvariantUseCase @Inject constructor(
         if (orphans.isEmpty()) return
 
         val drawers = drawerDao.getLive()
-        val roomIdByUid = roomDao.getAllRoomsForBackup()
-            .filter { it.deletedAt == null }.associate { it.uid to it.id }
+        // Every room with a row: a note filed in a DELETED room's cabinet
+        // gets its tile on that cabinet's surface inside the deleted room,
+        // never one that reads as home's. (A deleted room's metrics are not
+        // in observeActive at all: MetricRepositoryImpl.)
+        val roomIdByUid = RoomSyncSupport.scopeRooms(roomDao.getAllRoomsForBackup()).associate { it.uid to it.id }
         val placement = SurfacePlacement(panelDao.getAllPanelsSuspend())
         orphans.forEach { metric ->
             val drawerUid = Filing.drawerUidOf(metric.config)

@@ -74,20 +74,12 @@ class FamilyDeletes @Inject constructor(
                 }
                 tops.forEach { sweep(it) }
             }
-            // The home's room Delete (HomeViewModel.deleteRoom): the running
-            // session ends, things that lived only in the room are archived,
-            // door + interior go, the room is tombstoned, and a shared room's
-            // link is severed (deleting a shared room IS leaving it).
+            // The one room Delete (LeaveRoomUseCase): the person's own
+            // running session ends, the door goes, the room is tombstoned
+            // and a shared room's link is severed (deleting a shared room
+            // IS leaving it). What is inside stays tied to the room.
             FamilyDeleteAsk.Kind.ROOM -> {
                 val room = roomDao.getRoomById(a.rowId) ?: return
-                mySessions.active(room.id)?.let { s -> // the person's own; another person's session in a shared room is theirs (view only)
-                    val now = System.currentTimeMillis()
-                    roomDao.updateSession(s.pauseClosed(now).copy(endedAt = now))
-                }
-                val all = panelRepository.observePanelsWithMetrics().first()
-                val inside = all.filter { it.panel.roomId == room.id }.flatMap { it.allMetricIds() }.toSet()
-                val elsewhere = all.filter { it.panel.roomId != room.id }.flatMap { it.allMetricIds() }.toSet()
-                (inside - elsewhere).forEach { metricRepository.setArchived(it, true) }
                 leaveRoom(room.id, room.uid)
                 if (activeRoomStore.activeRoomId.value == room.id) activeRoomStore.exitToHome()
             }

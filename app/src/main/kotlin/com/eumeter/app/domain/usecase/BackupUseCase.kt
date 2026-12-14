@@ -86,6 +86,8 @@ class BackupUseCase @Inject constructor(
     private val looseNotes: NewLooseNoteUseCase,
     private val repairArchiveInvariant: RepairArchiveInvariantUseCase,
     private val sharedRoomSync: SharedRoomSyncUseCase,
+    private val leaveRoom: LeaveRoomUseCase,
+    private val deadRoomContent: DeadRoomContentUseCase,
 ) {
     /**
      * The app's own durable record of every file it has written into the
@@ -548,7 +550,10 @@ class BackupUseCase @Inject constructor(
     /** Which room every metric, filed note and drawer belongs to — the input
      *  of the room closures, as a hash. Small tables only. */
     private suspend fun roomShapeSig(): String {
-        val rooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }
+        // Every room with a row (RoomSyncSupport.scopeRooms): a deleted room
+        // still owns its content. Whether each is deleted is part of the
+        // shape, so a delete or a restore is followed by a full pass.
+        val rooms = RoomSyncSupport.scopeRooms(roomDao.getAllRoomsForBackup())
         val drawers = drawerDao.getAllForBackup().filter { it.deletedAt == null }
         val metrics = metricDao.getAllForBackup()
         val owned = RoomSyncSupport.roomOwned(
@@ -559,7 +564,7 @@ class BackupUseCase @Inject constructor(
         val sb = StringBuilder()
         owned.entries.map { "${uidOf[it.key]}>${roomUidOf[it.value]}" }.sorted().forEach { sb.append(it).append('\n') }
         drawers.map { "${it.uid}<${it.parentUid}@${it.roomUid}" }.sorted().forEach { sb.append(it).append('\n') }
-        rooms.map { it.uid }.sorted().forEach { sb.append(it).append('\n') }
+        rooms.map { if (it.deletedAt == null) it.uid else it.uid + "-deleted" }.sorted().forEach { sb.append(it).append('\n') }
         val d = java.security.MessageDigest.getInstance("SHA-1").digest(sb.toString().toByteArray())
         return d.joinToString("") { "%02x".format(it) }
     }
@@ -670,7 +675,8 @@ class BackupUseCase @Inject constructor(
         x: ExportLists,
         roomDirNames: Map<Long, String>,
         roomOwned: Map<Long, Long>,
-        liveRoomsById: Map<Long, com.eumeter.app.data.local.entity.RoomEntity>,
+        /** Every room with a row, deleted ones included (RoomSyncSupport.scopeRooms): each keeps its record and its folder. */
+        scopeRoomsById: Map<Long, com.eumeter.app.data.local.entity.RoomEntity>,
         roomDirOf: (Long) -> DocumentFile?,
         changedPaths: MutableList<String>,
         reportNotes: MutableList<String>,
@@ -708,15 +714,15 @@ class BackupUseCase @Inject constructor(
         val skel = RecordExport.skeleton(merged.obj, merged.bulk)
         val roomUidById = x.allRooms.associate { it.id to it.uid }
         val metricUidById = x.metrics.associate { it.id to it.uid }
-        val roomSkels: Map<Long, JSONObject> = roomDirNames.keys.mapNotNull { rid ->
-            val roomUid = roomUidById[rid]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val owned = roomOwned.filterValues { it == rid }.keys.mapNotNull { metricUidById[it] }.toSet()
-            rid to com.eumeter.app.domain.sync.RoomScope.filterRecord(skel, roomUid, owned)
-        }.toMap()
+        // One record per room with a row, deleted rooms included (a deleted
+        // room's without its own row: RoomSyncSupport.roomRecords).
+        val roomSkels: Map<Long, JSONObject> = RoomSyncSupport.roomRecords(
+            skel, scopeRoomsById.values.filter { it.id in roomDirNames }, roomOwned, metricUidById,
+        )
         run {
-            val sep = separation(liveRoomsById.values, writerInstallId)
+            val sep = separation(scopeRoomsById.values, writerInstallId)
             personalRoomUidsThisRun = sep.personalRoomUids
-            val personalRids = roomDirNames.keys.filter { rid -> liveRoomsById[rid]?.uid in sep.personalRoomUids }.toSet()
+            val personalRids = roomDirNames.keys.filter { rid -> scopeRoomsById[rid]?.uid in sep.personalRoomUids }.toSet()
             if (personalRids.isNotEmpty()) {
                 diag("SEPARATION ${personalRids.size} room(s) explicitly opted into the personal record")
             }
@@ -764,7 +770,7 @@ class BackupUseCase @Inject constructor(
                     .associateWith { t -> RecordExport.BulkView.selected(rs.getJSONArray(t), merged.bulk.getValue(t)) },
             )
         }
-        if (liveRoomsById.isNotEmpty()) {
+        if (scopeRoomsById.isNotEmpty()) {
             for ((rid, label) in roomDirNames) {
                 val dir = roomDirOf(rid) ?: continue
                 val roomUid = roomUidById[rid]?.takeIf { it.isNotBlank() } ?: continue
@@ -778,7 +784,12 @@ class BackupUseCase @Inject constructor(
             }
             // Linked rooms (joined from someone else's share): same record,
             // THEIR folder too. A refused write means view-only access.
-            for (link in sharedRoomSync.links()) {
+            // LIVE ROOMS ONLY: nothing is written to another person's folder
+            // after the room is left, whatever the link registry still says.
+            val linksNow = sharedRoomSync.links()
+            val writable = RoomSyncSupport.writableLinkUids(linksNow.map { it.roomUid }, x.allRooms)
+            for (link in linksNow) {
+                if (link.roomUid !in writable) continue
                 val rid = x.allRooms.firstOrNull { it.uid == link.roomUid && it.deletedAt == null }?.id ?: continue
                 val parts = roomParts(rid) ?: continue
                 val dir = runCatching { DocumentFile.fromTreeUri(context, Uri.parse(link.uri)) }.getOrNull() ?: continue
@@ -965,7 +976,8 @@ class BackupUseCase @Inject constructor(
     )
 
     private suspend fun separation(
-        liveRooms: Collection<com.eumeter.app.data.local.entity.RoomEntity>,
+        /** Every room with a row (RoomSyncSupport.scopeRooms). */
+        scopeRooms: Collection<com.eumeter.app.data.local.entity.RoomEntity>,
         writerInstallId: String,
     ): Separation {
         val linked = sharedRoomSync.links().map { it.roomUid }.toSet()
@@ -979,10 +991,7 @@ class BackupUseCase @Inject constructor(
             }
         }
         val sharedMarks = settings.sharedRoomUids.first()
-        val personal = liveRooms.filter { r ->
-            configFlag(r.config, "personalRecord") && !configFlag(r.config, "sharedLive") &&
-                r.uid !in linked && r.uid !in sharedMarks
-        }.map { it.uid }.toSet()
+        val personal = RoomSyncSupport.personalRoomUids(scopeRooms, linked, sharedMarks)
         return Separation(linked, foreign, personal)
     }
 
@@ -1623,6 +1632,10 @@ class BackupUseCase @Inject constructor(
                         // all rooms — user-removed doors stay removed); panels
                         // for arrived metrics via the archive invariant.
                         if (r.newRoomIds.isNotEmpty()) runCatching { repairMissingDoors(r.newRoomIds) }
+                        // A room deleted or restored on another of the
+                        // person's devices: the same is done here (door off
+                        // and the content kept tied; or the door back).
+                        runCatching { leaveRoom.followArrived(r.deletedRoomIds, r.restoredRoomIds) }
                         // Filing: arrived notes get their filing panels,
                         // arrived cabinets/drawers their doors — scoped to
                         // what arrived, like room doors.
@@ -1700,6 +1713,7 @@ class BackupUseCase @Inject constructor(
         val rooms = roomDao.getAllRoomsForBackup()
         val links = sharedRoomSync.links()
         val roomsRoot = rootFilesHealed.firstOrNull { it.isDirectory && it.name == "rooms" }
+        tieDeadRoomCaptures(rooms, thorough)
         if (roomsRoot == null && links.isEmpty()) return null
         val byUid = rooms.associateBy { it.uid }
         for (link in links) {
@@ -1740,6 +1754,14 @@ class BackupUseCase @Inject constructor(
                         .takeIf { it.isNotEmpty() }?.joinToString("/") to uid
                 }
             }.mapNotNull { (p, uid) -> p?.let { it to uid } }.toMap()
+            // A deleted room's folder, by where it stands (scopeDirPaths):
+            // known before the leaf-name guess below, which would take a
+            // deleted room's folder for a live room of the same name
+            // standing elsewhere.
+            val deadUidByDirPath = RoomSyncSupport.scopeDirPaths(rooms).mapNotNull { (rid, segs) ->
+                rooms.firstOrNull { it.id == rid && it.deletedAt != null && it.uid.isNotBlank() }
+                    ?.let { segs.joinToString("/") to it.uid }
+            }.toMap()
             // CONTAINMENT: room folders nest (`rooms/A/rooms/B`), so the
             // sweep walks the whole tree. Two questions are kept strictly
             // independent at every node: "is THIS directory a room I should
@@ -1758,7 +1780,7 @@ class BackupUseCase @Inject constructor(
                 // Folder → room uid: a live local room by its folder PATH, or
                 // (a room arriving from another of this user's devices) the
                 // uid the folder's own record declares.
-                val roomUid = uidByDirPath[path] ?: uidByDirName[name] ?: runCatching {
+                val roomUid = uidByDirPath[path] ?: deadUidByDirPath[path] ?: uidByDirName[name] ?: runCatching {
                     listing
                         .firstOrNull { !it.isDirectory && it.name == "data.json" }
                         ?.let { f ->
@@ -1803,6 +1825,11 @@ class BackupUseCase @Inject constructor(
                             if (res.gaveUpOn > 0) noteRoomRowsGivenUp(res.gaveUpOn)
                         }
                     }
+                } else if (roomUid != null) {
+                    // A deleted room's folder: never ingested. Its record
+                    // names what was the room's: read once, for what an
+                    // earlier deletion let go of (tieDeadRoomMetrics).
+                    tieDeadRoomMetrics(cr, listing, roomUid, path)
                 }
                 // Descend into rooms nested inside this one.
                 listing.firstOrNull { it.isDirectory && it.name == "rooms" }?.let { nested ->
@@ -1868,6 +1895,64 @@ class BackupUseCase @Inject constructor(
         }
     }
 
+    // ── What earlier deletions let go of (DeadRoomContentUseCase) ─────────
+    // Done once per deleted room and remembered on this device; both steps
+    // change nothing when run again, the memory only saves the reading.
+
+    private fun deadRoomsSettledFile() = File(context.filesDir, "dead-rooms-settled.json")
+
+    private fun deadRoomsSettled(key: String): Set<String> = runCatching {
+        val arr = JSONObject(deadRoomsSettledFile().readText()).optJSONArray(key) ?: return emptySet()
+        (0 until arr.length()).map { arr.getString(it) }.toSet()
+    }.getOrDefault(emptySet())
+
+    private fun markDeadRoomsSettled(key: String, uids: Set<String>) {
+        runCatching {
+            val f = deadRoomsSettledFile()
+            val o = runCatching { JSONObject(f.readText()) }.getOrDefault(JSONObject())
+            o.put(key, JSONArray(uids.sorted()))
+            writeMirror(f, o.toString())
+        }
+    }
+
+    /** Captures the old start-up repair released from deleted rooms, room-only again: when a room is newly
+     *  deleted here (its tombstone may have arrived with such captures) and on every thorough pass. */
+    private suspend fun tieDeadRoomCaptures(rooms: List<com.eumeter.app.data.local.entity.RoomEntity>, thorough: Boolean) {
+        val dead = rooms.filter { it.deletedAt != null && it.uid.isNotBlank() }.map { it.uid }.toSet()
+        if (dead.isEmpty()) return
+        if (!thorough && deadRoomsSettled("captures").containsAll(dead)) return
+        runCatching { deadRoomContent.tieCapturesBack() }
+            .onSuccess { n ->
+                if (n > 0) diag("DEAD-ROOM $n capture(s) released from deleted rooms made room-only again (kept with their room, out of the general streams)")
+                markDeadRoomsSettled("captures", dead)
+            }
+            .onFailure { diag("DEAD-ROOM-FAIL captures: ${it.message}") }
+    }
+
+    /**
+     * A deleted room's folder record lists what was the room's. Metrics
+     * the home screen's delete archived (before 2026-12-14 it also took
+     * their tiles away, so they read as general) get their tie back; one
+     * that stands on a tile somewhere is counted and left. A record that
+     * cannot be read is tried again next pass.
+     */
+    private suspend fun tieDeadRoomMetrics(cr: ContentResolver, listing: Array<DocumentFile>, roomUid: String, path: String) {
+        val done = deadRoomsSettled("metrics")
+        if (roomUid in done) return
+        val record = listing.firstOrNull { !it.isDirectory && it.name == "data.json" } ?: return
+        val listed = runCatching { cr.openInputStream(record.uri)?.use { deadRoomContent.listedMetricUids(it) } }.getOrNull()
+        if (listed == null) {
+            diag("DEAD-ROOM rooms/$path: record not readable this pass, to be read again")
+            return
+        }
+        val plan = runCatching { deadRoomContent.tieMetricsBack(roomUid, listed) }
+            .onFailure { diag("DEAD-ROOM-FAIL rooms/$path: ${it.message}") }.getOrNull() ?: return
+        diag("DEAD-ROOM rooms/$path (deleted room): ${plan.tie.size} archived metric(s) tied back to it; " +
+            "${plan.onATile} once its own now on a tile elsewhere, left where they are; " +
+            "${plan.unsure} once its own with no tile, not archived by the deletion, left")
+        markDeadRoomsSettled("metrics", done + roomUid)
+    }
+
     /**
      * Writes one room's folder artifacts (SYNC_ENGINE_SPEC.md §10.1) — the
      * room folder is the SOLE machine record of its room, so this always
@@ -1921,17 +2006,17 @@ class BackupUseCase @Inject constructor(
         drawers: List<com.eumeter.app.data.local.entity.DrawerEntity>,
         writerInstallId: String,
     ): List<Pair<String, JSONObject>> {
-        val liveRooms = allRooms.filter { it.deletedAt == null }
-        if (liveRooms.isEmpty()) return rows
-        val sep = separation(liveRooms, writerInstallId)
+        // Every room with a row: a deleted room's rows stay out of the main
+        // journal exactly as a live room's do (RoomSyncSupport.scopeRooms).
+        val scopeRooms = RoomSyncSupport.scopeRooms(allRooms)
+        if (scopeRooms.isEmpty()) return rows
+        val sep = separation(scopeRooms, writerInstallId)
         val owned = RoomSyncSupport.roomOwned(
-            panels, panelMetrics, metrics, liveRooms, drawers = drawers.filter { it.deletedAt == null },
+            panels, panelMetrics, metrics, scopeRooms, drawers = drawers.filter { it.deletedAt == null },
         )
-        val metricUidById = metrics.associate { it.id to it.uid }
-        val roomRecs = liveRooms.filter { it.uid !in sep.personalRoomUids }.map { r ->
-            val ownedUids = owned.filterValues { it == r.id }.keys.mapNotNull { metricUidById[it] }.toSet()
-            com.eumeter.app.domain.sync.RoomScope.filterRecord(json, r.uid, ownedUids)
-        }
+        val roomRecs = RoomSyncSupport.roomRecords(
+            json, scopeRooms.filter { it.uid !in sep.personalRoomUids }, owned, metrics.associate { it.id to it.uid },
+        ).values
         com.eumeter.app.domain.sync.RoomScope.stripRoomScope(json, roomRecs, sep.linked, sep.foreignWriters)
         val kept = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<JSONObject, Boolean>())
         for (t in MergeCore.MERGE_IDENTITY.keys) {
@@ -1973,23 +2058,27 @@ class BackupUseCase @Inject constructor(
         drawers: List<com.eumeter.app.data.local.entity.DrawerEntity>,
     ): List<RoomRows> {
         if (rows.isEmpty()) return emptyList()
-        val liveRooms = allRooms.filter { it.deletedAt == null }
-        if (liveRooms.isEmpty()) return emptyList()
+        // Every room with a row: a deleted room's rows go to ITS journal,
+        // in its own folder (RoomSyncSupport.scopeRooms, scopeDirPaths).
+        val scopeRooms = RoomSyncSupport.scopeRooms(allRooms)
+        if (scopeRooms.isEmpty()) return emptyList()
         val roomOwned = RoomSyncSupport.roomOwned(
-            panels, panelMetrics, metrics, liveRooms, drawers = drawers.filter { it.deletedAt == null },
+            panels, panelMetrics, metrics, scopeRooms, drawers = drawers.filter { it.deletedAt == null },
         )
-        val dirNames = RoomSyncSupport.roomDirNames(liveRooms)
-        val metricUidById = metrics.associate { it.id to it.uid }
+        val dirPaths = RoomSyncSupport.scopeDirPaths(scopeRooms)
         val links = sharedRoomSync.links()
+        val writable = RoomSyncSupport.writableLinkUids(links.map { it.roomUid }, scopeRooms)
+        val recordOf = RoomSyncSupport.roomRecords(json, scopeRooms, roomOwned, metrics.associate { it.id to it.uid })
         // [json] is the quick push's SMALL record — structural tables plus
         // the changed rows (journalRowsNewerThan) — so the room closure
         // here costs a few hundred rows per room, not the whole record.
         // (It once ran over the full export, once per room, after every
         // tap; that was the 2026-09-16 slowdown.)
-        return liveRooms.mapNotNull { room ->
-            if (room.uid.isBlank()) return@mapNotNull null
-            val owned = roomOwned.filterValues { it == room.id }.keys.mapNotNull { metricUidById[it] }.toSet()
-            val scoped = com.eumeter.app.domain.sync.RoomScope.filterRecord(json, room.uid, owned)
+        return scopeRooms.mapNotNull { room ->
+            // A deleted room's record is cut without the room's own row
+            // (RoomSyncSupport.roomRecords): its tombstone stays out of its
+            // folder, the person's own, carried by the main journal.
+            val scoped = recordOf[room.id] ?: return@mapNotNull null
             val uids = HashMap<String, Set<String>>()
             rows.map { it.first }.distinct().forEach { table ->
                 val arr = scoped.optJSONArray(table) ?: return@forEach
@@ -2002,8 +2091,9 @@ class BackupUseCase @Inject constructor(
             if (mine.isEmpty()) return@mapNotNull null
             RoomRows(
                 roomUid = room.uid,
-                segments = RoomSyncSupport.roomDirPath(room.id, liveRooms, dirNames),
-                linkedUri = links.firstOrNull { it.roomUid == room.uid }?.uri?.let { Uri.parse(it) },
+                segments = dirPaths[room.id].orEmpty(),
+                // Never another person's folder once the room is left.
+                linkedUri = links.firstOrNull { it.roomUid == room.uid && it.roomUid in writable }?.uri?.let { Uri.parse(it) },
                 rows = mine,
             )
         }
@@ -2930,14 +3020,23 @@ class BackupUseCase @Inject constructor(
         // Ownership + folder naming live in RoomSyncSupport — the shared-room
         // sync path uses the exact same derivations, so the two can never
         // disagree about what a room owns or what its folder is called.
-        val liveRoomsById = allRooms.filter { it.deletedAt == null }.associateBy { it.id }
+        // A DELETED ROOM STILL OWNS ITS CONTENT (Jim, 2026-12-14: "tied to
+        // dead room and restorable"). Ownership, the records and the room
+        // folders are derived over every room with a row (scopeRooms); the
+        // readable files below (home/, exports/, sessions/, audio/) are
+        // written for LIVE rooms only, and a deleted room's are left as
+        // they stand in its folder.
+        val scopeRoomsById = RoomSyncSupport.scopeRooms(allRooms).associateBy { it.id }
+        val liveRoomsById = scopeRoomsById.filterValues { it.deletedAt == null }
         val roomOwned: Map<Long, Long> =
             RoomSyncSupport.roomOwned(
-                panels, panelMetrics, metrics, liveRoomsById.values,
+                panels, panelMetrics, metrics, scopeRoomsById.values,
                 drawers = allDrawers.filter { it.deletedAt == null },
             )
         val sessionRoomId: Map<Long, Long> = roomSessions.associate { it.id to it.roomId }
-        val roomDirNames: Map<Long, String> = RoomSyncSupport.roomDirNames(liveRoomsById.values)
+        val scopeDirPaths = RoomSyncSupport.scopeDirPaths(scopeRoomsById.values)
+        // Live rooms' names: exactly RoomSyncSupport.roomDirNames over the live rooms.
+        val roomDirNames: Map<Long, String> = RoomSyncSupport.scopeDirNames(scopeDirPaths).filterKeys { it in liveRoomsById }
         // Lazy room folders (created only when a room has something to hold).
         var roomsRootDir: DocumentFile? = null
         var roomsRootListing: Array<DocumentFile>? = null
@@ -2950,7 +3049,7 @@ class BackupUseCase @Inject constructor(
         // getting there differs. Whoever can reach A's folder reaches B's,
         // which IS the sharing model.
         fun roomDirOf(rid: Long): DocumentFile? = roomDirCache.getOrPut(rid) {
-            val segments = RoomSyncSupport.roomDirPath(rid, liveRoomsById.values, roomDirNames)
+            val segments = scopeDirPaths[rid].orEmpty()
             if (segments.isEmpty()) return@getOrPut null
             runCatching {
                 var parent = roomsRootDir ?: findOrCreateDirectory(cr, root, rootFilesHealed, "rooms")
@@ -2985,7 +3084,7 @@ class BackupUseCase @Inject constructor(
                 allRooms, roomSessions, panels, panelMetrics, surveys, questions, responses, answers,
                 surveyVersions, displayNames, allDrawers,
             ),
-            roomDirNames, roomOwned, liveRoomsById, { roomDirOf(it) }, changedPaths, reportNotes,
+            RoomSyncSupport.scopeDirNames(scopeDirPaths), roomOwned, scopeRoomsById, { roomDirOf(it) }, changedPaths, reportNotes,
         )
         mark("data.json")
 
@@ -3057,6 +3156,10 @@ class BackupUseCase @Inject constructor(
         for (metric in liveMetrics) {
             val metricEntries = entriesByMetric[metric.id].orEmpty()
             val metricRoomId  = roomOwned[metric.id]?.takeIf { liveRoomsById.containsKey(it) }
+            // A deleted room's metric is written to NO readable folder: not
+            // the general ones (it is not general), and its room's are left
+            // as they stand until the room is restored.
+            if (metricRoomId == null && roomOwned[metric.id]?.let { scopeRoomsById[it]?.deletedAt != null } == true) continue
             val housedTarget = cabinetTargetOf(metric)
             if (housedTarget === SKIP_TARGET) continue
             // HOUSED METRICS' EXPORTS LAND UNDER THEIR CABINET (§17.3): the
@@ -3566,7 +3669,7 @@ class BackupUseCase @Inject constructor(
                 // as everywhere else: its room, OR a session of one.
                 if (audio.roomId != null) continue
                 if (audio.inRoomOnly && audio.sessionId?.let { sessionRoomId[it] }
-                        ?.let { liveRoomsById[it]?.uid }?.let { it !in personalRoomUidsThisRun } == true
+                        ?.let { scopeRoomsById[it]?.uid }?.let { it !in personalRoomUidsThisRun } == true
                 ) continue
                 val resolvedName = displayNames[audio.id]
                 if (resolvedName == null && audio.filePath.startsWith("content://")) continue

@@ -213,7 +213,8 @@ class LogViewModel @Inject constructor(
                     pulseRepository.observeAll(),
                     noteDao.observeAll(),
                     roomDao.observeSessions(),
-                    roomDao.observeRooms(),
+                    // every room with a row: a deleted room still owns its content (RoomSyncSupport.scopeRooms)
+                    roomDao.observeAllRooms(),
                 ) { pulses, notes, sessions, roomList ->
                     (pulses to notes) to (sessions to roomList)
                 },
@@ -248,13 +249,17 @@ class LogViewModel @Inject constructor(
                 // captures (roomId set, inRoomOnly false) appear here too.
                 val pulses = pulsesAll.filter { !it.inRoomOnly }
                 val notes  = notesAll.filter { !it.inRoomOnly }
-                val (roomSessions, roomList)   = sessionData
-                val roomNames = roomList.associate { it.id to it.name }
+                val (allSessions, roomList)    = sessionData
+                // A DELETED room's sessions are the room's: they are not
+                // rows of the general log, and come back with the room.
+                val deadRoomIds = roomList.filter { it.deletedAt != null }.map { it.id }.toSet()
+                val roomSessions = if (deadRoomIds.isEmpty()) allSessions else allSessions.filter { it.roomId !in deadRoomIds }
+                val roomNames = roomList.filter { it.deletedAt == null }.associate { it.id to it.name }
                 // A survey serving as a room's START SURVEY is room data: its
                 // sittings belong to the room's sessions, and its (legacy
-                // auto-created) metric must never pose as a general one.
+                // auto-created) metric must never pose as a general one. A
+                // deleted room's start survey is still that room's.
                 val roomStartSurveyIds: Set<Long> = roomList
-                    .filter { it.deletedAt == null }
                     .mapNotNull { r ->
                         runCatching { org.json.JSONObject(r.config).optLong("startSurveyId", -1L) }
                             .getOrDefault(-1L).takeIf { it > 0 }

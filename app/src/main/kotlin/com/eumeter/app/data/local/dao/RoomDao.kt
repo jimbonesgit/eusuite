@@ -48,11 +48,28 @@ interface RoomDao {
     @Query("SELECT * FROM rooms ORDER BY name ASC")
     suspend fun getAllRoomsForBackup(): List<RoomEntity>
 
-    @Query("UPDATE rooms SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
-    suspend fun softDeleteRoomRaw(id: Long, now: Long, stamp: Long, writer: String)
+    /**
+     * Every room that has a row, deleted ones included: what decides whose
+     * content is whose (RoomSyncSupport.scopeRooms). A deleted room still
+     * owns its content; only [observeRooms] says what can be entered.
+     */
+    @Query("SELECT * FROM rooms ORDER BY name ASC")
+    fun observeAllRooms(): Flow<List<RoomEntity>>
 
-    suspend fun softDeleteRoom(id: Long, now: Long) =
-        softDeleteRoomRaw(id, now, SyncStamp.now(), SyncStamp.writerId)
+    // Only LeaveRoomUseCase deletes a room: the one path, so the others cannot drift from it.
+    @Query("UPDATE rooms SET deletedAt = :now, config = :config, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun softDeleteRoomWithConfigRaw(id: Long, now: Long, config: String, stamp: Long, writer: String)
+
+    /** The delete, with what the room was at that moment written into its config (LeaveRoomUseCase). */
+    suspend fun softDeleteRoom(id: Long, now: Long, config: String) =
+        softDeleteRoomWithConfigRaw(id, now, config, SyncStamp.now(), SyncStamp.writerId)
+
+    @Query("UPDATE rooms SET deletedAt = NULL, config = :config, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun restoreRoomRaw(id: Long, config: String, stamp: Long, writer: String)
+
+    /** The tombstone lifted, under a newer stamp: it wins the merge on the person's other devices. */
+    suspend fun restoreRoom(id: Long, config: String) =
+        restoreRoomRaw(id, config, SyncStamp.now(), SyncStamp.writerId)
 
     // ── Sessions ────────────────────────────────────────────────────────────
 

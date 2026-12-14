@@ -29,26 +29,126 @@ import org.json.JSONObject
 object RoomSyncSupport {
 
     /**
+     * THE ROOMS THAT OWN CONTENT: every room that has a row, live or deleted.
+     *
+     * A deleted (or left) room keeps its content tied to it (Jim,
+     * 2026-12-14: "tied to dead room and restorable"; the day before: "rooms
+     * are nested, they are NOT equivalent to just a subfolder… why would
+     * metrics go from a room to the main record like that??"). So whatever
+     * asks WHOSE a metric, a note, a capture or a session is, and what is
+     * kept out of the main record, asks over these: ownership, the room
+     * records, the separation strip, the room folders, the quick push's room
+     * rows, "is this metric general?".
+     *
+     * [liveRooms] is for the other question: can it be entered, shown as a
+     * door, offered in a picker, read from, joined, or written to someone
+     * else's linked folder.
+     */
+    fun scopeRooms(all: Collection<RoomEntity>): List<RoomEntity> = all.toList()
+
+    /** The rooms that can be entered: not deleted. See [scopeRooms]. */
+    fun liveRooms(all: Collection<RoomEntity>): List<RoomEntity> = all.filter { it.deletedAt == null }
+
+    /** Room config key, written at the delete: the room was shared (hosted or joined) when it went.
+     *  Restore says so in a line and clears it; such a room is never read as opted into the personal record. */
+    const val LEFT_SHARED = "leftShared"
+
+    fun leftShared(config: String?): Boolean =
+        runCatching { JSONObject(config ?: "{}").optBoolean(LEFT_SHARED) }.getOrDefault(false)
+
+    /**
+     * EVERY ROOM'S RECORD, cut from [record] (a main-format record, whole or
+     * light): roomId → its `RoomScope.filterRecord`. One per room with a
+     * row, deleted ones included; these are the closures the separation
+     * strip takes out of the main record, so a deleted room's content
+     * leaves main exactly as a live room's does and is in its own record.
+     *
+     * A DELETED room's record carries everything of the room but the room's
+     * own row: its tombstone is the person's own (it travels in the main
+     * record, to their devices) and must never reach a folder other people
+     * may still sync, where it would win the merge of the room's definition
+     * for them. The folder keeps the row it already holds.
+     */
+    fun roomRecords(
+        record: JSONObject,
+        scopeRooms: Collection<RoomEntity>,
+        owned: Map<Long, Long>,
+        metricUidById: Map<Long, String>,
+    ): Map<Long, JSONObject> = scopeRooms.mapNotNull { r ->
+        if (r.uid.isBlank()) return@mapNotNull null
+        val ownedUids = owned.filterValues { it == r.id }.keys.mapNotNull { metricUidById[it] }.toSet()
+        val rec = com.eumeter.app.domain.sync.RoomScope.filterRecord(record, r.uid, ownedUids)
+        if (r.deletedAt != null) rec.put("rooms", JSONArray())
+        r.id to rec
+    }.toMap()
+
+    private fun flag(config: String?, key: String): Boolean =
+        runCatching { JSONObject(config ?: "{}").optBoolean(key) }.getOrDefault(false)
+
+    /**
+     * Rooms opted into the personal record ("Store in personal data"): an
+     * UNSHARED room whose person chose it. A deleted room keeps that
+     * meaning: its content was in the personal file by the person's choice
+     * and stays there. One that was shared when it went ([LEFT_SHARED]; its
+     * share marks are gone with the leave) never reads as opted in.
+     */
+    fun personalRoomUids(scopeRooms: Collection<RoomEntity>, linked: Set<String>, sharedMarks: Set<String>): Set<String> =
+        scopeRooms.filter { r ->
+            flag(r.config, "personalRecord") && !flag(r.config, "sharedLive") && !leftShared(r.config) &&
+                r.uid !in linked && r.uid !in sharedMarks
+        }.map { it.uid }.toSet()
+
+    /** The linked (other people's) folders that may be written: those of LIVE rooms. A room that was left is
+     *  never written to again there, whatever the link registry still holds. */
+    fun writableLinkUids(linkRoomUids: Collection<String>, rooms: Collection<RoomEntity>): Set<String> {
+        val live = rooms.filter { it.deletedAt == null }.map { it.uid }.toSet()
+        return linkRoomUids.filter { it in live }.toSet()
+    }
+
+    /** The metrics a DELETED room owns: out of every general list and engine until the room is restored. */
+    fun deadOwnedMetricIds(
+        panels: List<PanelEntity>,
+        panelMetrics: List<PanelMetricEntity>,
+        metrics: List<MetricEntity>,
+        rooms: Collection<RoomEntity>,
+        drawers: Collection<DrawerEntity> = emptyList(),
+    ): Set<Long> {
+        val dead = rooms.filter { it.deletedAt != null }.map { it.id }.toSet()
+        if (dead.isEmpty()) return emptySet()
+        return roomOwned(panels, panelMetrics, metrics, rooms, drawers).filterValues { it in dead }.keys
+    }
+
+    /**
      * ROOM OWNERSHIP: a metric is room-owned when any panel placement
-     * (through compound parents) resolves to a room — several rooms → lowest
-     * room id wins, deterministically. Super-room panels are windows OUT of
+     * (through compound parents) resolves to a room — several rooms → a
+     * live room before a deleted one, then the lowest room id,
+     * deterministically. Super-room panels are windows OUT of
      * the room: the panel renders inside but the metric stays general. A
      * room's start-survey metric is owned by the room like anything placed
      * inside it. Returns metricId → roomId.
+     *
+     * [scopeRooms] is every room with a row ([scopeRooms]), deleted ones
+     * included: a deleted room still owns what was placed, filed or asked in
+     * it. Given live rooms only, a deleted room's filed notes and start
+     * survey read as general, which is how they once walked into the main
+     * record.
      */
     fun roomOwned(
         panels: List<PanelEntity>,
         panelMetrics: List<PanelMetricEntity>,
         metrics: List<MetricEntity>,
-        liveRooms: Collection<RoomEntity>,
+        scopeRooms: Collection<RoomEntity>,
         drawers: Collection<DrawerEntity> = emptyList(),
     ): Map<Long, Long> {
+        // Deleted rooms first, so that where two rooms name one thing the live one is kept.
+        val ordered = scopeRooms.sortedBy { it.deletedAt == null }
+        val deadIds = scopeRooms.filter { it.deletedAt != null }.map { it.id }.toSet()
         // FILED NOTES: the drawer decides (FILING_CABINET_SPEC.md §3). A
         // note's record is its drawer's record — its cabinet's room, or
         // home — and no panel placement can override that; every panel of
         // it elsewhere is a window. Decided first, so the placement walk
         // below never gets a say for these metrics.
-        val roomIdByUid = liveRooms.associate { it.uid to it.id }
+        val roomIdByUid = ordered.associate { it.uid to it.id }
         val filed: Map<Long, Long?> = metrics.mapNotNull { m ->
             val d = com.eumeter.app.domain.model.Filing.drawerUidOf(m.config) ?: return@mapNotNull null
             val cabinet = cabinetOf(d, drawers) ?: return@mapNotNull null
@@ -69,7 +169,7 @@ object RoomSyncSupport {
                 next = cur.parentPanelId?.let { panelById[it] }
             }
         }
-        val startSurveyRoom: Map<Long, Long> = liveRooms.mapNotNull { r ->
+        val startSurveyRoom: Map<Long, Long> = ordered.mapNotNull { r ->
             runCatching { JSONObject(r.config).optLong("startSurveyId", -1L) }.getOrDefault(-1L)
                 .takeIf { it > 0 }?.let { it to r.id }
         }.toMap()
@@ -77,7 +177,7 @@ object RoomSyncSupport {
             .filter { it.metricId !in filed }
             .mapNotNull { pm -> roomOfPanel(pm.panelId)?.let { pm.metricId to it } }
             .groupBy({ it.first }, { it.second })
-            .mapValues { (_, rids) -> rids.min() } +
+            .mapValues { (_, rids) -> rids.filter { it !in deadIds }.minOrNull() ?: rids.min() } +
             metrics.filter { it.id !in filed }.mapNotNull { m ->
                 m.surveyId?.let { sid -> startSurveyRoom[sid]?.let { m.id to it } }
             }
@@ -141,6 +241,60 @@ object RoomSyncSupport {
     /** Guard for any walk up a parent chain: corrupted or hostile data must
      *  degrade to "treat as top-level", never spin or overflow. */
     const val MAX_ROOM_DEPTH = 8
+
+    private fun sanitisedDirName(r: RoomEntity): String = r.name
+        .replace(Regex("[\\\\/:*?\"<>|]"), " ")
+        .replace(Regex("\\s+"), " ").trim()
+        .ifBlank { "room-${r.id}" }
+
+    /**
+     * The folder path of EVERY room with a row (roomId → segments, as
+     * [roomDirPath] gives them), deleted rooms included: a deleted room's
+     * record keeps a file home under rooms/.
+     *
+     * A LIVE room's path is exactly what [roomDirNames] and [roomDirPath]
+     * give over the live rooms alone: nothing here can rename or move a live
+     * room's folder (RoomDirPathTest proves it).
+     *
+     * A DELETED room keeps its own name, unless a live room's folder or
+     * another deleted room is called the same: then "name-id". It sits where
+     * it sat: inside its parent's folder, whether the parent is live or
+     * deleted itself.
+     */
+    fun scopeDirPaths(all: Collection<RoomEntity>): Map<Long, List<String>> {
+        val live = liveRooms(all)
+        val liveNames = roomDirNames(live)
+        val out = LinkedHashMap<Long, List<String>>()
+        live.forEach { out[it.id] = roomDirPath(it.id, live, liveNames) }
+        val dead = all.filter { it.deletedAt != null }
+        if (dead.isEmpty()) return out
+        val taken = liveNames.values.mapTo(HashSet()) { it.lowercase() }
+        val bases = dead.associate { it.id to sanitisedDirName(it) }
+        val sameBase = bases.values.groupingBy { it.lowercase() }.eachCount()
+        val leaf = HashMap<Long, String>()
+        dead.sortedBy { it.id }.forEach { r ->
+            val base = bases.getValue(r.id)
+            var name = if (base.lowercase() in taken || (sameBase[base.lowercase()] ?: 0) > 1) "$base-${r.id}" else base
+            while (name.lowercase() in taken) name += "-${r.id}"
+            taken += name.lowercase()
+            leaf[r.id] = name
+        }
+        val byUid = all.filter { it.uid.isNotBlank() }.associateBy { it.uid }
+        fun pathOf(r: RoomEntity, depth: Int, seen: MutableSet<Long>): List<String> {
+            out[r.id]?.let { return it }
+            val seg = leaf[r.id] ?: return emptyList()
+            val parent = r.parentRoomUid?.takeIf { it.isNotBlank() }?.let { byUid[it] }
+            // A cycle or an over-deep chain: top level, as roomDirPath does.
+            if (parent == null || depth >= MAX_ROOM_DEPTH || !seen.add(r.id)) return listOf(seg)
+            return pathOf(parent, depth + 1, seen) + seg
+        }
+        dead.forEach { out[it.id] = pathOf(it, 1, mutableSetOf()) }
+        return out
+    }
+
+    /** The last segment of each [scopeDirPaths] path: a live room's is its [roomDirNames] name. */
+    fun scopeDirNames(paths: Map<Long, List<String>>): Map<Long, String> =
+        paths.mapNotNull { (id, p) -> p.lastOrNull()?.let { id to it } }.toMap()
 
     /**
      * The folder path segments for a room, outermost first — the physical

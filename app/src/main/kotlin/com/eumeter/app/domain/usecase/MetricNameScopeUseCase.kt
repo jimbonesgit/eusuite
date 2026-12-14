@@ -52,7 +52,9 @@ class MetricNameScopeUseCase @Inject constructor(
 
     suspend fun snapshot(): Scopes {
         val metrics = metricDao.getAllForBackup()
-        val rooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }
+        // Every room with a row: a deleted room's metrics are in ITS scope,
+        // never the personal one (RoomSyncSupport.scopeRooms).
+        val rooms = RoomSyncSupport.scopeRooms(roomDao.getAllRoomsForBackup())
         val roomOwned = RoomSyncSupport.roomOwned(
             panelDao.getAllPanelsSuspend(),
             panelDao.getAllPanelMetricsSuspend(),

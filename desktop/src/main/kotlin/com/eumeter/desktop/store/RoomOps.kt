@@ -164,15 +164,87 @@ object RoomOps {
         doorPanelIds(doorStore, uid).forEach { PanelOps.removePanel(doorStore, it) }
     }
 
-    /** Delete: tombstone the definition and remove the doors. Sessions are
-     *  DATA and survive in the room folder; the link to a shared room is
-     *  severed, so the tombstone stays private and the room lives on for
-     *  everyone else. */
+    /** Delete: tombstone the definition and remove the doors, and nothing
+     *  else. EVERYTHING the room holds stays in the room's folder, tied to
+     *  it and out of the main record (Jim, 2026-12-14: a deleted room's
+     *  content is "tied to dead room and restorable"); [restoreRoom] brings
+     *  it back. The link to a shared room is severed, so the tombstone
+     *  stays private and the room lives on for everyone else; that it was
+     *  shared is written into the tombstone's config (the phone's
+     *  LeaveRoomUseCase, RoomSyncSupport.LEFT_SHARED). */
     fun deleteRoom(store: DesktopStore, uid: String, doorStore: DesktopStore = store) {
         doorPanelIds(doorStore, uid).forEach { PanelOps.removePanel(doorStore, it) }
-        store.tombstone(T.ROOMS, uid)
-        folderFor(store, uid)?.let { dir ->
-            if (dir.absolutePath in Prefs.linkedRoomDirs()) Prefs.removeLinkedRoomDir(dir.absolutePath)
+        val dir = folderFor(store, uid)
+        // Shared for certain only (a link, the Share live mark, or another person's writer row in its record):
+        // the warning test (roomLooksShared) errs to "shared" when it cannot tell, which here would mark a
+        // private room as one that was left.
+        val wasShared = dir != null && (
+            Prefs.linkedRoomDirs().any { File(it).absolutePath == dir.absolutePath } ||
+                runCatching { JSONObject(store.row(T.ROOMS, uid)?.optString("config").orEmpty().ifBlank { "{}" }).optBoolean("sharedLive") }.getOrDefault(false) ||
+                runCatching {
+                    val writers = JSONObject(File(dir, "data.json").readText()).optJSONArray("writers")
+                    writers != null && (0 until writers.length()).any { i ->
+                        val uu = writers.optJSONObject(i)?.optString("userUid").orEmpty()
+                        uu.isNotBlank() && uu != store.userUid
+                    }
+                }.getOrDefault(false)
+            )
+        store.editRow(T.ROOMS, uid) {
+            put("deletedAt", System.currentTimeMillis())
+            if (wasShared) put("config", configWith(optString("config")) { put(LEFT_SHARED, true) })
+        }
+        dir?.let {
+            if (it.absolutePath in Prefs.linkedRoomDirs()) Prefs.removeLinkedRoomDir(it.absolutePath)
+        }
+    }
+
+    const val LEFT_SHARED = "leftShared"
+
+    private fun configWith(config: String?, change: JSONObject.() -> Unit): String =
+        runCatching { JSONObject(config.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject()).apply(change).toString()
+
+    /**
+     * Restore a deleted room: the tombstone lifted under a newer stamp (it
+     * wins the merge on the person's other devices), its door back where
+     * doors go ([doorStore]: the main store, or the store of the room it
+     * sits in), its inside as it was, for the folder was never touched. A
+     * room that was shared comes back unshared: joining again is its own act.
+     */
+    fun restoreRoom(store: DesktopStore, uid: String, doorStore: DesktopStore = store): Boolean {
+        val row = store.row(T.ROOMS, uid) ?: return false
+        if (row.isLive) return false
+        store.editRow(T.ROOMS, uid) {
+            put("deletedAt", JSONObject.NULL)
+            put("config", configWith(optString("config")) { remove(LEFT_SHARED); remove("sharedLive") })
+        }
+        if (!row.optBoolean("isArchived") && doorPanelIds(doorStore, uid).isEmpty()) {
+            PanelOps.addDoorForRoom(doorStore, uid, row.optString("name").ifBlank { "Room" }, null)
+        }
+        return true
+    }
+
+    /** The deleted rooms, newest deletion first, each with what its folder still holds (Rooms › Deleted rooms). */
+    fun deletedRooms(store: DesktopStore): List<com.eumeter.ui.room.DeletedRoom> {
+        val rows = store.rows(T.ROOMS)
+        return rows.filter { !it.isLive }.sortedByDescending { it.optLong("deletedAt") }.mapNotNull { row ->
+            val uid = row.strOrNull("uid") ?: return@mapNotNull null
+            val record = folderFor(store, uid)?.let { dir -> runCatching { JSONObject(File(dir, "data.json").readText()) }.getOrNull() }
+            fun live(table: String): List<JSONObject> = record?.optJSONArray(table)?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.isLive }
+            }.orEmpty()
+            val layout = live("roomLayouts").firstOrNull { it.optString("writerId") == store.writerId && it.optString("roomUid") == uid }
+            com.eumeter.ui.room.DeletedRoom(
+                uid = uid,
+                name = row.optString("name"),
+                tiles = layout?.let { l -> PanelOps.panelsOf(l).count { it.isNull("parentPanelId") && it.optString("drawerUid").isBlank() } } ?: 0,
+                entries = live(T.ENTRIES).size,
+                notes = live(T.METRICS).count { it.optString("inputType") in setOf("NOTE", "TODO") } +
+                    live(T.NOTES).count { it.optString("type") == "FREE_NOTE" },
+                sessions = live(T.SESSIONS).size,
+                wasShared = runCatching { JSONObject(row.optString("config").ifBlank { "{}" }).optBoolean(LEFT_SHARED) }.getOrDefault(false),
+                insideName = row.strOrNull("parentRoomUid")?.let { p -> rows.firstOrNull { it.strOrNull("uid") == p }?.optString("name") },
+                figuresKnown = record != null,
+            )
         }
     }
 

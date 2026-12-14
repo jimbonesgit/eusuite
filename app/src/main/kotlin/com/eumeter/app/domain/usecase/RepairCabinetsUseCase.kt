@@ -57,8 +57,14 @@ class RepairCabinetsUseCase @Inject constructor(
 ) {
     /** Returns how many panels (filing + doors) were created. */
     suspend operator fun invoke(newDrawerIds: Collection<Long> = emptyList()): Int {
-        val liveRooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }
-        val roomIdByUid = liveRooms.associate { it.uid to it.id }
+        val allRooms = roomDao.getAllRoomsForBackup()
+        val liveRooms = RoomSyncSupport.liveRooms(allRooms)
+        // Surfaces resolve over EVERY room with a row: a deleted room's
+        // cabinet door or filing tile is laid inside the deleted room, where
+        // it comes back with the room. Resolved over live rooms only, the
+        // room read as "none" and a deleted room's cabinet got its door on
+        // HOME.
+        val roomIdByUid = RoomSyncSupport.scopeRooms(allRooms).associate { it.uid to it.id }
         var drawers = drawerDao.getLive()
 
         if (liftLegacyDefaults(liveRooms, drawers)) drawers = drawerDao.getLive()

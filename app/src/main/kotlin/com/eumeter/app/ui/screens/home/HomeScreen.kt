@@ -866,7 +866,8 @@ fun HomeScreen(
                         Text(
                             "Remove just the room door from your home screen (the room keeps " +
                                 "syncing, and eusync can bring the door back), or leave " +
-                                "the room entirely \u2014 what you recorded stays yours, " +
+                                "the room entirely \u2014 what you recorded in it stays with the room " +
+                                "on this phone (Manage \u203a Rooms \u203a Deleted rooms brings it back), " +
                                 "nothing new arrives, and the room lives on for the others.",
                         )
                     },
@@ -6535,7 +6536,7 @@ private fun RoomSettingsDialog(
                 }
                 if (showDeleteConfirm) {
                     Text(
-                        text  = "Delete this room? What you recorded in it stays in your data; the room, its room door and its layout are removed. Tap Delete again to confirm.",
+                        text  = "Delete this room? It goes with everything recorded in it, kept together and apart from the rest; Manage \u203a Rooms \u203a Deleted rooms brings it back. Tap Delete again to confirm.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

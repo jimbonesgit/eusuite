@@ -41,6 +41,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ class RoomsManageViewModel @Inject constructor(
     private val sharedRoomSync: com.eumeter.app.domain.usecase.SharedRoomSyncUseCase,
     private val backupRunner: com.eumeter.app.domain.usecase.BackupRunner,
     private val leaveRoom: com.eumeter.app.domain.usecase.LeaveRoomUseCase,
+    private val deadRoomContent: com.eumeter.app.domain.usecase.DeadRoomContentUseCase,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
 
@@ -281,26 +283,28 @@ class RoomsManageViewModel @Inject constructor(
         )
     }
 
+    /** The one delete (LeaveRoomUseCase): door off, room tombstoned, share severed; what is inside stays tied to it. */
     fun deleteRoom(roomId: Long) {
+        viewModelScope.launch { leaveRoom(roomId) }
+    }
+
+    /**
+     * DELETED ROOMS, newest deletion first, each with what it still holds:
+     * a deleted room keeps its content tied to it (Jim, 2026-12-14) and
+     * Restore brings it back, door and all.
+     */
+    val deletedRooms: StateFlow<List<com.eumeter.ui.room.DeletedRoom>> = kotlinx.coroutines.flow.combine(
+        roomDao.observeAllRooms().map { all -> all.filter { it.deletedAt != null } },
+        panelRepository.observePanelsWithMetrics(),
+    ) { dead, _ -> dead }
+        .map { dead -> if (dead.isEmpty()) emptyList() else deadRoomContent.held(dead) }
+        .flowOn(kotlinx.coroutines.Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun restoreRoom(roomUid: String) {
         viewModelScope.launch {
-            // Door/interior cleanup mirrors HomeViewModel.deleteRoom; from the
-            // manage hub the common case is an already-archived room (no door).
-            val uid = rooms.value.firstOrNull { it.id == roomId }?.uid
-            leaveRoom.endOwnSession(roomId)
-            val allPanels = panelRepository.observePanelsWithMetrics().first()
-            allPanels.filter { it.panel.roomId == roomId }
-                .forEach { panelRepository.deletePanel(it.panel) }
-            allPanels.map { it.panel }.filter { p ->
-                runCatching {
-                    org.json.JSONObject(p.displayConfig).optLong("roomDoorFor", -1L) == roomId
-                }.getOrDefault(false)
-            }.forEach { panelRepository.deletePanel(it) }
-            roomDao.softDeleteRoom(roomId, System.currentTimeMillis())
-            // Deleting a shared room from your homescreen IS leaving it
-            // (Jim): sever the share/link NOW, before any sync run could
-            // export — the tombstone stays private, the room lives on for
-            // everyone else, and what you recorded while a member stays yours.
-            uid?.let { sharedRoomSync.leave(it) }
+            val room = roomDao.getAllRoomsForBackup().firstOrNull { it.uid == roomUid && it.deletedAt != null } ?: return@launch
+            leaveRoom.restore(room.id)
         }
     }
 }
@@ -311,6 +315,7 @@ fun RoomsManageContent(
     viewModel: RoomsManageViewModel = hiltViewModel(),
 ) {
     val rooms by viewModel.rooms.collectAsStateWithLifecycle()
+    val deletedRooms by viewModel.deletedRooms.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val context   = androidx.compose.ui.platform.LocalContext.current
     // eusync is named here only for someone who HAS it (Jim: never brought
@@ -407,6 +412,8 @@ fun RoomsManageContent(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.height(16.dp))
+            com.eumeter.ui.room.DeletedRoomsFold(deletedRooms, onRestore = { viewModel.restoreRoom(it.uid) })
             return@Column
         }
         rooms.forEach { room ->
@@ -509,20 +516,24 @@ fun RoomsManageContent(
                     Text(
                         text  = if (isShared || link != null) {
                             "This is a shared room — deleting it here means LEAVING it. " +
-                                "Everything from your time in it stays in your data; the room " +
-                                "lives on for the others, and nothing new arrives."
+                                "What you recorded in it stays with the room on this phone; the room " +
+                                "lives on for the others, and nothing new arrives. " +
+                                "Deleted rooms, below, brings it back, unshared."
                         } else {
-                            "What you recorded stays in your data; the room and its layout are removed."
+                            "The room goes with everything recorded in it, kept together and apart " +
+                                "from the rest. Deleted rooms, below, brings it back."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                     TextButton(onClick = { viewModel.deleteRoom(room.id) }) {
-                        Text("Delete room permanently", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text("Delete room", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 HorizontalDivider(Modifier.padding(top = 6.dp))
             }
         }
+        // DELETED ROOMS: each still holds what was recorded in it; Restore brings it back.
+        com.eumeter.ui.room.DeletedRoomsFold(deletedRooms, onRestore = { viewModel.restoreRoom(it.uid) })
     }
 }
