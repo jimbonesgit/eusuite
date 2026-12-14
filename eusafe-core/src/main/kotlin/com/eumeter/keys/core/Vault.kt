@@ -151,10 +151,21 @@ class VaultState(
 ) {
     val live: List<EntryHistory> get() = entries.filter { !it.deleted }
     val bin: List<EntryHistory> get() = entries.filter { it.deleted }
-    /** What the person keeps and sees as entries: logins and other secrets (not [made], not a site's settings). */
-    val kept: List<EntryHistory> get() = live.filter { it.current.kind != EntryVersion.KIND_MADE && it.current.kind != EntryVersion.KIND_SITE }
+    /** Deleted entries as a person sees them: a forgotten site's settings are not among them ([sites] has its own page). */
+    val binShown: List<EntryHistory> get() = bin.filter { h -> h.versions.none { it.kind == EntryVersion.KIND_SITE } }
+    /**
+     * What the person keeps and sees as entries, of every kind ([Kinds]): not [made], not a site's settings,
+     * and not what is [archived].
+     */
+    val kept: List<EntryHistory> get() = live.filter { it.current.kind != EntryVersion.KIND_MADE && it.current.kind != EntryVersion.KIND_SITE && !it.current.archived }
+    /** Put away by the person: out of the lists and never offered for filling, restorable. Not deleted. */
+    val archived: List<EntryHistory> get() = live.filter { it.current.archived && it.current.kind != EntryVersion.KIND_SITE }
     /** Passwords made for a site and not yet a login ([Made]), newest first. */
-    val made: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_MADE }.sortedByDescending { it.current.at }
+    val made: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_MADE && !it.current.archived }.sortedByDescending { it.current.at }
+    /** THE ONLY ENTRIES EVER OFFERED AT A LOGIN BOX: logins, not archived. No other kind is filled. */
+    val logins: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_LOGIN && !it.current.archived }
+    /** How passwords are made per site ([SiteMemory]), the most recently set first. */
+    val sites: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_SITE }.sortedByDescending { it.current.at }
     fun entry(uid: String): EntryHistory? = entries.firstOrNull { it.uid == uid }
 
     companion object { val EMPTY = VaultState(emptyList(), emptyList(), emptyMap(), 0) }
@@ -297,12 +308,12 @@ class VaultSession(
     }
 
     /** Save a new version; returns the entry's uid. [draft] null = keep content (delete/undelete). */
-    fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false): String {
+    fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false, marks: Marks? = null): String {
         check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
         val id = uid ?: newUid()
         val previous = state.entry(id)?.current
         val seq = (state.maxSeq[deviceId] ?: 0L) + 1
-        val json = Edits.next(previous, id, deviceId, seq, clock(), draft, deleted)
+        val json = Edits.next(previous, id, deviceId, seq, clock(), draft, deleted, marks)
         val bytes = json.toString().toByteArray(Charsets.UTF_8)
         val line = Seal.seal(keys, bytes, random)
         bytes.fill(0)
@@ -340,12 +351,15 @@ class VaultSession(
                 ?: ("imp-" + sha256(item.sourceKey.toByteArray(Charsets.UTF_8)).toHex().take(32))
             var prev = current[uid] ?: state.entry(uid)?.current
             val draft = item.draft.normalized()
-            if (prev != null && EntryDraft.of(prev).normalized() == draft && prev.deleted == item.archived) { unchanged++; continue }
+            // What the source says of favourite, tags and archived (null: it says nothing, and what is here stays).
+            val marks = item.marks?.normalized()
+            if (prev != null && EntryDraft.of(prev).normalized() == draft && prev.deleted == item.deleted &&
+                (marks == null || prev.marks.normalized() == marks)) { unchanged++; continue }
             if (prev == null) {
                 for ((time, old) in item.history) prev = put(Edits.next(prev, uid, deviceId, ++seq, time, draft.copy(password = old), false))
                 added++
             } else updated++
-            put(Edits.next(prev, uid, deviceId, ++seq, now, draft, item.archived))
+            put(Edits.next(prev, uid, deviceId, ++seq, now, draft, item.deleted, marks))
         }
         if (lines.isNotEmpty()) {
             local.appendVaultLines(own, lines)
@@ -353,6 +367,16 @@ class VaultSession(
             state = readLocal()
         }
         return ImportReport(added, updated, unchanged)
+    }
+
+    /**
+     * Favourite, tags, archived: a new version with the same content and the marks [change] gives.
+     * Nothing is written when they are as they were, or for an entry that is not there or is deleted.
+     */
+    fun mark(uid: String, change: (Marks) -> Marks) {
+        val now = state.entry(uid)?.current?.takeIf { !it.deleted } ?: return
+        val next = change(now.marks).normalized()
+        if (next != now.marks.normalized()) save(uid, null, deleted = false, marks = next)
     }
 
     fun delete(uid: String) { save(uid, null, deleted = true) }

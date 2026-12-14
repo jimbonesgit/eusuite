@@ -277,6 +277,15 @@ public class Recover {
             for (int i = h.size() - 1; i >= 0; i--) if (!Boolean.TRUE.equals(h.get(i).get("deleted"))) { cur = h.get(i); break; }
         }
         out.println("## " + (str(cur, "title").isEmpty() ? "(untitled)" : str(cur, "title")) + "   [" + str(cur, "kind") + "]");
+        // how it is organised (2026-12-14): a favourite, its tags, archived (out of the lists, not deleted)
+        if (Boolean.TRUE.equals(cur.get("fav"))) out.println("  favourite: yes");
+        if (Boolean.TRUE.equals(cur.get("archived"))) out.println("  archived: yes");
+        Object tags = cur.get("tags");
+        if (tags instanceof List && !((List<?>) tags).isEmpty()) {
+            StringBuilder t = new StringBuilder();
+            for (Object x : (List<?>) tags) { if (t.length() > 0) t.append(", "); t.append(x); }
+            out.println("  tags: " + t);
+        }
         field(out, "user", str(cur, "user"));
         field(out, "password", str(cur, "password"));
         Object urls = cur.get("urls");

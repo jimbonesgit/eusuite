@@ -15,7 +15,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -158,6 +161,12 @@ sealed interface Route {
     /** eusafe › Protect (backups of the family's apps) and its restore. */
     class Protect(val fromHome: Boolean = false) : Route
     class Restore(val fromHome: Boolean = false) : Route
+    /** Every kind of entry, a door each ([com.eumeter.keys.core.Kinds]). */
+    data object Add : Route
+    /** Password health: reused, weak, old, made and not saved. */
+    class Health(val fromHome: Boolean = true) : Route
+    /** How passwords are made per site, as the person last set it there; Forget. */
+    class Sites(val fromHome: Boolean = false) : Route
 }
 
 @Composable
@@ -197,6 +206,18 @@ fun OpenVault(model: LockModel) {
         }
         else if (wanted == "search" && route !is Route.Edit && route != Route.List) route = Route.List
     }
+    // A Wi-Fi network's QR code, scanned: a new Wi-Fi entry's editor with it filled in, saved only by Save.
+    // Never over an editor that is open: what is typed there stays.
+    val wifi = model.scannedWifi
+    LaunchedEffect(wifi, route) {
+        if (wifi == null) return@LaunchedEffect
+        model.scannedWifi = null
+        when {
+            model.readOnly -> model.fail("This vault was written by a newer eusafe; update eusafe to add to it.")
+            route is Route.Edit -> model.fail("That code is a Wi-Fi network's (${wifi.name}). Save or leave what is open here, then scan it from home: it becomes an entry of its own.")
+            else -> route = Route.Edit(null, com.eumeter.keys.core.Kinds.WIFI, resume = com.eumeter.keys.core.WifiQr.draft(wifi))
+        }
+    }
     val home = { route = Route.List }
     val settings = { route = Route.Settings }
     // WHERE THE PERSON IS IN THE SETTINGS (eu-look EuSettings): kept here, so a flow left from a group's page
@@ -221,6 +242,9 @@ fun OpenVault(model: LockModel) {
         is Route.Restore -> RestorePage(model, back = { route = Route.Protect(r.fromHome) })
         is Route.Import -> ImportPage(model, back = { route = if (r.fromHome) Route.List else Route.Settings })
         Route.Export -> ExportPage(model, back = settings)
+        Route.Add -> AddPage(model, back = home, add = { route = Route.Edit(null, it) })
+        is Route.Health -> HealthPage(model, back = if (r.fromHome) home else settings, open = { route = Route.View(it) })
+        is Route.Sites -> SitesPage(model, back = if (r.fromHome) home else settings)
         Route.PlaceCode -> when {
             batch != null -> PlaceBatchScreen(model, batch, done = { hadBatch = false; model.scannedBatch = null; route = Route.Codes },
                 cancel = { hadBatch = false; model.scannedBatch = null; route = Route.List })
@@ -305,17 +329,30 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     val all = model.vault.kept
     val can = !model.readOnly
     val q = query.trim().lowercase()
-    val made = model.vault.made.filter { q.isEmpty() || it.matches(q) }
-    val found = remember(all, q, r?.recent) { model.byUse(all.filter { q.isEmpty() || it.matches(q) }) }
-    val logins = found.filter { it.current.kind != EntryVersion.KIND_NOTE }
-    val others = found.filter { it.current.kind == EntryVersion.KIND_NOTE }
+    // ONE TAG AT A TIME narrows home to the entries that carry it; a tag nobody carries any more is no filter.
+    val tags = remember(all, r?.recent) { model.tagsInUse() }
+    var tagChosen by remember { mutableStateOf<String?>(null) }
+    val tag = tagChosen?.takeIf { it in tags }
+    val made = model.vault.made.filter { (q.isEmpty() || it.matches(q)) && tag == null }
+    val found = remember(all, q, tag, r?.recent) { model.byUse(all.filter { (q.isEmpty() || it.matches(q)) && (tag == null || tag in it.current.tags) }) }
+    // BY KIND, in the table's own order (what is reached for most first; never by name), the most recently used first
+    // inside. A kind this eusafe does not know (a newer one wrote it) has a list of its own at the end, never among the logins.
+    val byKind = remember(found) { found.groupBy { com.eumeter.keys.core.Kinds.groupOf(it.current) } }
+    val groups = com.eumeter.keys.core.Kinds.ALL.mapNotNull { k -> byKind[k.id]?.let { Triple(k.id, k.many, it) } } +
+        listOfNotNull(byKind[com.eumeter.keys.core.Kinds.OTHER]?.let { Triple(com.eumeter.keys.core.Kinds.OTHER, "From a newer eusafe", it) })
+    val logins = byKind[EntryVersion.KIND_LOGIN].orEmpty()
+    val others = byKind[EntryVersion.KIND_NOTE].orEmpty()
+    val favourites = if (q.isEmpty()) found.filter { it.current.favourite } else emptyList()
     val hasCodes = all.any { Totp.parse(it.current.totp) != null }
+    // PASSWORD HEALTH, worked out here in memory each time the vault changes; a line on home only when it has something to say.
+    val health = remember(model.vault, r?.healthOldYears) { com.eumeter.keys.core.Health.report(model.vault, System.currentTimeMillis(), r?.healthOldYears ?: 0) }
 
     // ---- the keyboard ------------------------------------------------------
     val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var searching by remember { mutableStateOf(false) }
     var lit by remember(q) { mutableStateOf(0) }
-    val rows = logins + others
+    // what the keyboard walks: the rows on screen, in their order (a folded list has none)
+    val rows = groups.filter { q.isNotEmpty() || it.first !in model.foldedKinds }.flatMap { it.third }
     val litUid = if (p.hasKeyboard && searching) rows.getOrNull(lit)?.uid else null
     val keys = LocalKeys.current
     val rowsNow by androidx.compose.runtime.rememberUpdatedState(rows)
@@ -385,6 +422,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             Door(Icons.Outlined.QrCodeScanner, "Add an authenticator code",
                 if (scan != null) "Scan the QR code a site shows for two-step sign-in, or an authenticator app's export." else "The six digits a site asks for after your password: paste its setup key.",
                 enabled = can) { if (scan != null) scan() else go(Route.Codes) }
+            NavRow("Something else", "Wi-Fi, a payment card, a bank account, an identity, a document, a server, a licence, a membership, a password.") { go(Route.Add) }
             if (can) NavRow("Bring in passwords", "From 1Password, Bitwarden or a browser.") { go(Route.Import(fromHome = true)) }
         } else {
             SearchField(query, { query = it }, requester = searchFocus, onFocus = { searching = it })
@@ -393,6 +431,8 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
             if (q.isEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { add(EntryVersion.KIND_LOGIN) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add a login") }
+                    // every other kind, behind one button
+                    OutlinedButton(onClick = { go(Route.Add) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add…") }
                     OutlinedButton(onClick = { go(Route.Codes) }) { IconLabel(Icons.Outlined.Timer, "Codes") }
                     if (scan != null) OutlinedButton(onClick = scan, enabled = can) { IconLabel(Icons.Outlined.QrCodeScanner, "Scan a code") }
                 }
@@ -410,17 +450,33 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                     }
                 }
             }
+            // TAGS: the ones in use, the most used first; a tap narrows home to it, a second tap lets go.
+            if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                tags.forEach { t -> FilterChip(selected = t == tag, onClick = { tagChosen = if (t == tag) null else t }, label = { Label(t) }) }
+            }
+            // The person's own doing, so plain: no count in the accent, and nothing at all when there is nothing to say.
+            if (q.isEmpty() && tag == null && health.anything) NavRow("Password health", health.line) {
+                model.launch { if (model.confirmSecret()) go(Route.Health()) }
+            }
             if (found.isEmpty() && made.isEmpty()) {
-                Hint("Nothing matches \"$query\". The search looks in names, usernames, websites, notes and extra fields.")
+                if (q.isEmpty()) Hint("Nothing here carries the tag \"$tag\".")
+                else Hint("Nothing matches \"$query\"" + (if (tag != null) " under the tag \"$tag\"" else "") +
+                    ". The search looks in names, kinds, tags, usernames, websites, notes and the names and shown values of fields; never inside a password or a hidden field.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { query = "" }) { Label("Clear the search") }
+                    FilledTonalButton(onClick = { query = ""; tagChosen = null }) { Label(if (q.isEmpty()) "Show everything" else "Clear the search") }
                     if (can) TextButton(onClick = { add(EntryVersion.KIND_LOGIN) }) { IconLabel(Icons.Outlined.Add, "Add a login") }
                 }
             }
-            if (logins.isNotEmpty()) Group("Logins", logins, q.isNotEmpty(), model, litUid, open) {}
-            if (others.isNotEmpty()) Group("Other things kept safe", others, q.isNotEmpty(), model, litUid, open) {
-                TextButton(onClick = { add(EntryVersion.KIND_NOTE) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add") }
-            } else if (q.isEmpty()) Door(Icons.Outlined.Shield, "Keep something safe", "A recovery code, a PIN, a card number.", enabled = can) { add(EntryVersion.KIND_NOTE) }
+            // FAVOURITES first, when there are any: the same rows, a shorter way to them (each is in its kind's list too).
+            if (favourites.isNotEmpty()) Group("favourites", "Favourites", favourites, false, model, null, open) {}
+            groups.forEach { (id, title, entries) ->
+                Group(id, title, entries, q.isNotEmpty(), model, litUid, open) {
+                    // a list's own door: one more of this kind (logins have theirs above; an unknown kind has none)
+                    if (id != EntryVersion.KIND_LOGIN && id != com.eumeter.keys.core.Kinds.OTHER)
+                        TextButton(onClick = { add(id) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add") }
+                }
+            }
+            if (others.isEmpty() && q.isEmpty() && tag == null) Door(Icons.Outlined.Shield, "Keep something safe", "A recovery code, a PIN, a card number.", enabled = can) { add(EntryVersion.KIND_NOTE) }
             if (!hasCodes && q.isEmpty() && scan == null) Hint("Authenticator codes: open a login, Edit, and paste the setup key the site gives. They then show under Codes.")
         }
         // MADE, NOT YET SAVED (2026-12-14): every suggested password is held from the moment it was filled or copied.
@@ -430,7 +486,15 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { made.forEach { EntryRow(it, model) { open(it.uid) } } }
             }
         }
-        val bin = model.vault.bin.filter { q.isEmpty() || it.matches(q) }
+        // ARCHIVED: put away by the person. Out of the lists above and never offered for filling; a row away, restorable.
+        val archived = model.vault.archived.filter { (q.isEmpty() || it.matches(q)) && (tag == null || tag in it.current.tags) }
+        if (archived.isNotEmpty()) androidx.compose.runtime.key("archived", q.isNotEmpty()) {
+            Fold("Archived (${archived.size})", "Out of your lists and never filled in. Open one to put it back.", startOpen = q.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { model.byUse(archived).forEach { EntryRow(it, model, false, copies = false) { open(it.uid) } } }
+            }
+        }
+        // (a site's forgotten password settings are no entry of the person's: Settings › This vault has their page)
+        val bin = model.vault.binShown.filter { (q.isEmpty() || it.matches(q)) && tag == null }
         if (bin.isNotEmpty()) Fold("Deleted (${bin.size})", "Kept, and can be restored.") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { bin.forEach { EntryRow(it, model, false, copies = false) { open(it.uid) } } }
         }
@@ -439,13 +503,21 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     }
 }
 
-/** One door's entries under its head; a long group shows its first few, the rest behind "Show all". */
+/**
+ * One kind's entries under its head; a long list shows its first few, the rest behind "Show all". A tap on the head
+ * folds the list shut and open again ([LockModel.foldedKinds]: as it was left, until eusafe closes); a search opens all.
+ */
 @Composable
-private fun Group(title: String, entries: List<EntryHistory>, searching: Boolean, model: LockModel, litUid: String?, open: (String) -> Unit,
+private fun Group(id: String, title: String, entries: List<EntryHistory>, searching: Boolean, model: LockModel, litUid: String?, open: (String) -> Unit,
                   tools: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     var showAll by remember { mutableStateOf(false) }
+    val folded = !searching && id in model.foldedKinds
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ListHead(title, tools)
+        ListHead(if (folded || entries.size > GROUP_PREVIEW + 1) "$title (${entries.size})" else title,
+            onClick = if (searching) null else ({ model.foldedKinds = if (folded) model.foldedKinds - id else model.foldedKinds + id }), folded = folded.takeIf { !searching }) {
+            if (!folded) tools()
+        }
+        if (folded) return@Column
         val shown = if (searching || showAll || entries.size <= GROUP_PREVIEW + 1) entries else entries.take(GROUP_PREVIEW)
         shown.forEach { EntryRow(it, model, it.uid == litUid) { open(it.uid) } }
         if (shown.size < entries.size) TextButton(onClick = { showAll = true }) { Label("Show all ${entries.size}") }
@@ -458,12 +530,7 @@ private fun Group(title: String, entries: List<EntryHistory>, searching: Boolean
  * names and shown values. Never a password or a hidden field's value: a row
  * appearing as a secret is typed would say what the secret is.
  */
-internal fun EntryHistory.matches(q: String): Boolean {
-    val c = current
-    return c.title.lowercase().contains(q) || c.user.lowercase().contains(q) || c.urls.any { it.lowercase().contains(q) } ||
-        c.notes.lowercase().contains(q) ||
-        c.fields.any { it.name.lowercase().contains(q) || (!it.hidden && it.value.lowercase().contains(q)) }
-}
+internal fun EntryHistory.matches(q: String): Boolean = com.eumeter.keys.core.Kinds.matches(current, q)
 
 /**
  * One entry on a list. A tap opens it; a login's username and password are
@@ -478,10 +545,21 @@ internal fun EntryRow(h: EntryHistory, model: LockModel? = null, lit: Boolean = 
         .background(if (lit) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
         .clickable(onClick = onClick).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-            Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // a favourite's star, small and plain: it is the person's own mark, not news
+                if (c.favourite) {
+                    Icon(Icons.Filled.Star, contentDescription = "Favourite", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(5.dp))
+                }
+                Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            val tabled = com.eumeter.keys.core.Kinds.isTabled(c.kind)
             val sub = when {
                 c.kind == EntryVersion.KIND_NOTE -> ""
                 c.kind == EntryVersion.KIND_MADE -> "Made " + madeWhen(c.at)
+                // a kind of the table: its own line, and an expiry that is near or past, said plainly
+                tabled -> listOfNotNull(com.eumeter.keys.core.Kinds.rowLine(c).takeIf { it.isNotBlank() },
+                    com.eumeter.keys.core.Kinds.expiry(c, java.time.LocalDate.now())?.short).joinToString("  · ")
                 c.user.isNotBlank() -> c.user
                 else -> c.urls.firstOrNull().orEmpty()
             } + if (c.totp.isNotBlank()) "  · code" else ""
@@ -489,7 +567,7 @@ internal fun EntryRow(h: EntryHistory, model: LockModel? = null, lit: Boolean = 
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (model != null && copies && c.kind != EntryVersion.KIND_NOTE) {
-            if (c.user.isNotBlank()) RowCopy("User", "Copy the username") { model.used(h.uid); model.copy(c.user, sensitive = false, what = "Username copied") }
+            if (c.user.isNotBlank() && (!tabledKind(c.kind) || com.eumeter.keys.core.Kinds.of(c.kind)?.has(com.eumeter.keys.core.Kinds.Slot.USER) == true)) RowCopy("User", "Copy the username") { model.used(h.uid); model.copy(c.user, sensitive = false, what = "Username copied") }
             if (c.password.isNotBlank()) RowCopy("Password", "Copy the password") {
                 model.launch { if (model.confirmSecret()) { model.used(h.uid); model.copy(c.password, sensitive = true, what = "Password copied") } }
             }
@@ -524,7 +602,7 @@ fun CodesScreen(model: LockModel, back: () -> Unit, open: (String) -> Unit) {
     val scan = model.platform.codeScanner { model.offerCode(it) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; delay(1000) } }
-    val entries = model.vault.live
+    val entries = model.vault.kept
     val withCode = remember(entries, model.record?.recent) { model.byUse(entries).mapNotNull { h -> Totp.parse(h.current.totp)?.let { h to it } } }
     val can = !model.readOnly
     Page("Codes", onBack = back) {
@@ -568,7 +646,7 @@ fun PlaceCodeScreen(model: LockModel, key: OtpScan.Result.Key, into: (uid: Strin
         if (model.readOnly) { Warning("This vault was written by a newer eusafe; update eusafe to add to it."); return@Page }
         Hint("Which login does it belong to? Nothing is saved until you press Save there.")
         FilledTonalButton(onClick = { into(null) }, modifier = Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Add, "New login") }
-        val logins = model.vault.live.filter { it.current.kind == EntryVersion.KIND_LOGIN }
+        val logins = model.vault.logins
         if (logins.isNotEmpty()) {
             SearchField(query, { query = it }, "Or an existing login")
             val q = query.trim().lowercase()
@@ -635,6 +713,11 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
         onDispose { if (keys.page === door) keys.page = null }
     }
     Page(c.title.ifBlank { "(no name)" }, onBack = back, actions = {
+        val organised = c.kind != EntryVersion.KIND_MADE && c.kind != EntryVersion.KIND_SITE
+        if (!h.deleted && !model.readOnly && organised)
+            IconAction(if (c.favourite) Icons.Filled.Star else Icons.Outlined.StarBorder, if (c.favourite) "Favourite: take the star off" else "Make it a favourite",
+                onClick = { model.mark(uid) { it.copy(favourite = !it.favourite) } },
+                tint = if (c.favourite) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
         if (!h.deleted && !model.readOnly) {
             // The editor shows everything the entry holds: the same check as showing a password.
             IconAction(Icons.Outlined.Edit, "Edit", onClick = { model.launch { if (model.confirmSecret()) edit(c.kind) } })
@@ -645,20 +728,30 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
             Warning("Deleted. Every version is still kept. Restore brings it back.")
             FilledTonalButton(onClick = { model.undelete(uid) }, enabled = !model.readOnly) { Label("Restore") }
         }
+        if (!h.deleted && c.archived) {
+            Warning("Archived. It is out of your lists and is never offered for filling. Nothing of it is gone.")
+            FilledTonalButton(onClick = { model.archive(uid, false) }, enabled = !model.readOnly) { IconLabel(Icons.Outlined.Unarchive, "Put back") }
+        }
         val shown = if (h.deleted) h.versions.lastOrNull { !it.deleted } ?: c else c
+        val kind = com.eumeter.keys.core.Kinds.of(shown.kind)?.takeIf { tabledKind(it.id) }
         // A password eusafe made here and holds: said as what it is, with the one thing left to do.
         if (shown.kind == EntryVersion.KIND_MADE) {
             Hint("Made for ${shown.title.ifBlank { "a site" }}, ${madeWhen(shown.at)}. Kept since it was filled or copied; not yet a login." +
                 (if (com.eumeter.keys.core.Made.earlier(h).isNotEmpty()) " The ones made before it are in its history." else ""))
             if (!h.deleted && !model.readOnly) FilledTonalButton(onClick = { model.launch { if (model.confirmSecret()) edit(EntryVersion.KIND_LOGIN) } }) { Label("Save as a login") }
         }
+        // A kind of the table (Wi-Fi, a card, an identity …): its fields as the table names them, then whatever else the line holds.
+        if (kind != null) KindRows(model, kind, shown)
+        else {
         if (shown.user.isNotBlank()) ValueRow(model, "Username", shown.user, secret = false)
         if (shown.password.isNotBlank()) ValueRow(model, "Password", shown.password, secret = true)
         Totp.parse(shown.totp)?.let { TotpRow(model, it) }
         shown.urls.forEach { ValueRow(model, "Website", it, secret = false) }
         shown.fields.forEach { ValueRow(model, it.name.ifBlank { "Field" }, it.value, secret = it.hidden) }
+        }
         // A secret that is not a login is its text: hidden until asked for, like a password.
-        if (shown.kind == EntryVersion.KIND_NOTE) {
+        if (kind != null) Unit
+        else if (shown.kind == EntryVersion.KIND_NOTE) {
             if (shown.notes.isNotBlank()) ValueRow(model, "Secret", shown.notes, secret = true)
         } else if (shown.notes.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -669,6 +762,8 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
         }
         if (model.platform.hasKeyboard && (shown.user.isNotBlank() || shown.password.isNotBlank()))
             Text("Ctrl+B copies the username · Ctrl+Shift+C the password · Esc goes back", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // how it is organised: its tags, and putting it away
+        if (!h.deleted && organisedKind(c.kind)) OrganiseRows(model, h)
         HistorySection(model, h)
     }
     if (askDelete) AlertDialog(
@@ -685,21 +780,22 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
  * eye is pressed; showing or copying it asks [LockModel.confirmSecret] first.
  */
 @Composable
-fun ValueRow(model: LockModel, label: String, value: String, secret: Boolean) {
+fun ValueRow(model: LockModel, label: String, value: String, secret: Boolean, shownAs: String = value, copied: String = value) {
     var show by remember(value) { mutableStateOf(!secret) }
     Column(Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                if (show) SelectionContainer { Text(value, fontFamily = if (secret) FontFamily.Monospace else null) }
+                // [shownAs]: the value as it reads best (a card number in fours); [copied]: as a box takes it
+                if (show) SelectionContainer { Text(shownAs, fontFamily = if (secret) FontFamily.Monospace else null) }
                 else Text("••••••••••", fontFamily = FontFamily.Monospace)
             }
             if (secret) IconAction(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (show) "Hide" else "Show", onClick = {
                 if (show) show = false else model.launch { if (model.confirmSecret()) show = true }
             })
             IconAction(Icons.Outlined.ContentCopy, "Copy", onClick = {
-                if (!secret) model.copy(value, sensitive = false)
-                else model.launch { if (model.confirmSecret()) model.copy(value, sensitive = true) }
+                if (!secret) model.copy(copied, sensitive = false)
+                else model.launch { if (model.confirmSecret()) model.copy(copied, sensitive = true) }
             })
         }
     }
@@ -779,12 +875,16 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
     var shownFields by remember { mutableStateOf(emptySet<Int>()) }
     var generating by remember { mutableStateOf(false) }
     val isNote = start.kind == EntryVersion.KIND_NOTE
+    // A kind of the table (Wi-Fi, a card, an identity …): its fields come from the table; a login and the other
+    // secret keep the editor they had.
+    val kindDef = com.eumeter.keys.core.Kinds.of(start.kind)?.takeIf { tabledKind(it.id) }
+    val isLogin = !isNote && kindDef == null
 
     // A key scanned from here (or handed over by the phone's scanner meanwhile) lands in this login.
-    val scan = if (isNote) null else model.platform.codeScanner { model.offerCode(it) }
+    val scan = if (!isLogin) null else model.platform.codeScanner { model.offerCode(it) }
     val scanned = model.scannedCode
     LaunchedEffect(scanned) {
-        if (scanned != null && !isNote) {
+        if (scanned != null && isLogin) {
             totp = scanned.text
             if (title.isBlank()) title = scanned.title
             if (user.isBlank()) user = scanned.account
@@ -816,15 +916,38 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         onDispose { model.editorGone(now) }
     }
 
-    val canSave = !model.busy && !model.readOnly && (title.isNotBlank() || password.isNotBlank() || notes.isNotBlank() || totp.isNotBlank())
-    val saveNow = { model.save(uid, EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields)) { close(it) } }
+    val canSave = !model.busy && !model.readOnly && (title.isNotBlank() || password.isNotBlank() || notes.isNotBlank() || totp.isNotBlank() ||
+        (kindDef != null && (user.isNotBlank() || fields.any { it.value.isNotBlank() })))
+    // a kind of the table is saved as the table has it: named after its naming field when no name was typed, its hidden fields hidden
+    val saveNow = { model.save(uid, com.eumeter.keys.core.Kinds.finished(EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields))) { close(it) } }
     // Save is in the bar, always in reach (2026-11-22: it was the last thing on a long scrolling form), and at the end too.
-    Page(if (uid == null) (if (isNote) "Keep something safe" else "New login") else if (fromMade) "Save as a login" else "Edit", onBack = leave, actions = {
+    Page(if (uid == null) (if (isNote) "Keep something safe" else kindDef?.one ?: "New login") else if (fromMade) "Save as a login" else "Edit", onBack = leave, actions = {
         FilledTonalButton(onClick = saveNow, enabled = canSave, modifier = Modifier.padding(end = 8.dp)) { Label("Save") }
     }) {
         if (model.readOnly) Warning("This vault was written by a newer eusafe. Nothing can be saved until eusafe is updated.")
         com.eumeter.look.EuOutlinedTextField(title, { title = it }, label = { Label(if (isNote) "What it is" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        if (!isNote) {
+        if (kindDef != null) {
+            if (uid == null && kindDef.nameFrom != null) Hint("Left empty, the name is taken from \"${kindDef.nameFrom}\".")
+            KindFields(model, kindDef,
+                value = { f -> when (f.slot) {
+                    com.eumeter.keys.core.Kinds.Slot.USER -> user; com.eumeter.keys.core.Kinds.Slot.PASSWORD -> password
+                    com.eumeter.keys.core.Kinds.Slot.URLS -> urls; com.eumeter.keys.core.Kinds.Slot.NOTES -> notes
+                    com.eumeter.keys.core.Kinds.Slot.TOTP -> totp
+                    com.eumeter.keys.core.Kinds.Slot.FIELD -> fields.firstOrNull { it.name == f.name }?.value.orEmpty()
+                } },
+                onChange = { f, v -> when (f.slot) {
+                    com.eumeter.keys.core.Kinds.Slot.USER -> user = v; com.eumeter.keys.core.Kinds.Slot.PASSWORD -> password = v
+                    com.eumeter.keys.core.Kinds.Slot.URLS -> urls = v; com.eumeter.keys.core.Kinds.Slot.NOTES -> notes = v
+                    com.eumeter.keys.core.Kinds.Slot.TOTP -> totp = v
+                    com.eumeter.keys.core.Kinds.Slot.FIELD -> {
+                        // "More fields" below keeps its eyes by position: they follow when a field of the kind comes or goes above them
+                        val before = fields
+                        fields = com.eumeter.keys.core.Kinds.withField(fields, kindDef, f, v)
+                        if (fields.size != before.size) shownFields = shownFields.mapNotNull { i -> before.getOrNull(i)?.let { old -> fields.indexOfFirst { it === old }.takeIf { it >= 0 } } }.toSet()
+                    }
+                } },
+                startShown = uid == null && resume == null, onGenerate = { generating = true })
+        } else if (!isNote) {
             com.eumeter.look.EuOutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             com.eumeter.look.EuOutlinedTextField(password, { password = it }, label = { Label("Password") }, singleLine = true,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -852,13 +975,16 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
             })
         }
         // The other secret's text is the stored "notes" field (the kind's stored value stays "note").
-        if (isNote) {
+        if (kindDef != null) Unit
+        else if (isNote) {
             com.eumeter.look.EuOutlinedTextField(notes, { notes = it }, label = { Label("The secret") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace))
             Hint("A recovery code, a PIN, a card number, a key. It is hidden until you ask to see it.")
         } else com.eumeter.look.EuOutlinedTextField(notes, { notes = it }, label = { Label("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
         Text("More fields", style = MaterialTheme.typography.labelLarge)
         fields.forEachIndexed { i, f ->
+            // a field of the kind has its box above; here are the entry's other fields
+            if (kindDef != null && f.name in kindDef.fieldNames && fields.indexOfFirst { it.name == f.name } == i) return@forEachIndexed
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(8.dp)) {
                 com.eumeter.look.EuOutlinedTextField(f.name, { v -> fields = fields.toMutableList().also { it[i] = f.copy(name = v) } },
                     label = { Label("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())

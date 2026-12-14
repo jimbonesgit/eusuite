@@ -28,13 +28,28 @@ object Export {
     val COLUMNS = listOf("name", "url", "username", "password", "totp", "notes", "type")
 
     /** Column names [Import.csv] would read as something other than a plain extra field. */
-    private val TAKEN = setOf("archived", "favorite", "favourite", "reprompt")
+    private val TAKEN = setOf("archived", "favorite", "favourite", "reprompt", MARK_FAVOURITE, MARK_TAGS, MARK_ARCHIVED)
+
+    /**
+     * eusafe's own columns for how an entry is organised, written only when some entry has the mark. Named so that
+     * no other manager's column is mistaken for them: there "archived", "favorite" and "tags" keep the meaning
+     * [Import.csv] always gave them.
+     */
+    const val MARK_FAVOURITE = "eusafe favourite"
+    const val MARK_TAGS = "eusafe tags"
+    const val MARK_ARCHIVED = "eusafe archived"
 
     /**
      * The current version of each entry as CSV (RFC 4180). Extra fields get a
      * column each, named by the field, after the fixed ones — a CSV column
      * can't say "hidden", so that mark is lost on the way back in (the sealed
-     * export keeps it).
+     * export keeps it; for the fields of a kind eusafe knows, [Import.csv] puts
+     * it back from [Kinds]).
+     *
+     * Every kind is a row: "type" says which ([Kinds] ids; a made password is
+     * a "login" row, as it always was), and the kind's own fields are columns
+     * like any extra field. WHAT A CSV DROPS: which fields were hidden, older
+     * passwords, deleted entries, a site's password settings.
      */
     fun csv(entries: List<EntryVersion>): String {
         // A column per field name, as many times as the entry that repeats the name most.
@@ -48,13 +63,22 @@ object Export {
             }
         }
         val out = StringBuilder()
-        out.append((COLUMNS + extra).joinToString(",") { cell(it) }).append("\r\n")
+        val marks = listOfNotNull(
+            MARK_FAVOURITE.takeIf { entries.any { it.favourite } }, MARK_TAGS.takeIf { entries.any { it.tags.isNotEmpty() } },
+            MARK_ARCHIVED.takeIf { entries.any { it.archived } },
+        )
+        out.append((COLUMNS + extra + marks).joinToString(",") { cell(it) }).append("\r\n")
         for (e in entries) {
             val row = ArrayList<String>()
             row += e.title; row += e.urls.joinToString(" "); row += e.user; row += e.password; row += e.totp; row += e.notes
-            row += if (e.kind == EntryVersion.KIND_NOTE) "note" else "login"
+            row += if (Kinds.isTabled(e.kind) || e.kind == EntryVersion.KIND_NOTE) e.kind else "login"
             val left = e.fields.groupBy { columnOf(it.name) }.mapValues { it.value.toMutableList() }
             for (name in extra) row += left[name]?.removeFirstOrNull()?.value.orEmpty()
+            for (m in marks) row += when (m) {
+                MARK_FAVOURITE -> if (e.favourite) "yes" else ""
+                MARK_TAGS -> e.tags.joinToString("\n")
+                else -> if (e.archived) "yes" else ""
+            }
             out.append(row.joinToString(",") { cell(it) }).append("\r\n")
         }
         return out.toString()
@@ -77,6 +101,7 @@ object Export {
                 .put("uid", h.uid).put("deleted", h.deleted).put("kind", c.kind).put("title", c.title).put("user", c.user)
                 .put("password", c.password).put("urls", JSONArray(c.urls)).put("notes", c.notes).put("totp", c.totp)
                 .put("fields", JSONArray(c.fields.map { JSONObject().put("name", it.name).put("value", it.value).put("hidden", it.hidden) }))
+                .put("fav", c.favourite).put("tags", JSONArray(c.tags)).put("archived", c.archived)
                 .put("history", JSONArray(older.map { JSONObject().put("at", it.at).put("password", it.password) })))
         }
         val plain = JSONObject().put("entries", list).toString().toByteArray(Charsets.UTF_8)
@@ -110,7 +135,10 @@ object Export {
             Import.Item(
                 sourceKey = KEY_PREFIX + e.optString("uid"), draft = draft, archived = e.optBoolean("deleted", false),
                 history = e.optJSONArray("history")?.let { h -> List(h.length()) { h.optJSONObject(it) }.filterNotNull().map { it.optLong("at") to it.optString("password") } }.orEmpty(),
-                category = if (draft.kind == EntryVersion.KIND_NOTE) "Kept safe" else "Login",
+                category = Kinds.of(draft.kind)?.takeIf { Kinds.isTabled(it.id) }?.one ?: if (draft.kind == EntryVersion.KIND_NOTE) "Kept safe" else "Login",
+                // An export from before favourites, tags and the archive says nothing of them: what is here stays.
+                marks = if (!e.has("fav") && !e.has("tags") && !e.has("archived")) null else Marks(
+                    e.optBoolean("fav", false), e.optJSONArray("tags")?.let { t -> List(t.length()) { t.optString(it) } }.orEmpty(), e.optBoolean("archived", false)),
             )
         }
         return Import.Batch("eusafe export", items, emptyList())

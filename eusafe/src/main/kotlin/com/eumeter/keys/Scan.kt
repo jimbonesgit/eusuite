@@ -121,6 +121,9 @@ fun rememberCodeScanner(ctx: Context, errand: () -> Unit, say: (String) -> Unit,
                         .onFailure { say("The phone's scanner didn't open.") }
                 }) { IconLabel(Icons.Outlined.QrCodeScanner, "The phone's scanner") }
                 Hint("The QR code a site shows when you switch on two-step sign-in, or an authenticator app's export code (Google Authenticator: Transfer accounts).")
+                // 2026-12-14: the same reader takes a network's "join" code (the camera, a picture, a scanner app; the
+                // phone's own scanner joins the network itself and hands eusafe nothing)
+                Hint("A Wi-Fi network's join code is read too, from the camera, a picture or a scanner app: it becomes a new Wi-Fi entry. eusafe never reads the networks this phone has saved.")
                 Hint("A picture is read on this phone and deleted at once; eusafe has no camera access of its own and no internet." +
                     (if (own != null) " The phone's scanner shows the code's link: open it with eusafe." else ""))
             }

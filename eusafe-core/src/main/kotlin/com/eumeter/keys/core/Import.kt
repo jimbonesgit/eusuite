@@ -30,12 +30,20 @@ object Import {
         /** Stable within its source: re-importing the same item finds the same entry. */
         val sourceKey: String,
         val draft: EntryDraft,
+        /** Archived or in the bin where it came from: it arrives deleted (restorable). */
         val archived: Boolean = false,
         /** Older passwords, oldest first, with when they stopped being current (ms). */
         val history: List<Pair<Long, String>> = emptyList(),
         /** What it was in the source ("Login", "Credit Card" …), for the preview. */
         val category: String,
-    )
+        /**
+         * Favourite, tags and eusafe's own archive, where the source is eusafe itself and says so
+         * ([Export]); null: the source says nothing, and an entry that is already here keeps its own.
+         */
+        val marks: Marks? = null,
+    ) {
+        val deleted: Boolean get() = archived
+    }
 
     class Batch(val source: String, val items: List<Item>, val warnings: List<String>) {
         val byCategory: Map<String, Int> get() = items.groupingBy { it.category }.eachCount()
@@ -227,7 +235,11 @@ object Import {
             "this doesn't look like a password export (no password, username or notes column)"
         }
         val userCol = if (iUser >= 0) iUser else iEmail
-        val used = setOf(iTitle, iUrl, userCol, iPass, iTotp, iNotes, iArch, iType)
+        // eusafe's own columns ([Export.csv]): how the entry is organised
+        val iFav = header.indexOf(Export.MARK_FAVOURITE); val iTags = header.indexOf(Export.MARK_TAGS); val iPut = header.indexOf(Export.MARK_ARCHIVED)
+        val hasMarks = iFav >= 0 || iTags >= 0 || iPut >= 0
+        val yes = setOf("yes", "true", "1")
+        val used = setOf(iTitle, iUrl, userCol, iPass, iTotp, iNotes, iArch, iType, iFav, iTags, iPut)
         val is1P = header.take(9) == listOf("title", "url", "username", "password", "otpauth", "favorite", "archived", "tags", "notes")
         val seen = HashMap<String, Int>()
         val items = rows.drop(1).map { r ->
@@ -236,9 +248,14 @@ object Import {
             val extra = header.indices
                 .filter { i -> i !in used && at(i).isNotBlank() && !(header[i] in FLAGS && at(i).trim().lowercase() in setOf("false", "0", "no")) }
                 .map { i -> EntryVersion.Field(rows.first()[i].trim(), at(i), header[i].let { h -> "pass" in h || "secret" in h || "pin" in h || "cvv" in h }) }
-            val type = at(iType).lowercase()
+            val type = at(iType).trim().lowercase()
             val title = at(iTitle).ifBlank { hostOf(url) ?: "" }
-            val draft = EntryDraft(
+            // A kind eusafe knows, named in the type column (its own export): the row is that kind, its columns the kind's fields.
+            val tabled = Kinds.of(type)?.takeIf { Kinds.isTabled(it.id) }
+            val draft = if (tabled != null) Kinds.finished(EntryDraft(
+                kind = tabled.id, title = at(iTitle), user = at(userCol), password = at(iPass),
+                urls = url.split(Regex("[,\\s]+")).filter { it.isNotBlank() }, notes = at(iNotes), totp = at(iTotp), fields = extra,
+            )) else EntryDraft(
                 kind = if (type == "note" || type == "securenote" || (at(iPass).isBlank() && at(userCol).isBlank() && at(iNotes).isNotBlank())) EntryVersion.KIND_NOTE else EntryVersion.KIND_LOGIN,
                 title = title, user = at(userCol), password = at(iPass),
                 urls = url.split(Regex("[,\\s]+")).filter { it.isNotBlank() },
@@ -252,7 +269,9 @@ object Import {
                 sourceKey = "csv:$base" + if (nth > 1) "#$nth" else "",
                 draft = draft,
                 archived = at(iArch).trim().lowercase() in setOf("true", "1", "yes"),
-                category = if (draft.kind == EntryVersion.KIND_NOTE) "Other secret" else "Login",
+                category = tabled?.one ?: if (draft.kind == EntryVersion.KIND_NOTE) "Other secret" else "Login",
+                marks = if (!hasMarks) null else Marks(
+                    at(iFav).trim().lowercase() in yes, at(iTags).split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() }, at(iPut).trim().lowercase() in yes),
             )
         }
         return Batch(if (is1P) "1Password (CSV)" else "CSV", items, emptyList())

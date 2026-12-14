@@ -615,8 +615,8 @@ sheet and service are compiled and their rules unit-tested
 (`ClassifierTest`); **not run on a phone**. Not yet seen in eubrowser on a
 real screen.
 
-Not built: a page in eusafe listing the sites whose settings are remembered
-(they are changed at the box); suggestions in eubrowser for Android beyond
+The page in eusafe listing the sites whose settings are remembered was built
+2026-12-14 (§14.4). Not built: suggestions in eubrowser for Android beyond
 Android's autofill; passphrases as suggestions.
 
 **Added 2026-12-14 — eubrowser's own password manager stands down** (Jim:
@@ -661,10 +661,10 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 |---|---|---|
 | Logins, one-time codes, secure notes | Built | |
 | Password made at the box, adjusted there, never lost | Built 2026-12-14 (§13) | |
-| Other kinds: Wi-Fi, payment card, identity (name, address, phone), bank account, passport / licence / ID, server or SSH login, software licence, membership, a plain password | Only as a login or note with extra fields | **Stage 1.** Each kind is a named set of fields over the SAME entry line (`kind` + `fields`), so nothing about the sealed format changes and an older eusafe keeps every field. Wi-Fi shows a QR to join. |
-| One list of everything, by kind, favourites, tags, archive | Search and folds | **Stage 1.** Favourites, tags, a fold per kind, most recently used first (never alphabetical as the way in). |
-| A page for what is remembered per site | None | **Stage 1.** |
-| Password health: reused, weak, old | None | **Stage 1**, on the device, no network. |
+| Other kinds: Wi-Fi, payment card, identity (name, address, phone), bank account, passport / licence / ID, server or SSH login, software licence, membership, a plain password | Built 2026-12-14 (§14.4) | Each kind is a named set of fields over the SAME entry line (`kind` + `fields`), so nothing about the sealed format changes and an older eusafe keeps every field. Wi-Fi shows a QR to join. |
+| One list of everything, by kind, favourites, tags, archive | Built 2026-12-14 (§14.4) | Favourites, tags, a fold per kind, most recently used first (never alphabetical as the way in). |
+| A page for what is remembered per site | Built 2026-12-14 (§14.4) | |
+| Password health: reused, weak, old | Built 2026-12-14 (§14.4) | On the device, no network. |
 | Known-breach check | None: eusafe has no internet | **Jim's call.** It needs a network (the k-anonymity range query sends 5 characters of a hash). Possible only through an app that has internet, asked each time or never. |
 | Files attached to an entry, documents | None | Stage 4: each file sealed in the vault's chunk format beside the lines. |
 | Bringing passwords in | CSV from browsers and other managers | Stage 3: the managers' own export files (1Password .1pux, Bitwarden JSON, KeePass XML/KDBX) so kinds, codes and notes arrive whole. |
@@ -678,7 +678,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 
 ### 14.2 Order of work
 
-1. **Kinds, organising, the per-site page, health.**
+1. **Kinds, organising, the per-site page, health.** Built 2026-12-14 (§14.4).
 2. **The hardening suite** (§14.3), before any further feature.
 3. Imports from the managers' own files; the recovery sheet.
 4. Attachments.
@@ -730,3 +730,105 @@ build and parts we cannot.
 - Weeks of real use by people. Proposed: Jim first, with his existing
   manager kept beside it and eusafe's export checked against it; then a few
   people who are told plainly what has and has not been checked.
+
+### 14.4 Added 2026-12-14 — kinds, organising, the per-site page, health (stage 1)
+
+Nothing about the sealed format, the keys, the file names or the way a line
+is written changed. Everything below is new values and new optional keys
+inside the entry line that was already there.
+
+**Kinds.** One table, `Kinds` in eusafe-core, says what each kind is: its
+fields in order, which are hidden, how each is typed and shown, which one
+names the entry. The editor, the entry's page, the row on home, search,
+export and import all read that table; no kind has a screen of its own.
+The kinds, in the order home shows them: login, Wi-Fi network, payment card,
+bank account, identity, document or ID, server, software licence, membership,
+password, other secret (the old note). A field lives either in one of the
+line's own slots (username, password, addresses, notes) or in the `fields`
+array under its name, so an eusafe from before today reads every one of them
+as an entry with extra fields and writes them all back after an edit
+(`KindsTest.anOlderEusafeKeepsEveryFieldKindAndMarkThroughItsEdits`). Hidden fields show as
+dots with Show and Copy, through the clipboard path that clears itself. A card
+number is shown in groups and copied without the spaces; an expiry within 60
+days or already past is said on the row and on the page. A Wi-Fi entry has
+"Show the code to join", a deliberate tap, which draws the standard join code
+(`WIFI:T:…;S:…;P:…;H:…;;`, the five special characters escaped; `WifiQr`).
+eusafe does not read the networks a device has saved and asks for no
+permission. The scanner that took one-time-code keys also takes a Wi-Fi join
+code and opens a new Wi-Fi entry with it, saved only when Save is pressed.
+The desktop gained the ZXing core library to draw the code (the phone had it;
+its `QrPicture` only reads).
+
+**Organising.** Three optional keys in the entry line: `fav`, `tags`,
+`archived`. They ride the whole-entry rule already there: the newest version
+of an entry wins on every device, so a star set on one device and a tag set
+on another at the same moment end as whichever was later, not as both. Home
+lists by kind in folds, in the fixed order above, most recently used first
+inside each; a Favourites fold on top when there are any; tag chips to
+filter when any tag exists. Which folds are closed is kept while eusafe is
+open and not stored. Search reads names, usernames, addresses, tags, the
+kind's and the fields' names and the values of fields that are not hidden;
+it never reads a hidden value. Archive asks first, takes the entry out of
+home, search and filling, and keeps it under Archived at the foot of home,
+where "Put back" restores it. Deleted is separate and unchanged.
+
+**Remembered per site.** Settings → This vault → Remembered per site: each
+site with the length and character sets kept for it, and Forget. Forgotten
+ones stay in a fold with "Remember again", as deleted entries stay in the bin. `site`
+and `made` entries appear in no list of logins anywhere (`VaultState.logins`
+is the one list filling reads).
+
+**Password health.** One page (home shows a plain line for it only when there
+is something to say; Settings → This vault always has it), behind the same
+re-check as showing a secret. All of it is worked out in memory when the page
+opens; no password and no hash of one is written anywhere.
+- Reused: the same password on two or more entries, listed together.
+- Weak: under 60 bits by a rule that can be said in a sentence, or one of a
+  short list of the commonest passwords (with up to four digits or signs
+  after it). The bits are the characters counted times log2 of the sets used
+  (26 small letters, 26 capitals, 10 digits, 33 signs); a run of three or
+  more (the same character, the alphabet, digits in order, a keyboard row)
+  counts once. The page says the figures for each, in the form "8 characters,
+  counted as 5 (runs like aaaa, 1234 or qwerty count once) from lowercase +
+  digits (a set of 36): at most 25 bits, under the 60 eusafe asks for."
+- Old: **off by default.** Age alone is not a fault in a long random
+  password, and a page that names every login on its first day is one nobody
+  reads. The page has the choice (1, 2, 3, 5 years), kept in the device
+  record.
+- Made and not saved: how many held passwords are waiting.
+No breach check: that needs a network and is a later stage.
+
+**Filling.** Unchanged for logins. Only logins, and held made passwords as
+before, are offered in eubrowser and by Android autofill; the new kinds are
+never offered and an archived login is neither listed nor handed over
+(`BridgeTest.otherKindsAndArchivedLoginsAreNeverOffered`).
+
+**Export and import.** The encrypted export carries every kind, field, star,
+tag and archive mark without loss. The CSV writes the kind in its `type`
+column and, only when used, `eusafe favourite`, `eusafe tags` and `eusafe
+archived`; eusafe reads those back. A CSV still cannot carry which fields
+were hidden, older passwords, deleted entries or what is remembered per
+site, and the export page says so. Left as it was, on purpose, for stage 3:
+another manager's CSV that marks an entry archived still arrives in Deleted,
+and its Favorite and Tags columns still arrive as fields. `Recover.java`
+prints every kind with every field, and `favourite`, `tags`, `archived`.
+
+**Run.** `:eusafe-core:test` 133 tests (kinds through a sealed vault, the
+older reader, the Wi-Fi code, the health rules, two devices, export and
+import of each kind, Recover.java on a vault of every kind).
+`:eusafe-desktop:test` 58 tests, one skipped (the eubrowser end-to-end one,
+which needs a real eubrowser): `KindsFlowTest` draws the shared screens off
+screen and makes, edits, finds, stars, tags, archives and restores one entry
+of every kind, opens health on seeded reused and weak passwords, the
+per-site page, and takes a scanned Wi-Fi code through the editor to a join
+code that is read back. The pictures were looked at. Twice in the day's runs a
+`ModelFlowTest` case about the lock grace
+(`leavingKeepsTheVaultOpenForTheGraceAndNoLonger`, once also
+`whatDidNotHappenStaysSaid`) failed and passed on the next run: a timing race in the lock grace, older than this work.
+
+**Compiled only.** The phone app builds (`:eusafe:assembleDebug`) and its 10
+unit tests pass; it draws the same shared screens, but **nothing here was run
+on a phone**: not the Wi-Fi code on a real screen, not a real camera reading
+a Wi-Fi code, not autofill with archived or new-kind entries present. The
+desktop app itself was not started either; what was seen is the test's
+off-screen pictures.

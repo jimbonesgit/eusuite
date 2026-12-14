@@ -276,6 +276,35 @@ class BridgeTest {
         assertEquals(c.getString("password"), model.vault.entry(heldId)!!.current.password)
     }
 
+    /** Only logins are filled: another kind with the site's address is never offered, nor is an archived login. */
+    @Test fun otherKindsAndArchivedLoginsAreNeverOffered() {
+        val token = setUp()
+        fun req(op: String, url: String) = JSONObject().put("op", op).put("token", token).put("url", url)
+        model.save(null, EntryDraft(kind = "server", title = "Bank server", user = "root", password = "server-pw", urls = listOf("https://bank.example.com"))) {}
+        model.save(null, EntryDraft(kind = "card", title = "Bank card", urls = listOf("https://bank.example.com"))) {}
+        waitFor("saved") { model.vault.kept.size == 4 }
+
+        val logins = ask(req("logins", "https://bank.example.com")).getJSONArray("items")
+        assertEquals(1, logins.length())
+        assertEquals("Bank", logins.getJSONObject(0).getString("title"))
+        val found = ask(req("search", "https://bank.example.com").put("query", "bank")).getJSONArray("items")
+        assertEquals(listOf("Bank"), (0 until found.length()).map { found.getJSONObject(it).getString("title") })
+        val server = model.vault.kept.first { it.current.kind == "server" }.uid
+        assertTrue(ask(req("secret", "https://bank.example.com").put("id", server)).has("error"))
+
+        val bank = logins.getJSONObject(0).getString("id")
+        model.archive(bank, true)
+        waitFor("archived") { model.vault.archived.any { it.uid == bank } }
+        assertEquals(0, ask(req("logins", "https://bank.example.com")).getJSONArray("items").length())
+        assertEquals(0, ask(req("search", "https://bank.example.com").put("query", "bank")).getJSONArray("items").length())
+        val refused = ask(req("secret", "https://bank.example.com").put("id", bank))
+        assertTrue(refused.has("error")); assertFalse(refused.has("password"))
+
+        model.archive(bank, false)
+        waitFor("back") { model.vault.logins.any { it.uid == bank } }
+        assertEquals("bank-pw", ask(req("secret", "https://bank.example.com").put("id", bank)).getString("password"))
+    }
+
     @Test fun aRemovedBrowserIsRefused() {
         val token = setUp()
         bridge.update { it.copy(clients = emptyList()) }

@@ -730,7 +730,8 @@ class LockModel(
      */
     fun exportCsv(): ByteArray? {
         if (!isFresh()) { fail("Unlock again to export."); return null }
-        // a site's password settings hold nothing to export as a row; a made password does (a site may have it)
+        // a site's password settings hold nothing to export as a row; a made password does (a site may have it).
+        // Every kind is a row, archived ones too (marked so in eusafe's own column).
         return com.eumeter.keys.core.Export.csv(vault.live.filter { it.current.kind != EntryVersion.KIND_SITE }.map { it.current }).toByteArray(Charsets.UTF_8)
     }
 
@@ -752,6 +753,38 @@ class LockModel(
 
     /** Set after an import, so the screen keeps reminding to delete the plain-text export. */
     var importDone by mutableStateOf(false)
+
+    // ---- how entries are organised (2026-12-14) -----------------------------------
+
+    /** Favourite, tags, archived: a new version of the entry with the marks [change] gives; [then] once it is written. */
+    fun mark(uid: String, then: () -> Unit = {}, change: (com.eumeter.keys.core.Marks) -> com.eumeter.keys.core.Marks) = work {
+        val s = session ?: return@work
+        s.mark(uid, change); adopt(s)
+        withContext(Dispatchers.Main) { then() }
+    }
+
+    /** Out of the lists and out of filling, or back. Said, since the entry leaves the list it was in. */
+    fun archive(uid: String, on: Boolean) = mark(uid, then = { notice = if (on) "Archived. It is under Archived on home, and can be put back." else "Put back among your entries." }) { it.copy(archived = on) }
+
+    /** Every tag in use on what is kept, the most used first (then the most recently used entry's). Never by name. */
+    fun tagsInUse(): List<String> {
+        val count = LinkedHashMap<String, Int>()
+        for (h in byUse(vault.kept)) for (t in h.current.tags) count.merge(t, 1, Int::plus)
+        return count.entries.sortedByDescending { it.value }.map { it.key }
+    }
+
+    /** The kinds' lists folded shut on home (their ids); memory only, so home is as it was left until eusafe closes. */
+    var foldedKinds by mutableStateOf(emptySet<String>())
+
+    /** After how many years without a change Password health calls a password old; 0 = age is not looked at. */
+    fun setHealthOldYears(y: Int) = work {
+        val r = record ?: return@work
+        if (y !in com.eumeter.keys.core.Health.OLD_CHOICES) return@work
+        val updated = r.copy(healthOldYears = y); platform.saveDevice(updated); record = updated
+    }
+
+    /** A Wi-Fi network read from a QR code, waiting to be opened in a new entry's editor; memory only. */
+    var scannedWifi by mutableStateOf<com.eumeter.keys.core.WifiQr.Network?>(null)
 
     fun delete(uid: String) = work { session?.let { it.delete(uid); adopt(it) } }
     fun undelete(uid: String) = work { session?.let { it.undelete(uid); adopt(it) } }
@@ -894,6 +927,8 @@ class LockModel(
 
     /** What a scan (ours, or a link another app handed over) read. */
     fun offerCode(text: String) {
+        // the same scan takes a network's "join" code: it becomes a new Wi-Fi entry, saved only by Save
+        com.eumeter.keys.core.WifiQr.parse(text)?.let { scannedWifi = it; return }
         when (val r = com.eumeter.keys.core.OtpScan.read(text)) {
             is com.eumeter.keys.core.OtpScan.Result.Key -> scannedCode = r
             is com.eumeter.keys.core.OtpScan.Result.Many -> scannedBatch = r
@@ -964,7 +999,7 @@ class LockModel(
         // At once, so nothing of the vault is drawn again; the keys are wiped
         // as soon as running vault work lets go.
         if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked }
-        importPreview = null; importSealed = null
+        importPreview = null; importSealed = null; scannedWifi = null
         confirmedAt = null; freshAt = null
         protect?.locked()
         scope.launch {
@@ -1090,7 +1125,7 @@ class LockModel(
     /** The app is closing: wipe the keys now, without waiting for running work. */
     fun closeNow() {
         park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY
-        importPreview = null; importSealed = null; confirmedAt = null; freshAt = null; scannedCode = null; scannedBatch = null
+        importPreview = null; importSealed = null; confirmedAt = null; freshAt = null; scannedCode = null; scannedBatch = null; scannedWifi = null
     }
 
     // ---- an unsaved editor, kept through a lock ---------------------------------

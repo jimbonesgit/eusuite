@@ -167,7 +167,7 @@ class Bridge(
             "search" -> {
                 val state = model.openState() ?: return locked("eubrowser asks for a login. Unlock to continue.")
                 val q = req.optString("query").trim().lowercase()
-                val found = state.live.filter { it.current.kind == EntryVersion.KIND_LOGIN }
+                val found = state.logins
                     .filter { q.isEmpty() || it.current.title.lowercase().contains(q) || it.current.user.lowercase().contains(q) ||
                         it.current.urls.any { u -> u.lowercase().contains(q) } }
                     .take(25)
@@ -211,7 +211,7 @@ class Bridge(
 
     private fun secret(req: JSONObject, url: String, host: String?): JSONObject {
         val state = model.openState() ?: return locked("eubrowser asks to fill a login. Unlock to continue.")
-        val h = state.entry(req.optString("id"))?.takeIf { !it.deleted && it.current.kind == EntryVersion.KIND_LOGIN }
+        val h = state.entry(req.optString("id"))?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_LOGIN }
             ?: return err("no-such-login")
         val e = h.current
         val matches = Matching.matches(e, url, null)
@@ -323,7 +323,7 @@ class Bridge(
     /** The held password itself, for the site it was made for, when the person asks (fill again, show, copy). */
     private fun held(req: JSONObject, url: String): JSONObject {
         val state = model.openState() ?: return locked("eubrowser asks for the password made for this site. Unlock to continue.")
-        val h = state.entry(req.optString("id"))?.takeIf { !it.deleted && it.current.kind == EntryVersion.KIND_MADE } ?: return err("no-such-password")
+        val h = state.entry(req.optString("id"))?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_MADE } ?: return err("no-such-password")
         if (!Matching.matches(h.current, url, null)) return err("not-for-this-site")
         return ok().put("password", h.current.password).put("at", h.current.at)
     }

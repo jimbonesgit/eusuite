@@ -133,11 +133,21 @@ fun SettingsScreen(
                 // open: it is what this page is for (on the single column it was a closed fold)
                 Fold("About this vault", startOpen = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Hint("${counted(model.vault.kept.size + model.vault.made.size, "entry", "entries")}, ${model.vault.bin.size} deleted, ${counted(model.vault.versionCount, "saved version", "saved versions")}")
+                        Hint("${counted(model.vault.kept.size + model.vault.made.size, "entry", "entries")}, " +
+                            (if (model.vault.archived.isNotEmpty()) "${model.vault.archived.size} archived, " else "") +
+                            "${model.vault.binShown.size} deleted, ${counted(model.vault.versionCount, "saved version", "saved versions")}")
                         Hint("This vault's name in its files: ${r.keyId}. It tells one vault from another and is no secret.")
                         Hint("This ${p.deviceWord}'s name in the backup folder: ${r.deviceId} (it writes the file vault/${Layout.ownFile(r.deviceId)})")
                     }
                 }
+            }
+            com.eumeter.look.EuSettingAnchor("Password health") {
+                NavRow("Password health", "Reused, weak and long-unchanged passwords, worked out on this ${p.deviceWord}") {
+                    model.launch { if (model.confirmSecret()) go(Route.Health(fromHome = false)) }
+                }
+            }
+            com.eumeter.look.EuSettingAnchor("Remembered per site") {
+                NavRow("Remembered per site", "How passwords are made for each site where you changed a suggestion; Forget") { go(Route.Sites()) }
             }
             HorizontalDivider()
             com.eumeter.look.EuSettingAnchor(removeLabel) {
@@ -200,7 +210,9 @@ object SettingsWords {
                 s(com.eumeter.look.EuTones.LABEL, "colour color"),
             ),
             GROUP_VAULT to listOf(
-                s("About this vault", "entries deleted saved versions name device files"),
+                s("About this vault", "entries deleted archived saved versions name device files"),
+                s("Password health", "reused weak old strength duplicate same password check"),
+                s("Remembered per site", "suggested password length symbols site settings forget generator"),
                 s(removeLabel(device), "forget delete uninstall"),
             ),
         )
@@ -484,7 +496,7 @@ fun ExportPage(model: LockModel, back: () -> Unit) {
         else if (error != null) model.fail("Not exported: $error.")
     } }
     Page("Export", onBack = back) {
-        val n = model.vault.kept.size + model.vault.made.size
+        val n = model.vault.kept.size + model.vault.made.size + model.vault.archived.size
         Hint("Takes what you keep out of eusafe, as a file you save where you choose. Nothing is removed from eusafe.")
         if (n == 0) { Hint("There is nothing to export yet."); return@Page }
         if (!proven) {
@@ -509,6 +521,8 @@ fun ExportPage(model: LockModel, back: () -> Unit) {
 
         Section("A file for another password manager")
         Hint("A CSV with the usual columns (name, website, username, password, authenticator key, notes) for your ${counted(n, "entry", "entries")}. Most password managers and browsers read it.")
+        Hint("Every kind is a row, its own fields as further columns (a card's number, a network's name), with its kind in the \"type\" column. " +
+            "A CSV cannot carry which fields were hidden, older passwords, deleted entries or what is remembered per site: the encrypted copy above keeps all of those.")
         Warning("This file is NOT locked. Anyone who gets it, and any app that can read where you save it, reads every password in it. " +
             "Bring it into the other app at once, then delete it and empty the bin.")
         Row(verticalAlignment = Alignment.CenterVertically) {

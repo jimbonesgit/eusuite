@@ -33,9 +33,9 @@ object Matching {
         return shorter.count { it == '.' } >= 1 && !TWO_LEVEL_SUFFIX.contains(shorter) && longer.endsWith(".$shorter")
     }
 
-    /** Live entries for this site/app first, then everything else (for "pick another"). */
+    /** The logins for this site/app first, then every other login (for "pick another"). Never another kind, never an archived one. */
     fun split(state: VaultState, webDomain: String?, packageName: String?): Pair<List<EntryHistory>, List<EntryHistory>> =
-        state.live.filter { it.current.kind == EntryVersion.KIND_LOGIN }.partition { matches(it.current, webDomain, packageName) }
+        state.logins.partition { matches(it.current, webDomain, packageName) }
 
     /** The address an entry saved here carries: "https://<host>" for a page, else the app's reference. */
     fun here(webDomain: String?, packageName: String?): String? =

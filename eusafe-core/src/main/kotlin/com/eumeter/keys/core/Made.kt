@@ -318,7 +318,7 @@ object Made {
     }
 
     fun onSubmit(state: VaultState, webDomain: String?, packageName: String?, user: String, password: String): Submit {
-        val logins = state.live.filter { it.current.kind == EntryVersion.KIND_LOGIN && Matching.matches(it.current, webDomain, packageName) }
+        val logins = state.logins.filter { Matching.matches(it.current, webDomain, packageName) }
         val held = held(state, webDomain, packageName).firstOrNull { h -> h.versions.any { !it.deleted && it.password == password } }
         val same = logins.firstOrNull { it.current.user == user }
         if (same != null) return if (same.current.password == password) Submit.Known else Submit.Update(same, held)
@@ -366,7 +366,7 @@ object Made {
         val h = s.state.entry(heldUid)?.takeIf { !it.deleted && it.current.kind == EntryVersion.KIND_MADE && Matching.matches(it.current, webDomain, packageName) }
             ?: return null
         if (into == null) { s.save(h.uid, loginOf(h.current, user, h.current.password, null)); return Saved.ADDED }
-        val login = s.state.entry(into)?.takeIf { !it.deleted && it.current.kind == EntryVersion.KIND_LOGIN && Matching.matches(it.current, webDomain, packageName) }
+        val login = s.state.entry(into)?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_LOGIN && Matching.matches(it.current, webDomain, packageName) }
             ?: return null
         if (login.current.password != h.current.password) s.save(login.uid, EntryDraft.of(login.current).copy(password = h.current.password))
         s.delete(h.uid)

@@ -7,10 +7,16 @@ import org.json.JSONObject
  * One VERSION of one vault entry — the plaintext inside a sealed line.
  *
  *   {"v":1, "uid":"…", "dev":"…", "seq":7, "at":1731700000000,
- *    "kind":"login"|"note"|"made"|"site", "deleted":false,
+ *    "kind":"login"|"note"|"made"|"site"|"wifi"|"card"|… ([Kinds]), "deleted":false,
  *    "title":"…", "user":"…", "password":"…", "urls":["…"],
  *    "notes":"…", "totp":"otpauth://… or a base32 secret",
- *    "fields":[{"name":"…","value":"…","hidden":true}]}
+ *    "fields":[{"name":"…","value":"…","hidden":true}],
+ *    "fav":true, "tags":["…"], "archived":true}        (2026-12-14; all three optional)
+ *
+ * A KIND IS A NAMED SET OF FIELDS OVER THIS SAME LINE ([Kinds]): what a Wi-Fi
+ * network or a payment card holds beyond the fixed slots sits in "fields"
+ * under the field's own name, so an eusafe that has never heard of the kind
+ * still shows, edits and keeps every value.
  *
  * An entry is never edited in place: every save appends a new version, and
  * the newest (by at, then dev, then seq) is the entry. Keys this version of
@@ -35,6 +41,15 @@ class EntryVersion(val json: JSONObject, val source: String) {
             .filterNotNull()
     }.orEmpty()
 
+    /** Kept at the top of home ([Marks]). */
+    val favourite: Boolean get() = json.optBoolean("fav", false)
+    /** Out of the lists and out of filling, restorable; not the same as [deleted]. */
+    val archived: Boolean get() = json.optBoolean("archived", false)
+    val tags: List<String> get() = json.optJSONArray("tags")?.let { a -> List(a.length()) { a.optString(it).trim() } }.orEmpty().filter { it.isNotEmpty() }.distinct()
+    val marks: Marks get() = Marks(favourite, tags, archived)
+    /** The value of the extra field named [name] (the first, if a name repeats); "" when there is none. */
+    fun field(name: String): String = fields.firstOrNull { it.name == name }?.value.orEmpty()
+
     /** Same uid, writer and sequence = the same version (seen through two files). */
     val identity: String get() = "$uid/$dev/$seq"
 
@@ -54,6 +69,16 @@ class EntryVersion(val json: JSONObject, val source: String) {
         /** Newest last: by time, then writer, then sequence — a total order every device agrees on. */
         val ORDER: Comparator<EntryVersion> = compareBy<EntryVersion>({ it.at }, { it.dev }, { it.seq })
     }
+}
+
+/**
+ * How an entry is organised, beside what it holds: a favourite, its tags,
+ * archived or not. Stored in the entry's line as keys of their own ("fav",
+ * "tags", "archived"), which an eusafe from before them carries into every
+ * version it writes, as it does any key it does not know.
+ */
+data class Marks(val favourite: Boolean = false, val tags: List<String> = emptyList(), val archived: Boolean = false) {
+    fun normalized() = copy(tags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct())
 }
 
 /** What a person edits; turned into the next version by [Edits.next]. */
@@ -94,6 +119,8 @@ object Edits {
         now: Long,
         draft: EntryDraft?,
         deleted: Boolean,
+        /** Null: as the version before had them. */
+        marks: Marks? = null,
     ): JSONObject {
         val o = previous?.json?.let { JSONObject(it.toString()) } ?: JSONObject()
         o.put("v", EntryVersion.FORMAT)
@@ -114,6 +141,12 @@ object Edits {
             o.put("fields", JSONArray(draft.fields.map {
                 JSONObject().put("name", it.name).put("value", it.value).put("hidden", it.hidden)
             }))
+        }
+        if (marks != null) {
+            val m = marks.normalized()
+            o.put("fav", m.favourite)
+            o.put("tags", JSONArray(m.tags))
+            o.put("archived", m.archived)
         }
         return o
     }

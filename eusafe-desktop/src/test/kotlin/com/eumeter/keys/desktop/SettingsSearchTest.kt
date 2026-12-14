@@ -42,7 +42,7 @@ class SettingsSearchTest {
             "PIN or passphrase", "Unlock with fingerprint", "Lock by itself after", "Clear copies after",
             "Your 24 words", "Test your recovery", "The backup folder", "If eusafe itself is gone",
             "Autofill", "Bring in passwords", "Export", "Protect", "Theme", "Tones follow the day and seasons",
-            "About this vault", "Remove eusafe from this phone…",
+            "About this vault", "Password health", "Remembered per site", "Remove eusafe from this phone…",
         )) assertTrue(row, row in labels)
         assertEquals(labels.size, labels.distinct().size)
     }

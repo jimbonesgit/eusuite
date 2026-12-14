@@ -39,6 +39,8 @@ import javax.crypto.spec.SecretKeySpec
  *    passphrase wrap above is the ONLY way in, so it is never removed.
  *  - [fails]: wrong PINs/passphrases typed in a row ([Tries]).
  *  - [fillAsked]: filling in other apps was offered here once (taken or not).
+ *  - [healthOldYears]: after how many years without a change Password health
+ *    lists a password as old; 0 (the default) = age is not looked at.
  */
 data class DeviceRecord(
     val deviceId: String,
@@ -55,6 +57,7 @@ data class DeviceRecord(
     val wordsKept: Boolean = true,
     val fails: Int = 0,
     val fillAsked: Boolean = false,
+    val healthOldYears: Int = 0,
 ) {
     fun toJson(): String = JSONObject()
         .put("deviceId", deviceId).put("keyId", keyId)
@@ -63,6 +66,7 @@ data class DeviceRecord(
         .put("quickOffered", quickOffered).put("clipTold", clipTold)
         .put("clipSeconds", clipSeconds).put("recent", org.json.JSONArray(recent))
         .put("pin", pin ?: JSONObject.NULL).put("wordsKept", wordsKept).put("fails", fails).put("fillAsked", fillAsked)
+        .put("healthOldYears", healthOldYears)
         .toString(2) + "\n"
 
     companion object {
@@ -79,6 +83,7 @@ data class DeviceRecord(
                 o.optJSONObject("pin"),
                 // A record from before the words could wait: they were written down at set-up, by definition.
                 o.optBoolean("wordsKept", true), o.optInt("fails", 0).coerceAtLeast(0), o.optBoolean("fillAsked", false),
+                o.optInt("healthOldYears", 0).takeIf { it in Health.OLD_CHOICES } ?: 0,
             )
         }.getOrNull()
 

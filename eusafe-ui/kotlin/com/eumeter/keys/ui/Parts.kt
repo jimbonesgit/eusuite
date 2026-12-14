@@ -95,12 +95,15 @@ fun Steps(step: Int, of: Int) {
 
 /** A list's section head (the family's): quiet words over a hairline, its tools at the end. */
 @Composable
-fun ListHead(title: String, tools: @Composable RowScope.() -> Unit = {}) {
+fun ListHead(title: String, onClick: (() -> Unit)? = null, folded: Boolean? = null, tools: @Composable RowScope.() -> Unit = {}) {
     Column {
-        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        // [onClick]/[folded]: a head whose list folds shut shows the family's fold arrow at its end, and takes the tap
+        Row(Modifier.fillMaxWidth().height(40.dp).let { if (onClick != null) it.clickable(onClick = onClick) else it }, verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(1f))
             tools()
+            if (folded != null) Icon(if (folded) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.KeyboardArrowUp, contentDescription = if (folded) "Open" else "Close",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HorizontalDivider()
     }

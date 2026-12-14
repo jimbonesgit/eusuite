@@ -60,6 +60,37 @@ class RecoverToolTest {
         assertFalse(r.out.contains("could not be read"))
     }
 
+    /** Every kind of the table, with its marks, from the words and the folder alone: nothing the app knows is needed. */
+    @Test fun printsEveryKindWithEveryFieldAndHowItIsOrganised() {
+        val p = Phrase.generate()
+        val sync = File(tmp.newFolder("kinds"), "eulock")
+        var now = 1_800_000_000_000L
+        val s = VaultSession(VaultKeys.of(p), "phone00000000001", FileFolder(tmp.newFolder("lk")), FileFolder(sync), { now++ }).also { it.refresh() }
+        val ids = Kinds.ALL.associate { k -> k.id to s.save(null, KindsTest.full(k)) }
+        s.mark(ids.getValue("card")) { Marks(true, listOf("travel", "work"), false) }
+        s.mark(ids.getValue("server")) { it.copy(archived = true) }
+        s.delete(ids.getValue("membership"))
+        Made.hold(s, "https://shop.example.com", null, "made-for-the-shop-1")
+        SiteMemory.remember(s, "https://shop.example.com", null, Choice(18, symbols = false))
+
+        val r = recover(sync, p.words().joinToString(" "))
+        assertEquals(r.err, 0, r.code)
+        assertFalse(r.out, r.out.contains("could not be read"))
+        for (k in Kinds.ALL) {
+            assertTrue("${k.id}: its head", r.out.contains("## My ${k.one}   [${k.id}]"))
+            val d = KindsTest.full(k)
+            // every value of every field, under the field's own name
+            for (f in k.fields) for (line in Kinds.value(d, f).lines()) assertTrue("${k.id}/${f.name}: $line", r.out.contains(line))
+            for (f in k.fields.filter { it.slot == Kinds.Slot.FIELD }) assertTrue("${k.id}/${f.name}", r.out.contains("  ${f.name}: ${Kinds.value(d, f).lines().first()}"))
+        }
+        val card = r.out.substringAfter("## My Payment card").substringBefore("\n## ")
+        assertTrue(card, card.contains("favourite: yes") && card.contains("tags: travel, work") && !card.contains("archived"))
+        assertTrue(r.out.substringAfter("## My Server").substringBefore("\n## ").contains("archived: yes"))
+        assertTrue("the deleted one, under Deleted", r.out.substringAfter("=== Deleted").contains("## My Membership"))
+        assertTrue(r.out.contains("[made]") && r.out.contains("password: made-for-the-shop-1"))
+        assertTrue(r.out.contains("[site]") && r.out.contains("length: 18"))
+    }
+
     @Test fun showsOlderVersionsOnRequest() {
         val p = Phrase.generate()
         val r = recover(vault(p), p.words().joinToString(" "), "--history")

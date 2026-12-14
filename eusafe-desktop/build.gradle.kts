@@ -27,6 +27,9 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.coroutines.swing)
+    // Drawing the QR code a guest's phone scans to join a Wi-Fi network (the library the phone already carries for
+    // reading codes, and eusync for its invite). An encoder: no camera, no network.
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation(libs.junit)
 }
 

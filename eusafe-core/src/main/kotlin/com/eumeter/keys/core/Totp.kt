@@ -132,7 +132,7 @@ object OtpScan {
             lower.startsWith("otpauth://totp") ->
                 Totp.parse(t)?.let { Result.Key(t, it) } ?: Result.No("That one-time-code link is damaged or incomplete (no usable key in it).")
             lower.startsWith("otpauth:") -> Result.No("That one-time-code link is of a kind eusafe doesn't know.")
-            else -> Result.No("That code isn't a one-time-code key.")
+            else -> Result.No("That code isn't a one-time-code key, nor a Wi-Fi network's.")
         }
     }
 }
