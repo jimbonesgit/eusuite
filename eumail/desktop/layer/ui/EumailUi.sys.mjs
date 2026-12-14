@@ -70,6 +70,7 @@ const P = {
   openWith: "eumail.attachments.open_with",
   trueKinds: "eumail.attachments.kind_by_file",
   cleanPaste: "eumail.compose.cleanPaste",
+  sentRead: "eumail.sent.read",
   conversation: "eumail.conversation",   // false: Thunderbird's plain view of mails
   familyTabs: "eumail.familyTabs",      // false: the flat tab strip of before (eumail-chrome.css)
 };
@@ -414,6 +415,7 @@ function fillGear(win, popup) {
   check("\"Open with\" on attachments", pref(P.openWith, true), () => Services.prefs.setBoolPref(P.openWith, !pref(P.openWith, true)));
   check("Attachments open by what the file is, not the sender's label", pref(P.trueKinds, true), () => Services.prefs.setBoolPref(P.trueKinds, !pref(P.trueKinds, true)));
   check("Pasted text drops the page's colours and typefaces", pref(P.cleanPaste, true), () => Services.prefs.setBoolPref(P.cleanPaste, !pref(P.cleanPaste, true)));
+  check("Sent mail is always read", pref(P.sentRead, true), () => Services.prefs.setBoolPref(P.sentRead, !pref(P.sentRead, true)));
   // A mail in another language (Jim 2026-12-07; EumailTranslate.sys.mjs): translated on this computer, offered, or left
   sep();
   popup.appendChild(el(doc, "menuitem", { label: "Mails in another language", disabled: "true" }, true));

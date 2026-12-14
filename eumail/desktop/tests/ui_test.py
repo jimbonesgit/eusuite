@@ -399,6 +399,9 @@ def main():
     # screened appeared in drafts and deleted and again then finally in sent"): eumail lent to a stand-in host with a
     # stand-in eushell, and an account whose Drafts and Sent are on a mail server (imap_standin.py, this machine only).
     imap, store = imap_standin.start()
+    # a mail something else left unread in the server's Sent (the provider's own copy, another program)
+    planted = store.box("Sent"); planted.msgs.append([planted.next, set(), b"From: server@example.invalid\r\nTo: anna@example.invalid\r\nSubject: Sent elsewhere\r\nMessage-ID: <elsewhere@example.invalid>\r\nDate: Mon, 14 Dec 2026 09:00:00 +0000\r\n\r\nHello.\r\n"])
+    planted_uid = planted.next; planted.next += 1
     with open(os.path.join(profile, "user.js"), "a") as f:
         for k, v in dict(IMAP_PREFS, **{"mail.server.server3.port": imap.server_address[1]}).items():
             f.write(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n")
@@ -436,6 +439,8 @@ def main():
     check("server Drafts: every copy is kept as read (Jim, 2026-12-14: 'i wrote them they arent unread at all')",
           len(read("Drafts")) >= 3 and all(read("Drafts")), [store.appended, sorted(store.marked)])
     check("server Sent: the copy is kept as read", len(read("Sent")) >= 1 and all(read("Sent")), store.appended)
+    check("server Sent: a mail left unread there by something else is marked read (Jim: 'its not d*** unread if i am the one who sent it')",
+          ("Sent", planted_uid) in store.marked, sorted(store.marked))
     for h in hosts: h.close()
     shell.close(); imap.shutdown()
     smtp.shutdown(); eumeter.close()

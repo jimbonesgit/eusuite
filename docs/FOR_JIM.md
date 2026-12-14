@@ -1,32 +1,63 @@
-# Things only you can do
+# For Jim: start here
 
-Everything that is waiting on you, in one place: what to install and try,
-then every open decision across the family, then the longer jobs (publishing
-eumaps, the long builds, linking Signal). Tick things off here or tell me and
-I keep the list current.
+Last updated 2026-12-14. Three short lists, then the detail for whoever wants it.
 
-Last updated 2026-12-14 (the round of 13–14 December is the next section; the rest is as of 6–7 December). What "built" means below: compiled and tested off
-the device (unit tests, screens drawn and driven off screen). Unless a line
-says otherwise, nothing here has been seen on your phone, TV or in a real
-window.
+## A. Run these (nothing below is on your devices until you do)
+
+    ./install-desktop.sh eumail eubrowser     # then close and reopen both
+    eushell/install.sh                        # then log out and in
+    ./install-phone.sh                        # the whole family, or name the apps
+
+Each script ends with one line per app. If one says NOT YET or NOT INSTALLED, send me its last lines.
+
+What this brings: line breaks kept in sent mail · drafts and sent mail no longer shown as unread · Send no longer
+flickers through Drafts · Ctrl+B / I / U in the composer · eufiles on the phone no longer crashes at start ·
+deleted rooms keep their content and can be restored · eucalendar without its own notifications · the From day on
+every-N-days alarms · eutube opening on Music when signed out.
+
+## B. Answer these (a word each is enough)
+
+**B1. eumail jumping out of the browser tab on Send** (not proved; these settle it):
+1. Was the composer the pane at the bottom right, or opened into its own tab (⤢)?
+2. Was eumail already open before its tab was opened in eubrowser, or started by the tab?
+3. Did the window stay out, or flash out and come back? Any small dialog?
+4. Once, or on every Send?
+5. Is that account Gmail / IMAP?
+
+**B2. Sent mail shown as unread:** where do you see it: in the Sent folder, or on a conversation's row in the
+Inbox? (Fixed for the Sent folder today; a conversation row is a different place.)
+
+**B3. Rooms, four choices I took** (say "fine" or name the number to change):
+1. A deleted room's alarms, timers and reminders stop ringing until it is restored.
+2. A shared room you host, then delete: your copy in that room's folder is still kept current (the others keep
+   their room). Alternative: freeze the folder at the delete.
+3. A deleted room's readable files (notes as text, exports, audio) stay as they were at the delete.
+4. eufiles says of a deleted room "only its folder is left" and offers no Restore there.
+
+**B4. Manage lists live rooms' metrics beside your own**, and the widget chooser lists rooms' tiles under room
+sections. Should Manage show only what is outside rooms?
+
+**B5. The emulator:** the rooms build has never been started on a phone or the emulator (the emulator hung and I
+stopped it for your CPU). May I run that start-up check again (about 10 minutes of load)?
+
+Older open decisions are in [§1 Decisions](#1-decisions); the longer jobs (publishing eumaps, building eumail and
+euoffice, linking Signal) are §2 to §5.
+
+## C. Try after installing
+
+- Send yourself a mail of several lines and blank lines from eumail: it arrives line for line.
+- Save a draft in eumail, look at Gmail's Drafts: not bold.
+- Delete a room, then Manage › Rooms › Deleted rooms › Restore.
+- Open eufiles on the phone.
 
 ---
 
+# Detail: the why of the above, then the older decisions and longer jobs
+
+What "built" means below: compiled and tested off the device. Unless a line says otherwise, nothing has been seen
+on your phone, TV or in a real window. Everything is committed on main and not pushed.
+
 ## Round of 13–14 December
-
-Everything below is committed on main and **not pushed**. Nothing has been on your phone or TV. "Tested" means a
-test that runs on this computer; "emulator" means the Android emulator on this computer (new this round);
-"compiled only" means exactly that.
-
-### First: install, because much of what you reported is fixed but not on your devices
-
-    ./install-desktop.sh eumail          # with eumail closed
-    ./install-phone.sh eufiles euview    # or the whole family: ./install-phone.sh
-
-- **Your eumail on the computer is the layer of 7 December.** It has none of: line breaks in sent mail, the
-  8 December name-suggestion order, Drafts / Sent counts, Ctrl+B. If the install script says eumail is NOT YET or
-  NOT INSTALLED, send me its last lines.
-- **Your eufiles on the phone is the build that crashes at start.**
 
 ### 14 December: the mail that lost its line breaks, and your answers
 

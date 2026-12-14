@@ -253,6 +253,12 @@ change is Jim's call).
   pages showed eumail's drafts as new. EumailCompose.sys.mjs `keptAsRead`, from `deliver` after every save that is
   not a send: the server is told `\Seen` by the number the save was given (`storeImapFlags`), a copy the list
   already holds is marked read. ui_test.py's third start checks every copy uploaded to Drafts and Sent.
+- **What is in Sent is read** (2026-12-14, Jim: "its not d*** unread if i am the one who sent it"): the copy
+  Thunderbird keeps is uploaded read (checked); an unread one in Sent was put there by something else (the provider's
+  own copy, another program). EumailCompose.sys.mjs `sentIsRead`: every folder flagged Sent is looked at at start and
+  4 s after each send, what is unread there is marked read (told to the server), and each mail arriving in one after
+  (`msgAdded`). Pref `eumail.sent.read`, the gear's "Sent mail is always read". ui_test.py plants an unread mail in
+  the stand-in's Sent. A conversation's row in the Inbox is not touched by this.
 - **A lent window's size is never its own** (2026-12-02, docs/SHARED_TABS.md §26): while lent, `EumailTabs.keepOwn` takes
   `screenX screenY width height sizemode` out of the main window's `persist`, so Thunderbird neither saves the tab's size
   as eumail's own (before: eumail remembering "maximised" was left "normal, 952×652" after one lending) nor, born for a tab

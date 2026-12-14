@@ -50,6 +50,7 @@ export function setup(helpers) {
   const ready = () => {
     Services.obs.removeObserver(ready, "mail-startup-done");
     try { scheduleClock(); } catch (e) { H.report("schedule", e); }
+    try { sentIsRead(); } catch (e) { H.report("sent is read", e); }
   };
   Services.obs.addObserver(ready, "mail-startup-done");
   Services.obs.addObserver(quitGuard, "quit-application-requested");
@@ -1026,6 +1027,7 @@ export async function deliver(c, mode) {
     // the folder lists the copy): what takes exactly that copy away later ([dropMessage])
     if (!isSend) { try { const k = msgCompose.messageSend?.messageKey; if (Number.isInteger(k) && k != NO_KEY) got.key = k; } catch (e) {} }
     if (!isSend) keptAsRead(got);
+    if (isSend) lookAtSentSoon();
   } finally {
     msgCompose.removeMsgSendListener(listener);
   }
@@ -1090,6 +1092,61 @@ async function dropMessage(d, tries = 0) {
   folder.deleteMessages([h], null, true, false, null, false);
   return true;
 }
+
+/**
+ * What is in a Sent folder is READ: the person sent it (Jim, 2026-12-14: "sent mails also show on eumail as unread?
+ * but its not d*** unread if i am the one who sent it"). The copy Thunderbird itself keeps is read (checked with the
+ * stand-in server); one that shows unread was put in Sent by something else (the provider's own copy of what it
+ * sent, a phone, another program), so it is put right where it shows, whoever made it: every Sent folder is looked
+ * at once at start and what is unread there is marked read, and so is each mail that arrives in one after. Told to
+ * the server, so the other programs agree. `eumail.sent.read` false: left as it comes.
+ */
+function sentIsRead() {
+  const { MailServices } = lazy();
+  const on = () => Services.prefs.getBoolPref("eumail.sent.read", true);
+  const SENT = Ci.nsMsgFolderFlags.SentMail;
+  const waiting = new Map();
+  let timer = null;
+  const flush = () => {
+    timer = null;
+    for (const [folder, list] of waiting) {
+      try { const l = list.filter(h => !h.isRead); if (l.length) folder.markMessagesRead(l, true); } catch (e) { H.report("sent is read", e); }
+    }
+    waiting.clear();
+  };
+  MailServices.mfn.addListener({
+    msgAdded(hdr) {
+      try {
+        if (!on() || hdr.isRead || !(hdr.folder.flags & SENT)) return;
+        if (!waiting.has(hdr.folder)) waiting.set(hdr.folder, []);
+        waiting.get(hdr.folder).push(hdr);
+        if (!timer) { timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer); timer.initWithCallback(flush, 800, Ci.nsITimer.TYPE_ONE_SHOT); }
+      } catch (e) {}
+    },
+  }, MailServices.mfn.msgAdded);
+  lookAtSent = () => {
+    if (!on()) return;
+    for (const server of MailServices.accounts.allServers) {
+      let folders = [];
+      try { folders = server.rootFolder.getFoldersWithFlags(SENT); } catch (e) {}
+      for (const folder of folders) {
+        try {
+          if (folder.getNumUnread(false) > 0) folder.markAllMessagesRead(null);
+          folder.updateFolder(null);      // what the server has put there since: each arrives through msgAdded above
+        } catch (e) {}
+      }
+    }
+  };
+  lookAtSent();
+}
+/** Every Sent folder looked at again (at start, and a moment after each send: the provider's own copy lands then). */
+let lookAtSent = () => {};
+function lookAtSentSoon() {
+  const t = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
+  t.initWithCallback(() => { try { lookAtSent(); } catch (e) {} lookAtSentSoon.timers.delete(t); }, 4000, Ci.nsITimer.TYPE_ONE_SHOT);
+  lookAtSentSoon.timers.add(t);
+}
+lookAtSentSoon.timers = new Set();
 
 function templatesFolder(identity) {
   try { return identity && identity.stationeryFolder ? lazy().MailUtils.getExistingFolder(identity.stationeryFolder) : null; } catch (e) { return null; }
