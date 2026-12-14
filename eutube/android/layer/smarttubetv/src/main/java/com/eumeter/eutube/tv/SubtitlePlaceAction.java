@@ -19,9 +19,11 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 /**
  * eutube: THE BUTTON THAT MOVES THE SUBTITLES, beside the player's subtitles on/off button (Jim, 2026-12-14:
  * subtitles standing over a video's own captions). One press takes them to the next place: where the person set
- * them, the top, the bottom (com.eumeter.eutube.subtitles.SubtitlePlace has the rules). It takes effect at once:
- * SmartTube's own SubtitleManager draws them again at the new place, as after any change of its subtitle settings,
- * and a short message says which place it is. The person's saved setting is not written.
+ * them, the top, the bottom (com.eumeter.eutube.subtitles.SubtitlePlace has the rules). The press sets SmartTube's
+ * OWN setting ("Subtitle bottom shift", the list under a long press on the subtitles button and in Settings) to
+ * the next of those, exactly as picking it in that list does: SmartTube saves it, draws the subtitles there at
+ * once and shows it chosen in its list. A short message says which place it is. Ours is only the memory of where
+ * the person had them before the first press (a small preference file of our own), so one more press goes back.
  *
  * Laid by eutube/android/apply.py, which adds one line to VideoPlayerGlue's secondary row and one to its click.
  */
@@ -38,9 +40,12 @@ public class SubtitlePlaceAction extends Action {
             return false;
         }
         PlayerData data = PlayerData.instance(context);
-        SubtitlePlace.Stop stop = SubtitlePlace.tv.next(data.getSubtitlePosition());
-        // SmartTube's own way of saying "the player's settings changed": its SubtitleManager lays the subtitles out again
-        data.onDataChange();
+        android.content.SharedPreferences kept = context.getSharedPreferences("eutube_subtitle_place", Context.MODE_PRIVATE);
+        SubtitlePlace.Turn turn = SubtitlePlace.INSTANCE.turn(data.getSubtitlePosition(), kept.getFloat("yours", Float.NaN));
+        kept.edit().putFloat("yours", turn.getYours()).apply();
+        // SmartTube's own setter, as its list calls it: saved, and its SubtitleManager lays the subtitles out again
+        data.setSubtitlePosition(turn.getPlace());
+        SubtitlePlace.Stop stop = turn.getStop();
         int words = stop == SubtitlePlace.Stop.TOP ? R.string.eutube_subtitle_place_top
                 : stop == SubtitlePlace.Stop.BOTTOM ? R.string.eutube_subtitle_place_bottom
                 : R.string.eutube_subtitle_place_yours;

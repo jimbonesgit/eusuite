@@ -38,6 +38,31 @@ class SubtitlePlaceTest {
         assertEquals(Stop.TOP, m.next(0.3f))         // and the round starts again from there
     }
 
+    @Test fun `on the TV each press answers the next value for SmartTube's own setting`() {
+        val none = Float.NaN
+        var t = SubtitlePlace.turn(0.1f, none)                  // first press, at SmartTube's default
+        assertEquals(Stop.TOP, t.stop); assertEquals(SubtitlePlace.TOP, t.place, 0f); assertEquals(0.1f, t.yours, 0f)
+        t = SubtitlePlace.turn(t.place, t.yours)                // and back to where they were
+        assertEquals(Stop.YOURS, t.stop); assertEquals(0.1f, t.place, 0f)
+
+        t = SubtitlePlace.turn(0.4f, none)                      // from the middle: all three
+        assertEquals(Stop.TOP, t.stop)
+        t = SubtitlePlace.turn(t.place, t.yours); assertEquals(Stop.BOTTOM, t.stop); assertEquals(SubtitlePlace.BOTTOM, t.place, 0f)
+        t = SubtitlePlace.turn(t.place, t.yours); assertEquals(Stop.YOURS, t.stop); assertEquals(0.4f, t.place, 0f)
+    }
+
+    @Test fun `a value picked in SmartTube's list since is the person's new own place`() {
+        var t = SubtitlePlace.turn(0.1f, Float.NaN)             // now at the top, 0.1 remembered
+        t = SubtitlePlace.turn(0.3f, t.yours)                   // they picked 30% in the list, then pressed
+        assertEquals(0.3f, t.yours, 0f); assertEquals(Stop.TOP, t.stop)
+        t = SubtitlePlace.turn(t.place, t.yours); assertEquals(Stop.BOTTOM, t.stop)
+        t = SubtitlePlace.turn(t.place, t.yours); assertEquals(0.3f, t.place, 0f)
+    }
+
+    @Test fun `every value the button sets is one of SmartTube's list (steps of 2,5 percent)`() {
+        for (v in listOf(SubtitlePlace.TOP, SubtitlePlace.BOTTOM)) assertEquals(0f, (v * 1000) % 25, 0.001f)
+    }
+
     @Test fun `the phone's captions go between the bottom and the top`() {
         val m = SubtitlePlace.Mover(); val yours = SubtitlePlace.PHONE_YOURS
         assertEquals(Stop.YOURS, m.stop(yours))

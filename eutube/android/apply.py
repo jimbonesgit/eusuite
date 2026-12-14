@@ -458,14 +458,9 @@ def main(src):
     # right after SmartTube's subtitles button, one of ours: each press takes the subtitles to
     # the next place (where the person set them, the top, the bottom). Ours are the rules
     # (layer/common/…/subtitles/SubtitlePlace.kt) and the button (layer/smarttubetv/…/tv/
-    # SubtitlePlaceAction.java); of SmartTube's, three lines: the place its SubtitleManager draws
-    # at is asked of ours (which answers the person's own setting until the button is pressed),
-    # the button is added to the row, and its press is heard before SmartTube's own actions.
-    # The person's saved "subtitle position" is never written.
-    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/other/SubtitleManager.java",
-         "subtitles: drawn where the move button put them",
-         "mSubtitleView.setBottomPaddingFraction(mPlayerData.getSubtitlePosition());",
-         "mSubtitleView.setBottomPaddingFraction(com.eumeter.eutube.subtitles.SubtitlePlace.tv.now(mPlayerData.getSubtitlePosition())); // eutube")
+    # SubtitlePlaceAction.java); of SmartTube's, two lines: the button is added to the row, and
+    # its press is heard before SmartTube's own actions. The press sets SmartTube's own
+    # "Subtitle bottom shift" through its own setter, so drawing, saving and its list are its.
     glue = "smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/playback/other/VideoPlayerGlue.java"
     edit(glue, "subtitles: the move button beside the subtitles button",
          "            adapter.add(mActions.get(R.id.lb_control_closed_captioning));\n",
@@ -477,7 +472,8 @@ def main(src):
          "        if (com.eumeter.eutube.tv.SubtitlePlaceAction.clicked(getContext(), action)) return; // eutube\n"
          "        if (!dispatchAction(action)) {\n")
     must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerData.java", "subtitles: the person's place is still getSubtitlePosition", "public float getSubtitlePosition()")
-    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/common/DataChangeBase.java", "subtitles: a change can still be told by onDataChange", "public final void onDataChange() {")
+    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerData.java", "subtitles: the place is still set by setSubtitlePosition", "public void setSubtitlePosition(float position) {")
+    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/utils/AppDialogUtil.java", "subtitles: its list still goes in steps of 2.5 (80 and 10 are on it)", "Helpers.range(0, 100, 2.5f)")
     print("eutube layer laid.")
 
 

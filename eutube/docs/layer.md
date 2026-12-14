@@ -231,19 +231,20 @@ and are not changed.
 
 ## The button that moves the subtitles (2026-12-14)
 
-Three edits of SmartTube's text, each one line (`apply.py`, "subtitles: …"):
-`SubtitleManager.configureSubtitleView` asks
-`SubtitlePlace.tv.now(<the person's setting>)` for the bottom padding in
-place of the setting itself (the same value until the button is pressed);
+Two edits of SmartTube's text, each one line (`apply.py`, "subtitles: …"):
 `VideoPlayerGlue.onCreateSecondaryActions` adds our `SubtitlePlaceAction`
 right after the subtitles button, inside the same "button enabled" test; and
 `VideoPlayerGlue.onActionClicked` hands a press to
-`SubtitlePlaceAction.clicked` first. The press moves our `Mover` on and
-calls `PlayerData.onDataChange()`, SmartTube's own "the player's settings
-changed", on which its SubtitleManager lays the subtitles out again.
-Nothing of SmartTube's is stored or removed. The rules, with the phone's
-use of them, are `layer/common/…/subtitles/SubtitlePlace.kt`; what was
-decided is in `docs/EUTUBE.md`, the ninth pass.
+`SubtitlePlaceAction.clicked` first. The press calls SmartTube's own
+`PlayerData.setSubtitlePosition` with the next value (80 % for the top, 10 %
+for the bottom, both on its "Subtitle bottom shift" list, or the person's
+own), exactly as that list does: SmartTube saves it, its SubtitleManager
+draws it, its list shows it chosen. `SubtitleManager` is no longer edited
+(later on 2026-12-14, Jim: build on what SmartTube already allows). Ours
+alone: where the person had them before the first press, a float in the
+preference file `eutube_subtitle_place`. The rules, with the phone's use of
+them, are `layer/common/…/subtitles/SubtitlePlace.kt`; what was decided is
+in `docs/EUTUBE.md`, the ninth pass.
 
 ## Not verified
 

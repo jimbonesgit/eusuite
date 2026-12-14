@@ -12,8 +12,14 @@ package com.eumeter.eutube.subtitles
  *
  * The stops, in the order the button goes round: YOURS (the person's own setting, always the first stop and always
  * one press away from the last), then TOP, then BOTTOM; a stop the person's own setting already is, is left out.
- * The move lasts until it is changed again or the app is started again; the person's saved setting is never
- * written. When the person changes that setting themselves (SmartTube's own list), that is where the subtitles go.
+ *
+ * ON THE TV THE BUTTON TURNS SMARTTUBE'S OWN SETTING (Jim, 2026-12-14, later: "why are you doing your own thing
+ * instead of building on what our baseline smarttube beta allows"): [turn] answers the next value for its "Subtitle
+ * bottom shift", both TOP and BOTTOM being values of its own list; SmartTube saves it, draws it and shows it chosen
+ * in that list as if picked there. Ours is only the memory of where the person had them before the first press.
+ * A value picked in SmartTube's list that is none of the round's is the person's new own place.
+ *
+ * The phone player has no such setting: its [Mover] holds the move for the run of the app.
  */
 object SubtitlePlace {
     enum class Stop { YOURS, TOP, BOTTOM }
@@ -38,7 +44,29 @@ object SubtitlePlace {
     /** The lift of a stop. */
     fun lift(stop: Stop, yours: Float): Float = when (stop) { Stop.YOURS -> yours; Stop.TOP -> TOP; Stop.BOTTOM -> BOTTOM }
 
-    /** One player's subtitles, as moved in this run of the app. */
+    /** A press on the TV: SmartTube's setting becomes [place]; [yours] is to be kept for the next press. */
+    data class Turn(val place: Float, val yours: Float, val stop: Stop)
+
+    private fun near(a: Float, b: Float) = kotlin.math.abs(a - b) < 0.005f
+
+    /** The stop SmartTube's setting [now] is, for a person whose own place is [yours]; null when it is none of them. */
+    fun at(now: Float, yours: Float): Stop? = when {
+        near(now, yours) -> Stop.YOURS
+        near(now, TOP) && Stop.TOP in stops(yours) -> Stop.TOP
+        near(now, BOTTOM) && Stop.BOTTOM in stops(yours) -> Stop.BOTTOM
+        else -> null
+    }
+
+    /** The button pressed with SmartTube's setting at [now] and [kept] remembered as the person's own place (NaN: none yet). */
+    fun turn(now: Float, kept: Float): Turn {
+        var yours = if (kept.isNaN()) now else kept
+        val here = at(now, yours) ?: Stop.YOURS.also { yours = now }   // picked in SmartTube's list since: their own place now
+        val all = stops(yours)
+        val next = all[(all.indexOf(here) + 1) % all.size]
+        return Turn(lift(next, yours), yours, next)
+    }
+
+    /** One player's subtitles, as moved in this run of the app (the phone's). */
     class Mover {
         private var stop = Stop.YOURS
         private var yoursThen = Float.NaN
@@ -63,9 +91,6 @@ object SubtitlePlace {
             return stop
         }
     }
-
-    /** The TV player's. */
-    @JvmField val tv = Mover()
 
     /** The phone player's, which has no setting of the person's: its captions stand at ExoPlayer's own place, the bottom. */
     @JvmField val phone = Mover()

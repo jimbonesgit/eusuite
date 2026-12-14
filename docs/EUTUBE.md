@@ -424,25 +424,30 @@ subtitles". Each press takes the subtitles to the next place: where the
 person set them, then the top, then the bottom, then back; a place their
 own setting already is, is left out (bottom by default, so: top, back).
 It takes effect at once, a short message says which place ("Subtitles:
-top"), and the row stays up so another press is one click away. It uses
-SmartTube's own machinery: the lift from the bottom edge its "Subtitle
-position" setting already draws by; the top is 80 % of the picture's
-height, the bottom 10 % (SmartTube's default).
+top"), and the row stays up so another press is one click away.
 
-Decided: **the move lasts until the button is pressed again or eutube is
-started again**, across videos, and **the person's saved setting is never
-written**, so "where you were" is always one press after the last stop.
-Changing the setting in SmartTube's own list ends the move: the subtitles
-go where that list says. The button's picture is drawn in code in the
-weight of the row's other icons (a screen, a line of subtitles, an arrow up
-and down); the mark is untouched.
+**It turns SmartTube's own setting** (Jim, later the same day: "why are
+you doing your own thing instead of building on what our baseline smarttube
+beta allows"). SmartTube already places subtitles by its "Subtitle bottom
+shift" list (0 to 97.5 % in steps of 2.5; under a long press on the
+subtitles button, and in Settings); it has no named top or bottom. The
+button now sets that very setting through SmartTube's own setter: the top
+is its 80 %, the bottom its 10 % (its default). So the place is saved as
+SmartTube saves it (it stays after a restart), its list shows the value
+chosen, and a value picked in that list is simply where the subtitles are,
+and the person's new own place for the round. The first build had kept a
+separate place of ours over the setting, which its list did not show; that
+is gone, with the edit of SmartTube's SubtitleManager. Ours is only the
+memory of where the person had them before the first press. The button's
+picture is drawn in code in the weight of the row's other icons (a screen,
+a line of subtitles, an arrow up and down); the mark is untouched.
 
 **Phone.** The player's settings sheet has "Captions place" right under
 "Captions": Bottom / Top, one tap, at once, lasting the same way.
 
 Files: `android/layer/common/…/subtitles/SubtitlePlace.kt` (the rules),
 `android/layer/smarttubetv/…/eutube/tv/SubtitlePlaceAction.java` (the
-button), three lines of SmartTube's through `apply.py` ("subtitles: …"),
+button), two lines of SmartTube's through `apply.py` ("subtitles: …"),
 the phone's row in `PhonePlayerActivity`. Tests: `SubtitlePlaceTest` (JVM).
 **Compiled and its rules tested; never seen on a TV or a phone**: that the
 top place clears a video's own captions for two-line subtitles, how the icon
