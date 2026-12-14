@@ -426,6 +426,10 @@ def main():
     u = L.get("undo") or {}
     check("lent: Send from a tab of its own, then Undo: the mail is back in its tab, to be written on",
           L.get("inTab") is True and u.get("hidden") is False and u.get("gone") is False and u.get("connected") is True and u.get("tab") is True and u.get("width", 0) > 100, [L.get("inTab"), u])
+    uc = r.get("undoClose") or {}
+    check("Ctrl+Shift+T is Thunderbird's own reopen-closed-tab, untouched by the layer", (uc.get("key") or ["", ""])[0].upper() == "T" and "shift" in (uc.get("key") or ["", ""])[1] and "accel" in (uc.get("key") or ["", ""])[1], uc.get("key"))
+    check("Ctrl+Shift+T: a closed tab of eumail's comes back at its place", uc.get("opened") == 2 and uc.get("closed") == 1 and uc.get("back") == 2 and uc.get("atItsPlace") is True and uc.get("kind") == "mail3PaneTab", uc)
+    check("Ctrl+Shift+T: a tab that held another program's window is not kept to come back as an empty page", uc.get("windowTab") == {"gone": True, "kept": 0}, uc.get("windowTab"))
     V = r3.get("server") or {}
     seen, gone = V.get("seen") or {}, V.get("gone") or {}
     check("server Drafts: the mail is written from the server's account and kept in its Drafts", V.get("found") is True and V.get("from") == "server@example.invalid" and len(seen) >= 3, V)

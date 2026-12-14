@@ -180,20 +180,38 @@ object Session {
         return null
     }
 
-    /** Closing [win]: unsaved changes ask first (the window comes forward to ask). */
-    fun requestClose(win: Win) {
+    /**
+     * Closing [win]: unsaved changes ask first (the window comes forward to ask). [kept]: a tab closed here is remembered
+     * among the window's closed tabs, for Ctrl+Shift+T (eu-look ClosedTabs, docs/SHARED_TABS.md §30); one closed in the
+     * app it was lent to is remembered there, not here.
+     */
+    fun requestClose(win: Win, kept: Boolean = true) {
         if (win.unsaved) {
             // its ask is in euview's own window
             Lending.bringHome(win)
             win.raise()
-            win.discardAsk = Win.DiscardAsk("${win.source?.name ?: "This file"} has unsaved changes.") { close(win) }
-        } else close(win)
+            win.discardAsk = Win.DiscardAsk("${win.source?.name ?: "This file"} has unsaved changes.") { close(win, kept) }
+        } else close(win, kept)
     }
 
-    private fun close(win: Win) {
+    /** A closed tab's file again in a tab at its old place and in front (Ctrl+Shift+T). False: the file is gone or won't open. */
+    fun reopen(at: Int, path: String): Boolean {
+        val f = File(path).takeIf { it.isFile } ?: return false
+        windows.firstOrNull { it.source?.path == path }?.let { Lending.bringHome(it); it.raise(); return true }
+        val w = Win(nextId++)
+        windows.add(at.coerceIn(0, windows.size), w)
+        if (!w.show(f)) { close(w); return false }
+        current = w
+        w.raise()
+        return true
+    }
+
+    private fun close(win: Win, kept: Boolean = false) {
         win.awt = null
         Lending.closed(win)
         val i = windows.indexOf(win)
+        val path = win.source?.path
+        if (kept && i >= 0 && path != null && !win.awaited) Guests.extras.closed.push(com.eumeter.look.ClosedTabs.Own(i, path))
         windows.remove(win)
         // the tab before it comes up (as eumeter's strip does), else the first
         if (current === win) current = windows.getOrNull((i - 1).coerceAtLeast(0)) ?: windows.firstOrNull()

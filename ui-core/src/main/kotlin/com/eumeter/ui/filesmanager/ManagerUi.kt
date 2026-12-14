@@ -324,15 +324,32 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
     androidx.compose.runtime.LaunchedEffect(open) {
         if (open != null) { if (openInTab) { newTabAt(open); current += 1 } else pane.go(Pane.jump(open)); onOpened() }
     }
-    // closed tabs, newest last, for Ctrl+Shift+T (this run only)
-    val closedTabs = remember { ArrayList<Tab>() }
-    fun closeTab(i: Int) {
+    // closed tabs, newest last, for Ctrl+Shift+T (this run only): the window's one stack where it has a family strip
+    // (eu-look ClosedTabs in StripExtras, shared with other apps' tabs shown in it), one of its own elsewhere (a phone)
+    val strip = com.eumeter.look.LocalStripExtras.current
+    val closedTabs = strip?.closed ?: remember { com.eumeter.look.ClosedTabs() }
+    // (a closed tab the stack lets go of: its panes' kept screens go with it)
+    androidx.compose.runtime.SideEffect { closedTabs.dropped = { e -> ((e as? com.eumeter.look.ClosedTabs.Own)?.what as? Tab)?.panes?.forEach { paneStates.removeState(paneKey(it)) } } }
+    fun closeTab(i: Int, keep: Boolean = true) {
         // the last tab's ✕ closes the window, as the window's own close does (desktop); the phone keeps it
         if (tabs.size < 2) { lib.closeWindow?.invoke(); return }
-        closedTabs += tabs.removeAt(i); if (closedTabs.size > 20) closedTabs.removeAt(0).panes.forEach { paneStates.removeState(paneKey(it)) }
+        val t = tabs.removeAt(i)
+        // (a tab that only went to another app's strip is not a closed one: bringing it "back" would show it twice)
+        if (keep) closedTabs.push(com.eumeter.look.ClosedTabs.Own(i, t)) else t.panes.forEach { paneStates.removeState(paneKey(it)) }
         if (i < current) current--; current = current.coerceIn(0, tabs.lastIndex)
     }
-    fun reopenTab(): Boolean { val t = closedTabs.removeLastOrNull() ?: return false; tabs.add(t); current = tabs.lastIndex; return true }
+    /** A closed tab back at its old place, as it was (its panes and their kept screens), and in front. */
+    fun reopenOwn(e: com.eumeter.look.ClosedTabs.Own): Boolean {
+        val t = e.what as? Tab ?: return false
+        val at = e.at.coerceIn(0, tabs.size)
+        tabs.add(at, t); current = at
+        return true
+    }
+    strip?.let { x -> androidx.compose.runtime.SideEffect { x.ownReopen = ::reopenOwn } }
+    fun reopenTab(): Boolean {
+        if (strip != null) return strip.reopenClosed()
+        while (true) { val e = closedTabs.pop() ?: return false; if (e is com.eumeter.look.ClosedTabs.Own && reopenOwn(e)) return true }
+    }
     // A TAB'S OWN MENU (a computer's right click on a tab; TabActs): a twin beside it, close it, close the others.
     // Closed tabs come back one at a time with Ctrl+Shift+T, as after a ✕, and the note says so.
     lib.tabActs?.let { acts -> androidx.compose.runtime.SideEffect {
@@ -444,9 +461,9 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
         // TABS THAT MAY GO TO ANOTHER FAMILY APP (docs/SHARED_TABS.md): a folder's tab as its family link, and closing it
         com.eumeter.look.LocalStripExtras.current?.let { x -> androidx.compose.runtime.SideEffect {
             x.ownLink = { i -> (tabs.getOrNull(i)?.pane?.top as? Screen.Browse)?.loc?.let { l -> val t = screenTitle(lib, tabs[i].pane.top); FolderLinks.of(l, t).format() to t } }
-            x.ownClose = { i -> if (tabs.size > 1) closeTab(i) }
+            x.ownClose = { i -> if (tabs.size > 1) closeTab(i, keep = false) }
         } }
-        if (lib.keepsTabs || tabs.size > 1) TabStrip(tabs.map { t -> com.eumeter.look.TabItem("t${t.id}", screenTitle(lib, t.pane.top), screenIcon(t.pane.top)) }, current, onPick = { current = it }, onClose = ::closeTab, onNew = { newTab() }, closeLast = lib.closeWindow != null,
+        if (lib.keepsTabs || tabs.size > 1) TabStrip(tabs.map { t -> com.eumeter.look.TabItem("t${t.id}", screenTitle(lib, t.pane.top), screenIcon(t.pane.top)) }, current, onPick = { current = it }, onClose = { closeTab(it) }, onNew = { newTab() }, closeLast = lib.closeWindow != null,
             tabModifier = { i -> (tabs.getOrNull(i)?.pane?.top as? Screen.Browse)?.loc?.let { l ->
                 lib.dropTarget(l, onHover = { on -> tabHover = if (on) i else if (tabHover == i) null else tabHover }) { d -> tabHover = null; dropInto(d, l) } } ?: Modifier },
             // dragged past a neighbour: the two swap, and the tab in view stays the one in view

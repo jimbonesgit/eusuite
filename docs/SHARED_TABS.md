@@ -1342,3 +1342,54 @@ laid back as before (not run).
 
 `eushell/install.sh` and **log out and in** (eushell 8; a changed extension is loaded only at login on Wayland). Nothing
 else.
+
+## 30. Ctrl+Shift+T brings the last closed tab back, as it was, in every strip (2026-12-14)
+
+Jim: "ctrl shift t in eumeter doesnt work proper, make sure actually recovers last tab as it was across apps,
+including cross-app tabs." eumeter's window had no such key at all (Ctrl+T made a new tab, with Shift or without);
+eufiles had one of its own, for its own tabs only; a closed guest was gone everywhere.
+
+**One stack per window, in the shared place.** `eu-look` `ClosedTabs` (held by the window's `StripExtras.closed`):
+what was closed in this window, newest last, at most 25. Three kinds of entry, each with the place it had in the strip:
+a tab of the app's own (`Own`, with whatever the app needs to open it again), another app's tab (`Guest`: owner, tab,
+its `eu://` link, title), a program's window (`Window`). `StripExtras.reopenClosed()` takes the newest and opens it;
+the strip's menus (`FamilyTabs`: an own tab's and a guest's right-click) carry "Reopen closed tab" while there is
+one, and every family window with a strip hears Ctrl+Shift+T (`HostTabsPlacing`, one key listener for the window).
+Closing itself does what it did before.
+
+- **eumeter.** A closed tab is kept as the same words a restart keeps for an open one (`workspaceJson`: its screen,
+  what was open inside, room), with its place. Ctrl+Shift+T puts it back at that place and shows it. A tab whose note
+  has been deleted since is passed over for the one before. The stack is written to Prefs (`closedTabs`), so it
+  **survives a restart**. Ctrl+T is still a new tab; Settings › shortcuts names the new key.
+- **eufiles, euview.** Moved onto the same stack (eufiles' own list is gone; `TabMenuTest` unchanged and passing). A tab
+  that left because it was lent to another window is no longer counted as closed. Their stacks last for the run.
+- **Another app's tab (guest).** Closed in the host, it is asked of its owner again with a new wire word,
+  `again {tab, link, title, host}` → `{drag}` (`TabDoor`, `TabGuests.again`), and taken as a drop is, at its old
+  place. The owner answers with the tab if it is still open there, else opens its link again (`OwnerTabs.offer`); an
+  owner that is not running is started first, as a pinned guest's is (§17). If the owner cannot ("elsewhere",
+  "closed", a link it does not know), the host says so in one line ("eufiles couldn't bring “Downloads” back.") and
+  opens nothing.
+- **A program's window brought in as a tab.** Closing its tab closed the program's window (§22); that cannot be
+  undone from here, so Ctrl+Shift+T says so by name and goes no further. It never opens a different window.
+- **eubrowser.** Ctrl+Shift+T is Firefox's own and stays so. A family tab closed there came back as a dead page;
+  now (`EubrowserFamily` `closedHere` / `again`) a guest closed in this run asks its owner again when Firefox restores
+  its tab. One closed in an earlier run shows "Open <app> here", as after a restart (§17). As OWNER eubrowser answers
+  `again` too: the web tab still open goes as it is, a closed one is opened again from its address (the page afresh,
+  not its scroll or form).
+- **eumail.** Thunderbird's own "undo close tab" works for mail tabs and is left alone. A brought-in window's tab let go
+  by its window no longer enters that list (it came back as an empty page); eumail answers `again` on its tab door.
+
+### Tests
+
+- `:ui-core` `ClosedTabsTest` (3), `:eu-desk` `SharedTabsTest` (24, three new: the owner gives a closed tab again,
+  refuses one that is elsewhere, opens a link again), `:desktop` `ClosedTabReopenHarnessTest` (3: three tabs with
+  different things, the middle closed and brought back pixel for pixel at its place; several closed come back in
+  reverse order; the stack over a restart) and `ClosedGuestTabTest` (3: `HostTabs` against a stand-in owner on a
+  socket: back at its place, the honest line when the owner refuses, a closed window), `:eufiles-desktop`
+  `TabMenuTest`.
+- `eubrowser/desktop/tests/guest_reopen_test.py` (9 checks, headless on a copy of the engine, a stand-in eufiles),
+  `eumail/desktop/tests/ui_test.py` (three new checks, `undoClose`).
+
+Not seen on a real screen: all of it ran in harnesses and headless. Not run live: a Java host asking a real second
+app (two processes, eushell laying the page); the window-wide key listener (the tests press the key through
+Compose).

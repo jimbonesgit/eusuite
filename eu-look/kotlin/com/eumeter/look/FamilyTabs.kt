@@ -302,7 +302,7 @@ fun FamilyTabs(
                         Text(tab.title, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, softWrap = false,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         if (canClose) hint(closeHint) { CloseMark(fg) { close?.invoke(i) } } else Spacer(Modifier.width(6.dp))
-                        if (extras != null) TabMenu(extras, tab.id, menuFor, { menuFor = it }) { extras.ownMenu(i) + bringIn(extras) }
+                        if (extras != null) TabMenu(extras, tab.id, menuFor, { menuFor = it }) { extras.ownMenu(i) + reopen(extras) + bringIn(extras) }
                     }
                 }
             }
@@ -342,7 +342,7 @@ fun FamilyTabs(
                         if (g.badge && hoverId != "guest " + g.id) Box(Modifier.padding(start = 4.dp).size(18.dp).drawBehind { drawEuOrb(center, size.minDimension / 2f) })
                         else if (g.fixed) Spacer(Modifier.width(22.dp))
                         else CloseMark(fg) { extras.onClose(g.id) }
-                        TabMenu(extras, "guest " + g.id, menuFor, { menuFor = it }) { extras.guestMenu(g.id) + bringIn(extras) }
+                        TabMenu(extras, "guest " + g.id, menuFor, { menuFor = it }) { extras.guestMenu(g.id) + reopen(extras) + bringIn(extras) }
                     }
                 }
             }
@@ -376,6 +376,10 @@ fun FamilyTabs(
         extras?.end?.invoke()
     }
 }
+
+/** "Reopen closed tab" on a tab's menu, while a tab closed in this window can come back (Ctrl+Shift+T; [ClosedTabs]). */
+private fun reopen(extras: StripExtras): List<Pair<String, () -> Unit>> =
+    if (extras.closed.isEmpty) emptyList() else listOf(ClosedTabs.REOPEN to { extras.reopenClosed(); Unit })
 
 /** "Bring in a window…" on a tab's menu, where the host can bring one in: the +'s menu, listing the windows. */
 private fun bringIn(extras: StripExtras): List<Pair<String, () -> Unit>> =

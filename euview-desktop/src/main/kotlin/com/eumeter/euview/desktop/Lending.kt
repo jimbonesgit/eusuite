@@ -149,6 +149,29 @@ object Lending {
         return FamilySocket.ok("euview").put("drag", d.text())
     }
 
+    /**
+     * A file's tab that was shown in another family app and closed there is wanted back there (TabDoor `again`, the
+     * host's Ctrl+Shift+T): the file opened again, shown nowhere until it is taken, and its tab's id. Null: it won't open.
+     */
+    fun again(link: String): String? {
+        val path = com.eumeter.common.EuLink.parse(link)?.takeIf { it.kind == "file" }?.id?.let { "/" + it.trimStart('/') } ?: return null
+        val f = File(path).takeIf { it.isFile } ?: return null
+        val got = CompletableFuture<String?>()
+        ui {
+            var w = Session.windows.firstOrNull { it.source?.path == f.absolutePath }
+            if (w == null) {
+                val was = Session.current
+                w = Session.openQuietly(f)
+                if (was != null) Session.current = was
+            }
+            got.complete(w?.let(::offer))
+        }
+        val id = runCatching { got.get(3, TimeUnit.SECONDS) }.getOrNull() ?: return null
+        // not taken after all: it stays here, as any file opened here
+        lane.schedule({ ui { Session.windows.forEach { if (it.awaited && it.lentTo == null) { it.awaited = false; it.raise() } } } }, 8, TimeUnit.SECONDS)
+        return id
+    }
+
     private fun lend(tab: String, host: String, how: How): Long? {
         val done = CompletableFuture<Long?>()
         ui {
@@ -169,7 +192,7 @@ object Lending {
         w.lentTo = null
         w.place = null
         when (why) {
-            TabLender.Why.CLOSED_THERE -> Session.requestClose(w)
+            TabLender.Why.CLOSED_THERE -> Session.requestClose(w, kept = false)
             TabLender.Why.GIVEN_BACK, TabLender.Why.RECALLED -> { Session.current = w; w.raise(); if (Session.window == null) SelfWindow.raise() }
             TabLender.Why.HOST_GONE -> {}
             TabLender.Why.QUIT_TO_OTHER_WINDOW -> {}

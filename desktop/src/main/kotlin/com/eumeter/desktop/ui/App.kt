@@ -504,6 +504,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // the workspace-prefixed saveable key below — its own screen state,
     // editor caret included. Switching stashes one and restores the other.
     val workspaces = remember { mutableStateListOf(1) }
+    /** What the window adds to the strip (other apps' tabs, docs/SHARED_TABS.md §13), and the tabs closed in it. */
+    val guestExtras = remember { com.eumeter.look.StripExtras() }
     var activeWs by remember { mutableStateOf(1) }
     val nextWsId = remember { mutableStateOf(2) }
     val wsTabs = remember { mutableMapOf<Int, Tab>() }
@@ -546,6 +548,23 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
      * room, drawer and open note, in strip order, plus which was active —
      * written whenever any of it changes, read once at start.
      */
+    /** One workspace as it stands: what a restart, and a closed tab brought back (Ctrl+Shift+T), reopen it from. */
+    fun workspaceJson(id: Int): org.json.JSONObject {
+        val active = id == activeWs
+        return org.json.JSONObject()
+            .put("tab", (if (active) tab else wsTabs[id] ?: Tab.HOME).name)
+            .put("room", (if (active) roomKeyOf(openRoom) else wsRoomKeys[id]) ?: "")
+            .put("roomName", (if (active) roomKeyOf(openRoom) else wsRoomKeys[id])
+                ?.let { roomNames[it] } ?: "")
+            .put("drawer", (if (active) openDrawer else wsDrawers[id]) ?: "")
+            .put("note", wsNotes[id] ?: "")
+            .put("title", wsTitles[id] ?: "")
+            .put("titleTab", wsTitleTabs[id]?.name ?: "")
+            .put("deepTab", wsDeep[id]?.first?.name ?: "")
+            .put("deep", wsDeep[id]?.second ?: "")
+            .put("keep", org.json.JSONObject((wsKeeps[id] ?: emptyMap<String, String>()) as Map<*, *>))
+            .put("active", active)
+    }
     fun persistWorkspaces() {
         // NOTHING IS WRITTEN BEFORE THE RESTORE has read the saved strip:
         // a screen reporting its state in the first frames would otherwise
@@ -553,24 +572,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         if (!wsRestored) return
         runCatching {
             val arr = org.json.JSONArray()
-            workspaces.forEach { id ->
-                val active = id == activeWs
-                arr.put(
-                    org.json.JSONObject()
-                        .put("tab", (if (active) tab else wsTabs[id] ?: Tab.HOME).name)
-                        .put("room", (if (active) roomKeyOf(openRoom) else wsRoomKeys[id]) ?: "")
-                        .put("roomName", (if (active) roomKeyOf(openRoom) else wsRoomKeys[id])
-                            ?.let { roomNames[it] } ?: "")
-                        .put("drawer", (if (active) openDrawer else wsDrawers[id]) ?: "")
-                        .put("note", wsNotes[id] ?: "")
-                        .put("title", wsTitles[id] ?: "")
-                        .put("titleTab", wsTitleTabs[id]?.name ?: "")
-                        .put("deepTab", wsDeep[id]?.first?.name ?: "")
-                        .put("deep", wsDeep[id]?.second ?: "")
-                        .put("keep", org.json.JSONObject((wsKeeps[id] ?: emptyMap<String, String>()) as Map<*, *>))
-                        .put("active", active),
-                )
-            }
+            workspaces.forEach { id -> arr.put(workspaceJson(id)) }
             Prefs.setWorkspacesJson(arr.toString())
         }
     }
@@ -1109,6 +1111,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         if (workspaces.size <= 1) return
         val idx = workspaces.indexOf(id)
         if (idx < 0) return
+        // remembered as it stands, for Ctrl+Shift+T (before anything of it is forgotten)
+        guestExtras.closed.push(com.eumeter.look.ClosedTabs.Own(idx, workspaceJson(id).toString()))
         workspaces.remove(id)
         val closedNote = wsNotes[id]
         val closedInMain = wsRoomKeys[id] == null
@@ -1130,6 +1134,78 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         workspaces.add(to, workspaces.removeAt(idx))
         persistWorkspaces()
     }
+    /** A workspace never composed takes what [workspaceJson] wrote of it (a restart; a closed tab brought back). */
+    fun readWorkspace(id: Int, o: org.json.JSONObject) {
+        wsTabs[id] = runCatching { Tab.valueOf(o.optString("tab")) }.getOrDefault(Tab.HOME)
+        wsTrails[id] = BackTrail()
+        // EACH TAB ON ITS OWN. A room folder that fails to open, or
+        // a title lookup that throws, used to abandon the loop: the
+        // tabs after it were gone and the active one never restored
+        // — so the first tab sat on Home and was SAVED that way.
+        runCatching {
+            val roomPath = o.optString("room").takeIf { it.isNotBlank() }
+            val dir = roomPath?.let { File(it) }?.takeIf { it.isDirectory }
+            wsRoomKeys[id] = dir?.let { d ->
+                val name = o.optString("roomName").ifBlank { d.name }
+                roomNames[d.absolutePath] = name
+                acquireRoomStore(d, name)
+                d.absolutePath
+            }
+            wsDrawers[id] = o.optString("drawer").takeIf { it.isNotBlank() }
+            o.optString("note").takeIf { it.isNotBlank() }?.let { wsNotes[id] = it }
+            // THE TAB'S NAME COMES BACK WITH IT. Titles were not saved,
+            // so every restored notes tab said "Standing notes" until it
+            // was opened (Jim). Saved now; an older save without a
+            // title takes the note's name from the record.
+            val savedTitle = o.optString("title").takeIf { it.isNotBlank() }
+                ?: wsNotes[id]?.let { uid ->
+                    store.rows(com.eumeter.desktop.model.T.METRICS)
+                        .firstOrNull { it.optString("uid") == uid }?.metricLabel()
+                }
+            // Older saves have no titleTab: a title then belongs to
+            // the tab the workspace was on.
+            val titleTab = runCatching { Tab.valueOf(o.optString("titleTab")) }.getOrNull()
+                ?: wsTabs[id] ?: Tab.HOME
+            savedTitle?.let { wsTitles[id] = it; wsTitleTabs[id] = titleTab }
+            val deepTab = runCatching { Tab.valueOf(o.optString("deepTab")) }.getOrNull()
+            val deep = o.optString("deep").takeIf { it.isNotBlank() }
+            if (deepTab != null && deep != null) wsDeep[id] = deepTab to deep
+            o.optJSONObject("keep")?.let { k ->
+                val into = wsKeeps.getOrPut(id) { mutableMapOf() }
+                k.keys().forEach { key -> into[key] = k.optString(key) }
+            }
+        }
+    }
+
+    // ── A CLOSED TAB COMES BACK (Ctrl+Shift+T; Jim, 2026-12-14: "make sure actually recovers last tab as it was") ──
+    // Closing a tab remembers it as a restart would have found it: its screen, its room, its drawer, its open note,
+    // what was open inside (deep token), where its lists stood (TabKeep), its title, and its place in the strip. The
+    // stack is the strip's one stack (eu-look ClosedTabs, shared with other apps' tabs shown here; docs/SHARED_TABS.md
+    // §30), kept in Prefs beside the open tabs, so the way back survives a restart too.
+    fun persistClosedTabs() {
+        if (wsRestored) runCatching { Prefs.setClosedTabsJson(com.eumeter.look.desk.HostTabs.writeClosed(guestExtras.closed) { it as? String }) }
+    }
+    /** The tab closed last, back at its old place and in front. False: it cannot come back (its note is gone). */
+    fun reopenWorkspace(e: com.eumeter.look.ClosedTabs.Own): Boolean {
+        val o = runCatching { org.json.JSONObject(e.what as String) }.getOrNull() ?: return false
+        // an untitled note left empty went when its tab closed (closeWorkspace): there is no such tab to bring back,
+        // and a bare notes list in its name would be a wrong thing
+        val note = o.optString("note").takeIf { it.isNotBlank() }
+        if (note != null && o.optString("room").isBlank() &&
+            store.rows(com.eumeter.desktop.model.T.METRICS).none { it.optString("uid") == note }) return false
+        stashActiveWorkspace()
+        val id = nextWsId.value++
+        workspaces.add(e.at.coerceIn(0, workspaces.size), id)
+        readWorkspace(id, o)
+        restoreWorkspace(id)
+        return true
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        guestExtras.ownReopen = { reopenWorkspace(it) }
+        guestExtras.closed.changed = { persistClosedTabs() }
+        onDispose { guestExtras.closed.changed = {} }
+    }
+
     // Keep the saved strip current as the active workspace moves about.
     // NOT BEFORE THE RESTORE. This effect ran first on every launch — with
     // the single default tab — and overwrote the saved strip before the
@@ -1155,6 +1231,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // RESTORE ONCE, at start. Rooms come back through the same store cache
     // a click would have used; a room whose folder is gone lands on Home.
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        // the tabs closed in the last run can still come back
+        guestExtras.closed.set(com.eumeter.look.desk.HostTabs.readClosed(Prefs.closedTabsJson()) { it })
         val json = Prefs.workspacesJson() ?: run { wsRestored = true; return@LaunchedEffect }
         try { runCatching {
             val arr = org.json.JSONArray(json)
@@ -1164,46 +1242,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 val o = arr.optJSONObject(i) ?: continue
                 val id = if (i == 0) 1 else nextWsId.value++
                 if (i > 0) workspaces.add(id)
-                wsTabs[id] = runCatching { Tab.valueOf(o.optString("tab")) }.getOrDefault(Tab.HOME)
-                wsTrails[id] = BackTrail()
+                readWorkspace(id, o)
                 if (o.optBoolean("active")) activeId = id
-                // EACH TAB ON ITS OWN. A room folder that fails to open, or
-                // a title lookup that throws, used to abandon the loop: the
-                // tabs after it were gone and the active one never restored
-                // — so the first tab sat on Home and was SAVED that way.
-                runCatching {
-                    val roomPath = o.optString("room").takeIf { it.isNotBlank() }
-                    val dir = roomPath?.let { File(it) }?.takeIf { it.isDirectory }
-                    wsRoomKeys[id] = dir?.let { d ->
-                        val name = o.optString("roomName").ifBlank { d.name }
-                        roomNames[d.absolutePath] = name
-                        acquireRoomStore(d, name)
-                        d.absolutePath
-                    }
-                    wsDrawers[id] = o.optString("drawer").takeIf { it.isNotBlank() }
-                    o.optString("note").takeIf { it.isNotBlank() }?.let { wsNotes[id] = it }
-                    // THE TAB'S NAME COMES BACK WITH IT. Titles were not saved,
-                    // so every restored notes tab said "Standing notes" until it
-                    // was opened (Jim). Saved now; an older save without a
-                    // title takes the note's name from the record.
-                    val savedTitle = o.optString("title").takeIf { it.isNotBlank() }
-                        ?: wsNotes[id]?.let { uid ->
-                            store.rows(com.eumeter.desktop.model.T.METRICS)
-                                .firstOrNull { it.optString("uid") == uid }?.metricLabel()
-                        }
-                    // Older saves have no titleTab: a title then belongs to
-                    // the tab the workspace was on.
-                    val titleTab = runCatching { Tab.valueOf(o.optString("titleTab")) }.getOrNull()
-                        ?: wsTabs[id] ?: Tab.HOME
-                    savedTitle?.let { wsTitles[id] = it; wsTitleTabs[id] = titleTab }
-                    val deepTab = runCatching { Tab.valueOf(o.optString("deepTab")) }.getOrNull()
-                    val deep = o.optString("deep").takeIf { it.isNotBlank() }
-                    if (deepTab != null && deep != null) wsDeep[id] = deepTab to deep
-                    o.optJSONObject("keep")?.let { k ->
-                        val into = wsKeeps.getOrPut(id) { mutableMapOf() }
-                        k.keys().forEach { key -> into[key] = k.optString(key) }
-                    }
-                }
             }
             restoreWorkspace(activeId)
         } } finally { wsRestored = true }
@@ -1279,7 +1319,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 e.key == androidx.compose.ui.input.key.Key.R -> { refresh(); true }
                 e.key == androidx.compose.ui.input.key.Key.F && !e.isAltPressed && !e.isShiftPressed -> FindTargets.open()
                 e.key == androidx.compose.ui.input.key.Key.N -> { newLooseNote(); true }
-                e.key == androidx.compose.ui.input.key.Key.T -> { newWorkspace(); true }
+                // Ctrl+Shift+T: the tab closed last comes back, where it was and as it was
+                e.key == androidx.compose.ui.input.key.Key.T -> { if (e.isShiftPressed) guestExtras.reopenClosed() else newWorkspace(); true }
                 e.key == androidx.compose.ui.input.key.Key.W -> { closeWorkspace(activeWs); true }
                 e.key == androidx.compose.ui.input.key.Key.Tab -> {
                     val i = workspaces.indexOf(activeWs)
@@ -1786,7 +1827,6 @@ IconButton(
                 // OTHER FAMILY APPS' TABS IN THIS STRIP (docs/SHARED_TABS.md §13): a browser page, a folder, a file,
                 // laid over eumeter's page by eushell while its tab is the one open. Nothing of them comes into eumeter:
                 // each stays its own program. The guests kept pinned are a file of eumeter's own settings, never the record.
-                val guestExtras = remember { com.eumeter.look.StripExtras() }
                 val guestHost = remember {
                     val f = java.io.File(com.eumeter.desk.XdgPaths.config, "eumeter/guests.json")
                     com.eumeter.look.desk.HostTabs("eumeter", guestExtras, runCatching { f.readText() }.getOrNull(),

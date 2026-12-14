@@ -20,6 +20,7 @@ import com.eumeter.desk.TabWire
 import com.eumeter.desk.TabWire.How
 import com.eumeter.desk.X11
 import com.eumeter.desk.XdgPaths
+import com.eumeter.look.ClosedTabs
 import com.eumeter.look.StripExtras
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,11 +36,15 @@ import java.util.concurrent.TimeUnit
  *
  * [keep] / [kept]: the pinned guests as text, in the app's own settings.
  */
-class HostTabs(val app: String, val extras: StripExtras, kept: String?, private val keep: (String) -> Unit, private val say: (String) -> Unit = {}) {
+class HostTabs(val app: String, val extras: StripExtras, kept: String?, private val keep: (String) -> Unit, private val say: (String) -> Unit = {},
+               /** Speaks to an owner, and starts one that is not running ([start]); a test's stand-in owner answers here instead. */
+               private val ask: (owner: String, say: JSONObject) -> JSONObject? = { owner, o -> FamilySocket.ask(com.eumeter.desk.TabDoor.socket(owner), o, 5_000) },
+               private val running: (owner: String) -> Boolean = { FamilySocket.isRunning(it) },
+               private val starts: (owner: String) -> Boolean = { start(it) }) {
     private val lane = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eu-$app-guests").apply { isDaemon = true } }
     private val placed = HashMap<String, Pair<String, TabWire.Place>>()   // on the lane only: what each owner was last told, under which lease
 
-    val guests = TabGuests(app, setOf(How.LINK) + if (X11.possible()) setOf(How.FOLLOWS) else emptySet(),
+    val guests = TabGuests(app, setOf(How.LINK) + if (X11.possible()) setOf(How.FOLLOWS) else emptySet(), ask = ask,
         changed = { EventQueue.invokeLater { sync() } },
         removed = { g, _ -> if (g.how == How.GLUED) lane.execute { EuShell.drop(g.lease) }; EventQueue.invokeLater { if (extras.shown?.substringBefore('#') == id(g)) extras.shown = null; sync() } },
         notified = { g, n -> notified(g, n) },
@@ -121,16 +126,18 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
         val id = winId(w.key)
         extras.shown = id
         if (!closingWins.add(w.key)) return
+        // closed by its tab here: remembered among the closed tabs, to be said when its turn comes (it cannot come back)
+        fun gone() = EventQueue.invokeLater { if (wins.containsKey(w.key)) extras.closed.push(ClosedTabs.Window(placeOf(id), wins[w.key]?.title?.ifEmpty { w.program } ?: w.program)); removeWin(w.key) }
         lane.execute {
             when (EuShell.close(w.key)) {
-                "gone" -> EventQueue.invokeLater { removeWin(w.key) }
+                "gone" -> gone()
                 // an eushell before 3 cannot close it: given back, never lost
                 "unknown", "no" -> { EuShell.giveBack(w.key); EventQueue.invokeLater { removeWin(w.key) } }
                 else -> {
                     // gone at once (most programs) or after its own question; cancelled: the tab stays
                     for (i in 0 until 40) {
                         Thread.sleep(if (i < 10) 150 else 500)
-                        if (EuShell.alive(w.key)?.first == false) { EventQueue.invokeLater { removeWin(w.key) }; return@execute }
+                        if (EuShell.alive(w.key)?.first == false) { gone(); return@execute }
                     }
                     closingWins.remove(w.key)
                 }
@@ -191,8 +198,9 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
             val sub = subOf(id)
             // one of the guest's own tabs, others still here: that one closes there; the last: the guest closes
             if (sub != null && g.subs.size > 1) lane.execute { guests.sub(g.owner, g.tab, "shut", sub) }
-            else lane.execute { guests.giveBack(g.owner, g.tab, close = true) }
+            else close(g)
         } }
+        extras.guestReopen = ::reopen
         extras.guestMenu = { id -> winOf(id)?.let { w -> listOf("Give the window back" to { lane.execute { EuShell.giveBack(w.key) }; removeWin(w.key) }, "Close" to { closeWin(w) }) } ?: by(id)?.let(::menu).orEmpty() }
         EuShell.hear(heard)
         lane.scheduleWithFixedDelay({ runCatching { lookAtWins() } }, 2_000, 2_000, TimeUnit.MILLISECONDS)
@@ -210,7 +218,53 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
         if (!g.asleep) add("Move back to ${g.owner}" to { lane.execute { guests.giveBack(g.owner, g.tab) } })
         if (g.pin == null) add("Pin here" to { lane.execute { if (!guests.pin(g.owner, g.tab, true)) EventQueue.invokeLater { say("${g.owner} can't keep this tab pinned.") } } })
         else add("Unpin" to { lane.execute { guests.pin(g.owner, g.tab, false) } })
-        add("Close" to { lane.execute { guests.giveBack(g.owner, g.tab, close = true) } })
+        add("Close" to { close(g) })
+    }
+
+    // ── A CLOSED GUEST COMES BACK (Ctrl+Shift+T, a tab's "Reopen closed tab"; docs/SHARED_TABS.md §30) ──────────────
+    // Closing a guest's tab here means what it meant (it closes in its owner, which closes too when that was all it had);
+    // the tab is also remembered among this window's closed tabs ([ClosedTabs], the strip's one stack, with the app's own).
+    // Its turn come, its owner is asked for it again (TabDoor `again`), started first when it has gone, as a pinned tab's
+    // owner is when the tab is pressed; what comes is put where it stood among the guests. An owner that cannot give it
+    // (not installed any more, an older build, the thing gone): one line says so and nothing else is opened. Another
+    // program's window that was closed by its tab cannot come back: that is said, by its name.
+
+    /** The guest's tab closed here (its ✕, a middle click, its menu's Close). UI thread. */
+    private fun close(g: TabGuests.Guest) {
+        // (asleep: a pinned tab whose owner is not running; closing it only unpins it, there is nothing to bring back)
+        if (!g.asleep) extras.closed.push(ClosedTabs.Guest(placeOf(id(g)), g.owner, g.tab, g.link, g.title))
+        lane.execute { guests.giveBack(g.owner, g.tab, close = true) }
+    }
+
+    /** Where a guest (or a window held here) stands among the guests, one with tabs of its own counted once (0 when it is not there). */
+    private fun placeOf(id: String): Int = extras.guests.map { it.id.substringBefore('#') }.distinct().indexOf(id).coerceAtLeast(0)
+
+    private fun reopen(e: ClosedTabs.Entry) {
+        when (e) {
+            is ClosedTabs.Window -> say("“${e.title}” was another program's window and was closed: it can't be brought back.")
+            is ClosedTabs.Guest -> lane.execute {
+                refreshHows()
+                val started = !running(e.owner) && starts(e.owner)
+                var g = guests.again(e.owner, e.tab, e.link, e.title)
+                // a program just started answers before it has its window and what it keeps
+                if (started) for (i in 1..12) { if (g != null) break; Thread.sleep(500); g = guests.again(e.owner, e.tab, e.link, e.title) }
+                val came = g
+                EventQueue.invokeLater {
+                    if (came == null) { say("${e.owner} couldn't bring “${e.title}” back."); return@invokeLater }
+                    // at its old place among the guests
+                    val gid = id(came)
+                    val mine = order.filter { it.substringBefore('#') == gid }.ifEmpty { listOf(gid) }
+                    order.removeAll(mine.toSet())
+                    val before = order.map { it.substringBefore('#') }.distinct().getOrNull(e.at)
+                    val i = before?.let { b -> order.indexOfFirst { it.substringBefore('#') == b } }?.takeIf { it >= 0 }
+                    if (i != null) order.addAll(i, mine) else order.addAll(mine)
+                    sync()
+                    extras.shown = gid
+                    com.eumeter.desk.SelfWindow.raise()
+                }
+            }
+            is ClosedTabs.Own -> {}
+        }
     }
 
     /** The guest [id] back to its own app (dragged out of the strip and let go over no family window). */
@@ -265,8 +319,11 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
     }
 
     /** The answer to one `tab` line on this app's socket. */
-    fun answer(req: JSONObject, owner: OwnerTabs? = null, lender: com.eumeter.desk.TabLender? = owner?.lender, listed: (() -> List<com.eumeter.desk.TabLender.Tab>)? = null): JSONObject? =
-        com.eumeter.desk.TabDoor.answer(req, app, lender, take = { take(it) }, listed = listed, guests = guests)
+    fun answer(req: JSONObject, owner: OwnerTabs? = null, lender: com.eumeter.desk.TabLender? = owner?.lender, listed: (() -> List<com.eumeter.desk.TabLender.Tab>)? = null,
+               /** A closed tab of this app's opened again from its link for the host that had it (TabDoor `again`). An owner
+                *  whose tab is a place ([OwnerTabs]) offers the link afresh: its page is made from it, as any lent page is. */
+               again: ((link: String, title: String) -> String?)? = owner?.let { o -> { link, title -> o.idOf(link).takeIf { o.offer(it, link, title) } } }): JSONObject? =
+        com.eumeter.desk.TabDoor.answer(req, app, lender, take = { take(it) }, listed = listed, guests = guests, again = again)
 
     private fun sync() {
         val inView = extras.shown?.substringBefore('#')
@@ -289,7 +346,11 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
         val windows = wins.values.map { w -> StripExtras.Guest(winId(w.key), w.title.ifEmpty { w.program }, iconFile = w.icon.ifEmpty { null }) }
         // (a window's tab keeps the place it was dropped at among the guests; a family guest's place is where it came)
         val all = family + windows
-        for (g in all) if (g.id !in order) order.add(g.id)
+        // (a guest's own tab that is new stands beside that guest's others, which is also where the guest itself was put)
+        for (g in all) if (g.id !in order) {
+            val last = if ('#' in g.id) order.indexOfLast { it.substringBefore('#') == g.id.substringBefore('#') } else -1
+            if (last >= 0) order.add(last + 1, g.id) else order.add(g.id)
+        }
         order.retainAll(all.map { it.id }.toSet())
         extras.guests = all.sortedBy { g -> order.indexOf(g.id).let { if (it < 0) Int.MAX_VALUE else it } }
         if (!closed) keep(write(guests.all.filter { it.pin != null }))
@@ -440,6 +501,30 @@ class HostTabs(val app: String, val extras: StripExtras, kept: String?, private 
         /** A family program started with this opens no window of its own until asked for something. */
         const val WAIT = "--wait"
 
+        /**
+         * A window's closed tabs as text, for an app that keeps them between runs (eumeter), and back. [own]: the app's
+         * own tab as text (null: not kept). A closed window is not kept: there is nothing to say about it a run later.
+         */
+        fun writeClosed(c: ClosedTabs, own: (Any) -> String?): String = JSONArray(c.all.mapNotNull { e ->
+            when (e) {
+                is ClosedTabs.Own -> own(e.what)?.let { JSONObject().put("kind", "own").put("at", e.at).put("what", it) }
+                is ClosedTabs.Guest -> JSONObject().put("kind", "guest").put("at", e.at).put("owner", e.owner).put("tab", e.tab).put("link", e.link).put("title", e.title)
+                is ClosedTabs.Window -> null
+            }
+        }).toString()
+        fun readClosed(s: String?, own: (String) -> Any?): List<ClosedTabs.Entry> = runCatching {
+            val a = JSONArray(s ?: "[]")
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o ->
+                val at = o.optInt("at").coerceAtLeast(0)
+                when (o.optString("kind")) {
+                    "own" -> own(o.optString("what"))?.let { ClosedTabs.Own(at, it) }
+                    "guest" -> ClosedTabs.Guest(at, o.optString("owner"), o.optString("tab"), o.optString("link"), TabWire.title(o.optString("title")))
+                        .takeIf { TabWire.isApp(it.owner) && TabWire.isTab(it.tab) && TabWire.link(it.link, it.owner) != null }
+                    else -> null
+                }
+            }
+        }.getOrDefault(emptyList())
+
         fun write(l: List<TabGuests.Guest>): String = JSONArray(l.map { JSONObject().put("owner", it.owner).put("tab", it.tab).put("link", it.link).put("title", it.title).put("pin", it.pin) }).toString()
         fun read(s: String?): List<TabGuests.Guest> = runCatching {
             val a = JSONArray(s ?: "[]")
@@ -499,6 +584,19 @@ fun HostTabsPlacing(host: HostTabs, window: Frame) {
         window.addWindowStateListener(s); window.addComponentListener(c)
         // the window itself gone while the app goes on (euweather to its tray): no guest's page stays on screen
         onDispose { window.removeWindowStateListener(s); window.removeComponentListener(c); runCatching { host.place(0L, 0, 0, 0, 0, false) } }
+    }
+    // CTRL+SHIFT+T IN EVERY FAMILY WINDOW WITH A STRIP (docs/SHARED_TABS.md §30): the tab closed last in this window comes
+    // back. Heard here, before any screen of the app, so every host answers alike; only while this window is the one typed in
+    // (a lent page of this program in another app's window is that window's).
+    DisposableEffect(window, host) {
+        val keys = java.awt.KeyEventDispatcher { e ->
+            val mine = e.id == java.awt.event.KeyEvent.KEY_PRESSED && e.keyCode == java.awt.event.KeyEvent.VK_T && e.isControlDown && e.isShiftDown && !e.isAltDown &&
+                java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow === window
+            if (mine) x.reopenClosed()
+            mine
+        }
+        java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keys)
+        onDispose { java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keys) }
     }
     val strip = x.strip
     LaunchedEffect(strip, size, away, x.shown, x.menuOpen, x.dragging, x.guests) {

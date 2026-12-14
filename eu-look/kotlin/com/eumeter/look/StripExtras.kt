@@ -56,6 +56,27 @@ class StripExtras {
     var ownLink: (Int) -> Pair<String, String>? = { null }
     /** Closes the app's own tab at an index (it has gone to another app). */
     var ownClose: (Int) -> Unit = {}
+
+    /** THE TABS CLOSED IN THIS WINDOW, newest last ([ClosedTabs]): the app's own, and the guests'. */
+    val closed = ClosedTabs()
+    /** Puts one of the app's own closed tabs back at its place, as it was, and turns to it; false: it cannot come back
+     *  (what it held is gone). Set by the screen that owns the tabs, which also pushes them as they close. */
+    var ownReopen: (ClosedTabs.Own) -> Boolean = { false }
+    /** Brings back a closed guest, or says that a closed window cannot come back (a desktop's: eu-look/desktop HostTabs). */
+    var guestReopen: (ClosedTabs.Entry) -> Unit = {}
+
+    /**
+     * CTRL+SHIFT+T, and a tab's "Reopen closed tab": the tab closed last comes back where it was. One of the app's own
+     * that cannot come back is passed over for the one closed before it: never a wrong thing in its place. False: nothing to bring back.
+     */
+    fun reopenClosed(): Boolean {
+        while (true) {
+            val e = closed.pop() ?: return false
+            if (e is ClosedTabs.Own) { if (ownReopen(e)) { shown = null; return true } else continue }
+            guestReopen(e)
+            return true
+        }
+    }
     /** A menu is open: a guest's page, which is a window of its own, stands aside for it. */
     var menuOpen by mutableStateOf(false)
 

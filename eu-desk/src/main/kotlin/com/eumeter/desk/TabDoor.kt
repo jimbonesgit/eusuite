@@ -11,11 +11,17 @@ import org.json.JSONObject
  *                        or, when the tab is this app's own, brought home
  *   list                 → {tabs: [{tab, title, link, host}]}: this app's tabs that may be handed over (euhome)
  *   give {tab, host}     this app hands one of them to [host], as "Move to…" would (euhome's "Bring here")
+ *   again {tab, link, title, host}   a tab of this app's that was shown in [host] and closed there is wanted back
+ *                        (the host's Ctrl+Shift+T, docs/SHARED_TABS.md §30) → {drag}: what the host takes it by, as a
+ *                        drop. The tab still open here goes as it is; one closed is opened again from its link where
+ *                        the app can ([again]); neither: `closed`, and the host says so, opening nothing else
  *
  * Every other `tab` word is the owner's ([TabLender]) or the host's ([TabGuests]).
  */
 object TabDoor {
-    fun answer(req: JSONObject, me: String, lender: TabLender?, take: ((String) -> Unit)?, listed: (() -> List<TabLender.Tab>)? = null, guests: TabGuests? = null): JSONObject? {
+    fun answer(req: JSONObject, me: String, lender: TabLender?, take: ((String) -> Unit)?, listed: (() -> List<TabLender.Tab>)? = null, guests: TabGuests? = null,
+               /** A closed tab of this app's opened again from its link, to be lent: its id, offered to [lender]; null: it cannot. */
+               again: ((link: String, title: String) -> String?)? = null): JSONObject? {
         when (req.optString("act")) {
             "offer" -> {
                 val text = req.optString("drag")
@@ -39,6 +45,18 @@ object TabDoor {
                 val l = lender ?: return FamilySocket.err("lends nothing")
                 val host = req.optString("host").takeIf { TabWire.isApp(it) && it != me } ?: return FamilySocket.err("bad host")
                 return if (offerTo(host, me, req.optString("tab"), l)) FamilySocket.ok(me) else FamilySocket.err("not taken")
+            }
+            "again" -> {
+                val l = lender ?: return FamilySocket.err("lends nothing")
+                req.optString("host").takeIf { TabWire.isApp(it) && it != me } ?: return FamilySocket.err("bad host")
+                val link = req.optString("link").takeIf { TabWire.link(it, me) != null } ?: return FamilySocket.err("bad link")
+                val open = listed?.invoke() ?: l.tabs()
+                val id = (open.firstOrNull { it.id == req.optString("tab") } ?: open.firstOrNull { it.link == link })?.id
+                    ?: again?.invoke(link, TabWire.title(req.optString("title")))?.takeIf { TabWire.isTab(it) }
+                    ?: return FamilySocket.err("closed")
+                l.hostOf(id)?.let { return FamilySocket.err("elsewhere").put("host", it) }
+                val ticket = l.ticket(id) ?: return FamilySocket.err("closed")
+                return FamilySocket.ok(me).put("drag", TabWire.Drag(me, id, ticket).text())
             }
         }
         // the owner's words (take, wake, here, pinned, back, place), then the host's (recall, said, closed)

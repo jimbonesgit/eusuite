@@ -216,6 +216,7 @@ function show(l, win) {
   setLease(t, l.lease, l.how);
   t.removeAttribute("eu-guest-elsewhere");
   t.setAttribute("eu-guest-title", l.title);
+  links.set(l.owner + " " + l.tab, l.link);
   tellPage(t);
   const said = early.get(l.lease);
   if (said) { early.delete(l.lease); Services.tm.dispatchToMainThread(() => hostAnswer(said)); }
@@ -257,6 +258,46 @@ async function wake(t, asked = false) {
   }
   if (asked) { await ask(owner, { op: "show" }, 2000); t.setAttribute("eu-guest-elsewhere", "true"); }
   return false;
+}
+
+/**
+ * A CLOSED GUEST BROUGHT BACK BY CTRL+SHIFT+T (Firefox's own "Reopen closed tab"; docs/SHARED_TABS.md §30). Firefox puts
+ * the tab back at its old place, but its page is only the family's guest page: the app's tab closed with it in its owner.
+ * A guest the person closed here in this run ([closedHere], by its ✕) is therefore asked of its owner again at once when
+ * its tab comes back (`again`, the word the Java hosts use; the owner started first when it had closed with its last
+ * tab), and what the owner hands over is taken into that same tab. An owner that cannot give it: the page says so and
+ * offers "Open <app> here", as after a restart; nothing else is opened. (eumail's tab comes back as about:eumail and is
+ * asked for as always: EubrowserTabs.)
+ */
+const links = new Map();        // "owner tab" → the guest's family link (what its owner opens it again from), this run
+const closedHere = new Map();   // "owner tab" → that link, for the guests the person closed here in this run
+async function again(t, link) {
+  const owner = t.getAttribute("eu-guest-owner"), id = t.getAttribute("eu-guest-tab"), name = t.getAttribute("eu-guest-title") || "";
+  if (!(await ask(owner, { op: "hello" }, 800))) await start(owner);
+  for (let i = 0; i < 12; i++) {
+    const a = await ask(owner, { op: "tab", v: V, act: "again", tab: id, link, title: name, host: ME });
+    let d = null; try { d = JSON.parse(String(a?.drag || "")); } catch (e) {}
+    if (a?.ok && d && d.owner === owner && TAB.test(d.tab || "") && !t.closing && t.isConnected) {
+      // (the owner's tab for it now: a new one when it had closed the old; `take` then finds this tab by it)
+      t.setAttribute("eu-guest-tab", d.tab);
+      if (await take(String(a.drag), t.ownerDocument.defaultView)) return true;
+      break;
+    }
+    // a program just started answers before it has its window; any other no is its answer
+    if (a && !["starting", "not now"].includes(String(a.error || ""))) break;
+    await sleep(500);
+  }
+  tellPage(t, "asleep");
+  return false;
+}
+/** A restored guest's turn: one the person closed here in this run is asked for again; else as after a restart. */
+function restored(t) {
+  const fresh = restoredGuest(t);
+  if (!isGuest(t) || t.getAttribute("eu-guest-lease")) return;
+  const k = t.getAttribute("eu-guest-owner") + " " + t.getAttribute("eu-guest-tab");
+  const link = closedHere.get(k);
+  if (link != null) { closedHere.delete(k); again(t, link).catch(e => report("again", e)); return; }
+  if (fresh && t.selected) wake(t).then(w => { if (!w) tellPage(t, "asleep"); });
 }
 
 /**
@@ -438,6 +479,26 @@ async function answer(o) {
     const a = await ask(host, { op: "tab", v: V, act: "offer", drag: JSON.stringify(Object.assign({ v: V }, d)) });
     return a?.ok ? ok() : err("not taken");
   }
+  // A WEB TAB OF eubrowser'S THAT WAS SHOWN IN [host] AND CLOSED THERE IS WANTED BACK (its Ctrl+Shift+T; docs/SHARED_TABS.md
+  // §30): the tab still open goes as it is; one that closed with its page is opened again from its address (http(s)
+  // only, loaded as a link is: the page afresh, not its scroll or what was typed in it), in the background, and what
+  // the host takes it by is the answer. Nothing else is ever handed over in its place.
+  if (o.act === "again") {
+    const host = String(o.host || "");
+    if (!APPS.has(host) || host === ME) return err("bad host");
+    let t = tabById(String(o.tab || ""));
+    if (t && !lendable(t)) t = null;
+    if (t && lent.get(idOf(t))?.until >= Date.now()) return { ok: false, error: "elsewhere", host: lent.get(idOf(t)).host };
+    if (!t) {
+      const m = /^eu:\/\/eubrowser\/page\/([^?#]+)/.exec(String(o.link || "").slice(0, 4000));
+      let uri = null; try { uri = Services.io.newURI(decodeURIComponent(m[1])); } catch (e) {}
+      if (!uri || !["http", "https"].includes(uri.scheme)) return err("closed");
+      const w = Services.wm.getMostRecentWindow("navigator:browser");
+      if (!w?.gBrowser) return err("not now");
+      t = w.gBrowser.addTab(uri.spec, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}), inBackground: true });
+    }
+    return ok({ drag: JSON.stringify(Object.assign({ v: V }, ticket(t))) });
+  }
   return (await ownerAnswer(o)) || (await hostAnswer(o)) || err("unknown");
 }
 
@@ -499,7 +560,8 @@ function onWindow(win) {
   for (const n of ["eu-guest-owner", "eu-guest-tab", "eu-guest-pin", "eu-guest-title", "eu-sub"]) try { win.SessionStore?.persistTabAttribute(n); } catch (e) {}
   const later = () => win.setTimeout(() => placeAll(), 0);
   // a guest brought back by the session (ONE WAY IN AFTER A RESTART): known again by its address
-  g.tabContainer.addEventListener("SSTabRestoring", e => { if (restoredGuest(e.target) && e.target.selected) wake(e.target).then(w => { if (!w) tellPage(e.target, "asleep"); }); });
+  // (or by Ctrl+Shift+T: a guest closed here in this run is asked of its owner again, `restored`)
+  g.tabContainer.addEventListener("SSTabRestoring", e => restored(e.target));
   g.tabContainer.addEventListener("TabSelect", e => {
     const t = e.target;
     restoredGuest(t);
@@ -528,7 +590,11 @@ function onWindow(win) {
       return;
     }
     // closed here: it closes there (the owner asks first when it has something unsaved; its last tab: the owner closes)
-    if (lease) ask(owner, { op: "tab", v: V, act: "back", tab: id, lease, close: true });
+    if (lease) {
+      // remembered for Ctrl+Shift+T (`again`); the list stays short: Firefox keeps 25 closed tabs a window
+      if (owner !== "eumail") { closedHere.set(owner + " " + id, links.get(owner + " " + id) || ""); if (closedHere.size > 50) closedHere.delete(closedHere.keys().next().value); }
+      ask(owner, { op: "tab", v: V, act: "back", tab: id, lease, close: true });
+    }
   });
   for (const ev of ["resize", "sizemodechange", "activate"]) win.addEventListener(ev, later);
   g.addTabsProgressListener({ onLocationChange(b) { if (b === g.selectedBrowser) later(); } });
@@ -851,7 +917,7 @@ export function endingIn(wins = null) {
 
 export function lentNow() { return [...lent].map(([id, l]) => ({ id, host: l.host, how: l.how, left: Math.round((l.until - Date.now()) / 1000) })); }
 export function pageLoaded(page) {
-  for (const w of browsers()) for (const t of w.gBrowser.tabs) if (t.linkedBrowser.contentWindow === page && restoredGuest(t) && t.selected) wake(t).then(ok => { if (!ok) tellPage(t, "asleep"); });
+  for (const w of browsers()) for (const t of w.gBrowser.tabs) if (t.linkedBrowser.contentWindow === page) restored(t);
   for (const [, t] of guestTabs()) if (t.linkedBrowser.contentWindow === page) { tellPage(t); if (t.selected) placeAll(true); }
 }
 export function wakeFrom(page) { for (const [, t] of guestTabs()) if (t.linkedBrowser.contentWindow === page) { t.removeAttribute("eu-guest-elsewhere"); wake(t, true).then(w => { if (!w) tellPage(t, "asleep"); }); } }

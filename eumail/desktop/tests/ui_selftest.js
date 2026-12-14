@@ -642,6 +642,34 @@
           Services.prefs.clearUserPref("eumail.panes.shape"); Services.prefs.clearUserPref("mail.pane_config.dynamic");
           out.split = sp;
         } catch (e) { out.errors.push("split: " + e + " @ " + e.stack); }
+        // Ctrl+Shift+T (Thunderbird's own "reopen closed tab") under our layer: a closed tab of eumail's comes back at its
+        // place; a tab that held another program's window is not kept for it (what would come back is its empty page)
+        try {
+          var tm = doc.getElementById("tabmail"), uc = {};
+          var keyNode = doc.getElementById("key_undoCloseTab");
+          uc.key = keyNode ? [keyNode.getAttribute("key") || "", keyNode.getAttribute("modifiers") || ""] : null;
+          var n0 = tm.tabInfo.length;
+          tm.openTab("mail3PaneTab", { folderURI: inbox.URI, background: false }); await wait(win, 1200);
+          tm.openTab("mail3PaneTab", { folderURI: inbox.URI, background: true }); await wait(win, 800);
+          var mine = tm.currentTabInfo, at = tm.tabInfo.indexOf(mine);
+          uc.opened = tm.tabInfo.length - n0;
+          tm.closeTab(mine); await wait(win, 500);
+          uc.closed = tm.tabInfo.length - n0;
+          tm.undoCloseTab(); await wait(win, 1200);
+          uc.back = tm.tabInfo.length - n0;
+          uc.atItsPlace = tm.tabInfo.indexOf(tm.currentTabInfo) == at;
+          uc.kind = tm.currentTabInfo.mode.name;
+          var W = ChromeUtils.importESModule("resource://eumail-ui/EumailWindows.sys.mjs");
+          var kept0 = tm.recentlyClosedTabs.length, tabs0 = tm.tabInfo.length;
+          var held = tm.openTab("contentTab", { url: "about:blank?eu-window=selftest", background: true });
+          await wait(win, 500);
+          held = (held && held.tabNode) ? held : tm.tabInfo[tm.tabInfo.length - 1];
+          held.euWindowKey = "selftestselftestselftest";
+          W._letGo(win, held); await wait(win, 500);
+          uc.windowTab = { gone: tm.tabInfo.length == tabs0, kept: tm.recentlyClosedTabs.length - kept0 };
+          while (tm.tabInfo.length > n0) { tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1], true); await wait(win, 200); }
+          out.undoClose = uc;
+        } catch (e) { out.errors.push("undo close: " + e + " @ " + e.stack); }
         // a size the person gives the window is kept for the next start
         win.resizeTo(940, 640);
         await wait(win, 4000);

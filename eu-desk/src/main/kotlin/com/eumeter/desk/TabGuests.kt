@@ -47,6 +47,19 @@ class TabGuests(
         return put(l, pin = null)
     }
 
+    /**
+     * A GUEST CLOSED HERE IS WANTED BACK (Ctrl+Shift+T, docs/SHARED_TABS.md §30): its owner, started first by the caller
+     * when it had gone, is asked for that tab again ([TabDoor] `again`) and what it hands over is taken as a drop is.
+     * Null: the owner cannot give it (it isn't there, it is an older build, the tab is gone for good or is shown
+     * somewhere else): nothing comes, and nothing else is opened in its place.
+     */
+    fun again(owner: String, tab: String, link: String, title: String): Guest? {
+        if (owner == host || !TabWire.isApp(owner)) return null
+        val a = ask(owner, JSONObject().put("op", TabWire.OP).put("v", TabWire.VERSION).put("act", "again").put("tab", tab).put("link", link).put("title", title).put("host", host))
+        val d = TabWire.Drag.parse(a?.optString("drag"))?.takeIf { it.owner == owner } ?: return null
+        return take(d.text())
+    }
+
     /** A sleeping tab pressed, its owner started first by the caller. Null: it could not be woken, the tab stays asleep. */
     fun wake(owner: String, tab: String): Guest? {
         val g = synchronized(this) { guests[id(owner, tab)] }?.takeIf { it.asleep } ?: return null

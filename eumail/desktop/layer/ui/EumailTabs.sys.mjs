@@ -702,6 +702,14 @@ async function wireAnswer(o) {
   switch (o.act) {
     case "list": return ok({ tabs: [{ tab: TAB_ID, title: titleNow(), link: linkNow(), host: busy() ? lent.host : null }] });
     case "give": { const h = String(o.host || ""); return (await moveTo(h)) ? ok() : { ok: false, error: "not taken" }; }
+    // eumail's tab was shown in [host] and closed there (which closed eumail), and is wanted back (the host's Ctrl+Shift+T,
+    // docs/SHARED_TABS.md §30; eumail started again first): what the host takes it by, as a drop
+    case "again": {
+      const h = String(o.host || "");
+      if (!APPS.has(h) || h === "eumail") return { ok: false, error: "bad host" };
+      if (busy()) return { ok: false, error: "elsewhere", host: lent.host };
+      return ok({ drag: dragText(ticket()) });
+    }
     case "offer": {
       let d = null; try { d = JSON.parse(String(o.drag || "")); } catch (e) {}
       // its own tab let go over its own window: home

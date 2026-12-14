@@ -360,6 +360,14 @@ object Prefs {
         store(p)
     }
 
+    /** The tabs closed in the window, newest last, for Ctrl+Shift+T (eu-look ClosedTabs; App.kt). */
+    fun closedTabsJson(): String? = load().getProperty("closedTabs")?.takeIf { it.isNotBlank() }
+    fun setClosedTabsJson(json: String) {
+        val p = load()
+        p.setProperty("closedTabs", json)
+        store(p)
+    }
+
     /** Does the Save button also go back to where you were? Off by
      *  default — the phone always does; some desktop users want it, not
      *  all (Jim), so it is a switch in Settings. */

@@ -764,6 +764,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit, onInnerBackChange:
         }
         if (shortcutsOpen) {
             ShortcutRow("Ctrl+T / Ctrl+W", "new tab / close tab")
+            ShortcutRow("Ctrl+Shift+T", "reopen the tab closed last, where it was")
             ShortcutRow("Ctrl+Tab / Ctrl+Shift+Tab", "next / previous tab")
             ShortcutRow("Ctrl+1 \u2026 Ctrl+9, Ctrl+0", "jump to a screen, in order")
             ShortcutRow("Ctrl+PageDown / Ctrl+PageUp", "next / previous screen")

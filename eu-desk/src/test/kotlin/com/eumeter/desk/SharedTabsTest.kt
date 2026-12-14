@@ -211,6 +211,69 @@ class SharedTabsTest {
         assertEquals(listOf("note:1 CLOSED_THERE"), homes)
     }
 
+    // ── A GUEST CLOSED IN THE HOST IS WANTED BACK (Ctrl+Shift+T there; docs/SHARED_TABS.md §30) ──
+
+    /** A host whose owner is reached through the owner's door, as over its socket. */
+    private fun doorGuests(name: String, l: TabLender, again: ((String, String) -> String?)? = null) = TabGuests(
+        name, setOf(How.FOLLOWS, How.LINK), ask = { _, o -> if (ownerUp) TabDoor.answer(JSONObject(o.toString()), "eumeter", l, take = null, again = again) else null },
+        changed = { events.add(it.title) }, removed = { g, w -> events.add("${g.tab} $w") },
+    )
+
+    @Test fun `closed in the host and asked for again - a tab the owner still has comes back as it is`() {
+        lateinit var h: TabGuests
+        val l = lender { mapOf("eufiles" to h) }
+        h = doorGuests("eufiles", l)
+        l.offer(note)
+        h.take(drag(l))!!
+        h.giveBack("eumeter", "note:1", close = true)        // the owner keeps offering it (an app of one page does)
+        assertTrue(h.all.isEmpty())
+        val g = h.again("eumeter", "note:1", note.link, "Meeting")!!
+        assertEquals("note:1", g.tab)
+        assertEquals("eufiles", l.hostOf("note:1"))
+        assertNull("it is shown here already: asked for twice, it comes once", h.again("eumeter", "note:1", note.link, "Meeting"))
+        assertEquals(1, h.all.size)
+    }
+
+    @Test fun `asked for again - a closed tab is opened from its link where the owner can, and only its own links`() {
+        lateinit var h: TabGuests
+        val reopened = ArrayList<String>()
+        val l = lender { mapOf("eufiles" to h) }
+        h = doorGuests("eufiles", l, again = { link, title -> reopened += "$title $link"; l.offer(TabLender.Tab("note:2", link, title)); "note:2" })
+        l.offer(note)
+        h.take(drag(l))!!
+        h.giveBack("eumeter", "note:1", close = true)
+        l.close("note:1")                                      // the owner closed it, as the person asked there
+        val g = h.again("eumeter", "note:1", note.link, "Meeting")!!
+        assertEquals("the owner's new tab for the same thing", "note:2", g.tab)
+        assertEquals(listOf("Meeting ${note.link}"), reopened)
+        assertNull("another app's link is nobody's closed tab", h.again("eumeter", "x", "eu://eumail/thread/1", "t"))
+        assertNull("nor a web address", h.again("eumeter", "x", "https://example.com", "t"))
+        assertEquals(1, reopened.size)
+    }
+
+    @Test fun `asked for again - an owner that cannot give it gives nothing, and nothing else comes`() {
+        lateinit var h: TabGuests
+        val l = lender { mapOf("eufiles" to h) }
+        h = doorGuests("eufiles", l)                           // no way to open a closed tab again
+        l.offer(note)
+        val other = TabLender.Tab("note:9", "eu://eumeter/note/9?label=Other", "Other").also { l.offer(it) }
+        h.take(drag(l))!!
+        h.giveBack("eumeter", "note:1", close = true)
+        l.close("note:1")
+        assertNull(h.again("eumeter", "note:1", note.link, "Meeting"))
+        assertTrue("its other tab did not come instead", h.all.isEmpty())
+        assertNull(l.hostOf(other.id))
+        ownerUp = false
+        assertNull("the owner is not there", h.again("eumeter", "note:9", other.link, "Other"))
+        ownerUp = true
+        // shown in another app meanwhile: it stays there
+        val elsewhere = doorGuests("eubrowser", l)
+        elsewhere.take(TabWire.Drag("eumeter", "note:9", l.ticket("note:9")!!).text())!!
+        assertNull(h.again("eumeter", "note:9", other.link, "Other"))
+        assertEquals("eubrowser", l.hostOf("note:9"))
+        assertNull("an app is never its own guest", doorGuests("eumeter", l).again("eumeter", "note:9", other.link, "Other"))
+    }
+
     @Test fun `dragged on to another host, and back onto its own app`() {
         lateinit var a: TabGuests; lateinit var b: TabGuests
         val l = lender { mapOf("eufiles" to a, "eubrowser" to b) }

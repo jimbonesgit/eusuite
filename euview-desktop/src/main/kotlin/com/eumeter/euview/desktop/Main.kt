@@ -50,7 +50,7 @@ private val door = FamilySocket("euview", offers = listOf(OpenArgs.OP_OPEN, com.
         "show" -> { onUi { Session.open(OpenAsk(emptyList(), emptyList(), false)); SelfWindow.raise() }; FamilySocket.ok() }
         // this app's tabs shown in another family app's strip (docs/SHARED_TABS.md)
         // its own tabs lent (Lending), other apps' tabs taken in (Guests): docs/SHARED_TABS.md §14
-        com.eumeter.desk.TabWire.OP -> if (Lending.ready) Guests.host.answer(req, lender = Lending.lender) else FamilySocket.err("starting")
+        com.eumeter.desk.TabWire.OP -> if (Lending.ready) Guests.host.answer(req, lender = Lending.lender, again = { link, _ -> Lending.again(link) }) else FamilySocket.err("starting")
         OpenArgs.OP_OPEN -> {
             val ask = OpenArgs.handed(req)
             // asked for by another family app, as a tab there: opened without this window coming forward
@@ -185,6 +185,8 @@ internal fun Tabs(shown: Win) {
         val extras = remember { Guests.extras.also { extras ->
             extras.ownDrag = { i -> tabs.getOrNull(i)?.let { t -> androidx.compose.ui.Modifier.tabDragOut(t.id, { Lending.drag(t) }, me = "euview") { extras.dragsEnded++ } } ?: androidx.compose.ui.Modifier }
             extras.ownMenu = { i -> tabs.getOrNull(i)?.let { Lending.menu(it) }.orEmpty() }
+            // Ctrl+Shift+T: a closed tab's file again, at its old place (Session.reopen)
+            extras.ownReopen = { e -> (e.what as? String)?.let { Session.reopen(e.at, it) } == true }
         } }
         // (full screen is the page alone, as a lone tab's always was)
         if (!shown.full) androidx.compose.runtime.CompositionLocalProvider(com.eumeter.look.LocalStripExtras provides extras) { com.eumeter.look.FamilyTabs(

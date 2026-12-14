@@ -151,8 +151,12 @@ async function heard(o) {
 function letGo(win, info) {
   info.euWindowLetGo = true;
   info.euWindowKey = null;
-  try { realClose.get(win)?.(info); } catch (e) { report("close tab", e); }
+  // (not kept for Ctrl+Shift+T, Thunderbird's "reopen closed tab": the window has gone or is its own again, and what would
+  // come back is this tab's empty page, a wrong thing in the window's name; docs/SHARED_TABS.md §30)
+  try { realClose.get(win)?.(info, true); } catch (e) { report("close tab", e); }
 }
+/** TEST ONLY (ui_selftest.js): a window's tab let go, as when its window has closed. */
+export const _letGo = letGo;
 function giveBack(win, info, pointer = false) {
   const k = info.euWindowKey;
   if (!k) return;
