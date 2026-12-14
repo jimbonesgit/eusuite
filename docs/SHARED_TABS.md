@@ -592,6 +592,13 @@ fully closed"; "eubrowser tab font seems different from like eumeter".
   first tab, which Thunderbird never closes, has no ✕ while others are there (`fixed`). eubrowser: both of its ways in
   (about:eumail and the family's about:eutab) share one mirror (EubrowserTabs `mirror`); the Java hosts: HostTabs (each
   of eumail's tabs a strip entry `<guest>#<sub>`). A Java guest was already one page with no strip of its own.
+  *The owner closes the tab that is in view here* (2026-12-14; eumail's composer written in a tab of its own, and
+  Send): `mirror` brings the owner's open tab into view before it removes the one that went. Firefox alone chose the
+  tab to the right, a site, and the person was out of the app they were writing in (eubrowser's `mirror_test.py`).
+  The same day, without proof that it was the cause of a window seen out of its tab: eumail tells eushell a changed
+  title only once it has stood for a tick, and eushell, told `lend` with a title its held window does not carry, lets
+  that window go only when another window of the same program carries the title (a title said a moment early freed
+  the window to its own place, maximised if it had been). eushell's part needs `eushell/install.sh` and a new login.
 - **Icons.** A guest's tab shows its app's own icon as installed (/opt/<app>/lib/<app>.png, or the icon theme for the
   Mozilla two), as a site's tab shows the site's: eubrowser (about:eutab's and about:eumail's icon), the Java strips
   (StripExtras `guestIcon`, 14 dp, eu-look/desktop `familyIcon`). Never a changed icon. eubrowser's family strip now

@@ -23,6 +23,12 @@ def main():
     try:
         engine = os.path.join(work, "firefox")
         shutil.copytree(a.engine, engine, symlinks=True)
+        # an engine update the install has staged and not yet applied would be applied by the COPY at its start, and
+        # replace the folder (this test's module and cfg with it): the copy runs the engine as it stands
+        for name in ("updated", "updates", "active-update.xml"):
+            x = os.path.join(engine, name)
+            if os.path.isdir(x): shutil.rmtree(x, ignore_errors=True)
+            elif os.path.exists(x): os.remove(x)
         shutil.copy(os.path.join(LAYER, "autoconfig.js"), os.path.join(engine, "defaults", "pref", "autoconfig.js"))
         # the layer's module folders, as the install lays them: layer/<name>/ → <engine>/eubrowser-<name>/
         for name in os.listdir(LAYER):

@@ -364,6 +364,13 @@ let picked = 0;   // when the person last chose one of them here (eumail's own w
  * [make](ref, "after"|"before") beside its neighbour's; a member left over goes ([remove]); titles by [title].
  * The first of the owner's tabs that never closes is `eu-sub-fixed` (no ✕) while others are open.
  * Returns the member standing for the owner's open tab.
+ *
+ * THE OWNER CLOSED THE TAB THAT WAS OPEN HERE (2026-12-14; eumail's composer written in a tab, and Send, which closes
+ * that tab there): the member left over is the tab in view, and Firefox, asked to remove the tab in view, chooses its
+ * neighbour itself, the one to the right first: whatever site stood there, so the person was put out of the app by
+ * the app's own doing and its page went out of sight. The owner's open tab is chosen here first (another of its tabs
+ * in that window when that one is in another); only then is the left-over member removed. A tab the PERSON closes
+ * here is Firefox's own to follow, as ever (it is closing already and no member).
  */
 export function mirror(members, subs, { make, title, remove }) {
   if (!subs.length) return null;
@@ -373,10 +380,11 @@ export function mirror(members, subs, { make, title, remove }) {
   const left = subs.filter(s => !by.has(s.id));
   const on = left.find(s => s.on);
   if (on && free.some(t => t.selected)) { left.splice(left.indexOf(on), 1); left.unshift(on); free.sort((a, b) => (b.selected ? 1 : 0) - (a.selected ? 1 : 0)); }
+  const over = [];
   for (const t of free) {
     const s = left.shift();
     if (s) { t.setAttribute("eu-sub", s.id); by.set(s.id, t); }
-    else { t.setAttribute("eu-sub-gone", "true"); try { remove(t); } catch (e) { report("mirror remove", e); } }
+    else over.push(t);
   }
   subs.forEach((s, i) => {
     if (by.has(s.id)) return;
@@ -391,7 +399,19 @@ export function mirror(members, subs, { make, title, remove }) {
     if (s.fixed && subs.length > 1) t.setAttribute("eu-sub-fixed", "true"); else t.removeAttribute("eu-sub-fixed");
     if (t.getAttribute("eu-sub-title") !== s.title) { t.setAttribute("eu-sub-title", s.title); try { title(t, s.title); } catch (e) {} }
   }
-  return by.get(subs.find(s => s.on)?.id) || null;
+  const open = by.get(subs.find(s => s.on)?.id) || null;
+  for (const t of over) {
+    t.setAttribute("eu-sub-gone", "true");
+    // (a tab AWAY on another page is not removed, only let go: the person stays on that page)
+    try {
+      if (t.selected && !away(t)) {
+        const next = [open, ...by.values()].find(x => x && x !== t && !x.closing && x.ownerDocument === t.ownerDocument);
+        if (next) next.ownerDocument.defaultView.gBrowser.selectedTab = next;
+      }
+    } catch (e) { report("mirror choose", e); }
+    try { remove(t); } catch (e) { report("mirror remove", e); }
+  }
+  return open;
 }
 
 /** The owner switched to another of its tabs itself (a mail opened in a tab of its own): while one of its tabs is the

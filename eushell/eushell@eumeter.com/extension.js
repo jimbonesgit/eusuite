@@ -1148,10 +1148,16 @@ class Shell {
             this.pages.set(ask.key, page);
         }
         if (me === 'owner') {
-            // told a new title for a window found by its title: the one held is let go when it is not that window
+            // told a new title for a window found by its title: the one held is let go when it is not that window, which
+            // is when ANOTHER window of the asker carries that title. A held window that merely does not carry it yet
+            // (its program said the new title here before the window had it; 2026-12-14) is kept: let go, it stood at
+            // its own place and size again, maximised if it was, with its tab still open in its host.
             if (page.owner && title && page.guestWin && !window && page.guestWin.get_title() !== title) {
-                page.free();
-                page.guestWin = null;
+                const other = this.find({pid, window: 0, title}, page);
+                if (other && other !== page.guestWin) {
+                    page.free();
+                    page.guestWin = null;
+                }
             }
             page.owner = {sender, pid, window, title, newest, after: Number.isInteger(ask.after) ? ask.after : 0,
                 // UNSEEN (Page.hold): its window is to be out of sight until laid; only for a window not there yet

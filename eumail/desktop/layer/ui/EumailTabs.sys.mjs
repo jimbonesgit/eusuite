@@ -224,12 +224,17 @@ async function lend(conn, host, wire, mirror = false) {
   mark(win, true);
   if (mirror) mirrorOn(mine); else try { win.document.documentElement.removeAttribute("eu-mirrored"); } catch (e) {}
   // eushell knows a Wayland window by its title, which follows the folder open: told again as it changes
-  let saidTitle = win.document.title;
+  // (told once it has stood for a tick. The document has a new title a moment before the window does: Gecko hands it to
+  // the window in a later turn, and the desktop hears it later still, on another line than this one. eushell, told a
+  // title its held window does not carry yet, took the window for another and let go of it: back at its own place and
+  // size, maximised if it was. A title a tick old is the window's own, on the desktop too.)
+  let saidTitle = win.document.title, stood = saidTitle;
   mine.timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
   mine.timer.initWithCallback(() => {
     if (lent !== mine) { mine.timer.cancel(); return; }
     const t = win.document.title;
-    if (t && t !== saidTitle) { saidTitle = t; shellAsk({ op: "lend", key: k, window: 0, title: t }); }
+    if (t && t !== saidTitle && t === stood) { saidTitle = t; shellAsk({ op: "lend", key: k, window: 0, title: t }); }
+    stood = t;
     // whether it can go back or forward changes with each mail shown, which no tab event says (the conversation view
     // shows mails without Thunderbird's message page): asked each second, told only when it changed
     if (mine.mirror) tellTabs(mine);
