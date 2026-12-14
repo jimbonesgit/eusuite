@@ -229,6 +229,22 @@ that opens the TV interface. The other hardware features the manifest
 names (USB host, Bluetooth, Wi-Fi) come from SmartTube and its libraries
 and are not changed.
 
+## The button that moves the subtitles (2026-12-14)
+
+Three edits of SmartTube's text, each one line (`apply.py`, "subtitles: …"):
+`SubtitleManager.configureSubtitleView` asks
+`SubtitlePlace.tv.now(<the person's setting>)` for the bottom padding in
+place of the setting itself (the same value until the button is pressed);
+`VideoPlayerGlue.onCreateSecondaryActions` adds our `SubtitlePlaceAction`
+right after the subtitles button, inside the same "button enabled" test; and
+`VideoPlayerGlue.onActionClicked` hands a press to
+`SubtitlePlaceAction.clicked` first. The press moves our `Mover` on and
+calls `PlayerData.onDataChange()`, SmartTube's own "the player's settings
+changed", on which its SubtitleManager lays the subtitles out again.
+Nothing of SmartTube's is stored or removed. The rules, with the phone's
+use of them, are `layer/common/…/subtitles/SubtitlePlace.kt`; what was
+decided is in `docs/EUTUBE.md`, the ninth pass.
+
 ## Not verified
 
 The app has **never been run**: not on a TV, a phone or an emulator. That

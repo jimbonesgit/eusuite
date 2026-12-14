@@ -452,6 +452,32 @@ def main(src):
         must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/PlaybackPresenter.java", "the player is opened by id as the carrier does", "public void openVideo(String videoId, boolean finishOnEnded, long timeMs, boolean incognito)")
         must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/VideoLoaderController.java", "next is still loadNext", "public void loadNext()")
         print("  · the phone interface is in")
+
+    # ── THE BUTTON THAT MOVES THE SUBTITLES ───────────────────────────────────────────────────
+    # Jim, 2026-12-14: subtitles standing over a video's own captions. In the TV player's row,
+    # right after SmartTube's subtitles button, one of ours: each press takes the subtitles to
+    # the next place (where the person set them, the top, the bottom). Ours are the rules
+    # (layer/common/…/subtitles/SubtitlePlace.kt) and the button (layer/smarttubetv/…/tv/
+    # SubtitlePlaceAction.java); of SmartTube's, three lines: the place its SubtitleManager draws
+    # at is asked of ours (which answers the person's own setting until the button is pressed),
+    # the button is added to the row, and its press is heard before SmartTube's own actions.
+    # The person's saved "subtitle position" is never written.
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/other/SubtitleManager.java",
+         "subtitles: drawn where the move button put them",
+         "mSubtitleView.setBottomPaddingFraction(mPlayerData.getSubtitlePosition());",
+         "mSubtitleView.setBottomPaddingFraction(com.eumeter.eutube.subtitles.SubtitlePlace.tv.now(mPlayerData.getSubtitlePosition())); // eutube")
+    glue = "smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/playback/other/VideoPlayerGlue.java"
+    edit(glue, "subtitles: the move button beside the subtitles button",
+         "            adapter.add(mActions.get(R.id.lb_control_closed_captioning));\n",
+         "            adapter.add(mActions.get(R.id.lb_control_closed_captioning));\n"
+         "            adapter.add(new com.eumeter.eutube.tv.SubtitlePlaceAction(getContext())); // eutube: move the subtitles\n")
+    edit(glue, "subtitles: the move button's press",
+         "    public void onActionClicked(Action action) {\n        if (!dispatchAction(action)) {\n",
+         "    public void onActionClicked(Action action) {\n"
+         "        if (com.eumeter.eutube.tv.SubtitlePlaceAction.clicked(getContext(), action)) return; // eutube\n"
+         "        if (!dispatchAction(action)) {\n")
+    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerData.java", "subtitles: the person's place is still getSubtitlePosition", "public float getSubtitlePosition()")
+    must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/common/DataChangeBase.java", "subtitles: a change can still be told by onDataChange", "public final void onDataChange() {")
     print("eutube layer laid.")
 
 

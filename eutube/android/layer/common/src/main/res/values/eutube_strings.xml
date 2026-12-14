@@ -10,4 +10,11 @@
     <string name="eutube_credit_source" translatable="false">SmartTube\'s project: github.com/yuliskov/SmartTube</string>
     <string name="eutube_credit_licence" translatable="false">SmartTube\'s licence (MIT)</string>
     <string name="eutube_upstream_url" translatable="false">https://github.com/yuliskov/SmartTube</string>
+
+    <!-- THE BUTTON THAT MOVES THE SUBTITLES, in the TV player beside subtitles on/off: its name, and what is said
+         for a moment at each press. -->
+    <string name="eutube_subtitle_place">Move subtitles</string>
+    <string name="eutube_subtitle_place_yours">Subtitles: where you set them</string>
+    <string name="eutube_subtitle_place_top">Subtitles: top</string>
+    <string name="eutube_subtitle_place_bottom">Subtitles: bottom</string>
 </resources>

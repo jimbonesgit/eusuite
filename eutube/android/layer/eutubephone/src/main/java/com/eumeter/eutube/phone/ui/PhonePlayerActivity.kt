@@ -25,6 +25,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import com.eumeter.eutube.subtitles.SubtitlePlace
 import com.eumeter.eutube.phone.R
 import com.eumeter.eutube.phone.core.AtEnd
 import com.eumeter.eutube.phone.core.Away
@@ -296,6 +297,8 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
         stage.addView(skipBack); stage.addView(skipForward)
         // Captions, at the picture's own scale and in the phone's caption style.
         captions = SubtitleView(this)
+        // where the captions were moved to in this run of the app (SubtitlePlace: the sheet's "Captions place")
+        captions.setBottomPaddingFraction(SubtitlePlace.phone.now(SubtitlePlace.PHONE_YOURS))
         stage.addView(captions, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         spinner = ProgressBar(this)
         stage.addView(spinner, FrameLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48), Gravity.CENTER))
@@ -463,6 +466,8 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     }
 
     // ── the choosers: one button, one sheet, each line leading to its own ──
+    private fun captionsPlaceName(stop: SubtitlePlace.Stop) = if (stop == SubtitlePlace.Stop.TOP) R.string.eutubephone_captions_top else R.string.eutubephone_captions_bottom
+
     private fun showSettings() {
         model.showControls()
         val rows = ArrayList<Sheet.Row>()
@@ -479,6 +484,13 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
             }
         }
         rows += Sheet.Row(getString(R.string.eutubephone_captions), Choices.chosenLabel(languages)) { choose(R.string.eutubephone_captions, languages) { playback.choose(PhonePlayback.Kind.CAPTIONS, it) } }
+        // Right under it: the captions out of the way of words the video shows itself (Jim, 2026-12-14). One tap, at once;
+        // it lasts until tapped again or the app is started again. The rules are the TV button's (SubtitlePlace).
+        rows += Sheet.Row(getString(R.string.eutubephone_captions_place), getString(captionsPlaceName(SubtitlePlace.phone.stop(SubtitlePlace.PHONE_YOURS)))) {
+            val stop = SubtitlePlace.phone.next(SubtitlePlace.PHONE_YOURS)
+            captions.setBottomPaddingFraction(SubtitlePlace.phone.now(SubtitlePlace.PHONE_YOURS))
+            android.widget.Toast.makeText(this, getString(R.string.eutubephone_captions_moved, getString(captionsPlaceName(stop))), android.widget.Toast.LENGTH_SHORT).show()
+        }
         if (!card.fromSource) {
             val mode = watched.endMode
             rows += Sheet.Row(getString(R.string.eutubephone_at_end), endName(mode)) {

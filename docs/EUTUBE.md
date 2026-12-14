@@ -410,6 +410,46 @@ in the cast list by default?** Today, as in SmartTube, the TV answers only
 after Settings › Remote control and "Show in YouTube cast list (DIAL)" are
 turned on there; that is the one piece of setup left between two eutubes.
 
+### The ninth pass: a button that moves the subtitles (2026-12-14)
+
+Jim: "on eutube tv: sometimes subtitles and in-video captions overlap and
+cant see real captions blocked by subtitles saying foreign language playing,
+should have in quick place, like next to the on/off button, should have a
+move location of subtitles button that rotates between where you were, and
+top/bottom if werent there."
+
+**TV.** In the player's row of buttons, right after SmartTube's subtitles
+button (and shown whenever that one is), a button of ours, "Move
+subtitles". Each press takes the subtitles to the next place: where the
+person set them, then the top, then the bottom, then back; a place their
+own setting already is, is left out (bottom by default, so: top, back).
+It takes effect at once, a short message says which place ("Subtitles:
+top"), and the row stays up so another press is one click away. It uses
+SmartTube's own machinery: the lift from the bottom edge its "Subtitle
+position" setting already draws by; the top is 80 % of the picture's
+height, the bottom 10 % (SmartTube's default).
+
+Decided: **the move lasts until the button is pressed again or eutube is
+started again**, across videos, and **the person's saved setting is never
+written**, so "where you were" is always one press after the last stop.
+Changing the setting in SmartTube's own list ends the move: the subtitles
+go where that list says. The button's picture is drawn in code in the
+weight of the row's other icons (a screen, a line of subtitles, an arrow up
+and down); the mark is untouched.
+
+**Phone.** The player's settings sheet has "Captions place" right under
+"Captions": Bottom / Top, one tap, at once, lasting the same way.
+
+Files: `android/layer/common/…/subtitles/SubtitlePlace.kt` (the rules),
+`android/layer/smarttubetv/…/eutube/tv/SubtitlePlaceAction.java` (the
+button), three lines of SmartTube's through `apply.py` ("subtitles: …"),
+the phone's row in `PhonePlayerActivity`. Tests: `SubtitlePlaceTest` (JVM).
+**Compiled and its rules tested; never seen on a TV or a phone**: that the
+top place clears a video's own captions for two-line subtitles, how the icon
+sits beside its neighbours and that the remote reaches it are unseen. For
+Jim to say after seeing it: whether 80 % is the right top, and whether a
+move should rather end with the video.
+
 ### The self-updater
 
 SmartTube checks a JSON on its own GitHub releases at every start and offers
