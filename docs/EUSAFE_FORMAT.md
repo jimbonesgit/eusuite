@@ -1,0 +1,453 @@
+# eusafe: the format, written down
+
+Everything eusafe writes, byte for byte, and every key it derives, so that
+someone outside can check it, or read a vault, without reading the code.
+Written 2026-12-14 with the hardening suite (docs/EUSAFE.md §14.3). The code
+is `eusafe-core/`; the tests named here hold the code to this page, and two of
+the fixture vaults in `eusafe-core/src/test/resources/fixtures/` were written
+from this page alone by another implementation (`make_fixtures.py`, Python).
+
+Names on disk still say `eulock` (the app's name until 2026-11-22). They are
+part of the format and stay.
+
+Contents: 1 the words · 2 the keys · 3 a sealed line · 4 the folder ·
+5 an entry · 6 reading a vault · 7 writing · 8 this device's record ·
+9 a sealed export · 10 the browser's bridge · 11 where a password may go ·
+12 Recover.java · 13 known limits · 14 weaknesses, ranked
+
+## 1. The words
+
+The vault's one secret is 32 random bytes (256 bits, `SecureRandom`). They are
+shown as 24 words exactly as BIP39 shows 256 bits: the 32 bytes, then the
+first 8 bits of their SHA-256, cut into 24 groups of 11 bits, each an index
+into the BIP39 English list (2048 words; SHA-256 of the list, one word per
+line with a newline after each, is
+`2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`).
+
+Only the word encoding is BIP39's. BIP39's seed derivation (PBKDF2 over the
+sentence) is not used: the 32 bytes themselves are the input to §2. Words are
+read case-blind, with anything that is not a letter as a separator; a word's
+first four letters are enough where they name one word.
+
+Test vectors:
+
+| 32 bytes (hex) | words |
+|---|---|
+| `00…00` (32 zero bytes) | `abandon` × 23, then `art` |
+| `00112233445566778899aabbccddeeff0f1e2d3c4b5a69788796a5b4c3d2e1f0` | abandon math mimic master filter design carbon crystal rookie group knife wrap vehicle bird van hero harvest service toss enter equip truly march basic |
+
+## 2. The keys
+
+HKDF-SHA256 (RFC 5869), extract then expand, from the 32 bytes:
+
+```
+PRK    = HMAC-SHA256(key = "eulock/v1", message = the 32 bytes)
+key    = HKDF-Expand(PRK, info = "vault-key", 32 bytes)     AES-256 key of every vault line
+keyId  = hex(HKDF-Expand(PRK, info = "key-id", 8 bytes))    16 lowercase hex letters, public
+```
+
+Salt and infos are the ASCII bytes of the strings shown. Nothing random is
+stored: the words alone give both. The key id is written in front of every
+line and in `eulock.json`; it says which vault a line belongs to and lets a
+mistyped phrase be recognised (and one slip repaired, §12). It is 64 bits of
+a one-way function of the phrase and gives nothing of the key.
+
+| 32 bytes (hex) | keyId | key (hex) |
+|---|---|---|
+| 32 zero bytes | `c60998f8c158339e` | `764032bb61cdea99032bff4c9315cd59537c592121cfa2d50d8b31690ba7c01a` |
+| `0011…e1f0` (above) | `912125bcc4f3aaba` | `30c6ddb3c9680b7612cd6f949ba4c5f5e867a079aeb20f217c04ced22f7e17e2` |
+
+Sealed backups of other apps (eusafe › Protect) take further keys from the
+same PRK under other infos; they are a format of their own
+(`eusafe-core/.../protect/`) and not described here.
+
+## 3. A sealed line
+
+One version of one entry is one line of ASCII text:
+
+```
+EL1 <keyId> <base64>
+```
+
+three fields with one space between them, where base64 (standard alphabet,
+`=` padding) encodes
+
+```
+nonce (12 bytes)  ‖  AES-256-GCM ciphertext  ‖  tag (16 bytes)
+```
+
+- cipher: AES-256-GCM with `key` of §2, tag 128 bits;
+- nonce: 12 bytes from `SecureRandom`, new for every line;
+- associated data: the ASCII bytes of `EL1 <keyId>` (the first two fields
+  with their one space);
+- plaintext: the entry version's JSON (§5), UTF-8, no padding.
+
+`ELD1 <keyId> <base64>` is the same sealing with associated data
+`ELD1 <keyId>`: an unsaved editor's text, kept only in the device's private
+copy (file `unsaved-editor`), never in the synced folder. Because the tag is
+in the associated data, a draft line never opens as a vault line or the other
+way round.
+
+A line opens as exactly one of: a version; another vault's (`<keyId>` is not
+this vault's); a later format's (`EL<n>` with n > 1); damaged (anything else
+that is not blank, including a line whose first letters are wrong). A
+byte-order mark before the first line and `\r` at line ends are not part of a
+line. A golden line and its phrase are in `KeysSealTest.GOLDEN_LINE`.
+
+## 4. The folder
+
+```
+eulock/
+  eulock.json                  {"kind":"eulock-vault","format":1,"keyId":"<keyId>","created":<ms>}
+  README.txt                   what this is and how to recover, in plain words
+  vault/
+    <deviceId>.eulock          one per device: its sealed lines, one per line, "\n" after each
+```
+
+`<deviceId>` is 16 hex letters, random, new on every install. A device only
+ever appends to its own file (§7). Every file in `vault/` whose name contains
+`.eulock` and does not begin with a dot is read, whatever the rest of its
+name: a sync tool's conflict copy (`… (conflicted copy).eulock`,
+`….sync-conflict-….eulock`) is read like any other. A file's name carries no
+meaning to the reader; everything is in the lines.
+
+Each device also keeps a private copy of the whole folder (the same layout,
+not synced: the phone's app storage, `~/.local/share/eusafe/local/` on the
+desktop). The private copy is the device's authority: it reads from it, and
+what it holds it puts back if the folder loses it (§7).
+
+`format` in `eulock.json` is the folder's format number, 1. A folder whose
+header says more, or whose header is gone and which holds `EL2…` lines, is a
+later eusafe's: it is read as far as it can be and never written
+(`DamagedInputTest.aNewerFormat…`).
+
+## 5. An entry
+
+The plaintext of a line is one JSON object, one version of one entry:
+
+| key | type | meaning |
+|---|---|---|
+| `v` | number | the entry format, 1. A larger number (a later eusafe's) is kept as it is. |
+| `uid` | string | the entry: 32 hex letters, random. Every version of an entry has the same. |
+| `dev` | string | the device that wrote this version. |
+| `seq` | number | that device's count of versions written, from 1, over all entries. |
+| `at` | number | when, in ms since 1970 on the writer's clock, and never less than 1 + the `at` of the version it replaced. |
+| `deleted` | boolean | this version is the entry's deletion (its content is that of the version before). |
+| `kind` | string | what it is (below). Absent means `login`. |
+| `title`, `user`, `password`, `notes`, `totp` | string | `totp` is a Base32 key or an `otpauth://` address. |
+| `urls` | array of strings | web addresses, and `androidapp://<package>` for an app. |
+| `fields` | array of `{"name","value","hidden"}` | extra fields, in order. |
+| `fav`, `archived` | boolean | kept at the top of home; out of the lists and out of filling (not deleted). |
+| `tags` | array of strings | |
+
+A version is valid when `uid` and `dev` are not blank, `seq` is a number ≥ 0
+and `at` > 0. A line that opens but is not that is reported as damaged.
+
+**Unknown keys are kept.** A new version starts from the JSON of the version
+it replaces, so any key this eusafe does not know (top level, nested, or
+inside an object of `fields`) is carried into every later version, and an
+entry of a kind it does not know is shown with what can be shown, never
+offered for filling, and survives marks, deletion, restore and edits whole
+(`FixturesTest.whatALaterEusafeWroteSurvivesEveryChangeThisOneMakes`).
+
+Kinds and where their values live:
+
+| `kind` | values |
+|---|---|
+| `login` | `user`, `password`, `urls`, `totp`, `notes` |
+| `note` | `notes` (shown as "Other secret") |
+| `password` | `password`, `notes` |
+| `wifi` | `password`; fields `Network name`, `Security`, `Hidden network`; `notes` |
+| `card` | fields `Cardholder`, `Card number`, `Expires`, `Security code`, `PIN`, `Issuer`; `notes` |
+| `bank` | fields `Bank`, `Account holder`, `IBAN or account number`, `BIC or sort code`, `PIN`; `notes` |
+| `identity` | fields `First names`, `Last name`, `Birthday`, `Address line 1`, `Address line 2`, `City`, `Postcode`, `Country`, `Phone`, `Email`; `notes` |
+| `document`, `server`, `licence`, `membership` | their fields by name (`Kinds.kt`); `server` also `user`, `password` |
+| `made` | a password eusafe made for a site and filled or copied, not yet a login: `password`, `urls`, `title` |
+| `site` | how passwords are made for one site: fields `Length`, `Capitals`, `Digits`, `Symbols`; `urls`. Holds no secret. |
+
+## 6. Reading a vault
+
+1. Take every line of every file of `vault/`. Blank lines are nothing.
+2. Open each (§3). Lines of another vault, of a later format, and damaged
+   lines are counted per file and reported, never fatal; an empty file is
+   reported as empty.
+3. A version's identity is `uid/dev/seq`. The same line in several files is
+   one version. Two different lines with the same identity and the same
+   content (as JSON, keys sorted) are one version: the line that sorts first
+   as text is kept. Two lines with the same identity and **different**
+   content are both kept (a device that lost the end of its file and wrote on
+   numbered two versions alike; neither is thrown away).
+4. An entry is all versions with its `uid`, ordered by `at`, then `dev` (as
+   text), then `seq`, then the sealed line itself (as text). The last is the
+   entry; the rest is its history. This order is total and the same on every
+   device and in Recover.java, whatever order files and lines arrive in
+   (`ConvergenceTest`).
+
+Nothing else is state. There is no index, no counter and no file that must
+agree with another: a vault is a set of lines.
+
+## 7. Writing
+
+A save appends one line to this device's own file in its private copy
+(append, then flush to disk; a new file's folder is flushed too), then
+replaces this device's file in the synced folder with the whole of it (a
+temporary file `.<name>.part` beside it, flushed, renamed over, the folder
+flushed). The private copy is written first: if the folder cannot be reached
+the change waits there and is pushed at the next look.
+
+On opening and on every look at the folder (`VaultSession.refresh`):
+
+- the torn end of this device's own file (a last line that has no newline and
+  does not open: a crash in the middle of an append) is taken off; an empty
+  own file is removed;
+- for every file name in either copy, the private copy becomes the union of
+  the two (a cut fragment that is the beginning of a whole line present is
+  dropped);
+- this device's own file in the folder is replaced by the union when they
+  differ; another device's file that is **missing** from the folder is put
+  back from the private copy; one that is present is never written (it is its
+  owner's);
+- lines of other devices' files that this device holds and the folder holds
+  in no file (that file was cut short there, or an older copy of it came
+  back) are appended to this device's own file, so the folder alone is the
+  whole vault again.
+
+A folder holding another vault (another key id, by header or by lines) or a
+later format is never written (`DamagedInputTest`). Device ids are never
+reused, so two installs never write the same file.
+
+What a crash can leave, and what is done about it, is `CrashSafetyTest`: the
+"process" is ended before every step and after every byte of every write.
+
+## 8. This device's record
+
+`device.json` (and a copy written after it, `device.json.bak`, read when the
+first cannot be), in the device's private storage (`~/.config/eusafe/`,
+mode 0600 in a 0700 folder, on the desktop). JSON: `deviceId`, `keyId`,
+`folderRef`, `folderLabel`, `quick`, `pin`, `lockMinutes`, `clipSeconds`,
+`recent` (ids of entries last opened), `wordsKept`, `fails`, `quickOffered`,
+`clipTold`, `fillAsked`, `healthOldYears`. None of it is needed to recover.
+
+The words are never stored. What may be stored is the 32 bytes wrapped for
+this device, in `quick` (desktop) or `pin` (phone):
+
+```
+{"type":"passphrase-pbkdf2","rounds":600000,"salt":<base64 16 bytes>,"iv":<base64 12 bytes>,"blob":<base64>}
+
+key  = PBKDF2-HMAC-SHA256(passphrase as UTF-8, salt, 600 000 rounds, 32 bytes)
+blob = AES-256-GCM(key, iv, associated data = "eulock-device <deviceId>", the 32 bytes) ‖ tag (16 bytes)
+```
+
+On the phone that JSON is sealed once more by an AES-GCM key held in the
+Android keystore (alias `eulock.pin.<deviceId>`, not extractable), and the
+fingerprint way in is the 32 bytes sealed by a keystore key that needs the
+fingerprint (alias `eulock.quick.<deviceId>`). A passphrase is at least 8
+characters on the desktop, a PIN at least 6 on the phone.
+
+`fails` counts wrong tries in a row: none wait for the first 5, then 30 s
+doubling to 15 minutes. The wait starts again from its whole length when
+eusafe is started again, and is counted by a clock that settings do not move
+(`DoorTest`). The 24 words are never made to wait.
+
+## 9. A sealed export
+
+```
+{"kind":"eulock-export","v":1,"created":<ms>,"rounds":600000,"salt":…,"iv":…,"blob":…}
+```
+
+the same stretching and cipher as §8 with associated data `eulock-export v1`
+and the plaintext `{"entries":[{uid, deleted, kind, title, user, password,
+urls, notes, totp, fields, fav, tags, archived, history:[{at,password}]}]}`.
+A file names its own `rounds`; 1 to 5 000 000 are accepted. The plain CSV
+export is plain: it is the person's choice and said as such where it is made.
+
+## 10. The browser's bridge (desktop)
+
+A Unix socket, `$XDG_RUNTIME_DIR/eusafe/agent.sock` (mode 0600 in a folder
+made 0700; nothing listens if the folder cannot be closed to other accounts,
+and the other end must run as this account). One request and one answer per
+connection, each one line of JSON. A request has 10 seconds to arrive, may be
+64 KB, and 32 are served at once.
+
+`{"op":"show"}` and `{"op":"status"}` are answered to anyone who can reach
+the socket (status says: on or off, locked or not, whether the token is an
+allowed one). Everything else needs the switch in Settings and a `token`: 32
+random bytes in hex, given once when the person allows a browser in eusafe's
+own window, of which eusafe keeps only the SHA-256
+(`~/.config/eusafe/bridge.json`, 0600). A password is answered only for an
+entry whose address matches the `url` of the request (§11), or when the
+request says `"elsewhere":true` (the browser's word that the person chose
+that entry knowingly after its warning). Lists carry titles and usernames,
+never a secret. `BridgeHostileTest`.
+
+## 11. Where a password may go
+
+The host of an address is read as a browser reads it (`Import.hostOf`): after
+`http://`, `https://`, `ftp://`, `ws://`, `wss://` or with no scheme; up to
+the first `/`, `\`, `?` or `#`; after the last `@`; before `:`; one dot at
+the end dropped; lowercase; a leading `www.` dropped. An address with any
+other scheme (`data:`, `javascript:`, `blob:`, `file:`, …) has no host. A
+host with a space, a control character, `%`, brackets, a leading dot or two
+dots together has none; neither has one of a single label (`localhost`).
+
+Two hosts are the same site when they are equal, or one ends in `.` + the
+other and the shorter one has two labels or more, is not a number address and
+is not on a built-in list of 43 shared endings (`co.uk`, `com.au`,
+`github.io`, …). An app matches only `androidapp://<its package>`. In a
+browser only the page counts, never the browser's own package.
+
+Limits of that rule, pinned in `MatchingHardTest` (the tests named `limit…`)
+and at the end of `BridgeHostileTest.anAllowedBrowserGetsASecretOnlyForTheEntrysOwnSite`:
+
+- `http` and `https`, and every port, are one site;
+- there is no Public Suffix List inside. A site that lends out subdomains and
+  is not on the built-in list is one site: a login saved for `wordpress.com`
+  is offered on `anyone.wordpress.com`, and one saved for
+  `someone.wordpress.com` on `wordpress.com` (never on
+  `other.wordpress.com`). The same for a country ending the list lacks;
+- a parent matches its subdomains and a subdomain its parent: a login for
+  `login.bank.com` is offered on `bank.com` and the other way round;
+- a name in another alphabet matches only in the form it was saved in (its
+  `xn--` form is not known to be the same name: no match);
+- on Android a page's address is believed only from a list of browser
+  packages by name; the app's signature is not checked.
+
+## 12. Recover.java
+
+`eusafe-core/recovery/Recover.java`, one file, imports only `java.*` and
+`javax.crypto`: `java Recover.java /path/to/eulock [--history]` with any JDK
+11 or later, no network, no other file. It carries the word list (and checks
+its SHA-256), reads every `.eulock` file under `vault/` as bytes, asks for
+the words, repairs one slip (one word wrong or left as `?`, one word missing,
+two neighbours swapped) only when exactly one candidate gives a key id found
+in the files, derives §2, opens every line as §3, applies §6 with the same
+rules as the app, and prints every entry: title and kind, marks, user,
+password, addresses, one-time code key, every extra field, notes, and any key
+it does not know as it stands; deleted entries under their own heading with
+their last content; with `--history` every older version. Lines it cannot
+read are counted per file at the end. It writes nothing. To a file or a pipe
+it writes UTF-8; in a terminal that cannot show a letter it says so.
+`RecoverToolTest`, `RecoveryRealTest`, `FixturesTest`, and `CrashSafetyTest`
+(the folder as each crash left it).
+
+## 13. Known limits
+
+Said plainly; none of these is hidden by a test.
+
+**What someone with the synced folder (the sync service, anyone who gets the
+files) can see.** Not one title, address, name or secret. They do see: that
+it is an eusafe vault and its key id (the same for the life of the vault, so
+two copies can be told to be the same vault); how many devices there are and
+their ids (file names); how many saves each device has made (lines) and
+roughly when (file times, and `created` in the header); the size of every
+version to the byte (lines are not padded: a long note is visibly long, and a
+password change of the same entry gives a line of nearly the same length).
+
+**What they can do.** They cannot read, alter or make a line (AES-GCM, 128-bit
+tag). They can delete lines or files, or put an old copy back: a device that
+held those lines puts them back or carries them (§7), but a device that
+first meets the vault after that cannot know anything is missing. Nothing in
+the format says "this is all of it": there is no count, chain or signature
+over a file or the folder. They can put a line back that was there before (it
+changes nothing: a vault is a set). They can make every device read-only by
+writing a header with a larger format number (nothing is lost; it is said).
+They can add rubbish, which is reported.
+
+**The associated data binds a line to its vault and to its purpose (entry or
+draft), and to nothing else**: not to a file, a device, a position or a
+moment. That is on purpose (conflict copies, files arriving in any order);
+it is also why truncation and rollback are not detectable from the folder
+alone.
+
+**Nonces are random, 96 bits, under one key for the whole vault and all its
+devices.** Two lines with the same nonce would break both. The chance among n
+lines is about n² / 2⁹⁷: for a million lines about 2⁻⁵⁷; NIST's bound for
+random nonces (2⁻³² at 2³² messages) is far beyond any vault. It rests on
+each device's `SecureRandom`.
+
+**One key.** Every device holds the same vault key; there are no per-device
+keys and no way to shut one device out short of a new vault. Whoever has the
+words, or an unlocked device, has everything, past and future.
+
+**An unlocked device.** While the vault is open its entries are in memory as
+ordinary strings (the JSON of every version, and whatever a screen shows);
+they are not wiped when it locks, only dropped for the garbage collector. The
+vault key's bytes are zeroed at lock (`DoorTest.aLockWipesTheKey…`); copies
+the cipher made of it while working are not ours to zero. A program running
+as the same account on the desktop can read eusafe's memory and its files,
+type into it and talk to the bridge: the passphrase protects a stolen disk,
+not a compromised account. A browser's token is kept by the browser in its
+own profile; a program that can read that profile can ask as that browser
+while eusafe is unlocked.
+
+**A stolen device record (desktop).** `device.json` holds the 32 bytes under
+PBKDF2-HMAC-SHA256, 600 000 rounds. One guess takes 0.106 s on one core of
+the laptop this was written on (measured, OpenSSL): about 9 guesses a second
+per core, 75 on its 8 cores. PBKDF2 is cheap on graphics cards: published
+figures for this function put one high-end card at several thousand guesses
+a second at 600 000 rounds (an estimate from those figures, not measured
+here). At 5 000 a second: every 8-digit number in under 6 hours; 8 random
+lowercase letters in about 8 months on one card, days on a rented hundred; a
+passphrase of ordinary words or a reused password, however long it took to
+think of, in the time a word list takes. The wait after wrong tries (§8) is
+eusafe's own and means nothing to someone holding the file: `fails` is a
+number in a file they can edit. Only the passphrase's own strength stands.
+
+**A stolen phone.** The PIN wrap is sealed again by a keystore key that does
+not leave the phone, so the file alone is not enough; the guesses must be
+made on that phone, by something able to use eusafe's keystore key (which is
+not tied to the screen lock). A 6-digit PIN is 10⁶ guesses: at a phone's
+speed, a day or two for whoever has that access. This has never been run on
+a phone: it is read from the code.
+
+**Not built:** a second factor for the vault itself, sharing, passkeys,
+attachments, a check against known breaches. No one outside has reviewed any
+of this.
+
+## 14. Weaknesses, ranked, with the change recommended
+
+Nothing here is changed in this stage; these are for the stages after it
+(docs/EUSAFE.md §14.2), in the order they matter.
+
+1. **The typed passphrase is stretched with PBKDF2** (§13, the figures).
+   Change: Argon2id (memory-hard; 64 MB and 3 passes is the usual floor),
+   with the parameters in the record as `rounds` is now, old records still
+   opened and re-wrapped at the next unlock. Until then: a longer minimum on
+   the desktop, and saying at set-up that this passphrase is all that stands
+   between a stolen disk and the vault. Jim has said yes to Argon2id.
+2. **Nothing detects a folder that lost its newest lines when no device that
+   held them is left** (§13). Change: each device's file ends with a sealed
+   "head" line naming, per device, the highest `seq` it has seen; a reader
+   then knows when it holds less than was once written and says so. It needs
+   no new key and old readers skip it if it is given a kind of its own.
+3. **No Public Suffix List** (§11). Change: carry the list (it is public
+   data, about 250 KB) and match on the registrable domain; let an entry say
+   "this host only". Until then the built-in list of shared endings is the
+   only guard.
+4. **The same login on `http` and `https`, and on a parent or child host**
+   (§11). Change: refuse `http` for an entry saved on `https` unless the
+   person says so once; with the suffix list, stop offering a subdomain's
+   login on its parent.
+5. **Android: browsers known by package name only** (§11). Change: pin each
+   listed browser's signing certificate; a package of that name signed by
+   someone else is then an app, not a browser.
+6. **One key for everything, for ever** (§13). Change, with sharing: a key
+   per vault generation, wrapped per device, so a device can be shut out and
+   the key changed. A large design; belongs with sharing.
+7. **Secrets as strings in memory while open** (§13). Change: keep sealed
+   lines in memory and open an entry only when shown or filled; char arrays
+   wiped after. Worth doing where it is cheap; no JVM program can promise it.
+8. **Line sizes show** (§13). Change: pad plaintext to a step (64 bytes).
+   Cheap; a format change, so with the next one.
+9. **The count of wrong tries is written after the try, in a file** (§8,
+   §13). It cannot be made to matter against someone with the file; on the
+   phone it could be kept by the keystore (a key that needs the screen lock
+   after n failures). Low.
+10. **The bridge believes an allowed browser's word for the page it is on and
+    for "elsewhere"** (§10). That is the model (1Password's too); the browser
+    is eubrowser, ours. A program that steals the browser's token while
+    eusafe is open has the same word. Change, if wanted: eusafe shows its own
+    confirmation for "elsewhere" and for the first fill on a site.
+11. **A device whose private copy is wiped while it has no folder opens an
+    empty vault without a word** (the record is there, the lines are not).
+    Change: the record keeps how many versions it last held; fewer is said.

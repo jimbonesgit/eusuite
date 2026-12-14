@@ -85,7 +85,8 @@ class FuzzTest {
             assertTrue("a version that was never written: ${Hard.versions(state) - truth}", truth.containsAll(Hard.versions(state)))
             // every line is answered for: whole, or said. (Blank lines, and repeats of a whole line, say nothing.)
             for ((name, text) in files) {
-                val bad = text.lines().count { it.isNotBlank() && Seal.open(keys, it) !is Seal.Opened.Ok }
+                // (a line that is nothing but a byte-order mark is a blank line: nothing in it to lose or to say)
+                val bad = text.lines().count { Seal.open(keys, it).let { o -> o !is Seal.Opened.Ok && o != Seal.Opened.NotALine } }
                 if (bad > 0) assertTrue("$name has $bad lines that do not open and says nothing", state.problems.any { it.startsWith("$name:") })
             }
             for (line in files.flatMap { it.second.lines() }) { Seal.keyIdOf(line); Seal.newerFormatOf(line) }

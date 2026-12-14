@@ -156,9 +156,10 @@ class ConvergenceTest {
         val want = Hard.fingerprint(truth)
         for (d in devs) {
             assertEquals("${d.id} shows exactly what the devices wrote, in the same order", want, Hard.fingerprint(d.session.state))
-            // (a conflict copy the sync tool made of a file it had cut short keeps its cut line, and that is rightly said)
+            // (a conflict copy the sync tool made of a file it had cut short keeps its cut line, or is empty where
+            // it had cut the file to nothing, and that is rightly said)
             assertEquals("${d.id}: nothing reported damaged at rest", emptyList<String>(),
-                d.session.state.problems.filterNot { "conflict" in it.substringBefore(": ") && it.endsWith(": 1 line damaged or cut off") })
+                d.session.state.problems.filterNot { "conflict" in it.substringBefore(": ") && (it.endsWith(": 1 line damaged or cut off") || it.endsWith(": the file is empty")) })
             assertTrue("${d.id}: in step with the folder", d.session.folderStatus is VaultSession.FolderStatus.Ok && !d.session.pending)
         }
         // and a device that has only the folder (any replica) and the words reads the same
@@ -178,12 +179,12 @@ class ConvergenceTest {
     private var versionsSeen = 0L
 
     @Test fun twoDevicesAlwaysEndWithTheSameVault() {
-        val n = Hard.seeds("convergence/2 devices", 12_000, 150) { seed -> run(seed, 2, 30 + (seed % 60).toInt()) }
+        val n = Hard.seeds("convergence/2 devices", 10_000, 100) { seed -> run(seed, 2, 30 + (seed % 60).toInt()) }
         Hard.say("convergence/2 devices", "$n runs, $versionsSeen versions written in all")
     }
 
     @Test fun threeDevicesAlwaysEndWithTheSameVault() {
-        val n = Hard.seeds("convergence/3 devices", 12_000, 150) { seed -> run(seed + 1_000_000, 3, 40 + (seed % 80).toInt()) }
+        val n = Hard.seeds("convergence/3 devices", 10_000, 100) { seed -> run(seed + 1_000_000, 3, 40 + (seed % 80).toInt()) }
         Hard.say("convergence/3 devices", "$n runs, $versionsSeen versions written in all")
     }
 

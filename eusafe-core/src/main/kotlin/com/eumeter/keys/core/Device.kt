@@ -163,7 +163,11 @@ object PassphraseWrap {
         }
     }
 
-    const val MAX_ROUNDS = 20_000_000
+    /**
+     * The most rounds a file may name: eight times what eusafe writes. (It was 20 000 000: a file made to waste
+     * time kept a core busy for five seconds and more before it was refused. 2026-12-14, found by the soak.)
+     */
+    const val MAX_ROUNDS = 5_000_000
 
     private fun stretch(passphrase: CharArray, salt: ByteArray, rounds: Int): ByteArray {
         val spec = PBEKeySpec(passphrase, salt, rounds, 256)

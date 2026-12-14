@@ -120,6 +120,7 @@ object Hard {
 
         private val classes: File by lazy {
             val out = java.nio.file.Files.createTempDirectory("recover-classes").toFile()
+            Runtime.getRuntime().addShutdownHook(Thread { out.deleteRecursively() })
             val javac = javax.tools.ToolProvider.getSystemJavaCompiler() ?: error("no Java compiler in this JDK")
             val err = java.io.ByteArrayOutputStream()
             val code = javac.run(null, null, err, "-proc:none", "-classpath", "", "-d", out.path, File("recovery/Recover.java").absolutePath)

@@ -60,7 +60,10 @@ class EntryVersion(
 
     val isValid: Boolean get() = uid.isNotBlank() && dev.isNotBlank() && seq >= 0 && at > 0
 
-    data class Field(val name: String, val value: String, val hidden: Boolean)
+    data class Field(val name: String, val value: String, val hidden: Boolean) {
+        /** Never the value: what is printed of a field (an error's words, a failed test) must not be a secret. */
+        override fun toString(): String = "Field($name)"
+    }
 
     companion object {
         const val FORMAT = 1
@@ -101,6 +104,9 @@ data class EntryDraft(
     val totp: String = "",
     val fields: List<EntryVersion.Field> = emptyList(),
 ) {
+    /** Never what it holds: what is printed of a draft (an error's words, a failed test) must not be a secret. */
+    override fun toString(): String = "EntryDraft($kind, ${fields.size} extra field${if (fields.size == 1) "" else "s"})"
+
     /** As it will be stored: blank addresses and empty extra fields dropped, the code key trimmed. */
     fun normalized() = copy(
         urls = urls.map { it.trim() }.filter { it.isNotEmpty() },

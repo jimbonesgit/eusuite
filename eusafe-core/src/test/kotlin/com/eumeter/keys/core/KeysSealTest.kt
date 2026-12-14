@@ -2,6 +2,7 @@ package com.eumeter.keys.core
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.SecureRandom
@@ -82,6 +83,19 @@ class KeysSealTest {
         val line = Seal.seal(keys, "x".toByteArray(), SecureRandom())
         val forged = line.replace(keys.keyId, "0000000000000000")
         assertTrue(Seal.open(keys, forged) is Seal.Opened.OtherKey)
+    }
+
+    /** What a secret's holder says of itself when printed (an error's words, a log someone adds one day) is never the secret. */
+    @Test fun whatIsPrintedOfASecretsHolderIsNeverTheSecret() {
+        val e = ByteArray(32) { (it + 1).toByte() }
+        val phrase = Phrase(e)
+        val keys = VaultKeys.of(e)
+        val draft = EntryDraft(title = "TITLE-x", user = "USER-x", password = "PASSWORD-x", urls = listOf("https://URL-x.example"), notes = "NOTES-x", totp = "TOTP-x",
+            fields = listOf(EntryVersion.Field("PIN", "FIELD-x", true)))
+        val parked = ParkedEditor("u", draft, 1)
+        val printed = listOf(phrase, keys, draft, draft.fields[0], parked, listOf(draft), Import.Item("k", draft, category = "Login")).joinToString("\n") { it.toString() }
+        for (secret in listOf("PASSWORD-x", "NOTES-x", "TOTP-x", "FIELD-x", "USER-x") + phrase.words().filter { it.length > 4 } + e.toHex() + Hkdf.derive(e, "eulock/v1".toByteArray(), "vault-key".toByteArray(), 32).toHex())
+            assertFalse("\"$secret\" in: $printed", printed.contains(secret))
     }
 
     companion object {

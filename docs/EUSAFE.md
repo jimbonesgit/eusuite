@@ -701,28 +701,112 @@ Tests cannot prove a vault safe; they can prove it does not lose or corrupt
 what it holds, and that it fails closed. The honest bar has parts we can
 build and parts we cannot.
 
-**We build and run (stage 2), each a test that fails if the rule breaks:**
-- **Never lost:** the process killed at every write point of a save (the
-  line half written, the file renamed or not, the device record mid-change):
-  after it the vault opens and holds either the old version or the new, never
-  neither.
-- **Never read as empty:** every damaged, cut-off, zero-length, wrong-key and
-  newer-format file is reported and refused, with what was readable kept.
-- **Two devices:** any interleaving of saves, deletes and restores on two or
-  three devices, files arriving in any order, twice, or as conflict copies,
-  ends in the same vault on all of them (property tests, thousands of orders).
-- **Hostile input:** the line reader, the importers and the bridge fed random
-  and crafted bytes never crash, hang, run out of memory or write.
-- **Old meets new:** a vault written by every earlier format opens in the
-  newest; an entry of a kind an older eusafe does not know survives its edits
-  whole.
-- **Recovery, for real:** from the words and the folder alone, on a clean
-  machine, by Recover.java and by the app, for vaults of every kind above.
-- **The door:** the bridge refuses an unpaired caller, a wrong site, a
-  look-alike, and never sends a password for a site not focused; wrong-PIN
-  waits hold across restarts.
-- **The format written down** (`docs/EUSAFE_FORMAT.md`): every byte and every
-  derivation, so someone outside can check it without reading the code.
+**Built and run (stage 2, 2026-12-14), each a test that fails if the rule
+breaks.** The tests are in `eusafe-core/src/test` unless said; the format and
+its limits are in `docs/EUSAFE_FORMAT.md`. `EUSAFE_SOAK=<seconds>` runs the
+seeded ones for longer; a failure prints its seed (`EUSAFE_SEED`).
+
+- **Never lost: holds.** `CrashSafetyTest`: the process ended before every
+  step and after every byte of every write (new entry, edit, delete, put
+  back, restore, mark, an import of several, holding a made password and a
+  site's settings, the first save, no folder, taking in another device's
+  file, a new folder), 6 886 kills in the ordinary run. After each: the vault
+  opens with nothing reported, holds the old or the new, the folder alone
+  gives the same on a new device, and Recover.java reads the folder as the
+  crash left it (a sample: 33 in the ordinary run). `DoorTest` (eusafe-desktop):
+  this computer's record at every step and byte of a save is the old one or
+  the new one; a passphrase change killed at every step leaves a passphrase
+  that opens; the record cut at any length falls back to its copy; both
+  unreadable is said as damage, never shown as a first run. What is flushed:
+  every file before its rename, and the folder after it (eu-common SafeFile).
+  **Not covered:** a disk that loses what it said was flushed; the phone's
+  own writes (the record through Android's AtomicFile, the synced folder
+  through the storage framework, which has no rename: it is written whole and
+  read back). Those are read from the code, never run.
+- **Never read as empty: holds.** `DamagedInputTest`: a file cut at every
+  byte (1 435 points), every bit of a line flipped (2 376, none unnoticed),
+  empty files, files that are no text, lines of megabytes, duplicates,
+  conflict copies, a byte-order mark, another vault's lines and folder, a
+  newer format with and without its header, a folder that cannot be written.
+  What is readable is kept and the rest is said; a folder that is another
+  vault's or a later eusafe's is never written.
+  **Not covered:** a device whose private copy is wiped while it has no
+  folder opens an empty vault and says nothing (the lines exist nowhere; the
+  record could remember how many there were: EUSAFE_FORMAT §14.11).
+- **Two and three devices: holds.** `ConvergenceTest`: seeded runs of
+  create, edit, delete, put back, restore, marks, hold, make another, save as
+  a login, an import, restarts, with clocks hours apart or equal, files
+  delivered in any order, twice, late, cut, and as conflict copies. At rest
+  every device shows the same entries with the same versions in the same
+  order, nothing written is missing, and a new device with only the folder
+  reads the same. At least 100 runs each of two and of three devices in the
+  ordinary run, and a separate test of the order alone over shuffled files.
+- **Hostile input: holds.** `FuzzTest`: the line reader, entries of any
+  shape (read, shown, edited, exported, judged by Password health), the CSV
+  and 1Password importers, a sealed export, one-time code and Wi-Fi codes,
+  password rules, the words as typed: never an error that is not a refusal
+  in words, never over a time bound, and what is taken can be saved.
+  `BridgeHostileTest` (eusafe-desktop), over the real socket: no token, a
+  wrong one, noise, megabytes, half requests, hundreds of silent connections,
+  ten asking to be allowed at once. `MatchingHardTest`: addresses made to
+  look like another site's, and the rule against a second statement of it on
+  hundreds of thousands of generated pairs.
+  **Not covered:** the phone's autofill service (FillService) against a
+  hostile app's view tree; the camera's QR decoding (the system's or the
+  scanner app's, not ours).
+- **Old meets new: holds, with one honest gap.** `FixturesTest`: three vault
+  folders kept as files. Two were written from the written format by another
+  implementation (Python), one of them as a later eusafe might write format
+  1 (a kind and keys this one does not know, an entry numbered 2); the third
+  by this code on 2026-12-14 with every kind and mark. Each opens as written,
+  in the app's reader and in Recover.java, with no byte of it changed; what
+  is not known survives every change. **The gap:** there is one format so
+  far, so "every earlier format" is one. No vault was written by checking
+  out an earlier commit and running it; the first build's entry shape is in
+  the Python fixture instead.
+- **Recovery, for real: holds.** `RecoveryRealTest`, `RecoverToolTest`:
+  Recover.java compiled with nothing on its class path and run with an empty
+  environment and an empty home folder, against a vault of every kind with
+  marks, a deleted and an archived entry, a held password and a site's
+  settings from two devices; one word wrong, missing, left as "?" or two
+  swapped is put right, two slips are not guessed; a folder with rubbish, an
+  empty file, another vault's file, a cut conflict copy and no header is read
+  alike by it and by the app. It needs a JDK and nothing else.
+  **Not covered:** a JDK other than the one the build uses; Windows or macOS.
+- **The door: holds on the desktop.** `DoorTest`: the wait after wrong tries
+  outlasts a restart and any change of the clock; the vault locks by time and
+  by absence, by a clock settings do not move; a lock zeroes the vault key.
+  `BridgeHostileTest`: an unallowed caller gets nothing of the vault, an
+  allowed one a secret only for the entry's own site.
+  **Not covered:** everything on the phone (the keystore, the fingerprint,
+  the PIN's second seal, FLAG_SECURE, the clipboard): compiled, read, never
+  run on a device. The desktop's clipboard clearing (it clears only if the
+  clipboard still holds what eusafe put there) is read, not tested: a test
+  needs a display.
+- **The format written down: done.** `docs/EUSAFE_FORMAT.md`, with test
+  vectors, the limits in plain words and the weaknesses ranked.
+
+**The soak of 2026-12-14** (`EUSAFE_SOAK=75`, 14 min 54 s, then 120 s each
+for the three tests it stopped): 1 901 runs of two devices (70 340 versions
+written) and 786 of three (38 777); the order alone 65 627 times; 20.8
+million address pairs; 33.2 million Wi-Fi codes, 14.9 million password
+rules, 12.0 million one-time code links, 3.2 million sealed exports, 256 359
+entry shapes, 220 328 line-reader files, 155 488 import files, 9 144 typed
+phrases; Recover.java on the folder as 275 crashes left it. It stopped three
+tests. One was a fault: a sealed export may name its own rounds, up to 20
+million, and one that did kept a core busy for over five seconds before it
+was refused; the most is now 5 million. Two were the tests asking too much
+(an empty conflict copy is rightly said; a line that is only a byte-order
+mark is a blank line). All three ran clean from their failing seeds and in
+the second soak.
+
+**What the suite found and what was put right** is in the three commits of
+2026-12-14 ("the vault tried hard…", "the door, the locks and the browser's
+bridge…", and the one with this text). In short: two devices could show
+different passwords for good; damage could pass unsaid; an address could be
+read as another site's; Recover.java stopped at a bad file and printed "?"
+for letters outside ASCII on a plainly set computer; the lock timer's race;
+the settable clock on the desktop; the bridge's unbounded connections.
 
 **We cannot do ourselves:**
 - A review by someone who breaks these for a living. Until one has happened,
