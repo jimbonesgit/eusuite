@@ -79,6 +79,18 @@ Yours to say:
 7. **The phone's eusafe has never been run by me**, only compiled. It needs a real phone before anyone's
    secrets go on it.
 
+**B9. eusafe: Argon2id is in** (15 December; every typed passphrase or PIN is now stretched with Argon2id,
+64 MiB, 3 passes; an old file still opens and is brought over at the next unlock). Yours to say:
+1. It needed one library, Bouncy Castle (the phone app grows by about 4 MB). Fine?
+2. Same cost on the phone (an estimated 0.6 to 1 s per unlock, 2 s on an old one), or lighter there?
+3. **A 6-digit PIN is not strong, Argon2id or not.** The docs had said PIN guesses must be made on the phone;
+   that was wrong and is corrected. Whoever can use the phone's key once can guess elsewhere, about 50 hours
+   of one laptop core for all six digits. Three ways, pick any: (a) the phone's key works only while the phone
+   is unlocked (closes most of it; the key is lost if you remove the screen lock, and the passphrase or the 24
+   words are then needed); (b) a longer minimum PIN; (c) the set-up screen says what a short PIN is worth.
+4. A backup of your computer taken before the change keeps the weaker form for ever; only changing the
+   passphrase answers that. Shall eusafe say so once?
+
 **Your list of 14 December (five points), where each stands:**
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
 - eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
@@ -130,8 +142,8 @@ format changed. All of these are fixed:
 - A crash in the middle of a write left a "damaged line" for ever; an export was readable by others for a
   moment; an import of any size was read into memory.
 
-Still weak, in order (full text in `docs/EUSAFE_FORMAT.md` §14): the typed passphrase is stretched with PBKDF2
-(Argon2id is approved and coming); nothing notices a folder that lost its newest lines when no device that held
+Still weak, in order (full text in `docs/EUSAFE_FORMAT.md` §14; PBKDF2 was first and is replaced by Argon2id
+since 15 December, `docs/EUSAFE.md` §14.5): a short phone PIN (B9.3); nothing notices a folder that lost its newest lines when no device that held
 them remains; no Public Suffix List (`wordpress.com` matches `anyone.wordpress.com`); http and https are one
 site; Android browsers are known by package name only; secrets are ordinary text in memory while the vault is
 open. Not covered by any test: everything on the phone.
