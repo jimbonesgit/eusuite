@@ -35,8 +35,23 @@ here is the 7 December one (I compared the files; the installer has put nothing 
 `./install-desktop.sh eumail` runs and eumail is closed and opened again, every plain mail goes out as one
 run-on line. Today's code: a mail of typed lines and blank lines goes through a stand-in mail server in the test
 and arrives line for line (new check, passing), as do the three kinds read back from the Outbox.
-**The jump out of the browser tab on Send**, and the mail flickering in and out of Drafts: being worked on; see
-the end of this section when it lands.
+**The mail flickering in and out of Drafts on Send: found and fixed** (tested against a stand-in mail server). With
+Drafts on a mail server, each replaced draft was taken off the list, listed again by the next re-read, then taken
+off again. The server is now told first, so it goes once. Also fixed: a draft left behind when Send overtook a
+save on a slow server; Undo after Send from a composer opened into its own tab brought back nothing.
+
+**The jump out of the browser tab on Send: NOT proved.** A real desktop session cannot be driven from a test.
+What is known: Send from the docked composer says nothing to the browser or to the shell about the window. If
+the composer was in a tab of its own (the ⤢ button), Send closes that tab and the browser then showed the site
+to the right instead of eumail: fixed. Two more places were hardened without proof (eumail tells the shell a
+new window title only once it has settled; the shell no longer lets a held window go over a title alone).
+To get all of it: `./install-desktop.sh eumail eubrowser`, and `eushell/install.sh` then log out and in.
+Five answers would settle it:
+1. Was the composer the pane at the bottom right, or opened into its own tab (⤢)?
+2. Was eumail already open (maximised) before its tab was opened in eubrowser, or started by the tab?
+3. Did the window stay out until you did something, or flash out and come back? Any small dialog?
+4. Once, or on every Send?
+5. Is that account Gmail / IMAP (Drafts kept on the server)?
 
 | Your answer | What was done |
 |---|---|
