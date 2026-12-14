@@ -66,9 +66,13 @@ card, identity; favourites, tags, archive; the per-site page; password health). 
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
 - eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
 - A person chosen in eumail's search: **done**, the box keeps "Name <address>".
-- Ctrl+Shift+T in eumeter (bring the last closed tab back as it was, cross-app tabs too): **queued**, next
-  after the eusafe build in hand. Found: eumeter has no closed-tab memory at all; the keys open a new tab.
-- eutube TV: a quick button beside subtitles on/off that moves them (where they were → top → bottom): **queued**.
+- Ctrl+Shift+T: **done** in every family window with tabs. It brings the last closed tab back at its old place
+  as it was, another app's tab too (its app is started again if need be). In eumeter it survives a restart; in
+  the other apps it lasts for the run (say if those should survive too). A program's window that was brought in
+  as a tab and closed cannot come back; the key says so. Tested in harnesses; two real apps side by side not run.
+- eutube TV: **done**, "Move subtitles" right after the subtitles button: your place → top → bottom → back. It
+  lasts until pressed again or eutube restarts and never changes your saved setting. Built, not seen on a TV:
+  whether "top" (80 % up) clears a video's own captions is for your eye. The phone player has "Captions place".
 
 Older open decisions are in [§1 Decisions](#1-decisions); the longer jobs (publishing eumaps, building eumail and
 euoffice, linking Signal) are §2 to §5.
