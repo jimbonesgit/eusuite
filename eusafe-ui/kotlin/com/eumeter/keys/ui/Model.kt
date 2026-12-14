@@ -167,7 +167,12 @@ interface LockPlatform {
 class LockModel(
     val platform: LockPlatform,
     private val scope: CoroutineScope,
-    /** Milliseconds that only go forward; the phone gives one the clock setting can't move. */
+    /**
+     * Milliseconds that only go forward and that no clock setting moves, time asleep included: the phone gives
+     * its time since start, the desktop its own (SteadyClock). The waits after wrong tries and both ways of
+     * locking by itself count by it; with the settable clock here, setting the clock forward ended a wait and
+     * setting it back kept the vault open.
+     */
     private val clock: () -> Long = System::currentTimeMillis,
     private val hiddenGraceMs: Long = HIDDEN_GRACE_MS,
     /**
@@ -229,8 +234,8 @@ class LockModel(
     @Volatile private var session: VaultSession? = null
     private val mutex = Mutex()
     private var lastActive = clock()
-    /** When it went out of sight; null while it is in sight. */
-    private var hiddenAt: Long? = null
+    /** When it went out of sight; null while it is in sight. (Read by the grace's timer on another thread.) */
+    @Volatile private var hiddenAt: Long? = null
 
     val isOpen: Boolean get() = screen == Screen.Open
 
@@ -308,7 +313,9 @@ class LockModel(
     /** How long the next typed try must still wait (ms); 0 = now. See [com.eumeter.keys.core.Tries]. */
     fun waitLeft(): Long {
         val r = record ?: return 0
-        return (com.eumeter.keys.core.Tries.waitMs(r.fails) - (clock() - lastFailAt)).coerceAtLeast(0)
+        val whole = com.eumeter.keys.core.Tries.waitMs(r.fails)
+        // (never more than the whole wait, whatever the clock did: a clock that went back must not lock the person out for longer)
+        return (whole - (clock() - lastFailAt)).coerceIn(0, whole)
     }
 
     /**
@@ -1053,10 +1060,12 @@ class LockModel(
     fun tick() {
         protect?.tick()
         val minutes = record?.lockMinutes ?: 5
-        if (isOpen && clock() - lastActive > minutes * 60_000L) lock()
+        // (a clock that went BACK is no reason to stay open: with nothing to count by, it locks)
+        val idle = clock() - lastActive
+        if (isOpen && (idle > minutes * 60_000L || idle < 0)) lock()
     }
 
-    private var hiddenJob: kotlinx.coroutines.Job? = null
+    @Volatile private var hiddenJob: kotlinx.coroutines.Job? = null
 
     /**
      * Out of sight — by Back, Home or Recents alike: lock once the grace has
@@ -1071,7 +1080,7 @@ class LockModel(
     }
 
     /** The grace of the absence now beginning; back to [hiddenGraceMs] once it is over. */
-    private var graceMs = hiddenGraceMs
+    @Volatile private var graceMs = hiddenGraceMs
 
     /**
      * eusafe itself is sending the person out for something it waits on (the
@@ -1085,8 +1094,17 @@ class LockModel(
         val at = hiddenAt ?: return
         hiddenJob?.cancel()
         hiddenJob = scope.launch {
-            kotlinx.coroutines.delay((graceMs - (clock() - at)).coerceAtLeast(0))
-            if (hiddenAt != null && isOpen) lock()
+            // The same rule as [shown]: it locks once MORE than the grace has passed on the clock, and the clock
+            // is asked again after every wait. (It used to wait once for what was left and then lock unasked:
+            // a timer that got its turn late, with exactly the grace gone, locked a vault that coming back at
+            // that same moment keeps open. 2026-12-14, the test that failed under load.)
+            while (true) {
+                val left = graceMs - (clock() - at)
+                if (left < 0) break
+                kotlinx.coroutines.delay(left + 1)
+            }
+            // …and only for the absence it was started for: a timer that outlived its absence locks nothing.
+            if (hiddenAt == at && isOpen) lock()
         }
     }
 
@@ -1097,7 +1115,7 @@ class LockModel(
         val at = hiddenAt; hiddenAt = null
         val grace = graceMs; graceMs = hiddenGraceMs
         // Also here: a sleeping phone runs no timers, so the one above may not have had its turn.
-        if (at != null && isOpen && clock() - at > grace) lock()
+        if (at != null && isOpen && (clock() - at).let { it > grace || it < 0 }) lock()
         touched()
     }
 

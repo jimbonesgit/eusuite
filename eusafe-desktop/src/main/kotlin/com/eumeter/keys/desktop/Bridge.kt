@@ -95,6 +95,7 @@ class Bridge(
 
     fun update(f: (BridgeSettings) -> BridgeSettings) {
         val next = f(settings)
+        if (!configDir.exists()) { configDir.mkdirs(); runCatching { Files.setPosixFilePermissions(configDir.toPath(), PosixFilePermissions.fromString("rwx------")) } }
         com.eumeter.common.SafeFile.writeText(file, next.toJson(), ownerOnly = true)
         settings = next
     }
@@ -105,6 +106,9 @@ class Bridge(
         val dir = socketPath.parent.toFile()
         dir.mkdirs()
         runCatching { Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------")) }
+        // The folder is what keeps every other account out. If it is not this account's own and closed to all
+        // others (it was there before, someone else's, or its permissions would not change), nothing listens.
+        check(closedToOthers(dir)) { "the folder for eusafe's socket (${dir.path}) is open to other accounts: filling in eubrowser stays off" }
         Files.deleteIfExists(socketPath)
         val s = ServerSocketChannel.open(StandardProtocolFamily.UNIX).bind(UnixDomainSocketAddress.of(socketPath))
         runCatching { Files.setPosixFilePermissions(socketPath, PosixFilePermissions.fromString("rw-------")) }
@@ -112,39 +116,70 @@ class Bridge(
         Thread({
             while (s.isOpen) {
                 val c = runCatching { s.accept() }.getOrNull() ?: break
-                Thread({ serve(c) }, "eusafe-bridge-client").apply { isDaemon = true }.start()
+                // No more at once than a browser ever needs: the rest are closed unanswered, so that nothing
+                // can use up threads and memory by opening connections and saying nothing.
+                if (!ownAccount(c)) { runCatching { c.close() }; continue }
+                if (serving.incrementAndGet() > MAX_CONNECTIONS) { serving.decrementAndGet(); runCatching { c.close() }; continue }
+                runCatching { Thread({ try { serve(c) } finally { serving.decrementAndGet() } }, "eusafe-bridge-client").apply { isDaemon = true }.start() }
+                    .onFailure { serving.decrementAndGet(); runCatching { c.close() } }
             }
         }, "eusafe-bridge").apply { isDaemon = true }.start()
     }
+
+    private val serving = java.util.concurrent.atomic.AtomicInteger()
+    private val watch = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eusafe-bridge-watch").apply { isDaemon = true } }
+
+    /** The other end runs as this account (asked of the kernel). Where that cannot be asked, the folder's permissions stand alone. */
+    private fun ownAccount(c: SocketChannel): Boolean = runCatching {
+        c.getOption(jdk.net.ExtendedSocketOptions.SO_PEERCRED).user.name == System.getProperty("user.name")
+    }.getOrDefault(true)
+
+    private fun closedToOthers(dir: File): Boolean = runCatching {
+        val p = Files.getPosixFilePermissions(dir.toPath())
+        p.none { it.name.startsWith("GROUP_") || it.name.startsWith("OTHERS_") } && Files.getOwner(dir.toPath()).name == System.getProperty("user.name")
+    }.getOrDefault(true)     // (a file system with no such permissions: nothing to check by)
 
     @Synchronized fun stop() {
         server?.close(); server = null
         runCatching { Files.deleteIfExists(socketPath) }
     }
 
-    private fun serve(c: SocketChannel) = c.use {
-        val request = readLine(c) ?: return
-        val answer = try { handle(JSONObject(request)) } catch (e: Exception) { err("bad request") }
-        val bytes = (answer.toString() + "\n").toByteArray(Charsets.UTF_8)
-        val buf = ByteBuffer.wrap(bytes)
-        while (buf.hasRemaining()) c.write(buf)
-    }
+    private fun serve(c: SocketChannel) = try {
+        c.use {
+            // The request must be here, whole, within [REQUEST_MS]: a connection that sends half a line and
+            // waits is closed, not kept. (Closing the channel ends the read that waits on it.)
+            val late = watch.schedule({ runCatching { c.close() } }, requestMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val request = try { readLine(c) } finally { late.cancel(false) } ?: return@use
+            val answer = if (request === TOO_LONG) err("too-long") else
+                try { handle(JSONObject(request)) } catch (e: Throwable) { err("bad request") }
+            val bytes = (answer.toString() + "\n").toByteArray(Charsets.UTF_8)
+            val buf = ByteBuffer.wrap(bytes)
+            // …and the answer must be taken as promptly: one that is never read does not hold a thread for ever
+            val slow = watch.schedule({ runCatching { c.close() } }, requestMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            try { while (buf.hasRemaining()) c.write(buf) } finally { slow.cancel(false) }
+        }
+    } catch (_: Throwable) {}      // a connection that broke, was closed for being late, or asked what cannot be answered: nothing to say to it
 
     private fun readLine(c: SocketChannel): String? {
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteBuffer.allocate(4096)
-        while (out.size() < MAX_REQUEST) {
+        while (true) {
             buf.clear()
             val n = c.read(buf)
             if (n < 0) break
             for (i in 0 until n) {
                 val b = buf.get(i)
                 if (b == '\n'.code.toByte()) return out.toString(Charsets.UTF_8)
+                // A request longer than any real one is refused as that, not read on and not read as far as it got.
+                if (out.size() >= MAX_REQUEST) return TOO_LONG
                 out.write(b.toInt())
             }
         }
         return out.takeIf { it.size() > 0 }?.toString(Charsets.UTF_8)
     }
+
+    /** How long a connection has to send its request, and to take its answer (ms). */
+    @Volatile internal var requestMs: Long = REQUEST_MS
 
     // ---- the requests ---------------------------------------------------------
 
@@ -197,17 +232,29 @@ class Bridge(
 
     private fun pair(req: JSONObject): JSONObject {
         if (known(req)) return ok()
-        val name = req.optString("name", "A browser").take(60)
+        // What is shown to the person is letters and figures only: a name cannot bring line breaks or signs of its own.
+        val name = req.optString("name", "A browser").filter { it.isLetterOrDigit() || it in " .-_" }.trim().take(60).ifEmpty { "A browser" }
+        // One question at a time. A second asker gets "busy" at once: it cannot put its own name over the
+        // question the person is reading, nor hold a thread each for two minutes.
+        if (!pairing.compareAndSet(false, true)) return err("busy")
         val answer = CompletableDeferred<Boolean>()
-        model.pairAsk = LockModel.PairAsk(name, answer)
-        raise()
-        val yes = runBlocking { withTimeoutOrNull(120_000) { answer.await() } } == true
-        if (model.pairAsk?.answer === answer) model.pairAsk = null
+        val yes = try {
+            model.pairAsk = LockModel.PairAsk(name, answer)
+            raise()
+            runBlocking { withTimeoutOrNull(pairMs) { answer.await() } } == true
+        } finally {
+            if (model.pairAsk?.answer === answer) model.pairAsk = null
+            pairing.set(false)
+        }
         if (!yes) return err("declined")
         val token = ByteArray(32).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
         update { it.copy(clients = it.clients + BridgeSettings.Client(name, hash(token), System.currentTimeMillis())) }
         return ok().put("token", token)
     }
+
+    private val pairing = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** How long the person has to answer a browser asking to be allowed (ms). */
+    @Volatile internal var pairMs: Long = 120_000
 
     private fun secret(req: JSONObject, url: String, host: String?): JSONObject {
         val state = model.openState() ?: return locked("eubrowser asks to fill a login. Unlock to continue.")
@@ -360,6 +407,10 @@ class Bridge(
 
     companion object {
         const val MAX_REQUEST = 64 * 1024
+        /** Connections answered at one time; eubrowser opens one per request and closes it. */
+        const val MAX_CONNECTIONS = 32
+        const val REQUEST_MS = 10_000L
+        private val TOO_LONG = String(charArrayOf('t', 'o', 'o'))
         const val MAX_CANDIDATES = 32
         const val CANDIDATE_MS = 30 * 60_000L
 

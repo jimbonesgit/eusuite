@@ -55,6 +55,17 @@ import java.util.TimerTask
 import javax.swing.JFileChooser
 
 /**
+ * The time the waits and the locking count by: milliseconds since this computer started, time asleep included,
+ * which setting the clock does not move (Linux: /proc/uptime). Where that cannot be read, the Java clock that
+ * setting the clock does not move either, but which stands still while the computer sleeps.
+ */
+object SteadyClock {
+    private val uptime = File("/proc/uptime")
+    fun now(): Long = sinceStart() ?: (System.nanoTime() / 1_000_000)
+    internal fun sinceStart(): Long? = runCatching { (uptime.readText().substringBefore(' ').trim().toDouble() * 1000).toLong() }.getOrNull()
+}
+
+/**
  * eusafe on the desktop. Its own files, never anyone else's:
  *
  *   ~/.config/eusafe/device.json   this computer's record (0600)
@@ -195,9 +206,7 @@ class DesktopPlatform(
                     val bytes = runCatching { make() }.getOrElse { return@withContext it.message ?: it.javaClass.simpleName } ?: return@withContext ""   // make() has said why
                     val f = File(path)
                     try {
-                        f.writeBytes(bytes)
-                        // A file of passwords: this account only, whatever the folder's default is.
-                        ownerOnly(f, "rw-------")
+                        writePrivate(f, bytes)
                         null
                     } catch (e: Exception) { runCatching { f.delete() }; e.message ?: e.javaClass.simpleName } finally { bytes.fill(0) }
                 }
@@ -216,6 +225,13 @@ class DesktopPlatform(
             else File(picked, Layout.DIR)
 
         private fun privateDir(d: File) { d.mkdirs(); ownerOnly(d, "rwx------") }
+
+        /**
+         * A file of passwords (an export): this account only from its first byte, whatever the folder's default
+         * is, and whole or not there at all. (It used to be written with the folder's default permissions and
+         * narrowed afterwards: readable by others in a shared folder for as long as the writing took.)
+         */
+        fun writePrivate(f: File, bytes: ByteArray) = com.eumeter.common.SafeFile.write(f, bytes, ownerOnly = true)
 
         private fun ownerOnly(f: File, perms: String) {
             runCatching { Files.setPosixFilePermissions(f.toPath(), PosixFilePermissions.fromString(perms)) }
@@ -339,7 +355,7 @@ fun main(args: Array<String>) {
         var visible by remember { mutableStateOf(true) }
         var raised by remember { mutableStateOf(0) }
         val platform = remember { DesktopPlatform() }
-        val model = remember { LockModel(platform, scope).also { it.start(); adopted.notice?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
+        val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { it.start(); adopted.notice?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
         // eusafe's family socket (eu-desk): hello / status / show, and Protect's
         // switches for eumeter's "What is recorded" (ProtectSwitches) — nothing
         // of the vault; eubrowser's filling keeps its own paired bridge.

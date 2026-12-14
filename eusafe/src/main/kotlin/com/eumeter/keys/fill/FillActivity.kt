@@ -88,7 +88,7 @@ class FillActivity : ComponentActivity() {
         com.eumeter.look.euBarsAtStart(this)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         val platform = AndroidPlatform(this)
-        model = LockModel(platform, scope, offersQuick = false).also { it.start() }
+        model = LockModel(platform, scope, clock = android.os.SystemClock::elapsedRealtime, offersQuick = false).also { it.start() }
         // What didn't happen (a chooser that won't open) is said on this sheet, and stays until put away.
         platform.problem = { model.fail(it) }
         val save = if (intent.getStringExtra(EXTRA_MODE) == MODE_SAVE) {
