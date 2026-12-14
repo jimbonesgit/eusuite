@@ -16,7 +16,8 @@ plugins {
 // and a switch.
 //
 // No INTERNET, ever (v1). READ_CALENDAR is its only permission that a person
-// is asked for, and only when they tap "Show the calendars on this phone".
+// is asked for, and only when they tap "Show the calendars on this phone";
+// it is its only permission at all (no notification of its own, 2026-12-14).
 // eumeter gains nothing by it.
 //
 // BASICS ALONE, RICHER TOGETHER (INTEGRATION.md §10.1): with eumeter

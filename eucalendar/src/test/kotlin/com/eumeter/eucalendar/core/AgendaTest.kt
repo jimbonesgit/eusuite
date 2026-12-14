@@ -13,7 +13,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** A day's rows, the shelf on disk, reminders planned, what eumeter's glance is lent. Made-up events only, in a temporary folder. */
+/** A day's rows, the shelf on disk, a reminder's words, what eumeter's glance is lent. Made-up events only, in a temporary folder. */
 class AgendaTest {
     private val paris = ZoneId.of("Europe/Paris")
     private fun d(s: String) = LocalDate.parse(s)
@@ -136,34 +136,11 @@ class AgendaTest {
 
     // ── reminders ──
 
-    @Test fun remindersArePlannedFromOccurrencesEachOnce() {
-        val events = listOf(
-            Event("r1", "Stand-up", start = at("2026-12-08", "09:30"), rrule = Rrule.parse("FREQ=DAILY;COUNT=3"), reminderMin = 10, location = "Room 4"),
-            Event("r1", "Stand-up, later", start = at("2026-12-09", "11:00"), recurrenceId = at("2026-12-09", "09:30"), reminderMin = 10),
-            Event("r2", "Birthday", start = EvTime(d("2026-12-10")), reminderMin = 0),
-            Event("r3", "No reminder", start = at("2026-12-08", "12:00")),
-            Event("r4", "Cancelled", start = at("2026-12-08", "13:00"), reminderMin = 5, status = "CANCELLED"),
-        )
-        val due = ReminderPlan.between("own-1", events, utc("2026-12-08T00:00:00Z"), utc("2026-12-12T00:00:00Z"), paris)
-        assertEquals(listOf("Stand-up", "Stand-up, later", "Birthday", "Stand-up"), due.map { it.title })
-        assertEquals(
-            listOf(utc("2026-12-08T08:20:00Z"), utc("2026-12-09T09:50:00Z"), utc("2026-12-09T23:00:00Z"), utc("2026-12-10T08:20:00Z")),
-            due.map { it.at },
-        )
-        // strictly after, up to and including: the one at the edge is not given twice by two asks in a row
-        val first = ReminderPlan.between("own-1", events, utc("2026-12-08T00:00:00Z"), utc("2026-12-08T08:20:00Z"), paris)
-        val second = ReminderPlan.between("own-1", events, utc("2026-12-08T08:20:00Z"), utc("2026-12-12T00:00:00Z"), paris)
-        assertEquals(1, first.size); assertEquals(3, second.size)
-        assertEquals("in 10 minutes · 09:30 · Room 4", ReminderPlan.words(first.single(), utc("2026-12-08T08:20:00Z"), paris))
-        assertEquals("in 10 minutes · Room 4", ReminderPlan.words(first.single(), utc("2026-12-08T08:20:00Z"), paris, clock = false))
-        assertEquals("now · all day", ReminderPlan.words(due[2], due[2].startMs, paris))
-    }
-
     @Test fun reminderChoicesInWords() {
         assertEquals(
             listOf("No reminder", "When it starts", "5 minutes before", "10 minutes before", "30 minutes before", "1 hour before", "2 hours before", "1 day before"),
-            ReminderPlan.CHOICES.map(ReminderPlan::choiceWords),
+            ReminderChoices.CHOICES.map(ReminderChoices::choiceWords),
         )
-        assertEquals("90 minutes before", ReminderPlan.choiceWords(90))
+        assertEquals("90 minutes before", ReminderChoices.choiceWords(90))
     }
 }

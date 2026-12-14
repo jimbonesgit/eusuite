@@ -11,8 +11,8 @@ import java.time.ZoneId
 /**
  * WHAT DIFFERS BETWEEN THE PHONE AND THE COMPUTER, injected (as euweather's
  * and eubooks' Host): every screen and the store are the same files on both;
- * the file chooser, the calendars already on the device, the way to eumeter
- * and the way a reminder is shown are each device's own.
+ * the file chooser, the calendars already on the device and the way to
+ * eumeter are each device's own.
  */
 interface CalHost {
     /** "phone" or "computer", for the words on screen. */
@@ -33,9 +33,6 @@ interface CalHost {
 
     /** eumeter (and eutime), as this device reaches them. */
     val eumeter: EumeterSide
-
-    /** How an event's reminder is shown here. */
-    val reminders: ReminderSide
 
     @Composable fun Back(enabled: Boolean, onBack: () -> Unit)
 }
@@ -74,16 +71,14 @@ interface EumeterSide {
     fun remind(text: String, atMs: Long, link: String, done: (Boolean) -> Unit)
 }
 
-/** An own event's reminder, shown by eucalendar itself: a plain notification. */
-interface ReminderSide {
-    /** One honest line about how they arrive on this device (Settings and the editor show it). */
-    val about: String
-    /** May a notification be shown at all? */
-    fun allowed(): Boolean
-    /** The system's own question (the phone's notification permission); [done] with the answer. */
-    fun askAllowed(done: (Boolean) -> Unit)
-    /** Own events changed, or the app started: plan the next reminder again. */
-    fun rearm()
-}
+/**
+ * WHO REMINDS. eucalendar shows no notification of its own and arms nothing (the question put to Jim on
+ * 2026-12-14, "Remove it, or keep it as a quiet fallback?": "remove"). An event's reminder stays part of the
+ * event and of its file (VALARM); it reaches the person through eumeter, handed over from the event's page
+ * ([EumeterSide.remind]). One muted line, said wherever a reminder is set or shown.
+ */
+fun reminderAbout(eumeterHere: Boolean, device: String): String =
+    if (eumeterHere) "eucalendar does not remind by itself: eumeter does. “Remind me in eumeter” on the event's page hands it over."
+    else "eucalendar does not remind by itself: eumeter does. eumeter is not on this $device, or is not answering, so the reminder is kept with the event and nothing will ring."
 
 val LocalCalHost = staticCompositionLocalOf<CalHost> { error("no host") }

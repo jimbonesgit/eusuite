@@ -4,8 +4,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 // code: the .ics reader and writer, repeats and the files (eucalendar core/)
 // and every screen (eucalendar shared/) are compiled HERE AS SOURCE, the way
 // eutime's and euweather's are: one set of files, two toolchains. Only the
-// window, the file dialogs, the family socket and the reminders' notifications
-// are desktop code.
+// window, the file dialogs and the family socket are desktop code.
 //
 // BASICS ALONE, RICHER TOGETHER: with eumeter desktop running, its alarms and
 // reminders show on their days (read over its family socket, opened in their

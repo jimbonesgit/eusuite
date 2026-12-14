@@ -23,7 +23,6 @@ import com.eumeter.eucalendar.shared.CalHost
 import com.eumeter.eucalendar.shared.DeviceCal
 import com.eumeter.eucalendar.shared.DeviceCalendars
 import com.eumeter.eucalendar.shared.EumeterSide
-import com.eumeter.eucalendar.shared.ReminderSide
 import com.eumeter.seam.EuSeam
 import java.io.File
 import java.time.Instant
@@ -55,17 +54,20 @@ internal fun readDocument(ctx: Context, uri: Uri): Pair<String, String>? = runCa
     name to String(bytes, Charsets.UTF_8).removePrefix("﻿")
 }.getOrNull()
 
+/** eucalendar's own folder on the phone (core/Shelf): the app's private files, `shelf/`. */
+fun shelfDir(ctx: Context): File = File(ctx.filesDir, "shelf")
+
 /**
  * THE PHONE'S SIDE OF EUCALENDAR (shared/Host.kt): Android's own document
  * chooser and "save as", the calendars other apps keep in Android's calendar
- * store, eumeter through the family seam, and reminders as notifications.
+ * store, and eumeter through the family seam.
  * The questions Android asks (a permission, a document) go through
  * [MainActivity], which owns the launchers.
  */
 class PhoneHost(private val activity: MainActivity) : CalHost {
     private val app: Context = activity.applicationContext
     override val device = "phone"
-    override val dataDir: File = Reminders.dir(app)
+    override val dataDir: File = shelfDir(app)
 
     override fun pickCalendarFiles(onPicked: (List<Pair<String, String>>) -> Unit) = activity.pickFiles(onPicked)
     override fun saveCalendarFile(suggestedName: String, text: String, done: (String?) -> Unit) = activity.saveFile(suggestedName, text, done)
@@ -106,16 +108,6 @@ class PhoneHost(private val activity: MainActivity) : CalHost {
                 .putExtra(FamilyCapture.KEY_TEXT, text).putExtra(FamilyCapture.KEY_AT, atMs).putExtra(FamilyCapture.KEY_LINK, link)
             activity.startCapture(i, done)
         }
-    }
-
-    override val reminders: ReminderSide = object : ReminderSide {
-        override val about = Reminders.ABOUT
-        override fun allowed(): Boolean = Reminders.allowed(app)
-        override fun askAllowed(done: (Boolean) -> Unit) {
-            if (android.os.Build.VERSION.SDK_INT >= 33) activity.askPermission(Manifest.permission.POST_NOTIFICATIONS) { done(it && Reminders.allowed(app)) }
-            else done(Reminders.allowed(app))
-        }
-        override fun rearm() = Reminders.run(app)
     }
 
     @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)

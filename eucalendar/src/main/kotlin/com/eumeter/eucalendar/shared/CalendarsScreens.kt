@@ -42,7 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.eumeter.eucalendar.core.Dots
-import com.eumeter.eucalendar.core.ReminderPlan
+import com.eumeter.eucalendar.core.ReminderChoices
 import com.eumeter.eucalendar.core.Shelf
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuOutlinedTextField
@@ -289,7 +289,7 @@ internal fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Un
         },
         EuSettingsGroup(
             "calendar", "The calendar", "The day a week starts on, when a day starts, the reminder a new event begins with.", Icons.Outlined.CalendarMonth,
-            listOf(EuSetting("Week starts on", "monday sunday first day"), EuSetting("When a day starts", "midnight day change eumeter 04:00"), EuSetting("Reminder for a new event", "default before minutes notification")),
+            listOf(EuSetting("Week starts on", "monday sunday first day"), EuSetting("When a day starts", "midnight day change eumeter 04:00"), EuSetting("Reminder for a new event", "default before minutes eumeter")),
         ) {
             EuSettingAnchor("Week starts on") {
                 Pick("Week starts on", DAY_NAMES[Shelf.DAYS.indexOf(s.weekStart).coerceAtLeast(0)], Shelf.DAYS.mapIndexed { i, d -> d to DAY_NAMES[i] }) { d -> store.set { copy(weekStart = d) } }
@@ -305,8 +305,8 @@ internal fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Un
             }
             Spacer(Modifier.height(10.dp))
             EuSettingAnchor("Reminder for a new event") {
-                Pick("Reminder for a new event", ReminderPlan.choiceWords(s.defaultReminder), (ReminderPlan.CHOICES + s.defaultReminder).distinct().map { it to ReminderPlan.choiceWords(it) }) { m -> store.set { copy(defaultReminder = m) } }
-                Note(host.reminders.about)
+                Pick("Reminder for a new event", ReminderChoices.choiceWords(s.defaultReminder), (ReminderChoices.CHOICES + s.defaultReminder).distinct().map { it to ReminderChoices.choiceWords(it) }) { m -> store.set { copy(defaultReminder = m) } }
+                Note("Kept with the event and written to its file. " + reminderAbout(store.eumeterHere, host.device))
             }
         },
         EuSettingsGroup(

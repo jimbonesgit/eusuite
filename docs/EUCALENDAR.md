@@ -5,7 +5,7 @@ build from open source. reminders and managers and alarms and such already provi
 framework, flesh out more complexity but we want basic framework there. in eu style ideally can import gcal and outlook
 and any other narrow specific calendar service into a shared space, the eu way. i think already buildable?"
 
-Status in one line: **v1 is written, compiles on phone and desktop, and its core is tested (52 tests). Nothing has been
+Status in one line: **v1 is written, compiles on phone and desktop, and its core is tested (56 tests). Nothing has been
 run on a phone or seen in a window yet.** Mark: **K2** (Jim, 2026-12-09).
 
 ## 1. What it is
@@ -40,10 +40,10 @@ reader does not know are kept and written back.
 
 | Where | What |
 |---|---|
-| `eucalendar/src/main/kotlin/…/core/` | Plain Kotlin: `Ical.kt` (reader, writer), `Event.kt`, `Recurrence.kt` (repeats, occurrences), `Shelf.kt` (the files, re-import), `Agenda.kt` (rows for the screens, the glance's days, reminder planning) |
-| `eucalendar/src/main/kotlin/…/shared/` | Compose, nothing of Android: `App.kt` (month, day), `EventScreens.kt` (an event's page, the editor), `CalendarsScreens.kt` (calendars, settings), `Store.kt`, `Host.kt` (what differs per device) |
-| `eucalendar/src/main/kotlin/…/` | Phone: `MainActivity`, `Phone.kt` (host, Android's calendars, eumeter through the seam), `Reminders.kt`, `FamilyOffers.kt` |
-| `eucalendar-desktop/` | `Main.kt`: the window, the socket, file dialogs, notifications. Compiles `core/` and `shared/` as source |
+| `eucalendar/src/main/kotlin/…/core/` | Plain Kotlin: `Ical.kt` (reader, writer), `Event.kt`, `Recurrence.kt` (repeats, occurrences), `Shelf.kt` (the files, re-import), `Agenda.kt` (rows for the screens, the glance's days, a reminder's words) |
+| `eucalendar/src/main/kotlin/…/shared/` | Compose, nothing of Android: `App.kt` (month, day), `EventScreens.kt` (an event's page, the editor), `CalendarsScreens.kt` (calendars, settings), `Store.kt`, `Host.kt` (what differs per device; `reminderAbout`, the one line on who reminds) |
+| `eucalendar/src/main/kotlin/…/` | Phone: `MainActivity`, `Phone.kt` (host, Android's calendars, eumeter through the seam, `shelfDir`), `FamilyOffers.kt` |
+| `eucalendar-desktop/` | `Main.kt`: the window, the socket, file dialogs. Compiles `core/` and `shared/` as source |
 | `eu-common` | `FamilyCalendar.kt`: the `events` op's shape and the two links; `EuApps.EUCALENDAR` |
 | `ui-core` | `time/CalendarGlance.kt`: `GlanceEvents` (optional) |
 
@@ -82,16 +82,29 @@ is now also answered to eucalendar (`ClockDoor.mayList`); every other clock op s
 **eumeter's alarms and reminders in eucalendar.** Read with `clock-list` each time a month or day is shown, never
 kept. A tap opens the item in eutime where it is installed, else in eumeter. Switchable in Calendars and in Settings.
 
-**Reminders.** Only eucalendar's own events remind (imported calendars and the phone's are reminded by where they came
-from, so nothing rings twice).
+**Reminders.** eucalendar shows no notification and arms no alarm of its own, on the phone or the computer (the
+question put to Jim on 2026-12-14, "Remove it, or keep it as a quiet fallback?": "remove"). Until then the phone armed
+Android's inexact alarm and showed a plain notification, and the computer showed a desktop notification while
+eucalendar ran. Gone with it: `Reminders.kt`, both receivers, POST_NOTIFICATIONS and RECEIVE_BOOT_COMPLETED (the
+manifest now asks for READ_CALENDAR alone), the permission ask on save, `DeskReminders`, and the planning in
+`ReminderPlan` with its tests. A phone that had the earlier build loses the "Event reminders" channel at the next start.
 
-- Phone, alone or not: a plain notification from eucalendar. The moment is given to Android's *inexact* alarm, which
-  needs no permission; Android may deliver it some minutes late while the phone sleeps. POST_NOTIFICATIONS is asked
-  when the first event with a reminder is saved. It is not an alarm and the app says so.
-- Computer: a desktop notification while eucalendar is running. One that falls while it is closed is not shown later.
-- With eumeter: an event's page has "Also remind me in eumeter". It hands eumeter one reminder for the next occurrence
-  through the family's capture ask (eumeter asks the person before adding it), and eumeter's own engine reminds. A
-  later change to the event does not follow it there.
+- **The reminder itself stays.** It is part of the event and of its file (VALARM): read, shown on the event's page,
+  set in the editor (and as the default for a new event in Settings), written back unchanged (`ReminderChoices` holds
+  the choices and their words).
+- **eumeter delivers it.** An own event's page has "Remind me in eumeter" (it was "Also remind me in eumeter"). It
+  hands eumeter one reminder through the family's capture ask (eumeter asks the person before adding it) and eumeter's
+  own engine reminds. The line under the button says eucalendar does not remind by itself.
+- **Without eumeter** (not installed, or not answering): one muted line where the reminder is set and shown, saying
+  eucalendar does not remind by itself and eumeter does, and that nothing will ring. No button, no colour.
+- **What the hand-over carries**: ONE reminder, for the next occurrence still to come (`Store.remindInEumeter`,
+  `Occurrences.nextStart`), at the event's reminder time (or at its start when the event has none). A repeating event
+  is not handed over as a repeat: after that occurrence the person taps again. A later change to the event (its time,
+  its reminder, its deletion) does not follow it into eumeter. Nothing is handed over by saving: it is the person's tap.
+- **eutime alone cannot take it.** eutime has no door for another app's dated reminder: its family door offers
+  triggers and switches, and Android's SET_ALARM (which it answers) carries a time of day and weekdays, not a date,
+  and needs a permission in the caller. Nothing was built for it.
+- Imported calendars and the phone's are reminded by where they came from, as before.
 
 ## 5. Screens
 
@@ -139,8 +152,8 @@ permission; what rings is eumeter's and eutime's.
 
 ## 8. Checked, and not
 
-- Run: the core's 52 unit tests (reader and writer round trips, zones, every repeat kind, exceptions, re-import,
-  rows, the glance's days, reminder planning); eu-common's tests with `FamilyCalendar`'s; ui-core's tests.
+- Run: the core's 56 unit tests (reader and writer round trips, zones, every repeat kind, exceptions, re-import,
+  rows, the glance's days, a reminder's words; 60 until the notification's planning went, 2026-12-14); eu-common's tests with `FamilyCalendar`'s; ui-core's tests.
 - Only compiled: every screen, the phone shell, the desktop shell, both eumeter hosts of the glance.
 - Not done at all: running on a phone or emulator, opening the desktop window, a real exported file from Google or
   Outlook (the test files are made up, written in those services' styles).
@@ -152,10 +165,8 @@ Read-through of 2026-12-13 (core tests, nothing seen on a device):
   saying where its file is, `Shelf.write` refuses, and removing the calendar sets the file aside
   (`cal/<id>.ics.unreadable`) instead of deleting it. An index that cannot be read is copied to
   `calendars.json.unreadable` before the next save writes it anew.
-- **A reminder more than 62 days ahead** armed nothing on the phone until eucalendar was next opened; now the
-  phone looks again before that stretch ends (`ReminderPlan.nextWake`).
-- **The computer waking** showed every reminder that fell while it slept, events long over included; it now
-  keeps the phone's rule (`ReminderPlan.stillWorthShowing`).
+- **A reminder more than 62 days ahead** and **the computer waking** were two fixes to eucalendar's own notification.
+  That notification was removed on 2026-12-14 (§4, Reminders), and both went with it.
 
 ## 9. For Jim
 
@@ -169,6 +180,5 @@ Read-through of 2026-12-13 (core tests, nothing seen on a device):
    were kept. Should an event removed at the service disappear here instead?
 5. **Week start** is eucalendar's own setting; eumeter's is in its record. Tie them (eucalendar follows eumeter when it
    is there)?
-6. **Reminders on the phone are inexact** by design (no exact-alarm permission). Should eucalendar take
-   USE_EXACT_ALARM, which a calendar is allowed to hold, so they land on the minute?
+6. (Answered 2026-12-14: eucalendar's own notification is removed; the question of exact alarms went with it.)
 7. eucalendar reads eumeter's `clock-list` (see §4). Fine, or should that be a switch in eumeter?

@@ -5,16 +5,12 @@
      READ_CALENDAR            "Show the calendars on this phone" (Calendars):
                               asked the moment that is tapped, never before.
                               Read only; there is no WRITE_CALENDAR.
-     POST_NOTIFICATIONS       an own event's reminder: asked when the first
-                              event with a reminder is saved.
-     RECEIVE_BOOT_COMPLETED   so the next reminder is planned again after a
-                              restart. (Reminders use Android's inexact
-                              alarm, which needs no permission at all.) -->
+     Nothing else. eucalendar shows no notification and arms no alarm of its
+     own (2026-12-14): an event's reminder is handed to eumeter from the
+     event's page, and eumeter's engine reminds. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.READ_CALENDAR" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -43,7 +39,7 @@
                 <category android:name="android.intent.category.APP_CALENDAR" />
             </intent-filter>
             <!-- family links: eu://eucalendar/day/<date> (eumeter's "Open eucalendar"),
-                 eu://eucalendar/event/<calendar>/<uid> (a reminder). Not BROWSABLE. -->
+                 eu://eucalendar/event/<calendar>/<uid> (the link a reminder handed to eumeter carries back). Not BROWSABLE. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -61,17 +57,5 @@
                 <data android:mimeType="text/calendar" />
             </intent-filter>
         </activity>
-
-        <!-- An own event's reminder (Reminders.kt): the inexact alarm lands here and a plain notification is shown. -->
-        <receiver android:name=".ReminderReceiver" android:exported="false" />
-        <!-- After a restart, an update, or the clock or zone being changed: the next reminder is planned again. -->
-        <receiver android:name=".ReplanReceiver" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-            </intent-filter>
-        </receiver>
     </application>
 </manifest>

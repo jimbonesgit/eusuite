@@ -22,11 +22,9 @@ import com.eumeter.common.EuLink
 import com.eumeter.common.FamilyCalendar
 import com.eumeter.common.FamilyCapture
 import com.eumeter.common.FamilyClock
-import com.eumeter.common.HiddenClock
 import com.eumeter.desk.FamilyOpen
 import com.eumeter.desk.FamilySocket
 import com.eumeter.eucalendar.core.Agenda
-import com.eumeter.eucalendar.core.ReminderPlan
 import com.eumeter.eucalendar.core.Shelf
 import com.eumeter.eucalendar.core.Shown
 import com.eumeter.eucalendar.shared.CalHost
@@ -34,7 +32,6 @@ import com.eumeter.eucalendar.shared.CalendarApp
 import com.eumeter.eucalendar.shared.DeviceCalendars
 import com.eumeter.eucalendar.shared.EumeterSide
 import com.eumeter.eucalendar.shared.LocalCalHost
-import com.eumeter.eucalendar.shared.ReminderSide
 import com.eumeter.eucalendar.shared.Store
 import com.eumeter.look.EuFamily
 import com.eumeter.look.EuTheme
@@ -72,8 +69,7 @@ internal fun readCalendarFile(f: File): Pair<String, String>? =
 
 /**
  * WHAT ONLY THE COMPUTER DOES (shared/Host.kt): the system's own file
- * dialogs, the clipboard, eumeter through its family socket, reminders as
- * desktop notifications. There is no store of other apps' calendars on a
+ * dialogs, the clipboard, eumeter through its family socket. There is no store of other apps' calendars on a
  * computer, so [deviceCalendars] is null and that section is not shown.
  */
 class DeskHost(private val backs: DeskBack) : CalHost {
@@ -151,66 +147,7 @@ class DeskHost(private val backs: DeskBack) : CalHost {
         }
     }
 
-    override val reminders: ReminderSide = object : ReminderSide {
-        override val about = "A plain desktop notification from eucalendar, for your own events, shown while eucalendar is running on this computer. " +
-            "It is not an alarm. With eumeter running, an event's page can hand eumeter a reminder that its own engine shows."
-        override fun allowed() = true
-        override fun askAllowed(done: (Boolean) -> Unit) = done(true)
-        override fun rearm() = DeskReminders.replan(dataDir)
-    }
-
     @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = backs.Register(enabled, onBack)
-}
-
-/**
- * REMINDERS ON THE COMPUTER: while eucalendar runs, the own events' next
- * reminders are planned from the files (again whenever an event changes, and
- * every hour), and a thread shows each as it comes due (eu-desk FamilyNotify).
- * A reminder that falls while eucalendar is closed is not shown later.
- */
-object DeskReminders {
-    @Volatile private var planned: List<ReminderPlan.Due> = emptyList()
-    @Volatile private var plannedAt = 0L
-    @Volatile private var last = System.currentTimeMillis()
-    @Volatile private var dir: File? = null
-    @Volatile var onOpen: (calendarId: String, uid: String) -> Unit = { _, _ -> }
-    private const val AHEAD_MS = 2 * 3_600_000L
-
-    @Synchronized
-    fun replan(from: File) {
-        dir = from
-        val shelf = Shelf(from)
-        val now = System.currentTimeMillis()
-        val zone = ZoneId.systemDefault()
-        planned = runCatching {
-            shelf.load().calendars.filter { it.kind == Shelf.Kind.OWN && it.on }
-                .flatMap { ReminderPlan.between(it.id, shelf.read(it.id).events, last, now + AHEAD_MS, zone) }.sortedBy { it.at }
-        }.getOrDefault(emptyList())
-        plannedAt = now
-    }
-
-    fun start() {
-        Thread({
-            while (true) {
-                runCatching {
-                    val now = System.currentTimeMillis()
-                    val d = dir
-                    if (d != null && now - plannedAt > 3_600_000L) replan(d)
-                    // one whose event is already over is not shown late (the computer was asleep): the phone's rule
-                    for (due in planned) if (due.at > last && due.at <= now && ReminderPlan.stillWorthShowing(due, now)) {
-                        com.eumeter.desk.FamilyNotify.post(
-                            EuApps.EUCALENDAR.name, due.title,
-                            // while eumeter hides the clock, no time of day is told here either
-                            ReminderPlan.words(due, now, ZoneId.systemDefault(), clock = !HiddenClock.hidden),
-                            click = { onOpen(due.calendarId, due.uid) },
-                        )
-                    }
-                    last = now
-                }
-                Thread.sleep(20_000L)
-            }
-        }, "eucalendar-reminders").apply { isDaemon = true }.start()
-    }
 }
 
 /** Its one page as a tab other family apps can take, and their tabs over it (docs/SHARED_TABS.md §14). */
@@ -283,8 +220,6 @@ fun main(args: Array<String>) {
     val store = Store(host)
     host.store = store
     shown = store
-    DeskReminders.onOpen = { calId, uid -> javax.swing.SwingUtilities.invokeLater { store.wantedEvent = calId to uid; com.eumeter.desk.SelfWindow.raise() } }
-    DeskReminders.start()
     take(FamilyOpen.linkArg(args), FamilyOpen.pathArgs(args))
     application {
         // WM_CLASS "eucalendar", so the dock matches the program (the family's fix)

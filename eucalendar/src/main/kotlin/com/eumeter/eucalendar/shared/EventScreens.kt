@@ -42,7 +42,7 @@ import com.eumeter.eucalendar.core.EvTime
 import com.eumeter.eucalendar.core.Freq
 import com.eumeter.eucalendar.core.Layer
 import com.eumeter.eucalendar.core.Recurrence
-import com.eumeter.eucalendar.core.ReminderPlan
+import com.eumeter.eucalendar.core.ReminderChoices
 import com.eumeter.eucalendar.core.Rrule
 import com.eumeter.eucalendar.core.Shelf
 import com.eumeter.eucalendar.core.Shown
@@ -134,17 +134,21 @@ internal fun DetailScreen(store: Store, row: Shown, day: LocalDate, back: () -> 
                 if (e?.reminderMin != null) {
                     Spacer(Modifier.height(14.dp))
                     if (own) {
-                        Line("Reminder", ReminderPlan.choiceWords(e.reminderMin))
-                        Text(host.reminders.about, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                    } else Line("Reminder", "The file asks for one ${ReminderPlan.choiceWords(e.reminderMin).replaceFirstChar { it.lowercase() }}. eucalendar does not remind for imported calendars: the service it came from does.")
+                        Line("Reminder", ReminderChoices.choiceWords(e.reminderMin))
+                        // without eumeter: one muted line, no more (with it, the action below says the same)
+                        if (!store.eumeterHere) Text(reminderAbout(false, host.device), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    } else Line("Reminder", "The file asks for one ${ReminderChoices.choiceWords(e.reminderMin).replaceFirstChar { it.lowercase() }}. eucalendar does not remind for imported calendars: the service it came from does.")
                 }
                 if (own && e != null && store.eumeterHere) {
                     Spacer(Modifier.height(14.dp))
-                    // eumeter's own engine reminds; a tile of reminders keeps it (the family's capture ask)
+                    // THE WAY A REMINDER REACHES THE PERSON: eumeter's own engine reminds; a tile of reminders keeps it
+                    // (the family's capture ask). eucalendar shows nothing of its own.
                     androidx.compose.foundation.text.selection.DisableSelection {
-                        FilledTonalButton(onClick = { store.remindInEumeter(row.calendarId, e) }) { EuLabel("Also remind me in eumeter") }
+                        FilledTonalButton(onClick = { store.remindInEumeter(row.calendarId, e) }) { EuLabel("Remind me in eumeter") }
                     }
-                    Text("Hands eumeter one reminder for the next time this happens; eumeter asks before it adds it. A later change to the event here does not follow it there.",
+                    Text("eucalendar does not remind by itself: eumeter does. This hands eumeter one reminder for the next time this happens" +
+                        (if (e.reminderMin != null) " (${ReminderChoices.choiceWords(e.reminderMin).replaceFirstChar { it.lowercase() }})" else " (when it starts)") +
+                        "; eumeter asks before it adds it. A later change to the event here does not follow it there.",
                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
             }
@@ -279,12 +283,7 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
             rrule = newRule, rruleRaw = newRule?.format() ?: if (repeat == "kept") event?.rruleRaw else null,
             reminderMin = reminder,
         )
-        val write = { store.saveEvent(inCal, e, wasIn = calId.takeIf { event != null }, wasKey = event?.key); done(true) }
-        // a reminder needs the system's leave to show a notification: asked here, when the person has just asked for one
-        if (reminder != null && !host.reminders.allowed()) host.reminders.askAllowed { ok ->
-            if (!ok) store.chips.say("Saved. This ${host.device} does not let eucalendar show notifications, so the reminder will not appear until it does.")
-            write()
-        } else write()
+        store.saveEvent(inCal, e, wasIn = calId.takeIf { event != null }, wasKey = event?.key); done(true)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -354,8 +353,8 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
             }
             Spacer(Modifier.height(14.dp))
 
-            Pick("Reminder", ReminderPlan.choiceWords(reminder), (ReminderPlan.CHOICES + reminder).distinct().map { it to ReminderPlan.choiceWords(it) }) { reminder = it }
-            if (reminder != null) Text(host.reminders.about, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Pick("Reminder", ReminderChoices.choiceWords(reminder), (ReminderChoices.CHOICES + reminder).distinct().map { it to ReminderChoices.choiceWords(it) }) { reminder = it }
+            if (reminder != null) Text(reminderAbout(store.eumeterHere, host.device), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             if (own.size > 1) Pick("Calendar", own.firstOrNull { it.id == inCal }?.name.orEmpty(), own.map { it.id to it.name }) { inCal = it }
             if (problem.isNotBlank()) Text(problem, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.padding(top = 10.dp))
             Spacer(Modifier.height(72.dp))

@@ -139,6 +139,12 @@ class MainActivity : ComponentActivity() {
         val s = Store(host)
         store = s
         if (savedInstanceState == null) take(intent)
+        // What the notification eucalendar showed until 2026-12-14 left on a phone: its channel (still listed in the
+        // system's settings for the app) and the note of when it last looked. Both go; nothing here notifies any more.
+        runCatching {
+            getSystemService(android.app.NotificationManager::class.java)?.deleteNotificationChannel("events")
+            deleteSharedPreferences("reminders")
+        }
         // dark unless asked otherwise; the tones follow the family's switch (eumeter may set it for all)
         EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }

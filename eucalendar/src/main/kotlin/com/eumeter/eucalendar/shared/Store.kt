@@ -76,7 +76,6 @@ class Store(val host: CalHost) {
             state = s; files = f; ready = true; changes++
             s.calendars.filter { f[it.id]?.unreadable == true }.forEach { said(it) }
             refreshOthers()
-            runCatching { host.reminders.rearm() }
         }
     }
 
@@ -144,7 +143,6 @@ class Store(val host: CalHost) {
         changes++
         scope.launch(disk) {
             runCatching { shelf.write(cal, events, other) }.onFailure { chips.say("“${cal.name}” could not be saved: ${it.message ?: "the disk refused"}.") }
-            if (cal.kind == Shelf.Kind.OWN) runCatching { host.reminders.rearm() }
         }
     }
 
@@ -235,7 +233,7 @@ class Store(val host: CalHost) {
         }
         files = files - id
         keep(state.copy(calendars = state.calendars - cal))
-        scope.launch(disk) { shelf.delete(id); if (cal.kind == Shelf.Kind.OWN) runCatching { host.reminders.rearm() } }
+        scope.launch(disk) { shelf.delete(id) }
         chips.offer("“${cal.name}” removed.") {
             if (calendar(id) == null) {
                 keep(state.copy(calendars = state.calendars.toMutableList().also { it.add(at.coerceIn(0, it.size), cal) }))

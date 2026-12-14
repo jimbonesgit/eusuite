@@ -18,7 +18,6 @@ import java.time.ZoneId
  * A CALENDAR FILE THAT CANNOT BE READ IS NEVER WRITTEN OVER (2026-12-13). It
  * used to read as an empty calendar like any other, so the next event added
  * was saved as the whole calendar and everything the file still held was gone.
- * And a reminder further off than the stretch planned is still planned for.
  * Made-up events only, in a temporary folder.
  */
 class UnreadableShelfTest {
@@ -99,46 +98,5 @@ class UnreadableShelfTest {
         assertEquals("MON", state.settings.weekStart)                       // read as none, as before
         shelf.save(state)                                                    // the next change writes it anew
         assertEquals("{ this is not json", File(shelf.dir, "calendars.json.unreadable").readText())
-    }
-
-    // ── a reminder further off than the stretch planned ──
-
-    private val day = 86_400_000L
-    private fun ms(s: String) = Instant.parse(s).toEpochMilli()
-
-    @Test fun aReminderMonthsAheadIsStillReachedByTheWakes() {
-        val now = ms("2026-12-13T12:00:00Z")
-        val cals = listOf("own-1" to listOf(event("far", "2027-04-10", reminder = 30)))      // 09:00 Paris = 07:00Z, reminder 06:30Z
-        val due = ms("2027-04-10T06:30:00Z")
-        assertTrue(ReminderPlan.between("own-1", cals[0].second, now, now + 62 * day, paris).isEmpty())
-        // woken again and again, each time planning from where it is, the phone arrives at the reminder itself
-        var t = now; var wakes = 0
-        while (true) {
-            val next = ReminderPlan.nextWake(cals, t, 62 * day, paris)
-            assertNotNull("nothing armed at " + Instant.ofEpochMilli(t), next)
-            assertTrue(next!! > t)
-            wakes++
-            if (ReminderPlan.between("own-1", cals[0].second, t, next, paris).any { it.at == due }) { assertEquals(due, next); break }
-            assertTrue("never arrives", wakes < 10)
-            t = next
-        }
-        assertTrue(wakes in 2..3)
-    }
-
-    @Test fun nothingToRemindOfArmsNothingAndTheNextOneIsItsOwnMoment() {
-        val now = ms("2026-12-13T12:00:00Z")
-        assertNull(ReminderPlan.nextWake(listOf("own-1" to listOf(event("plain", "2027-04-10"))), now, 62 * day, paris))
-        assertNull(ReminderPlan.nextWake(emptyList(), now, 62 * day, paris))
-        val soon = listOf("own-1" to listOf(event("soon", "2026-12-20", reminder = 10), event("far", "2027-04-10", reminder = 30)))
-        assertEquals(ms("2026-12-20T07:50:00Z"), ReminderPlan.nextWake(soon, now, 62 * day, paris))
-    }
-
-    @Test fun aReminderFoundLateIsShownOnlyWhileItsEventIsNotOver() {
-        val start = ms("2026-12-14T08:00:00Z")
-        fun due(endMs: Long) = ReminderPlan.Due(start - 600_000L, "Made-up", start, endMs, false, "own-1", "u", "")
-        assertTrue(ReminderPlan.stillWorthShowing(due(start + 3_600_000L), start + 1_800_000L))       // still going
-        assertFalse(ReminderPlan.stillWorthShowing(due(start + 3_600_000L), start + 4 * 3_600_000L))  // the computer woke hours after
-        assertTrue(ReminderPlan.stillWorthShowing(due(start), start + 5 * 60_000L))                   // no length: a short grace
-        assertFalse(ReminderPlan.stillWorthShowing(due(start), start + 20 * 60_000L))
     }
 }

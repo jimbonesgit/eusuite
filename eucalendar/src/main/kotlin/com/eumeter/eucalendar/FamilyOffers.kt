@@ -25,7 +25,7 @@ import java.time.ZoneId
  */
 class FamilyOffers : EuOffers {
     override fun offers(ctx: Context): List<String> =
-        if (runCatching { Shelf(Reminders.dir(ctx)).load().settings.lendToEumeter }.getOrDefault(false)) listOf(FamilyCalendar.OP_EVENTS) else emptyList()
+        if (runCatching { Shelf(shelfDir(ctx)).load().settings.lendToEumeter }.getOrDefault(false)) listOf(FamilyCalendar.OP_EVENTS) else emptyList()
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
 
@@ -33,7 +33,7 @@ class FamilyOffers : EuOffers {
         if (method != FamilyCalendar.OP_EVENTS) return null
         if (!FamilyCalendar.mayAsk(caller) || !EuTriggers.signedAlike(ctx, caller)) return null
         val (from, to) = FamilyCalendar.parseWindow(arg) ?: return null
-        val shelf = Shelf(Reminders.dir(ctx))
+        val shelf = Shelf(shelfDir(ctx))
         val state = shelf.load()
         if (!state.settings.lendToEumeter) return null
         val zone = ZoneId.systemDefault()
