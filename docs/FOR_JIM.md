@@ -28,6 +28,31 @@ test that runs on this computer; "emulator" means the Android emulator on this c
   NOT INSTALLED, send me its last lines.
 - **Your eufiles on the phone is the build that crashes at start.**
 
+### 14 December: the mail that lost its line breaks, and your answers
+
+**The line breaks.** It was fixed on 8 December and the fix is not on your computer: the eumail composer installed
+here is the 7 December one (I compared the files; the installer has put nothing newer in place since). Until
+`./install-desktop.sh eumail` runs and eumail is closed and opened again, every plain mail goes out as one
+run-on line. Today's code: a mail of typed lines and blank lines goes through a stand-in mail server in the test
+and arrives line for line (new check, passing), as do the three kinds read back from the Outbox.
+**The jump out of the browser tab on Send**, and the mail flickering in and out of Drafts: being worked on; see
+the end of this section when it lands.
+
+| Your answer | What was done |
+|---|---|
+| R1: tied to the dead room and restorable | Being built: a deleted room keeps its tiles and content, out of the main record, and can be restored. |
+| Y1: phone; I may load YouTube | Done once on the emulator, signed out (row below). |
+| K3: remove | eucalendar shows no notification of its own, on phone or computer, and no longer asks for the notification or start-at-boot permissions. An event's reminder stays part of the event and its file. On an own event's page the button is "Remind me in eumeter"; without eumeter one quiet line says eucalendar does not remind by itself. Tests pass (56); screens compiled only. |
+| M6: bold is good | Nothing changed. |
+| C2: let people choose, default from when it is made | An "every N days / weeks" alarm has a **From** day beside the interval: today when you make it, any day you like, future included (nothing rings before it). It rings that day and every N days after. Alarms you already have keep ringing on exactly the days they do now, and the editor shows the day they are in fact counted from. Phone, computer and eutime share the one rule. 16 new tests; 1313 pass in the shared module. |
+
+Left as they are, say if you want otherwise:
+- **A repeating event's reminder** handed to eumeter is one reminder for the next occurrence; you tap again after
+  it. A later change to the event does not follow into eumeter.
+- **eutime alone cannot take an event's reminder** (its door has no dated reminder), so without eumeter an
+  event does not remind at all now.
+- Any save of an old every-N-days alarm writes its From day into it. No ring moves.
+
 ### What you reported, and where it stands
 
 | You said | Cause | Now |
@@ -39,7 +64,7 @@ test that runs on this computer; "emulator" means the Android emulator on this c
 | eumail: an attachment opened as the wrong kind | It trusted the sender's label over the file's name. | Opens as the kind the file is; the same table now answers in eufiles, euview and eusync on the computer. |
 | euview has its own editor, separate from euoffice | euview's office view is an upstream engine (OpenDocument.core) from before euoffice existed, and its light editing was kept beside euoffice; the hand-off was planned and never built. | **One editor:** with euoffice installed, Edit on an office file says "Edit in euoffice" and hands the same file over (phone and computer); euview's own editing is not offered then. Alone, euview keeps its light edit. Seen on the emulator. |
 | eutube: decoder failed on a 2160p60 video | The phone's decoder refuses that format. | Steps down (1080p60 → 1080p → 720p → 360p) and says so. Built; not seen on your phone. |
-| eutube: home shows nothing | **Not diagnosed.** With no network the phone home draws and says it could not fetch. I have not loaded YouTube (your rule). | See question **Y1** below. |
+| eutube: home shows nothing | Signed out, YouTube sends no Home, so the phone opened on a screen with one sentence on it (seen on the emulator, 14 Dec). | A fresh signed-out start opens **Music** instead, as SmartTube's own start does; Home tapped stays Home and says why. Emulator: Music's videos show. If you ARE signed in on that phone and Home is empty, tell me: that is a different fault. |
 | An alarm cleared on the phone stays up on the computer | The computer's notification was never taken down when the firing was answered elsewhere. | Taken down when the synced record shows it answered. Tested. |
 | "know thy tune" | | eustudio's motto is "know thy sounds". |
 
@@ -113,13 +138,8 @@ and `applyAll`.
 
 ### Questions from this round
 
-| # | Question | If you say nothing |
-|---|---|---|
-| R1 | A deleted room's content: kept tied to the dead room and restorable, or erased with the room? (above) | Nothing changes; the reversion stays, which I think is wrong. |
-| Y1 | eutube's empty home: is it the phone or the TV, are you signed in there, and may I load YouTube's Home once on the emulator? Signed out, YouTube sends no Home; SmartTube opens another section then, and I can make eutube do the same. | Not looked at further. |
-| K3 | eucalendar still shows its own plain notification for an event's reminder. You said it needs no alarms of its own. Remove it, or keep it as a quiet fallback? | Kept. |
-| M6 | eumail: your own folders with unread mail stay bold (a filter moving new mail there is news). Plain instead? | Bold. |
-| C2 | "Every N days" alarms count their days from a fixed date, not from when the alarm was made. Count from its making? | As built. |
+All five (R1, Y1, K3, M6, C2) were answered on 14 December; see the top of this section.
+
 
 Still not looked at: the phone's snapshot export, eusync's phone worker and its desktop app, most of
 eumessages-desktop, eubooks' highlight placement, euweather and euhome beyond a scan.
