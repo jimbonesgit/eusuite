@@ -62,6 +62,23 @@ card, identity; favourites, tags, archive; the per-site page; password health). 
 5. An entry another manager's export marks as archived still arrives in Deleted (to change with the imports).
 6. Wi-Fi security choices: WPA, WPA3 only, WEP, Open.
 
+**B8. eusafe tried hard** (14 December; the faults it found are fixed, list under [Detail](#eusafe-tried-hard-what-it-found)).
+Choices taken, say if wrong:
+1. A device copies another device's lines into its own file when the vault folder has lost them (otherwise
+   devices could disagree for good).
+2. An address that is not a web address (`ssh://…`, `user:pass@host` with no `https://`) matches no site.
+3. A sealed export naming more than 5 million key rounds is refused (it was 20 million; a hostile file could
+   hold the computer for seconds).
+
+Yours to say:
+4. If the private copy is wiped and no vault folder is set, eusafe opens an empty vault without a word. Shall
+   it keep a count and say "this vault had N entries"?
+5. The desktop passphrase may be 8 characters until Argon2id is in (next but one). Raise it meanwhile?
+6. Phone, eusafe in the background: Android does not say what is on the clipboard, and eusafe clears it anyway,
+   perhaps something you copied elsewhere since. Clear regardless, or leave it when it cannot tell?
+7. **The phone's eusafe has never been run by me**, only compiled. It needs a real phone before anyone's
+   secrets go on it.
+
 **Your list of 14 December (five points), where each stands:**
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
 - eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
@@ -70,9 +87,10 @@ card, identity; favourites, tags, archive; the per-site page; password health). 
   as it was, another app's tab too (its app is started again if need be). In eumeter it survives a restart; in
   the other apps it lasts for the run (say if those should survive too). A program's window that was brought in
   as a tab and closed cannot come back; the key says so. Tested in harnesses; two real apps side by side not run.
-- eutube TV: **done**, "Move subtitles" right after the subtitles button: your place → top → bottom → back. It
-  lasts until pressed again or eutube restarts and never changes your saved setting. Built, not seen on a TV:
-  whether "top" (80 % up) clears a video's own captions is for your eye. The phone player has "Captions place".
+- eutube TV: **done**, "Move subtitles" right after the subtitles button: your place → top → bottom → back.
+  Since your word it turns SmartTube's own "Subtitle bottom shift" (top = its 80 %, bottom = its 10 %), so
+  SmartTube saves it and its list shows it. Built, not seen on a TV: whether 80 % clears a video's own captions
+  is for your eye. The phone player has "Captions place".
 
 Older open decisions are in [§1 Decisions](#1-decisions); the longer jobs (publishing eumaps, building eumail and
 euoffice, linking Signal) are §2 to §5.
@@ -90,6 +108,34 @@ euoffice, linking Signal) are §2 to §5.
 ---
 
 # Detail: the why of the above, then the older decisions and longer jobs
+
+## eusafe tried hard: what it found
+
+14 December. Tests that kill eusafe at every step of a write, damage its files, run two and three devices
+against each other, and feed it hostile input; the format is written down in `docs/EUSAFE_FORMAT.md`. No file
+format changed. All of these are fixed:
+
+- Two devices could show different passwords for good (a device that lost the end of its file and wrote on).
+- Lines the vault folder had lost were never put back unless the device that wrote them came back.
+- An address could be read as another site's: `https://evil.com\@bank.com`, `evil.com/?next=https://bank.com`
+  and three more shapes were all read as bank.com.
+- A page with no host (localhost) matched an entry saved for the browser as an app.
+- The recovery tool printed "?" for every accented letter on a computer with a plain locale, and gave up on
+  one unreadable file.
+- A damaged first line, or an empty vault file, passed without a word; a newer-format vault that lost its
+  header was written into.
+- The lock timer could lock a vault a moment early (the test that failed now and then was right).
+- Setting the computer's clock forward ended the wrong-PIN wait; setting it back kept the vault open.
+- The browser's door kept a thread for every connection for as long as the other end liked.
+- A crash in the middle of a write left a "damaged line" for ever; an export was readable by others for a
+  moment; an import of any size was read into memory.
+
+Still weak, in order (full text in `docs/EUSAFE_FORMAT.md` §14): the typed passphrase is stretched with PBKDF2
+(Argon2id is approved and coming); nothing notices a folder that lost its newest lines when no device that held
+them remains; no Public Suffix List (`wordpress.com` matches `anyone.wordpress.com`); http and https are one
+site; Android browsers are known by package name only; secrets are ordinary text in memory while the vault is
+open. Not covered by any test: everything on the phone.
+
 
 What "built" means below: compiled and tested off the device. Unless a line says otherwise, nothing has been seen
 on your phone, TV or in a real window. Everything is committed on main and not pushed.
