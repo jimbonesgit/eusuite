@@ -758,9 +758,58 @@ export async function openSaved(members, path, name) {
     const opts = { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), ownerTab: from };
     if (g.selectedTab === from) opts.relatedToCurrent = true; else opts.index = g.tabs.indexOf(from) + 1;
     g.selectedTab = g.addTab(Services.io.newFileURI(target).spec, opts);
+    try { linksOutAsTabs(g, g.selectedTab); } catch (e) { report("saved links", e); }
     raiseWindow(w);
     return true;
   } catch (e) { report("open saved", e); return false; }
+}
+
+/**
+ * A LINK CLICKED IN SUCH A PDF OPENS AS A TAB OF ITS OWN (Jim, 2026-12-14: "clicking a link in a eumail attachment
+ * open in eubrowser … should" open as a normal tab). Firefox's reader loads a link over the PDF, in its tab: the
+ * attachment is gone and Back has to find it again. For the tabs [openSaved] makes: once the document has sent its
+ * tab to a web address (known by who asked for the load: the reader, not the person; kept in the tab's history), the
+ * page that loaded is MOVED into a new tab right after, chosen, and the PDF is opened again in its own tab. The page is
+ * not fetched a second time (a link that works once still works). An address the person types in that tab,
+ * Back/Forward and Reload are theirs and stay there. The load cannot be stopped before it starts from here: the
+ * browser's side is told of a page's loads only by a stand-in that cannot be cancelled (seen on Firefox 161).
+ * Should the move fail (Firefox's own tab hand-over, `gBrowser.swapBrowsers`, changed), the address is opened as a new
+ * tab and the PDF's tab goes Back: the page is then fetched twice.
+ */
+export function linksOutAsTabs(g, tab) {
+  const browser = tab.linkedBrowser, W = Ci.nsIWebProgressListener;
+  const system = () => Services.scriptSecurityManager.getSystemPrincipal();
+  const byThePage = () => {
+    try { const sh = browser.browsingContext.sessionHistory, e = sh.getEntryAtIndex(sh.index); return !e.triggeringPrincipal.isSystemPrincipal; } catch (e) { return false; }
+  };
+  let pdf = "", busy = false;
+  const listener = {
+    onLocationChange(b, progress, request, location, flags) {
+      if (b !== browser || busy || !progress.isTopLevel || (flags & W.LOCATION_CHANGE_SAME_DOCUMENT)) return;
+      if (location.schemeIs("file")) { pdf = location.spec; return; }
+      if (!/^https?$/.test(location.scheme) || !pdf || !byThePage()) { if (!location.schemeIs("about")) pdf = ""; return; }
+      const url = location.spec, back = pdf, at = g.tabs.indexOf(tab) + 1;
+      busy = true;
+      try {
+        const fresh = g.addTab("about:blank", { triggeringPrincipal: system(), ownerTab: tab, index: at, skipAnimation: true });
+        try {
+          const fb = fresh.linkedBrowser;
+          if (fb.isRemoteBrowser != browser.isRemoteBrowser || fb.remoteType != browser.remoteType) g.updateBrowserRemoteness(fb, { remoteType: browser.remoteType });
+          g.swapBrowsers(fresh, tab);
+          g.selectedTab = fresh;
+          browser.fixupAndLoadURIString(back, { triggeringPrincipal: system() });
+        } catch (e) {
+          report("saved links: moved by loading again", e);
+          fresh.linkedBrowser.fixupAndLoadURIString(url, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}) });
+          g.selectedTab = fresh;
+          try { browser.goBack(); } catch (x) { browser.fixupAndLoadURIString(back, { triggeringPrincipal: system() }); }
+        }
+      } catch (e) { report("saved links", e); }
+      busy = false;
+    },
+  };
+  g.addTabsProgressListener(listener);
+  tab.addEventListener("TabClose", () => { try { g.removeTabsProgressListener(listener); } catch (e) {} }, { once: true });
 }
 
 /** For the page: what to say, and its button. */

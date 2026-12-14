@@ -44,6 +44,25 @@ async function run(win) {
   out.principal = g.selectedBrowser.contentPrincipal?.origin || "";
 
   // the same again: a second file beside the first, never over it
+  // a link in the PDF: a web address the document sends its tab to opens as a tab of its own, the PDF stays
+  {
+    const port = Services.env.get("EUBROWSER_SAVED_PDF_PORT");
+    const pdfTab = g.selectedTab, pdfUrl = pdfTab.linkedBrowser.currentURI.spec, n = g.tabs.length;
+    const had = new Set(g.tabs);
+    await sleep(1500);
+    pdfTab.linkedBrowser.fixupAndLoadURIString("http://127.0.0.1:" + port + "/linked", { triggeringPrincipal: pdfTab.linkedBrowser.contentPrincipal });
+    await sleep(2500);
+    out.link = { tabs: g.tabs.length - n, pdfStays: pdfTab.linkedBrowser.currentURI.spec == pdfUrl, newUrl: g.selectedBrowser.currentURI.spec,
+      chosen: g.selectedTab !== pdfTab, after: g.tabs.indexOf(g.selectedTab) == g.tabs.indexOf(pdfTab) + 1 };
+    // an address the person types in that tab is theirs: it loads there
+    const m = g.tabs.length;
+    pdfTab.linkedBrowser.fixupAndLoadURIString("http://127.0.0.1:" + port + "/typed", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+    await sleep(2500);
+    out.typed = { tabs: g.tabs.length - m, url: pdfTab.linkedBrowser.currentURI.spec };
+    for (const t of [...g.tabs]) if (!had.has(t)) g.removeTab(t);
+    g.selectedTab = pdfTab;
+    out.linkTabs = g.tabs.length - n;
+  }
   out.tookAgain = await openSaved(members, PathUtils.join(dir, "in", "letter.bin"), "Letter from Anna.pdf");
   out.downloadsAgain = (await names()).sort();
 

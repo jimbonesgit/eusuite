@@ -74,9 +74,19 @@ def main():
                          ("network.dns.disablePrefetch", "true"), ("network.prefetch-next", "false"), ("network.http.speculative-parallel-limit", "0"),
                          ("devtools.console.stdout.chrome", "true")]:
                 f.write('user_pref("%s", %s);\n' % (k, v))
+        import http.server, threading
+        GOT = []
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                GOT.append(self.path)
+                body = b"<!doctype html><title>linked</title>ok"
+                self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            def log_message(self, *a): pass
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
         result = os.path.join(work, "result.json")
         run = tempfile.mkdtemp(prefix="eu-", dir=work)
-        env = dict(os.environ, EUBROWSER_SAVED_PDF_SELFTEST=result, EUBROWSER_SAVED_PDF_DIR=d, MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=run,
+        env = dict(os.environ, EUBROWSER_SAVED_PDF_SELFTEST=result, EUBROWSER_SAVED_PDF_DIR=d, EUBROWSER_SAVED_PDF_PORT=str(web.server_address[1]), MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=run,
                    XDG_DATA_HOME=home + "/.local/share", XDG_CONFIG_HOME=home + "/.config", XDG_CACHE_HOME=home + "/.cache")
         for k in ("EUBROWSER_LAUNCHER", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
         p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
@@ -95,6 +105,11 @@ def main():
         check(r.get("tabs") == 1 and r.get("chosen") is True and r.get("after") is True, "it opens as one new tab, chosen, right after the lent app's (%s)" % r.get("tabs"))
         check(str(r.get("tabUrl", "")).startswith("file://") and "/downloads/Letter%20from%20Anna.pdf" in str(r.get("tabUrl")), "the tab shows the saved copy, not the file handed over (%s)" % r.get("tabUrl"))
         check(r.get("contentType") == "application/pdf", "in the browser's own PDF reader (%s)" % r.get("contentType"))
+        L, T = r.get("link") or {}, r.get("typed") or {}
+        check(L.get("tabs") == 1 and L.get("pdfStays") is True and "/linked" in str(L.get("newUrl")) and L.get("chosen") is True and L.get("after") is True,
+              "a link in the PDF opens as a tab of its own right after it, chosen, and the PDF stays (%s)" % L)
+        check(GOT.count("/linked") == 1, "the linked page is fetched once (%s)" % GOT)
+        check(T.get("tabs") == 0 and "/typed" in str(T.get("url")), "an address typed in the PDF's tab loads there (%s)" % T)
         check(r.get("tookAgain") is True and len(r.get("downloadsAgain") or []) == 2 and len(set(r.get("downloadsAgain") or [])) == 2, "handed over again: a second file beside the first (%s)" % r.get("downloadsAgain"))
         check(r.get("refused") == [False] * 5 and r.get("downloadsAfterRefused") == 2, "refused, and nothing saved: not a PDF inside, a link to a file, a folder, nothing there, no path (%s)" % r.get("refused"))
         check(r.get("fileLinkRefused") is True, "a link to a file is still not opened by the word for links")
