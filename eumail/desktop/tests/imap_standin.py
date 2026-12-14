@@ -23,6 +23,8 @@ class Store:
     def __init__(self):
         self.boxes = {}
         self.log = []
+        self.appended = []   # (mailbox, the mail's number there, the flags it was uploaded with), in order
+        self.marked = set()  # (mailbox, number) of every mail the program then told the server was read
         self.slow = {}   # mailbox → seconds an APPEND to it waits first (a slow server, for the tests that race it)
         for n in ("INBOX", "Drafts", "Sent", "Trash"):
             self.box(n)
@@ -203,6 +205,7 @@ class Imap(socketserver.StreamRequestHandler):
                             elif a[1].startswith("-"): m[1] -= flags
                             else: m[1].clear(); m[1] |= flags
                             if "\\Deleted" in flags and a[1].startswith("+"): S.note("DELETED", self.selname)
+                            if "\\Seen" in flags and not a[1].startswith("-"): S.marked.add((self.selname, m[0]))
                             self.say("* %d FETCH (UID %d FLAGS (%s))" % (n, m[0], " ".join(sorted(m[1]))))
                         self.say(f"{tag} OK done")
                     elif cmd in ("EXPUNGE", "CLOSE"):
@@ -221,6 +224,7 @@ class Imap(socketserver.StreamRequestHandler):
                         b = S.box(a[0])
                         flags = set(a[1].strip("()").split()) if len(a) > 1 and a[1].startswith("(") else set()
                         b.msgs.append([b.next, flags, data]); b.next += 1
+                        S.appended.append((a[0], b.next - 1, sorted(flags)))
                         S.note("APPEND", a[0])
                         self.sync()
                         self.say(f"{tag} OK [APPENDUID {b.validity} {b.next - 1}] done")

@@ -432,6 +432,10 @@ def main():
     check("server Drafts: Send while a save is on its way to a slow server leaves no draft behind",
           V.get("slowSaving") is True and V.get("slowSent") is True and V.get("slowListed") == 0 and "Slow mail" not in store.subjects("Drafts") and "Slow mail" in store.subjects("Sent"),
           [V.get("slowSaving"), V.get("slowSent"), V.get("slowListed"), store.subjects("Drafts"), store.subjects("Sent")])
+    read = lambda name: [("\\Seen" in f or (name, n) in store.marked) for box, n, f in store.appended if box == name]
+    check("server Drafts: every copy is kept as read (Jim, 2026-12-14: 'i wrote them they arent unread at all')",
+          len(read("Drafts")) >= 3 and all(read("Drafts")), [store.appended, sorted(store.marked)])
+    check("server Sent: the copy is kept as read", len(read("Sent")) >= 1 and all(read("Sent")), store.appended)
     for h in hosts: h.close()
     shell.close(); imap.shutdown()
     smtp.shutdown(); eumeter.close()

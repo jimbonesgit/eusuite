@@ -1025,6 +1025,7 @@ export async function deliver(c, mode) {
     // the saved copy's number in its folder, as Thunderbird's send knows it (a mail server's answer to the save, before
     // the folder lists the copy): what takes exactly that copy away later ([dropMessage])
     if (!isSend) { try { const k = msgCompose.messageSend?.messageKey; if (Number.isInteger(k) && k != NO_KEY) got.key = k; } catch (e) {} }
+    if (!isSend) keptAsRead(got);
   } finally {
     msgCompose.removeMsgSendListener(listener);
   }
@@ -1032,7 +1033,29 @@ export async function deliver(c, mode) {
 }
 
 const NO_KEY = 0xffffffff;        // nsMsgKey_None
+const IMAP_SEEN = 0x0001;         // kImapMsgSeenFlag
 const IMAP_DELETED = 0x0008;      // kImapMsgDeletedFlag
+
+/**
+ * A copy the person saved (a draft, a template) is READ: they wrote it (Jim, 2026-12-14: "i open gmail drafts
+ * category and anything i made on eumail is 'unread' - what? i wrote them they arent unread at all"). CAUSE:
+ * Thunderbird uploads a draft to a mail server marked \\Draft only (seen with the stand-in server, ui_test.py), so
+ * every other program reading that account shows it as new. The server is told it is seen, by the number the save was
+ * given; a copy the list already holds is marked there too (a local folder's).
+ */
+function keptAsRead(got) {
+  try {
+    if (!got.folder || !got.id) return;
+    const folder = lazy().MailUtils.getExistingFolder(got.folder);
+    if (!folder) return;
+    const h = folder.msgDatabase.getMsgHdrForMessageID(got.id);
+    if (folder instanceof Ci.nsIMsgImapMailFolder) {
+      const key = Number.isInteger(got.key) && got.key != NO_KEY ? got.key : h ? h.messageKey : NO_KEY;
+      if (key != NO_KEY) folder.storeImapFlags(IMAP_SEEN, true, [key], null);
+    }
+    if (h && !h.isRead) h.markRead(true);
+  } catch (e) { H.report("draft kept as read", e); }
+}
 
 /**
  * Takes a saved copy ({id, folder, key}) away for good (a draft replaced, sent or discarded).

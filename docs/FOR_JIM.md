@@ -55,11 +55,53 @@ Five answers would settle it:
 
 | Your answer | What was done |
 |---|---|
-| R1: tied to the dead room and restorable | Being built: a deleted room keeps its tiles and content, out of the main record, and can be restored. |
+| R1: tied to the dead room and restorable | **Built** (below: "Rooms, as you ruled"). |
 | Y1: phone; I may load YouTube | Done once on the emulator, signed out (row below). |
 | K3: remove | eucalendar shows no notification of its own, on phone or computer, and no longer asks for the notification or start-at-boot permissions. An event's reminder stays part of the event and its file. On an own event's page the button is "Remind me in eumeter"; without eumeter one quiet line says eucalendar does not remind by itself. Tests pass (56); screens compiled only. |
 | M6: bold is good | Nothing changed. |
 | C2: let people choose, default from when it is made | An "every N days / weeks" alarm has a **From** day beside the interval: today when you make it, any day you like, future included (nothing rings before it). It rings that day and every N days after. Alarms you already have keep ringing on exactly the days they do now, and the editor shows the day they are in fact counted from. Phone, computer and eutime share the one rule. 16 new tests; 1313 pass in the shared module. |
+
+**Rooms, as you ruled.** Phone and computer:
+- **Deleting or leaving a room** now takes its door away and nothing else. Its tiles, metrics, entries, notes,
+  cabinets and sessions stay tied to it, out of the main record file, out of home, Manage, pickers, search and
+  the log. Every delete path (home, Manage, eusync's leave, eufiles' ask, a delete arriving from your other
+  device) is one function now. Nothing is archived by a delete any more.
+- **Restore:** Manage › Rooms on the phone and Rooms on the computer have a quiet "Deleted rooms" fold: each
+  room with what it holds (tiles, entries, notes, sessions) and one Restore. The door comes back with the inside
+  as it was; a room that was shared comes back unshared, and the fold says so. Restoring on one device restores
+  on the other.
+- **Rooms you deleted in the past:** their sessions and session-tied entries go back with the room; notes and
+  other captures the old "rescue" had released into your general record go back where that room's rule for the
+  kind was room-only; metrics the old delete archived and that sit on no tile go back inside. All of it leaves
+  the main record file at the next backup and sits in the room's folder. **Anything that has a tile on your home
+  now is left exactly where it is** (it cannot be told from one you put there); the backup's log counts them.
+- Nothing is erased, and there is no "erase for good" (not asked for).
+- The spec no longer says a dead room's content reverts (`docs/SYNC_ENGINE_SPEC.md` §10.6).
+
+Tested: 16 new tests on the phone side, 4 on the computer, 1 in the sync core; full suites pass (phone unit 137,
+sync core 254, computer 416, shared 1313). **Compiled only:** the two "Deleted rooms" folds as screens, and the
+whole backup run end to end against a real database (its parts are tested). Until both devices have the new
+build, the old one can still pull a dead room's content back into the general record.
+**Not started on the emulator:** the phone eumeter and eucalendar built, but the emulator hung before either app
+was started (stopped after an hour; your CPU complaint). So the new rooms wiring has never run on a phone or the
+emulator; a phone start-up check is still owed.
+
+**Drafts showing as unread in Gmail (14 December).** Real, and not fixed before today. Thunderbird uploads a draft
+to the mail server marked as a draft and nothing else, never as read, so Gmail and every other program showed
+eumail's drafts as new. Reproduced with the stand-in server, fixed: each saved draft or template is now told to the
+server as read at once. Checked by the eumail test (98 pass). Drafts already sitting unread in Gmail stay so until
+they are opened or saved again. It is in the same `./install-desktop.sh eumail` as the line-break fix.
+
+Choices made in building it; say if any is wrong:
+1. A deleted room's alarms, timers and reminders stop ringing until it is restored.
+2. A room you host and share, then delete: your copy of its content is still kept current in that room's folder
+   (never the deletion itself, so the others keep their room). The alternative is to freeze the folder at the delete.
+3. A deleted room's readable files (notes as text, exports, audio) stay as they were at the delete; only its
+   record is kept current.
+4. eufiles still says of a deleted room "only its folder is left" and offers no Restore there.
+
+Found, unchanged: **Manage's metric list shows live rooms' metrics** beside your own (no room filter), and the
+widget chooser lists rooms' tiles under room sections. Tell me if Manage should show only what is outside rooms.
 
 Left as they are, say if you want otherwise:
 - **A repeating event's reminder** handed to eumeter is one reminder for the next occurrence; you tap again after
@@ -100,8 +142,7 @@ What I think your rules require: a deleted or left room keeps its content tied t
 record, home, Manage and every general stream; it comes back only if the room is restored; erasing is a separate,
 explicit act; and content that already reverted from rooms you deleted in the past is pulled back out.
 
-**R1. A deleted room's content: kept on the device, tied to the dead room and restorable, or erased with the room?**
-Nothing is built until you say.
+**R1, answered 14 December: tied to the dead room and restorable.** Built; see "Rooms, as you ruled" above.
 
 ### Decided by reasoning and built (correct me where wrong)
 
