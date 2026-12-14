@@ -189,6 +189,8 @@ fun DatePickerField(
     label   : String?,
     value   : String,          // "YYYY-MM-DD" or blank
     onChange: (String) -> Unit,
+    /** False where a day is always wanted (an "every N days" start): no way back to blank is offered. */
+    clearable: Boolean = true,
 ) {
     var open by remember { mutableStateOf(false) }
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -197,7 +199,7 @@ fun DatePickerField(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.weight(1f))
-        if (value.isNotBlank()) {
+        if (clearable && value.isNotBlank()) {
             TextButton(onClick = { onChange("") }) {
                 Text("Clear", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -311,7 +313,8 @@ fun IntervalFields(
             .forEachIndexed { i, (v, lbl) ->
                 SegmentedButton(
                     selected = item.everyUnit == v,
-                    onClick  = { updateItem { copy(everyUnit = v) } },
+                    // switched to days or weeks: the count starts today until another day is chosen
+                    onClick  = { updateItem { copy(everyUnit = v, from = if ((v == "days" || v == "weeks") && from.isBlank()) todayIsoDate() else from) } },
                     shape    = SegmentedButtonDefaults.itemShape(index = i, count = 4),
                     label    = { EuLabel(lbl) },
                 )
@@ -324,16 +327,41 @@ fun IntervalFields(
             value    = item.time,
             onChange = { v -> updateItem { copy(time = v) } },
         )
+        // THE DAY THE COUNT STARTS: today for a new one, any day past or to come
+        // by the same calendar a one-off's day uses. Always a day, never blank.
+        DatePickerField(
+            label     = "From",
+            value     = item.from.ifBlank { todayIsoDate() },
+            onChange  = { v -> if (v.isNotBlank()) updateItem { copy(from = v) } },
+            clearable = false,
+        )
     }
     Spacer(Modifier.height(2.dp))
     Text(
-        text  = if (item.everyUnit == "days" || item.everyUnit == "weeks")
-                    "Every 2 days at 08:00, every 3 weeks — $verb at the set time on the repeating day."
+        text  = if (item.everyUnit == "days" || item.everyUnit == "weeks") intervalDaysHint(item, verb)
                 else intervalHint(item.everyValue, item.everyUnit, verb),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
+
+/** What "every N days" (or weeks) will do, said for the start chosen: the count is on that day and every N
+ *  after it, and with a start still ahead nothing happens before it ([nextIntervalDaysAt]). */
+internal fun intervalDaysHint(item: AlarmEditItem, verb: String, today: String = todayIsoDate()): String {
+    val n = item.everyValue.trim().toIntOrNull() ?: 0
+    val unit = if (n == 1) item.everyUnit.removeSuffix("s") else item.everyUnit
+    val every = if (n > 0) "every $n $unit after it" else "every so many ${item.everyUnit} after it"
+    val start = item.from.ifBlank { today }
+    val v = verb.replaceFirstChar { it.uppercase() }
+    return if (start > today) "$v on that day and $every, at the set time. Nothing before it."
+    else "$v on that day and $every, at the set time."
+}
+
+/** " from Sun 20 Dec" for an "every N days" whose start is still ahead; "" otherwise (a count already
+ *  running needs no more words on a tile or in a list). */
+internal fun startAheadWords(item: AlarmEditItem, today: String = todayIsoDate()): String =
+    if (item.type == "interval" && (item.everyUnit == "days" || item.everyUnit == "weeks") && isoDayOrNull(item.from) != null && item.from.trim() > today)
+        " from ${isoDateLabel(item.from.trim())}" else ""
 
 /** What "every N" will do, said for the N typed: a step that fits the day lands on the same times every
  *  day; one that does not (7 hours) keeps its length through midnight, so its times move ([nextIntervalAt]). */
@@ -471,8 +499,9 @@ fun AlarmEditItem.toSpec(): AlarmSpec? =
     parseAlarmSpecs(JSONObject().put("alarms", alarmsToJson(listOf(this))).toString()).firstOrNull()
 
 /** One line saying when it fires: "Daily at 08:00", "Weekly Mo, We at 18:00",
- *  "Monthly 1, 15 at 09:00", "Every 2 hours", "Every 3 weeks at 09:00". */
-fun scheduleSummary(item: AlarmEditItem): String {
+ *  "Monthly 1, 15 at 09:00", "Every 2 hours", "Every 3 weeks at 09:00", and with a start
+ *  still ahead "Every 3 days at 08:00 from Sun 20 Dec". */
+fun scheduleSummary(item: AlarmEditItem, today: String = todayIsoDate()): String {
     val short = mapOf(
         "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
         "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su",
@@ -481,7 +510,7 @@ fun scheduleSummary(item: AlarmEditItem): String {
     if (com.eumeter.look.EuClock.hidden) return when (item.type) {
         "none", "once" -> if (item.date.isBlank()) "" else isoDateLabel(item.date)
         "random" -> "Random" + when (item.randomEach) { "week" -> ", new each week"; "month" -> ", new each month"; else -> "" }
-        else -> repeatLabel(item)
+        else -> repeatLabel(item) + startAheadWords(item, today)
     }
     return when (item.type) {
         "none"    -> if (item.date.isBlank()) "" else isoDateLabel(item.date)
@@ -496,7 +525,8 @@ fun scheduleSummary(item: AlarmEditItem): String {
             val n = item.everyValue.trim()
             val unit = if (n == "1") item.everyUnit.removeSuffix("s") else item.everyUnit
             "Every $n $unit" +
-                (if (item.everyUnit == "days" || item.everyUnit == "weeks") " at ${item.time}" else "")
+                (if (item.everyUnit == "days" || item.everyUnit == "weeks") " at ${item.time}" else "") +
+                startAheadWords(item, today)
         }
     }
 }

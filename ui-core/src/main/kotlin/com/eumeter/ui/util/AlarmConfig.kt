@@ -19,7 +19,12 @@ data class AlarmEditItem(
     val weekdays   : List<String> = listOf("MON"),
     val daysOfMonth: List<Int> = listOf(1),
     val everyValue : String = "2",
-    val everyUnit  : String = "hours",           // "minutes" | "hours"
+    val everyUnit  : String = "hours",           // "minutes" | "hours" | "days" | "weeks"
+    /** EVERY N DAYS OR WEEKS: the day the count starts, "YYYY-MM-DD" (the stored `from`): it rings on that day
+     *  and every N after it, never before. Blank = not chosen yet, which is TODAY when it is written
+     *  ([alarmsToJson]). One read from an alarm stored before there was a start day holds the day that alarm
+     *  is in fact counted from ([parseAlarmEditItems]). */
+    val from       : String = "",
     // RANDOM: a seeded draw inside a window (AlarmSpec.Random).
     val randomFrom : String = "08:00",
     val randomTo   : String = "20:00",
@@ -29,8 +34,14 @@ data class AlarmEditItem(
 
 val ALARM_DAY_KEYS = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 
-/** Parses the `alarms` config array ({"anchor": …} / {"every": minutes}, plus the legacy {"time","days"} shape). */
-fun parseAlarmEditItems(config: String?): List<AlarmEditItem> {
+/**
+ * Parses the `alarms` config array ({"anchor": …} / {"every": minutes}, plus the legacy {"time","days"} shape).
+ *
+ * AN "EVERY N DAYS" STORED WITHOUT ITS START DAY (before 2026-12-14) is counted from 1970-01-01. Its item is
+ * given the day that count is on as of [today] (the most recent day it rang or rings on), so the editor's
+ * "From" shows what is true and counting from it changes no ring. It is written only when the person saves.
+ */
+fun parseAlarmEditItems(config: String?, today: java.time.LocalDate = java.time.LocalDate.now()): List<AlarmEditItem> {
     val cfg = try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
     val arr = cfg.optJSONArray("alarms") ?: return emptyList()
     return (0 until arr.length()).mapNotNull { i ->
@@ -49,6 +60,8 @@ fun parseAlarmEditItems(config: String?): List<AlarmEditItem> {
                 unit == "days" || unit == "weeks" -> AlarmEditItem(
                     type = "interval", everyValue = every.toString(), everyUnit = unit,
                     time = o.optString("time", "08:00"),
+                    from = (com.eumeter.ui.time.isoDayOrNull(o.optString("from", ""))
+                        ?: com.eumeter.ui.time.intervalDaysCountedFrom(every * (if (unit == "weeks") 7 else 1), null, today)).toString(),
                 )
                 every % 60 == 0 -> AlarmEditItem(type = "interval", everyValue = (every / 60).toString(), everyUnit = "hours")
                 else            -> AlarmEditItem(type = "interval", everyValue = every.toString(), everyUnit = "minutes")
@@ -197,8 +210,9 @@ fun remindersToJson(items: List<ReminderEditItem>): JSONArray {
     return arr
 }
 
-/** Serialises alarm edit items for the `"alarms"` config key. */
-fun alarmsToJson(items: List<AlarmEditItem>): JSONArray {
+/** Serialises alarm edit items for the `"alarms"` config key. An "every N days" (or weeks) with no start day
+ *  chosen gets [today] as its `from`: a new one counts from the day it is made. */
+fun alarmsToJson(items: List<AlarmEditItem>, today: java.time.LocalDate = java.time.LocalDate.now()): JSONArray {
     val arr = JSONArray()
     items.forEach { item ->
         val obj = JSONObject()
@@ -217,6 +231,7 @@ fun alarmsToJson(items: List<AlarmEditItem>): JSONArray {
                         obj.put("every", v)
                         obj.put("unit", item.everyUnit)
                         obj.put("time", item.time.trim())
+                        obj.put("from", (com.eumeter.ui.time.isoDayOrNull(item.from) ?: today).toString())
                     }
                     "hours" -> obj.put("every", v * 60)
                     else    -> obj.put("every", v)

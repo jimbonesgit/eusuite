@@ -168,7 +168,7 @@ object ClockConfig {
         edit.text?.let { o.put("text", it.trim().take(500)) }
         if (o.optString("text").isBlank()) o.put("text", edit.name?.takeIf { it.isNotBlank() } ?: "Reminder")
         edit.times?.let { ts ->
-            for (k in listOf("anchor", "once", "date", "none", "every", "unit", "time", "days", "random")) o.remove(k)
+            for (k in listOf("anchor", "once", "date", "none", "every", "unit", "time", "from", "days", "random")) o.remove(k)
             val t = ts.firstOrNull { it.valid }
             if (t == null) o.put("none", true) else storedOf(t).let { s -> s.keys().forEach { k -> o.put(k, s.get(k)) } }
         }

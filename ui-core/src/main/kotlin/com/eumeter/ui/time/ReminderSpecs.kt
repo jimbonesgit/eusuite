@@ -58,7 +58,7 @@ data class ReminderItem(
  * [{"text":"water the plants","anchor":"18:00","once":true,"armed":true},
  *  {"text":"posture","every":120,"armed":true},
  *  {"text":"call home","anchor":"MON,THU 20:00","armed":false},
- *  {"text":"plants deep-soak","every":2,"unit":"weeks","time":"09:00","armed":true}]
+ *  {"text":"plants deep-soak","every":2,"unit":"weeks","time":"09:00","from":"2026-12-14","armed":true}]
  * Extra times ride on the same item under "also", each a spec object with
  * its own "armed"; "mainArmed" is the inline schedule's own switch:
  *  {"text":"stretch","anchor":"08:00","armed":true,"mainArmed":true,
@@ -115,6 +115,7 @@ private fun parseOneSpec(o: JSONObject): AlarmSpec? {
             val m = tp.getOrNull(1)?.toIntOrNull() ?: 0
             return AlarmSpec.IntervalDays(
                 days = every * (if (unit == "weeks") 7 else 1), hour = h, minute = m,
+                from = isoDayOrNull(o.optString("from", ""))?.toString(),
             )
         }
         return AlarmSpec.Interval(every)

@@ -879,3 +879,34 @@ Compiled and unit-tested (`:eutime:testDebugUnitTest` 129, `:eutime-desktop:test
 - **eumeter, routines:** a slot due and not yet fired keeps its signal when something arms again meanwhile
   (`Routines.signalAt`), as reminders do.
 - Nothing of this was run on a phone.
+
+## "Every N days" counts from a chosen day (2026-12-14)
+
+The question put to Jim: "'Every N days' alarms count their days from a fixed date [1970-01-01], not from when the
+alarm was made. Count from its making?" His answer: "let users choose clearly, as long as users have freedom to choose
+and its transparent. maybe default to from when its made with a 'from' option defaulting to today but settable to
+custom whatever one likes even in the future".
+
+- **Stored**: `"from":"YYYY-MM-DD"` beside `every` / `unit` (`days` or `weeks`) / `time`, in an alarm's `alarms` and
+  a reminder's `reminders` (its `also` times too). It is part of the config, so it syncs as the rest does.
+- **The rule** (ui-core `AlarmSpecs.kt`, `nextIntervalDaysAt`): it rings on that day and every N days after it, at
+  the time, and never before it. A start still ahead rings nothing until that day. Calendar days of the device's own
+  calendar are counted from the stored day, so a clock change between two rings moves nothing and the phone and the
+  computer get the same days in any zone. Weeks are N × 7 days.
+- **One rule, three engines**: eumeter's phone engines, its desktop reminders and eutime's own engine all ring by
+  `AlarmSpec.nextAt`; nothing else works out an every-N-days.
+- **The editor** (ui-core `IntervalFields`, the one both editors draw, in eumeter and in eutime, phone and
+  computer): a "From" row under "At time", with the calendar a one-off's day uses. Switching to days or weeks sets
+  it to today; any day, past or to come, can be picked. The line under it says what it does, and "Nothing before
+  it." while the start is ahead.
+- **Stored before this, with no `from`**: counted from 1970-01-01 as it was, ringing on exactly the days it did
+  (the test compares fourteen months of asks, in five zones, against the rule as it was written). The editor shows
+  such an alarm the day its count is in fact on (the most recent one, `intervalDaysCountedFrom`), and that day is
+  written only when the person saves; counting from it moves no ring.
+- **In words** (`scheduleSummary`: lists, tiles' lines, eutime's lists): a start still ahead is said, "Every 3
+  days at 08:00 from Sun 20 Dec"; one already running reads as before.
+- **One difference from before, on one night a year**: a time inside the hour a clock change skips (02:30 on the
+  spring night) rang an hour early when the alarm was armed the day before and an hour late when armed that day.
+  It now rings the hour late, whichever. The day is the same.
+- eutime's plain times (`FamilyClock.Time`) do not carry every-N-days; such a time stays eumeter's shape, kept
+  whole through eutime's edits, as before. Tests: ui-core `IntervalDaysFromTest` (16). Nothing was seen on a device.

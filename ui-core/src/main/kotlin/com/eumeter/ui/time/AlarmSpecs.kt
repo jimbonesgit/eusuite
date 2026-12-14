@@ -35,8 +35,11 @@ sealed class AlarmSpec {
     /** Sub-daily repetition: every N minutes, one steady chain on the wall clock ([nextIntervalAt]). */
     data class Interval(val minutes: Int) : AlarmSpec()
     /** Multi-day repetition: every N days at a time of day ("every 2 days at 08:00");
-     *  weeks are expressed as N*7. Phase is epoch-day based, so it's stable. */
-    data class IntervalDays(val days: Int, val hour: Int, val minute: Int) : AlarmSpec()
+     *  weeks are expressed as N*7. Counted from [from] ("YYYY-MM-DD", the stored
+     *  `from`): that day and every N days after it, never before it. Null = an alarm
+     *  stored before there was a start day, counted from 1970-01-01 as it always
+     *  was ([nextIntervalDaysAt]). */
+    data class IntervalDays(val days: Int, val hour: Int, val minute: Int, val from: String? = null) : AlarmSpec()
     /**
      * A RANDOM moment inside a window, once a day — drawn from a SEED, not
      * from chance, so the draw is the same on every device that holds the
@@ -65,25 +68,60 @@ sealed class AlarmSpec {
             }.getOrNull()?.takeIf { it > now }
         }
         is Interval -> nextIntervalAt(minutes, now, java.util.TimeZone.getDefault().toZoneId())
-        is IntervalDays -> {
-            if (days <= 0) null else {
-                val cal = Calendar.getInstance().apply {
-                    timeInMillis = now
-                    set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
-                    set(Calendar.SECOND, 0);         set(Calendar.MILLISECOND, 0)
-                }
-                var result: Long? = null
-                repeat(days + 1) {
-                    val dayNumber = ((cal.timeInMillis + cal.get(Calendar.ZONE_OFFSET) + cal.get(Calendar.DST_OFFSET)) / 86_400_000L)
-                    if (result == null && dayNumber % days == 0L && cal.timeInMillis > now) {
-                        result = cal.timeInMillis
-                    }
-                    cal.add(Calendar.DAY_OF_YEAR, 1)
-                }
-                result
-            }
-        }
+        is IntervalDays -> nextIntervalDaysAt(days, hour, minute, isoDayOrNull(from), now, java.util.TimeZone.getDefault().toZoneId())
     }
+}
+
+/** "YYYY-MM-DD" as a day, or null when it is blank or not one. */
+fun isoDayOrNull(s: String?): java.time.LocalDate? =
+    s?.trim()?.takeIf { it.isNotEmpty() }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+
+/**
+ * "EVERY N DAYS" COUNTED FROM A CHOSEN DAY (Jim, 2026-12-14: "let users
+ * choose clearly, as long as users have freedom to choose and its
+ * transparent. maybe default to from when its made with a 'from' option
+ * defaulting to today but settable to custom whatever one likes even in the
+ * future"). It rings on [from] and every [days] days after it, at
+ * [hour]:[minute]; never before [from], so a start in the future rings
+ * nothing until that day.
+ *
+ * CALENDAR DAYS OF THE DEVICE'S OWN CALENDAR are counted from the stored day,
+ * not hours: a clock change between two rings does not move the day, and the
+ * phone and the computer derive the same days from the same config in any
+ * zone. A time in the hour a clock change skips rings that much later the
+ * same day; one in the hour it repeats rings once, the second time round.
+ *
+ * [from] null is an alarm stored before there was a start day. Those were
+ * counted from 1970-01-01 (local days since then, divisible by N), and still
+ * are: they ring on exactly the days they did.
+ */
+fun nextIntervalDaysAt(days: Int, hour: Int, minute: Int, from: java.time.LocalDate?, now: Long, zone: java.time.ZoneId): Long? {
+    if (days <= 0) return null
+    val origin = from ?: java.time.LocalDate.ofEpochDay(0)
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    // the day of the count at or before today (the start itself while it is still ahead)
+    var day = intervalDaysCountedFrom(days, origin, today)
+    repeat(3) {
+        // a time the clock shows twice (the hour a clock change repeats) is the second of the two, as it always was
+        val at = day.atStartOfDay().plusHours(hour.toLong()).plusMinutes(minute.toLong()).atZone(zone).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+        if (at > now) return at
+        day = day.plusDays(days.toLong())
+    }
+    return null
+}
+
+/**
+ * THE DAY AN "EVERY N DAYS" IS IN FACT COUNTED FROM, as of [today]: its start
+ * while that is today or ahead, else the most recent day of the count (start
+ * + k·N) not after today. For an alarm with no stored start ([from] null, the
+ * 1970 count) that is the day an editor shows as "From": counting from it
+ * gives exactly the days the alarm already rings on.
+ */
+fun intervalDaysCountedFrom(days: Int, from: java.time.LocalDate?, today: java.time.LocalDate): java.time.LocalDate {
+    val origin = from ?: java.time.LocalDate.ofEpochDay(0)
+    if (days <= 0) return origin
+    val since = today.toEpochDay() - origin.toEpochDay()
+    return if (since <= 0) origin else origin.plusDays(Math.floorDiv(since, days.toLong()) * days)
 }
 
 /**
@@ -217,7 +255,8 @@ fun randomSpecOf(o: JSONObject): AlarmSpec.Random? {
 
 /**
  * Parses the `alarms` array from a metric's config JSON.
- * Current format: [{"anchor":"MON,WED 07:30"}, {"anchor":"09:00"}, {"every":90}]
+ * Current format: [{"anchor":"MON,WED 07:30"}, {"anchor":"09:00"}, {"every":90},
+ *  {"every":3,"unit":"days"|"weeks","time":"08:00","from":"2026-12-14"}]
  * Legacy (first alarm build): [{"time":"07:30","days":"MON,WED"}] — converted.
  */
 fun parseAlarmSpecs(config: String?): List<AlarmSpec> {
@@ -235,6 +274,7 @@ fun parseAlarmSpecs(config: String?): List<AlarmSpec> {
                 val m = tp.getOrNull(1)?.toIntOrNull() ?: 0
                 return@mapNotNull AlarmSpec.IntervalDays(
                     days = every * (if (unit == "weeks") 7 else 1), hour = h, minute = m,
+                    from = isoDayOrNull(o.optString("from", ""))?.toString(),
                 )
             }
             return@mapNotNull AlarmSpec.Interval(every)
