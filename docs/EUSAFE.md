@@ -642,3 +642,81 @@ export). Addresses and cards are not eusafe's: Firefox's filling of those,
 and eubrowser's wrap of it, are as they were. `EulockFill.sys.mjs`
 (`standDown`); proven headless in `eulock_fill_test.py`.
 
+
+## 14. The password manager, built out (plan 2026-12-14)
+
+Jim, 2026-12-14: "you need to build out the password manager more … not only
+sites we want here also wifi passwords logins etc. we basically want to match
+paid things like 1password and nordpass, but making it available to the people
+transparently with top of the line security … eusafe still never been hard
+tested by users we nervous to ship, we want it to be incredibly rock solid
+before we put anyones stuff on the line with it."
+
+Two halves: what it holds and does (§14.1–14.2), and what must be true before
+anyone else's secrets go in (§14.3). Status is kept in each line.
+
+### 14.1 Against the paid managers
+
+| What they have | eusafe on 2026-12-14 | Plan |
+|---|---|---|
+| Logins, one-time codes, secure notes | Built | |
+| Password made at the box, adjusted there, never lost | Built 2026-12-14 (§13) | |
+| Other kinds: Wi-Fi, payment card, identity (name, address, phone), bank account, passport / licence / ID, server or SSH login, software licence, membership, a plain password | Only as a login or note with extra fields | **Stage 1.** Each kind is a named set of fields over the SAME entry line (`kind` + `fields`), so nothing about the sealed format changes and an older eusafe keeps every field. Wi-Fi shows a QR to join. |
+| One list of everything, by kind, favourites, tags, archive | Search and folds | **Stage 1.** Favourites, tags, a fold per kind, most recently used first (never alphabetical as the way in). |
+| A page for what is remembered per site | None | **Stage 1.** |
+| Password health: reused, weak, old | None | **Stage 1**, on the device, no network. |
+| Known-breach check | None: eusafe has no internet | **Jim's call.** It needs a network (the k-anonymity range query sends 5 characters of a hash). Possible only through an app that has internet, asked each time or never. |
+| Files attached to an entry, documents | None | Stage 4: each file sealed in the vault's chunk format beside the lines. |
+| Bringing passwords in | CSV from browsers and other managers | Stage 3: the managers' own export files (1Password .1pux, Bitwarden JSON, KeePass XML/KDBX) so kinds, codes and notes arrive whole. |
+| Filling logins in the browser and in phone apps | Built (eubrowser; Android autofill) | |
+| Filling cards and identities | eubrowser's own does it | **Jim's call** (FOR_JIM B6.2): eusafe takes it over once it holds those kinds, as with passwords. |
+| Passkeys | None | **Jim's call**, large: Android's credential provider (14+) and eubrowser's WebAuthn. |
+| Sharing an entry or a vault with someone | None | Waits on the public-key parts (§6: a vetted library, Jim's call). |
+| Emergency access, a printed recovery sheet | The 24 words, written down by hand | A sheet to print (words, where the folder is, how Recover.java is run). Small; stage 3. |
+| Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
+| Slow hashing of the typed passphrase | PBKDF2-HMAC-SHA256, 600 000 rounds | **Jim's call:** Argon2id is what the paid ones use and is stronger against a stolen device record; it needs a library (none on the JVM or Android by default). |
+
+### 14.2 Order of work
+
+1. **Kinds, organising, the per-site page, health.**
+2. **The hardening suite** (§14.3), before any further feature.
+3. Imports from the managers' own files; the recovery sheet.
+4. Attachments.
+5. What waits on Jim: Argon2id, passkeys, sharing, the breach check, cards
+   and identities filled by eusafe.
+
+### 14.3 Before anyone's secrets go in
+
+Tests cannot prove a vault safe; they can prove it does not lose or corrupt
+what it holds, and that it fails closed. The honest bar has parts we can
+build and parts we cannot.
+
+**We build and run (stage 2), each a test that fails if the rule breaks:**
+- **Never lost:** the process killed at every write point of a save (the
+  line half written, the file renamed or not, the device record mid-change):
+  after it the vault opens and holds either the old version or the new, never
+  neither.
+- **Never read as empty:** every damaged, cut-off, zero-length, wrong-key and
+  newer-format file is reported and refused, with what was readable kept.
+- **Two devices:** any interleaving of saves, deletes and restores on two or
+  three devices, files arriving in any order, twice, or as conflict copies,
+  ends in the same vault on all of them (property tests, thousands of orders).
+- **Hostile input:** the line reader, the importers and the bridge fed random
+  and crafted bytes never crash, hang, run out of memory or write.
+- **Old meets new:** a vault written by every earlier format opens in the
+  newest; an entry of a kind an older eusafe does not know survives its edits
+  whole.
+- **Recovery, for real:** from the words and the folder alone, on a clean
+  machine, by Recover.java and by the app, for vaults of every kind above.
+- **The door:** the bridge refuses an unpaired caller, a wrong site, a
+  look-alike, and never sends a password for a site not focused; wrong-PIN
+  waits hold across restarts.
+- **The format written down** (`docs/EUSAFE_FORMAT.md`): every byte and every
+  derivation, so someone outside can check it without reading the code.
+
+**We cannot do ourselves:**
+- A review by someone who breaks these for a living. Until one has happened,
+  eusafe should say so where it is offered.
+- Weeks of real use by people. Proposed: Jim first, with his existing
+  manager kept beside it and eusafe's export checked against it; then a few
+  people who are told plainly what has and has not been checked.
