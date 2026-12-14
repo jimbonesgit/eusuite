@@ -163,6 +163,15 @@ public class Recover {
         "wheel when where whip whisper wide width wife wild will win window wine wing wink winner " +
         "winter wire wisdom wise wish witness wolf woman wonder wood wool word work world worry worth " +
         "wrap wreck wrestle wrist write wrong yard year yellow you young youth zebra zero zone zoo";
+    /** Where a version's own sealed line is kept beside what it says (no entry has a key of this name: it holds a line break). */
+    static final String LINE = "\nline";
+
+    static boolean sameContent(Map<String, Object> a, Map<String, Object> b) {
+        Map<String, Object> x = new HashMap<>(a), y = new HashMap<>(b);
+        x.remove(LINE); y.remove(LINE);
+        return x.equals(y);
+    }
+
     static String[] words;
     static Map<String, Integer> index = new HashMap<>();
 
@@ -193,7 +202,10 @@ public class Recover {
         Set<String> keyIds = new TreeSet<>();
         Map<Path, List<String>> lines = new LinkedHashMap<>();
         for (Path f : files) {
-            List<String> ls = Files.readAllLines(f, StandardCharsets.UTF_8);
+            // Read as bytes: a damaged file (bytes that are no text at all) must not stop the others being read.
+            List<String> ls;
+            try { ls = Arrays.asList(new String(Files.readAllBytes(f), StandardCharsets.UTF_8).split("\\r?\\n", -1)); }
+            catch (IOException ex) { System.err.println("Could not read " + f.getFileName() + " (" + ex.getMessage() + "); going on without it."); continue; }
             lines.put(f, ls);
             for (String l : ls) { String[] p = l.trim().split(" "); if (p.length == 3 && p[0].equals("EL1")) keyIds.add(p[1]); }
         }
@@ -217,23 +229,39 @@ public class Recover {
             System.exit(65);
         }
 
-        Map<String, Map<String, Object>> versions = new LinkedHashMap<>();
+        Map<String, List<Map<String, Object>>> versions = new LinkedHashMap<>();
         List<String> problems = new ArrayList<>();
         for (Map.Entry<Path, List<String>> e : lines.entrySet()) {
             int damaged = 0, other = 0;
             for (String l : e.getValue()) {
                 String t = l.trim();
+                if (t.startsWith("\uFEFF")) t = t.substring(1).trim();
                 if (t.isEmpty()) continue;
                 String[] p = t.split(" ");
-                if (p.length != 3 || !p[0].equals("EL1")) { if (t.startsWith("EL")) damaged++; continue; }
+                if (p.length != 3 || !p[0].equals("EL1")) { damaged++; continue; }
                 if (!p[1].equals(keyId)) { other++; continue; }
                 byte[] plain = open(key, keyId, p[2]);
                 if (plain == null) { damaged++; continue; }
                 Object parsed;
-                try { parsed = new Json(new String(plain, StandardCharsets.UTF_8)).value(); } catch (RuntimeException ex) { damaged++; continue; }
+                try { parsed = new Json(new String(plain, StandardCharsets.UTF_8)).value(); } catch (RuntimeException | StackOverflowError ex) { damaged++; continue; }
                 if (!(parsed instanceof Map)) { damaged++; continue; }
                 @SuppressWarnings("unchecked") Map<String, Object> v = (Map<String, Object>) parsed;
-                versions.putIfAbsent(str(v, "uid") + "/" + str(v, "dev") + "/" + num(v, "seq"), v);
+                // what eusafe itself takes for a version: an id, a writer, a sequence number, a time
+                if (str(v, "uid").trim().isEmpty() || str(v, "dev").trim().isEmpty() || !(v.get("seq") instanceof Number) || num(v, "seq") < 0 || num(v, "at") <= 0) { damaged++; continue; }
+                v.put(LINE, t);
+                String id = str(v, "uid") + "/" + str(v, "dev") + "/" + num(v, "seq");
+                List<Map<String, Object>> known = versions.computeIfAbsent(id, k -> new ArrayList<>());
+                // One identity is one version, however many files hold it. The same identity with the same content
+                // on another line: one is kept (the line that sorts first). With OTHER content (a device that wrote
+                // on after losing the end of its file): both are kept, in the order of their lines. The rule is
+                // eusafe's own (VaultReader), so this program and the app show the same.
+                boolean done = false;
+                for (int k = 0; k < known.size() && !done; k++) {
+                    Map<String, Object> o = known.get(k);
+                    if (o.get(LINE).equals(t)) done = true;
+                    else if (sameContent(o, v)) { if (t.compareTo((String) o.get(LINE)) < 0) known.set(k, v); done = true; }
+                }
+                if (!done) known.add(v);
             }
             if (damaged > 0 || other > 0) problems.add(e.getKey().getFileName() + ": " +
                 (damaged > 0 ? damaged + " unreadable line(s) " : "") + (other > 0 ? other + " line(s) from another phrase" : ""));
@@ -241,11 +269,13 @@ public class Recover {
         Arrays.fill(key, (byte) 0);
 
         Map<String, List<Map<String, Object>>> byUid = new TreeMap<>();
-        for (Map<String, Object> v : versions.values()) byUid.computeIfAbsent(str(v, "uid"), k -> new ArrayList<>()).add(v);
+        int count = 0;
+        for (List<Map<String, Object>> vs : versions.values()) for (Map<String, Object> v : vs) { byUid.computeIfAbsent(str(v, "uid"), k -> new ArrayList<>()).add(v); count++; }
         Comparator<Map<String, Object>> order = Comparator
             .comparingLong((Map<String, Object> v) -> num(v, "at"))
             .thenComparing(v -> str(v, "dev"))
-            .thenComparingLong(v -> num(v, "seq"));
+            .thenComparingLong(v -> num(v, "seq"))
+            .thenComparing(v -> str(v, LINE));
         List<List<Map<String, Object>>> live = new ArrayList<>(), deleted = new ArrayList<>();
         for (List<Map<String, Object>> h : byUid.values()) {
             h.sort(order);
@@ -254,9 +284,18 @@ public class Recover {
         Comparator<List<Map<String, Object>>> byTitle = Comparator.comparing(h -> str(h.get(h.size() - 1), "title").toLowerCase());
         live.sort(byTitle); deleted.sort(byTitle);
 
-        PrintStream out = System.out;
+        // Where the output goes to a file or another program it is written as UTF-8, whatever this computer's
+        // own setting is: a password with an accent or a sign in it must not come out as "?". In a terminal
+        // the terminal's own letters are used, and if they cannot show something, that is said at the end.
+        PrintStream out;
+        if (System.console() == null) out = new PrintStream(new FileOutputStream(FileDescriptor.out), true, "UTF-8");
+        else {
+            out = System.out;
+            try { shows = java.nio.charset.Charset.forName(System.getProperty("stdout.encoding", java.nio.charset.Charset.defaultCharset().name())).newEncoder(); }
+            catch (RuntimeException ex) { shows = java.nio.charset.Charset.defaultCharset().newEncoder(); }
+        }
         out.println("eusafe vault " + keyId + " — " + live.size() + " entr" + (live.size() == 1 ? "y" : "ies") +
-            ", " + deleted.size() + " deleted, " + versions.size() + " versions in all");
+            ", " + deleted.size() + " deleted, " + count + " versions in all");
         out.println();
         for (List<Map<String, Object>> h : live) print(out, h, history);
         if (!deleted.isEmpty()) {
@@ -268,15 +307,21 @@ public class Recover {
             out.println("=== Lines that could not be read (everything else is above) ===");
             for (String p : problems) out.println("  " + p);
         }
+        out.flush();
+        if (lossy) System.err.println("\nSOME LETTERS OR SIGNS COULD NOT BE SHOWN IN THIS TERMINAL and appear as \"?\". " +
+            "Write the output to a file instead, where they are kept exactly:  java Recover.java " + path + " > recovered.txt");
         System.exit(live.isEmpty() && deleted.isEmpty() ? 2 : 0);
     }
+
+    static final Set<String> KNOWN = new HashSet<>(Arrays.asList("v", "uid", "dev", "seq", "at", "kind", "deleted", "title", "user",
+        "password", "urls", "notes", "totp", "fields", "fav", "tags", "archived", LINE));
 
     static void print(PrintStream out, List<Map<String, Object>> h, boolean history) {
         Map<String, Object> cur = h.get(h.size() - 1);
         if (Boolean.TRUE.equals(cur.get("deleted"))) {
             for (int i = h.size() - 1; i >= 0; i--) if (!Boolean.TRUE.equals(h.get(i).get("deleted"))) { cur = h.get(i); break; }
         }
-        out.println("## " + (str(cur, "title").isEmpty() ? "(untitled)" : str(cur, "title")) + "   [" + str(cur, "kind") + "]");
+        out.println("## " + (str(cur, "title").isEmpty() ? "(untitled)" : seen(str(cur, "title"))) + "   [" + str(cur, "kind") + "]");
         // how it is organised (2026-12-14): a favourite, its tags, archived (out of the lists, not deleted)
         if (Boolean.TRUE.equals(cur.get("fav"))) out.println("  favourite: yes");
         if (Boolean.TRUE.equals(cur.get("archived"))) out.println("  archived: yes");
@@ -296,20 +341,32 @@ public class Recover {
             Map<?, ?> m = (Map<?, ?>) f;
             field(out, String.valueOf(m.get("name")), String.valueOf(m.get("value")));
         }
+        // Anything else the entry holds (written by a later eusafe than this program knows): printed as it is,
+        // so that nothing in the vault is beyond the reach of the words and this file.
+        for (Map.Entry<String, Object> x : cur.entrySet()) {
+            if (KNOWN.contains(x.getKey()) || x.getValue() == null) continue;
+            String shown = String.valueOf(x.getValue());
+            if (!shown.isEmpty() && !shown.equals("[]") && !shown.equals("{}")) out.println("  (" + x.getKey() + "): " + shown);
+        }
         String notes = str(cur, "notes");
-        if (!notes.isEmpty()) { out.println("  notes:"); for (String l : notes.split("\n", -1)) out.println("    " + l); }
+        if (!notes.isEmpty()) { out.println("  notes:"); for (String l : notes.split("\n", -1)) out.println("    " + seen(l)); }
         if (history && h.size() > 1) {
             out.println("  older versions (oldest first):");
             for (int i = 0; i < h.size() - 1; i++) {
                 Map<String, Object> v = h.get(i);
                 out.println("    - " + new Date(num(v, "at")) + (Boolean.TRUE.equals(v.get("deleted")) ? " (deleted)" : "") +
-                    ": title=" + str(v, "title") + " user=" + str(v, "user") + " password=" + str(v, "password"));
+                    ": title=" + seen(str(v, "title")) + " user=" + seen(str(v, "user")) + " password=" + seen(str(v, "password")));
             }
         }
         out.println();
     }
 
-    static void field(PrintStream out, String name, String value) { if (!value.isEmpty()) out.println("  " + name + ": " + value); }
+    static void field(PrintStream out, String name, String value) { if (!value.isEmpty()) out.println("  " + seen(name) + ": " + seen(value)); }
+
+    /** What this terminal's letters can show (null: the output is a file, written as UTF-8, which shows everything). */
+    static java.nio.charset.CharsetEncoder shows;
+    static boolean lossy;
+    static String seen(String s) { if (shows != null && !shows.canEncode(s)) lossy = true; return s; }
 
     // ---- the phrase ---------------------------------------------------------
 

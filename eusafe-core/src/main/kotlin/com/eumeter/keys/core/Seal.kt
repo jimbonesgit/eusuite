@@ -28,7 +28,7 @@ object Seal {
         data class OtherKey(val keyId: String) : Opened
         /** A later format ("EL2" …) — written by a newer eusafe. */
         data class NewerFormat(val version: String) : Opened
-        /** Not a vault line at all (blank, a stray text line). */
+        /** A blank line. */
         data object NotALine : Opened
         /** The right key, but the line fails its check: damaged or cut off. */
         data object Damaged : Opened
@@ -71,13 +71,17 @@ object Seal {
     const val DRAFT = "ELD1"
 
     fun open(keys: VaultKeys, line: String): Opened {
-        val t = line.trim()
+        // (a byte-order mark some tool put at the head of the file is not part of its first line)
+        val t = line.trim().removePrefix("\uFEFF").trim()
         if (t.isEmpty()) return Opened.NotALine
         val parts = t.split(' ')
-        if (parts.size != 3) return if (t.startsWith("EL")) Opened.Damaged else Opened.NotALine
+        // A vault file holds sealed lines and nothing else: anything else that is not blank is damage, and is
+        // said. (Until 2026-12-14 a line that no longer began "EL" was passed over without a word: one wrong
+        // letter at its start, and a version was gone with nothing reported.)
+        if (parts.size != 3) return Opened.Damaged
         val (version, keyId, body) = parts
         if (version != VERSION) {
-            return if (Regex("EL[0-9]+").matches(version)) Opened.NewerFormat(version) else Opened.NotALine
+            return if (Regex("EL[0-9]+").matches(version)) Opened.NewerFormat(version) else Opened.Damaged
         }
         if (keyId != keys.keyId) return Opened.OtherKey(keyId)
         val raw = try { Base64.getDecoder().decode(body) } catch (_: IllegalArgumentException) { return Opened.Damaged }
@@ -96,6 +100,14 @@ object Seal {
     fun keyIdOf(line: String): String? {
         val parts = line.trim().split(' ')
         return if (parts.size == 3 && parts[0] == VERSION && parts[1].matches(Regex("[0-9a-f]{16}"))) parts[1] else null
+    }
+
+    /** The format number of a line written by a LATER format ("EL2 <keyId> <body>" → 2); null for this format's lines and for anything else. */
+    fun newerFormatOf(line: String): Int? {
+        val parts = line.trim().split(' ')
+        if (parts.size != 3 || !parts[1].matches(Regex("[0-9a-f]{16}"))) return null
+        val n = Regex("EL([0-9]{1,6})").matchEntire(parts[0])?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        return n.takeIf { it > Layout.FORMAT }
     }
 
     private fun aad(version: String, keyId: String) = "$version $keyId".toByteArray(Charsets.US_ASCII)

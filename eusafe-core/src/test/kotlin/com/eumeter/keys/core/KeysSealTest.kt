@@ -73,7 +73,7 @@ class KeysSealTest {
         assertEquals(Seal.Opened.OtherKey(a.keyId), Seal.open(b, line))
         assertEquals(Seal.Opened.NewerFormat("EL2"), Seal.open(a, line.replaceFirst("EL1", "EL2")))
         assertEquals(Seal.Opened.NotALine, Seal.open(a, ""))
-        assertEquals(Seal.Opened.NotALine, Seal.open(a, "hello there"))
+        assertEquals(Seal.Opened.Damaged, Seal.open(a, "hello there"))   // said, not passed over (2026-12-14)
     }
 
     @Test fun theKeyIdCannotBeMovedToAnotherLine() {

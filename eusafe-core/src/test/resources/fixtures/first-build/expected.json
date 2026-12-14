@@ -1,0 +1,116 @@
+{
+ "note": "the first build's entry shape, written by an independent implementation",
+ "words": "abandon math mimic master filter design carbon crystal rookie group knife wrap vehicle bird van hero harvest service toss enter equip truly march basic",
+ "keyId": "912125bcc4f3aaba",
+ "entries": [
+  {
+   "uid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "kind": "login",
+   "title": "Mail",
+   "user": "me@example.org",
+   "password": "p\"w\\2 ✓ é",
+   "notes": "",
+   "totp": "GEZDGNBVGY3TQOJQ",
+   "urls": [
+    "mail.example.org"
+   ],
+   "deleted": false,
+   "fields": [],
+   "fav": false,
+   "tags": [],
+   "archived": false,
+   "order": [
+    "phone00000000001:1",
+    "desk000000000002:1"
+   ]
+  },
+  {
+   "uid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+   "kind": "note",
+   "title": "Old note",
+   "user": "",
+   "password": "",
+   "notes": "line one\nline two",
+   "totp": "",
+   "urls": [],
+   "deleted": true,
+   "fields": [],
+   "fav": false,
+   "tags": [],
+   "archived": false,
+   "order": [
+    "phone00000000001:2",
+    "phone00000000001:3"
+   ]
+  },
+  {
+   "uid": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+   "kind": "login",
+   "title": "Bank",
+   "user": "acct 42",
+   "password": "from the desk",
+   "notes": "ask for Ms. K",
+   "totp": "",
+   "urls": [
+    "https://bank.example.com/login",
+    "androidapp://com.example.bank"
+   ],
+   "deleted": false,
+   "fields": [
+    [
+     "PIN",
+     "4821",
+     true
+    ],
+    [
+     "Branch",
+     "Main St",
+     false
+    ]
+   ],
+   "fav": false,
+   "tags": [],
+   "archived": false,
+   "order": [
+    "desk000000000002:2"
+   ]
+  },
+  {
+   "uid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+   "kind": "login",
+   "title": "Tie",
+   "user": "u",
+   "password": "from the phone",
+   "notes": "",
+   "totp": "",
+   "urls": [],
+   "deleted": false,
+   "fields": [],
+   "fav": false,
+   "tags": [],
+   "archived": false,
+   "order": [
+    "desk000000000002:3",
+    "phone00000000001:4"
+   ]
+  },
+  {
+   "uid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+   "kind": "note",
+   "title": "Written while two copies disagreed",
+   "user": "",
+   "password": "",
+   "notes": "kept",
+   "totp": "",
+   "urls": [],
+   "deleted": false,
+   "fields": [],
+   "fav": false,
+   "tags": [],
+   "archived": false,
+   "order": [
+    "desk000000000002:4"
+   ]
+  }
+ ]
+}

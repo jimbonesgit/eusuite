@@ -98,6 +98,8 @@ interface VaultFolder {
     fun writeVault(name: String, text: String)
     /** Remove a [writeText] file (a missing one is fine). */
     fun deleteText(name: String) = writeText(name, "")
+    /** Remove a vault file that holds nothing ([VaultSession]'s own file after a first save that was cut short). */
+    fun deleteVault(name: String) = writeVault(name, "")
     /** Add one line, durably. */
     fun appendVault(name: String, line: String) = appendVaultLines(name, listOf(line))
 
@@ -125,6 +127,8 @@ class FileFolder(val root: File, override val label: String = root.path) : Vault
     override fun readVault(name: String): String? = File(vaultDir, name).takeIf { it.isFile }?.readText()
 
     override fun writeVault(name: String, text: String) { vaultDir.mkdirs(); atomicWrite(File(vaultDir, name), text) }
+
+    override fun deleteVault(name: String) { File(vaultDir, name).delete() }
 
     /** Appended and flushed to the disk; a torn last line gets its newline first (eu-common's SafeFile). */
     override fun appendVaultLines(name: String, lines: List<String>) {
@@ -174,20 +178,33 @@ class VaultState(
 object VaultReader {
     /** Opens every line of every file; skips (and reports) what it can't read. */
     fun read(keys: VaultKeys, files: List<Pair<String, String>>): VaultState {
-        val byIdentity = LinkedHashMap<String, EntryVersion>()
+        // Every version read, by its identity (uid/writer/sequence). One identity is one version, seen through
+        // as many files as hold it; more than one only in the case below.
+        val byIdentity = LinkedHashMap<String, MutableList<EntryVersion>>()
         val problems = ArrayList<String>()
         for ((name, text) in files) {
-            var damaged = 0; var unparsable = 0; var newer = 0; var clash = 0
+            var damaged = 0; var unparsable = 0; var newer = 0; var clash = 0; var empty = false
             val otherKeys = sortedSetOf<String>()
+            if (text.isEmpty()) empty = true
             for (line in text.lineSequence()) {
                 when (val o = Seal.open(keys, line)) {
                     is Seal.Opened.Ok -> {
-                        val v = runCatching { EntryVersion(JSONObject(String(o.plain, Charsets.UTF_8)), name) }.getOrNull()
+                        val sealed = line.trim().removePrefix("\uFEFF").trim()
+                        val v = runCatching { EntryVersion(JSONObject(String(o.plain, Charsets.UTF_8)), name, sealed) }.getOrNull()
                         o.plain.fill(0)
                         if (v == null || !v.isValid) { unparsable++; continue }
-                        val seen = byIdentity[v.identity]
-                        if (seen == null) byIdentity[v.identity] = v
-                        else if (seen.json.toString() != v.json.toString()) clash++
+                        val known = byIdentity.getOrPut(v.identity) { ArrayList(1) }
+                        if (known.isEmpty()) { known += v; continue }
+                        if (known.any { it.line == sealed }) continue
+                        // The same identity on another line. With the same content it is the same version sealed
+                        // twice: one is kept, and which one must not depend on the order the files were read in
+                        // (the line that sorts first). With OTHER content, a device wrote on after losing the end
+                        // of its own file: BOTH are kept as versions, so nothing either wrote is lost, and they are
+                        // put in order by their lines ([EntryVersion.ORDER]), the same on every device.
+                        val content = canon(v.json)
+                        val same = known.indexOfFirst { canon(it.json) == content }
+                        if (same >= 0) { if (sealed < known[same].line) known[same] = v }
+                        else { known += v; clash++ }
                     }
                     is Seal.Opened.OtherKey -> otherKeys += o.keyId
                     is Seal.Opened.NewerFormat -> newer++
@@ -200,11 +217,13 @@ object VaultReader {
                 if (unparsable > 0) add("$unparsable line${s(unparsable)} unreadable inside")
                 if (newer > 0) add("$newer line${s(newer)} from a newer eusafe")
                 if (otherKeys.isNotEmpty()) add("lines from another phrase (${otherKeys.joinToString()})")
-                if (clash > 0) add("$clash version${s(clash)} that disagree with another copy (the first copy was kept)")
+                if (clash > 0) add("$clash version${s(clash)} numbered like another that says something else (both are kept in the entry's history)")
+                // A vault file is never written empty: one that is has lost what it held.
+                if (empty) add("the file is empty")
             }
             if (bits.isNotEmpty()) problems += "$name: " + bits.joinToString(", ")
         }
-        val versions = byIdentity.values
+        val versions = byIdentity.values.flatten()
         val entries = versions.groupBy { it.uid }
             .map { (uid, vs) -> EntryHistory(uid, vs.sortedWith(EntryVersion.ORDER)) }
             .sortedWith(compareBy({ it.current.title.lowercase() }, { it.uid }))
@@ -213,6 +232,15 @@ object VaultReader {
     }
 
     private fun s(n: Int) = if (n == 1) "" else "s"
+
+    /** One text for one content, whatever order its keys were written in (org.json keeps no order of its own). */
+    internal fun canon(v: Any?): String = when (v) {
+        null, JSONObject.NULL -> "null"
+        is JSONObject -> v.keys().asSequence().toList().sorted().joinToString(",", "{", "}") { JSONObject.quote(it) + ":" + canon(v.opt(it)) }
+        is org.json.JSONArray -> (0 until v.length()).joinToString(",", "[", "]") { canon(v.opt(it)) }
+        is String -> JSONObject.quote(v)
+        else -> v.toString()
+    }
 }
 
 /**
@@ -265,6 +293,7 @@ class VaultSession(
         local.readText(Layout.HEADER).let(Layout::parseHeader)?.let { h ->
             if (h.format > Layout.FORMAT) { folderStatus = FolderStatus.Newer(h.format); state = readLocal(); return }
         }
+        dropTornTail()
         if (folder != null) {
             try {
                 val header = Layout.parseHeader(folder.readText(Layout.HEADER))
@@ -273,8 +302,13 @@ class VaultSession(
                 val foreignOnly = if (header?.keyId != null) null else
                     folder.vaultFiles().flatMap { n -> folder.readVault(n).orEmpty().lineSequence().mapNotNull(Seal::keyIdOf).toList() }
                         .toSet().takeIf { it.isNotEmpty() && keys.keyId !in it }
+                // No header to say the format, and lines of a later one ("EL2 …"): a newer eusafe's vault whose
+                // header was lost. Nothing is written there (a header of ours would call it format 1).
+                val newerLines = if (header != null) null else
+                    folder.vaultFiles().flatMap { n -> folder.readVault(n).orEmpty().lineSequence().mapNotNull(Seal::newerFormatOf).toList() }.maxOrNull()
                 when {
                     header != null && header.format > Layout.FORMAT -> folderStatus = FolderStatus.Newer(header.format)
+                    newerLines != null -> folderStatus = FolderStatus.Newer(newerLines)
                     header?.keyId != null && header.keyId != keys.keyId -> folderStatus = FolderStatus.OtherVault(header.keyId)
                     foreignOnly != null -> folderStatus = FolderStatus.OtherVault(foreignOnly.first())
                     else -> {
@@ -283,17 +317,32 @@ class VaultSession(
                         }
                         if (folder.readText(Layout.README) == null) folder.writeText(Layout.README, Layout.README_TEXT)
                         val names = (local.vaultFiles() + folder.vaultFiles()).toSortedSet()
+                        val held = LinkedHashSet<String>(); val inFolder = HashSet<String>()
                         for (name in names) {
                             val mine = local.readVault(name)
                             val theirs = folder.readVault(name)
                             val both = union(mine, theirs)
-                            if (both != mine.orEmpty()) local.writeVault(name, both)
+                            // (a file that is in the folder and empty is taken as it is: the reader then says so)
+                            if (both != mine.orEmpty() || (mine == null && name != own)) local.writeVault(name, both)
+                            for (l in both.lineSequence()) if (l.isNotBlank()) held += l.trim()
+                            for (l in (if (name == own || theirs == null) both else theirs).lineSequence()) if (l.isNotBlank()) inFolder += l.trim()
                             if (name == own && both != theirs.orEmpty()) folder.writeVault(own, both)
                             // Another device's file MISSING from the folder (deleted
                             // there, or lost by a sync tool) is put back from this
                             // copy, so the folder alone stays enough to recover.
                             // Only ever when absent: a present one is its owner's.
                             if (name != own && theirs == null && both.isNotEmpty()) folder.writeVault(name, both)
+                        }
+                        // Lines of ANOTHER device's file that this device holds and the folder holds nowhere: its
+                        // file there was cut short, or an older copy of it was put back (by a sync tool, or by its
+                        // owner after losing the end of its own copy). That file is its owner's to write, and the
+                        // owner may never have these lines again; so they are carried in this device's own file,
+                        // where every device reads them like any other line. Without this the folder alone is not
+                        // the whole vault, and two devices can hold different histories for good.
+                        val carry = held.filter { it !in inFolder && Seal.open(keys, it) is Seal.Opened.Ok }
+                        if (carry.isNotEmpty()) {
+                            local.appendVaultLines(own, carry)
+                            folder.writeVault(own, local.readVault(own).orEmpty())
                         }
                         folderStatus = FolderStatus.Ok(clock())
                     }
@@ -308,12 +357,12 @@ class VaultSession(
     }
 
     /** Save a new version; returns the entry's uid. [draft] null = keep content (delete/undelete). */
-    fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false, marks: Marks? = null): String {
+    fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false, marks: Marks? = null, restoring: EntryVersion? = null): String {
         check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
         val id = uid ?: newUid()
         val previous = state.entry(id)?.current
         val seq = (state.maxSeq[deviceId] ?: 0L) + 1
-        val json = Edits.next(previous, id, deviceId, seq, clock(), draft, deleted, marks)
+        val json = Edits.next(previous, id, deviceId, seq, clock(), draft, deleted, marks, restoring)
         val bytes = json.toString().toByteArray(Charsets.UTF_8)
         val line = Seal.seal(keys, bytes, random)
         bytes.fill(0)
@@ -383,7 +432,7 @@ class VaultSession(
     fun undelete(uid: String) { save(uid, null, deleted = false) }
 
     /** Make an old version the current one again (a new version with its content). */
-    fun restore(version: EntryVersion) { save(version.uid, EntryDraft.of(version), deleted = false) }
+    fun restore(version: EntryVersion) { save(version.uid, EntryDraft.of(version), deleted = false, restoring = version) }
 
     fun lock() { keys.wipe(); state = VaultState.EMPTY }
 
@@ -417,6 +466,27 @@ class VaultSession(
         }
     }
 
+    /**
+     * What a save that was cut short left at the end of this device's own file: a last line with no line break
+     * after it that does not open. An append writes the line and its break in one go, so such a tail is by
+     * construction a write that never finished; it says nothing, and left in place it would be reported as a
+     * damaged line for ever. Only that is taken off (in one safe write): a whole last line that merely lacks
+     * its break stays, and so does everything that ends in a break, damaged or not.
+     */
+    private fun dropTornTail() {
+        val text = local.readVault(own) ?: return
+        // (made and never written to: the first save of all, ended before its first byte)
+        if (text.isEmpty()) { runCatching { local.deleteVault(own) }; return }
+        if (text.endsWith("\n")) return
+        val tail = text.substringAfterLast('\n')
+        val o = Seal.open(keys, tail)
+        if (o is Seal.Opened.Ok) { o.plain.fill(0); return }
+        if (o != Seal.Opened.Damaged && o != Seal.Opened.NotALine) return
+        val rest = text.substring(0, text.length - tail.length)
+        runCatching { if (rest.isEmpty()) local.deleteVault(own) else local.writeVault(own, rest) }
+    }
+
+    /** What the last [refresh] found wrong with the folder's copies (not with this device's own): said beside the reader's problems. */
     private fun readLocal(): VaultState =
         VaultReader.read(keys, local.vaultFiles().map { it to local.readVault(it).orEmpty() })
 

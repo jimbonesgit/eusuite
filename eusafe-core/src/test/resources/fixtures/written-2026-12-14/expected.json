@@ -1,0 +1,493 @@
+{
+ "note": "written by eusafe-core as it stood on 2026-12-14: every kind, marks, a deleted and an archived entry, a held password, a site's settings, an import with its history, two devices",
+ "entries": [
+  {
+   "totp": "",
+   "notes": "",
+   "kind": "login",
+   "title": "Brought in",
+   "tags": [],
+   "uid": "imp-ec31682fde561917952ff78a7a8adeff",
+   "archived": false,
+   "password": "third",
+   "urls": ["https://in.example.com"],
+   "deleted": false,
+   "fav": false,
+   "fields": [],
+   "user": "me",
+   "order": [
+    "desk000000000002:2",
+    "desk000000000002:3",
+    "desk000000000002:4"
+   ]
+  },
+  {
+   "totp": "",
+   "notes": "bank Notes\nsecond line",
+   "kind": "bank",
+   "title": "My Bank account",
+   "tags": [],
+   "uid": "c7017c84757c2349c6649ea152915153",
+   "archived": false,
+   "password": "",
+   "urls": [],
+   "deleted": false,
+   "fav": false,
+   "fields": [
+    [
+     "Bank",
+     "bank Bank ✓",
+     false
+    ],
+    [
+     "Account holder",
+     "bank Account holder ✓",
+     false
+    ],
+    [
+     "IBAN or account number",
+     "4111111111111111",
+     false
+    ],
+    [
+     "BIC or sort code",
+     "bank BIC or sort code ✓",
+     false
+    ],
+    [
+     "PIN",
+     "bank PIN ✓",
+     true
+    ]
+   ],
+   "user": "",
+   "order": ["phone00000000001:4"]
+  },
+  {
+   "totp": "",
+   "notes": "document Notes\nsecond line",
+   "kind": "document",
+   "title": "My Document or ID",
+   "tags": [],
+   "uid": "5a6c3d06ad3906744be041d64766e30b",
+   "archived": false,
+   "password": "",
+   "urls": [],
+   "deleted": false,
+   "fav": false,
+   "fields": [
+    [
+     "Document",
+     "Passport",
+     false
+    ],
+    [
+     "Number",
+     "document Number ✓",
+     false
+    ],
+    [
+     "Name on it",
+     "document Name on it ✓",
+     false
+    ],
+    [
+     "Issuing country",
+     "document Issuing country ✓",
+     false
+    ],
+    [
+     "Issuing authority",
+     "document Issuing authority ✓",
+     false
+    ],
+    [
+     "Issued",
+     "2031-04-30",
+     false
+    ],
+    [
+     "Expires",
+     "2031-04-30",
+     false
+    ]
+   ],
+   "user": "",
+   "order": ["phone00000000001:6"]
+  },
+  {
+   "totp": "",
+   "notes": "identity Notes\nsecond line",
+   "kind": "identity",
+   "title": "My Identity",
+   "tags": [],
+   "uid": "a73468eb28a9e9f8eb5417584ecb169c",
+   "archived": false,
+   "password": "",
+   "urls": [],
+   "deleted": false,
+   "fav": false,
+   "fields": [
+    [
+     "First names",
+     "identity First names ✓",
+     false
+    ],
+    [
+     "Last name",
+     "identity Last name ✓",
+     false
+    ],
+    [
+     "Birthday",
+     "2031-04-30",
+     false
+    ],
+    [
+     "Address line 1",
+     "identity Address line 1 ✓",
+     false
+    ],
+    [
+     "Address line 2",
+     "identity Address line 2 ✓",
+     false
+    ],
+    [
+     "City",
+     "identity City ✓",
+     false
+    ],
+    [
+     "Postcode",
+     "identity Postcode ✓",
+     false
+    ],
+    [
+     "Country",
+     "identity Country ✓",
+     false
+    ],
+    [
+     "Phone",
+     "identity Phone ✓",
+     false
+    ],
+    [
+     "Email",
+     "identity Email ✓",
+     false
+    ]
+   ],
+   "user": "",
+   "order": ["phone00000000001:5"]
+  },
+  {
+   "totp": "GEZDGNBVGY3TQOJQ",
+   "notes": "login Notes\nsecond line",
+   "kind": "login",
+   "title": "My Login",
+   "tags": [],
+   "uid": "ec2aacece3e8abc0bc8d3a1d75eb0adb",
+   "archived": false,
+   "password": "login Password ✓",
+   "urls": ["https://login.example.org"],
+   "deleted": false,
+   "fav": false,
+   "fields": [],
+   "user": "login Username ✓",
+   "order": [
+    "phone00000000001:1",
+    "phone00000000001:15",
+    "phone00000000001:18"
+   ]
+  },
+  {
+   "totp": "",
+   "notes": "membership Notes\nsecond line",
+   "kind": "membership",
+   "title": "My Membership",
+   "tags": [],
+   "uid": "86e85957e3a1589bc407506edbc55c66",
+   "archived": false,
+   "password": "",
+   "urls": [],
+   "deleted": true,
+   "fav": false,
+   "fields": [
+    [
+     "Organisation",
+     "membership Organisation ✓",
+     false
+    ],
+    [
+     "Member number",
+     "membership Member number ✓",
+     false
+    ],
+    [
+     "PIN",
+     "membership PIN ✓",
+     true
+    ],
+    [
+     "Expires",
+     "2031-04-30",
+     false
+    ]
+   ],
+   "user": "",
+   "order": [
+    "phone00000000001:9",
+    "phone00000000001:14"
+   ]
+  },
+  {
+   "totp": "",
+   "notes": "edited on the desk\nsecond line",
+   "kind": "note",
+   "title": "My Other secret",
+   "tags": [],
+   "uid": "423a2ab74f244cc20659c6131ae9b560",
+   "archived": false,
+   "password": "",
+   "urls": [],
+   "deleted": false,
+   "fav": false,
+   "fields": [],
+   "user": "",
+   "order": [
+    "phone00000000001:11",
+    "desk000000000002:1"
+   ]
+  },
+  {
+   "totp": "",
+   "notes": "password Notes\nsecond line",
+   "kind": "password",
+   "title": "My Password",
+   "tags": [],
+   "uid": "27cb539f360171a3bb3b9ca487520fdd",
+   "archived": false,
+   "password": "password Password ✓",
+   "urls": [],
+   "deleted": false,
+   "fav": false,
+   "fields": [],
+   "user": "",
+   "order": ["phone00000000001:10"]
+  },
+  {
+   "totp": "",
+   "notes": "card Notes\nsecond line",
+   "kind": "card",
+   "title": "My Payment card",
+   "tags": [
+    "travel",
+    "work"
+   ],
+   "uid": "48f6994704997798202c0a28c6e532aa",
+   "archived": false,
+   "password": "",
+   "urls": [],
+   "deleted": false,
+   "fav": true,
+   "fields": [
+    [
+     "Cardholder",
+     "card Cardholder ✓",
+     false
+    ],
+    [
+     "Card number",
+     "4111111111111111",
+     true
+    ],
+    [
+     "Expires",
+     "04/31",
+     false
+    ],
+    [
+     "Security code",
+     "card Security code ✓",
+     true
+    ],
+    [
+     "PIN",
+     "card PIN ✓",
+     true
+    ],
+    [
+     "Issuer",
+     "card Issuer ✓",
+     false
+    ]
+   ],
+   "user": "",
+   "order": [
+    "phone00000000001:3",
+    "phone00000000001:12"
+   ]
+  },
+  {
+   "totp": "",
+   "notes": "server Notes\nsecond line",
+   "kind": "server",
+   "title": "My Server",
+   "tags": [],
+   "uid": "45d4054165ead33231e0199224bcdda7",
+   "archived": true,
+   "password": "server Password ✓",
+   "urls": [],
+   "deleted": false,
+   "fav": false,
+   "fields": [
+    [
+     "Host",
+     "server Host ✓",
+     false
+    ],
+    [
+     "Port",
+     "server Port ✓",
+     false
+    ],
+    [
+     "Private key",
+     "server Private key\nsecond line",
+     true
+    ]
+   ],
+   "user": "server User ✓",
+   "order": [
+    "phone00000000001:7",
+    "phone00000000001:13"
+   ]
+  },
+  {
+   "totp": "",
+   "notes": "licence Notes\nsecond line",
+   "kind": "licence",
+   "title": "My Software licence",
+   "tags": [],
+   "uid": "119cc9577410032f5dee7fb85514375e",
+   "archived": false,
+   "password": "",
+   "urls": [],
+   "deleted": false,
+   "fav": false,
+   "fields": [
+    [
+     "Product",
+     "licence Product ✓",
+     false
+    ],
+    [
+     "Licence key",
+     "licence Licence key ✓",
+     true
+    ],
+    [
+     "Registered to",
+     "licence Registered to ✓",
+     false
+    ],
+    [
+     "Bought",
+     "2031-04-30",
+     false
+    ]
+   ],
+   "user": "",
+   "order": ["phone00000000001:8"]
+  },
+  {
+   "totp": "",
+   "notes": "wifi Notes\nsecond line",
+   "kind": "wifi",
+   "title": "My Wi-Fi network",
+   "tags": [],
+   "uid": "2daf3d6d53f5b1165eb36a2537cb856c",
+   "archived": false,
+   "password": "wifi Password ✓",
+   "urls": [],
+   "deleted": false,
+   "fav": false,
+   "fields": [
+    [
+     "Network name",
+     "wifi Network name ✓",
+     false
+    ],
+    [
+     "Security",
+     "WPA",
+     false
+    ],
+    [
+     "Hidden network",
+     "yes",
+     false
+    ]
+   ],
+   "user": "",
+   "order": ["phone00000000001:2"]
+  },
+  {
+   "totp": "",
+   "notes": "",
+   "kind": "site",
+   "title": "Passwords for shop.example.com",
+   "tags": [],
+   "uid": "site-b4981fa592968d8b86c6f8c97bbc3116",
+   "archived": false,
+   "password": "",
+   "urls": ["https://shop.example.com"],
+   "deleted": false,
+   "fav": false,
+   "fields": [
+    [
+     "length",
+     "18",
+     false
+    ],
+    [
+     "capitals",
+     "yes",
+     false
+    ],
+    [
+     "digits",
+     "yes",
+     false
+    ],
+    [
+     "symbols",
+     "no",
+     false
+    ]
+   ],
+   "user": "",
+   "order": ["phone00000000001:17"]
+  },
+  {
+   "totp": "",
+   "notes": "",
+   "kind": "made",
+   "title": "shop.example.com",
+   "tags": [],
+   "uid": "ae07781a342492f31d3d4a9c370f48f4",
+   "archived": false,
+   "password": "made-for-the-shop-1",
+   "urls": ["https://shop.example.com"],
+   "deleted": false,
+   "fav": false,
+   "fields": [],
+   "user": "",
+   "order": ["phone00000000001:16"]
+  }
+ ],
+ "words": "pass artist pottery enable foil fatigue pencil crystal produce grace hill garage arch sun solution note repeat saddle common install rookie gain wife theme",
+ "keyId": "294a6aa28fe89890"
+}

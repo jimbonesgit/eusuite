@@ -694,7 +694,7 @@ class LockModel(
             val lower = name.lowercase()
             if (lower.endsWith(".1pux") || lower.endsWith(".zip")) com.eumeter.keys.core.Import.read(name, open)
             else {
-                val text = open().use { it.readBytes().toString(Charsets.UTF_8) }
+                val text = com.eumeter.keys.core.Import.text(open)   // bounded: a file that is no export is refused, not read till memory runs out
                 // eusafe's own encrypted export: its passphrase is asked for first (openImport).
                 if (com.eumeter.keys.core.Export.isSealed(text)) { importSealed = text; null } else com.eumeter.keys.core.Import.csv(text)
             }

@@ -7,6 +7,7 @@ package com.eumeter.keys.core
  *  - a web page matches an entry whose address has the same host, or where one
  *    host is a subdomain of the other (login.bank.com ↔ bank.com); the shorter
  *    host must have at least two labels, so "com" or "co.uk" never match;
+ *  - a number address (192.168.0.1) matches only itself;
  *  - an app matches an entry carrying "androidapp://<its package>";
  *  - in a browser only the page counts, never the browser's own package.
  */
@@ -22,6 +23,9 @@ object Matching {
     fun matchesUrl(url: String, webDomain: String?, packageName: String?): Boolean {
         val domain = webDomain?.let { Import.hostOf(it) }
         if (domain != null) return Import.hostOf(url)?.let { sameSite(it, domain) } == true
+        // A page whose address gives no host eusafe can match by ("localhost", an address in brackets): nothing
+        // matches. It never falls through to the browser's own app id: in a browser only the page counts.
+        if (!webDomain.isNullOrBlank()) return false
         val pkg = packageName?.takeIf { it.isNotBlank() } ?: return false
         return url.trim().equals(appRef(pkg), ignoreCase = true)
     }
@@ -29,9 +33,13 @@ object Matching {
     fun sameSite(a: String, b: String): Boolean {
         val x = a.lowercase().removePrefix("www."); val y = b.lowercase().removePrefix("www.")
         if (x == y) return true
+        // A number address is one machine, never a family of names: "0.1" is no parent of "192.168.0.1".
+        if (isNumbers(x) || isNumbers(y)) return false
         val (shorter, longer) = if (x.length <= y.length) x to y else y to x
         return shorter.count { it == '.' } >= 1 && !TWO_LEVEL_SUFFIX.contains(shorter) && longer.endsWith(".$shorter")
     }
+
+    private fun isNumbers(h: String) = h.all { it.isDigit() || it == '.' }
 
     /** The logins for this site/app first, then every other login (for "pick another"). Never another kind, never an archived one. */
     fun split(state: VaultState, webDomain: String?, packageName: String?): Pair<List<EntryHistory>, List<EntryHistory>> =

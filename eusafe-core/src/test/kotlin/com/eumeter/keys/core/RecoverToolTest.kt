@@ -24,7 +24,9 @@ class RecoverToolTest {
 
     private fun recover(folder: File, typed: String, vararg extra: String): Run {
         val java = File(System.getProperty("java.home"), "bin/java").path
-        val p = ProcessBuilder(listOf(java, tool.path, folder.path) + extra).start()
+        // an empty environment, and a home and working folder that hold nothing: a JDK and the one file are all it has
+        val home = tmp.newFolder()
+        val p = ProcessBuilder(listOf(java, tool.path, folder.absolutePath) + extra).directory(home).also { it.environment().clear(); it.environment()["HOME"] = home.path }.start()
         p.outputStream.use { it.write((typed + "\n").toByteArray()) }
         assertTrue("Recover.java timed out", p.waitFor(120, TimeUnit.SECONDS))
         return Run(p.exitValue(), p.inputStream.bufferedReader().readText(), p.errorStream.bufferedReader().readText())

@@ -1,0 +1,138 @@
+{
+ "note": "format 1 with a kind and keys this eusafe does not know, written by an independent implementation",
+ "words": "abandon math mimic master filter design carbon crystal rookie group knife wrap vehicle bird van hero harvest service toss enter equip truly march basic",
+ "keyId": "912125bcc4f3aaba",
+ "entries": [
+  {
+   "uid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+   "kind": "passkey",
+   "title": "Example passkey",
+   "user": "me",
+   "password": "",
+   "notes": "",
+   "totp": "",
+   "urls": [
+    "https://example.org"
+   ],
+   "deleted": false,
+   "fields": [],
+   "fav": true,
+   "tags": [
+    "work"
+   ],
+   "archived": false,
+   "order": [
+    "phone00000000001:1"
+   ],
+   "raw": {
+    "v": 2,
+    "uid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+    "dev": "phone00000000001",
+    "seq": 1,
+    "at": 1731700000010,
+    "deleted": false,
+    "kind": "passkey",
+    "title": "Example passkey",
+    "user": "me",
+    "password": "",
+    "urls": [
+     "https://example.org"
+    ],
+    "notes": "",
+    "totp": "",
+    "fields": [],
+    "fav": true,
+    "tags": [
+     "work"
+    ],
+    "archived": false,
+    "passkey": {
+     "rp": "example.org",
+     "cred": "AAECAwQ=",
+     "counter": 7,
+     "alg": [
+      -7,
+      -257
+     ]
+    },
+    "shared": [
+     {
+      "with": "someone",
+      "can": "read"
+     }
+    ]
+   }
+  },
+  {
+   "uid": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+   "kind": "login",
+   "title": "Shop",
+   "user": "me",
+   "password": "shop pw",
+   "notes": "",
+   "totp": "",
+   "urls": [
+    "https://shop.example.com"
+   ],
+   "deleted": false,
+   "fields": [
+    [
+     "Member since",
+     "2031-04-30",
+     false
+    ],
+    [
+     "Answer",
+     "blue",
+     true
+    ]
+   ],
+   "fav": false,
+   "tags": [],
+   "archived": false,
+   "order": [
+    "phone00000000001:2"
+   ],
+   "raw": {
+    "v": 1,
+    "uid": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+    "dev": "phone00000000001",
+    "seq": 2,
+    "at": 1731700000020,
+    "deleted": false,
+    "kind": "login",
+    "title": "Shop",
+    "user": "me",
+    "password": "shop pw",
+    "urls": [
+     "https://shop.example.com"
+    ],
+    "notes": "",
+    "totp": "",
+    "fav": false,
+    "tags": [],
+    "archived": false,
+    "strength": 4,
+    "seen": {
+     "last": 1731700000000,
+     "count": 3
+    },
+    "fields": [
+     {
+      "name": "Member since",
+      "value": "2031-04-30",
+      "hidden": false,
+      "type": "date",
+      "order": 2
+     },
+     {
+      "name": "Answer",
+      "value": "blue",
+      "hidden": true,
+      "type": "text"
+     }
+    ]
+   }
+  }
+ ]
+}

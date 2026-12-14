@@ -37,7 +37,7 @@ class ParkedEditorTest {
         val s = session(e)
         val line = s.sealDraft(ParkedEditor(null, draft, 1))
         assertNull(session().openDraft(line))                           // another vault
-        assertEquals(Seal.Opened.NotALine, Seal.open(VaultKeys.of(e), line))   // the vault reader never takes it for an entry
+        assertEquals(Seal.Opened.Damaged, Seal.open(VaultKeys.of(e), line))   // the vault reader never takes it for an entry (and says a line is wrong, where it used to pass over it)
         // The same bytes relabelled as a vault line fail their check: the tag is in the associated data.
         assertEquals(Seal.Opened.Damaged, Seal.open(VaultKeys.of(e), line.replaceFirst(Seal.DRAFT, Seal.VERSION)))
         // …and a vault line is never taken for a draft.

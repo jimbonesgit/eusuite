@@ -23,7 +23,12 @@ import org.json.JSONObject
  * eusafe doesn't know are kept in [json] and carried into the next version,
  * so an older eusafe never strips what a newer one wrote.
  */
-class EntryVersion(val json: JSONObject, val source: String) {
+class EntryVersion(
+    val json: JSONObject,
+    val source: String,
+    /** The sealed line this was read from ("" for one not read from a file): the last word in [ORDER]. */
+    val line: String = "",
+) {
     val uid: String = json.optString("uid")
     val dev: String = json.optString("dev")
     val seq: Long = json.optLong("seq", -1)
@@ -66,8 +71,12 @@ class EntryVersion(val json: JSONObject, val source: String) {
         /** How passwords are made for one site, as the person last set it there ([SiteMemory]). Never a secret. */
         const val KIND_SITE = "site"
 
-        /** Newest last: by time, then writer, then sequence — a total order every device agrees on. */
-        val ORDER: Comparator<EntryVersion> = compareBy<EntryVersion>({ it.at }, { it.dev }, { it.seq })
+        /**
+         * Newest last: by time, then writer, then sequence — a total order every device agrees on. Two versions
+         * that agree in all three (one writer numbered two different versions alike, [VaultReader]) are told apart
+         * by their sealed lines, which every device holds letter for letter.
+         */
+        val ORDER: Comparator<EntryVersion> = compareBy<EntryVersion>({ it.at }, { it.dev }, { it.seq }, { it.line })
     }
 }
 
@@ -121,13 +130,17 @@ object Edits {
         deleted: Boolean,
         /** Null: as the version before had them. */
         marks: Marks? = null,
+        /** The older version being put back, if this is that: its extra fields give their unknown keys first. */
+        restoring: EntryVersion? = null,
     ): JSONObject {
         val o = previous?.json?.let { JSONObject(it.toString()) } ?: JSONObject()
-        o.put("v", EntryVersion.FORMAT)
+        // (an entry a later eusafe wrote keeps its number: what is carried unread is still that eusafe's)
+        o.put("v", maxOf(EntryVersion.FORMAT, o.optInt("v", 0)))
         o.put("uid", uid)
         o.put("dev", deviceId)
         o.put("seq", seq)
-        o.put("at", maxOf(now, (previous?.at ?: 0L) + 1))
+        // (a time at the very end of the range has no "+1": it stays there rather than wrapping round to the past)
+        o.put("at", maxOf(now, (previous?.at ?: 0L).let { if (it == Long.MAX_VALUE) it else it + 1 }))
         o.put("deleted", deleted)
         if (draft != null) {
             val draft = draft.normalized()
@@ -138,8 +151,14 @@ object Edits {
             o.put("urls", JSONArray(draft.urls))
             o.put("notes", draft.notes)
             o.put("totp", draft.totp)
-            o.put("fields", JSONArray(draft.fields.map {
-                JSONObject().put("name", it.name).put("value", it.value).put("hidden", it.hidden)
+            // An extra field starts from the field of that name the version before had (the one in the same
+            // place first), so a key inside it that this eusafe does not know is carried like any other.
+            val before = listOfNotNull(restoring, previous).flatMap { v -> v.json.optJSONArray("fields")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty() }
+            val unused = before.toMutableList()
+            o.put("fields", JSONArray(draft.fields.mapIndexed { i, f ->
+                val old = (before.getOrNull(i)?.takeIf { it.optString("name") == f.name && it in unused } ?: unused.firstOrNull { it.optString("name") == f.name })
+                    ?.also { unused.remove(it) }
+                (old?.let { JSONObject(it.toString()) } ?: JSONObject()).put("name", f.name).put("value", f.value).put("hidden", f.hidden)
             }))
         }
         if (marks != null) {

@@ -27,4 +27,10 @@ dependencies {
 
 tasks.test {
     inputs.file("recovery/Recover.java")
+    // The hardening suite (docs/EUSAFE.md §14.3): its property and fuzz tests run a few seconds each by default.
+    // EUSAFE_SOAK=<seconds> gives each of them that long instead; EUSAFE_SEED=<n> starts them at that seed (a
+    // failure prints the seed that reproduces it).
+    systemProperty("eusafe.soak", System.getenv("EUSAFE_SOAK") ?: "")
+    systemProperty("eusafe.seed", System.getenv("EUSAFE_SEED") ?: "")
+    maxHeapSize = "1g"
 }

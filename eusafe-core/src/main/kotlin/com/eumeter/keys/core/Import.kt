@@ -54,8 +54,30 @@ object Import {
         val lower = fileName.lowercase()
         return when {
             lower.endsWith(".1pux") || lower.endsWith(".zip") -> onePux(open)
-            else -> csv(open().use { it.readBytes().toString(Charsets.UTF_8) })
+            else -> csv(text(open))
         }
+    }
+
+    /**
+     * The most of a file that is read: far above any real export (a 1Password export of thousands of items is a
+     * few megabytes), and what keeps a file that is something else (or a small ZIP that unpacks to gigabytes)
+     * from being read until memory runs out.
+     */
+    const val MAX_BYTES = 64 * 1024 * 1024
+
+    /** The whole of a chosen file as text; a file over [MAX_BYTES] is refused in words. */
+    fun text(open: () -> InputStream): String = open().use { bounded(it).toString(Charsets.UTF_8) }
+
+    internal fun bounded(input: InputStream, max: Int = MAX_BYTES): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            require(out.size() + n <= max) { "this file is too large to be a password export (over ${max / (1024 * 1024)} MB)" }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     // ---- 1Password (.1pux) ------------------------------------------------------
@@ -78,10 +100,12 @@ object Import {
         var data: String? = null
         var files = 0
         ZipInputStream(open()).use { zip ->
+            var entries = 0
             while (true) {
                 val e = zip.nextEntry ?: break
+                require(++entries <= 100_000) { "this ZIP holds too many files to be a 1Password export" }
                 when {
-                    e.name == "export.data" -> data = zip.readBytes().toString(Charsets.UTF_8)
+                    e.name == "export.data" -> data = bounded(zip).toString(Charsets.UTF_8)
                     e.name.startsWith("files/") && !e.isDirectory -> files++
                 }
             }
@@ -303,13 +327,35 @@ object Import {
         return rows
     }
 
-    /** "https://login.example.com/x" → "login.example.com"; null for nothing usable. */
+    /**
+     * "https://login.example.com/x" → "login.example.com"; null for nothing usable.
+     *
+     * THE HOST IS READ AS A BROWSER READS IT, because this decides where a password may go: a backslash ends
+     * the host as a slash does ("https://evil.com\@bank.com" is evil.com), what stands before the LAST "@"
+     * is a name and password, not the host ("https://bank.com@evil.com" is evil.com), one dot at the very end
+     * is the same host. A host with anything in it that no host name holds gives null: no match is the safe answer.
+     */
+    private val WEB_SCHEMES = setOf("http", "https", "ftp", "ws", "wss")
+
     fun hostOf(url: String): String? {
         val u = url.trim().lowercase()
         if (u.isEmpty()) return null
         if (u.startsWith("androidapp://")) return null
-        val noScheme = u.substringAfter("://", u)
-        val host = noScheme.substringBefore('/').substringBefore('?').substringBefore('#').substringAfter('@').substringBefore(':')
-        return host.removePrefix("www.").takeIf { it.contains('.') }
+        // "://" begins the host only where a scheme stands before it, and only a scheme whose pages are at a host.
+        // Anywhere else it is part of a path or a question ("evil.com/?next=https://bank.com"), or of a page
+        // that is at no host at all ("data:text/html,https://bank.com/", "javascript://bank.com/…").
+        val at = u.indexOf("://")
+        val scheme = if (at > 0 && u[0] in 'a'..'z' && u.substring(0, at).all { it in 'a'..'z' || it in '0'..'9' || it in "+-." }) u.substring(0, at) else null
+        if (scheme != null && scheme !in WEB_SCHEMES) return null
+        // With no "://", a colon before any slash is a port ("bank.com:8443") or it ends a scheme ("data:…",
+        // "javascript:…", "mailto:someone@bank.com"): only the port is read on.
+        if (scheme == null) u.substringBefore('/').substringBefore('\\').substringBefore('?').substringBefore('#').let { head ->
+            if (':' in head && (head.substringAfter(':').isEmpty() || !head.substringAfter(':').all { c -> c in '0'..'9' })) return null
+        }
+        val noScheme = if (scheme != null) u.substring(at + 3) else u
+        val authority = noScheme.substringBefore('/').substringBefore('\\').substringBefore('?').substringBefore('#')
+        val host = authority.substringAfterLast('@').substringBefore(':').removeSuffix(".")
+        if (host.any { it.isWhitespace() || it.isISOControl() || it in "@[]%<>\"'`{}|^" } || host.startsWith(".") || ".." in host) return null
+        return host.removePrefix("www.").takeIf { it.contains('.') && !it.startsWith(".") && !it.endsWith(".") }
     }
 }
