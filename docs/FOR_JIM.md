@@ -4,7 +4,7 @@ Last updated 2026-12-14. Three short lists, then the detail for whoever wants it
 
 ## A. Run these (nothing below is on your devices until you do)
 
-    ./install-desktop.sh eumail eubrowser     # then close and reopen both
+    ./install-desktop.sh eumail eubrowser eusafe   # then close and reopen them
     eushell/install.sh                        # then log out and in
     ./install-phone.sh                        # the whole family, or name the apps
 
@@ -12,7 +12,8 @@ Each script ends with one line per app. If one says NOT YET or NOT INSTALLED, se
 
 What this brings: line breaks kept in sent mail · drafts and sent mail no longer shown as unread · Send no longer
 flickers through Drafts · Ctrl+B / I / U in the composer · eufiles on the phone no longer crashes at start ·
-deleted rooms keep their content and can be restored · eucalendar without its own notifications · the From day on
+deleted rooms keep their content and can be restored · eusafe suggesting passwords at a new-password box in
+eubrowser and on the phone · eucalendar without its own notifications · the From day on
 every-N-days alarms · eutube opening on Music when signed out.
 
 ## B. Answer these (a word each is enough)
@@ -40,6 +41,17 @@ sections. Should Manage show only what is outside rooms?
 **B5. The emulator:** the rooms build has never been started on a phone or the emulator (the emulator hung and I
 stopped it for your CPU). May I run that start-up check again (about 10 minutes of load)?
 
+**B6. eusafe's suggested passwords** (built 14 December; say "fine" or name the number):
+1. Reopening the list shows the held password as dots with Show, not in the clear (a list that opens by itself
+   should not put a password on screen unasked). In the clear instead?
+2. With eusafe in use, eubrowser's own password saving, filling and suggestion are off. Its filling of addresses
+   and cards is left on, since eusafe keeps neither. Did "identities" mean those too?
+3. There is no page in eusafe listing the sites whose length and symbols it remembers. Wanted?
+4. A password changed through a suggestion leaves one restorable held entry in eusafe's Deleted. Fine, or quieter?
+5. On the phone the autofill row reads "eusafe: fill, or suggest a password" and the choice is made in eusafe's
+   sheet. A row of its own in Android's dropdown needs a device to check.
+6. Suggestions are passwords only, no passphrases.
+
 Older open decisions are in [§1 Decisions](#1-decisions); the longer jobs (publishing eumaps, building eumail and
 euoffice, linking Signal) are §2 to §5.
 
@@ -49,6 +61,9 @@ euoffice, linking Signal) are §2 to §5.
 - Save a draft in eumail, look at Gmail's Drafts: not bold.
 - Delete a room, then Manage › Rooms › Deleted rooms › Restore.
 - Open eufiles on the phone.
+- In eubrowser, on a sign-up page: click the new-password box, change the length on the suggestion, Fill. The
+  save bar shows at once; reopen the list and that password is still there; it is in eusafe under "Made, not yet
+  saved". (Never seen on a real screen or phone yet: tested headless and compiled.)
 
 ---
 
