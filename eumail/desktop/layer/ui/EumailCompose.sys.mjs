@@ -211,6 +211,7 @@ class Pane {
     this.origin = null;      // {kind, hdrs}: what this answers or forwards
     this.plain = false;
     this.saving = null;
+    this.sending = false;    // on its way (after the wait for Undo): nothing is saved to Drafts any more
     this.timer = 0;
     this.build();
     panes.add(this);
@@ -422,7 +423,7 @@ class Pane {
       for (const a of c.attachments) this.attachments.push(a);
       this.drawFiles();
       if (kind == "draft") {
-        this.draft = { id: hdr.messageId, folder: hdr.folder.URI };
+        this.draft = { id: hdr.messageId, folder: hdr.folder.URI, key: hdr.messageKey };
         const s = (await readSchedule()).find(x => x.id == hdr.messageId);
         if (s) {
           await cancelSchedule(s.id);
@@ -575,7 +576,7 @@ class Pane {
     const secs = H.intPref(P.autosave, 15);
     if (secs <= 0) return;
     if (this.timer) this.win.clearTimeout(this.timer);
-    this.timer = this.win.setTimeout(() => { this.timer = 0; if (this.dirty && !this.gone) this.save().catch(e => H.report("autosave", e)); }, secs * 1000);
+    this.timer = this.win.setTimeout(() => { this.timer = 0; if (this.dirty && !this.gone && !this.held && !this.sending) this.save().catch(e => H.report("autosave", e)); }, secs * 1000);
   }
 
   note(text, kind) {
@@ -672,7 +673,7 @@ class Pane {
     this.savedEl.textContent = "Saving…";
     this.saving = deliver(c, Ci.nsIMsgCompDeliverMode.SaveAsDraft).then(async got => {
       const old = this.draft;
-      if (got.id) this.draft = { id: got.id, folder: got.folder };
+      if (got.id) this.draft = { id: got.id, folder: got.folder, key: got.key };
       if (old && got.id && old.id != got.id) await dropMessage(old).catch(e => H.report("old draft", e));
       if (!this.gone) this.savedEl.textContent = "Saved in Drafts " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       return this.draft;
@@ -703,11 +704,15 @@ class Pane {
     const secs = H.intPref("eumail.send.undo_seconds", 10);
     if (secs > 0 && !Services.io.offline) {
       this.root.hidden = true;
-      if (this.tab) { try { this.doc.getElementById("tabmail").closeTab(this.tab); } catch (e) {} }
+      // Written in a tab: the tab goes while the mail waits, and the pane goes back to the corner (hidden) first. It
+      // was left in the closed tab's panel, which Thunderbird takes out of the window: Undo then brought back a pane
+      // that was nowhere (2026-12-14: nothing to see, the mail only in memory). Undo puts it in a tab again.
+      const inTab = !!this.tab;
+      if (inTab) this.popIn();
       this.held = H.strip(this.win, {
         seconds: secs,
         text: left => `Sending${c.subject ? " “" + c.subject + "”" : ""} in ${left} s`,
-        undo: () => { this.root.hidden = false; this.held = null; this.dirty = true; this.focus(this.editor); },
+        undo: () => { this.root.hidden = false; this.held = null; this.dirty = true; if (inTab) this.popOut(); else this.focus(this.editor); },
         go: () => this.sendNow(c),
       });
       return;
@@ -719,10 +724,15 @@ class Pane {
     c = c || this.collect();
     this.held = null;
     this.root.hidden = true;
+    this.sending = true;
+    // A save still on its way (Send pressed as the autosave began, a slow server) ends first: its copy is the one to
+    // take out of Drafts below. Not waited for, it arrived after the mail had gone and stayed in Drafts for good.
+    if (this.saving) { try { await this.saving; } catch (e) {} }
     const offline = Services.io.offline;
     try {
       await deliver(c, offline ? Ci.nsIMsgCompDeliverMode.Later : Ci.nsIMsgCompDeliverMode.Now);
     } catch (e) {
+      this.sending = false;
       this.root.hidden = false;
       if (this.minimised) this.minimise(false);
       this.note("Not sent: " + reason(e) + ". The mail is still here.", "error");
@@ -1012,18 +1022,41 @@ export async function deliver(c, mode) {
   msgCompose.addMsgSendListener(listener);
   try {
     await msgCompose.sendMsg(mode, identity, account ? account.key : "", null);
+    // the saved copy's number in its folder, as Thunderbird's send knows it (a mail server's answer to the save, before
+    // the folder lists the copy): what takes exactly that copy away later ([dropMessage])
+    if (!isSend) { try { const k = msgCompose.messageSend?.messageKey; if (Number.isInteger(k) && k != NO_KEY) got.key = k; } catch (e) {} }
   } finally {
     msgCompose.removeMsgSendListener(listener);
   }
   return got;
 }
 
-/** Takes a saved copy ({id, folder}) away for good (a draft replaced, sent or discarded). */
+const NO_KEY = 0xffffffff;        // nsMsgKey_None
+const IMAP_DELETED = 0x0008;      // kImapMsgDeletedFlag
+
+/**
+ * Takes a saved copy ({id, folder, key}) away for good (a draft replaced, sent or discarded).
+ *
+ * ON A MAIL SERVER THE SERVER IS TOLD FIRST (Jim, 2026-12-14: on Send the mail "appeared in drafts and deleted and
+ * again then finally in sent"). CAUSE: Thunderbird's `deleteMessages` on a server folder takes the copy off its own
+ * list at once and tells the server after; the folder being read again in between (which the save of the newer copy,
+ * the copy to Sent, or the delete itself opening the folder all cause) finds the copy still on the server and lists it
+ * again, until the server's answer takes it off a second time: gone, back, gone, for the copy replaced at every save and
+ * for the last one at Send. Seen with a stand-in server (ui_test.py), three changes of the list for one copy. Now the
+ * server is asked to delete that one copy (by its number there, as Thunderbird's own composer does for a draft its list
+ * does not hold: MsgComposeCommands.js RemoveDraft) and the list follows the server's answer: there, then gone, once. A
+ * copy the list does not hold yet is taken by the number its save was given, with no reading of the folder (that
+ * reading was what first SHOWED such a copy in Drafts, three seconds before taking it out).
+ */
 async function dropMessage(d, tries = 0) {
   const { MailUtils } = lazy();
   const folder = MailUtils.getExistingFolder(d.folder);
   if (!folder) return false;
   const h = folder.msgDatabase.getMsgHdrForMessageID(d.id);
+  if (folder instanceof Ci.nsIMsgImapMailFolder) {
+    const key = h ? h.messageKey : d.key;
+    if (Number.isInteger(key) && key != NO_KEY) { folder.storeImapFlags(IMAP_DELETED, true, [key], null); return true; }
+  }
   if (!h) {
     // a server folder may not list the new copy yet: look again a few times
     if (tries >= 4) return false;
@@ -1648,7 +1681,7 @@ export async function sendDue(atStart = false) {
       if (c.html == null) c.html = "";
       await deliver(c, Ci.nsIMsgCompDeliverMode.Now);
       await cancelSchedule(e.id);
-      hdr.folder.deleteMessages([hdr], null, true, false, null, false);
+      await dropMessage({ id: hdr.messageId, folder: hdr.folder.URI, key: hdr.messageKey }).catch(x => H.report("scheduled draft", x));
       sent++;
       if (atStart) note(`Sent “${e.subject || "No subject"}”: it was to go ${when(e.at)}, while eumail was closed.`);
     } catch (x) {

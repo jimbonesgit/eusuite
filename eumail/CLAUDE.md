@@ -231,6 +231,23 @@ change is Jim's call).
   from a web page keeps bold, links and lists and drops colours, grounds, typefaces and sizes (black text pasted into the
   dark composer could not be read, and the composer has no tool for those). Ctrl+Shift+V and pasted files stay Gecko's.
   Pref `eumail.compose.cleanPaste`, the gear's "Pasted text drops the page's colours and typefaces". compose_test.py.
+- **Send shows the mail once in Drafts, then in Sent** (2026-12-14, Jim: "when i hit send, eumail was in browser tab,
+  got glitchy jumped out full screened appeared in drafts and deleted and again then finally in sent. buggy."). Proved
+  with a stand-in mail server (`tests/imap_standin.py`): with Drafts on a server, Thunderbird's `deleteMessages` takes
+  the copy off the list first and tells the server after, and a re-read of the folder in between (the next save's
+  upload, the Sent copy) lists it again: gone, back, gone, for every copy replaced and for the draft at Send.
+  EumailCompose.sys.mjs `dropMessage` now tells the server first on such a folder (`storeImapFlags`, the key kept from
+  the save: `deliver` reads `messageSend.messageKey`), so the list follows once; local folders were never affected and
+  go as before. `sendNow` waits for a save still on its way (the copy it made stayed behind on a slow server) and the
+  autosave holds while a send runs. Send from a pane in a tab of its own goes back to the dock for the wait (`popIn`,
+  not `closeTab`, which left the pane in the removed tab: Undo brought back nothing) and Undo opens its tab again.
+  **The jump out of the tab is NOT proved** (no GNOME session can be driven from a test). What is known: Send in the
+  docked pane says nothing to the host or to eushell (checked); Send from a tab of its own closes that tab, and
+  eubrowser then showed the site to the right instead of eumail (fixed there, `mirror`; eubrowser's mirror_test.py).
+  Hardened without proof: EumailTabs.sys.mjs tells eushell a new title only once it has stood for a tick (the
+  document's title is ahead of the window's), and eushell lets a held window go for a title only when another window
+  of the same program carries it (it freed the window to its own place, maximised if it had been). ui_test.py's third
+  start: lent to a stand-in host with a stand-in eushell, Drafts and Sent on the stand-in server.
 - **A lent window's size is never its own** (2026-12-02, docs/SHARED_TABS.md §26): while lent, `EumailTabs.keepOwn` takes
   `screenX screenY width height sizemode` out of the main window's `persist`, so Thunderbird neither saves the tab's size
   as eumail's own (before: eumail remembering "maximised" was left "normal, 952×652" after one lending) nor, born for a tab
@@ -325,7 +342,8 @@ change is Jim's call).
   system has for the kind, the default first, none first for being ours.
 - **Tests:** `python3 eumail/desktop/tests/compose_test.py <unpacked thunderbird>` (the composer's keys, suggestions, From; ~1 min), `python3 eumail/desktop/tests/search_test.py <unpacked thunderbird>` (search ranking against Thunderbird's
   own, suggestions' speed, in-place opening and Back; ~3 min), `python3 eumail/desktop/tests/ui_test.py <unpacked
-  thunderbird>` (the module's touches; two starts) and
+  thunderbird>` (the module's touches; three starts, the third lent to a stand-in host with Drafts and Sent on
+  `imap_standin.py`, a mail server on this machine; ~5 min) and
   `python3 eumail/desktop/tests/family_door_test.py <unpacked
   thunderbird>` — headless, on a FULL copy of the engine (the tests refuse
   to run if any file of the copy shares an inode with the engine given;

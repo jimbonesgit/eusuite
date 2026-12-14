@@ -27,6 +27,96 @@
         .filter(function (t) { return /eumail|EumailUi/i.test(t); }).slice(-20);
     } catch (e) { return [String(e)]; }
   }
+  // The third start (Jim, 2026-12-14: "when i hit send, eumail was in browser tab, got glitchy jumped out full screened
+  // appeared in drafts and deleted and again then finally in sent"): eumail lent to a stand-in host, with a stand-in
+  // eushell, and an account whose Drafts and Sent are on a mail server (imap_standin.py, on this machine).
+  async function lentAndServer(win) {
+    var doc = win.document, root = doc.documentElement;
+    var C = ChromeUtils.importESModule("resource://eumail-ui/EumailCompose.sys.mjs");
+    var { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+    Services.prefs.setIntPref("eumail.compose.autosave_seconds", 0);
+    Services.prefs.setIntPref("eumail.send.undo_seconds", 1);
+    var write = async function (subject, identity) {
+      var n0 = C._panes().length;
+      win.MsgNewMessage(null);
+      await until(win, function () { return C._panes().length > n0; }, 40);
+      var p = C._panes()[C._panes().length - 1];
+      await wait(win, 400);
+      if (identity) p.fromSel.value = identity.key;
+      p.toIn.value = "Anna <anna@example.invalid>"; p.subjectIn.value = subject; p.retitle(); p.setText("One."); p.changed();
+      return p;
+    };
+    // lent: the test's host asks for eumail once this stage is written
+    var L = out.lent = {};
+    try {
+      out.stage = "lend-me"; save();
+      L.lent = !!(await until(win, function () { return root.hasAttribute("eu-lent"); }, 120));
+      await wait(win, 1500);
+      // a mail written in the docked pane and sent: nothing is said to the host or to eushell about the window
+      var p = await write("Lent docked");
+      await wait(win, 500);
+      L.state0 = win.windowState; L.t0 = Date.now();
+      p.send();
+      await until(win, function () { return p.gone; }, 120);
+      await wait(win, 3000);
+      L.t1 = Date.now(); L.sent = !!p.sent; L.stillLent = root.hasAttribute("eu-lent"); L.state1 = win.windowState;
+      // written in a tab of its own, sent, Undo: the mail is back, in its tab, to be written on
+      p = await write("Lent tabbed");
+      p.popOut(); await wait(win, 1200);
+      L.inTab = !!p.tab;
+      p.send();
+      await until(win, function () { return p.held; }, 20);
+      await wait(win, 300);
+      p.held.finish(false);
+      await wait(win, 1200);
+      L.undo = { hidden: p.root.hidden, gone: !!p.gone, connected: p.root.isConnected, tab: !!p.tab, width: Math.round(p.root.getBoundingClientRect().width) };
+      try { await p.discard(); } catch (e) {}
+    } catch (e) { out.errors.push("lent: " + e + " @ " + e.stack); }
+    // Drafts on a mail server: every copy the pane keeps there is listed once and gone once, at Send too
+    var V = out.server = {};
+    try {
+      var id3 = MailServices.accounts.allIdentities.find(function (i) { return i.email == "server@example.invalid"; });
+      var server = MailServices.accounts.accounts.find(function (a) { return a.identities.includes(id3); }).incomingServer;
+      server.password = "x";
+      server.QueryInterface(Ci.nsIImapIncomingServer).performExpand(null);
+      var drafts = await until(win, function () { return MailUtils.getExistingFolder("imap://me@127.0.0.1/Drafts"); }, 120);
+      V.found = !!drafts;
+      await wait(win, 1500);
+      var seen = {}, gone = {}, order = [];
+      MailServices.mfn.addListener({
+        msgAdded: function (h) { if (h.folder != drafts) return; seen[h.messageKey] = (seen[h.messageKey] || 0) + 1; order.push("seen " + h.messageKey); },
+        msgsDeleted: function (hs) { for (var h of hs) { if (h.folder != drafts) continue; gone[h.messageKey] = (gone[h.messageKey] || 0) + 1; order.push("gone " + h.messageKey); } },
+      }, MailServices.mfn.msgAdded | MailServices.mfn.msgsDeleted);
+      var listed = function () { var l = []; try { for (var h of drafts.messages) l.push(h.messageKey); } catch (e) {} return l; };
+      var ps = await write("Server mail", id3);
+      V.from = ps.identity && ps.identity.email;
+      for (var text of ["One.", "One.\nTwo.", "One.\nTwo.\nThree."]) {
+        ps.setText(text); ps.changed();
+        await ps.save();
+        await wait(win, 2000);
+      }
+      await wait(win, 3000);
+      V.beforeSend = listed();
+      order.push("SEND");
+      ps.send();
+      await wait(win, 500);
+      V.heldListed = listed();           // waiting out the Undo: the draft is still there, once
+      await until(win, function () { return ps.gone; }, 160);
+      await wait(win, 6000);
+      V.sent = !!ps.sent; V.afterSend = listed(); V.seen = seen; V.gone = gone; V.order = order;
+      // Send pressed while a save is still on its way to a slow server: the save's copy does not stay behind
+      Services.prefs.setIntPref("eumail.send.undo_seconds", 0);
+      out.stage = "slow-drafts"; save();
+      await wait(win, 1500);
+      var pw = await write("Slow mail", id3);
+      pw.save().catch(function () {});
+      await wait(win, 300);
+      V.slowSaving = !!pw.saving;
+      V.slowSent = await pw.sendNow();
+      await wait(win, 8000);
+      V.slowListed = listed().length;
+    } catch (e) { out.errors.push("server drafts: " + e + " @ " + e.stack); }
+  }
   Services.obs.addObserver(function go() {
     Services.obs.removeObserver(go, "mail-startup-done");
     out.stage = "mail-startup-done"; save();
@@ -38,6 +128,7 @@
         out.outer = [win.outerWidth, win.outerHeight];
         out.stored = { width: xs.getValue(M, "messengerWindow", "width"), height: xs.getValue(M, "messengerWindow", "height"),
                        sizemode: xs.getValue(M, "messengerWindow", "sizemode"), spaces: xs.getValue(M, "spacesToolbar", "hidden") };
+        if (run == "3") { await lentAndServer(win); out.console = consoleLines(); out.stage = "done"; save(); return; }
         if (run != "1") { out.stage = "done"; save(); return; }
         // brand
         out.brandProps = Services.strings.createBundle("chrome://branding/locale/brand.properties").GetStringFromName("brandShortName");

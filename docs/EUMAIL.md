@@ -550,7 +550,10 @@ checked by `ui_test.py`. Not yet seen in a real window.
 - **Drafts.** Saved to the identity's Drafts 15 s after the last change
   (`eumail.compose.autosave_seconds`), on ✕ ("Saved in Drafts"), before
   quitting and before the main window closes; one copy only (the previous
-  one is taken away). Discard removes it from Drafts too. A draft's files are
+  one is taken away). Discard removes it from Drafts too. Where Drafts is on a
+  mail server the server is told first and the list follows once (2026-12-14:
+  a copy taken away came back and went again, at every save and at Send);
+  Send waits for a save still on its way. A draft's files are
   copied to private temporary files when it is opened, so they stay when
   the draft they came from is replaced.
 - **Quoted mail is made safe** before it enters the pane (Gecko's own

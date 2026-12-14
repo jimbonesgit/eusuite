@@ -6,13 +6,16 @@ the tab and conversation defaults) — on a COPY of the engine, a throwaway HOME
 
     python3 eumail/desktop/tests/ui_test.py <thunderbird folder>
 
-It starts eumail twice: the second start shows that the size given to the window in the
-first is the size it opens at.
+It starts eumail three times: the second start shows that the size given to the window in the
+first is the size it opens at; the third has eumail lent to a stand-in host (as into eubrowser's
+tab, with a stand-in eushell) and an account whose Drafts and Sent are on a mail server
+(imap_standin.py, on this machine), for what one Send shows and says.
 """
 import json, os, re, signal, socket, socketserver, stat, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import family_door_test as D
+import imap_standin
 
 
 class Smtp(socketserver.StreamRequestHandler):
@@ -74,6 +77,58 @@ def fake_eumeter(path, got):
     return srv
 
 
+# TEST ONLY (the third start): an account whose Drafts and Sent are on a mail server, the stand-in on this machine
+IMAP_PREFS = {
+    "mail.accountmanager.accounts": "account1,account2,account3", "mail.account.account3.identities": "id3", "mail.account.account3.server": "server3",
+    "mail.identity.id3.fullName": "Server Person", "mail.identity.id3.useremail": "server@example.invalid", "mail.identity.id3.valid": True,
+    "mail.identity.id3.smtpServer": "smtp1", "mail.identity.id3.compose_html": True,
+    "mail.identity.id3.draft_folder": "imap://me@127.0.0.1/Drafts", "mail.identity.id3.drafts_folder_picker_mode": "1",
+    "mail.identity.id3.fcc": True, "mail.identity.id3.fcc_folder": "imap://me@127.0.0.1/Sent", "mail.identity.id3.fcc_folder_picker_mode": "1",
+    "mail.server.server3.type": "imap", "mail.server.server3.hostname": "127.0.0.1", "mail.server.server3.userName": "me",
+    "mail.server.server3.name": "Server account", "mail.server.server3.socketType": 0, "mail.server.server3.authMethod": 3,
+    "mail.server.server3.login_at_startup": False, "mail.server.server3.check_new_mail": False,
+    "mail.server.server3.directory-rel": "[ProfD]ImapMail/127.0.0.1",
+}
+
+
+def stand_in_shell(path, heard):
+    """TEST ONLY: what eumail says to eushell (the family's GNOME extension), each line answered ok."""
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); srv.bind(path); srv.listen(8)
+    def one(c):
+        f = c.makefile("rwb")
+        try:
+            for line in f:
+                try: o = json.loads(line)
+                except ValueError: o = {"raw": line.decode("utf-8", "replace")}
+                heard.append((time.time() * 1000, "eushell", o if isinstance(o, dict) else {"raw": o}))
+                f.write(b'{"ok": true}\n'); f.flush()
+        except OSError: pass
+    def serve():
+        while True:
+            try: c, _ = srv.accept()
+            except OSError: return
+            threading.Thread(target=one, args=(c,), daemon=True).start()
+    threading.Thread(target=serve, daemon=True).start()
+    return srv
+
+
+def stand_in_host(path, heard):
+    """TEST ONLY: a host (as eubrowser) that asks for eumail in a tab of its own, mirrored, and notes what it is told."""
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(path)
+    f = c.makefile("rwb")
+    f.write(json.dumps({"op": "tab", "act": "lend", "host": "eubrowser", "mirror": True}).encode() + b"\n"); f.flush()
+    def read():
+        try:
+            for line in f:
+                try: o = json.loads(line)
+                except ValueError: o = {"raw": line.decode("utf-8", "replace")}
+                heard.append((time.time() * 1000, "host", o if isinstance(o, dict) else {"raw": o}))
+            heard.append((time.time() * 1000, "host", {"line": "ended"}))
+        except (OSError, ValueError): pass
+    threading.Thread(target=read, daemon=True).start()
+    return c
+
+
 def main():
     if len(sys.argv) < 2 or not os.path.isfile(os.path.join(sys.argv[1], "thunderbird")):
         print(__doc__); sys.exit(2)
@@ -133,15 +188,19 @@ def main():
         print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"   got: {got}"))
         if not ok: failures.append(name)
 
-    def start(no):
+    def start(no, wait=90, at=None):
+        """One start of eumail; `at` maps a stage the self-test writes to what the test does then (once)."""
+        at = dict(at or {})
         log = open(os.path.join(root, f"thunderbird-{no}.log"), "w")
         tb = subprocess.Popen([os.path.join(home, ".local/bin/eumail"), "--headless"], env=dict(env, EUMAIL_TEST_RUN_NO=str(no)),
                               stdout=log, stderr=log, start_new_session=True)
         path = os.path.join(profile, f"eumail-test-ui-{no}.json")
         def done():
-            try: return json.load(open(path)).get("stage") == "done"
+            try: stage = json.load(open(path)).get("stage")
             except (OSError, ValueError): return False
-        D.until(done, 90)
+            if stage in at: at.pop(stage)()
+            return stage == "done"
+        D.until(done, wait)
         try:
             os.kill(tb.pid, signal.SIGTERM); tb.wait(20)
         except Exception:
@@ -335,6 +394,46 @@ def main():
     check("second start: opens at the size it was given", r2.get("outer") == [940, 640] and r2.get("stored", {}).get("width") == "940", r2)
     check("second start: the first-run size is not applied again", r2.get("stored", {}).get("sizemode") in ("normal", ""), r2.get("stored"))
     check("nothing under ~/.thunderbird", not os.path.exists(os.path.join(home, ".thunderbird")), "~/.thunderbird was made")
+
+    # The third start (Jim, 2026-12-14: "when i hit send, eumail was in browser tab, got glitchy jumped out full
+    # screened appeared in drafts and deleted and again then finally in sent"): eumail lent to a stand-in host with a
+    # stand-in eushell, and an account whose Drafts and Sent are on a mail server (imap_standin.py, this machine only).
+    imap, store = imap_standin.start()
+    with open(os.path.join(profile, "user.js"), "a") as f:
+        for k, v in dict(IMAP_PREFS, **{"mail.server.server3.port": imap.server_address[1]}).items():
+            f.write(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n")
+    heard = []                                   # (ms, "eushell" | "host", what was said)
+    os.makedirs(os.path.join(run, "eu"), exist_ok=True)
+    shell = stand_in_shell(os.path.join(run, "eu", "eushell.sock"), heard)
+    hosts = []
+    r3 = start(3, 200, {"lend-me": lambda: hosts.append(stand_in_host(os.path.join(run, "eu", "eumail-tabs.sock"), heard)),
+                        "slow-drafts": lambda: store.slow.update({"Drafts": 3})})
+    print("     third start:", json.dumps(r3))
+    check("third start: ran without an error", bool(r3) and not r3.get("errors"), r3.get("errors"))
+    L = r3.get("lent") or {}
+    check("lent: eumail is in the host's tab", L.get("lent") is True, L)
+    during = [(who, o) for ms, who, o in heard if L.get("t0", 0) <= ms <= L.get("t1", 0)]
+    said = [(who, o) for who, o in during if not (who == "eushell" and o.get("op") == "strip") and not (who == "host" and o.get("act") == "badge")]
+    check("lent: Send in the docked pane sends the mail", L.get("sent") is True, L)
+    check("lent: Send in the docked pane says nothing to the host or to eushell about the window, and eumail stays lent",
+          L.get("sent") is True and said == [] and L.get("stillLent") is True and L.get("state0") == L.get("state1"), [said, L])
+    u = L.get("undo") or {}
+    check("lent: Send from a tab of its own, then Undo: the mail is back in its tab, to be written on",
+          L.get("inTab") is True and u.get("hidden") is False and u.get("gone") is False and u.get("connected") is True and u.get("tab") is True and u.get("width", 0) > 100, [L.get("inTab"), u])
+    V = r3.get("server") or {}
+    seen, gone = V.get("seen") or {}, V.get("gone") or {}
+    check("server Drafts: the mail is written from the server's account and kept in its Drafts", V.get("found") is True and V.get("from") == "server@example.invalid" and len(seen) >= 3, V)
+    check("server Drafts: each copy kept there is listed once and gone once: none comes back after it went (Jim: 'appeared in drafts and deleted and again')",
+          len(seen) >= 3 and all(n == 1 for n in seen.values()) and all(n == 1 for n in gone.values()) and set(gone) == set(seen), V.get("order"))
+    check("server Drafts: one copy while the mail is written, still there while Send can be undone, none after",
+          len(V.get("beforeSend") or []) == 1 and V.get("heldListed") == V.get("beforeSend") and V.get("afterSend") == [], [V.get("beforeSend"), V.get("heldListed"), V.get("afterSend")])
+    check("server Drafts: sent, with its copy in the server's Sent and nothing left in the server's Drafts",
+          V.get("sent") is True and store.subjects("Sent").count("Server mail") == 1 and "Server mail" not in store.subjects("Drafts"), [store.subjects("Sent"), store.subjects("Drafts")])
+    check("server Drafts: Send while a save is on its way to a slow server leaves no draft behind",
+          V.get("slowSaving") is True and V.get("slowSent") is True and V.get("slowListed") == 0 and "Slow mail" not in store.subjects("Drafts") and "Slow mail" in store.subjects("Sent"),
+          [V.get("slowSaving"), V.get("slowSent"), V.get("slowListed"), store.subjects("Drafts"), store.subjects("Sent")])
+    for h in hosts: h.close()
+    shell.close(); imap.shutdown()
     smtp.shutdown(); eumeter.close()
     print("     logs:", root)
     print("PASSED" if not failures else f"FAILED: {failures}")
