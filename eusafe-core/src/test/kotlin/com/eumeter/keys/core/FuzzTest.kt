@@ -153,7 +153,7 @@ class FuzzTest {
                 SiteMemory.read(v); Made.earlier(h)
                 Made.onSubmit(state, "https://a.example.com", null, v.user, v.password)
                 val csv = Export.csv(listOf(v)); Import.csv(csv)
-                val sealed = Export.sealed(state.entries, "pass phrase".toCharArray(), 5, Hard.Seeded(seed), rounds = 1)
+                val sealed = Export.sealed(state.entries, "pass phrase".toCharArray(), 5, Hard.Seeded(seed), cost = Hard.LIGHT)
                 assertNotNull(Export.openSealed(sealed, "pass phrase".toCharArray()))
                 ParkedEditor.parse(ParkedEditor(v.uid, EntryDraft.of(v), 5).toJson().toString())
             }.getOrThrow()
@@ -249,26 +249,79 @@ class FuzzTest {
 
     @Test fun aSealedExportOfAnyShapeIsRefusedOrRead() {
         val entries = VaultReader.read(keys, listOf("a" to Seal.seal(keys, JSONObject().put("uid", "u").put("dev", "d").put("seq", 1).put("at", 5).put("title", "T").put("password", "p").toString().toByteArray(), Hard.Seeded(1)))).entries
-        val good = Export.sealed(entries, "right".toCharArray(), 5, Hard.Seeded(2), rounds = 2)
-        assertEquals(1, Export.openSealed(good, "right".toCharArray())!!.items.size)
-        assertEquals(null, Export.openSealed(good, "wrong".toCharArray()))
+        // as written now (Argon2id, "v":2) and as written until 2026-12-15 (PBKDF2, "v":1): both are read, both are fuzzed
+        val now = Export.sealed(entries, "right".toCharArray(), 5, Hard.Seeded(2), cost = Hard.LIGHT)
+        val plain = PassphraseWrap.open(JSONObject(now), "right".toCharArray(), "eulock-export v1".toByteArray())!!
+        val before = PassphraseWrap.sealPbkdf2(plain, "right".toCharArray(), "eulock-export v1".toByteArray(), Hard.Seeded(3), rounds = 2)
+            .put("kind", Export.KIND).put("v", 1).put("created", 5).toString()
+        for (good in listOf(now, before)) {
+            assertEquals(1, Export.openSealed(good, "right".toCharArray())!!.items.size)
+            assertEquals(null, Export.openSealed(good, "wrong".toCharArray()))
+        }
+        val fields = listOf("salt", "iv", "blob", "rounds", "kind", "v", "kdf", "m", "t", "p")
+        // (numbers a file might name; none of them is a cost inside the bounds that would take long: those are DamagedInputTest's)
+        val numbers = listOf(0, -1, 1, 2, 3, 7, 8, 63, 65, PassphraseWrap.MAX_ROUNDS + 1, PassphraseWrap.MAX_MEMORY_KIB + 1, PassphraseWrap.MAX_PASSES + 1, PassphraseWrap.MAX_LANES + 1, Int.MAX_VALUE, Int.MIN_VALUE)
+        val names = listOf("argon2id", "argon2i", "argon2d", "Argon2id", "argon2id ", "pbkdf2", "scrypt", "none", "")
+        var opened = 0
         val n = Hard.seeds("fuzz/sealed export", 3_000, 1_500) { seed ->
             val r = Hard.rng(seed)
-            val o = JSONObject(good)
-            when (r.nextInt(6)) {
-                0 -> o.put(listOf("salt", "iv", "blob", "rounds", "kind", "v")[r.nextInt(6)], anyJson(r, 3))
-                1 -> o.put("rounds", listOf(0, -1, 1, 3, PassphraseWrap.MAX_ROUNDS + 1, Int.MAX_VALUE)[r.nextInt(6)])
+            val o = JSONObject(if (r.nextInt(3) == 0) before else now)
+            when (r.nextInt(9)) {
+                0 -> o.put(fields[r.nextInt(fields.size)], anyJson(r, 3))
+                1 -> o.put(listOf("rounds", "m", "t", "p", "v")[r.nextInt(5)], numbers[r.nextInt(numbers.size)])
                 2 -> o.put("blob", mutate(r, o.getString("blob")))
                 3 -> o.put("iv", mutate(r, o.getString("iv")))
                 4 -> o.put("salt", mutate(r, o.getString("salt")))
-                else -> o.remove(listOf("salt", "iv", "blob", "rounds", "kind", "v")[r.nextInt(6)])
+                5 -> o.put("kdf", names[r.nextInt(names.size)])
+                6 -> o.put("kdf", mutate(r, "argon2id"))
+                // one export's stretching said by the other's fields
+                7 -> if (o.has("kdf")) o.put("rounds", 2) else o.put("kdf", "argon2id").put("m", 64).put("t", 1).put("p", 1)
+                else -> o.remove(fields[r.nextInt(fields.size)])
             }
             val text = if (r.nextInt(5) == 0) mutate(r, o.toString()) else o.toString()
             val got = bounded({ text }) { if (Export.isSealed(text)) Export.openSealed(text, "right".toCharArray()) else null }
             // it opens only as what was sealed: any change to what is sealed, or to how, and it does not open
-            got.getOrNull()?.let { b -> assertEquals("opened, so it is the export that was made", listOf("T"), b.items.map { it.draft.title }) }
+            got.getOrNull()?.let { b -> opened++; assertEquals("opened, so it is the export that was made", listOf("T"), b.items.map { it.draft.title }) }
         }
         assertTrue(n >= 1_500)
+        Hard.say("fuzz/sealed export", "$opened of $n still opened (a change that changed nothing sealed), each as the export that was made")
+    }
+
+    @Test fun aDevicesWrapOfAnyShapeIsRefusedOrOpensAsWhatWasWrapped() {
+        val e = ByteArray(32) { (it * 3 + 1).toByte() }
+        val now = PassphraseWrap.wrap(e, "right".toCharArray(), "dev1", Hard.Seeded(4), cost = Hard.LIGHT).toString()
+        val before = PassphraseWrap.sealPbkdf2(e, "right".toCharArray(), "eulock-device dev1".toByteArray(), Hard.Seeded(5), rounds = 2).put("type", PassphraseWrap.TYPE_PBKDF2).toString()
+        for (good in listOf(now, before)) {
+            assertEquals(e.toHex(), PassphraseWrap.unwrap(JSONObject(good), "right".toCharArray(), "dev1")!!.toHex())
+            assertEquals(null, PassphraseWrap.unwrap(JSONObject(good), "wrong".toCharArray(), "dev1"))
+        }
+        val fields = listOf("type", "salt", "iv", "blob", "rounds", "kdf", "m", "t", "p", "digits")
+        val numbers = listOf(0, -1, 1, 2, 3, 7, 8, 63, 65, PassphraseWrap.MAX_ROUNDS + 1, PassphraseWrap.MAX_MEMORY_KIB + 1, PassphraseWrap.MAX_PASSES + 1, PassphraseWrap.MAX_LANES + 1, Int.MAX_VALUE, Int.MIN_VALUE)
+        var opened = 0
+        val n = Hard.seeds("fuzz/device wrap", 3_000, 1_500) { seed ->
+            val r = Hard.rng(seed)
+            var o = JSONObject(if (r.nextInt(3) == 0) before else now)
+            when (r.nextInt(8)) {
+                0 -> o.put(fields[r.nextInt(fields.size)], anyJson(r, 3))
+                1 -> o.put(listOf("rounds", "m", "t", "p")[r.nextInt(4)], numbers[r.nextInt(numbers.size)])
+                2 -> listOf("blob", "iv", "salt")[r.nextInt(3)].let { k -> o.put(k, mutate(r, o.getString(k))) }
+                3 -> o.put("kdf", mutate(r, "argon2id"))
+                4 -> o.put("type", listOf(PassphraseWrap.TYPE, PassphraseWrap.TYPE_PBKDF2, "android-pin", "android-keystore", mutate(r, PassphraseWrap.TYPE))[r.nextInt(5)])
+                5 -> if (o.has("kdf")) o.put("rounds", 2) else o.put("kdf", "argon2id").put("m", 64).put("t", 1).put("p", 1)
+                6 -> o.remove(fields[r.nextInt(fields.size)])
+                // the whole record's text damaged, as a disk would: it parses to a record or to none
+                else -> {
+                    val rec = mutate(r, DeviceRecord("dev1", "a85b1cc58c8c556e", quick = o).toJson())
+                    o = bounded({ rec }) { DeviceRecord.parse(rec) }.getOrThrow()?.quick ?: return@seeds
+                }
+            }
+            val got = bounded({ o.toString() }) { PassphraseWrap.unwrap(o, "right".toCharArray(), "dev1") }
+            assertTrue("a wrap never throws for what it holds, it answers no: ${got.exceptionOrNull()} on $o", got.isSuccess)
+            got.getOrNull()?.let { opened++; assertEquals("opened, so it is what was wrapped: $o", e.toHex(), it.toHex()) }
+            bounded({ o.toString() }) { PassphraseWrap.stale(o); PassphraseWrap.readable(o) }.getOrThrow()
+        }
+        assertTrue(n >= 1_500)
+        Hard.say("fuzz/device wrap", "$opened of $n still opened, each as what was wrapped")
     }
 
     // ---- codes a camera reads -------------------------------------------------------------

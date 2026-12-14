@@ -32,7 +32,7 @@ class WaysInAndOutTest {
     @Test fun aPinWrapIsThePassphraseWrapAndTheRecordKeepsIt() {
         val p = Phrase.generate()
         val e = p.entropy()
-        val pin = PassphraseWrap.wrap(e, "271828".toCharArray(), "dev1", SecureRandom(), rounds = 1000).put("digits", true)
+        val pin = PassphraseWrap.wrap(e, "271828".toCharArray(), "dev1", SecureRandom(), cost = Hard.LIGHT).put("digits", true)
         val r = DeviceRecord("dev1", VaultKeys.of(p).keyId, pin = pin, wordsKept = false, fails = 3, fillAsked = true)
         val back = DeviceRecord.parse(r.toJson())!!
         assertEquals(r.toString(), back.toString())
@@ -63,18 +63,23 @@ class WaysInAndOutTest {
         assertEquals(900_000, Tries.waitMs(10_000))
     }
 
-    @Test fun theSealOpensOnlyForItsOwnPurposeAndRefusesSillyRounds() {
+    @Test fun theSealOpensOnlyForItsOwnPurposeAndRefusesSillyCosts() {
         val plain = "what is kept".toByteArray()
         val a = "purpose a".toByteArray(); val b = "purpose b".toByteArray()
-        val s = PassphraseWrap.seal(plain, "pass".toCharArray(), a, SecureRandom(), rounds = 1000)
+        val s = PassphraseWrap.seal(plain, "pass".toCharArray(), a, SecureRandom(), cost = Hard.LIGHT)
         assertEquals("what is kept", String(PassphraseWrap.open(s, "pass".toCharArray(), a)!!))
         assertNull(PassphraseWrap.open(s, "pass".toCharArray(), b))
         assertNull(PassphraseWrap.open(s, "Pass".toCharArray(), a))
-        assertNull(PassphraseWrap.open(JSONObject(s.toString()).put("rounds", 0), "pass".toCharArray(), a))
-        assertNull(PassphraseWrap.open(JSONObject(s.toString()).put("rounds", Int.MAX_VALUE), "pass".toCharArray(), a))
+        assertNull(PassphraseWrap.open(JSONObject(s.toString()).put("t", 0), "pass".toCharArray(), a))
+        assertNull(PassphraseWrap.open(JSONObject(s.toString()).put("m", Int.MAX_VALUE), "pass".toCharArray(), a))
+        // the seal of before 2026-12-15 (PBKDF2), which is still read, and its silly rounds
+        val old = PassphraseWrap.sealPbkdf2(plain, "pass".toCharArray(), a, SecureRandom(), rounds = 1000)
+        assertEquals("what is kept", String(PassphraseWrap.open(old, "pass".toCharArray(), a)!!))
+        assertNull(PassphraseWrap.open(JSONObject(old.toString()).put("rounds", 0), "pass".toCharArray(), a))
+        assertNull(PassphraseWrap.open(JSONObject(old.toString()).put("rounds", Int.MAX_VALUE), "pass".toCharArray(), a))
         assertNull(PassphraseWrap.open(JSONObject(s.toString()).put("blob", "!!"), "pass".toCharArray(), a))
         // A device's wrap is that seal: an export's passphrase never opens one, whatever the file says.
-        val wrap = PassphraseWrap.wrap(ByteArray(32) { 7 }, "pass".toCharArray(), "dev", SecureRandom(), rounds = 1000)
+        val wrap = PassphraseWrap.wrap(ByteArray(32) { 7 }, "pass".toCharArray(), "dev", SecureRandom(), cost = Hard.LIGHT)
         assertNull(PassphraseWrap.open(wrap, "pass".toCharArray(), "eulock-export v1".toByteArray()))
     }
 
@@ -122,7 +127,7 @@ class WaysInAndOutTest {
         s.save(null, locker)
         val gone = s.save(null, EntryDraft(title = "Deleted one", password = "x")); s.delete(gone)
 
-        val text = Export.sealed(s.state.entries, "for this file".toCharArray(), now, SecureRandom(), rounds = 1000)
+        val text = Export.sealed(s.state.entries, "for this file".toCharArray(), now, SecureRandom(), cost = Hard.LIGHT)
         assertTrue(Export.isSealed(text))
         assertFalse(Export.isSealed("name,url\nx,y\n"))
         for (plain in listOf("Example mail", "me@example.org", "battery", "4815", "Locker", "first", "GEZDGNBV", p.words()[0] + " " + p.words()[1]))
@@ -148,8 +153,8 @@ class WaysInAndOutTest {
     }
 
     @Test fun aNewerOrForeignExportIsRefusedInWords() {
-        val text = Export.sealed(emptyList(), "p".toCharArray(), now, SecureRandom(), rounds = 1000)
-        val newer = JSONObject(text).put("v", 2).toString()
+        val text = Export.sealed(emptyList(), "p".toCharArray(), now, SecureRandom(), cost = Hard.LIGHT)
+        val newer = JSONObject(text).put("v", 3).toString()
         assertTrue(runCatching { Export.openSealed(newer, "p".toCharArray()) }.exceptionOrNull()!!.message!!.contains("newer eusafe"))
         assertEquals(0, Export.openSealed(text, "p".toCharArray())!!.items.size)
     }

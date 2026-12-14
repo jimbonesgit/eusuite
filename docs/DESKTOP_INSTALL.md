@@ -139,7 +139,7 @@ a clear OutOfMemoryError instead of taking the whole machine down.
 | eumessages | 512 MB | Inbox store + UI. The messengers themselves run in their own processes. |
 | eutime | 384 MB | UI plus its own small store. eumeter's alarms come over the seam, never by reading the record. |
 | eubooks | 512 MB | The open book's laid-out pages and its pictures (decoded once, kept while it is open); the library reads each book's package only. |
-| eusafe | 384 MB | UI plus the vault, which is small. PBKDF2 needs no memory to speak of. |
+| eusafe | 384 MB | UI plus the vault, which is small. Checking the passphrase (Argon2id, docs/EUSAFE.md §14.5) takes 64 MB for a fifth of a second at each unlock, and at most 128 MB for a file that asks for more. |
 | euweather | 512 MB | UI plus a place's kept answers. Thirty years of daily climate per place, and Explore › Data's tables of several places since 1940, are parsed and held while shown. |
 
 A cap only takes effect when an app is reinstalled from a newly built `.deb`.

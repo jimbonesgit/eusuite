@@ -342,7 +342,7 @@ class MadeTest {
         val s = session()
         Made.hold(s, site, null, "held-pw-1")
         SiteMemory.remember(s, site, null, Choice(14, symbols = false))
-        val sealed = Export.sealed(s.state.entries, "export pass".toCharArray(), now, rounds = 1000)
+        val sealed = Export.sealed(s.state.entries, "export pass".toCharArray(), now, cost = Hard.LIGHT)
         val other = session()
         other.importItems(Export.openSealed(sealed, "export pass".toCharArray())!!.items)
         assertEquals("held-pw-1", Made.held(other.state, site, null).single().current.password)

@@ -98,59 +98,184 @@ data class DeviceRecord(
 }
 
 /**
- * The desktop's quick unlock: the phrase's 32 bytes sealed with a key
- * stretched from a passphrase chosen for THIS computer only.
+ * A typed secret's seal (docs/EUSAFE_FORMAT.md §8, §9): the desktop's passphrase
+ * for this computer, the phone's PIN or passphrase, a sealed export's
+ * passphrase. The secret is stretched into a key, and the key seals:
  *
- *   key  = PBKDF2-HMAC-SHA256(passphrase, salt[16], 600 000 rounds, 256 bits)
- *   blob = AES-256-GCM(key, iv[12], aad = "eulock-device <deviceId>", phrase bytes)
+ *   key  = Argon2id (RFC 9106, version 0x13)(secret as UTF-8, salt[16], m KiB, t passes, p lanes, 32 bytes)
+ *   blob = AES-256-GCM(key, iv[12], aad, what is kept)
+ *
+ * The seal names its own stretching ("kdf":"argon2id","m","t","p"), so the cost
+ * can be raised later and every older seal still opens; a wrap stretched by
+ * less than is written now is made again at the next right try ([stale]).
+ * Until 2026-12-15 the stretching was PBKDF2-HMAC-SHA256 with "rounds" (600 000)
+ * and no "kdf": those are still READ, by the platform's own PBKDF2, and never
+ * written. Anything else a seal says of its stretching (another name, a cost
+ * outside [Cost.readable], both kinds at once, a number that is not a whole
+ * number) is refused before any work is done.
+ *
+ * Argon2id is Bouncy Castle's (org.bouncycastle.crypto.generators), held to the
+ * RFC's test vector and to OpenSSL's answers in Argon2Test. It is the one piece
+ * of eusafe's cryptography that is not the platform's own: neither the JDK nor
+ * Android has it.
  *
  * Forgetting the passphrase loses nothing: the recovery phrase still opens
  * the vault and can set a new one.
  */
 object PassphraseWrap {
-    const val TYPE = "passphrase-pbkdf2"
-    const val ROUNDS = 600_000
+    /** A device's wrap as written now. */
+    const val TYPE = "passphrase-argon2id"
+    /** A device's wrap as written until 2026-12-15: read, never written. */
+    const val TYPE_PBKDF2 = "passphrase-pbkdf2"
+    const val KDF_ARGON2ID = "argon2id"
 
-    fun wrap(entropy: ByteArray, passphrase: CharArray, deviceId: String, random: SecureRandom = SecureRandom(), rounds: Int = ROUNDS): JSONObject =
-        seal(entropy, passphrase, aad(deviceId), random, rounds).put("type", TYPE)
+    /**
+     * What one try costs: [memoryKiB] of memory filled [passes] times, in [lanes] lanes.
+     *
+     * [WRITTEN] is what eusafe writes: 64 MiB, 3 passes, 1 lane (RFC 9106's second recommendation for memory and
+     * passes; above OWASP's floor of 19 MiB × 2). One lane, because this implementation runs lanes one after
+     * another: more lanes would cost the same here and buy nothing. Measured 2026-12-15: 0.18 s a try on one core
+     * of the laptop this was written on (docs/EUSAFE.md §14.5 has the figures and the reasoning for a phone).
+     */
+    data class Cost(val memoryKiB: Int, val passes: Int, val lanes: Int) {
+        /**
+         * True for a cost this eusafe will work at. A file names its own cost, so a file made to waste a machine
+         * must be refused before any of it is spent: no more than [MAX_MEMORY_KIB] of memory (twice what is
+         * written: a desktop eusafe runs in 384 MB, a phone app in less), and no more than [MAX_WORK] KiB-passes
+         * in all (eight times what is written, as PBKDF2's [MAX_ROUNDS] is: under two seconds on the laptop).
+         * The lower bounds are Argon2's own (at least 8 KiB a lane, one pass). A weak cost is read: a seal that
+         * opens was made by someone who knew the secret, and [stale] has it made again.
+         */
+        fun readable(): Boolean = lanes in 1..MAX_LANES && passes in 1..MAX_PASSES &&
+            memoryKiB in 8 * lanes..MAX_MEMORY_KIB && memoryKiB.toLong() * passes <= MAX_WORK
 
-    /** The phrase's bytes, or null for a wrong passphrase. */
+        /** True when this costs less, in memory or in passes, than [other]. */
+        fun weakerThan(other: Cost): Boolean = memoryKiB < other.memoryKiB || passes < other.passes
+
+        companion object {
+            val WRITTEN = Cost(memoryKiB = 65_536, passes = 3, lanes = 1)
+        }
+    }
+
+    const val MAX_MEMORY_KIB = 131_072
+    const val MAX_PASSES = 64
+    const val MAX_LANES = 16
+    /** Memory × passes, in KiB-passes: eight times [Cost.WRITTEN]'s 196 608. */
+    const val MAX_WORK = 1_572_864L
+    /** The salt a reader takes: Argon2 wants 8 bytes at least; eusafe writes 16. */
+    private val SALT_BYTES = 8..64
+
+    fun wrap(entropy: ByteArray, passphrase: CharArray, deviceId: String, random: SecureRandom = SecureRandom(), cost: Cost = Cost.WRITTEN): JSONObject =
+        seal(entropy, passphrase, aad(deviceId), random, cost).put("type", TYPE)
+
+    /** The phrase's bytes, or null for a wrong passphrase (or a wrap that is not one of ours). */
     fun unwrap(quick: JSONObject, passphrase: CharArray, deviceId: String): ByteArray? {
-        if (quick.optString("type") != TYPE) return null
+        // the wrap's type and its stretching must say the same thing
+        when (quick.opt("type")) {
+            TYPE -> if (!quick.has("kdf")) return null
+            TYPE_PBKDF2 -> if (quick.has("kdf")) return null
+            else -> return null
+        }
         return open(quick, passphrase, aad(deviceId))?.let { e -> if (e.size == Phrase.ENTROPY_BYTES) e else { e.fill(0); null } }
+    }
+
+    /**
+     * True for a device's wrap that was stretched by less than is written now: PBKDF2, or Argon2id at a lower
+     * cost. Such a wrap still opens; whoever holds the secret at that moment ([LockModel]'s typed try) makes it
+     * again. False for anything that is not a wrap of ours.
+     */
+    fun stale(wrap: JSONObject): Boolean = when (wrap.opt("type")) {
+        TYPE_PBKDF2 -> true
+        TYPE -> costOf(wrap)?.weakerThan(Cost.WRITTEN) ?: false
+        else -> false
     }
 
     /**
      * The sealing itself, for anything a typed passphrase guards — a device's
      * wrap above, and an encrypted export ([Export]): the same stretching and
      * the same cipher, told apart by [aad], so one can never be opened as the
-     * other. Returns {"rounds","salt","iv","blob"}.
+     * other. Returns {"kdf","m","t","p","salt","iv","blob"}.
      */
-    fun seal(plain: ByteArray, passphrase: CharArray, aad: ByteArray, random: SecureRandom = SecureRandom(), rounds: Int = ROUNDS): JSONObject {
+    fun seal(plain: ByteArray, passphrase: CharArray, aad: ByteArray, random: SecureRandom = SecureRandom(), cost: Cost = Cost.WRITTEN): JSONObject {
+        require(cost.readable()) { "a cost eusafe itself would refuse to read: $cost" }
         val salt = ByteArray(16).also { random.nextBytes(it) }
-        val iv = ByteArray(12).also { random.nextBytes(it) }
-        val key = stretch(passphrase, salt, rounds)
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-        c.updateAAD(aad)
-        val blob = c.doFinal(plain)
-        key.fill(0)
-        val b64 = Base64.getEncoder()
-        return JSONObject().put("rounds", rounds)
-            .put("salt", b64.encodeToString(salt)).put("iv", b64.encodeToString(iv)).put("blob", b64.encodeToString(blob))
+        val key = argon2id(passphrase, salt, cost)
+        return sealWith(key, salt, plain, aad, random)
+            .put("kdf", KDF_ARGON2ID).put("m", cost.memoryKiB).put("t", cost.passes).put("p", cost.lanes)
     }
+
+    /**
+     * A seal as it was written until 2026-12-15 (PBKDF2, {"rounds","salt","iv","blob"}). Nothing writes this any
+     * more: it is here so the tests can make the old files that must still open.
+     */
+    internal fun sealPbkdf2(plain: ByteArray, passphrase: CharArray, aad: ByteArray, random: SecureRandom = SecureRandom(), rounds: Int = PBKDF2_ROUNDS): JSONObject {
+        val salt = ByteArray(16).also { random.nextBytes(it) }
+        return sealWith(pbkdf2(passphrase, salt, rounds), salt, plain, aad, random).put("rounds", rounds)
+    }
+
+    /** [key] is wiped here. */
+    private fun sealWith(key: ByteArray, salt: ByteArray, plain: ByteArray, aad: ByteArray, random: SecureRandom): JSONObject {
+        val iv = ByteArray(12).also { random.nextBytes(it) }
+        val blob = try {
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+            c.updateAAD(aad)
+            c.doFinal(plain)
+        } finally { key.fill(0) }
+        val b64 = Base64.getEncoder()
+        return JSONObject().put("salt", b64.encodeToString(salt)).put("iv", b64.encodeToString(iv)).put("blob", b64.encodeToString(blob))
+    }
+
+    /** How a seal says it was stretched, once that is something this eusafe will do. */
+    private sealed interface Stretching {
+        class Argon2id(val cost: Cost) : Stretching
+        class Pbkdf2(val rounds: Int) : Stretching
+    }
+
+    /** A whole number as JSON wrote it; null for text, a fraction, a number too large, or nothing. */
+    private fun whole(o: JSONObject, key: String): Int? = when (val v = o.opt(key)) {
+        is Int -> v
+        is Long -> v.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+        else -> null
+    }
+
+    private fun costOf(sealed: JSONObject): Cost? {
+        if (sealed.opt("kdf") != KDF_ARGON2ID) return null
+        return Cost(whole(sealed, "m") ?: return null, whole(sealed, "t") ?: return null, whole(sealed, "p") ?: return null)
+    }
+
+    /**
+     * FAIL CLOSED. A seal names exactly one stretching: "kdf":"argon2id" with m, t and p inside the bounds and no
+     * "rounds"; or no "kdf", no m/t/p, and "rounds" (the old PBKDF2). Null for everything else.
+     */
+    private fun stretchingOf(sealed: JSONObject): Stretching? {
+        if (sealed.has("kdf")) {
+            if (sealed.has("rounds")) return null
+            return costOf(sealed)?.takeIf { it.readable() }?.let { Stretching.Argon2id(it) }
+        }
+        if (sealed.has("m") || sealed.has("t") || sealed.has("p")) return null
+        // A file from elsewhere names its own rounds: refuse numbers that are no stretching at all, or would never finish.
+        return whole(sealed, "rounds")?.takeIf { it in 1..MAX_ROUNDS }?.let { Stretching.Pbkdf2(it) }
+    }
+
+    /** True when [sealed] names a stretching this eusafe reads ([open] is null without it, whatever the passphrase). */
+    fun readable(sealed: JSONObject): Boolean = stretchingOf(sealed) != null
+    /** True when [sealed] names the stretching of before 2026-12-15. */
+    fun isPbkdf2(sealed: JSONObject): Boolean = stretchingOf(sealed) is Stretching.Pbkdf2
 
     /** What [seal] sealed, or null for a wrong passphrase or anything that isn't one of its seals. */
     fun open(sealed: JSONObject, passphrase: CharArray, aad: ByteArray): ByteArray? {
+        val stretching = stretchingOf(sealed) ?: return null
         val b64 = Base64.getDecoder()
-        val rounds = sealed.optInt("rounds", 0)
-        // A file from elsewhere names its own rounds: refuse numbers that are no stretching at all, or would never finish.
-        if (rounds !in 1..MAX_ROUNDS) return null
         val (salt, iv, blob) = try {
-            Triple(b64.decode(sealed.optString("salt")), b64.decode(sealed.optString("iv")), b64.decode(sealed.optString("blob")))
+            Triple(b64.decode(sealed.opt("salt") as? String ?: return null), b64.decode(sealed.opt("iv") as? String ?: return null),
+                b64.decode(sealed.opt("blob") as? String ?: return null))
         } catch (_: IllegalArgumentException) { return null }
         if (salt.isEmpty() || iv.size != 12 || blob.size < 16) return null
-        val key = stretch(passphrase, salt, rounds)
+        val key = when (stretching) {
+            is Stretching.Argon2id -> { if (salt.size !in SALT_BYTES) return null; argon2id(passphrase, salt, stretching.cost) }
+            is Stretching.Pbkdf2 -> pbkdf2(passphrase, salt, stretching.rounds)
+        }
         return try {
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
@@ -163,25 +288,61 @@ object PassphraseWrap {
         }
     }
 
+    /** What PBKDF2 was written with. */
+    const val PBKDF2_ROUNDS = 600_000
+
     /**
-     * The most rounds a file may name: eight times what eusafe writes. (It was 20 000 000: a file made to waste
+     * The most rounds a PBKDF2 file may name: eight times what eusafe wrote. (It was 20 000 000: a file made to waste
      * time kept a core busy for five seconds and more before it was refused. 2026-12-14, found by the soak.)
      */
     const val MAX_ROUNDS = 5_000_000
 
-    private fun stretch(passphrase: CharArray, salt: ByteArray, rounds: Int): ByteArray {
+    private fun pbkdf2(passphrase: CharArray, salt: ByteArray, rounds: Int): ByteArray {
         val spec = PBEKeySpec(passphrase, salt, rounds, 256)
         return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded } finally { spec.clearPassword() }
     }
+
+    /**
+     * Argon2id, version 0x13, no secret key and no associated data, 32 bytes out. The secret goes in as UTF-8,
+     * as PBKDF2 took it (a char that is half of a pair, which UTF-8 cannot say, goes in as "?": the same every time).
+     *
+     * A machine that cannot find the memory says so ([NoMemory]); that is never told as a wrong passphrase, and
+     * never counted as a wrong try.
+     */
+    internal fun argon2id(secret: CharArray, salt: ByteArray, cost: Cost, length: Int = 32): ByteArray {
+        val buf = Charsets.UTF_8.encode(java.nio.CharBuffer.wrap(secret))
+        val bytes = ByteArray(buf.remaining()).also { buf.get(it) }
+        if (buf.hasArray()) buf.array().fill(0)
+        return try { argon2id(bytes, salt, cost, length) } finally { bytes.fill(0) }
+    }
+
+    internal fun argon2id(secret: ByteArray, salt: ByteArray, cost: Cost, length: Int = 32): ByteArray {
+        val params = org.bouncycastle.crypto.params.Argon2Parameters.Builder(org.bouncycastle.crypto.params.Argon2Parameters.ARGON2_id)
+            .withVersion(org.bouncycastle.crypto.params.Argon2Parameters.ARGON2_VERSION_13)
+            .withMemoryAsKB(cost.memoryKiB).withIterations(cost.passes).withParallelism(cost.lanes)
+            .withSalt(salt).build()
+        val out = ByteArray(length)
+        try {
+            org.bouncycastle.crypto.generators.Argon2BytesGenerator().apply { init(params) }.generateBytes(secret, out)
+        } catch (_: OutOfMemoryError) {
+            throw NoMemory(cost)
+        }
+        return out
+    }
+
+    /** There was not the memory to stretch a secret at [cost]. Nothing was tried; nothing is wrong with the secret. */
+    class NoMemory(cost: Cost) : IllegalStateException("not enough free memory to check it (${cost.memoryKiB / 1024} MB are needed); close something and try again")
 
     private fun aad(deviceId: String) = "eulock-device $deviceId".toByteArray(Charsets.UTF_8)
 }
 
 /**
  * Wrong PINs or passphrases in a row, and the wait they earn. A PIN is short:
- * what keeps it from being tried through is the slow stretching of every try
- * ([PassphraseWrap]) and, on the device, this wait — none for the first
- * [FREE] slips, then 30 s, doubling to 15 minutes. The 24 words are never
+ * what keeps it from being tried through on the device is this wait, and on
+ * the phone that the wrap is sealed again by a key the phone keeps; the slow
+ * stretching of every try ([PassphraseWrap]) cannot make six digits strong
+ * against someone who can run the tries themselves (docs/EUSAFE.md §14.5).
+ * The wait: none for the first [FREE] slips, then 30 s, doubling to 15 minutes. The 24 words are never
  * made to wait: they are the way back in, and can't be guessed.
  */
 object Tries {

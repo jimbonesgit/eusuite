@@ -28,6 +28,12 @@ object Hard {
         return java.util.Random(z xor (z ushr 31))
     }
 
+    /**
+     * A cost of the passphrase's stretching for tests that are not about the stretching: Argon2id as written,
+     * 64 KiB and one pass instead of 64 MiB and three (the full cost is 0.2 s a try: Argon2Test pays it).
+     */
+    val LIGHT = PassphraseWrap.Cost(memoryKiB = 64, passes = 1, lanes = 1)
+
     fun budgetMs(defaultMs: Long): Long = soakSeconds?.let { it * 1000 } ?: defaultMs
 
     /**

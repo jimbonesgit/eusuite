@@ -62,6 +62,12 @@ interface LockPlatform {
     suspend fun unwrapPin(pin: JSONObject, deviceId: String, secret: CharArray): ByteArray? =
         withContext(Dispatchers.Default) { com.eumeter.keys.core.PassphraseWrap.unwrap(pin, secret, deviceId) }
     fun dropPin(pin: JSONObject?) {}
+    /**
+     * True when the wrap a typed secret opens here ([typed]: the desktop's passphrase wrap, the phone's PIN wrap)
+     * was stretched by less than eusafe writes now (PBKDF2 until 2026-12-15, or Argon2id at a lower cost). It
+     * still opens; the next right try makes it again while the secret is in hand ([LockModel]'s typed try).
+     */
+    fun typedStale(typed: JSONObject): Boolean = com.eumeter.keys.core.PassphraseWrap.stale(typed)
     /** False once the device has lost the key it sealed the PIN's wrap with: no PIN can open it any more. */
     fun pinUsable(pin: JSONObject): Boolean = true
 
@@ -223,7 +229,7 @@ class LockModel(
         get() = noticeText
         set(v) { noticeStays = false; noticeText = v }
     /** Something did not happen: said until the person has seen it. */
-    fun fail(text: String) { noticeText = text; noticeStays = true }
+    fun fail(text: String) { noticeStays = true; noticeText = text }   // (the mark first: whoever sees the words sees that they stay)
 
     /** The keys a real keyboard gives the page on screen (Esc, Ctrl+F …): see [KeyDoors]. */
     val keys = KeyDoors()
@@ -332,11 +338,15 @@ class LockModel(
             fail("Too many wrong tries. Wait ${waitWords(wait)} and try again" + (if (r.wordsKept) ", or use the 24 words." else "."))
             return null
         }
-        val e = try { openTyped(r, secret) } finally { secret.fill(' ') }
+        val e = try { openTyped(r, secret) } catch (x: Throwable) { secret.fill(' '); throw x }
         if (e != null && VaultKeys.keyIdOf(e) == r.keyId) {
-            if (r.fails != 0) (record ?: r).copy(fails = 0).let { platform.saveDevice(it); record = it }
+            try {
+                if (r.fails != 0) (record ?: r).copy(fails = 0).let { platform.saveDevice(it); record = it }
+                restretch(e, secret)
+            } finally { secret.fill(' ') }
             return e
         }
+        secret.fill(' ')
         e?.fill(0)
         val updated = (record ?: r).copy(fails = r.fails + 1)
         runCatching { platform.saveDevice(updated) }
@@ -345,6 +355,31 @@ class LockModel(
         val next = com.eumeter.keys.core.Tries.waitMs(updated.fails)
         fail("That $typedWord didn't open it." + if (next > 0) " Too many wrong tries: wait ${waitWords(next)} before the next." else "")
         return null
+    }
+
+    /**
+     * A wrap stretched the old way (PBKDF2), or by less than is written now, made again with the secret that
+     * just opened it (2026-12-15, docs/EUSAFE.md §14.5). The old wrap is replaced only by one that has been
+     * opened again with the same secret, and by the record's safe write: killed anywhere, the record holds the
+     * old wrap or the new one and the same secret opens either. Anything going wrong here leaves the old wrap,
+     * which still opens, and is tried again at the next unlock; it never stands in the way of this one.
+     */
+    private suspend fun restretch(e: ByteArray, secret: CharArray) {
+        val r = record ?: return
+        val old = typedOf(r) ?: return
+        if (!platform.typedStale(old)) return
+        try {
+            val again = wrapTyped(e, r.deviceId, secret) ?: return
+            val with = (record ?: r).withTyped(again)
+            val back = openTyped(with, secret) ?: return
+            val same = back.contentEquals(e); back.fill(0)
+            if (!same || platform.typedStale(again)) return
+            platform.saveDevice(with); record = with
+        } catch (x: kotlinx.coroutines.CancellationException) {
+            throw x
+        } catch (_: Exception) {
+            // the old wrap stays
+        }
     }
 
     /**

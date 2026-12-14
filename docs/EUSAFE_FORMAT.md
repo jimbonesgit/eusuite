@@ -2,10 +2,13 @@
 
 Everything eusafe writes, byte for byte, and every key it derives, so that
 someone outside can check it, or read a vault, without reading the code.
-Written 2026-12-14 with the hardening suite (docs/EUSAFE.md §14.3). The code
+Written 2026-12-14 with the hardening suite (docs/EUSAFE.md §14.3); §8, §9
+and the figures of §13 changed 2026-12-15, when a typed secret's stretching
+became Argon2id (docs/EUSAFE.md §14.5). The code
 is `eusafe-core/`; the tests named here hold the code to this page, and two of
 the fixture vaults in `eusafe-core/src/test/resources/fixtures/` were written
-from this page alone by another implementation (`make_fixtures.py`, Python).
+from this page alone by another implementation (`make_fixtures.py`, Python),
+as were the wraps and exports of `fixtures/typed/` (`make_typed_fixtures.py`).
 
 Names on disk still say `eulock` (the app's name until 2026-11-22). They are
 part of the format and stay.
@@ -229,20 +232,80 @@ mode 0600 in a 0700 folder, on the desktop). JSON: `deviceId`, `keyId`,
 `clipTold`, `fillAsked`, `healthOldYears`. None of it is needed to recover.
 
 The words are never stored. What may be stored is the 32 bytes wrapped for
-this device, in `quick` (desktop) or `pin` (phone):
+this device by a typed secret, in `quick` (desktop: a passphrase) or `pin`
+(phone: a PIN or passphrase):
+
+```
+{"type":"passphrase-argon2id","kdf":"argon2id","m":65536,"t":3,"p":1,
+ "salt":<base64 16 bytes>,"iv":<base64 12 bytes>,"blob":<base64>,"digits":<true when the secret is digits only>}
+
+key  = Argon2id(secret as UTF-8, salt, m KiB of memory, t passes, p lanes, 32 bytes out)
+blob = AES-256-GCM(key, iv, associated data = "eulock-device <deviceId>", the 32 bytes) ‖ tag (16 bytes)
+```
+
+**The stretching.** Argon2id as RFC 9106 defines it: version 0x13, type 2,
+no secret key (K) and no associated data (X), tag length 32. `m` is the
+memory in KiB (1024 bytes), `t` the number of passes, `p` the number of
+lanes; all three are JSON whole numbers. The secret goes in as the UTF-8
+bytes of what was typed, with no normalisation (the same characters typed
+another way are another secret). eusafe writes `m` 65 536 (64 MiB), `t` 3,
+`p` 1 and a 16-byte salt from `SecureRandom`. Test vectors (salt in hex; more
+in `fixtures/typed/typed.json`, made with OpenSSL's Argon2id):
+
+| secret | salt | m, t, p | key |
+|---|---|---|---|
+| `correct horse` | `3ad85d6c339b9dd14cbeb31c0d511560` | 65536, 3, 1 | `6097f8e5c440ac836981e771f9c4c7f04dd8d2fdb665a7d7a4f427dc5f5ada04` |
+| `p` | `b6a7ef479cba2a34a2869b38b19944aa` | 8, 1, 1 | `7d92f1c342a58af259dbcf1a5efbac4442064826926a998bb0dfa030817b1dbb` |
+| `six lanes` | `e8bd9a7e04bc30d559c7f3c31a9fb976` | 64, 2, 6 | `10dbada447ed572b0fd110c8b36eef0706956fa05842067153132a327fdbebf8` |
+
+**A seal names its own stretching, and a reader refuses what it will not
+do.** The cost is in the seal so that it can be raised: a later eusafe writes
+larger numbers and every older seal still opens. A reader takes:
+
+- `kdf` exactly the text `argon2id` (another version or variant of Argon2
+  would be another name);
+- `p` 1 to 16; `t` 1 to 64; `m` at least 8 × `p` (Argon2's own floor) and at
+  most 131 072 (128 MiB, twice what is written); and `m` × `t` at most
+  1 572 864 (eight times what is written: 1.5 s on the laptop of §13);
+- a salt of 8 to 64 bytes, a 12-byte `iv`, a `blob` of 16 bytes or more;
+- no `rounds` beside `kdf`.
+
+Anything else (an unknown name, a number outside the bounds, a number
+written as text or with a fraction, a field missing or of another type) is
+refused before any stretching is done, with the right secret as with a wrong
+one (`DamagedInputTest.aSealThatSaysItsStretchingBadly…`, `FuzzTest`). A cost
+below what is written is read: only someone who knew the secret can have made
+a seal that opens. The cost is not in the associated data and need not be: a
+changed cost is another key, and the tag fails.
+
+**Before 2026-12-15** the stretching was PBKDF2, and such a wrap is still
+read, never written:
 
 ```
 {"type":"passphrase-pbkdf2","rounds":600000,"salt":<base64 16 bytes>,"iv":<base64 12 bytes>,"blob":<base64>}
 
-key  = PBKDF2-HMAC-SHA256(passphrase as UTF-8, salt, 600 000 rounds, 32 bytes)
-blob = AES-256-GCM(key, iv, associated data = "eulock-device <deviceId>", the 32 bytes) ‖ tag (16 bytes)
+key  = PBKDF2-HMAC-SHA256(passphrase as UTF-8, salt, `rounds`, 32 bytes)
 ```
 
+with `rounds` 1 to 5 000 000, no `kdf`, and none of `m`, `t`, `p`. A wrap's
+`type` and its fields must agree (`passphrase-argon2id` has `kdf`,
+`passphrase-pbkdf2` has not). **A wrap that was stretched with PBKDF2, or
+with Argon2id at less memory or fewer passes than is written now, is made
+again** with a new salt at the written cost the next time the right secret
+is typed: the new wrap is opened once with that secret before it replaces
+the old one, and the record is then saved as every save is (§8, below). If
+that cannot be done (no memory, a disk that cannot be written) the old wrap
+stays, still opens, and is tried again at the next unlock.
+
 On the phone that JSON is sealed once more by an AES-GCM key held in the
-Android keystore (alias `eulock.pin.<deviceId>`, not extractable), and the
+Android keystore (alias `eulock.pin.<deviceId>`, not extractable):
+`{"type":"android-pin","alias":…,"iv":…,"blob":…,"inner":"argon2id/65536/3/1"}`,
+where `inner` says in the open how the wrap inside was stretched (absent on
+a wrap of before; it only decides whether the wrap is made again). The
 fingerprint way in is the 32 bytes sealed by a keystore key that needs the
-fingerprint (alias `eulock.quick.<deviceId>`). A passphrase is at least 8
-characters on the desktop, a PIN at least 6 on the phone.
+fingerprint (alias `eulock.quick.<deviceId>`); nothing typed, nothing
+stretched. A passphrase is at least 8 characters on the desktop, a PIN at
+least 6 on the phone.
 
 `fails` counts wrong tries in a row: none wait for the first 5, then 30 s
 doubling to 15 minutes. The wait starts again from its whole length when
@@ -252,13 +315,18 @@ eusafe is started again, and is counted by a clock that settings do not move
 ## 9. A sealed export
 
 ```
-{"kind":"eulock-export","v":1,"created":<ms>,"rounds":600000,"salt":…,"iv":…,"blob":…}
+{"kind":"eulock-export","v":2,"created":<ms>,"kdf":"argon2id","m":65536,"t":3,"p":1,"salt":…,"iv":…,"blob":…}
 ```
 
-the same stretching and cipher as §8 with associated data `eulock-export v1`
-and the plaintext `{"entries":[{uid, deleted, kind, title, user, password,
+the same stretching and cipher as §8, with the same bounds, associated data
+`eulock-export v1` (for both versions), and the plaintext `{"entries":[{uid, deleted, kind, title, user, password,
 urls, notes, totp, fields, fav, tags, archived, history:[{at,password}]}]}`.
-A file names its own `rounds`; 1 to 5 000 000 are accepted. The plain CSV
+`"v":2` is Argon2id. `"v":1`, written until 2026-12-15, is PBKDF2
+(`"rounds"`, 1 to 5 000 000, no `kdf`) and is still read. A version and a
+stretching that do not go together, or a stretching outside §8's bounds, is
+refused in words ("does not say how it was sealed"), never as a wrong
+passphrase; a larger `v` is said to be a newer eusafe's. An eusafe of before
+2026-12-15 says of a `"v":2` export that a newer eusafe made it. The plain CSV
 export is plain: it is the person's choice and said as such where it is made.
 
 ## 10. The browser's bridge (desktop)
@@ -315,7 +383,9 @@ and at the end of `BridgeHostileTest.anAllowedBrowserGetsASecretOnlyForTheEntrys
 ## 12. Recover.java
 
 `eusafe-core/recovery/Recover.java`, one file, imports only `java.*` and
-`javax.crypto`: `java Recover.java /path/to/eulock [--history]` with any JDK
+`javax.crypto` (it opens a vault from the 24 words and reads neither a
+device's record nor a sealed export, so it has no need of Argon2id and of no
+library; it is still compiled with an empty class path in the tests): `java Recover.java /path/to/eulock [--history]` with any JDK
 11 or later, no network, no other file. It carries the word list (and checks
 its SHA-256), reads every `.eulock` file under `vault/` as bytes, asks for
 the words, repairs one slip (one word wrong or left as `?`, one word missing,
@@ -381,24 +451,47 @@ own profile; a program that can read that profile can ask as that browser
 while eusafe is unlocked.
 
 **A stolen device record (desktop).** `device.json` holds the 32 bytes under
-PBKDF2-HMAC-SHA256, 600 000 rounds. One guess takes 0.106 s on one core of
-the laptop this was written on (measured, OpenSSL): about 9 guesses a second
-per core, 75 on its 8 cores. PBKDF2 is cheap on graphics cards: published
-figures for this function put one high-end card at several thousand guesses
-a second at 600 000 rounds (an estimate from those figures, not measured
-here). At 5 000 a second: every 8-digit number in under 6 hours; 8 random
-lowercase letters in about 8 months on one card, days on a rented hundred; a
-passphrase of ordinary words or a reused password, however long it took to
-think of, in the time a word list takes. The wait after wrong tries (§8) is
-eusafe's own and means nothing to someone holding the file: `fails` is a
-number in a file they can edit. Only the passphrase's own strength stands.
+Argon2id, 64 MiB and 3 passes. One guess takes 0.18 s and 64 MiB on one core
+of the laptop this was written on (an 11th-generation Core i7, 4 cores;
+measured 2026-12-15 with the code eusafe runs and with OpenSSL's, which
+agree): 5.5 guesses a second on one core, and about 20 a second on all of
+them together (measured: 19.9 with four at once, 21.4 with eight), because
+the guesses share the memory's speed. What Argon2id changes is the
+graphics card: every guess in flight needs its own 64 MiB, so a 24 GB card
+holds a few hundred at once and is held back by how fast it moves memory,
+where under PBKDF2 (until 2026-12-15: 0.106 s a guess here, and several
+thousand a second on one card by published figures) it ran each guess in a
+few hundred bytes. No figure for Argon2id on a card was measured here;
+published attempts put one card at tens to a few hundred guesses a second at
+this cost. That is an estimate. At 100 a second: every 8-digit number in
+about 12 days on one card (it was under 6 hours); 8 random lowercase letters
+in about 66 years on one card, months on a rented hundred (it was 8 months
+and days). A passphrase of ordinary words or a reused password still falls
+in the time a word list takes: a list of ten million in a day or two.
+Argon2id multiplies the cost of every guess; it does not add to what the
+passphrase itself is worth. The wait after wrong tries (§8) is eusafe's own
+and means nothing to someone holding the file: `fails` is a number in a file
+they can edit. Only the passphrase's own strength stands, times that cost.
+A record written before 2026-12-15 holds the PBKDF2 wrap until the passphrase
+is next typed into eusafe; a copy of the record taken before that (a backup
+of the disk) holds it for ever, and changing the passphrase is the only
+answer to that.
 
 **A stolen phone.** The PIN wrap is sealed again by a keystore key that does
-not leave the phone, so the file alone is not enough; the guesses must be
-made on that phone, by something able to use eusafe's keystore key (which is
-not tied to the screen lock). A 6-digit PIN is 10⁶ guesses: at a phone's
-speed, a day or two for whoever has that access. This has never been run on
-a phone: it is read from the code.
+not leave the phone, so the file alone is not enough. (Until 2026-12-15 this
+page went on: "the guesses must be made on that phone". That was wrong.)
+Whoever can use eusafe's keystore key ONCE on that phone (the key is not tied
+to the screen lock or to a fingerprint: a rooted phone, or code running as
+eusafe) has the wrap inside and can take it away; the guessing is then
+against Argon2id alone, anywhere. A 6-digit PIN is 10⁶ guesses: about 50
+hours on one core of the laptop above, a few hours on a rented machine. No
+stretching makes six digits strong against someone who can run the guesses
+themselves; Argon2id makes them cost hours where PBKDF2 cost minutes on a
+graphics card, and that is all it does. What protects a PIN is therefore the
+keystore (as strong as that phone's: in its secure hardware where it has
+one) and, against someone using eusafe's own screen, the wait. A passphrase
+on the phone is as strong as the desktop's. None of this has been run on a
+phone: it is read from the code.
 
 **Not built:** a second factor for the vault itself, sharing, passkeys,
 attachments, a check against known breaches. No one outside has reviewed any
@@ -406,15 +499,19 @@ of this.
 
 ## 14. Weaknesses, ranked, with the change recommended
 
-Nothing here is changed in this stage; these are for the stages after it
-(docs/EUSAFE.md §14.2), in the order they matter.
+Nothing here was changed in the stage that found them; they are for the
+stages after it (docs/EUSAFE.md §14.2), in the order they matter. The first
+has since been done.
 
-1. **The typed passphrase is stretched with PBKDF2** (§13, the figures).
-   Change: Argon2id (memory-hard; 64 MB and 3 passes is the usual floor),
-   with the parameters in the record as `rounds` is now, old records still
-   opened and re-wrapped at the next unlock. Until then: a longer minimum on
-   the desktop, and saying at set-up that this passphrase is all that stands
-   between a stolen disk and the vault. Jim has said yes to Argon2id.
+1. ~~**The typed passphrase is stretched with PBKDF2.**~~ **Changed
+   2026-12-15: Argon2id** (64 MiB, 3 passes), the cost written in the seal,
+   old records and exports still opened, an old wrap made again at the next
+   unlock (§8, §9, §13; docs/EUSAFE.md §14.5). What is left of it: a short
+   or guessable secret is still short or guessable (§13); the phone's PIN
+   rests on the keystore key, which is not tied to the screen lock (change,
+   if wanted: a key that can be used only while the phone is unlocked); a
+   kill between the record's two writes leaves the copy with the old wrap
+   until the record is next saved.
 2. **Nothing detects a folder that lost its newest lines when no device that
    held them is left** (§13). Change: each device's file ends with a sealed
    "head" line naming, per device, the highest `seq` it has seen; a reader

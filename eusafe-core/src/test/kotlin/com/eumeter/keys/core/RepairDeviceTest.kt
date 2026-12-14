@@ -1,6 +1,7 @@
 package com.eumeter.keys.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -68,7 +69,7 @@ class RepairDeviceTest {
 
     @Test fun passphraseWrapOpensOnlyWithTheRightPassphraseAndDevice() {
         val e = Phrase.generate().entropy()
-        val blob = PassphraseWrap.wrap(e, "this computer".toCharArray(), "dev1", SecureRandom(), rounds = 1000)
+        val blob = PassphraseWrap.wrap(e, "this computer".toCharArray(), "dev1", SecureRandom(), cost = Hard.LIGHT)
         assertEquals(e.toHex(), PassphraseWrap.unwrap(blob, "this computer".toCharArray(), "dev1")!!.toHex())
         assertNull(PassphraseWrap.unwrap(blob, "this computeR".toCharArray(), "dev1"))
         assertNull(PassphraseWrap.unwrap(blob, "this computer".toCharArray(), "dev2"))
@@ -76,6 +77,11 @@ class RepairDeviceTest {
 
     @Test fun passphraseWrapDefaultsToStrongStretching() {
         val blob = PassphraseWrap.wrap(ByteArray(32), "x".toCharArray(), "d")
-        assertEquals(600_000, blob.getInt("rounds"))
+        assertEquals("passphrase-argon2id", blob.getString("type"))
+        assertEquals("argon2id", blob.getString("kdf"))
+        assertEquals("64 MiB", 65_536, blob.getInt("m")); assertEquals(3, blob.getInt("t")); assertEquals(1, blob.getInt("p"))
+        assertFalse("PBKDF2's field is not written", blob.has("rounds"))
+        assertEquals(16, java.util.Base64.getDecoder().decode(blob.getString("salt")).size)
+        assertFalse("what is written now is not stale", PassphraseWrap.stale(blob))
     }
 }

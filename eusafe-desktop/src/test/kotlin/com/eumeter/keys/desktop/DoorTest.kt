@@ -3,6 +3,7 @@ package com.eumeter.keys.desktop
 import com.eumeter.common.SafeFile
 import com.eumeter.keys.core.DeviceRecord
 import com.eumeter.keys.core.EntryDraft
+import com.eumeter.keys.core.PassphraseWrap
 import com.eumeter.keys.core.Tries
 import com.eumeter.keys.ui.LockModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -327,6 +328,175 @@ class DoorTest {
             assertEquals("…with what was in it", 1, after.vault.live.size)
         }
         assertTrue("both outcomes were seen (old $old, new $new)", old > 0 && new > 0)
+    }
+
+    // ── a record of before Argon2id (docs/EUSAFE.md §14.5) ───────────────────────────────────────────
+
+    /**
+     * A passphrase wrap as eusafe wrote it until 2026-12-15, made here from docs/EUSAFE_FORMAT.md §8 with the
+     * JDK's own PBKDF2 and AES-GCM and nothing of eusafe's.
+     */
+    private fun wrapOfBefore(entropy: ByteArray, pass: String, deviceId: String, rounds: Int = 600_000): org.json.JSONObject {
+        val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
+        val key = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(javax.crypto.spec.PBEKeySpec(pass.toCharArray(), salt, rounds, 256)).encoded
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, iv))
+        c.updateAAD("eulock-device $deviceId".toByteArray())
+        val b64 = java.util.Base64.getEncoder()
+        return org.json.JSONObject().put("type", "passphrase-pbkdf2").put("rounds", rounds)
+            .put("salt", b64.encodeToString(salt)).put("iv", b64.encodeToString(iv)).put("blob", b64.encodeToString(c.doFinal(entropy)))
+            .put("digits", pass.all { it.isDigit() })
+    }
+
+    /** [h]'s record (and its copy) put back to a wrap of [how]; the vault and its passphrase are as they were. */
+    private fun putBack(h: Home, pass: String = PASS, how: (ByteArray, String) -> org.json.JSONObject) {
+        val p = h.platform()
+        val r = p.loadDevice()!!
+        val e = PassphraseWrap.unwrap(r.quick!!, pass.toCharArray(), r.deviceId)!!
+        p.saveDevice(r.copy(quick = how(e, r.deviceId)))
+    }
+
+    private fun wrapIn(f: File): org.json.JSONObject = org.json.JSONObject(f.readText()).getJSONObject("quick")
+    private fun isWrittenNow(w: org.json.JSONObject) = w.getString("type") == "passphrase-argon2id" && w.getString("kdf") == "argon2id" &&
+        w.getInt("m") == 65_536 && w.getInt("t") == 3 && w.getInt("p") == 1 && !w.has("rounds")
+
+    @Test fun aRecordOfBeforeArgon2idOpensAndIsMadeAgainAtTheNextRightPassphrase() {
+        val h = home("before")
+        opened(h).also { locked(it) }
+        val file = File(h.config, "device.json"); val copy = File(h.config, "device.json.bak")
+        assertTrue("a new vault's wrap is Argon2id at the written cost", isWrittenNow(wrapIn(file)))
+
+        putBack(h) { e, dev -> wrapOfBefore(e, PASS, dev) }
+        val old = file.readText()
+        assertEquals("passphrase-pbkdf2", wrapIn(file).getString("type")); assertEquals(600_000, wrapIn(file).getInt("rounds"))
+
+        // a wrong passphrase: counted as ever, and the record's wrap is not touched
+        val m = started(h)
+        assertFalse(tryPass(m, "not the passphrase"))
+        assertEquals(1, h.platform().loadDevice()!!.fails)
+        assertEquals("the old wrap is still the record's", org.json.JSONObject(old).getJSONObject("quick").toString(), wrapIn(file).toString())
+
+        // the right one: it opens, with what was in it, and the record now holds Argon2id
+        assertTrue("the record of before opens", tryPass(m, PASS))
+        assertEquals(1, m.vault.live.size)
+        assertTrue("made again in the record: ${wrapIn(file)}", isWrittenNow(wrapIn(file)))
+        assertTrue("and in its copy", isWrittenNow(wrapIn(copy)))
+        assertEquals("rw-------", perms(file)); assertEquals("rw-------", perms(copy))
+        val now = h.platform().loadDevice()!!
+        val was = com.eumeter.keys.core.DeviceRecord.parse(old)!!
+        assertEquals("nothing else of the record changed", was.copy(quick = null).toString(), now.copy(quick = null).toString())
+        assertFalse("the mark of a number-only secret is kept as it was", now.quick!!.getBoolean("digits"))
+        locked(m)
+
+        // started again: the same passphrase, no other; and nothing is made again a second time
+        val before = file.readText()
+        val again = started(h)
+        assertFalse(tryPass(again, NEW))
+        assertTrue(tryPass(again, PASS))
+        assertEquals(1, again.vault.live.size)
+        assertEquals("a wrap as written now is left alone", org.json.JSONObject(before).getJSONObject("quick").toString(), wrapIn(file).toString())
+        locked(again)
+
+        // Argon2id at a lower cost than is written now is raised the same way (how the cost is raised later)
+        putBack(h) { e, dev -> PassphraseWrap.wrap(e, PASS.toCharArray(), dev, cost = PassphraseWrap.Cost(1_024, 1, 1)).put("digits", false) }
+        assertEquals(1_024, wrapIn(file).getInt("m"))
+        val raised = started(h)
+        assertTrue(tryPass(raised, PASS))
+        assertTrue("raised to the written cost: ${wrapIn(file)}", isWrittenNow(wrapIn(file)))
+        locked(raised)
+
+        // a number-only secret of before (a PIN's shape): the same, and still marked as numbers
+        val h2 = home("before-digits")
+        opened(h2, pass = "27182818").also { locked(it) }
+        putBack(h2, "27182818") { e, dev -> wrapOfBefore(e, "27182818", dev) }
+        val m2 = started(h2)
+        assertTrue(tryPass(m2, "27182818"))
+        assertTrue(isWrittenNow(wrapIn(File(h2.config, "device.json"))))
+        assertTrue(wrapIn(File(h2.config, "device.json")).getBoolean("digits"))
+    }
+
+    /** The record cannot be written when the wrap is to be made again: the vault opens all the same, and the next unlock does it. */
+    @Test fun aWrapThatCannotBeMadeAgainNowStillOpensAndIsMadeAgainLater() {
+        val h = home("later")
+        opened(h).also { locked(it) }
+        putBack(h) { e, dev -> wrapOfBefore(e, PASS, dev, rounds = 1_000) }
+        val file = File(h.config, "device.json")
+        val old = file.readText()
+        SafeFile.faults = object : SafeFile.Faults {
+            override fun before(step: String, file: File) { if (file.absoluteFile.startsWith(h.config.absoluteFile)) throw java.io.IOException("the disk is full") }
+        }
+        val m = started(h)
+        assertTrue("it opens", tryPass(m, PASS))
+        SafeFile.faults = null
+        assertEquals(1, m.vault.live.size)
+        assertEquals("the record is as it was", old, file.readText())
+        locked(m)
+        val later = started(h)
+        assertTrue(tryPass(later, PASS))
+        assertTrue(isWrittenNow(wrapIn(file)))
+    }
+
+    /**
+     * The wrap being made again, the process killed before every step of the record's save and after bytes of
+     * every write: eusafe started again finds a record, the SAME passphrase opens it, with what was in it.
+     */
+    @Test fun theWrapMadeAgainKilledAnywhereLeavesARecordThePassphraseOpens() {
+        val base = home("remake")
+        opened(base).also { locked(it) }
+        putBack(base) { e, dev -> wrapOfBefore(e, PASS, dev, rounds = 1_000) }
+        var copies = 0
+        fun copyOfBase() = (copies++).let { i -> Home(File(tmp.root, "r$i-config"), File(tmp.root, "r$i-data"), base.sync).also {
+            base.config.copyRecursively(it.config); base.data.copyRecursively(it.data) } }
+
+        /** One unlock with the right passphrase under [crash]: true when it opened (it was not killed). */
+        fun unlock(h: Home, crash: Crash): Boolean {
+            val m = started(h)
+            SafeFile.faults = crash
+            m.notice = null
+            m.unlockTyped(PASS.toCharArray())
+            waitFor("opened or killed") { m.screen == LockModel.Screen.Open || crash.dead }
+            waitFor("work to end") { !m.busy }
+            SafeFile.faults = null
+            return !crash.dead
+        }
+        val h0 = copyOfBase()
+        val probe = Crash(h0.config)
+        assertTrue(unlock(h0, probe))                     // (never killed: it counts the steps)
+        assertTrue("made again", isWrittenNow(wrapIn(File(h0.config, "device.json"))))
+        val steps = probe.steps.size
+        assertTrue("making it again writes the record and its copy ($steps steps: ${probe.steps.map { it.first + " " + it.second.name }})", steps >= 8)
+
+        var kills = 0; var old = 0; var new = 0; var behind = 0
+        for (k in 0 until steps) {
+            val cuts = if (probe.steps[k].first == "write") probe.sizes.getValue(k).let { n -> listOf(-1, 0, 1, n / 3, n / 2, n - 1) } else listOf(-1)
+            for (cut in cuts) {
+                val h = copyOfBase()
+                val crash = Crash(h.config, k, cut)
+                assertFalse("step $k was reached", unlock(h, crash))
+                val at = "killed at step $k (${probe.steps[k].first} ${probe.steps[k].second.name}) cut $cut"
+                val found = h.platform().loadDevice()
+                assertNotNull("$at: the record can be read", found)
+                assertFalse("$at: not taken for damage", h.platform().deviceDamaged())
+                when (found!!.quick!!.getString("type")) { "passphrase-pbkdf2" -> old++; "passphrase-argon2id" -> new++; else -> throw AssertionError("$at: ${found.quick}") }
+                // The copy: whole, old or new. Killed between the two writes it holds the old wrap beside a new record,
+                // until the record is next saved (any use of eusafe saves it: the wrong try below does). The same
+                // passphrase opens it. A known limit (docs/EUSAFE.md §14.5).
+                val bak = wrapIn(File(h.config, "device.json.bak"))
+                if (isWrittenNow(found.quick!!) && !isWrittenNow(bak)) behind++
+                assertNotNull("$at: the copy opens with the same passphrase", PassphraseWrap.unwrap(bak, PASS.toCharArray(), found.deviceId))
+                val after = started(h)                    // the process is gone; eusafe is started again
+                assertEquals("$at: the record is there", LockModel.Screen.Locked, after.screen)
+                assertFalse("$at: no other passphrase opens it", tryPass(after, NEW))
+                assertTrue("$at: the same passphrase opens the vault", tryPass(after, PASS))
+                assertEquals("$at: with what was in it", 1, after.vault.live.size)
+                assertTrue("$at: and by now it is made again, in the record and (the record having been saved since) its copy",
+                    isWrittenNow(wrapIn(File(h.config, "device.json"))) && isWrittenNow(wrapIn(File(h.config, "device.json.bak"))))
+                kills++
+            }
+        }
+        assertTrue("both outcomes were seen (old $old, new $new, $kills kills)", old > 0 && new > 0)
+        println("[hardening] door/wrap made again: $steps steps, $kills kills (the record held the old wrap $old times, the new one $new; its copy was left behind $behind times)")
     }
 
     // ── who may read what is written ─────────────────────────────────────────────────────────────────

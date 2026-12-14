@@ -279,7 +279,7 @@ class KindsTest {
         s.mark(ids.getValue("server")) { it.copy(archived = true) }
         Made.hold(s, "https://shop.example.com", null, "made-for-the-shop-1")
         SiteMemory.remember(s, "https://shop.example.com", null, Choice(18, symbols = false))
-        val text = Export.sealed(s.state.entries, "for this file".toCharArray(), now, SecureRandom(), rounds = 1000)
+        val text = Export.sealed(s.state.entries, "for this file".toCharArray(), now, SecureRandom(), cost = Hard.LIGHT)
         assertFalse(text.contains("4111111111111111") || text.contains("travel") || text.contains("Card number"))
 
         val t = session(Phrase.generate(), "bbbb000000000001", null)
@@ -307,12 +307,12 @@ class KindsTest {
     @Test fun anExportFromBeforeTheMarksLeavesTheMarksThatAreHere() {
         val s = session(Phrase.generate(), "aaaa000000000001", null)
         val id = s.save(null, EntryDraft(title = "Mail", user = "me", password = "a-long-enough-password"))
-        val text = Export.sealed(s.state.entries, "p".toCharArray(), now, SecureRandom(), rounds = 1000)
+        val text = Export.sealed(s.state.entries, "p".toCharArray(), now, SecureRandom(), cost = Hard.LIGHT)
         // as an older eusafe wrote it: no fav, tags or archived in the entries
         val o = JSONObject(text)
         val inner = String(PassphraseWrap.open(o, "p".toCharArray(), "eulock-export v1".toByteArray())!!)
         val stripped = JSONObject(inner).also { r -> r.getJSONArray("entries").let { a -> for (i in 0 until a.length()) a.getJSONObject(i).apply { remove("fav"); remove("tags"); remove("archived") } } }
-        val old = PassphraseWrap.seal(stripped.toString().toByteArray(), "p".toCharArray(), "eulock-export v1".toByteArray(), SecureRandom(), 1000)
+        val old = PassphraseWrap.sealPbkdf2(stripped.toString().toByteArray(), "p".toCharArray(), "eulock-export v1".toByteArray(), SecureRandom(), 1000)
             .put("kind", Export.KIND).put("v", 1).put("created", now).toString()
         s.mark(id) { Marks(true, listOf("kept"), false) }
         val r = s.importItems(Export.openSealed(old, "p".toCharArray())!!.items)

@@ -1,0 +1,126 @@
+{
+ "madeBy": "make_typed_fixtures.py (OpenSSL's Argon2id, Python's PBKDF2)",
+ "keys": [
+  {
+   "secret": "correct horse",
+   "salt": "3ad85d6c339b9dd14cbeb31c0d511560",
+   "m": 65536,
+   "t": 3,
+   "p": 1,
+   "key": "6097f8e5c440ac836981e771f9c4c7f04dd8d2fdb665a7d7a4f427dc5f5ada04"
+  },
+  {
+   "secret": "p",
+   "salt": "b6a7ef479cba2a34a2869b38b19944aa",
+   "m": 8,
+   "t": 1,
+   "p": 1,
+   "key": "7d92f1c342a58af259dbcf1a5efbac4442064826926a998bb0dfa030817b1dbb"
+  },
+  {
+   "secret": "six lanes",
+   "salt": "e8bd9a7e04bc30d559c7f3c31a9fb976",
+   "m": 64,
+   "t": 2,
+   "p": 6,
+   "key": "10dbada447ed572b0fd110c8b36eef0706956fa05842067153132a327fdbebf8"
+  },
+  {
+   "secret": "pässwörd ✓ 鍵",
+   "salt": "7b844c4600bb1553ae33274808cc8c0c",
+   "m": 256,
+   "t": 2,
+   "p": 1,
+   "key": "da72f338ea4db0b3897be0f8e08763efffdf857920863a9f5ba0cd0c2ec30557"
+  },
+  {
+   "secret": "271828",
+   "salt": "17b12762adb8ed36da2a978cfb3bb327",
+   "m": 1024,
+   "t": 3,
+   "p": 2,
+   "key": "f33e2e6da104627189f385842d130fb0f0f13c021a6e5f2617eddd08dade2cab"
+  }
+ ],
+ "wraps": [
+  {
+   "name": "until 2026-12-15: PBKDF2, 600 000 rounds",
+   "deviceId": "0011223344556677",
+   "secret": "this computer's passphrase",
+   "entropy": "00112233445566778899aabbccddeeff0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+   "wrap": {
+    "rounds": 600000,
+    "salt": "GRZ2vLi3OTqLHig99ezFKw==",
+    "iv": "DRvBpQDtcf6baJ7L",
+    "blob": "G2pEKYfbDPNQkfITjLqwid9E2GCg7g1N47RKFkI1069rL29BgrH9/HJTTHKg3PpK",
+    "type": "passphrase-pbkdf2"
+   }
+  },
+  {
+   "name": "until 2026-12-15: a PIN under PBKDF2",
+   "deviceId": "0011223344556677",
+   "secret": "271828",
+   "entropy": "00112233445566778899aabbccddeeff0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+   "wrap": {
+    "rounds": 600000,
+    "salt": "Truvbg6TbXxOfnQgQHxS6w==",
+    "iv": "zifTZeXVf3lKIQoh",
+    "blob": "MOlEn5GQNGyL9ZOmrLd7J+4qhjw1fyo98kv/JJFR2jeIhu2hPUC7xnXmI8lTNovi",
+    "digits": true,
+    "type": "passphrase-pbkdf2"
+   }
+  },
+  {
+   "name": "since: Argon2id as eusafe writes it",
+   "deviceId": "0011223344556677",
+   "secret": "this computer's passphrase",
+   "entropy": "00112233445566778899aabbccddeeff0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+   "wrap": {
+    "kdf": "argon2id",
+    "m": 65536,
+    "t": 3,
+    "p": 1,
+    "salt": "JvEKB4tb7AiEi4EVrrKdjw==",
+    "iv": "z1u7V/o/7Vz69KvB",
+    "blob": "H/hpCqewRiySm/Tq0W9dHufyXrf85GUTWvitqT+qE/UP0iJ3Ix4g/gg9H1j6tHbg",
+    "type": "passphrase-argon2id"
+   }
+  },
+  {
+   "name": "a lighter cost, four lanes, a passphrase that is not ASCII",
+   "deviceId": "0011223344556677",
+   "secret": "pässwörd ✓ 鍵",
+   "entropy": "00112233445566778899aabbccddeeff0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+   "wrap": {
+    "kdf": "argon2id",
+    "m": 4096,
+    "t": 2,
+    "p": 4,
+    "salt": "RkUxD53c8/oXtuLru263Uw==",
+    "iv": "smDU42qPHbYhIUnw",
+    "blob": "EP34uz9L7Xz3inv/Tn6IiGDf8uPza2bkKyJtn21yoDW3ZmMX0k9QJk8pRbDZzT/o",
+    "type": "passphrase-argon2id"
+   }
+  }
+ ],
+ "exports": [
+  {
+   "name": "v 1: PBKDF2, 600 000 rounds",
+   "secret": "for this file",
+   "titles": [
+    "Mail",
+    "Locker"
+   ],
+   "text": "{\n  \"rounds\": 600000,\n  \"salt\": \"WWURbX7weaX8CyyuYSWMtQ==\",\n  \"iv\": \"+ndNwE8K9qR14aL9\",\n  \"blob\": \"NN2FAFONL1hRc8xbrrAyzkqGQN41I56Jt4WCX16tbyN2cJ8VjC3vJOb7wc9w1ix6AX7XullCGQcjRU7w4YrhQ6Umfsz6+QZ4c1Jqwb7eWEn0gnvjdRZUxvxKLENe2NZArGhGU1ik1TzT3UE1cf/w802DcxLMxuE2T+J18/uEsRN37Fs88dIaA8p4GTgetwjP8RMm6zk6ioEPA1ctZXAhj0YgjMnlxxOkRWsnVZ0NkJWziZYW+e59L+3bNYaxIWvv7t2mnKFmbmtx5rszVEYwDOUSsx8GlC2c859oPgXTlczhKtRznlL2/cI3fIrEcDFt3rl0KybpIDHo7bOYq03McMKANUIA7PVPzKE7kUEcA7V0Yd9H1m65hl2zzdy5tVw3gX/AS5Fugt60onBAxOKXp5N3b7OCytd1eiP/+ZqMQ0dYyM0wp3Lhggm/bixCU1PLweFicv52VDUKkIVHyRLV2gmuXxd386qfng830O0KGALi4j9SnTx63uI5D4k+j2MkvNI8wyu/C42V7h7FXpp/6qoXd9+IIjf4S8m0+p5m8h7hXDZDqcSSpzBvXxb1f+gKozEWMbghMQGNOYSbKhbDZz6WG7KcYSwuyV62JogUxyV6XFS7g25xJHG57ZvjQBZg8gIvh42ZiwWEgiOe91qqu7RjoRb7+ohZ6s26VQ61JkqwfM+0GIe9rfvqzGZKTNEkanSymFosxJd/KeC5Mo/0/GhEvydU6H0qAkZaSMjp2LAr7tOeVbw4sQ==\",\n  \"kind\": \"eulock-export\",\n  \"v\": 1,\n  \"created\": 1765756800000\n}\n"
+  },
+  {
+   "name": "v 2: Argon2id as eusafe writes it",
+   "secret": "for this file",
+   "titles": [
+    "Mail",
+    "Locker"
+   ],
+   "text": "{\n  \"kdf\": \"argon2id\",\n  \"m\": 65536,\n  \"t\": 3,\n  \"p\": 1,\n  \"salt\": \"Y0RhwqgFTmDhxkm3Dw/t8g==\",\n  \"iv\": \"q1JwpIRJEzTUKO7I\",\n  \"blob\": \"EQvz6/SCQUd6JTz5BEAOEGeLZAa/lB1YEphTQqfhGa7kCAX4B7Ev5/ZuulQgC8Vmx4RdWjIVua0xc79QiG9pQJF3K9hy/VHcmP9unSA+XLUAIwTn2S5v8o0gHuznPAXdshNfLRBZwJ1QAULsO5ukt+KqcSF7ZONUIyuyYlmDJilNL3T4oZzvJzg4kIX41xarWXM2Tq07vseaQ8ebSxp6ZCegXYX9Y0J6ViyrYHKV31gkIrK3VyxNwH5eZNvyV6eKwqyPotGjm2zMgBY0yiCZAMK/F3QlFqmq7BUfeLbZy51siJ2SIwwFSsUb25E7VGxWJcwnTGrnMJEVqYHTzVx+wz3HVc6ZPCe5u3xnbPgN/AK8hyvjvm3N3kMca0C7r1biikwREBGu1ECHAgKlrN+QRFa+odUjj5aRepXEa75jUW7TXBOx1uIqu3NRJ3bEzP1+9OChiv+2ZcMhxHsMFzP4yIRM3VJmp2cbzdYh6NeOGfADddoa1gJiOcBebqXUXLl9+BDiJKQdcdJ+oHvfWgiivkUpedbg7KRlUyYgtoNN+WSPtl8DDBpRxcDY2e97wANFsVK2ROeTyEXGXF6YfwxPgBohb45ZGY2rj2YdY1xJTe9IetFANkiiEVIu7KIihHN7blheERTY3cNZWcqWjZPVh7bs2qfHcTPw4YbAH9kIpzYTXX0MVgXF34dNZJ4Pwik8oDQ0iZEhMbFYUZ3Jx3xYOOJxgdgMm95ir+Nyco+ab9e5vZxAxh3WZA==\",\n  \"kind\": \"eulock-export\",\n  \"v\": 2,\n  \"created\": 1765756800000\n}\n"
+  }
+ ]
+}

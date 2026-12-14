@@ -14,7 +14,9 @@ import java.security.SecureRandom
  *  - [sealed]: everything (hidden fields as hidden, deleted entries as
  *    deleted, older passwords as history), sealed with a passphrase chosen for
  *    that file by the same stretching and cipher as a device's passphrase
- *    ([PassphraseWrap.seal]). Only eusafe reads it back ([openSealed]).
+ *    ([PassphraseWrap.seal]: Argon2id, written as "v":2 since 2026-12-15; a
+ *    "v":1 export, stretched with PBKDF2, is still read). Only eusafe reads it
+ *    back ([openSealed]).
  *
  * Neither holds the 24 words or any key of the vault.
  */
@@ -22,7 +24,10 @@ object Export {
     const val KIND = "eulock-export"
     /** An exported entry's [Import.Item.sourceKey]: this, then the entry's own id. */
     const val KEY_PREFIX = "eulock:"
+    /** The same for "v":1 and "v":2: the purpose it binds is "an export", and the stretching binds itself (another stretching, another key). */
     private val AAD = "eulock-export v1".toByteArray(Charsets.UTF_8)
+    /** The version written: 2 = stretched with Argon2id. 1 = PBKDF2, read only. */
+    const val VERSION = 2
 
     /** The fixed columns, named as [Import.csv] (and most other managers) read them. */
     val COLUMNS = listOf("name", "url", "username", "password", "totp", "notes", "type")
@@ -90,7 +95,7 @@ object Export {
         if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' } || s != s.trim()) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
     /** Everything in [entries], sealed with [passphrase] (which the caller wipes). */
-    fun sealed(entries: List<EntryHistory>, passphrase: CharArray, now: Long, random: SecureRandom = SecureRandom(), rounds: Int = PassphraseWrap.ROUNDS): String {
+    fun sealed(entries: List<EntryHistory>, passphrase: CharArray, now: Long, random: SecureRandom = SecureRandom(), cost: PassphraseWrap.Cost = PassphraseWrap.Cost.WRITTEN): String {
         val list = JSONArray()
         for (h in entries) {
             // What the entry holds: its last version that isn't a delete (a deleted entry keeps its content).
@@ -106,7 +111,7 @@ object Export {
         }
         val plain = JSONObject().put("entries", list).toString().toByteArray(Charsets.UTF_8)
         return try {
-            PassphraseWrap.seal(plain, passphrase, AAD, random, rounds).put("kind", KIND).put("v", 1).put("created", now).toString(2) + "\n"
+            PassphraseWrap.seal(plain, passphrase, AAD, random, cost).put("kind", KIND).put("v", VERSION).put("created", now).toString(2) + "\n"
         } finally { plain.fill(0) }
     }
 
@@ -114,11 +119,19 @@ object Export {
     fun isSealed(text: String): Boolean = text.trimStart().startsWith("{") &&
         runCatching { JSONObject(text).optString("kind") == KIND }.getOrDefault(false)
 
-    /** A sealed export as a batch to bring in; null for a wrong passphrase. A newer export's version is refused in words. */
+    /**
+     * A sealed export as a batch to bring in; null for a wrong passphrase. A newer export's version is refused in
+     * words, and so is one whose stretching this eusafe does not read (a name it does not know, a cost outside its
+     * bounds, a version and a stretching that do not go together): before any work is done, and never as "wrong passphrase".
+     */
     fun openSealed(text: String, passphrase: CharArray): Import.Batch? {
         val o = JSONObject(text)
         require(o.optString("kind") == KIND) { "this isn't an eusafe export" }
-        require(o.optInt("v", 0) == 1) { "this export was made by a newer eusafe — update eusafe to bring it in" }
+        val v = o.opt("v")
+        require(!(v is Number && v.toLong() > VERSION)) { "this export was made by a newer eusafe — update eusafe to bring it in" }
+        require((v == 1 && PassphraseWrap.isPbkdf2(o)) || (v == 2 && PassphraseWrap.readable(o) && !PassphraseWrap.isPbkdf2(o))) {
+            "this export does not say how it was sealed in a way this eusafe reads (it is damaged, or was made by a newer eusafe)"
+        }
         val plain = PassphraseWrap.open(o, passphrase, AAD) ?: return null
         val root = try { JSONObject(String(plain, Charsets.UTF_8)) } finally { plain.fill(0) }
         val a = root.optJSONArray("entries") ?: JSONArray()

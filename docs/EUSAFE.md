@@ -136,6 +136,7 @@ must say this, not imply more.
   an older reader never mistakes them for plain files.
 - **Primitives:** v1 needs only symmetric crypto, so it uses the platform's
   own (AES-256-GCM, HMAC-SHA256/HKDF, PBKDF2, SHA-256) and no crypto library.
+  (Since 2026-12-15 one piece is not the platform's: Argon2id, §14.5.)
   The public-key parts (sealed writes, member envelopes) are not built; when
   they are, a vetted library such as Tink is still the recommendation and still
   Jim's call, as X25519 on Android is believed to need API 33+.
@@ -251,7 +252,8 @@ Answered since, kept here so nobody asks again:
 - **The mark: L2**, chosen by Jim 2026-11-19 (candidates L1–L6 in
   `docs/marks/eulock-candidates.svg`).
 - **Desktop unlocking: a typed passphrase of eusafe's own** (at least 8
-  characters; PBKDF2-HMAC-SHA256, so no Argon2 and no system keyring), by the
+  characters; PBKDF2-HMAC-SHA256 then, Argon2id since 2026-12-15, §14.5; no
+  system keyring), by the
   unlocking rule built 2026-11-22 (§13, "Unlocking").
 - **The autofill role on the phone: yes, and built**: Android's autofill
   service, off until the person turns it on, offered after the first login is
@@ -305,7 +307,8 @@ wanted."
 - **A PIN or passphrase of eusafe's own** on both: the phone (at least 6
   characters, digits or words; not the screen lock's PIN) and the computer (a
   passphrase, at least 8). It wraps the phrase's bytes in the device's own
-  record (PBKDF2-HMAC-SHA256, 600 000 rounds, AES-GCM), and on Android that is
+  record (PBKDF2-HMAC-SHA256, 600 000 rounds, AES-GCM; Argon2id since
+  2026-12-15, §14.5), and on Android that is
   sealed once more by a keystore key. Nothing new goes to the synced folder.
 - **The fingerprint beside it** on the phone ("Also open with fingerprint"):
   an Android keystore key that needs the fingerprint for every use (minSdk
@@ -674,7 +677,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Sharing an entry or a vault with someone | None | Waits on the public-key parts (§6: a vetted library, Jim's call). |
 | Emergency access, a printed recovery sheet | The 24 words, written down by hand | A sheet to print (words, where the folder is, how Recover.java is run). Small; stage 3. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
-| Slow hashing of the typed passphrase | PBKDF2-HMAC-SHA256, 600 000 rounds | **Jim's call:** Argon2id is what the paid ones use and is stronger against a stolen device record; it needs a library (none on the JVM or Android by default). |
+| Slow hashing of the typed passphrase | Argon2id, 64 MiB and 3 passes, since 2026-12-15 (§14.5); PBKDF2-HMAC-SHA256, 600 000 rounds, before | Done. As it stood: **Jim's call:** Argon2id is what the paid ones use and is stronger against a stolen device record; it needs a library (none on the JVM or Android by default). |
 
 ### 14.2 Order of work
 
@@ -682,8 +685,8 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 2. **The hardening suite** (§14.3), before any further feature.
 3. Imports from the managers' own files; the recovery sheet.
 4. Attachments.
-5. What waits on Jim: Argon2id, passkeys, sharing, the breach check, cards
-   and identities filled by eusafe.
+5. What waits on Jim: Argon2id (built 2026-12-15, §14.5), passkeys,
+   sharing, the breach check, cards and identities filled by eusafe.
 
 **Answered by Jim, 2026-12-14: "yes to all, correct. identities also can be in
 eusafe, keep your identity safe you know. keep in mind no real users yet so all
@@ -916,3 +919,200 @@ on a phone**: not the Wi-Fi code on a real screen, not a real camera reading
 a Wi-Fi code, not autofill with archived or new-kind entries present. The
 desktop app itself was not started either; what was seen is the test's
 off-screen pictures.
+
+### 14.5 Added 2026-12-15 — Argon2id for what is typed
+
+Weakness no. 1 of the hardening pass (`docs/EUSAFE_FORMAT.md` §14): a typed
+passphrase or PIN was stretched with PBKDF2, which a graphics card runs by
+the thousand. Jim said yes on 2026-12-14. The bytes are in
+`docs/EUSAFE_FORMAT.md` §8 and §9; this is the design and what was found.
+
+**Every place a typed secret is stretched.** There is one function,
+`PassphraseWrap.seal` / `open` (`eusafe-core`, `Device.kt`), and three things
+go through it:
+
+1. this computer's passphrase (`quick` in the desktop's record);
+2. the phone's PIN or passphrase (`pin` in the phone's record: the same wrap,
+   sealed once more by a keystore key);
+3. a sealed export's passphrase.
+
+Nothing else stretches anything. The vault's own keys come from the 24 words
+by HKDF (256 bits of randomness need no stretching); the fingerprint's wrap
+is a keystore key; the backup keys of Protect come from the words; the
+browser's token is 32 random bytes; `Recover.java` works from the words and
+reads neither a record nor an export, so it is untouched and still compiles
+with an empty class path.
+
+**The parameters: 64 MiB, 3 passes, 1 lane, 16-byte salt, 32-byte key**
+(Argon2id, RFC 9106, version 0x13).
+
+- The reference points. RFC 9106's first recommendation is 2 GiB and 1 pass,
+  which no phone app can hold; its second, for memory-constrained places, is
+  64 MiB and 3 passes (with 4 lanes). OWASP's floor is 19 MiB and 2 passes,
+  or 46 MiB and 1 pass, with 1 lane. What is written here is the RFC's second
+  recommendation in memory and passes: 3.4 times OWASP's memory at more
+  passes.
+- One lane and not four, because the implementation runs lanes one after
+  another: four lanes would cost us the same time and make each lane a
+  quarter of the size. What an attacker pays is memory × passes either way.
+- Measured on the laptop this was written on (11th-generation Core i7, 4
+  cores, the JVM eusafe runs on, one thread): **0.18 s a try** (180 to 195
+  ms over repeated runs), 64 MiB of heap for that long. OpenSSL's native
+  Argon2id on the same machine: 0.16 to 0.18 s, so the JVM costs nothing to
+  speak of. Other costs, same measure: 19 MiB × 2 = 0.035 s; 46 MiB × 1 =
+  0.055 s; 64 MiB × 2 = 0.12 s; 128 MiB × 3 = 0.39 s. The desktop eusafe runs
+  in a 384 MB heap, where 64 MiB (and the 128 MiB a reader may be asked for)
+  fit; this was run with that heap.
+- **A mid-range phone: an estimate, not measured.** A current mid-range
+  phone's faster cores do this kind of work (64-bit adds and rotations over
+  memory that does not fit a cache) at a third to a fifth of this laptop's
+  single-core speed, and the Android runtime compiles the same Java code:
+  **0.6 to 1 s a try, perhaps 2 s on an old or cheap phone.** That is once
+  per PIN unlock (the fingerprint way in does none of it). The memory: 64 MiB
+  of an app heap that is 256 MB on most phones of the last years (192 MB on
+  some low ones); eusafe's own use is small, so it fits, but nobody has run
+  it. A phone that cannot find the memory says so in words and does not count
+  a wrong try.
+- PBKDF2 at 600 000 rounds was 0.106 s a try here. So against a plain
+  processor the gain is small (the whole laptop does about 20 tries a
+  second: 19.9 with four at once, 21.4 with eight, because they share the
+  memory's speed; under PBKDF2 it did 75); the gain is against graphics
+  cards and purpose-built chips, which is where PBKDF2 was weak (`EUSAFE_FORMAT.md`
+  §13 has the figures, and which of them are estimates).
+
+**How the cost is recorded, so it can be raised.** Every seal names its own
+stretching: `"kdf":"argon2id","m":65536,"t":3,"p":1`. To raise the cost
+later, change `PassphraseWrap.Cost.WRITTEN` (and the bounds, if the new
+figure is outside them): new seals are written at the new cost, every older
+one still opens by the numbers it names, and a device's wrap below the new
+cost is made again at the next right try (below). A different function
+altogether would be a new `kdf` name, which today's readers refuse.
+
+**The bounds a reader accepts** (a file names its own cost, so a file made
+to waste a machine must be refused before any of it is spent; PBKDF2's
+rounds were capped at 5 million for the same reason):
+
+- memory at most 128 MiB (twice what is written; the desktop's heap is
+  384 MB, a phone's less);
+- memory × passes at most eight times what is written (1.5 s here; the same
+  factor as PBKDF2's cap); passes at most 64, lanes at most 16;
+- the lower bounds are Argon2's own (8 KiB a lane, 1 pass). A weak cost is
+  read and not refused: a seal that opens was made by someone who had the
+  secret, an export made lightly elsewhere should still come in, and a
+  device's weak wrap is made again;
+- the numbers must be JSON whole numbers; `kdf` must be exactly `argon2id`;
+  a seal that names two stretchings (`kdf` and `rounds`) names none.
+
+All of it is checked before the secret is touched. If the memory cannot be
+had within the bounds, that is an error said in words
+(`PassphraseWrap.NoMemory`), never "wrong passphrase", and no wrong try is
+counted.
+
+**The implementation: Bouncy Castle's** (`org.bouncycastle:bcprov-jdk18on`
+1.79, `Argon2BytesGenerator`, called directly; no provider is registered
+and nothing else of it is used). Until now eusafe-core used only the
+platform's own crypto, on purpose; neither the JDK nor Android has Argon2,
+so the choice was a library or our own, and our own is the worse risk. Bouncy
+Castle's is pure Java (one artifact for phone and desktop, no native code to
+build per platform), long in use, and was already in the build's cache as a
+dependency of the Android tools; it had to be fetched once from Maven Central
+for this module. It is held to the RFC's own test vector and, as eusafe
+calls it, to OpenSSL's answers (`Argon2Test`). Cost: the jar is 8.6 MB;
+the phone app does not shrink its code, so all of it goes in: the debug APK
+grew from 61.2 MB to 65.5 MB (built, not installed). Shrinking the release
+build would leave only the few classes Argon2id uses.
+
+**Old files still open.** A PBKDF2 wrap (`"type":"passphrase-pbkdf2"`) and a
+`"v":1` export are read exactly as before, for ever; nothing writes them any
+more. **A PBKDF2 wrap is made again with Argon2id at the next successful
+unlock with the passphrase or PIN** (`LockModel.restretch`): with the secret
+in hand, a new wrap is made, opened once with that secret to see that it
+gives the same 32 bytes, and only then put in the record, which is saved by
+the record's own safe write (temp file, flush, rename; then the copy). Killed
+at any step, the record holds the old wrap or the new one and the same
+secret opens either (`DoorTest`). If anything fails (no memory, disk full)
+the old wrap stays and the unlock goes on. A vault opened only by the 24
+words or the fingerprint keeps its old wrap until the passphrase or PIN is
+next typed. Jim's own test vault needs nothing done: it opens with its
+passphrase as before and is re-wrapped then. It was not read or touched in
+this work.
+
+**The PIN, plainly.** Argon2id cannot make a 6-digit PIN strong against
+someone who can run the guesses themselves: a million guesses at 0.18 s are
+50 hours of one laptop core. What it changes is that those guesses cost
+hours of ordinary processors where PBKDF2 let a graphics card do them in
+minutes. What protects the PIN path is:
+
+- the keystore key that seals the PIN's wrap a second time, so that the
+  record alone (a backup, a copied file) gives nothing to guess against;
+- against someone at eusafe's own screen, the wait after wrong tries.
+
+And what does not: the keystore key is not tied to the screen lock or to a
+fingerprint, so whoever can run code as eusafe on that phone (a rooted
+phone) can have the keystore open the outer seal once and then guess
+elsewhere. The format page said until today that "the guesses must be made
+on that phone"; that was wrong and is corrected there (§13), and in the
+comment in `AndroidPlatform.kt`. The words shown to the person at set-up
+never claimed it. Nothing on the PIN path was changed beyond the stretching:
+tying that key to an unlocked phone is a choice with a cost (it would be lost
+when the screen lock is removed, as the fingerprint's key is) and is left as
+a question.
+
+**Found on the way.**
+
+- The wrong claim about the phone's PIN, above (corrected in the docs; the
+  code is as it was).
+- The phone's `unwrapPin` caught everything inside one `runCatching`, so a
+  stretching that failed for want of memory would have been told, and
+  counted, as a wrong PIN. The stretching is now outside it. Compiled only.
+- A kill between the record's two writes leaves the copy
+  (`device.json.bak`) with the old wrap beside a new record until the record
+  is next saved (opening an entry, a wrong try, any setting: each saves it).
+  The same holds, and held before, for a passphrase change. The copy still
+  opens with the same passphrase. Not changed.
+- A sealed export of before said its version as `"v":1` and nothing of its
+  stretching; an older eusafe given a new export would have answered "wrong
+  passphrase". New exports are `"v":2`, which an older eusafe refuses as
+  "made by a newer eusafe".
+
+**Run (2026-12-15).** `:eusafe-core:test`: 197 tests, none failed (11 of
+them new). `Argon2Test` (8): RFC 9106's test vector; eusafe's own call
+against five answers of OpenSSL's Argon2id, one at the written cost and one
+with a secret that is not ASCII (`fixtures/typed/typed.json`, written by
+`make_typed_fixtures.py` with the Python `cryptography` package that was
+already on this machine; nothing was installed); four device wraps and two
+exports made by that other implementation, of before and since, open; a
+wrap's type and an export's version must agree with their stretching; one
+try at the written cost took 193 to 254 ms in the test's JVM.
+`DamagedInputTest` (2 new): 118 seals that say their stretching badly (21
+names, costs outside every bound, numbers as text or with fractions, fields
+missing, both stretchings at once, salts and nonces cut short), each refused
+with the right secret in hand, all 118 in under a millisecond; the bounds'
+edges read and one past each refused, and the edges really worked at (128
+MiB once: 0.18 s a try; the most work allowed: 1.5 s a try). `FuzzTest` (the
+sealed export's, widened to both versions and the new fields, and one new
+for a device's wrap and record): 50 185 and 53 531 cases in the ordinary
+run; nothing opened as anything but what was sealed, nothing threw from a
+wrap, nothing took long. `:eusafe-desktop:test`: 75 tests, one skipped (the
+eubrowser end-to-end one), none failed on the last run. `DoorTest` (3 new):
+a record of before, made here with the JDK's PBKDF2 from the format page,
+opens and is made again in the record and its copy, with nothing else of
+the record changed, and is not made again twice; an Argon2id wrap at a
+lower cost is raised; a record that cannot be written leaves the old wrap
+and the unlock goes on; the making-again killed before each of its 10 steps
+and at bytes of each write (20 kills): the record is always readable, the
+same passphrase and no other opens it, with what was in it. On the first
+whole run one older test failed (`ModelFlowTest.aFirstRunIsOneStepAndTheWordsWait`):
+`LockModel.fail` set a notice's words before its "stays" mark, and a test
+reading between the two saw a notice that did not stay (probably what
+§14.4 saw fail once in `whatDidNotHappenStaysSaid`; the lock-grace failure
+reported there is another matter and was not seen). The mark is now set first. The phone:
+`:eusafe:compileDebugKotlin`, its 10 unit tests, `:eusafe:assembleDebug`.
+The soak (`EUSAFE_SOAK`) was not run again.
+
+**Not run.** Nothing on a phone: `:eusafe` was compiled
+(`:eusafe:compileDebugKotlin`) and no more; Argon2id's time and memory on a
+phone are an estimate; the PIN wrap being made again on a phone (its
+keystore seal, the `inner` mark) is read from the code. The desktop app
+itself was not started. No graphics card was used: the attacker's figures
+for Argon2id are estimates from published ones.

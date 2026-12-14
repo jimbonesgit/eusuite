@@ -62,12 +62,15 @@ import kotlin.coroutines.resume
  *
  * A PIN or passphrase for eusafe (2026-11-22, Jim: "fingerprint is easiest,
  * phone pin/password fine for most cases"): the phrase's 32 bytes in the
- * desktop's own passphrase wrap (PassphraseWrap: PBKDF2-HMAC-SHA256, 600 000
- * rounds, AES-256-GCM), and that wrap sealed once more by an AES key this
- * phone's keystore holds and never gives out (no fingerprint asked: the PIN is
- * the question). So the file alone is not enough to try PINs against — the
- * phone itself has to do every try — and eusafe makes wrong tries wait
- * (core Tries). It is eusafe's own PIN, never the screen lock's: see below.
+ * desktop's own passphrase wrap (PassphraseWrap: Argon2id, AES-256-GCM; PBKDF2
+ * until 2026-12-15, still read and made again at the next right PIN), and that
+ * wrap sealed once more by an AES key this phone's keystore holds and never
+ * gives out (no fingerprint asked: the PIN is the question). So the file alone
+ * is not enough to try PINs against: the keystore has to open the outer seal
+ * first. (It has to do so ONCE, not for every try, as this note used to say:
+ * whoever can use that key on this phone has the wrap inside and can guess
+ * elsewhere; docs/EUSAFE.md §14.5.) eusafe makes wrong tries wait (core
+ * Tries). It is eusafe's own PIN, never the screen lock's: see below.
  *
  * Fingerprint unlock: the phrase's 32 bytes sealed by an Android keystore AES
  * key that needs a strong biometric (class 3: the fingerprint) for EVERY use
@@ -269,19 +272,35 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
             val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
             val blob = c.doFinal(inner.toString().toByteArray(Charsets.UTF_8))
             val b64 = Base64.getEncoder()
+            // "inner": how the wrap inside was stretched, in the open, so a wrap of before Argon2id is known for
+            // one without the keystore being asked ([typedStale]). It is not sealed and need not be: it only
+            // decides whether the wrap is made again after a right PIN.
             JSONObject().put("type", PIN_TYPE).put("alias", alias).put("iv", b64.encodeToString(c.iv)).put("blob", b64.encodeToString(blob))
+                .put("inner", innerMark(inner))
         }.getOrNull()
+    }
+
+    private fun innerMark(inner: JSONObject): String =
+        "${inner.optString("kdf")}/${inner.optInt("m")}/${inner.optInt("t")}/${inner.optInt("p")}"
+
+    /** A PIN wrap from before Argon2id has no "inner"; one made at a lower cost than is written now names that cost. */
+    override fun typedStale(typed: JSONObject): Boolean {
+        if (typed.optString("type") != PIN_TYPE) return false
+        val w = com.eumeter.keys.core.PassphraseWrap.Cost.WRITTEN
+        return typed.optString("inner") != "${com.eumeter.keys.core.PassphraseWrap.KDF_ARGON2ID}/${w.memoryKiB}/${w.passes}/${w.lanes}"
     }
 
     override suspend fun unwrapPin(pin: JSONObject, deviceId: String, secret: CharArray): ByteArray? = withContext(Dispatchers.Default) {
         if (pin.optString("type") != PIN_TYPE) return@withContext null
-        runCatching {
+        val inner = runCatching {
             val key = keystore().getKey(pin.getString("alias"), null) as? SecretKey ?: return@runCatching null
             val b64 = Base64.getDecoder()
             val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, b64.decode(pin.getString("iv")))) }
-            val inner = JSONObject(String(c.doFinal(b64.decode(pin.getString("blob"))), Charsets.UTF_8))
-            com.eumeter.keys.core.PassphraseWrap.unwrap(inner, secret, deviceId)
-        }.getOrNull()
+            JSONObject(String(c.doFinal(b64.decode(pin.getString("blob"))), Charsets.UTF_8))
+        }.getOrNull() ?: return@withContext null
+        // Outside the catch-all above: a phone without the memory for the stretching says so (PassphraseWrap.NoMemory),
+        // which must not be told, or counted, as a wrong PIN.
+        com.eumeter.keys.core.PassphraseWrap.unwrap(inner, secret, deviceId)
     }
 
     override fun dropPin(pin: JSONObject?) {
