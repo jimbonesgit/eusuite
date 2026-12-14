@@ -31,19 +31,35 @@ import java.util.Properties
  */
 object SafeFile {
 
-    /** Writes [bytes] to [target] safely. [ownerOnly] makes the file rw------- (POSIX disks). */
+    /**
+     * Writes [bytes] to [target] safely. [ownerOnly] makes the file rw------- (POSIX disks), from the moment it
+     * exists: the temp file is made owner-only before a byte of it is written, not after.
+     *
+     * What is flushed to the disk: the temp file's bytes before the move, and the folder after it (so the new name
+     * survives a power cut, where the disk lets a folder be flushed; where it doesn't, that step is skipped).
+     */
     fun write(target: File, bytes: ByteArray, ownerOnly: Boolean = false, tmp: File = tmpFor(target)) {
         target.absoluteFile.parentFile?.mkdirs()
+        val f = faults
         try {
+            f?.before("open", tmp)
+            if (ownerOnly) runCatching {
+                Files.deleteIfExists(tmp.toPath())
+                Files.createFile(tmp.toPath(), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+            }
             FileOutputStream(tmp).use { out ->
-                out.write(bytes)
+                put(out, tmp, bytes, f)
                 out.flush()
+                f?.before("sync", tmp)
                 out.fd.sync()
             }
             if (ownerOnly) runCatching {
                 Files.setPosixFilePermissions(tmp.toPath(), PosixFilePermissions.fromString("rw-------"))
             }
+            f?.before("move", target)
             moveOver(tmp, target)
+            f?.before("dirsync", target)
+            syncDir(target.absoluteFile.parentFile)
         } catch (e: Exception) {
             tmp.delete()
             throw e
@@ -73,12 +89,18 @@ object SafeFile {
     fun appendLines(target: File, lines: List<String>) {
         if (lines.isEmpty()) return
         target.absoluteFile.parentFile?.mkdirs()
-        val needsBreak = target.isFile && target.length() > 0 && lastByte(target) != '\n'.code
+        val f = faults
+        f?.before("open", target)
+        val isNew = !target.isFile
+        val needsBreak = !isNew && target.length() > 0 && lastByte(target) != '\n'.code
         FileOutputStream(target, true).use { out ->
-            out.write(((if (needsBreak) "\n" else "") + lines.joinToString("\n", postfix = "\n")).toByteArray(Charsets.UTF_8))
+            put(out, target, ((if (needsBreak) "\n" else "") + lines.joinToString("\n", postfix = "\n")).toByteArray(Charsets.UTF_8), f)
             out.flush()
+            f?.before("sync", target)
             out.fd.sync()
         }
+        // a file that did not exist before: its name is flushed too
+        if (isNew) { f?.before("dirsync", target); syncDir(target.absoluteFile.parentFile) }
     }
 
     /** The default temp name beside [target]. */
@@ -95,7 +117,43 @@ object SafeFile {
         }
     }
 
+    /** Flushes a folder's own entry list to the disk (a new or renamed file's name). Skipped where the disk can't. */
+    private fun syncDir(dir: File?) {
+        if (dir == null) return
+        runCatching { java.nio.channels.FileChannel.open(dir.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) } }
+    }
+
     private fun lastByte(f: File): Int = java.io.RandomAccessFile(f, "r").use { r ->
         r.seek(r.length() - 1); r.read()
+    }
+
+    // ---- a seam for crash tests ---------------------------------------------------
+
+    /**
+     * FOR TESTS ONLY (eusafe's crash tests, 2026-12-14): every step of a write passes here, so a test can end
+     * the "process" at any of them and look at what the disk then holds. Null everywhere else, and then
+     * nothing here changes anything.
+     */
+    interface Faults {
+        /**
+         * Called before a step on [file]: "open", "write", "sync", "move", "dirsync". Throw [Killed] to die there.
+         * ("move" and "dirsync" name the target; the others the file being written.)
+         */
+        fun before(step: String, file: File)
+        /** Of the [n] bytes about to be written to [file], how many reach it before the process dies; [n] = all, and it lives. */
+        fun cut(file: File, n: Int): Int = n
+    }
+
+    /** The process "died" here. An Error on purpose: no `catch (e: Exception)` on the way tidies up after it, as none would. */
+    class Killed(what: String) : Error(what)
+
+    @Volatile var faults: Faults? = null
+
+    private fun put(out: FileOutputStream, file: File, bytes: ByteArray, f: Faults?) {
+        if (f == null) { out.write(bytes); return }
+        f.before("write", file)
+        val n = f.cut(file, bytes.size).coerceIn(0, bytes.size)
+        out.write(bytes, 0, n)
+        if (n < bytes.size) { out.flush(); throw Killed("cut after $n of ${bytes.size} bytes of ${file.name}") }
     }
 }
