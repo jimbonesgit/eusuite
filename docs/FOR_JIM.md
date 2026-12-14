@@ -52,6 +52,14 @@ stopped it for your CPU). May I run that start-up check again (about 10 minutes 
    sheet. A row of its own in Android's dropdown needs a device to check.
 6. Suggestions are passwords only, no passphrases.
 
+**Your list of 14 December (five points), where each stands:**
+- A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
+- eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
+- A person chosen in eumail's search: **done**, the box keeps "Name <address>".
+- Ctrl+Shift+T in eumeter (bring the last closed tab back as it was, cross-app tabs too): **queued**, next
+  after the eusafe build in hand. Found: eumeter has no closed-tab memory at all; the keys open a new tab.
+- eutube TV: a quick button beside subtitles on/off that moves them (where they were → top → bottom): **queued**.
+
 Older open decisions are in [§1 Decisions](#1-decisions); the longer jobs (publishing eumaps, building eumail and
 euoffice, linking Signal) are §2 to §5.
 

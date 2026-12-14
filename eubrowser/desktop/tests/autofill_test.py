@@ -58,6 +58,9 @@ def main():
     ap.add_argument("--engine", default=os.path.expanduser("~/.local/share/eubrowser/firefox"))
     ap.add_argument("--keep", action="store_true")
     a = ap.parse_args()
+    # copies left by earlier runs (each ~350 MB, in memory where /tmp is): those over two hours old go
+    for _old in __import__("glob").glob(os.path.join(tempfile.gettempdir(), "autofill-test-*")):
+        if __import__("time").time() - os.path.getmtime(_old) > 7200: __import__("shutil").rmtree(_old, ignore_errors=True)
     work = tempfile.mkdtemp(prefix="autofill-test-")
     fails = []
     def check(ok, what):

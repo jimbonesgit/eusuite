@@ -685,6 +685,16 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 5. What waits on Jim: Argon2id, passkeys, sharing, the breach check, cards
    and identities filled by eusafe.
 
+**Answered by Jim, 2026-12-14: "yes to all, correct. identities also can be in
+eusafe, keep your identity safe you know. keep in mind no real users yet so all
+good to change relatively heavily."** So: Argon2id for the typed passphrase,
+the known-breach check, passkeys, sharing (with the public-key library it
+needs), and eusafe filling cards and identities are all to be built, after
+stages 1 and 2. The formats may change where that makes them better: there is
+no vault of anyone's to carry yet (his own test vault aside, which gets a
+migration or a re-import, never a silent loss). Each still gets its design
+written here first, since each is a security design.
+
 ### 14.3 Before anyone's secrets go in
 
 Tests cannot prove a vault safe; they can prove it does not lose or corrupt
