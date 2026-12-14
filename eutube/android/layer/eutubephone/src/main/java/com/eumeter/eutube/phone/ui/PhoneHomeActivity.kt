@@ -66,6 +66,8 @@ class PhoneHomeActivity : Activity() {
     /** The source open instead of one of YouTube's sections; null while a section is. */
     private var openSource: Source? = null
     private var section = Section.HOME
+    /** The section open was opened by the app's start, not by a tap: an empty signed-out Home may then give way (Blanks.startInstead). */
+    private var startedHere = false
     private lateinit var store: PhoneStore
     private lateinit var arrangement: Arrangement
     private lateinit var inside: TextView
@@ -99,6 +101,7 @@ class PhoneHomeActivity : Activity() {
         val shown = arrangement.shown(sources.list)
         val savedKey = saved?.getString(KEY_SOURCE)?.let { "s:$it" } ?: saved?.getString(KEY_SECTION)?.let { "y:$it" }
         openPlace(shown.firstOrNull { it.key == savedKey } ?: shown.firstOrNull())
+        startedHere = saved == null && openSource == null && !nothingShown   // a fresh start only, never a screen coming back
     }
 
     /** A place of home as the person arranged it; null when they hid every one. */
@@ -133,6 +136,7 @@ class PhoneHomeActivity : Activity() {
     }
 
     private fun open(wanted: Section) {
+        startedHere = false
         sourceModel.close()
         openSource = null
         section = wanted
@@ -258,6 +262,12 @@ class PhoneHomeActivity : Activity() {
 
     private fun draw(state: HomeState) {
         if (openSource != null || nothingShown) return
+        if (state !is HomeState.Loading && startedHere) {
+            startedHere = false
+            val instead = (state as? HomeState.Empty)?.let { com.eumeter.eutube.phone.core.Blanks.startInstead(section, it.blank, tapped = false) }
+            // only to a section the person has on their home (one they hid is not opened for them)
+            if (instead != null && arrangement.shown(sources.list).any { it.section == instead }) { open(instead); return }
+        }
         outside.show(false); inside.show(false)
         spinner.show(state is HomeState.Loading)
         message.show(state is HomeState.Empty || state is HomeState.Failed)

@@ -430,6 +430,11 @@ not seen**; the test proves what the phone face did with it.
    first run on Music instead; `handleLoadError` answers an empty section
    of a signed-out person with its sign-in prompt. The phone face opened on
    Home, with no account and no way to get one.
+   Since 2026-12-14 (Jim: "eutube home shows nothing") a fresh start that
+   finds Home empty for want of an account opens Music instead, as SmartTube's
+   own start does (`Blanks.startInstead`, tested); Home tapped by the person
+   stays Home and says why it is empty. Only on a fresh start, and only if
+   Music is still on the person's home.
 2. **SmartTube's content service ends the same way for three different
    things, with no error**: an empty answer, a refusal by YouTube (any
    answer that is not a success: `RetrofitHelper.get` returns the absent

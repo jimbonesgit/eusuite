@@ -23,6 +23,16 @@ class BlankTest {
         assertEquals(model.state, last)
     }
 
+    @Test fun `a start on an empty signed-out home goes to music, a tap on home stays and says why`() {
+        model.open(Section.HOME)
+        data.asks[0].onDone()
+        assertEquals(Section.MUSIC, Blanks.startInstead(Section.HOME, blank, tapped = false))
+        assertEquals(null, Blanks.startInstead(Section.HOME, blank, tapped = true))
+        assertEquals(null, Blanks.startInstead(Section.MUSIC, blank, tapped = false))
+        assertEquals(null, Blanks.startInstead(Section.HOME, Blank(Why.OFFLINE, listOf(Step.TRY_AGAIN)), tapped = false))
+        assertEquals(null, Blanks.startInstead(Section.HOME, Blank(Why.NOTHING_CAME, listOf(Step.TRY_AGAIN)), tapped = false))
+    }
+
     @Test fun `home that finishes with nothing while signed in offers only trying again`() {
         data.signed = true
         model.open(Section.HOME)

@@ -37,4 +37,13 @@ object Blanks {
         section != null && !signedIn -> Blank(Why.NOTHING_CAME, listOf(Step.TRY_AGAIN, Step.SIGN_IN))
         else -> Blank(Why.NOTHING_CAME, listOf(Step.TRY_AGAIN))
     }
+
+    /**
+     * Where the app goes instead when it STARTED on a Home that came empty for want of an account:
+     * Music, which is what SmartTube's own start does (BrowsePresenter.refreshSections, "Empty Home
+     * on first run fix. Switch to something non-empty"). Null = stay. Home tapped by the person
+     * stays Home and says why it is empty; so does a start with no connection.
+     */
+    fun startInstead(section: Section?, blank: Blank, tapped: Boolean): Section? =
+        if (!tapped && section == Section.HOME && blank.why == Why.HOME_SIGNED_OUT) Section.MUSIC else null
 }
