@@ -19,6 +19,9 @@ def mail(mid, frm, to, subj, date, body, refs=(), html=False, read=True):
 def main():
     if len(sys.argv) < 2 or not os.path.isfile(os.path.join(sys.argv[1], "thunderbird")): print(__doc__); sys.exit(2)
     engine = os.path.abspath(sys.argv[1])
+    # copies left by earlier runs (each ~350 MB, in memory where /tmp is): those over two hours old go
+    for _old in __import__("glob").glob(os.path.join(tempfile.gettempdir(), "eumail-conv-test-*")):
+        if __import__("time").time() - os.path.getmtime(_old) > 7200: __import__("shutil").rmtree(_old, ignore_errors=True)
     root = tempfile.mkdtemp(prefix="eumail-conv-test-"); home = os.path.join(root, "home"); app = os.path.join(home, ".local/share/eumail")
     run = tempfile.mkdtemp(prefix="eu-", dir=os.environ.get("EUMAIL_TEST_RUN", "/tmp"))
     os.makedirs(app); D.copy_engine(engine, os.path.join(app, "thunderbird"))
