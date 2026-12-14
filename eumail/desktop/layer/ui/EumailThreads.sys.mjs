@@ -139,6 +139,15 @@ function short(author) {
   return { key: addr || name, text: name ? name.split(/\s+/)[0].replace(/,$/, "") : addr.split("@")[0] };
 }
 
+/** A sender in full, as a hover shows it: "Ann Smith <ann@example.org>", or the address alone. */
+export function full(author) {
+  const s = String(author || "").trim();
+  const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(s);
+  if (!m) return s;
+  const name = m[1].trim(), addr = m[2].trim();
+  return name && name.toLowerCase() != addr.toLowerCase() ? `${name} <${addr}>` : addr;
+}
+
 /** "Ann, Bob, me (4)": everyone in the conversation of [hdr]'s thread in its folder, latest first, and how many mails. */
 export function participants(thread) {
   const all = [];
@@ -153,10 +162,12 @@ export function participants(thread) {
   for (const id of ids) for (const s of idx.get(id) || []) if (!ids.has(s.id)) mine.set(s.id, s);
   all.push(...mine.values());
   all.sort((a, b) => b.date - a.date);
-  const seen = new Set(), names = [];
-  for (const m of all) { const p = short(m.author); if (seen.has(p.key)) continue; seen.add(p.key); names.push(p.text); }
+  const seen = new Set(), names = [], whole = [];
+  for (const m of all) { const p = short(m.author); if (seen.has(p.key)) continue; seen.add(p.key); names.push(p.text); whole.push(full(m.author)); }
   const shown = names.length > 4 ? names.slice(0, 3).concat("…") : names;
-  return { text: shown.join(", ") + (all.length > 1 ? ` (${all.length})` : ""), title: names.join(", "), count: all.length };
+  // the hover says who they are in full, a line each, name and address (Jim, 2026-12-14: "hard to see the actual
+  // emails only see the names shorthanded")
+  return { text: shown.join(", ") + (all.length > 1 ? ` (${all.length})` : ""), title: whole.join("\n"), count: all.length };
 }
 
 /** A row of the list that is a folded conversation: its sender text names everyone in it. */
@@ -172,9 +183,13 @@ function dress(row) {
   try { thread = v.getThreadContainingIndex(i); } catch (e) { return; }
   if (!thread) return;
   const p = participants(thread);
-  if (p.count < 2) return;
   const cell = row.senderLine || row.querySelector(".correspondentcol-column, .sendercol-column");
   if (!cell) return;
+  if (p.count < 2) {
+    // a mail alone: the row's own text stays, its hover says the name and the address
+    try { const h = v.getMsgHdrAt(i); if (h && h.mime2DecodedAuthor) cell.title = full(h.mime2DecodedAuthor); } catch (e) {}
+    return;
+  }
   cell.textContent = p.text;
   cell.title = p.title;
 }

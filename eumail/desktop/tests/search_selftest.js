@@ -105,6 +105,17 @@
     const st = about.eumailSearch;
     out.bestInOrder = !!st?.result && st.result.results.slice(0, 8).every((r, i) => about.gDBView.getMsgHdrAt(i).messageId == r.hdr.messageId);
     Services.prefs.setCharPref("eumail.search.order", "newest");
+    // a person chosen: the box keeps the name AND the address; the folded conversation rows' hover names people in full
+    try {
+      const ps = await S.people("sarah");
+      const one = ps.find(x => x.name && x.addr) || ps[0];
+      await S.showPerson(win, one); await sleep(900);
+      const box = win.document.querySelector("global-search-bar")?.shadowRoot?.querySelector("input");
+      out.personBox = { name: one.name, addr: one.addr, box: box ? box.value : null, state: about.eumailSearch && about.eumailSearch.text };
+      about.displayFolder(F("Inbox").URI); await sleep(700);
+      const cells = [...about.document.querySelectorAll("#threadTree [is=thread-card], #threadTree [is=thread-row]")].map(r => r.senderLine || r.querySelector(".correspondentcol-column, .sendercol-column")).filter(Boolean);
+      out.hover = { n: cells.length, withAddress: cells.filter(c => /@/.test(c.title || "")).length, sample: cells.slice(0, 3).map(c => [c.textContent, c.title]) };
+    } catch (e) { out.personBox = { error: String(e) }; }
     // asked for: a middle click just before, Alt+Enter in the box
     win.eumailWantTab = Date.now();
     await step("asked", () => tabmail.openTab("glodaFacet", { searcher: new GlodaMsgSearcher(null, "garden") }));

@@ -80,6 +80,11 @@ def main():
     check("the address book's 'search messages' in this tab", one(f.get("addressBook")) and "sarah.chen" in (f.get("addressBook", {}).get("search") or ""), f.get("addressBook"))
     check("'Open message in conversation' in this tab, Back leaves it", one(f.get("conversation")) and f["conversation"].get("synthetic") and f.get("backAgain", {}).get("search"), [f.get("conversation"), f.get("backAgain")])
     check("Best match keeps eumail's order", r.get("bestInOrder") is True, r.get("bestInOrder"))
+    pb = r.get("personBox") or {}
+    check("a person chosen: the search box says the name and the address (Jim, 2026-12-14: 'only the name remains')",
+          bool(pb.get("addr")) and pb.get("addr") in (pb.get("box") or "") and (pb.get("name") or "") in (pb.get("box") or ""), pb)
+    hv = r.get("hover") or {}
+    check("the mail list: a row's hover names its people with their addresses", hv.get("n", 0) > 0 and hv.get("withAddress") == hv.get("n"), hv)
     check("a tab when asked (middle click before): Thunderbird's own results tab", f.get("asked", {}).get("tabs") == 2 and f["asked"].get("mode") == "glodaFacet", f.get("asked"))
     check("Alt+Enter: the results in a new tab", f.get("altEnter", {}).get("tabs") == 2 and f["altEnter"].get("newTabSearch") == "patel", f.get("altEnter"))
     check("a mail picked from the suggestions: in its folder, in this tab", f.get("mailPicked", {}).get("folder") == "Inbox" and f["mailPicked"].get("sel") == "Saturday" and one(f["mailPicked"]), f.get("mailPicked"))

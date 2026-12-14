@@ -346,18 +346,25 @@ async function participants(convIds) {
   const mine = myIdentityIds(), myAddr = myAddresses();
   for (const [conv, c] of per) {
     c.list.sort((x, y) => y.date - x.date);
-    const seen = new Set(), shown = [];
+    const seen = new Set(), shown = [], whole = [], inWhole = new Set();
     for (const m of c.list) {
       const p = names.get(m.a);
       const me = mine.has(m.a) || (p && myAddr.has(String(p.addr).toLowerCase()));
       const key = me ? "me" : (p ? p.addr : "?" + m.a);
+      // the hover: everyone in full, a line each, name and address (two Alexes are two lines there)
+      const wk = p ? String(p.addr).toLowerCase() : key;
+      if (!inWhole.has(wk)) {
+        inWhole.add(wk);
+        const n = p ? String(p.name || "").trim() : "";
+        whole.push(p ? (n && n != "undefined" && n.toLowerCase() != String(p.addr).toLowerCase() ? `${n} <${p.addr}>` : String(p.addr)) : "?");
+      }
       const name = me ? "me" : firstName(p);
       if (seen.has(key) || seen.has("name:" + name)) continue;   // (two Alexes read as one "Alex")
       seen.add(key); seen.add("name:" + name);
       shown.push(name);
     }
     const list = shown.length > 4 ? shown.slice(0, 3).concat("…") : shown;
-    out.set(conv, { text: list.join(", ") + (c.list.length > 1 ? ` (${c.list.length})` : ""), title: shown.join(", "), count: c.list.length });
+    out.set(conv, { text: list.join(", ") + (c.list.length > 1 ? ` (${c.list.length})` : ""), title: whole.join("\n"), count: c.list.length });
   }
   return out;
 }
@@ -706,7 +713,7 @@ export async function showPerson(win, p, { newTab = false } = {}) {
   const { about, fresh } = await aboutFor(win, newTab);
   if (!about) return;
   if (!fresh) push(about);
-  showState(about, { kind: "person", text: p.name || p.addr, person: p, title: p.name ? `${p.name} · ${p.addr}` : p.addr, result, order: "newest" });
+  showState(about, { kind: "person", text: p.name && p.addr && p.name.toLowerCase() != p.addr.toLowerCase() ? `${p.name} <${p.addr}>` : p.name || p.addr, person: p, title: p.name ? `${p.name} · ${p.addr}` : p.addr, result, order: "newest" });
   syncBox(about, true);   // the box says who (it said what was typed)
   win.eumailLastSearch = result;
 }

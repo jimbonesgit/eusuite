@@ -667,7 +667,10 @@ export class ConversationView {
     av.textContent = (nameFrom(hdr.mime2DecodedAuthor) || "?").trim().charAt(0).toUpperCase();
     const main = el("button", { type: "button", class: "ec-main", "aria-expanded": "false" });
     const line1 = el("span", { class: "ec-line" });
-    const who = el("span", { class: "ec-name" }); who.textContent = name; who.title = hdr.mime2DecodedAuthor;
+    const who = el("span", { class: "ec-name" }); who.textContent = name;
+    // the hover on a mail's line says who it is from and to in full, name and address (a folded mail shows the name alone)
+    const people = [["From", hdr.mime2DecodedAuthor], ["To", hdr.mime2DecodedRecipients], ["Cc", hdr.ccList]].filter(x => x[1]).map(x => x[0] + ": " + x[1]).join("\n");
+    who.title = people; line1.title = people;
     c.draft = el("span", { class: "ec-draft" }); c.draft.textContent = isDraft(hdr) ? "Draft" : ""; c.draft.hidden = !isDraft(hdr);
     c.place = el("span", { class: "ec-place" });
     const addr = el("span", { class: "ec-addr" });
