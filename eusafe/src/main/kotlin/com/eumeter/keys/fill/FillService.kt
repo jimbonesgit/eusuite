@@ -19,8 +19,9 @@ import com.eumeter.keys.R
  * Android's settings (eusafe's Settings has the button).
  *
  * It never opens the vault itself. A fill request is answered with ONE
- * suggestion, "Fill with eusafe", whose tap opens [FillActivity]: unlock
- * there, pick, filled. So a locked eusafe reveals nothing — not even whether
+ * suggestion, "Fill with eusafe" (where a box asks for a new password,
+ * "eusafe: fill, or suggest a password"), whose tap opens [FillActivity]: unlock
+ * there, pick (or have a password suggested), filled. So a locked eusafe reveals nothing — not even whether
  * it holds a login for the asking app or site. A save request is handed to
  * the same activity, which asks to unlock before anything is written.
  */
@@ -37,12 +38,18 @@ class FillService : AutofillService() {
             .putExtra(FillActivity.EXTRA_PASSWORD_IDS, form.passwords.toTypedArray())
             .putExtra(FillActivity.EXTRA_DOMAIN, form.webDomain)
             .putExtra(FillActivity.EXTRA_PACKAGE, form.packageName)
+            // a box that asks for a NEW password: the sheet can suggest one (made, adjusted and held there, after the unlock)
+            .putExtra(FillActivity.EXTRA_FRESH_IDS, form.fresh.toTypedArray())
+            .putExtra(FillActivity.EXTRA_MAX, form.rules.maxLength ?: -1)
+            .putExtra(FillActivity.EXTRA_MIN, form.rules.minLength ?: -1)
+            .putExtra(FillActivity.EXTRA_RULES, form.rules.passwordRules)
         // MUTABLE: the system adds the screen's structure to this intent when it fires.
         val sender = PendingIntent.getActivity(this, request.id, intent,
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
 
         val response = FillResponse.Builder()
-            .setAuthentication(form.allIds.toTypedArray(), sender, presentation(getString(R.string.fill_with_eusafe)))
+            .setAuthentication(form.allIds.toTypedArray(), sender,
+                presentation(getString(if (form.fresh.isNotEmpty()) R.string.fill_or_suggest else R.string.fill_with_eusafe)))
         if (form.passwords.isNotEmpty()) {
             val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.usernames.isNotEmpty()) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
             response.setSaveInfo(SaveInfo.Builder(type, form.passwords.toTypedArray<AutofillId>())

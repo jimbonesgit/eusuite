@@ -16,7 +16,7 @@ import java.security.MessageDigest
 
 /**
  * The real thing end to end: this eusafe (vault + bridge) and a real,
- * headless eubrowser in front of it, driven by
+ * headless eubrowser in front of it (filling, saving, and suggested passwords), driven by
  * eubrowser/desktop/tests/eulock_fill_test.py --runtime.
  *
  * Needs the installed eubrowser engine, so it runs only when asked:
@@ -67,5 +67,20 @@ class EubrowserEndToEndTest {
         waitFor("updated") { model.vault.live.first { it.current.title == "Test site" }.current.password == "changed-pw" }
         assertEquals(listOf("pw-123", "changed-pw"), model.vault.live.first { it.current.title == "Test site" }.versions.map { it.password })
         assertEquals("never-here", model.vault.live.first { it.current.title == "Elsewhere" }.current.password)
+
+        // Suggested passwords, through the real bridge and vault (2026-12-14). The harness prints the two it saw filled.
+        val (first, adjusted) = Regex("MADE (\\S+) (\\S+)").find(out)!!.destructured
+        assertEquals(16, first.length); assertEquals(14, adjusted.length)
+        // held at each fill, then the bar's yes: ONE login for the sign-up, with the username on the page,
+        // and the password made before it still in its history
+        val made = model.vault.live.single { it.current.user == "newuser" }
+        assertEquals("login", made.current.kind)
+        assertEquals(adjusted, made.current.password)
+        assertEquals(listOf("made", "made", "login"), made.versions.map { it.kind })
+        assertEquals(listOf(first, adjusted, adjusted), made.versions.map { it.password })
+        assertEquals(emptyList<String>(), model.vault.made.map { it.uid })
+        // what was set at the box is remembered for that site, in the vault
+        assertEquals(com.eumeter.keys.core.Choice(14, symbols = false), com.eumeter.keys.core.SiteMemory.choice(model.vault, "http://127.0.0.1", null))
+        assertEquals(3, model.vault.kept.size)
     }
 }

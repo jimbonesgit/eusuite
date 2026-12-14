@@ -730,7 +730,8 @@ class LockModel(
      */
     fun exportCsv(): ByteArray? {
         if (!isFresh()) { fail("Unlock again to export."); return null }
-        return com.eumeter.keys.core.Export.csv(vault.live.map { it.current }).toByteArray(Charsets.UTF_8)
+        // a site's password settings hold nothing to export as a row; a made password does (a site may have it)
+        return com.eumeter.keys.core.Export.csv(vault.live.filter { it.current.kind != EntryVersion.KIND_SITE }.map { it.current }).toByteArray(Charsets.UTF_8)
     }
 
     /** Everything, sealed with [passphrase] (wiped here). The same rule as [exportCsv]. */
@@ -993,6 +994,21 @@ class LockModel(
     /** Save now and return the uid (null while locked) — for callers that need the answer. */
     suspend fun saveNow(uid: String?, draft: EntryDraft): String? = mutex.withLock {
         withContext(Dispatchers.IO) { session?.let { s -> s.save(uid, draft).also { adopt(s) } } }
+    }
+
+    /**
+     * Several saves as one piece of work on the open vault, with the answer (null while locked): what the
+     * shared rules in eusafe-core do to it (holding a made password, a site's settings, a sign-in; [com.eumeter.keys.core.Made]).
+     */
+    suspend fun <T> changeNow(block: (VaultSession) -> T): T? = mutex.withLock {
+        withContext(Dispatchers.IO) { session?.let { s -> try { block(s) } finally { adopt(s) } } }
+    }
+
+    /** [changeNow] from a screen: failures are said as every save's are; [then] runs once it is written. */
+    fun change(then: () -> Unit = {}, block: (VaultSession) -> Unit) = work {
+        val s = session ?: return@work
+        try { block(s) } finally { adopt(s) }
+        withContext(Dispatchers.Main) { then() }
     }
 
     // ---- locking by itself ------------------------------------------------

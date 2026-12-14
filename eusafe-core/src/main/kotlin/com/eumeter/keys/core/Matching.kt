@@ -37,6 +37,10 @@ object Matching {
     fun split(state: VaultState, webDomain: String?, packageName: String?): Pair<List<EntryHistory>, List<EntryHistory>> =
         state.live.filter { it.current.kind == EntryVersion.KIND_LOGIN }.partition { matches(it.current, webDomain, packageName) }
 
+    /** The address an entry saved here carries: "https://<host>" for a page, else the app's reference. */
+    fun here(webDomain: String?, packageName: String?): String? =
+        webDomain?.let { Import.hostOf(it) }?.let { "https://$it" } ?: packageName?.takeIf { it.isNotBlank() }?.let { appRef(it) }
+
     /** What to show the person as "where this is": the page's host, or the app. */
     fun label(webDomain: String?, packageName: String?): String =
         webDomain?.let { Import.hostOf(it) } ?: packageName.orEmpty()

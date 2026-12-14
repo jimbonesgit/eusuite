@@ -52,7 +52,15 @@ import com.eumeter.keys.R
 import com.eumeter.keys.core.EntryDraft
 import com.eumeter.keys.core.EntryHistory
 import com.eumeter.keys.core.EntryVersion
+import com.eumeter.keys.core.Choice
+import com.eumeter.keys.core.Limits
+import com.eumeter.keys.core.Made
 import com.eumeter.keys.core.Matching
+import com.eumeter.keys.core.SiteMemory
+import com.eumeter.keys.core.SiteRules
+import com.eumeter.keys.core.Suggest
+import com.eumeter.keys.ui.SuggestControls
+import com.eumeter.keys.ui.madeWhen
 import com.eumeter.keys.ui.EuLockTheme
 import com.eumeter.keys.ui.Hint
 import com.eumeter.keys.ui.Label
@@ -92,6 +100,17 @@ class FillActivity : ComponentActivity() {
         val passwords = intent.getParcelableArrayExtra(EXTRA_PASSWORD_IDS)?.filterIsInstance<AutofillId>().orEmpty()
         val domain = save?.webDomain ?: intent.getStringExtra(EXTRA_DOMAIN)
         val pkg = save?.packageName ?: intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
+        // Boxes that ask for a NEW password, and what the first says a password may be (FormParser): where a
+        // password can be suggested. The username already typed on that screen, for "Save as a login".
+        @Suppress("DEPRECATION")
+        val fresh = intent.getParcelableArrayExtra(EXTRA_FRESH_IDS)?.filterIsInstance<AutofillId>().orEmpty()
+        val rules = SiteRules(intent.getIntExtra(EXTRA_MAX, -1).takeIf { it > 0 }, intent.getIntExtra(EXTRA_MIN, -1).takeIf { it > 0 },
+            intent.getStringExtra(EXTRA_RULES)?.takeIf { it.isNotBlank() })
+        val typedUser = runCatching {
+            @Suppress("DEPRECATION")
+            val structure = intent.getParcelableExtra<android.app.assist.AssistStructure>(AutofillManager.EXTRA_ASSIST_STRUCTURE)
+            structure?.let { st -> users.firstNotNullOfOrNull { FormParser.valueOf(st, it) } }
+        }.getOrNull().orEmpty()
 
         // eusafe's theme choice (dark unless chosen otherwise), as in the app itself
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
@@ -99,6 +118,9 @@ class FillActivity : ComponentActivity() {
             // What was typed into "Save this login?" is held here, above the screens: the sheet locking (30 s away)
             // swaps the screen for the lock and back, and the typing used to be gone. Memory only, never saved state.
             val saveEdits = remember { mutableStateOf<List<String>?>(null) }
+            // Suggesting a password (null = the list of logins). Opened by itself where the screen asks for a new
+            // password and eusafe has nothing for it yet; otherwise from the list's "Suggest a password".
+            var suggesting by remember { mutableStateOf<Boolean?>(null) }
             // the bars' icons follow eusafe's own dark or light from the first frame (eu-look EuBars)
             com.eumeter.look.EuBars(this@FillActivity, com.eumeter.look.euDark())
             EuLockTheme {
@@ -108,8 +130,18 @@ class FillActivity : ComponentActivity() {
                             LockModel.Screen.Locked -> LockedScreen(model)
                             LockModel.Screen.Open ->
                                 if (save != null) SaveScreen(model, save, saveEdits, onDone = ::finish)
-                                else PickScreen(model, domain, pkg, onFill = { e, rememberHere -> fill(e, users, passwords, domain, pkg, rememberHere) },
-                                    onCancel = ::finish)
+                                else {
+                                    val into = fresh.ifEmpty { passwords }
+                                    val nothingHere = remember(model.vault) {
+                                        Matching.split(model.vault, domain, pkg).first.isEmpty() && Made.held(model.vault, domain, pkg).isEmpty()
+                                    }
+                                    if (suggesting ?: (fresh.isNotEmpty() && nothingHere))
+                                        SuggestScreen(model, domain, pkg, rules, typedUser, canFill = into.isNotEmpty(),
+                                            onFill = { fillMade(it, into) }, onBack = { suggesting = false }, onCancel = ::finish)
+                                    else PickScreen(model, domain, pkg, onFill = { e, rememberHere -> fill(e, users, passwords, domain, pkg, rememberHere) },
+                                        onFillMade = { fillMade(it, into) }, onSuggest = if (passwords.isNotEmpty()) ({ suggesting = true }) else null,
+                                        onCancel = ::finish)
+                                }
                             LockModel.Screen.Loading -> {}
                             else -> Page("eusafe", onBack = ::finish) {
                                 Hint("eusafe isn't ready to fill on this phone yet: open it once and finish setting it up.")
@@ -141,6 +173,16 @@ class FillActivity : ComponentActivity() {
         } else finish()
     }
 
+    /** A password eusafe made (and already holds) into the new-password boxes; the username is left as the person has it. */
+    private fun fillMade(password: String, into: List<AutofillId>) {
+        if (into.isEmpty()) { finish(); return }
+        val shown = RemoteViews(packageName, R.layout.fill_item).apply { setTextViewText(R.id.fill_text, "eusafe") }
+        val b = Dataset.Builder()
+        @Suppress("DEPRECATION") into.forEach { b.setValue(it, AutofillValue.forText(password), shown) }
+        setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build()))
+        finish()
+    }
+
     override fun onDestroy() { model.closeNow(); scope.cancel(); super.onDestroy() }
 
     companion object {
@@ -152,18 +194,34 @@ class FillActivity : ComponentActivity() {
         const val EXTRA_DOMAIN = "eulock.domain"
         const val EXTRA_PACKAGE = "eulock.package"
         const val EXTRA_SAVE_TOKEN = "eulock.save"
+        const val EXTRA_FRESH_IDS = "eulock.fresh"
+        const val EXTRA_MAX = "eulock.max"
+        const val EXTRA_MIN = "eulock.min"
+        const val EXTRA_RULES = "eulock.rules"
     }
 }
 
 @Composable
-private fun PickScreen(model: LockModel, domain: String?, pkg: String, onFill: (EntryVersion, Boolean) -> Unit, onCancel: () -> Unit) {
+private fun PickScreen(model: LockModel, domain: String?, pkg: String, onFill: (EntryVersion, Boolean) -> Unit,
+                       onFillMade: (String) -> Unit, onSuggest: (() -> Unit)?, onCancel: () -> Unit) {
     val where = Matching.label(domain, pkg)
     val (matching, others) = remember(model.vault) { Matching.split(model.vault, domain, pkg) }
+    // What eusafe made here and holds, not yet a login: never lost, filled again from here.
+    val held = remember(model.vault) { Made.held(model.vault, domain, pkg) }
     var query by remember { mutableStateOf("") }
     var elsewhere by remember { mutableStateOf<EntryVersion?>(null) }
     Page("Fill $where", onBack = onCancel) {
         if (matching.isEmpty()) Hint("No login saved for $where yet.")
         matching.forEach { h -> LoginRow(h) { onFill(h.current, false) } }
+        held.forEach { h ->
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+                .clickable { onFillMade(h.current.password) }.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text("Fill the password made here", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Made ${madeWhen(h.current.at)} · kept in eusafe, not yet a login", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (onSuggest != null) TextButton(onClick = onSuggest) { Label("Suggest a password") }
         OutlinedTextField(query, { query = it }, label = { Label("Another login") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         val q = query.trim().lowercase()
         // The most recently used first, never by name; looked for wherever home's search looks.
@@ -196,6 +254,69 @@ private fun PickScreen(model: LockModel, domain: String?, pkg: String, onFill: (
     }
 }
 
+/**
+ * A suggested password for the screen that asked (docs/EUSAFE.md, "Suggested
+ * passwords"): made here by the rules the desktop uses (eusafe-core), shaped
+ * first by what the box says it takes and by what the person last set for
+ * this site, adjusted with the controls on it. Fill (or Copy) HOLDS it in the
+ * vault at once, and the question "Save it as a login?" comes right then,
+ * before this sheet goes back to the app with the password.
+ */
+@Composable
+private fun SuggestScreen(model: LockModel, domain: String?, pkg: String, rules: SiteRules, typedUser: String, canFill: Boolean,
+                          onFill: (String) -> Unit, onBack: () -> Unit, onCancel: () -> Unit) {
+    val where = Matching.label(domain, pkg)
+    val limits = remember(rules) { Limits.of(rules) }
+    // remember, never rememberSaveable: nothing of a password may reach saved state.
+    var choice by remember { mutableStateOf(SiteMemory.choice(model.vault, domain, pkg) ?: Choice()) }
+    var adjusted by remember { mutableStateOf(false) }
+    var seed by remember { mutableStateOf(0) }
+    val recipe = remember(choice, limits) { Suggest.recipe(choice, limits) }
+    val password = remember(recipe, seed) { Suggest.make(recipe) }
+    // Once held: the password that is now in the vault, and whether it goes back to the app's boxes.
+    var kept by remember { mutableStateOf<String?>(null) }
+    var fillIt by remember { mutableStateOf(true) }
+    var user by remember { mutableStateOf(typedUser) }
+    val before = remember(model.vault, kept) { if (kept == null) Made.held(model.vault, domain, pkg).firstOrNull() else null }
+
+    val hold = { fill: Boolean ->
+        val pw = password
+        val set = recipe.choice
+        val keepChoice = adjusted
+        model.change(then = { fillIt = fill; kept = pw; if (!fill) model.copy(pw, sensitive = true, what = "Password copied") }) { s ->
+            checkNotNull(Made.hold(s, domain, pkg, pw)) { "there is no site or app to keep it for" }
+            if (keepChoice) SiteMemory.remember(s, domain, pkg, set)
+        }
+    }
+    val done = { kept?.let { if (fillIt) onFill(it) else onCancel() } ?: onCancel() }
+
+    val k = kept
+    if (k == null) Page("A password for $where", onBack = onBack) {
+        SuggestControls(recipe, password, onChoice = { choice = it; adjusted = true }, onAnother = { seed++ }, onCopy = { hold(false) })
+        if (before != null) Hint("Using this one replaces the password made ${madeWhen(before.current.at)}. That one stays in its history.")
+        if (model.readOnly) Warning("This vault was written by a newer eusafe; update eusafe to keep a password here.")
+        if (canFill) FilledTonalButton(onClick = { hold(true) }, enabled = !model.busy && !model.readOnly, modifier = Modifier.fillMaxWidth()) { Label("Fill") }
+        TextButton(onClick = onCancel) { Label("Cancel") }
+    } else Page("Kept in eusafe", onBack = done) {
+        val logins = remember(model.vault) { Matching.split(model.vault, domain, pkg).first }
+        val held = Made.held(model.vault, domain, pkg).firstOrNull { it.current.password == k }
+        Hint("The password made for $where is kept in eusafe from now on. It is not yet a login. Save it as a login?")
+        OutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        // a login already saved here: its password may be what is being changed (its old one stays in its history)
+        val into = if (user.isNotBlank()) logins.firstOrNull { it.current.user == user.trim() } else logins.singleOrNull()
+        val keep = { target: String? ->
+            if (held != null) model.change(then = done) { s -> Made.keep(s, held.uid, domain, pkg, user.trim(), target) }
+        }
+        if (into != null) FilledTonalButton(onClick = { keep(into.uid) }, enabled = !model.busy && held != null, modifier = Modifier.fillMaxWidth()) {
+            Label("Update \"${into.current.title.ifBlank { "(untitled)" }}\"")
+        }
+        FilledTonalButton(onClick = { keep(null) }, enabled = !model.busy && held != null, modifier = Modifier.fillMaxWidth()) {
+            Label(if (into != null) "Save as a new login" else "Save as a login")
+        }
+        TextButton(onClick = done) { Label("Not now") }
+    }
+}
+
 @Composable
 private fun LoginRow(h: EntryHistory, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
@@ -210,10 +331,15 @@ private fun LoginRow(h: EntryHistory, onClick: () -> Unit) {
 private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.compose.runtime.MutableState<List<String>?>, onDone: () -> Unit) {
     val where = Matching.label(p.webDomain, p.packageName)
     val here = p.webDomain?.let { "https://${com.eumeter.keys.core.Import.hostOf(it) ?: it}" } ?: Matching.appRef(p.packageName)
-    val existing = remember(model.vault) {
+    // What this sign-in is against the vault (eusafe-core Made, the rule the desktop's bridge uses): a password eusafe
+    // made here and holds BECOMES the login, or updates the one that is there; it never makes a second entry.
+    val submit = remember(model.vault) { Made.onSubmit(model.vault, p.webDomain, p.packageName, p.user, p.password) }
+    val same = remember(model.vault) {
         Matching.split(model.vault, p.webDomain, p.packageName).first.firstOrNull { it.current.user == p.user }
     }
-    var title by remember { mutableStateOf(edits.value?.get(0) ?: existing?.current?.title ?: where) }
+    val existing = (submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same
+    val into = submit.into ?: same
+    var title by remember { mutableStateOf(edits.value?.get(0) ?: into?.current?.title?.takeIf { it.isNotBlank() } ?: where) }
     var user by remember { mutableStateOf(edits.value?.get(1) ?: p.user) }
     var password by remember { mutableStateOf(edits.value?.get(2) ?: p.password) }
     var show by remember { mutableStateOf(false) }
@@ -228,9 +354,11 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
         TextButton(onClick = { show = !show }) { Label(if (show) "Hide" else "Show") }
         if (model.readOnly) Warning("This vault was written by a newer eusafe; update eusafe to save here.")
         FilledTonalButton(onClick = {
-            val base = existing?.current?.let { EntryDraft.of(it) } ?: EntryDraft()
+            val base = into?.current?.let { EntryDraft.of(it) } ?: EntryDraft()
             val urls = if (base.urls.any { Matching.matchesUrl(it, p.webDomain, p.packageName) }) base.urls else base.urls + here
-            model.save(existing?.uid, base.copy(title = title.trim(), user = user.trim(), password = password, urls = urls)) { onDone() }
+            val draft = base.copy(kind = EntryVersion.KIND_LOGIN, title = title.trim(), user = user.trim(), password = password, urls = urls)
+            val spent = submit.spent
+            model.change(then = onDone) { s -> s.save(into?.uid, draft); spent?.let { s.delete(it.uid) } }
         }, enabled = !model.busy && !model.readOnly && password.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Label("Save") }
         TextButton(onClick = onDone) { Label("Not now") }
     }

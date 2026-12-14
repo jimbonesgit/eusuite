@@ -501,3 +501,144 @@ probably right at front welcome tell users about how to secure their record
   them). All done, it is one quiet row leading to Protect.
 - Under the name on the welcome and lock pages: "keep thy secrets"
   (`EuApps.EUSAFE.motto`).
+
+**Added 2026-12-14 — suggested passwords** (Jim: "hold it at once,
+remember per site. build it"). It came from another password manager's
+faults: the suggestion's length could not be changed at the box, an adjusted
+password got no offer to save and vanished from the list, and a missed offer
+lost the password.
+
+What it does:
+- **A suggestion at a new-password box.** In eubrowser, under a box that
+  asks for a new password, eusafe's list opens with a password in it. A box
+  is read as new only when the page says so (`autocomplete="new-password"`),
+  or it sits in a form with two or more password boxes and is not the one for
+  the current password (said by the page, named "current"/"old", or the
+  first of three). A box that takes the password the person already has is
+  never read as new, and the saved logins are listed as before. On a page
+  with no login saved, the menu opened by hand (button, Ctrl+\) has
+  "Suggest a password".
+- **Adjusted on the suggestion itself**: length (− / slider / +), symbols on
+  or off, capitals and digits behind "More", "Make another". Each change
+  makes a new one. No settings page, no default changed.
+- **The site's own limit is read first**: the box's `maxlength`, `minlength`
+  and `passwordrules` (required / allowed classes, a site's own list of
+  symbols, max-consecutive) shape the first suggestion, and say what the
+  controls may reach. What the site fixes is said in one line and not offered
+  as a switch.
+- **Held at once.** The moment a suggestion is filled or copied it is in the
+  vault, without asking, as an entry of its own kind ("made": made for the
+  site, with the time, not a login). eusafe holds it BEFORE the page gets it.
+  Opening the list on that site again shows that password (when it was made;
+  Fill again, Show, Copy, Save as a login), not a new one. "Make another"
+  there replaces it; the one before stays in that entry's history, since the
+  site may have taken it. In eusafe (phone and desktop) these sit in a fold
+  of their own on home, "Made, not yet saved", plain, with no accent: each
+  opens on its page (the password, the site, its history, "Save as a login").
+- **The offer to save comes right at the fill**, the same for an adjusted
+  password as for the first: a bar, "eusafe keeps the password made for
+  <site>. Save it as a login?". Nothing becomes a login without that yes
+  (holding is not a login). Where the site already has a login the bar offers
+  "Update “<name>”" beside "Save as a new login". The username is often not
+  typed yet: the yes takes what is on the page then, and a login saved
+  without one takes the username at the sign-in, unasked (only a login that
+  came from a held password). With "Not now", the sign-in's own bar knows
+  the password again: the held entry BECOMES the login (same entry, so its
+  history carries what was made on the way), or updates the login that is
+  there, and never makes a second one.
+- **Changing a password**: the login gets a new version, so the old password
+  stays in its history, as with every save. A change form has no username
+  box: where the site has one login, that is the one updated. The held entry
+  is then put away in Deleted, restorable.
+- **Remembered per site**: what the person set on a suggestion that they
+  then used (length, sets) is kept for that site and is where the next
+  suggestion there starts, inside what the box takes. Found as logins are
+  (the host, a subdomain counting as the site). Never the default anywhere
+  else.
+- **The "again" box**: the other new-password boxes of the same form get the
+  same password.
+- **Phone**: Android's autofill cannot show controls inside another app. On
+  a screen with a new-password box the one row reads "eusafe: fill, or
+  suggest a password"; after the unlock, eusafe's own sheet shows the
+  suggestion with the same controls (opened at once where eusafe has nothing
+  for the site, else "Suggest a password" on the list of logins). Fill or
+  Copy holds it, the sheet then asks "Save it as a login?" with the username
+  from the screen, and goes back with the password in the new-password
+  boxes. What is held for the site is a row on the sheet ("Fill the password
+  made here"). Android's "Save this login?" goes through the same rule: a
+  held password becomes or updates the login. No new permission.
+
+How it is built:
+- One set of rules for both, in `eusafe-core/…/Made.kt`: `Limits` (the
+  site's), `Choice` (the person's), `Suggest` (the two together and the
+  password, SecureRandom, the generator's sets), `SiteMemory`, `Made` (hold,
+  the sign-in rule `onSubmit`, `keep`). `MadeTest`.
+- **In the vault, nowhere else.** A held password and a site's settings are
+  entry versions like any other, sealed and merged the same way: kinds
+  `"made"` and `"site"` beside `"login"` and `"note"` (a site's settings in
+  its extra fields: length, capitals, digits, symbols; its uid derives from
+  the site, so two devices' settings are one entry). No plain file, no
+  browser setting. Neither kind is ever offered as a login. An eusafe from
+  before this shows them among its logins (it knows two kinds); nothing is
+  lost either way. The encrypted export carries both; the CSV carries held
+  passwords as rows and leaves site settings out. `Recover.java` prints both.
+- **The bridge** (`Bridge.kt`): `suggest` (what is held for the site, said
+  and never sent; asked to make one, a suggestion with what its controls may
+  reach), `hold` (by the suggestion's id: only one this eusafe made, only for
+  the site it was made for), `held` (the held password itself, for its site,
+  when the person asks), `keep` (the yes). `check` and `save` use the shared
+  sign-in rule. All need the paired browser and an unlocked eusafe. A
+  suggestion is made by eusafe, never by the page or the browser's script;
+  while it is only a suggestion it protects nothing and is shown as it is;
+  once held it travels only on the person's click, for its site. The
+  look-alike warning is as it was. Settings › Filling in eubrowser › "Suggest
+  a password in new-password boxes" (on). With it off, or eubrowser's own
+  switch, nothing new is made; what is already held is still shown at its
+  site.
+- **eubrowser** (`layer/eulock/`): behind "Fill logins from eusafe"; on with
+  it (`eubrowser.eulock.suggest`), off with the switch "No password
+  suggestions from eusafe". What a page says of its box only shapes a
+  suggestion; where anything goes is still the browser's own address.
+- Decided differently from the first sketch, for safety: reopening the list
+  shows the held password as dots with "Show", not in the clear. A list that
+  opens by itself under a box would otherwise send a password in use with no
+  click, which the filling's first rule forbids.
+
+Tested: `MadeTest` (rules, memory, the held entry's life, the sign-in rule);
+`BridgeTest` over the real socket; `eulock_fill_test.py` in a real headless
+eubrowser against a stand-in eusafe (suggestion under the box, maxlength,
+hold at each fill, the bar right then, the held one shown again, adjust,
+the "again" box, the switch off) and, with `EULOCK_E2E=1`,
+`EubrowserEndToEndTest` against the real bridge and vault; the home fold,
+the held entry's page and the controls drawn in `PhoneFlowTest`. The phone's
+sheet and service are compiled and their rules unit-tested
+(`ClassifierTest`); **not run on a phone**. Not yet seen in eubrowser on a
+real screen.
+
+Not built: a page in eusafe listing the sites whose settings are remembered
+(they are changed at the box); suggestions in eubrowser for Android beyond
+Android's autofill; passphrases as suggestions.
+
+**Added 2026-12-14 — eubrowser's own password manager stands down** (Jim:
+"when eusafe is being used, we dont need eubrowsers own password manager …
+they conflict, ofc not all users will be eusafe users"). While eusafe's
+filling is truly in use in eubrowser (its "Fill logins from eusafe" switch on
+AND eusafe last said this browser is paired and may fill), Firefox's own
+login features are off by themselves: the offer to save
+(`signon.rememberSignons`, which also stops its list of saved logins under a
+box), filling forms (`signon.autofillForms`), its own password suggestion
+(`signon.generation.enabled`) and the Relay offer in a login box
+(`signon.firefoxRelay.feature`). What each was is written down first (in
+eubrowser's own `eubrowser.eulock.stoodDown`) and exactly that is put back
+when the filling is switched off, eusafe no longer knows the browser, eusafe's
+own "Let eubrowser fill" is off, or the person chooses the option "Keep
+eubrowser's own password saving too" (which replaces the opt-in "Let eusafe
+keep the passwords"). A setting the person changes themselves meanwhile is
+theirs and is not set again. An eusafe that is not running changes nothing
+either way; a browser never paired is never touched. Passwords Firefox
+already saved stay where they are, in its own Passwords page; nothing links
+that page to eusafe's "Bring in passwords" (which reads a Firefox CSV
+export). Addresses and cards are not eusafe's: Firefox's filling of those,
+and eubrowser's wrap of it, are as they were. `EulockFill.sys.mjs`
+(`standDown`); proven headless in `eulock_fill_test.py`.
+

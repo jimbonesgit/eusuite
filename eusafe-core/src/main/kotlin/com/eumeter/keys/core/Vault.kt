@@ -151,6 +151,10 @@ class VaultState(
 ) {
     val live: List<EntryHistory> get() = entries.filter { !it.deleted }
     val bin: List<EntryHistory> get() = entries.filter { it.deleted }
+    /** What the person keeps and sees as entries: logins and other secrets (not [made], not a site's settings). */
+    val kept: List<EntryHistory> get() = live.filter { it.current.kind != EntryVersion.KIND_MADE && it.current.kind != EntryVersion.KIND_SITE }
+    /** Passwords made for a site and not yet a login ([Made]), newest first. */
+    val made: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_MADE }.sortedByDescending { it.current.at }
     fun entry(uid: String): EntryHistory? = entries.firstOrNull { it.uid == uid }
 
     companion object { val EMPTY = VaultState(emptyList(), emptyList(), emptyMap(), 0) }

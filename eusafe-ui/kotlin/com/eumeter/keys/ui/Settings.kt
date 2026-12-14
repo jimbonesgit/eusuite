@@ -133,7 +133,7 @@ fun SettingsScreen(
                 // open: it is what this page is for (on the single column it was a closed fold)
                 Fold("About this vault", startOpen = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Hint("${counted(model.vault.live.size, "entry", "entries")}, ${model.vault.bin.size} deleted, ${counted(model.vault.versionCount, "saved version", "saved versions")}")
+                        Hint("${counted(model.vault.kept.size + model.vault.made.size, "entry", "entries")}, ${model.vault.bin.size} deleted, ${counted(model.vault.versionCount, "saved version", "saved versions")}")
                         Hint("This vault's name in its files: ${r.keyId}. It tells one vault from another and is no secret.")
                         Hint("This ${p.deviceWord}'s name in the backup folder: ${r.deviceId} (it writes the file vault/${Layout.ownFile(r.deviceId)})")
                     }
@@ -484,7 +484,7 @@ fun ExportPage(model: LockModel, back: () -> Unit) {
         else if (error != null) model.fail("Not exported: $error.")
     } }
     Page("Export", onBack = back) {
-        val n = model.vault.live.size
+        val n = model.vault.kept.size + model.vault.made.size
         Hint("Takes what you keep out of eusafe, as a file you save where you choose. Nothing is removed from eusafe.")
         if (n == 0) { Hint("There is nothing to export yet."); return@Page }
         if (!proven) {

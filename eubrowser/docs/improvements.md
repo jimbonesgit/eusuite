@@ -413,7 +413,7 @@ more lines of ours.
 
 ## Filling logins from eusafe (Jim, 2026-11-15)
 
-Two switches in the options window, area "Passwords", both off until chosen:
+Three switches in the options window, area "Passwords", all off until chosen:
 
 - **Fill logins from eusafe** (`eubrowser.eulock.fill`): an eusafe toolbar
   button and Ctrl+\ fill the page from eusafe; a short list appears under a
@@ -422,8 +422,26 @@ Two switches in the options window, area "Passwords", both off until chosen:
   Needs eusafe running with "Let eubrowser fill and save logins" on; eubrowser
   asks to connect once and the person allows it in eusafe. Built in
   `layer/eulock/`; tested headless (`tests/eulock_fill_test.py`).
-- **Let eusafe keep the passwords** (`signon.rememberSignons` false): Firefox's
-  own password saving and filling off, as 1Password advises for itself.
+- **Keep eubrowser's own password saving too** (`eubrowser.eulock.keepOwn`;
+  2026-12-14, in place of the opt-in "Let eusafe keep the passwords"). While
+  eusafe's filling is in use here (the switch above on AND paired with
+  eusafe), Firefox's own password manager stands down by itself (Jim: "they
+  conflict"): `signon.rememberSignons`, `signon.autofillForms`,
+  `signon.generation.enabled` off and `signon.firefoxRelay.feature`
+  "disabled", each put back exactly as it was when eusafe's filling goes off
+  or the pairing goes. This switch keeps both. Never touched for a person not
+  using eusafe; a value changed by hand meanwhile is left alone; saved
+  passwords stay in about:logins; addresses and cards are not affected. A
+  profile that had the old switch on keeps `signon.rememberSignons` false as
+  its own value (Firefox's Settings › Passwords turns it back on).
+- **No password suggestions from eusafe** (`eubrowser.eulock.suggest` false;
+  2026-12-14). Suggested passwords are part of the filling and on with it
+  (`defaultPref("eubrowser.eulock.suggest", true)`; Jim: "hold it at once,
+  remember per site. build it"): under a new-password box eusafe's list
+  carries a password eusafe makes, adjusted right there, held in eusafe the
+  moment it is filled or copied, with the bar "Save it as a login?" right
+  then. Seen only while "Fill logins from eusafe" is on. This switch turns
+  only that off. docs/EUSAFE.md, "suggested passwords".
 
 Android needs nothing: Firefox for Android hands login forms to Android's
 autofill (GeckoView `Autofill.java`: page domain, password/email hints), and

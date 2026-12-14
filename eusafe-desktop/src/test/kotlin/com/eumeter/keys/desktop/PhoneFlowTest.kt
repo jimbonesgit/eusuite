@@ -605,6 +605,67 @@ class PhoneFlowTest {
         assertTrue(zebra.isNotEmpty())
     }
 
+    /**
+     * A password eusafe made and holds (2026-12-14) is neither a login nor lost: home keeps it in a fold of its
+     * own, its page says what it is, and its editor saves it as a login (the same entry). The screens are drawn
+     * for real here, and kept as pictures with -Peusafe.shots=<dir>.
+     */
+    @Test fun aMadePasswordHasAQuietPlaceOfItsOwnAndBecomesALogin() = runBlocking {
+        val p = phone("made")
+        val (m, _) = setUp(p, accept = false)                 // holds "Bank"
+        val uid = m.changeNow { s ->
+            com.eumeter.keys.core.Made.hold(s, "https://shop.example.com/signup", null, "first-Made-0001")
+            com.eumeter.keys.core.SiteMemory.remember(s, "https://shop.example.com/signup", null, com.eumeter.keys.core.Choice(14, symbols = false))
+            com.eumeter.keys.core.Made.hold(s, "https://shop.example.com/signup", null, "second-Made-0002")!!
+        }!!
+        assertEquals(listOf("Bank"), m.vault.kept.map { it.current.title })
+        assertEquals(listOf(uid), m.vault.made.map { it.uid })
+        // the site's settings are in the vault and are no row anywhere: not kept, not made, not in the CSV
+        assertEquals(3, m.vault.live.size)
+        m.fresh(pin.toCharArray())
+        val csv = String(m.exportCsv()!!)
+        assertTrue(csv.contains("second-Made-0002")); assertFalse(csv.contains("Passwords for"))
+
+        val dir = System.getProperty("eusafe.shots")?.let(::File)?.also { it.mkdirs() }
+        fun shot(name: String, taps: List<Offset> = emptyList(), content: @Composable () -> Unit) {
+            val scene = androidx.compose.ui.ImageComposeScene(720, 1560, androidx.compose.ui.unit.Density(2f)) {
+                com.eumeter.keys.ui.EuLockTheme {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) { content() }
+                }
+            }
+            try {
+                var t = 0L
+                scene.render(t); t += 100_000_000; scene.render(t)
+                for (tap in taps) {
+                    val at = androidx.compose.ui.geometry.Offset(tap.x * 2, tap.y * 2)
+                    scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, at)
+                    scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at)
+                    repeat(6) { t += 100_000_000; scene.render(t) }
+                }
+                t += 100_000_000
+                val bytes = scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
+                if (dir != null) File(dir, "phone-$name.png").writeBytes(bytes)
+            } finally { scene.close() }
+        }
+        shot("made-01-home") { com.eumeter.keys.ui.HomeScreen(m, {}, {}, {}) }
+        shot("made-02-entry") { com.eumeter.keys.ui.EntryScreen(m, uid, {}, {}) }
+        shot("made-03-save-as-login") { com.eumeter.keys.ui.EditScreen(m, uid, "login") {} }
+        val limits = com.eumeter.keys.core.Limits.of(com.eumeter.keys.core.SiteRules(maxLength = 16))
+        val recipe = com.eumeter.keys.core.Suggest.recipe(com.eumeter.keys.core.Choice(), limits)
+        shot("made-04-suggest") {
+            com.eumeter.keys.ui.Page("A password for shop.example.com", onBack = {}) {
+                com.eumeter.keys.ui.SuggestControls(recipe, com.eumeter.keys.core.Suggest.make(recipe), {}, {}, {})
+            }
+        }
+
+        // its editor's Save is the person's yes: the SAME entry is then the login, the earlier one in its history
+        m.save(uid, EntryDraft.of(m.vault.entry(uid)!!.current).copy(kind = "login", user = "me@example.org")) {}
+        waitFor("login") { m.vault.entry(uid)!!.current.kind == "login" }
+        assertTrue(m.vault.made.isEmpty())
+        assertEquals(listOf("first-Made-0001", "second-Made-0002", "second-Made-0002"), m.vault.entry(uid)!!.versions.map { it.password })
+        assertEquals(setOf("Bank", "shop.example.com"), m.vault.kept.map { it.current.title }.toSet())
+    }
+
     @Test fun aCopyIsClearedAfterTheChosenTime() {
         val p = phone("clip")
         val (m, _) = setUp(p, accept = false)

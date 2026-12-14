@@ -39,6 +39,33 @@ function usernameFor(pw) {
   return null;
 }
 
+/**
+ * A password box that asks for a NEW password (a sign-up, a change of
+ * password): where eusafe may suggest one. Conservative, so a box that
+ * takes the password the person already has is never read as new:
+ *  - the page says so (autocomplete="new-password"), or
+ *  - the box is in a form with two or more password boxes, is not the one
+ *    for the current password (said by the page, by its name, or, of three,
+ *    by coming first), and the form marks none of its boxes as new itself.
+ */
+function isFresh(e) {
+  if (!usable(e) || e.type !== "password") return false;
+  const ac = (e.autocomplete || "").toLowerCase();
+  if (ac.includes("new-password")) return true;
+  if (ac.includes("current-password") || !e.form) return false;
+  const pws = passwords(e.form);
+  if (pws.length < 2 || /current|old|existing/i.test(words(e))) return false;
+  if (pws.some(p => (p.autocomplete || "").toLowerCase().includes("new-password"))) return false;
+  if (pws.length >= 3 && pws[0] === e) return false;
+  return true;
+}
+
+/** What the box itself says a password may be: read before a suggestion is made (eusafe makes it, not this page). */
+function rulesOf(e) {
+  const rules = e.getAttribute("passwordrules") || "";
+  return { max: e.maxLength > 0 ? e.maxLength : -1, min: e.minLength > 0 ? e.minLength : -1, rules: rules.slice(0, 500) };
+}
+
 function roleOf(e) {
   if (!usable(e)) return null;
   if (e.type === "password") return "password";
@@ -52,6 +79,8 @@ export class EulockFillChild extends JSWindowActorChild {
   #typed = false;
   #sent = false;
   #filled = null;
+  /** The suggested password eusafe made and this page was given (held in eusafe already). */
+  #made = null;
 
   handleEvent(event) {
     const on = Services.prefs.getBoolPref(PREF_ON, false);
@@ -63,7 +92,9 @@ export class EulockFillChild extends JSWindowActorChild {
         if (!role || (!on && role !== "otp")) return;
         const r = event.target.getBoundingClientRect();
         const w = this.contentWindow;
-        this.sendAsyncMessage("EulockFill:Focused", { x: w.mozInnerScreenX + r.left, y: w.mozInnerScreenY + r.bottom, role });
+        const data = { x: w.mozInnerScreenX + r.left, y: w.mozInnerScreenY + r.bottom, role };
+        if (role === "password") { data.fresh = isFresh(event.target); data.rules = rulesOf(event.target); }
+        this.sendAsyncMessage("EulockFill:Focused", data);
         break;
       }
       case "input": {
@@ -87,7 +118,18 @@ export class EulockFillChild extends JSWindowActorChild {
     switch (msg.name) {
       case "EulockFill:Find": {
         const fields = inputs(doc).filter(e => roleOf(e)).length;
-        return { fields, focused: !!roleOf(doc.activeElement) };
+        // for the menu opened by hand: is there a password box to suggest into, and what does it take
+        const a = doc.activeElement;
+        const pw = roleOf(a) === "password" ? a : passwords(doc).find(isFresh) || passwords(doc)[0];
+        return { fields, focused: !!roleOf(a), password: !!pw, fresh: !!pw && isFresh(pw), rules: pw ? rulesOf(pw) : null };
+      }
+      case "EulockFill:Made":
+        return this.#fillMade(msg.data);
+      case "EulockFill:User": {
+        // the username beside the box the suggestion went into, as it is typed NOW (for "Save as a login")
+        const pw = this.#made ? passwords(doc).find(p => p.value === this.#made) : null;
+        const box = pw ? usernameFor(pw) : inputs(doc).find(looksLikeUsername);
+        return { user: box ? box.value : "" };
       }
       case "EulockFill:Fill":
         return { filled: this.#fill(msg.data) };
@@ -119,11 +161,38 @@ export class EulockFillChild extends JSWindowActorChild {
     return filled;
   }
 
+  /**
+   * A suggested password into the box that has focus (else the page's first
+   * new-password box), and into the other new-password boxes of the same form
+   * (the "type it again" box) while they are empty or still hold the
+   * suggestion before this one.
+   */
+  #fillMade({ password }) {
+    if (typeof password !== "string" || !password) return { filled: 0, user: "" };
+    const doc = this.document;
+    const focused = doc.activeElement;
+    const target = roleOf(focused) === "password" ? focused : passwords(doc).find(isFresh) || passwords(doc)[0];
+    if (!target) return { filled: 0, user: "" };
+    const before = this.#made;
+    const boxes = [target];
+    if (target.form) for (const p of passwords(target.form)) {
+      if (p !== target && isFresh(p) && (!p.value || p.value === before)) boxes.push(p);
+    }
+    for (const b of boxes) b.setUserInput(password);
+    this.#made = password;
+    const userBox = usernameFor(target);
+    return { filled: boxes.length, user: userBox ? userBox.value : "" };
+  }
+
   /** A sign-in happening: hand the typed login to eubrowser's window (once). */
   #offerSave(form) {
     if (this.#sent) return;
     const doc = this.document;
-    const pw = passwords(form || doc).find(p => p.value);
+    // The password being SET, where the form sets one: the suggestion this page was given, else the box the page
+    // marks as new (a change-password form's first box is the old password). Otherwise the first, as before.
+    const typed = passwords(form || doc).filter(p => p.value);
+    const pw = (this.#made && typed.find(p => p.value === this.#made)) ||
+      typed.find(p => (p.autocomplete || "").toLowerCase().includes("new-password")) || typed[0];
     if (!pw) return;
     const userBox = usernameFor(pw);
     const user = userBox ? userBox.value : "";

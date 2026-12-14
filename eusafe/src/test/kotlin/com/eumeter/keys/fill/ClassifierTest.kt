@@ -31,4 +31,32 @@ class ClassifierTest {
         assertEquals(null, c(words = "search"))
         assertEquals(null, c(type = "search", words = "user"))
     }
+
+    // ---- which password boxes ask for a NEW password (where eusafe may suggest one) ----
+
+    private fun pw(new: Boolean? = null, words: String = "") = Classifier.Pw(new, words)
+
+    @Test fun saysNewOrCurrent() {
+        assertEquals(true, Classifier.saysNew(listOf("newPassword"), null))
+        assertEquals(true, Classifier.saysNew(emptyList(), "new-password"))
+        assertEquals(false, Classifier.saysNew(emptyList(), "current-password"))
+        assertEquals(null, Classifier.saysNew(listOf("password"), null))
+        assertEquals(null, Classifier.saysNew(emptyList(), null))
+    }
+
+    @Test fun aSignInIsNeverANewPasswordBox() {
+        assertEquals(emptyList<Int>(), Classifier.fresh(listOf(pw())))
+        assertEquals(emptyList<Int>(), Classifier.fresh(listOf(pw(new = false))))
+        assertEquals(emptyList<Int>(), Classifier.fresh(emptyList()))
+    }
+
+    @Test fun signUpAndChangeForms() {
+        assertEquals(listOf(0), Classifier.fresh(listOf(pw(new = true))))                              // the screen says so
+        assertEquals(listOf(0, 1), Classifier.fresh(listOf(pw(), pw())))                               // password + again
+        assertEquals(listOf(1, 2), Classifier.fresh(listOf(pw(), pw(), pw())))                         // current, new, again
+        assertEquals(listOf(1), Classifier.fresh(listOf(pw(new = false), pw())))                       // current said, new not
+        assertEquals(listOf(1), Classifier.fresh(listOf(pw(words = "old_password"), pw(words = "password"))))
+        assertEquals(listOf(1, 2), Classifier.fresh(listOf(pw(new = false), pw(new = true), pw(new = true))))
+        assertEquals(listOf(1), Classifier.fresh(listOf(pw(), pw(new = true), pw())))                  // only what is said, when anything is
+    }
 }

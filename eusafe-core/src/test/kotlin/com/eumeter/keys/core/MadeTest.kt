@@ -1,0 +1,351 @@
+package com.eumeter.keys.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.security.SecureRandom
+
+/** Suggested passwords: the site's limits, the person's choice per site, and the held password's life. */
+class MadeTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private var now = 1_765_700_000_000L
+    private val rnd = SecureRandom()
+
+    private fun session(phrase: Phrase = Phrase.generate(), device: String = "aaaa000000000001", local: File = tmp.newFolder(), folder: File? = null) =
+        VaultSession(VaultKeys.of(phrase), device, FileFolder(local), folder?.let { FileFolder(it) }, { now }).also { it.refresh() }
+
+    private val site = "https://shop.example.com/signup"
+
+    // ---- the site's own limits come first ---------------------------------------
+
+    @Test fun withNoRulesTheSuggestionIsTheDefault() {
+        val r = Suggest.first(null, SiteRules())
+        assertEquals(20, r.length)
+        assertTrue(r.lower && r.upper && r.digits && r.symbols)
+        assertFalse(r.limits.fromSite)
+        assertNull(r.limits.note())
+        repeat(100) {
+            val p = Suggest.make(r, rnd)
+            assertEquals(20, p.length)
+            assertTrue(p.any { it in Generator.LOWER } && p.any { it in Generator.UPPER } && p.any { it in Generator.DIGITS } && p.any { it in Generator.SYMBOLS })
+        }
+    }
+
+    @Test fun maxlengthAndMinlengthShapeTheFirstSuggestion() {
+        val short = Suggest.first(null, SiteRules(maxLength = 16))
+        assertEquals(16, short.length)
+        assertEquals(16, short.limits.max)
+        assertEquals("This site takes at most 16 characters.", short.limits.note())
+        assertEquals(16, Suggest.make(short, rnd).length)
+
+        val long = Suggest.first(null, SiteRules(minLength = 24))
+        assertEquals(24, long.length)
+        assertEquals(24, long.limits.min)
+
+        // a page's nonsense never breaks a suggestion: no maxlength is -1 in the browser
+        assertEquals(20, Suggest.first(null, SiteRules(maxLength = -1, minLength = -1)).length)
+        assertEquals(20, Suggest.first(null, SiteRules(maxLength = 0, minLength = 9999)).length)
+        // a tiny box is obeyed, and still makes something
+        val tiny = Suggest.first(null, SiteRules(maxLength = 3))
+        assertEquals(3, Suggest.make(tiny, rnd).length)
+        // a minimum above our usual top is reached when the site gives no maximum
+        assertEquals(80, Suggest.first(null, SiteRules(minLength = 80)).length)
+    }
+
+    @Test fun passwordrulesAreRead() {
+        val r = Suggest.first(null, SiteRules(passwordRules = "required: upper; required: lower; required: digit; allowed: [-().&@?'#,/\"+]; max-consecutive: 2; minlength: 8; maxlength: 12"))
+        assertEquals(12, r.length)
+        assertEquals(true, r.limits.upper); assertEquals(true, r.limits.digits); assertEquals(true, r.limits.lower)
+        assertNull(r.limits.symbols)                                   // the person's choice, from the site's own list
+        assertEquals("-().&@?'#,/\"+".toSet(), r.symbolSet.toSet())
+        assertEquals(2, r.maxConsecutive)
+        repeat(200) {
+            val p = Suggest.make(r, rnd)
+            assertEquals(12, p.length)
+            assertTrue(p, p.all { it in Generator.LOWER || it in Generator.UPPER || it in Generator.DIGITS || it in r.symbolSet })
+            assertTrue(p, p.any { it in Generator.UPPER } && p.any { it in Generator.DIGITS } && p.any { it in Generator.LOWER })
+            assertFalse(p, Regex("(.)\\1\\1").containsMatchIn(p))
+        }
+
+        // with no "allowed", only what is required is allowed: no symbols here, whatever the person chose
+        val plain = Suggest.recipe(Choice(symbols = true), Limits.of(SiteRules(passwordRules = "required: lower; required: digit")))
+        assertFalse(plain.symbols); assertFalse(plain.upper)
+        repeat(50) { assertTrue(Suggest.make(plain, rnd).all { it in Generator.LOWER || it in Generator.DIGITS }) }
+        assertEquals("This site takes no capitals or symbols.", plain.limits.note())
+
+        // digits only, no run of two: still made
+        val pin = Suggest.recipe(Choice(), Limits.of(SiteRules(passwordRules = "required: digit; max-consecutive: 1; maxlength: 30")))
+        repeat(50) {
+            val p = Suggest.make(pin, rnd)
+            assertTrue(p.all { it in Generator.DIGITS })
+            assertFalse(p, Regex("(.)\\1").containsMatchIn(p))
+        }
+
+        // the stricter of the attribute and the rule wins
+        assertEquals(10, Suggest.first(null, SiteRules(maxLength = 10, passwordRules = "maxlength: 14")).length)
+        // unreadable rules are no rules
+        assertFalse(Limits.of(SiteRules(passwordRules = "nonsense; required: ; allowed: [")).fromSite)
+        assertTrue(Suggest.first(null, SiteRules(passwordRules = "allowed: ascii-printable")).symbols)
+    }
+
+    @Test fun thePersonsChoiceStaysInsideTheSitesLimits() {
+        val limits = Limits.of(SiteRules(maxLength = 16, minLength = 10))
+        assertEquals(16, Suggest.recipe(Choice(length = 40), limits).length)
+        assertEquals(10, Suggest.recipe(Choice(length = 4), limits).length)
+        val r = Suggest.recipe(Choice(length = 12, upper = false, digits = false, symbols = false), limits)
+        assertEquals(Choice(12, upper = false, digits = false, symbols = false), r.choice)
+        assertTrue(Suggest.make(r, rnd).all { it in Generator.LOWER })
+    }
+
+    // ---- remembered per site ----------------------------------------------------
+
+    @Test fun aChoiceIsRememberedForItsSiteOnly() {
+        val s = session()
+        assertNull(SiteMemory.choice(s.state, site, null))
+        SiteMemory.remember(s, site, null, Choice(14, symbols = false))
+        assertEquals(Choice(14, symbols = false), SiteMemory.choice(s.state, site, null))
+        // a subdomain is the site, as it is for logins; another site is not
+        assertEquals(Choice(14, symbols = false), SiteMemory.choice(s.state, "https://login.shop.example.com/x", null))
+        assertNull(SiteMemory.choice(s.state, "https://other.example.org", null))
+        assertNull(SiteMemory.choice(s.state, "https://shop.example.com.evil.net", null))
+        // the next suggestion there starts from it; elsewhere from the default
+        assertEquals(14, Suggest.first(SiteMemory.choice(s.state, site, null), SiteRules()).length)
+        assertFalse(Suggest.first(SiteMemory.choice(s.state, site, null), SiteRules()).symbols)
+        assertEquals(20, Suggest.first(SiteMemory.choice(s.state, "https://other.example.org", null), SiteRules()).length)
+        // still inside what the box takes
+        assertEquals(12, Suggest.first(SiteMemory.choice(s.state, site, null), SiteRules(maxLength = 12)).length)
+
+        // the same choice again writes nothing; a new one is a new version of the same entry
+        val versions = s.state.versionCount
+        SiteMemory.remember(s, site, null, Choice(14, symbols = false))
+        assertEquals(versions, s.state.versionCount)
+        now += 1000
+        SiteMemory.remember(s, site, null, Choice(30))
+        assertEquals(Choice(30), SiteMemory.choice(s.state, site, null))
+        assertEquals(1, s.state.live.count { it.current.kind == EntryVersion.KIND_SITE })
+        // it is in the vault, sealed like any entry, and is neither a login nor something the person keeps
+        assertTrue(s.state.kept.isEmpty())
+        assertTrue(Matching.split(s.state, site, null).first.isEmpty())
+        // an app has its own
+        SiteMemory.remember(s, null, "com.example.app", Choice(10))
+        assertEquals(Choice(10), SiteMemory.choice(s.state, null, "com.example.app"))
+        assertEquals(Choice(30), SiteMemory.choice(s.state, site, null))
+    }
+
+    @Test fun twoDevicesRememberingOneSiteShareOneEntry() {
+        val p = Phrase.generate()
+        val sync = tmp.newFolder("sync", "eulock")
+        val one = session(p, "one0000000000001", tmp.newFolder("l1"), sync)
+        val two = session(p, "two0000000000002", tmp.newFolder("l2"), sync)
+        SiteMemory.remember(one, site, null, Choice(12))
+        now += 1000
+        SiteMemory.remember(two, site, null, Choice(18))
+        one.refresh(); two.refresh()
+        assertEquals(1, one.state.live.count { it.current.kind == EntryVersion.KIND_SITE })
+        assertEquals(Choice(18), SiteMemory.choice(one.state, site, null))
+        assertEquals(Choice(18), SiteMemory.choice(two.state, site, null))
+    }
+
+    // ---- held at once -----------------------------------------------------------
+
+    @Test fun aFilledSuggestionIsHeldAndIsNotALogin() {
+        val s = session()
+        val uid = Made.hold(s, site, null, "first-Made-1")!!
+        val h = Made.held(s.state, site, null).single()
+        assertEquals(uid, h.uid)
+        assertEquals(EntryVersion.KIND_MADE, h.current.kind)
+        assertEquals("first-Made-1", h.current.password)
+        assertEquals("shop.example.com", h.current.title)
+        assertEquals(now, h.current.at)                                    // the time it was made
+        assertEquals(listOf("https://shop.example.com"), h.current.urls)
+        // never offered as a login, never among what the person keeps; listed on its own
+        assertTrue(Matching.split(s.state, site, null).first.isEmpty())
+        assertTrue(s.state.kept.isEmpty())
+        assertEquals(listOf(uid), s.state.made.map { it.uid })
+        // held for that site only
+        assertTrue(Made.held(s.state, "https://shop.example.com.evil.net", null).isEmpty())
+        // the same password again (fill again, copy after fill) writes nothing
+        val versions = s.state.versionCount
+        assertEquals(uid, Made.hold(s, site, null, "first-Made-1"))
+        assertEquals(versions, s.state.versionCount)
+        // nowhere to hold it for: said, not guessed
+        assertNull(Made.hold(s, null, null, "x"))
+    }
+
+    @Test fun itSurvivesTheDeviceAndIsReadFromTheFolderAlone() {
+        val p = Phrase.generate()
+        val sync = tmp.newFolder("sync", "eulock")
+        val one = session(p, "one0000000000001", tmp.newFolder("l1"), sync)
+        Made.hold(one, site, null, "kept-through-anything")
+        val fresh = session(PhraseReader.read(p.words().joinToString(" ")).phrase!!, "new0000000000009", tmp.newFolder("l9"), sync)
+        assertEquals("kept-through-anything", Made.held(fresh.state, site, null).single().current.password)
+        // and nothing of it is readable in the files
+        val text = File(sync, "vault").listFiles()!!.joinToString("") { it.readText() }
+        assertFalse(text.contains("kept-through-anything")); assertFalse(text.contains("shop.example"))
+    }
+
+    @Test fun makingAnotherReplacesItAndKeepsTheEarlierOneInItsHistory() {
+        val s = session()
+        val uid = Made.hold(s, site, null, "one-1111")
+        now += 60_000
+        assertEquals(uid, Made.hold(s, site, null, "two-2222"))
+        now += 60_000
+        assertEquals(uid, Made.hold(s, site, null, "three-3333"))
+        val h = Made.held(s.state, site, null).single()                    // one held entry for the site, not a pile
+        assertEquals("three-3333", h.current.password)
+        assertEquals(listOf("two-2222", "one-1111"), Made.earlier(h).map { it.password })
+        // another site has its own
+        Made.hold(s, "https://other.example.org", null, "other-4444")
+        assertEquals(2, s.state.made.size)
+        assertEquals("three-3333", Made.held(s.state, site, null).single().current.password)
+    }
+
+    @Test fun yesMakesTheHeldEntryTheLogin() {
+        val s = session()
+        val uid = Made.hold(s, site, null, "one-1111")!!
+        now += 1000
+        Made.hold(s, site, null, "two-2222")
+        now += 1000
+        assertEquals(Made.Saved.ADDED, Made.keep(s, uid, site, null, "me@example.com"))
+        val login = s.state.entry(uid)!!
+        assertEquals(EntryVersion.KIND_LOGIN, login.current.kind)
+        assertEquals("me@example.com", login.current.user)
+        assertEquals("two-2222", login.current.password)
+        assertEquals(listOf("one-1111", "two-2222", "two-2222"), login.versions.map { it.password })   // what was made on the way stays
+        assertTrue(s.state.made.isEmpty())
+        assertEquals(listOf(uid), Matching.split(s.state, site, null).first.map { it.uid })
+        // signing in with it is then nothing new
+        assertEquals(Made.Submit.Known, Made.onSubmit(s.state, site, null, "me@example.com", "two-2222"))
+        // a held entry of another site is never kept from here
+        val other = Made.hold(s, "https://other.example.org", null, "x-9999")!!
+        assertNull(Made.keep(s, other, site, null, "me"))
+        assertNull(Made.keep(s, "no-such", site, null, "me"))
+    }
+
+    @Test fun yesBeforeTheUsernameIsTypedTakesItAtSignIn() {
+        val s = session()
+        val uid = Made.hold(s, site, null, "one-1111")!!
+        now += 1000
+        Made.keep(s, uid, site, null, "")
+        assertEquals("", s.state.entry(uid)!!.current.user)
+        now += 1000
+        val x = Made.onSubmit(s.state, site, null, "me", "one-1111")
+        assertTrue(x is Made.Submit.Complete)
+        assertEquals(Made.Saved.UPDATED, Made.save(s, site, null, "me", "one-1111"))
+        assertEquals("me", s.state.entry(uid)!!.current.user)
+        assertEquals(1, s.state.kept.size)                                 // still the one login
+        // a login the person typed in without a username is NOT silently given one
+        val hand = s.save(null, EntryDraft(title = "By hand", password = "typed-pw", urls = listOf("https://hand.example.com")))
+        assertEquals(Made.Submit.New, Made.onSubmit(s.state, "https://hand.example.com", null, "someone", "typed-pw"))
+        assertEquals("", s.state.entry(hand)!!.current.user)
+    }
+
+    @Test fun signingInWithTheHeldPasswordMakesItTheLoginAndNoDuplicate() {
+        val s = session()
+        val uid = Made.hold(s, site, null, "one-1111")!!
+        now += 1000
+        val x = Made.onSubmit(s.state, site, null, "me", "one-1111")
+        assertTrue(x is Made.Submit.FromHeld)
+        assertEquals(Made.Saved.ADDED, Made.save(s, site, null, "me", "one-1111", "Shop"))
+        assertEquals(1, s.state.live.size)
+        val login = s.state.entry(uid)!!
+        assertEquals(EntryVersion.KIND_LOGIN, login.current.kind)
+        assertEquals("Shop", login.current.title); assertEquals("me", login.current.user); assertEquals("one-1111", login.current.password)
+        assertTrue(s.state.made.isEmpty())
+        assertEquals(Made.Saved.KNOWN, Made.save(s, site, null, "me", "one-1111"))
+    }
+
+    @Test fun theSiteTookTheEarlierOne() {
+        val s = session()
+        val uid = Made.hold(s, site, null, "one-1111")!!
+        now += 1000
+        Made.hold(s, site, null, "two-2222")
+        now += 1000
+        // the sign-up went through with the first: it is recognised from the held entry's history
+        assertTrue(Made.onSubmit(s.state, site, null, "me", "one-1111") is Made.Submit.FromHeld)
+        Made.save(s, site, null, "me", "one-1111")
+        assertEquals("one-1111", s.state.entry(uid)!!.current.password)
+        assertEquals(1, s.state.live.size)
+        assertTrue(s.state.entry(uid)!!.versions.any { it.password == "two-2222" })
+    }
+
+    @Test fun changingAPasswordKeepsTheOldOneInTheLoginsHistory() {
+        val s = session()
+        val login = s.save(null, EntryDraft(title = "Shop", user = "me", password = "old-pw", urls = listOf("https://shop.example.com")))
+        now += 1000
+        val held = Made.hold(s, site, null, "new-Made-9")!!
+        now += 1000
+        // a change-password form has no username box: the site's one login is the one
+        val x = Made.onSubmit(s.state, site, null, "", "new-Made-9")
+        assertTrue(x is Made.Submit.Update && x.login.uid == login && x.spent?.uid == held)
+        assertEquals(Made.Saved.UPDATED, Made.save(s, site, null, "", "new-Made-9"))
+        val h = s.state.entry(login)!!
+        assertEquals("new-Made-9", h.current.password)
+        assertEquals(listOf("old-pw", "new-Made-9"), h.versions.map { it.password })
+        assertEquals(1, s.state.kept.size)
+        assertTrue(s.state.made.isEmpty())
+        // the held entry is put away, not destroyed
+        assertTrue(s.state.entry(held)!!.deleted)
+        assertEquals("new-Made-9", s.state.entry(held)!!.versions.first().password)
+    }
+
+    @Test fun yesAtFillCanUpdateTheLoginThatIsThere() {
+        val s = session()
+        val login = s.save(null, EntryDraft(title = "Shop", user = "me", password = "old-pw", urls = listOf("https://shop.example.com")))
+        val elsewhere = s.save(null, EntryDraft(title = "Bank", user = "me", password = "bank-pw", urls = listOf("https://bank.example.com")))
+        now += 1000
+        val held = Made.hold(s, site, null, "new-Made-9")!!
+        now += 1000
+        assertNull(Made.keep(s, held, site, null, "me", into = elsewhere))      // never into another site's login
+        assertEquals("bank-pw", s.state.entry(elsewhere)!!.current.password)
+        assertEquals(Made.Saved.UPDATED, Made.keep(s, held, site, null, "me", into = login))
+        assertEquals(listOf("old-pw", "new-Made-9"), s.state.entry(login)!!.versions.map { it.password })
+        assertTrue(s.state.made.isEmpty())
+        assertEquals(Made.Submit.Known, Made.onSubmit(s.state, site, null, "me", "new-Made-9"))
+    }
+
+    @Test fun withTheUsernameTypedTheRightLoginIsUpdated() {
+        val s = session()
+        val a = s.save(null, EntryDraft(title = "Shop A", user = "a", password = "pw-a", urls = listOf("https://shop.example.com")))
+        val b = s.save(null, EntryDraft(title = "Shop B", user = "b", password = "pw-b", urls = listOf("https://shop.example.com")))
+        now += 1000
+        Made.hold(s, site, null, "new-Made-9")
+        now += 1000
+        val x = Made.onSubmit(s.state, site, null, "b", "new-Made-9")
+        assertTrue(x is Made.Submit.Update && x.login.uid == b)
+        // two logins and no username: not guessed; the held one becomes its own login
+        assertTrue(Made.onSubmit(s.state, site, null, "", "new-Made-9") is Made.Submit.FromHeld)
+        Made.save(s, site, null, "b", "new-Made-9")
+        assertEquals("pw-a", s.state.entry(a)!!.current.password)
+        assertEquals("new-Made-9", s.state.entry(b)!!.current.password)
+    }
+
+    @Test fun anOrdinarySignInIsAsBefore() {
+        val s = session()
+        assertEquals(Made.Submit.New, Made.onSubmit(s.state, site, null, "me", "typed"))
+        assertEquals(Made.Saved.ADDED, Made.save(s, site, null, "me", "typed", "Shop"))
+        assertEquals(Made.Saved.KNOWN, Made.save(s, site, null, "me", "typed"))
+        now += 1000
+        assertEquals(Made.Saved.UPDATED, Made.save(s, site, null, "me", "typed-2"))
+        assertEquals(listOf("typed", "typed-2"), s.state.kept.single().versions.map { it.password })
+        assertNotEquals(Made.Submit.Known, Made.onSubmit(s.state, site, null, "other", "typed-2"))
+    }
+
+    @Test fun heldAndSiteEntriesGoThroughExportAndBack() {
+        val s = session()
+        Made.hold(s, site, null, "held-pw-1")
+        SiteMemory.remember(s, site, null, Choice(14, symbols = false))
+        val sealed = Export.sealed(s.state.entries, "export pass".toCharArray(), now, rounds = 1000)
+        val other = session()
+        other.importItems(Export.openSealed(sealed, "export pass".toCharArray())!!.items)
+        assertEquals("held-pw-1", Made.held(other.state, site, null).single().current.password)
+        assertEquals(Choice(14, symbols = false), SiteMemory.choice(other.state, site, null))
+    }
+}

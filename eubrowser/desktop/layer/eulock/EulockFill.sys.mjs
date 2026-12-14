@@ -15,7 +15,18 @@
  * What the person sees, when it's on:
  *   - an eusafe button in the toolbar, and Ctrl+\ — fill the page you're on;
  *   - a short list under a login box when it gets focus (eusafe's setting);
- *   - after signing in somewhere new, a bar: "Save … to eusafe?".
+ *   - after signing in somewhere new, a bar: "Save … to eusafe?";
+ *   - in a new-password box, a password eusafe suggests, adjusted right
+ *     there (length, symbols; capitals and digits behind "More"). eusafe
+ *     makes it, never this file, and HOLDS it the moment it is filled or
+ *     copied, before the page gets it; the bar "Save it as a login?" comes
+ *     right then. Off with "No password suggestions from eusafe"
+ *     (eubrowser.eulock.suggest false) or eusafe's own switch.
+ *
+ * And what the person stops seeing: while eusafe's filling is truly in use
+ * here (the switch on AND this browser paired with an eusafe that lets it
+ * fill), Firefox's own password manager stands down, because two of them at
+ * one box conflict (Jim, 2026-12-14). See "Firefox's own stands down".
  */
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
@@ -32,6 +43,10 @@ function cui() {
 
 const PREF_ON = "eubrowser.eulock.fill";
 const PREF_TOKEN = "eubrowser.eulock.token";
+const PREF_SUGGEST = "eubrowser.eulock.suggest";
+const PREF_KEEP_OWN = "eubrowser.eulock.keepOwn";
+const PREF_PAIRED = "eubrowser.eulock.paired";
+const PREF_STOOD = "eubrowser.eulock.stoodDown";
 const WIDGET = "eubrowser-eulock-button";
 const HTML = "http://www.w3.org/1999/xhtml";
 
@@ -149,6 +164,84 @@ async function offerPhoneCode(win, actor, screen) {
   return true;
 }
 
+// ── Firefox's own stands down ──────────────────────────────────────────────
+//
+// Jim, 2026-12-14: "when eusafe is being used, we dont need eubrowsers own
+// password manager … they conflict". So while eusafe's filling is in use here
+// (the switch on, and eusafe last said this browser is paired and may fill),
+// Firefox's own login features are switched off: offering to save, filling
+// and listing saved logins, its own password suggestion, the Relay offer in
+// a login box. Addresses and cards are not eusafe's and are left alone.
+//
+// Reversible and honest: what each setting was is written down first
+// (eubrowser.eulock.stoodDown, ours), and exactly that is put back when the
+// filling is switched off, the browser is no longer paired, or the person
+// chooses "Keep eubrowser's own password saving too". A setting the person
+// changes themselves meanwhile is theirs: it is not set again, and not
+// "restored" over. Nothing is touched for a person who does not use eusafe.
+// Passwords Firefox already saved are not touched at all (about:logins).
+
+const OWN = [
+  ["signon.rememberSignons", false],
+  ["signon.autofillForms", false],
+  ["signon.generation.enabled", false],
+  ["signon.firefoxRelay.feature", "disabled"],
+];
+
+function prefGet(name) {
+  const p = Services.prefs;
+  switch (p.getPrefType(name)) {
+    case p.PREF_BOOL: return p.getBoolPref(name);
+    case p.PREF_STRING: return p.getStringPref(name);
+    case p.PREF_INT: return p.getIntPref(name);
+  }
+  return undefined;
+}
+function prefSet(name, value) {
+  if (typeof value === "boolean") Services.prefs.setBoolPref(name, value);
+  else if (typeof value === "number") Services.prefs.setIntPref(name, value);
+  else Services.prefs.setStringPref(name, String(value));
+}
+
+/** Bring Firefox's own login settings in line with whether eusafe's filling is in use. Cheap; called on every change. */
+export function standDown() {
+  const p = Services.prefs;
+  const want = isOn() && p.getBoolPref(PREF_PAIRED, false) && !!p.getStringPref(PREF_TOKEN, "") && !p.getBoolPref(PREF_KEEP_OWN, false);
+  let stood = null;
+  try { stood = JSON.parse(p.getStringPref(PREF_STOOD, "") || "null"); } catch (e) {}
+  if (want && !stood) {
+    const was = {};
+    for (const [name, off] of OWN) {
+      if (prefGet(name) === undefined) continue;          // an engine without it
+      // had: the person's own value before (null: none, the default stood); set: what was put in its place
+      was[name] = { had: p.prefHasUserValue(name) ? prefGet(name) : null, set: off };
+      prefSet(name, off);
+    }
+    p.setStringPref(PREF_STOOD, JSON.stringify(was));
+  } else if (!want && stood) {
+    for (const [name, w] of Object.entries(stood)) {
+      if (!OWN.some(o => o[0] === name) || !w || prefGet(name) !== w.set) continue;   // changed since by the person: theirs
+      if (w.had === null || w.had === undefined) p.clearUserPref(name); else prefSet(name, w.had);
+    }
+    p.clearUserPref(PREF_STOOD);
+  }
+}
+
+/** What eusafe says of this browser, kept (an eusafe that isn't running says nothing, and nothing changes). */
+function noteStatus(status) {
+  if (status && status.ok) {
+    const paired = !!(status.enabled && status.paired);
+    if (Services.prefs.getBoolPref(PREF_PAIRED, false) !== paired) Services.prefs.setBoolPref(PREF_PAIRED, paired);
+  }
+  standDown();
+}
+
+/** Ask eusafe now (only with the filling on: with it off eusafe is never asked anything). */
+export async function refreshStatus() {
+  if (isOn()) noteStatus(await Agent.ask({ op: "status" }, 3000));
+  else standDown();
+}
+
 // ── Setting it up ─────────────────────────────────────────────────────────
 
 let started = false;
@@ -179,7 +272,11 @@ export function init() {
   });
 
   Services.obs.addObserver(win => { try { onWindow(win); } catch (e) { console.error("eusafe: window setup failed", e); } }, "browser-delayed-startup-finished");
-  Services.prefs.addObserver(PREF_ON, () => applyOnOff());
+  Services.prefs.addObserver(PREF_ON, () => { applyOnOff(); refreshStatus(); });
+  Services.prefs.addObserver(PREF_TOKEN, () => refreshStatus());
+  Services.prefs.addObserver(PREF_KEEP_OWN, () => standDown());
+  let asked = false;
+  Services.obs.addObserver(() => { if (!asked) { asked = true; refreshStatus(); } }, "browser-delayed-startup-finished");
 }
 
 function isOn() { return Services.prefs.getBoolPref(PREF_ON, false); }
@@ -281,6 +378,7 @@ export async function openMenu(win, opts) {
   const host = hostOf(url);
 
   const status = await Agent.ask({ op: "status" }, 3000);
+  noteStatus(status);
   if (status.error === "unreachable" || status.error === "timeout") {
     if (opts.screen) return;                      // never pop up uninvited when eusafe isn't there
     const open = el(doc, "button", "eulock-row", "Open eusafe");
@@ -329,9 +427,35 @@ export async function openMenu(win, opts) {
   }
   if (!r.ok) { render(el(doc, "p", "eulock-note", "eusafe said: " + r.error)); return show(); }
 
+  // A password box: what eusafe holds for this site that is not yet a login, and (in a new-password box, or when
+  // asked for) a suggestion. Under a box that takes the password the person already has, the saved logins come first.
+  let field = opts.field || null;
+  if (!field && actor) {
+    try {
+      const f = await actor.sendQuery("EulockFill:Find");
+      if (f?.password) field = { role: "password", fresh: !!f.fresh, rules: f.rules };
+    } catch (e) { console.error("eusafe: couldn't look into a frame", e); }
+  }
+  let made = null;
+  if (field?.role === "password") {
+    const rules = cleanRules(field.rules);
+    // With suggestions switched off (here or in eusafe) nothing new is made; what eusafe already holds for this
+    // site is still shown, so it is never out of reach where it is needed.
+    const can = suggestOn(status);
+    let s = await Agent.ask({ op: "suggest", url });
+    // nothing held here yet, and the box asks for a new password: the suggestion is there without asking
+    if (can && s.ok && !s.locked && !s.held && field.fresh && opts.screen) s = await Agent.ask(Object.assign({ op: "suggest", url, make: true }, rules));
+    // Asked for by hand on a page whose box takes the password the person has, with a login saved: nothing to add.
+    // (A held password is always shown; "Suggest a password" where the box is new or the site has no login yet.)
+    const wanted = !!s.held || !!s.candidate || (can && !opts.screen && (field.fresh || !r.items.length));
+    if (s.ok && !s.locked && wanted) made = madeBox(win, panel, { actor, url, host, rules, held: s.held || null, cand: s.candidate || null, logins: r.items, status, can });
+  }
+
   const nodes = [el(doc, "p", "eulock-title", "eusafe · " + (host || ""))];
-  if (!r.items.length) nodes.push(el(doc, "p", "eulock-note", "No login saved for " + host + "."));
+  if (made && field.fresh) nodes.push(made);
+  if (!r.items.length && !(made && opts.screen)) nodes.push(el(doc, "p", "eulock-note", "No login saved for " + host + "."));
   for (const item of r.items) nodes.push(row(doc, item, () => fill(win, panel, actor, url, item, false, false)));
+  if (made && !field.fresh) nodes.push(made);
   const search = el(doc, "input", "eulock-search");
   search.placeholder = "Another login…";
   const results = el(doc, "div");
@@ -341,11 +465,240 @@ export async function openMenu(win, opts) {
     const s = await Agent.ask({ op: "search", url, query: q });
     results.replaceChildren(...(s.items || []).map(it => row(doc, it, () => fill(win, panel, actor, url, it, !it.matches, true))));
   };
-  if (!opts.screen || r.items.length) {
+  // under a box, by itself: only with something to offer (a saved login, a held password, a suggestion)
+  if (!opts.screen || r.items.length || (made && made.childNodes.length)) {
     nodes.push(search, results);
     render(...nodes);
     show();
   }
+}
+
+// ── A suggested password (docs/EUSAFE.md, "Suggested passwords") ───────────
+//
+// eusafe makes it and says what the controls may reach; this only draws it.
+// While it is a suggestion it protects nothing and is shown as it is. The
+// moment the person fills or copies it eusafe HOLDS it ("hold", answered
+// before the page gets it), and from then on it is a secret: the list says
+// only that it is there, and it comes again only when the person asks.
+
+function suggestOn(status) {
+  return Services.prefs.getBoolPref(PREF_SUGGEST, true) && status.suggest !== false;
+}
+
+/** What the page said its box takes: numbers and a short text, whatever it sent. */
+function cleanRules(r) {
+  const n = v => (Number.isInteger(v) && v > 0 && v < 100000 ? v : -1);
+  return { max: n(r?.max), min: n(r?.min), rules: typeof r?.rules === "string" ? r.rules.slice(0, 500) : "" };
+}
+
+function whenMade(at) {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? "today at " + time : "on " + d.toLocaleDateString() + " at " + time;
+}
+
+function copySecret(text) {
+  const h = Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper);
+  try { h.copyString(text, null, Ci.nsIClipboardHelper.Sensitive); } catch (e) { h.copyString(text); }
+}
+
+/**
+ * The part of the menu for a password eusafe made: the one it holds for this
+ * site ([ctx.held]: fill again, show, copy, save as a login, make another),
+ * or a suggestion with its controls ([ctx.cand]), or the one row that asks
+ * for a suggestion.
+ */
+function madeBox(win, panel, ctx) {
+  const doc = win.document;
+  const box = el(doc, "div", "eulock-made");
+  const st = { held: ctx.held, cand: ctx.cand, adjusted: false, more: false, shown: null, error: null, said: null, seq: 0 };
+  const button = (text, act, onClick) => {
+    const b = el(doc, "button", "eulock-act", text);
+    b.setAttribute("data-act", act);
+    b.onclick = onClick;
+    return b;
+  };
+  const failed = a => (a.locked ? "eusafe is locked. Unlock it and try again." : "eusafe said: " + a.error);
+
+  /** A new suggestion from eusafe, as the controls stand. */
+  const make = async () => {
+    const mine = ++st.seq;
+    const c = st.cand;
+    const how = st.adjusted && c ? { adjusted: true, length: c.length, upper: c.upper, digits: c.digits, symbols: c.symbols } : {};
+    const a = await Agent.ask(Object.assign({ op: "suggest", url: ctx.url, make: true }, ctx.rules, how));
+    if (mine !== st.seq) return;
+    if (a.ok && a.candidate) { st.cand = a.candidate; st.held = a.held || st.held; st.error = null; } else st.error = failed(a);
+    draw();
+  };
+  const set = patch => { st.adjusted = true; Object.assign(st.cand, patch); make(); };
+
+  /** eusafe holds it FIRST; only then does the page (or the clipboard) get it, and the offer to save comes right then. */
+  const use = async copy => {
+    const c = st.cand;
+    const h = await Agent.ask({ op: "hold", url: ctx.url, id: c.id, copied: !!copy });
+    if (!h.ok || h.locked || !h.held) { st.error = failed(h); return draw(); }
+    const target = ctx.actor || (await findLoginFrame(win));
+    let user = "";
+    if (copy) copySecret(c.password);
+    else if (target) {
+      try { user = (await target.sendQuery("EulockFill:Made", { password: c.password }))?.user || ""; } catch (e) { console.error("eusafe: fill failed", e); }
+    }
+    panel.hidePopup();
+    offerKeep(win, target, ctx.url, h.held, h.logins || ctx.logins, user, ctx.status);
+  };
+
+  /** The held password itself, asked of eusafe when the person asks for it. */
+  const heldPassword = async () => {
+    const a = await Agent.ask({ op: "held", url: ctx.url, id: st.held.id });
+    if (!a.ok || a.locked || typeof a.password !== "string") { st.error = failed(a); draw(); return null; }
+    return a.password;
+  };
+
+  function draw() {
+    const nodes = [];
+    if (st.error) nodes.push(el(doc, "p", "eulock-note", st.error));
+    if (st.cand) {
+      const c = st.cand;
+      if (st.held) nodes.push(el(doc, "p", "eulock-note", "Using this one replaces the password made " + whenMade(st.held.at) +
+        ". That one stays in its history in eusafe."));
+      const shownPw = el(doc, "div", "eulock-pw", c.password);
+      // selected and copied by hand is copied all the same: held, like the Copy button's
+      shownPw.addEventListener("copy", () => { Agent.ask({ op: "hold", url: ctx.url, id: c.id, copied: true }); });
+      nodes.push(shownPw);
+      const acts = el(doc, "div", "eulock-acts");
+      acts.append(button("Fill", "fill", () => use(false)), button("Copy", "copy", () => use(true)), button("Make another", "another", () => make()));
+      nodes.push(acts);
+
+      const len = el(doc, "div", "eulock-len");
+      const label = el(doc, "span", "eulock-len-label", c.length + " characters");
+      const range = el(doc, "input", "eulock-range");
+      range.type = "range"; range.min = c.min; range.max = c.max; range.value = c.length;
+      range.setAttribute("aria-label", "Length");
+      range.oninput = () => { label.textContent = range.value + " characters"; };
+      range.onchange = () => set({ length: Number(range.value) });
+      const minus = button("−", "shorter", () => { if (c.length > c.min) set({ length: c.length - 1 }); });
+      const plus = button("+", "longer", () => { if (c.length < c.max) set({ length: c.length + 1 }); });
+      minus.title = "Shorter"; plus.title = "Longer";
+      minus.disabled = c.length <= c.min; plus.disabled = c.length >= c.max;
+      if (c.max > c.min) len.append(minus, range, plus);
+      len.append(label);
+      nodes.push(len);
+
+      const tick = (text, key) => {
+        const l = el(doc, "label", "eulock-tick");
+        const box = el(doc, "input");
+        box.type = "checkbox"; box.checked = !!c[key];
+        box.setAttribute("data-set", key);
+        box.onchange = () => set({ [key]: box.checked });
+        l.append(box, el(doc, "span", null, text));
+        return l;
+      };
+      const free = c.free || {};
+      const sets = el(doc, "div", "eulock-sets");
+      if (free.symbols) sets.append(tick("Symbols", "symbols"));
+      if (free.upper || free.digits) {
+        if (st.more) {
+          if (free.upper) sets.append(tick("Capitals", "upper"));
+          if (free.digits) sets.append(tick("Digits", "digits"));
+        } else sets.append(button("More", "more", () => { st.more = true; draw(); }));
+      }
+      if (sets.childNodes.length) nodes.push(sets);
+      if (c.note) nodes.push(el(doc, "p", "eulock-note eulock-quiet", c.note));
+      if (c.remembered && !st.adjusted) nodes.push(el(doc, "p", "eulock-note eulock-quiet", "As you last set it for this site."));
+    } else if (st.held) {
+      const h = st.held;
+      nodes.push(el(doc, "p", "eulock-note", "Made for " + ctx.host + " " + whenMade(h.at) + ". Kept in eusafe, not yet a login."));
+      nodes.push(el(doc, "div", "eulock-pw", st.shown ?? "•".repeat(Math.min(h.length || 12, 24))));
+      if (st.said) nodes.push(el(doc, "p", "eulock-note eulock-quiet", st.said));
+      const acts = el(doc, "div", "eulock-acts");
+      acts.append(
+        button("Fill again", "again", async () => {
+          const pw = await heldPassword();
+          if (pw == null) return;
+          const target = ctx.actor || (await findLoginFrame(win));
+          let user = "";
+          if (target) {
+            try { user = (await target.sendQuery("EulockFill:Made", { password: pw }))?.user || ""; } catch (e) { console.error("eusafe: fill failed", e); }
+          }
+          panel.hidePopup();
+          offerKeep(win, target, ctx.url, h, ctx.logins, user, ctx.status);
+        }),
+        button(st.shown == null ? "Show" : "Hide", "show", async () => {
+          st.shown = st.shown == null ? await heldPassword() : null;
+          draw();
+        }),
+        button("Copy", "copy", async () => {
+          const pw = await heldPassword();
+          if (pw == null) return;
+          copySecret(pw);
+          st.said = "Copied.";
+          draw();
+        }));
+      const more = el(doc, "div", "eulock-acts");
+      more.append(
+        button("Save as a login", "keep", async () => {
+          const a = await keepHeld(ctx.actor, ctx.url, h, "", null);
+          if (!a.ok || a.locked) { st.error = failed(a); return draw(); }
+          removeKeepBar(win, ctx.actor);
+          panel.hidePopup();
+        }));
+      if (ctx.can) more.append(button("Make another", "another", () => make()));
+      nodes.push(acts, more);
+    } else {
+      const b = el(doc, "button", "eulock-row", "Suggest a password");
+      b.setAttribute("data-act", "suggest");
+      b.onclick = () => make();
+      nodes.push(b);
+    }
+    box.replaceChildren(...nodes);
+  }
+  draw();
+  return box;
+}
+
+/** The person's yes: the held password becomes a login (or, with [into], updates that one), with the username as typed now. */
+async function keepHeld(actor, url, held, user, into) {
+  try { user = (await actor.sendQuery("EulockFill:User"))?.user || user; } catch (e) {}
+  return Agent.ask({ op: "keep", url, id: held.id, user, into: into || "" });
+}
+
+const KEEP_BAR = "eubrowser-eulock-made";
+
+function removeKeepBar(win, actor) {
+  try {
+    const browser = actor?.browsingContext?.top?.embedderElement;
+    const box = browser && win.gBrowser.getNotificationBox(browser);
+    const old = box?.getNotificationWithValue(KEEP_BAR);
+    if (old) box.removeNotification(old);
+  } catch (e) {}
+}
+
+/**
+ * Right when a suggested password is filled or copied (the first one or an
+ * adjusted one alike): eusafe already holds it, and the bar asks whether it is
+ * to be a login. Nothing becomes a login without the person's yes here, or at
+ * the sign-in's own "Save …?" bar, which knows this password again.
+ */
+async function offerKeep(win, actor, url, held, logins, user, status) {
+  if (!status?.offerSave) return;
+  const browser = actor?.browsingContext?.top?.embedderElement || win.gBrowser?.selectedBrowser;
+  if (!browser || !win.gBrowser) return;
+  const host = hostOf(url);
+  const box = win.gBrowser.getNotificationBox(browser);
+  const old = box.getNotificationWithValue(KEEP_BAR);
+  if (old) box.removeNotification(old);
+  // a login already saved for this site: its password may be what is being changed
+  const list = Array.isArray(logins) ? logins : [];
+  // (a username typed here that no saved login has is a new account, never an update)
+  const into = user ? list.find(l => l.user === user) || null : list.length === 1 ? list[0] : null;
+  const yes = intoId => () => { keepHeld(actor, url, held, user, intoId); return false; };
+  const buttons = into
+    ? [{ label: "Update \u201c" + into.title + "\u201d", callback: yes(into.id) }, { label: "Save as a new login", callback: yes(null) }]
+    : [{ label: "Save as a login", callback: yes(null) }];
+  buttons.push({ label: "Not now", callback: () => false });
+  const bar = await box.appendNotification(KEEP_BAR,
+    { label: "eusafe keeps the password made for " + host + ". Save it as a login?", priority: box.PRIORITY_INFO_MEDIUM }, buttons);
+  if (bar) bar.persistence = 3;
 }
 
 function row(doc, item, onClick) {
@@ -399,7 +752,9 @@ export async function onFocused(actor, data) {
   // a one-time code box: the phone's fresh code first (eusync's Nearby), whether or not eusafe fills here
   if (data?.role === "otp" && (await offerPhoneCode(win, actor, screen))) return;
   if (!isOn()) return;
-  openMenu(win, { screen, actor });
+  // what the page says of its box (untrusted): it only shapes a suggestion, never where anything goes
+  const field = data?.role === "password" ? { role: "password", fresh: data.fresh === true, rules: cleanRules(data.rules) } : null;
+  openMenu(win, { screen, actor, field });
 }
 
 export function onTyping(actor) {
@@ -428,8 +783,13 @@ export async function onSubmitted(actor, data) {
   const status = await Agent.ask({ op: "status" }, 3000);
   if (!status.ok || !status.enabled || !status.paired || !status.offerSave) return;
   const c = await Agent.ask({ op: "check", url, user: data.user, password: data.password });
+  // A password eusafe made, already said yes to before the username was typed: it takes the username now, unasked.
+  if (c.complete) { Agent.ask({ op: "save", url, user: data.user, password: data.password, title: host }); return; }
   if (c.known || !browser || !win?.gBrowser) return;
   const box = win.gBrowser.getNotificationBox(browser);
+  // This bar asks the same of the same password, now with the username: it takes the place of the one shown at the fill.
+  const earlier = box.getNotificationWithValue(KEEP_BAR);
+  if (earlier) box.removeNotification(earlier);
   const label = c.update ? "Update the password of \"" + c.update + "\" in eusafe?" : "Save your login for " + host + " to eusafe?";
   const bar = await box.appendNotification("eubrowser-eulock-save", { label, priority: box.PRIORITY_INFO_MEDIUM }, [
     {
@@ -461,4 +821,18 @@ const STYLE = `
 #eubrowser-eulock-panel .eulock-name, #eubrowser-eulock-panel .eulock-user { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #eubrowser-eulock-panel .eulock-user { opacity: .7; font-size: .9em; }
 #eubrowser-eulock-panel .eulock-search { margin: 6px 4px 2px; padding: 5px 7px; font: inherit; }
+#eubrowser-eulock-panel .eulock-made { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 4px; }
+#eubrowser-eulock-panel .eulock-pw { margin: 2px 6px; padding: 6px 8px; border-radius: 6px; font-family: monospace; font-size: 1.05em;
+  overflow-wrap: anywhere; user-select: text; -moz-user-select: text; cursor: text; background: color-mix(in srgb, currentColor 8%, transparent);
+  max-height: 6em; overflow-y: auto; }
+#eubrowser-eulock-panel .eulock-acts, #eubrowser-eulock-panel .eulock-len, #eubrowser-eulock-panel .eulock-sets {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 4px; }
+#eubrowser-eulock-panel .eulock-act { border: 0; border-radius: 6px; padding: 5px 9px; font: inherit; color: inherit;
+  background: color-mix(in srgb, currentColor 10%, transparent); }
+#eubrowser-eulock-panel .eulock-act:hover, #eubrowser-eulock-panel .eulock-act:focus-visible { background: color-mix(in srgb, currentColor 18%, transparent); }
+#eubrowser-eulock-panel .eulock-act[disabled] { opacity: .4; }
+#eubrowser-eulock-panel .eulock-range { flex: 1; min-width: 90px; }
+#eubrowser-eulock-panel .eulock-len-label { opacity: .8; font-size: .9em; min-width: 6.5em; }
+#eubrowser-eulock-panel .eulock-tick { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; }
+#eubrowser-eulock-panel .eulock-quiet { opacity: .7; font-size: .9em; }
 `;

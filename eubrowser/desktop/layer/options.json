@@ -275,12 +275,21 @@
       }
     },
     {
-      "key": "eulock-only",
+      "key": "eulock-no-suggest",
       "area": "Passwords",
-      "title": "Let eusafe keep the passwords",
-      "says": "eubrowser stops offering to save and fill passwords itself, so only eusafe does (as 1Password advises for its own). Passwords eubrowser already saved stay where they are.",
+      "title": "No password suggestions from eusafe",
+      "says": "With \"Fill logins from eusafe\" on, a new-password box offers a password eusafe makes, adjusted right there and kept in eusafe from the moment it is filled or copied. This turns only that off; logins are still filled and saved.",
       "prefs": {
-        "signon.rememberSignons": false
+        "eubrowser.eulock.suggest": false
+      }
+    },
+    {
+      "key": "eulock-keep-own",
+      "area": "Passwords",
+      "title": "Keep eubrowser's own password saving too",
+      "says": "While eusafe fills logins here, eubrowser's own password manager stands down by itself (no offer to save, no filling, no password suggestion of its own), because two at one box get in each other's way. This keeps both. Either way, passwords eubrowser already saved stay where they are, in its own Passwords page, and its settings come back as they were when eusafe's filling is switched off. Addresses and cards are not affected.",
+      "prefs": {
+        "eubrowser.eulock.keepOwn": true
       }
     },
     {

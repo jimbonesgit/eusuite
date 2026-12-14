@@ -3,8 +3,14 @@ package com.eumeter.keys.desktop
 import com.eumeter.keys.core.EntryDraft
 import com.eumeter.keys.core.EntryHistory
 import com.eumeter.keys.core.EntryVersion
+import com.eumeter.keys.core.Choice
 import com.eumeter.keys.core.Import
+import com.eumeter.keys.core.Limits
+import com.eumeter.keys.core.Made
 import com.eumeter.keys.core.Matching
+import com.eumeter.keys.core.SiteMemory
+import com.eumeter.keys.core.SiteRules
+import com.eumeter.keys.core.Suggest
 import com.eumeter.keys.core.Totp
 import com.eumeter.keys.ui.LockModel
 import kotlinx.coroutines.CompletableDeferred
@@ -32,11 +38,13 @@ data class BridgeSettings(
     val enabled: Boolean = false,
     val offerSave: Boolean = true,
     val inline: Boolean = true,
+    /** Suggest a password in a new-password box (2026-12-14). */
+    val suggest: Boolean = true,
     val clients: List<Client> = emptyList(),
 ) {
     data class Client(val name: String, val tokenHash: String, val added: Long)
 
-    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline)
+    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest)
         .put("clients", JSONArray(clients.map { JSONObject().put("name", it.name).put("tokenHash", it.tokenHash).put("added", it.added) }))
         .toString(2) + "\n"
 
@@ -44,7 +52,7 @@ data class BridgeSettings(
         fun parse(text: String?): BridgeSettings = runCatching {
             val o = JSONObject(text ?: return BridgeSettings())
             val a = o.optJSONArray("clients") ?: JSONArray()
-            BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true),
+            BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true),
                 List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added")) } })
         }.getOrDefault(BridgeSettings())
     }
@@ -62,7 +70,14 @@ data class BridgeSettings(
  *  - a password only for an entry saved for the asking site — another
  *    entry only when the browser says the person chose it knowingly
  *    ("elsewhere", after eubrowser's own warning);
- *  - never a list of the whole vault: searches return names, not secrets.
+ *  - never a list of the whole vault: searches return names, not secrets;
+ *  - a SUGGESTED password is made here (SecureRandom), never in the browser.
+ *    While it is only a suggestion it protects nothing and is shown as it
+ *    is; the moment the person fills or copies it, it is HELD in the vault
+ *    ("hold", before the browser fills). From then on it is a secret like
+ *    any other: lists say only that it exists and when it was made, and it
+ *    travels again only for the site it was made for, when the person asks
+ *    ("held": fill again, show, copy).
  *
  * On Linux any program running as you could talk to it while eusafe is
  * unlocked, just as it could read your keystrokes (docs/EUSAFE.md §2).
@@ -138,7 +153,7 @@ class Bridge(
         if (op == "show") { raise(); return ok() }
         val s = settings
         if (op == "status") return ok().put("enabled", s.enabled).put("locked", model.openState() == null)
-            .put("paired", s.enabled && known(req)).put("offerSave", s.offerSave).put("inline", s.inline)
+            .put("paired", s.enabled && known(req)).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest)
         if (!s.enabled) return err("off")
         if (op == "pair") return pair(req)
         if (!known(req)) return err("not-allowed")
@@ -161,14 +176,21 @@ class Bridge(
             "secret" -> secret(req, url, host)
             "check" -> {
                 val state = model.openState() ?: return locked(null)
-                val same = state.live.firstOrNull { Matching.matches(it.current, url, null) && it.current.user == req.optString("user") }
-                when {
-                    same == null -> ok().put("new", true)
-                    same.current.password == req.optString("password") -> ok().put("known", true)
-                    else -> ok().put("update", same.current.title)
+                // the shared rules (eusafe-core Made): a sign-in with a held password becomes or updates the login
+                when (val x = Made.onSubmit(state, url, null, req.optString("user"), req.optString("password"))) {
+                    Made.Submit.Known -> ok().put("known", true)
+                    is Made.Submit.Update -> ok().put("update", x.login.current.title)
+                    is Made.Submit.FromHeld -> ok().put("new", true).put("held", true)
+                    // the person's yes was given when it was filled; only the username was missing
+                    is Made.Submit.Complete -> ok().put("complete", true)
+                    Made.Submit.New -> ok().put("new", true)
                 }
             }
             "save" -> save(req, url, host)
+            "suggest" -> suggest(req, url, host)
+            "hold" -> hold(req, url, host)
+            "held" -> held(req, url)
+            "keep" -> keep(req, url)
             else -> err("unknown")
         }
     }
@@ -206,14 +228,11 @@ class Bridge(
         val user = req.optString("user"); val password = req.optString("password")
         if (password.isEmpty()) return err("no-password")
         val title = req.optString("title").trim().ifBlank { host }
-        fun doSave(): String {
-            val state = model.openState() ?: return "locked"
-            val same = state.live.firstOrNull { Matching.matches(it.current, url, null) && it.current.user == user }
-            if (same != null && same.current.password == password) return "known"
-            val draft = same?.let { EntryDraft.of(it.current).copy(password = password) }
-                ?: EntryDraft(title = title, user = user, password = password, urls = listOf("https://$host"))
-            runBlocking { model.saveNow(same?.uid, draft) }
-            return if (same != null) "updated" else "added"
+        fun doSave(): String = when (runBlocking { model.changeNow { s -> Made.save(s, url, null, user, password, title) } }) {
+            null -> "locked"
+            Made.Saved.KNOWN -> "known"
+            Made.Saved.UPDATED -> "updated"
+            Made.Saved.ADDED -> "added"
         }
         if (model.openState() == null) {
             model.onNextOpen { doSave() }
@@ -221,6 +240,102 @@ class Bridge(
             return ok().put("queued", true)
         }
         return ok().put("saved", doSave())
+    }
+
+    // ---- suggested passwords (docs/EUSAFE.md, "Suggested passwords") -------------
+
+    /** A suggestion shown in the browser and not yet used: memory only, briefly. Nothing is held until "hold". */
+    private class Candidate(val site: String, val password: String, val choice: Choice, val adjusted: Boolean, val at: Long)
+    private val candidates = LinkedHashMap<String, Candidate>()
+
+    private fun remember(c: Candidate): String = synchronized(candidates) {
+        val now = System.currentTimeMillis()
+        candidates.entries.removeAll { now - it.value.at > CANDIDATE_MS }
+        while (candidates.size >= MAX_CANDIDATES) candidates.remove(candidates.keys.first())
+        val id = ByteArray(12).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        candidates[id] = c
+        id
+    }
+
+    /**
+     * What the dropdown at a password box shows: what is held for this site
+     * (that it exists and when it was made; never the password), and, when
+     * asked ("make"), a new suggestion shaped by the box's own limits, then by
+     * what the person last set for this site, then by what they set now.
+     */
+    private fun suggest(req: JSONObject, url: String, host: String?): JSONObject {
+        // the switch stops new suggestions; what is already held stays said and reachable
+        if (req.optBoolean("make") && !settings.suggest) return err("suggest-off")
+        if (host == null) return err("no-site")
+        val state = model.openState() ?: return locked("eubrowser asks to suggest a password for $host. Unlock to continue.")
+        val out = ok().put("host", host)
+        val held = Made.held(state, url, null).firstOrNull()
+        if (held != null) out.put("held", JSONObject().put("id", held.uid).put("at", held.current.at).put("length", held.current.password.length)
+            .put("earlier", Made.earlier(held).size))
+        if (!req.optBoolean("make")) return out
+        val rules = SiteRules(
+            req.optInt("max", -1).takeIf { it > 0 }, req.optInt("min", -1).takeIf { it > 0 },
+            req.optString("rules").takeIf { it.isNotBlank() },
+        )
+        val limits = Limits.of(rules)
+        val remembered = SiteMemory.choice(state, url, null)
+        val base = remembered ?: Choice()
+        // the person's own hand on the controls: said by the browser, and what makes the choice worth remembering
+        val adjusted = req.optBoolean("adjusted")
+        val choice = if (!adjusted) base else Choice(
+            req.optInt("length", base.length), req.optBoolean("upper", base.upper), req.optBoolean("digits", base.digits), req.optBoolean("symbols", base.symbols))
+        val recipe = Suggest.recipe(choice, limits)
+        val password = Suggest.make(recipe, random)
+        val id = remember(Candidate(host, password, recipe.choice, adjusted, System.currentTimeMillis()))
+        return out.put("candidate", JSONObject().put("id", id).put("password", password)
+            .put("length", recipe.length).put("upper", recipe.upper).put("digits", recipe.digits).put("symbols", recipe.symbols)
+            .put("min", limits.min).put("max", limits.max)
+            // which sets the site leaves to the person (the others are not offered as switches)
+            .put("free", JSONObject().put("upper", limits.upper == null).put("digits", limits.digits == null)
+                .put("symbols", limits.symbols == null && limits.symbolSet.isNotEmpty()))
+            .put("note", limits.note() ?: "").put("remembered", remembered != null))
+    }
+
+    /**
+     * HELD AT ONCE: the browser says the person filled (or copied) suggestion
+     * [id]; it is in the vault before the browser fills. Only a suggestion
+     * this eusafe made, and only for the site it was made for. What the person
+     * set on it is remembered for that site.
+     */
+    private fun hold(req: JSONObject, url: String, host: String?): JSONObject {
+        if (host == null) return err("no-site")
+        val c = synchronized(candidates) { candidates[req.optString("id")] } ?: return err("no-such-suggestion")
+        if (c.site != host) return err("not-for-this-site")
+        if (model.openState() == null) return locked("eubrowser asks to keep the password made for $host. Unlock to continue.")
+        val uid = try {
+            runBlocking { model.changeNow { s ->
+                val uid = Made.hold(s, url, null, c.password)
+                if (uid != null && c.adjusted) SiteMemory.remember(s, url, null, c.choice)
+                uid
+            } }
+        } catch (e: IllegalStateException) { return err("read-only") } ?: return err("not-held")
+        val state = model.openState() ?: return err("not-held")
+        val h = state.entry(uid) ?: return err("not-held")
+        return ok().put("held", JSONObject().put("id", uid).put("at", h.current.at).put("length", c.password.length))
+            .put("logins", rows(Matching.split(state, url, null).first, true))
+    }
+
+    /** The held password itself, for the site it was made for, when the person asks (fill again, show, copy). */
+    private fun held(req: JSONObject, url: String): JSONObject {
+        val state = model.openState() ?: return locked("eubrowser asks for the password made for this site. Unlock to continue.")
+        val h = state.entry(req.optString("id"))?.takeIf { !it.deleted && it.current.kind == EntryVersion.KIND_MADE } ?: return err("no-such-password")
+        if (!Matching.matches(h.current, url, null)) return err("not-for-this-site")
+        return ok().put("password", h.current.password).put("at", h.current.at)
+    }
+
+    /** The person's yes to "Save as a login?" (or "Update …"): never without it. */
+    private fun keep(req: JSONObject, url: String): JSONObject {
+        if (model.openState() == null) return locked("eubrowser asks to save the password made for this site as a login. Unlock to continue.")
+        val into = req.optString("into").takeIf { it.isNotEmpty() }
+        val r = try {
+            runBlocking { model.changeNow { s -> Made.keep(s, req.optString("id"), url, null, req.optString("user"), into) } }
+        } catch (e: IllegalStateException) { return err("read-only") } ?: return err("no-such-password")
+        return ok().put("saved", if (r == Made.Saved.UPDATED) "updated" else "added")
     }
 
     private fun rows(list: List<EntryHistory>, matches: Boolean) = JSONArray(list.map { row(it).put("matches", matches) })
@@ -245,6 +360,8 @@ class Bridge(
 
     companion object {
         const val MAX_REQUEST = 64 * 1024
+        const val MAX_CANDIDATES = 32
+        const val CANDIDATE_MS = 30 * 60_000L
 
         /** $XDG_RUNTIME_DIR/eusafe/agent.sock, else ~/.cache/eusafe/agent.sock — eubrowser uses the same rule. */
         fun defaultSocket(): Path {

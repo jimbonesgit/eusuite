@@ -405,6 +405,8 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
             "eusafe is unlocked; closing this window locks it and keeps it ready in the background.")
         SwitchRow("Show suggestions under login boxes", s.inline) { on -> change { it.copy(inline = on) } }
         SwitchRow("Offer to save new logins", s.offerSave) { on -> change { it.copy(offerSave = on) } }
+        SwitchRow("Suggest a password in new-password boxes", s.suggest,
+            detail = "Made here, adjusted right at the box, and kept from the moment it is filled or copied.") { on -> change { it.copy(suggest = on) } }
         if (s.clients.isEmpty()) Hint("No browser allowed yet. eubrowser asks the first time it connects.")
         s.clients.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -301,9 +301,11 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     val scan = model.platform.codeScanner { model.offerCode(it) }
     val p = model.platform
     val r = model.record
-    val all = model.vault.live
+    // what the person keeps; a password made for a site and not yet a login has its own quiet fold below
+    val all = model.vault.kept
     val can = !model.readOnly
     val q = query.trim().lowercase()
+    val made = model.vault.made.filter { q.isEmpty() || it.matches(q) }
     val found = remember(all, q, r?.recent) { model.byUse(all.filter { q.isEmpty() || it.matches(q) }) }
     val logins = found.filter { it.current.kind != EntryVersion.KIND_NOTE }
     val others = found.filter { it.current.kind == EntryVersion.KIND_NOTE }
@@ -408,7 +410,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                     }
                 }
             }
-            if (found.isEmpty()) {
+            if (found.isEmpty() && made.isEmpty()) {
                 Hint("Nothing matches \"$query\". The search looks in names, usernames, websites, notes and extra fields.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { query = "" }) { Label("Clear the search") }
@@ -420,6 +422,13 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 TextButton(onClick = { add(EntryVersion.KIND_NOTE) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add") }
             } else if (q.isEmpty()) Door(Icons.Outlined.Shield, "Keep something safe", "A recovery code, a PIN, a card number.", enabled = can) { add(EntryVersion.KIND_NOTE) }
             if (!hasCodes && q.isEmpty() && scan == null) Hint("Authenticator codes: open a login, Edit, and paste the setup key the site gives. They then show under Codes.")
+        }
+        // MADE, NOT YET SAVED (2026-12-14): every suggested password is held from the moment it was filled or copied.
+        // The person's own doing, so plain: no count in the accent, closed until looked for.
+        if (made.isNotEmpty()) androidx.compose.runtime.key(q.isNotEmpty()) {
+            Fold("Made, not yet saved (${made.size})", "Passwords eusafe made for a site, kept since they were filled or copied.", startOpen = q.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { made.forEach { EntryRow(it, model) { open(it.uid) } } }
+            }
         }
         val bin = model.vault.bin.filter { q.isEmpty() || it.matches(q) }
         if (bin.isNotEmpty()) Fold("Deleted (${bin.size})", "Kept, and can be restored.") {
@@ -472,6 +481,7 @@ internal fun EntryRow(h: EntryHistory, model: LockModel? = null, lit: Boolean = 
             Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = when {
                 c.kind == EntryVersion.KIND_NOTE -> ""
+                c.kind == EntryVersion.KIND_MADE -> "Made " + madeWhen(c.at)
                 c.user.isNotBlank() -> c.user
                 else -> c.urls.firstOrNull().orEmpty()
             } + if (c.totp.isNotBlank()) "  · code" else ""
@@ -486,6 +496,10 @@ internal fun EntryRow(h: EntryHistory, model: LockModel? = null, lit: Boolean = 
         } else androidx.compose.foundation.layout.Spacer(Modifier.padding(end = 10.dp))
     }
 }
+
+/** When a password was made, as the history says its times (the day alone while the clock is hidden). */
+internal fun madeWhen(at: Long): String =
+    com.eumeter.look.EuClock.fullDate(at, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at)))
 
 /** A row's copy button: the copy icon WITH its word — two bare copy icons side by side say nothing. */
 @Composable
@@ -632,6 +646,12 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
             FilledTonalButton(onClick = { model.undelete(uid) }, enabled = !model.readOnly) { Label("Restore") }
         }
         val shown = if (h.deleted) h.versions.lastOrNull { !it.deleted } ?: c else c
+        // A password eusafe made here and holds: said as what it is, with the one thing left to do.
+        if (shown.kind == EntryVersion.KIND_MADE) {
+            Hint("Made for ${shown.title.ifBlank { "a site" }}, ${madeWhen(shown.at)}. Kept since it was filled or copied; not yet a login." +
+                (if (com.eumeter.keys.core.Made.earlier(h).isNotEmpty()) " The ones made before it are in its history." else ""))
+            if (!h.deleted && !model.readOnly) FilledTonalButton(onClick = { model.launch { if (model.confirmSecret()) edit(EntryVersion.KIND_LOGIN) } }) { Label("Save as a login") }
+        }
         if (shown.user.isNotBlank()) ValueRow(model, "Username", shown.user, secret = false)
         if (shown.password.isNotBlank()) ValueRow(model, "Password", shown.password, secret = true)
         Totp.parse(shown.totp)?.let { TotpRow(model, it) }
@@ -738,7 +758,12 @@ private fun HistorySection(model: LockModel, h: EntryHistory) {
 
 @Composable
 fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Result.Key? = null, resume: EntryDraft? = null, done: (String?) -> Unit) {
-    val start = remember(uid) { uid?.let { model.vault.entry(it)?.current }?.let { EntryDraft.of(it) } ?: EntryDraft(kind = resume?.kind ?: kind) }
+    // A password made for a site and held ("made") is edited INTO a login: saving this editor is the person's yes.
+    val fromMade = remember(uid) { uid?.let { model.vault.entry(it)?.current?.kind } == EntryVersion.KIND_MADE }
+    val start = remember(uid) {
+        uid?.let { model.vault.entry(it)?.current }?.let { EntryDraft.of(it) }?.let { if (it.kind == EntryVersion.KIND_MADE) it.copy(kind = EntryVersion.KIND_LOGIN) else it }
+            ?: EntryDraft(kind = resume?.kind ?: kind)
+    }
     // remember, never rememberSaveable: saved state can be written to disk by the system (in plain text).
     // [resume]: what this editor held when the vault locked, opened again with the vault's key.
     var title by remember { mutableStateOf(resume?.title ?: start.title.ifBlank { code?.title.orEmpty() }) }
@@ -794,7 +819,7 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
     val canSave = !model.busy && !model.readOnly && (title.isNotBlank() || password.isNotBlank() || notes.isNotBlank() || totp.isNotBlank())
     val saveNow = { model.save(uid, EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields)) { close(it) } }
     // Save is in the bar, always in reach (2026-11-22: it was the last thing on a long scrolling form), and at the end too.
-    Page(if (uid == null) (if (isNote) "Keep something safe" else "New login") else "Edit", onBack = leave, actions = {
+    Page(if (uid == null) (if (isNote) "Keep something safe" else "New login") else if (fromMade) "Save as a login" else "Edit", onBack = leave, actions = {
         FilledTonalButton(onClick = saveNow, enabled = canSave, modifier = Modifier.padding(end = 8.dp)) { Label("Save") }
     }) {
         if (model.readOnly) Warning("This vault was written by a newer eusafe. Nothing can be saved until eusafe is updated.")

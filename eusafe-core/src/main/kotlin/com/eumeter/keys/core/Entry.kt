@@ -7,7 +7,7 @@ import org.json.JSONObject
  * One VERSION of one vault entry — the plaintext inside a sealed line.
  *
  *   {"v":1, "uid":"…", "dev":"…", "seq":7, "at":1731700000000,
- *    "kind":"login"|"note", "deleted":false,
+ *    "kind":"login"|"note"|"made"|"site", "deleted":false,
  *    "title":"…", "user":"…", "password":"…", "urls":["…"],
  *    "notes":"…", "totp":"otpauth://… or a base32 secret",
  *    "fields":[{"name":"…","value":"…","hidden":true}]}
@@ -46,6 +46,10 @@ class EntryVersion(val json: JSONObject, val source: String) {
         const val FORMAT = 1
         const val KIND_LOGIN = "login"
         const val KIND_NOTE = "note"
+        /** A password eusafe made for a site, filled or copied, and not yet a login ([Made]). */
+        const val KIND_MADE = "made"
+        /** How passwords are made for one site, as the person last set it there ([SiteMemory]). Never a secret. */
+        const val KIND_SITE = "site"
 
         /** Newest last: by time, then writer, then sequence — a total order every device agrees on. */
         val ORDER: Comparator<EntryVersion> = compareBy<EntryVersion>({ it.at }, { it.dev }, { it.seq })

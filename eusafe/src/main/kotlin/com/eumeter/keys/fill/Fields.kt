@@ -37,6 +37,38 @@ object Classifier {
         }
         return null
     }
+
+    /**
+     * What a password box says of itself: [new] true = it asks for a NEW
+     * password (the hint "newPassword", autocomplete="new-password"), false =
+     * for the one the person has ("current-password"), null = nothing.
+     */
+    class Pw(val new: Boolean?, val words: String)
+
+    fun saysNew(hints: List<String>, htmlAutocomplete: String?): Boolean? {
+        val h = (hints + listOfNotNull(htmlAutocomplete)).map { it.lowercase().replace("-", "") }
+        return when {
+            h.any { "newpassword" in it } -> true
+            h.any { "currentpassword" in it } -> false
+            else -> null
+        }
+    }
+
+    /**
+     * Which of a screen's password boxes ask for a NEW password, where eusafe
+     * may suggest one (by position in [pws]). The browser layer's rule: the
+     * boxes that say so; else, of two or more, those that are not the current
+     * password's (said, named "current"/"old", or, of three, the first).
+     * One unmarked password box is a sign-in: never.
+     */
+    fun fresh(pws: List<Pw>): List<Int> {
+        val said = pws.indices.filter { pws[it].new == true }
+        if (said.isNotEmpty()) return said
+        if (pws.size < 2) return emptyList()
+        return pws.indices.filter { i ->
+            pws[i].new != false && !Regex("current|old|existing").containsMatchIn(pws[i].words.lowercase()) && !(pws.size >= 3 && i == 0)
+        }
+    }
 }
 
 class Form(
@@ -44,13 +76,17 @@ class Form(
     val passwords: List<AutofillId>,
     val webDomain: String?,
     val packageName: String,
+    /** The password boxes that ask for a new password ([Classifier.fresh]). */
+    val fresh: List<AutofillId> = emptyList(),
+    /** What the first of them says a password may be (its length limits, the page's passwordrules). */
+    val rules: com.eumeter.keys.core.SiteRules = com.eumeter.keys.core.SiteRules(),
 ) {
     val isEmpty get() = usernames.isEmpty() && passwords.isEmpty()
     val allIds get() = usernames + passwords
 }
 
 object FormParser {
-    private class Text(val id: AutofillId, val role: Classifier.Role?)
+    private class Text(val id: AutofillId, val role: Classifier.Role?, val pw: Classifier.Pw, val rules: com.eumeter.keys.core.SiteRules)
 
     fun parse(structure: AssistStructure): Form {
         val texts = ArrayList<Text>()
@@ -63,9 +99,15 @@ object FormParser {
             val attr = { name: String -> html?.attributes?.firstOrNull { it.first.equals(name, true) }?.second }
             val words = listOfNotNull(node.idEntry, node.hint, attr("name"), attr("id"), attr("placeholder"), node.contentDescription?.toString())
                 .joinToString(" ")
-            texts += Text(id, Classifier.classify(node.autofillHints?.toList().orEmpty(), node.inputType, words, attr("type"), attr("autocomplete")))
+            val hints = node.autofillHints?.toList().orEmpty()
+            val max = listOfNotNull(node.maxTextLength.takeIf { it > 0 }, attr("maxlength")?.trim()?.toIntOrNull()?.takeIf { it > 0 }).minOrNull()
+            texts += Text(id, Classifier.classify(hints, node.inputType, words, attr("type"), attr("autocomplete")),
+                Classifier.Pw(Classifier.saysNew(hints, attr("autocomplete")), words),
+                com.eumeter.keys.core.SiteRules(max, attr("minlength")?.trim()?.toIntOrNull(), attr("passwordrules")?.take(500)))
         }
-        val passwords = texts.filter { it.role == Classifier.Role.PASSWORD }.map { it.id }
+        val pws = texts.filter { it.role == Classifier.Role.PASSWORD }
+        val passwords = pws.map { it.id }
+        val fresh = Classifier.fresh(pws.map { it.pw }).map { pws[it] }
         var usernames = texts.filter { it.role == Classifier.Role.USERNAME }.map { it.id }
         // A password box with no recognised username: the text box just before it is the username.
         if (usernames.isEmpty() && passwords.isNotEmpty()) {
@@ -76,7 +118,8 @@ object FormParser {
         // A page's domain is believed only from a browser: any app can CLAIM a web
         // domain in its view tree, and a bank's login must never be offered to an app
         // pretending to be the bank's page. Others are matched by their app id.
-        return Form(usernames, passwords, if (Browsers.isBrowser(pkg)) domain else null, pkg)
+        return Form(usernames, passwords, if (Browsers.isBrowser(pkg)) domain else null, pkg,
+            fresh.map { it.id }, fresh.firstOrNull()?.rules ?: com.eumeter.keys.core.SiteRules())
     }
 
     /** The text the person typed into [id], for saving. */
