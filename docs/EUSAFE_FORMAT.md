@@ -641,9 +641,10 @@ said): the two agree on every signature eusafe makes; on malformed ones
 (a non-canonical point) they have not been compared. Between two people a
 collection travels through a room of eusync's that both carry (§21.1), or as
 a file; everyone in that room, and its storage, hold the sealed lines and
-see what §19.8 says. On a phone the family door is open to eusync (for
-`with/` alone, unless the vault or backups are carried too) while the vault
-keeps any person.
+see what §19.8 says. Nothing under `with/` is there for eusync until the
+person has said yes on that device (a computer: the file `carry/with/.on`,
+never carried; a phone: the family door, opened for `with/` alone unless the
+vault or backups are carried too).
 
 **Not built:** a second factor for the vault itself. (Passkeys, the check
 against known breaches and sharing were built on 2026-12-15: §17, §16, §18.) No one outside has reviewed any
@@ -1215,7 +1216,7 @@ any kind it does not know, and Recover.java prints them:
 
 | `kind` | uid | holds |
 |---|---|---|
-| `person` | `person-` + the first 32 hex characters of personId | `title`: the name the vault's owner gives them. Fields `Their name`, `Agreement key` (b64u of xPub), `Signing key` (b64u of ePub), `Checked`: empty, or `scan <ms>` or `words <ms>` (how and when). `Room` (absent: none): the tag of the eusync room (§21) through which this vault's owner shares with them. None hidden: they are public. |
+| `person` | `person-` + the first 32 hex characters of personId | `title`: the name the vault's owner gives them. Fields `Their name`, `Agreement key` (b64u of xPub), `Signing key` (b64u of ePub), `Checked`: empty, or `scan <ms>` or `words <ms>` (how and when). `Room` (absent: not said): the tag of the eusync room (§21) through which this vault's owner shares with them, or `file` (said: none, it goes as a file). None hidden: they are public. |
 | `share` | `share-` + the collection's id | `title`: its name as last read. Field `State`: `joined`, `declined` or `left`. |
 
 Neither is listed among the person's entries, exported to CSV or offered for
@@ -1485,6 +1486,7 @@ such room that has storage of its own (not one kept inside a person's
 record), there is a folder in eusafe's carry folder:
 
 ```
+carry/with/.on                        empty; a computer only: eusafe's word that the person agreed. Never carried
 carry/with/<tag>/room.json            {"name": "<the room's name>"}   written by eusync, never carried
 carry/with/<tag>/<cid>/<deviceId>.eushare, .2.eushare, …              written by eusafe (and by eusync, arriving)
 ```

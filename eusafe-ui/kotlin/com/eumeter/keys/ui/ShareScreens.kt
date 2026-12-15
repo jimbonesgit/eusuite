@@ -3,6 +3,8 @@ package com.eumeter.keys.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -123,6 +125,18 @@ fun SharingPage(model: LockModel, back: () -> Unit, go: (Route) -> Unit, fromHom
         }
         FilledTonalButton(onClick = { go(Route.AddPerson) }, enabled = can) { Label("Add a person") }
 
+        if (p.eusyncHere) {
+            Section("Through eusync")
+            val on = model.peopleCarry == true
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("eusync carries what you share", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                LockSwitch(on, { model.setPeopleCarry(it) }, enabled = can)
+            }
+            Hint(if (on) "What you share with people travels locked through a room you both have in eusync, so offers and changes arrive by themselves. " +
+                "eusync and the room's storage see that something is shared and when, never what. Which room: on each person's page."
+            else "Off: what you share goes as a file you hand over, and eusync sees nothing of it. On, eusync carries it locked and it arrives by itself.")
+        }
+
         Section("You")
         Hint("This is what someone adds you by. It holds no secret: it lets them seal things for you, and nothing else.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -154,10 +168,85 @@ fun SharingPage(model: LockModel, back: () -> Unit, go: (Route) -> Unit, fromHom
             }
         }
     }
+    PeopleCarryAsk(model)
     if (naming) NameDialog("New shared collection", "Its name", "", "Make", onDismiss = { naming = false }) { n ->
         naming = false
         var cid = ""
         model.change(then = { if (cid.isNotEmpty()) go(Route.Collection(cid)) }) { cid = it.createShare(n) }
+    }
+}
+
+/**
+ * THE QUESTION, ONCE (Jim, 2026-12-15: "just make sure people are informed"): asked when there is a person to
+ * share with and eusync is here, on whichever sharing page is open. Until yes, nothing of what is shared is
+ * there for eusync. Both answers are remembered; the switch under Sharing changes it.
+ */
+@Composable
+internal fun PeopleCarryAsk(model: LockModel) {
+    if (!model.platform.eusyncHere || model.peopleCarry != null || model.readOnly || model.people().isEmpty()) return
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Let eusync carry what you share?") },
+        text = { Text("eusync will carry what you share with people, locked, so offers and changes arrive by themselves. " +
+            "eusync and the storage of the room you share see that something is shared and when, never what.\n\n" +
+            "Without it, sharing still works: you hand over a file. You can change this any time under Sharing.") },
+        confirmButton = { TextButton(onClick = { model.setPeopleCarry(true) }) { Label("Yes") } },
+        dismissButton = { TextButton(onClick = { model.setPeopleCarry(false) }) { Label("Not now") } },
+    )
+}
+
+/**
+ * HOW IT REACHES A PERSON, ASKED ONCE PER PERSON (Jim, 2026-12-15: "usually will be that but give users the
+ * freedom"): eusafe proposes a room and never picks one in silence. [onPick]: a room's tag,
+ * [com.eumeter.keys.core.Sharing.ROOM_FILE], or null for "a new room" (nothing is settled: asked again next time).
+ */
+@Composable
+private fun RoomAskDialog(model: LockModel, h: EntryHistory, person: Person, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
+    val rooms = model.rooms()
+    val who = h.current.title.ifBlank { person.name.ifBlank { "them" } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (rooms.size == 1) "Carry it to $who through “${rooms[0].name}”?" else "How should it reach $who?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (rooms.isEmpty()) Text("You and they have no shared room in eusync on this ${model.platform.deviceWord} yet.", style = MaterialTheme.typography.bodyMedium)
+                else Text("Through a room you both have in eusync it arrives by itself, locked, and so does every later change.", style = MaterialTheme.typography.bodyMedium)
+                rooms.forEachIndexed { i, r ->
+                    if (i == 0) FilledTonalButton(onClick = { onPick(r.tag) }, modifier = Modifier.fillMaxWidth()) { Label("Through “${r.name}”") }
+                    else TextButton(onClick = { onPick(r.tag) }) { Label("Through “${r.name}”") }
+                }
+                TextButton(onClick = { onPick(null) }) { Label("A new room for this (made in eusync)") }
+                Text("In eusync, make a shared room with them and sync once. Then choose it on their page here. Until then it goes as a file.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { onPick(com.eumeter.keys.core.Sharing.ROOM_FILE) }) { Label("Hand it over as a file instead") }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Label("Cancel") } },
+    )
+}
+
+/** Who of [people] still has to be asked how things reach them: only where eusync carries what is shared. */
+internal fun roomUnasked(model: LockModel, people: List<Person>): List<Pair<EntryHistory, Person>> =
+    if (model.peopleCarry != true || !model.platform.eusyncHere) emptyList()
+    else model.people().filter { (_, q) -> people.any { it.eKey == q.eKey } && !model.roomAsked(q) }
+
+/** Returns "share with these people": asks for each who was not asked, then runs the action with what was said (person uid to room). */
+@Composable
+private fun rememberRoomAsk(model: LockModel): (List<Person>, (Map<String, String>) -> Unit) -> Unit {
+    var queue by remember { mutableStateOf(listOf<Pair<EntryHistory, Person>>()) }
+    val picks = remember { LinkedHashMap<String, String>() }
+    var then by remember { mutableStateOf<((Map<String, String>) -> Unit)?>(null) }
+    queue.firstOrNull()?.let { (h, q) ->
+        RoomAskDialog(model, h, q, onDismiss = { queue = emptyList(); then = null; picks.clear() }) { pick ->
+            if (pick != null) picks[h.uid] = pick else model.platform.openEusync()
+            val rest = queue.drop(1); queue = rest
+            if (rest.isEmpty()) { val t = then; then = null; val said = LinkedHashMap(picks); picks.clear(); t?.invoke(said) }
+        }
+    }
+    return { people, action ->
+        val need = roomUnasked(model, people)
+        if (need.isEmpty()) action(emptyMap()) else { picks.clear(); then = action; queue = need }
     }
 }
 
@@ -235,7 +324,10 @@ fun PersonPage(model: LockModel, uid: String, back: () -> Unit) {
             Section("Shared with them")
             inWith.forEach { v -> Text("“${v.name}”", style = MaterialTheme.typography.bodyMedium) }
         }
-        if (model.platform.eusyncHere) {
+        if (model.platform.eusyncHere && model.peopleCarry != true) {
+            Section("Through eusync")
+            Hint("eusync is not carrying what you share: it goes as a file you hand over. To let it arrive by itself, turn that on under Sharing, Through eusync.")
+        } else if (model.platform.eusyncHere) {
             Section("Through eusync")
             val rooms = model.rooms()
             val chosen = model.roomOf(person)
@@ -248,7 +340,7 @@ fun PersonPage(model: LockModel, uid: String, back: () -> Unit) {
                             SelectionContainer { Text(r.name, style = MaterialTheme.typography.bodyLarge) }
                             if (r.tag == chosen) Text("What you share with them goes through this room", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (r.tag == chosen) TextButton(onClick = { model.change { it.setRoom(uid, "") } }, enabled = can) { Label("Stop") }
+                        if (r.tag == chosen) TextButton(onClick = { model.change { it.setRoom(uid, com.eumeter.keys.core.Sharing.ROOM_FILE) } }, enabled = can) { Label("Stop") }
                         else TextButton(onClick = { model.change { it.setRoom(uid, r.tag) } }, enabled = can) { Label("Use") }
                     }
                 }
@@ -263,6 +355,7 @@ fun PersonPage(model: LockModel, uid: String, back: () -> Unit) {
             }
         }
     }
+    PeopleCarryAsk(model)
     if (renaming) NameDialog("Your name for them", "Name", h.current.title, "Save", onDismiss = { renaming = false }) { n ->
         renaming = false; model.change { it.addPerson(person, "", n) }
     }
@@ -288,6 +381,7 @@ fun CollectionPage(model: LockModel, cid: String, back: () -> Unit, go: (Route) 
     var askLeave by remember { mutableStateOf(false) }
     var askStop by remember { mutableStateOf(false) }
     val here = Route.Collection(cid)
+    val askRoom = rememberRoomAsk(model)
     Page(v.name.ifBlank { "Shared" }, onBack = back) {
         if (v.tip == null) { Hint("Nothing on this ${p.deviceWord} opens this collection: nobody has sealed it for you. Send its owner your code (Sharing, You) and ask to be added."); return@Page }
         if (v.newer) Warning("This collection was written by a newer eusafe. It is shown as far as this one reads it; update eusafe to change it.")
@@ -326,7 +420,7 @@ fun CollectionPage(model: LockModel, cid: String, back: () -> Unit, go: (Route) 
                             Text(h.current.title.ifBlank { q.name }, style = MaterialTheme.typography.bodyLarge)
                             if (!checked) Text("Not checked yet: you would be sharing with whoever sent that code", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TextButton(onClick = { model.change { it.changeShare(cid, add = listOf(q)) } }) { Label("Add") }
+                        TextButton(onClick = { askRoom(listOf(q)) { said -> model.change { s -> said.forEach { (u, t) -> s.setRoom(u, t) }; s.changeShare(cid, add = listOf(q)) } } }) { Label("Add") }
                     }
                 }
             } else Hint("To add someone, add them to your people first (Sharing, Add a person).")
@@ -376,6 +470,7 @@ fun CollectionPage(model: LockModel, cid: String, back: () -> Unit, go: (Route) 
             }
         }
     }
+    PeopleCarryAsk(model)
     removing?.let { m ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -412,6 +507,8 @@ fun ShareEntryPage(model: LockModel, uid: String, back: () -> Unit, go: (Route) 
     val here = Route.ShareEntry(uid)
     val title = h.current.title.ifBlank { "(no name)" }
     var chosen by remember { mutableStateOf(emptySet<String>()) }
+    val askRoom = rememberRoomAsk(model)
+    PeopleCarryAsk(model)
     Page("Share “$title”", onBack = back) {
         val inShare = h.share?.let { model.vault.share(it) }
         if (inShare != null) {
@@ -440,8 +537,10 @@ fun ShareEntryPage(model: LockModel, uid: String, back: () -> Unit, go: (Route) 
                 }
                 FilledTonalButton(onClick = {
                     val with = people.map { it.second }.filter { it.eKey in chosen }
-                    var cid = ""
-                    model.change(then = { if (cid.isNotEmpty()) go(Route.Collection(cid)) }) { cid = it.shareEntry(uid, with) }
+                    askRoom(with) { said ->
+                        var cid = ""
+                        model.change(then = { if (cid.isNotEmpty()) go(Route.Collection(cid)) }) { s -> said.forEach { (u, t) -> s.setRoom(u, t) }; cid = s.shareEntry(uid, with) }
+                    }
                 }, enabled = can && chosen.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Label("Share") }
                 Hint("It stays one entry, in your lists, in search and in filling as before, now marked as shared. They can read it, change it and delete it, and you see who did. " +
                     "Its earlier history stays with it on your side only. Stop sharing brings it back as yours alone. Files and passkeys are not shared.")

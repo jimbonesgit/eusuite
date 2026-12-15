@@ -425,13 +425,24 @@ class VaultSession(
 
     class Room(val tag: String, val name: String)
 
-    /** The shared rooms eusync told this device of, as their folders stand (no order of its own: by tag). */
-    fun rooms(): List<Room> = roomsDir?.listFiles()?.filter { it.isDirectory && Regex("[0-9a-f]{24}").matches(it.name) }?.sortedBy { it.name }?.mapNotNull { d ->
-        runCatching { JSONObject(java.io.File(d, "room.json").readText()).optString("name") }.getOrNull()?.let { Room(d.name, Sharing.cleanName(it).ifBlank { "A shared room" }) }
-    }.orEmpty()
+    /**
+     * The shared rooms eusync told this device of. Never by name: first the rooms already chosen for someone,
+     * the most recently chosen first; then the rest in the order eusync named them here.
+     */
+    fun rooms(): List<Room> {
+        val used = people().mapNotNull { (h, _) -> h.current.field(Sharing.F_ROOM).takeIf(Sharing::isRoomTag)?.let { it to h.current.at } }
+            .groupBy({ it.first }, { it.second }).mapValues { it.value.max() }
+        val dirs = roomsDir?.listFiles()?.filter { it.isDirectory && Sharing.isRoomTag(it.name) && java.io.File(it, "room.json").isFile }.orEmpty()
+        return dirs.sortedWith(compareByDescending<java.io.File> { used[it.name] ?: Long.MIN_VALUE }.thenBy { java.io.File(it, "room.json").lastModified() }.thenBy { it.name }).mapNotNull { d ->
+            runCatching { JSONObject(java.io.File(d, "room.json").readText()).optString("name") }.getOrNull()?.let { Room(d.name, Sharing.cleanName(it).ifBlank { "A shared room" }) }
+        }
+    }
 
     /** The room this person's collections go through to [eKey]'s holder ("": none, they go as a file). */
-    fun roomOf(eKey: String): String = personBy(eKey)?.first?.current?.field(Sharing.F_ROOM).orEmpty()
+    fun roomOf(eKey: String): String = personBy(eKey)?.first?.current?.field(Sharing.F_ROOM).orEmpty().takeIf(Sharing::isRoomTag).orEmpty()
+
+    /** Whether the person has said how things reach [eKey]'s holder: a room, or as a file ([Sharing.ROOM_FILE]). */
+    fun roomAsked(eKey: String): Boolean = personBy(eKey)?.first?.current?.field(Sharing.F_ROOM).orEmpty().isNotEmpty()
 
     /**
      * A room carries: every collection this person JOINED that has a member whose room it is, and every
@@ -453,9 +464,10 @@ class VaultSession(
         (java.io.File(java.io.File(roomsDir, r.tag), cid).isDirectory && state.share(cid)?.tip != null) || state.share(cid)?.members.orEmpty().any { !it.e.contentEquals(keys.share.ePub) && roomOf(it.eKey) == r.tag }
     }.map { it.name }
 
-    /** Say through which room things go to a person ("" for none). Their collections follow at once. */
+    /** Say through which room things go to a person ([Sharing.ROOM_FILE]: none, as a file; "": not said). Their collections follow at once. */
     fun setRoom(personUid: String, tag: String) {
         writable()
+        require(tag.isEmpty() || tag == Sharing.ROOM_FILE || Sharing.isRoomTag(tag)) { "that is no room" }
         val h = state.entry(personUid)?.takeIf { !it.deleted } ?: throw IllegalArgumentException("that person is not kept")
         val p = Shares.personOf(h.current) ?: throw IllegalArgumentException("that is not a person")
         save(personUid, Shares.personDraft(p, h.current.title, h.current.field(Sharing.F_CHECKED), tag))

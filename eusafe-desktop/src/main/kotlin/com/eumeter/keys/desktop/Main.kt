@@ -161,7 +161,20 @@ class DesktopPlatform(
      */
     override val eusyncHere: Boolean get() = File(configDir.absoluteFile.parentFile, "eusync").isDirectory
 
-    override fun roomsDir(): File? = if (eusyncHere) File(dataDir, "carry/with").also { privateDir(File(dataDir, "carry")); it.mkdirs() } else null
+    /**
+     * eusync on a computer reads eusafe's carry folder as files. What is shared with people is there for it only
+     * while `carry/with/.on` exists: written when the person says yes, taken away when they say no (what eusync
+     * already carried stays). That a no was said is kept beside the device's settings.
+     */
+    private val peopleOn get() = File(dataDir, "carry/with/.on")
+    private val peopleAsked get() = File(configDir, "people-carry-asked")
+    override val peopleCarry: Boolean? get() = if (peopleOn.isFile) true else if (peopleAsked.isFile) false else null
+    override fun setPeopleCarry(on: Boolean) {
+        privateDir(configDir); peopleAsked.writeText("")
+        if (on) { privateDir(File(dataDir, "carry")); privateDir(File(dataDir, "carry/with")); peopleOn.writeText("") } else peopleOn.delete()
+    }
+
+    override fun roomsDir(): File? = if (eusyncHere && peopleCarry == true) File(dataDir, "carry/with") else null
 
     override fun openFolder(ref: String): VaultFolder? {
         if (ref == com.eumeter.keys.ui.LockModel.EUSYNC_REF) return com.eumeter.keys.core.CarryFolder(File(dataDir, "carry").also { privateDir(it) })

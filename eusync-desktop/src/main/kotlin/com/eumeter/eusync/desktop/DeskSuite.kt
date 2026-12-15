@@ -26,8 +26,12 @@ object DeskSuite {
 
     fun carryDir(data: File, app: EuApps.App): File = File(File(data, app.name), "carry")
 
-    /** eusafe's carry folder when eusafe has made it on this computer: where shared rooms are named to it and its collections for them wait. */
-    fun eusafe(data: File): LocalTree? = carryDir(data, EuApps.EUSAFE).takeIf { it.isDirectory }?.let { CarryFolderTree(it) }
+    /**
+     * eusafe's carry folder, once the person has told eusafe that eusync may carry what they share with people
+     * (eusafe then keeps `with/.on` there; it takes it away on a no). Without it nothing under `with/` is read
+     * or written by eusync: no room is named there and no pass runs.
+     */
+    fun eusafe(data: File): LocalTree? = carryDir(data, EuApps.EUSAFE).takeIf { File(it, "with/.on").isFile }?.let { CarryFolderTree(it) }
 
     /** What arrived for a room's people pass while eusafe was not here: kept in eusync's own folder, apart from the record's. */
     fun peopleElsewhere(data: File): FileTree = FileTree(File(File(data, EuApps.EUSYNC.name), "people-elsewhere").apply { mkdirs() })

@@ -33,6 +33,18 @@ class DeskSuiteTest {
             assertEquals(1, DeskSuite.tree(data).adopt())
             assertTrue(File(DeskSuite.carryDir(data, EuApps.EUSAFE), "vault/phone.eulock").isFile)
 
+            // what eusafe shares with people: nothing of it is eusync's to read or write until eusafe says the person agreed
+            val safe = DeskSuite.carryDir(data, EuApps.EUSAFE)
+            File(safe, "with/aaaaaaaaaaaaaaaaaaaaaaaa").mkdirs()
+            assertEquals(null, DeskSuite.eusafe(data))
+            File(safe, "with/.on").writeText("")
+            val tree = DeskSuite.eusafe(data)!!
+            assertFalse("the mark itself is never carried", tree.files().any { it.endsWith(".on") })
+            File(safe, "with/aaaaaaaaaaaaaaaaaaaaaaaa/x.txt").writeText("x")
+            assertTrue("the record's pass never takes with/", DeskSuite.tree(data).files().none { it.contains("/with/") })
+            File(safe, "with/.on").delete()
+            assertEquals(null, DeskSuite.eusafe(data))
+
             // eumeter and eusync are never parts
             assertFalse(DeskSuite.APPS.any { it == EuApps.EUMETER || it == EuApps.EUSYNC })
         } finally {

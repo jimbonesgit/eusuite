@@ -172,15 +172,35 @@ class ShareFlowTest {
         val ben = PersonCode.parse(b.model.myCode())!!
         val benUid = now(a.model) { it.addPerson(ben, "words") }
         now(b.model) { it.addPerson(PersonCode.parse(a.model.myCode())!!, "words") }
-        // before eusync has named a room: the person's page says so, and there is nothing to choose
+        val tag = "00112233445566778899aabb"
+        fun eusyncNames(o: Opened) = File(o.data, "carry/with/$tag").also { it.mkdirs() }.resolve("room.json").writeText("""{"name":"Flat 3"}""")
+        // NOT ASKED YET: the question is on the page (drawn with it), and nothing of with/ is there for eusync
+        assertNull(a.model.peopleCarry)
+        assertNull(a.phone.roomsDir())
+        draw("ada-person-asked") { PersonPage(a.model, benUid, back = {}) }
+        draw("ada-sharing-asked") { SharingPage(a.model, back = {}, go = {}) }
+        // "Not now": remembered, the Sharing page shows the switch off, sharing goes by file, nobody is asked about rooms
+        a.model.setPeopleCarry(false); waitFor("the no") { a.model.peopleCarry == false }; settled(a.model)
+        eusyncNames(a)   // (even were a room named there, eusafe reads none of it)
+        assertTrue(a.model.rooms().isEmpty())
+        assertTrue(com.eumeter.keys.ui.roomUnasked(a.model, listOf(ben)).isEmpty())
+        draw("ada-sharing-off") { SharingPage(a.model, back = {}, go = {}) }
+        draw("ada-person-off") { PersonPage(a.model, benUid, back = {}) }
+        // "Yes" (from the switch, later): before eusync has named a room there is nothing to choose
+        File(a.data, "carry/with").deleteRecursively()
+        a.model.setPeopleCarry(true); waitFor("the yes") { a.model.peopleCarry == true }; settled(a.model)
+        b.model.setPeopleCarry(true); waitFor("ben's yes") { b.model.peopleCarry == true }; settled(b.model)
         assertTrue(a.model.rooms().isEmpty())
         draw("ada-person-no-room") { PersonPage(a.model, benUid, back = {}) }
-        val tag = "00112233445566778899aabb"
-        for (o in listOf(a, b)) File(o.data, "carry/with/$tag").also { it.mkdirs() }.resolve("room.json").writeText("""{"name":"Flat 3"}""")
+        eusyncNames(a); eusyncNames(b)
         assertEquals(listOf("Flat 3"), a.model.rooms().map { it.name })
+        // Ben was never asked how things reach him: the Share button asks first (a room is proposed, never picked in silence)
+        assertEquals(listOf(benUid), com.eumeter.keys.ui.roomUnasked(a.model, listOf(ben)).map { it.first.uid })
+        draw("ada-sharing-on") { SharingPage(a.model, back = {}, go = {}) }
         draw("ada-person-rooms") { PersonPage(a.model, benUid, back = {}) }
         now(a.model) { it.setRoom(benUid, tag) }
         assertEquals(tag, a.model.roomOf(ben))
+        assertTrue("asked once per person", com.eumeter.keys.ui.roomUnasked(a.model, listOf(ben)).isEmpty())
         draw("ada-person-room-chosen") { PersonPage(a.model, benUid, back = {}) }
         // Share: no file is made or handed over
         val uid = runBlocking { a.model.saveNow(null, EntryDraft(title = "Alarm", user = "flat3", password = "first-code", urls = listOf("https://alarm.example.org"))) }!!
@@ -211,6 +231,42 @@ class ShareFlowTest {
         val back = a.model.vault.kept.single()
         assertEquals(uid, back.uid); assertEquals("bens-code", back.current.password); assertNull(back.share)
         assertTrue(a.model.vault.binShown.isEmpty())
+        // "as a file instead" is an answer too: not asked again, and no room
+        now(a.model) { it.setRoom(benUid, com.eumeter.keys.core.Sharing.ROOM_FILE) }
+        assertEquals("", a.model.roomOf(ben)); assertTrue(a.model.roomAsked(ben))
+        now(a.model) { it.setRoom(benUid, tag) }
+        // TURNED OFF under Sharing: said in words; what was carried stays; nothing more is set down for eusync
+        val carried = File(a.data, "carry/with/$tag/$cid").listFiles()!!.associate { it.name to it.readText() }
+        assertTrue(carried.isNotEmpty())
+        a.model.setPeopleCarry(false)
+        waitFor("the words") { a.model.notice.orEmpty().contains("stays where it is") }; settled(a.model)
+        assertNull(a.phone.roomsDir()); assertTrue(a.model.rooms().isEmpty())
+        val u2 = runBlocking { a.model.saveNow(null, EntryDraft(title = "Later", user = "x", password = "y")) }!!
+        val cid2 = now(a.model) { it.shareEntry(u2, listOf(ben)) }
+        assertTrue(a.model.roomsCarrying(cid2).isEmpty())
+        assertFalse(File(a.data, "carry/with/$tag/$cid2").exists())
+        assertEquals(carried, File(a.data, "carry/with/$tag/$cid").listFiles()!!.associate { it.name to it.readText() })
+        draw("ada-collection-by-file-again") { CollectionPage(a.model, cid2, back = {}, go = {}) }
+    }
+
+    @Test fun onAComputerNothingOfWithIsThereForEusyncUntilYes() {
+        val config = tmp.newFolder("cfg"); val data = tmp.newFolder("dat")
+        File(config, "eusync").mkdirs()   // eusync is on this computer
+        val p = DesktopPlatform(File(config, "eusafe"), File(data, "eusafe"))
+        assertTrue(p.eusyncHere)
+        assertNull(p.peopleCarry); assertNull(p.roomsDir())
+        assertFalse(File(data, "eusafe/carry/with").exists())
+        p.setPeopleCarry(false)
+        assertEquals(false, p.peopleCarry); assertNull(p.roomsDir()); assertFalse(File(data, "eusafe/carry/with").exists())
+        p.setPeopleCarry(true)
+        assertEquals(true, p.peopleCarry)
+        assertTrue(File(data, "eusafe/carry/with/.on").isFile)   // what eusync-desktop's DeskSuite.eusafe looks for
+        assertEquals(File(data, "eusafe/carry/with"), p.roomsDir())
+        File(data, "eusafe/carry/with/aaaaaaaaaaaaaaaaaaaaaaaa").mkdirs()
+        p.setPeopleCarry(false)
+        assertEquals(false, p.peopleCarry); assertNull(p.roomsDir())
+        assertFalse(File(data, "eusafe/carry/with/.on").exists())
+        assertTrue("what was there stays", File(data, "eusafe/carry/with/aaaaaaaaaaaaaaaaaaaaaaaa").isDirectory)
     }
 
     @Test fun aSealedPageForSomeoneWithoutEusafe() {

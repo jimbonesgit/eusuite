@@ -10,9 +10,9 @@ import com.eumeter.seam.EuCarry
  * it is kept with eusync (docs/EUSAFE.md §14.11). The door is open while either wants it, so switching one off
  * never stops the other.
  *
- * A third: what is shared with people through a room eusync carries (`with/`). It is wanted while the vault
- * keeps at least one person, because that is when a collection can come or go, and the one who receives sets
- * nothing up. Wanted alone, the door shows `with/` and nothing else ([EuCarry.setOnly]): backups and a vault
+ * A third: what is shared with people through a room eusync carries (`with/`). It is wanted once the person
+ * has said yes to eusafe's plain question (asked when the first person is added; a switch under Sharing after),
+ * and never before. Wanted alone, the door shows `with/` and nothing else ([EuCarry.setOnly]): backups and a vault
  * copy left in the folder by a switch since turned off stay where they are, unseen.
  */
 object CarryWants {
@@ -30,6 +30,9 @@ object CarryWants {
         p.edit().putBoolean(who, on).apply()
         sync(ctx)
     }
+
+    /** What was said to [who]'s wish: null when it was never said. */
+    fun said(ctx: Context, who: String): Boolean? = prefs(ctx).let { if (it.contains(who)) it.getBoolean(who, false) else null }
 
     private fun sync(ctx: Context) {
         val p = prefs(ctx)

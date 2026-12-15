@@ -109,8 +109,16 @@ interface LockPlatform {
     /** `with/` in eusafe's own carry folder, where eusync says which shared rooms it carries and takes collections to them ([VaultSession.roomsDir]); null without eusync. */
     fun roomsDir(): java.io.File? = null
 
-    /** Told whenever the open vault is read: whether it keeps any person (the phone opens `with/` to eusync while it does). */
-    fun peopleKept(any: Boolean) {}
+    /**
+     * WHETHER EUSYNC MAY CARRY WHAT IS SHARED WITH PEOPLE (Jim, 2026-12-15: people are informed first). Null:
+     * never asked on this device; the person answers a plain question once, and can change it under Sharing.
+     * Until it is true nothing of `with/` is there for eusync, and [roomsDir] is null.
+     */
+    val peopleCarry: Boolean? get() = null
+    fun setPeopleCarry(on: Boolean) {}
+
+    /** Bring eusync to the front, where the host can (to make a room). False: it cannot; the page says how in words. */
+    fun openEusync(): Boolean = false
 
     /** Wrap the phrase's bytes for quick unlock; null if cancelled or impossible. */
     suspend fun enrolQuick(entropy: ByteArray, deviceId: String, secret: CharArray?): JSONObject?
@@ -1085,6 +1093,19 @@ class LockModel(
     /** The shared rooms eusync carries on this device, the room chosen for a person, and through which a collection goes now. */
     fun rooms(): List<VaultSession.Room> = session?.rooms().orEmpty()
     fun roomOf(p: com.eumeter.keys.core.Person): String = session?.roomOf(p.eKey).orEmpty()
+    fun roomAsked(p: com.eumeter.keys.core.Person): Boolean = session?.roomAsked(p.eKey) == true
+
+    /** What the person said to eusync carrying what they share ([LockPlatform.peopleCarry]); null: not asked yet. */
+    var peopleCarry: Boolean? by mutableStateOf(platform.peopleCarry); private set
+
+    /** Yes or no to that, now or later from the Sharing page. Off: what was carried stays where it is; nothing more goes. */
+    fun setPeopleCarry(on: Boolean) = work {
+        val was = peopleCarry
+        platform.setPeopleCarry(on)
+        peopleCarry = on
+        session?.let { s -> s.roomsDir = platform.roomsDir(); runCatching { s.refresh() }; adopt(s) }
+        if (was == true && !on) notice = "eusync no longer carries what you share. What it already carried stays where it is, locked. From now on a collection goes as a file you hand over."
+    }
     fun roomsCarrying(cid: String): List<String> = session?.roomsCarrying(cid).orEmpty()
     /** The longest line of the vault in bytes when it is over what the phone's door to eusync hands (512 KB); 0 otherwise. */
     fun tooLongForEusync(): Int = if (!withEusync) 0 else runCatching { platform.openFolder(EUSYNC_REF)?.let { com.eumeter.keys.core.CarryFolder.longestLine(it) } ?: 0 }.getOrDefault(0).takeIf { it > com.eumeter.keys.core.CarryFolder.DOOR } ?: 0
@@ -1539,7 +1560,6 @@ class LockModel(
         pending = s.pending
         readOnly = s.readOnly
         filesHere = s.filesHere
-        runCatching { platform.peopleKept(s.people().isNotEmpty()) }
     }
 
     private fun work(block: suspend () -> Unit) {

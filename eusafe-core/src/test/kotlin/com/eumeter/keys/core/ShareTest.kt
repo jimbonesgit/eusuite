@@ -208,6 +208,21 @@ class ShareTest {
         // a new session reads all of it from the files
         val a2 = a.open()
         assertEquals(listOf("Flat 3"), a2.roomsCarrying(cid))
+        // "as a file" is an answer (not asked again) and no room; anything else is refused
+        val cy = PersonCode.parse(c.s.myCode())!!
+        val cyUid = a2.addPerson(cy, "words")
+        assertFalse(a2.roomAsked(cy.eKey))
+        a2.setRoom(cyUid, Sharing.ROOM_FILE)
+        assertTrue(a2.roomAsked(cy.eKey)); assertEquals("", a2.roomOf(cy.eKey))
+        assertTrue(runCatching { a2.setRoom(cyUid, "../x") }.isFailure)
+        // rooms are never listed by name: the one last chosen for someone first, then as eusync named them
+        val t2 = "aaaaaaaaaaaaaaaaaaaaaaaa"; val t3 = "00000000000000000000000f"
+        File(ca, "with/$t2").also { it.mkdirs() }.resolve("room.json").also { it.writeText("""{"name":"Aardvark"}"""); it.setLastModified(2_000_000_000_000L) }
+        File(ca, "with/$t3").also { it.mkdirs() }.resolve("room.json").also { it.writeText("""{"name":"Zebra"}"""); it.setLastModified(1_000_000_000_000L) }
+        File(ca, "with/$tag/room.json").setLastModified(3_000_000_000_000L)
+        assertEquals(listOf("Flat 3", "Zebra", "Aardvark"), a2.rooms().map { it.name })
+        a2.setRoom(cyUid, t2)
+        assertEquals(listOf("Aardvark", "Flat 3", "Zebra"), a2.rooms().map { it.name })
     }
 
     @Test fun aCollectionIsMadeHandedOverAcceptedAndWrittenByBoth() {

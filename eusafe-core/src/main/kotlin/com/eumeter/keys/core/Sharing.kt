@@ -43,6 +43,9 @@ object Sharing {
     const val F_STATE = "State"
     /** On a person: the tag of the eusync room this vault's owner shares with them (EUSAFE_FORMAT §21); absent: none. */
     const val F_ROOM = "Room"
+    /** [F_ROOM]'s value for "asked, and it goes as a file": so the person is not asked again. */
+    const val ROOM_FILE = "file"
+    fun isRoomTag(s: String): Boolean = s.length == 24 && s.all { it in '0'..'9' || it in 'a'..'f' }
     const val JOINED = "joined"
     const val DECLINED = "declined"
     const val LEFT = "left"

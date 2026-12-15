@@ -2801,9 +2801,9 @@ phone `RoomSync.syncPeople`, called by `EusyncWorker`, through eusafe's
 family door (`SeamCarryPort.eusafe`). eusafe-core `VaultSession.roomsDir`,
 `rooms`, `setRoom`, `roomsCarrying`; `Shares.opens`. The phone's door:
 `CarryWants.PEOPLE` opens it to `with/` alone (`EuCarry.setOnly`, new in
-eu-seam) while the vault keeps at least one person, so that a first offer
-can arrive with nothing set up; backups and a vault copy whose own switches
-are off stay unseen behind it.
+eu-seam); backups and a vault copy whose own switches are off stay unseen
+behind it. (Second round: opened as soon as a person was kept. Third round,
+below: only after the person has said yes.)
 
 *Weak points.* (a) eusync's key for a room must be the same on both sides;
 it is the storage folder's id on Drive, and for WebDAV the room's address as
@@ -2815,6 +2815,49 @@ deleted from a room's storage. (d) It is as slow as eusync's passes: not on
 a quick sync, so minutes to an hour, not seconds. (e) On the phone, every
 line passes the 512 KB door in pieces of 256 KiB; a single line over 512 KB
 does not pass.
+
+#### Third round, 2026-12-15: his answers to the three questions
+
+**Membership: "good as is".** Owner-only stays; the design above is kept as
+a note and nothing is built.
+
+**The door for `with/` opens only after a yes.** His words: "a switch or at
+least just notif prompt to confirm yes i understand is good, thats easiest
+just make sure people are informed". This replaces the second round's rule
+(open as soon as a person is kept). When there is a person to share with
+and eusync is on the device, the sharing page that is open asks once, in a
+dialog of eusafe's own (eusafe shows no notification): "Let eusync carry
+what you share?", with what it means (eusync carries it locked so offers
+and changes arrive by themselves; eusync and the room's storage see that
+something is shared and when, never what) and that sharing works by file
+without it. Yes / Not now; both are remembered on that device. Under
+Sharing, "Through eusync" is the same choice as a switch, with one line of
+why when it is off. Until yes, on both hosts: eusafe reads and writes
+nothing under `with/`; on the phone the family door is not opened for it
+(`CarryWants.PEOPLE`, said and not guessed); on a computer eusync looks for
+`carry/with/.on`, which eusafe writes on yes and takes away on no, and
+without it names no room there and runs no pass (`DeskSuite.eusafe`).
+Turned off later: said in words; what eusync already carried stays where it
+is, locked; nothing more is set down, and collections go as a file again.
+The answer is per device (it is that device's door).
+
+**The room is proposed, never picked in silence.** His words: "confirm if
+that room or new room is best, but usually will be that but give users the
+freedom". Sharing with a person who was never asked (Share on an entry, Add
+on a collection) first asks, once per person: with exactly one room, "Carry
+it to <them> through <room>?" with that room as the main button; with
+several, the list (never by name: the room last chosen for someone first,
+then in the order eusync named them on this device); always "A new room for
+this (made in eusync)" with one line of how, which also brings eusync to
+the front on the phone, and "Hand it over as a file instead". A room or "as
+a file" is remembered on the person (the `Room` field: a tag, or `file`)
+and is changed on their page as before; "a new room" settles nothing, so it
+is asked again. Only asked where eusync carries what is shared.
+
+Not done: on a computer "A new room" does not open eusync (eusafe starts no
+other program there; the line says what to do). The two dialogs were drawn
+off screen where a test could reach them and pressed by no one: the tests
+drive the model calls the buttons make.
 
 **Small things.** The vault folder's README names `shared/`. The Recovery
 page warns when a line of a vault kept with eusync is too long for a phone's
