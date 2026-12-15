@@ -152,20 +152,27 @@ no real site ever registered with). Yours to say:
    eusafe for every sign-in too?
 4. A second passkey for the same account on a site: keep both (now) or replace the older?
 
-**B15. Sharing: built 15 December (b96f7f74, 5ff67305), never seen in a window.** Three words wanted:
-1. "Share" on an entry MOVES it into the shared collection (the original goes to Deleted with its history).
-   Move, or copy?
-2. Only a collection's owner adds and removes people; every member adds, edits and deletes entries. Fine?
-3. Between two PEOPLE a collection goes as a file handed over, again each time it changes. Live carrying
-   through an eusync shared room is designed but not built. Build it next?
+**B15. Sharing: built 15 December (b96f7f74, 5ff67305, 5e6693c1), never seen in a window.** Three words wanted:
+1. "Members can add and remove people" was NOT built: it can only be made sound as "members propose, the
+   owner's device confirms at its next sync", and until then a removed member could still be handed new
+   entries. Leave owner-only, or build that version?
+2. On the phone, eusafe lets eusync see its shared-collections folder as soon as you have added a person, with
+   no switch (so a first offer can arrive). Fine, or a switch?
+3. When there is exactly one shared room with a person, should eusafe pick it by itself?
 
-What is there: Sharing, Add a person (a code or its QR, ten check words), collections, Share on an entry, a
-sealed page for someone without eusafe (one file, opens offline in a browser with 12 words). "Keep it with
-eusync" is the one plain button for the vault where eusync is installed; the chosen folder is under More.
-Not in it: files and passkeys inside shared entries (refused in words). Weaknesses, plainly: removing someone
-does not take back what they saw; whoever carries the files can hold back the newest lines, a removal too; if
-a collection's owner loses vault and words, its membership is frozen. Detail: docs/EUSAFE.md §14.11.
-Ran: eusafe core 353 tests, desktop 107 (3 skipped, need a real eubrowser), eusync core 273. Phone compiled only.
+As you asked: Share MOVES the entry and it stays in the list, search and filling where it was, marked "Shared
+with ..."; nothing shows under Deleted; Stop sharing brings it back as yours. Between two people with eusync a
+collection travels by itself: one shared room between you in eusync, add each other in eusafe (code or scan,
+ten words), choose the room once on that person's page, Share. The hand-over file stays under More.
+Also there: collections, a sealed page for someone without eusafe (one file, opens offline with 12 words),
+"Keep it with eusync" as the one plain button for the vault, the chosen folder under More.
+Not in it: files and passkeys inside shared entries (refused in words).
+Weaknesses, plainly: removing someone does not take back what they saw; whoever carries the files can hold
+back the newest lines; if a collection's owner loses vault and words its membership is frozen; everyone in the
+shared room can see THAT you two share and when it changes, never what; it moves at eusync's pace (minutes);
+a WebDAV room typed two ways on the two sides would not connect (untested on a real server).
+Detail: docs/EUSAFE.md §14.11. Ran: eusafe core 355, desktop 108 (3 skipped, need a real eubrowser), eusync
+core 274. Phone compiled only. No real eusync run has carried a vault or a collection: yours is the first.
 
 **B16. 1Password parity: what is still missing after sharing.** You (15 December): build the ones with the
 highest value for the effort; item 10 agreed as not for us. Order I will take after sharing: a fresh-reader
