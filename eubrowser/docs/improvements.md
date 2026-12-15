@@ -444,6 +444,26 @@ Three switches in the options window, area "Passwords", all off until chosen:
   then. Seen only while "Fill logins from eusafe" is on. This switch turns
   only that off. docs/EUSAFE.md, "suggested passwords".
 
+- **No known-breach check for eusafe** (`eubrowser.eulock.breach` false;
+  2026-12-15, Jim 2026-12-14: "yes to all"). eusafe has no internet. Its
+  known-breach check (off in eusafe until the person switches it on there)
+  needs one kind of request made for it, and with the filling on and this
+  browser paired, eubrowser makes it
+  (`defaultPref("eubrowser.eulock.breach", true)`,
+  `layer/eulock/EulockBreach.sys.mjs`): it asks eusafe for work, is handed
+  the first 5 of the 40 characters of a password's SHA-1 hash, fetches
+  `https://api.pwnedpasswords.com/range/<those 5>` with `Add-Padding: true`,
+  and hands eusafe the answer. Nothing else can be fetched this way: the
+  host is a constant, the five characters are checked here, redirects are
+  errors. The request has no cookie, no referrer and nothing naming eusafe;
+  it is not cached and not in history. A person who never turns the check
+  on in eusafe causes no request at all; eusafe then answers "off" to one
+  question a minute over the local socket, and nothing leaves the computer.
+  This switch makes eubrowser not even ask. Nothing visible in the browser
+  either way. Tested headless against a stand-in on 127.0.0.1
+  (`tests/eulock_breach_test.py`); **never run against the real service.**
+  docs/EUSAFE.md §14.9.
+
 - **No cards or identities from eusafe** (`eubrowser.eulock.forms` false;
   2026-12-15, Jim 2026-12-14: eusafe takes over cards and addresses "the
   way it took over passwords"). Part of the filling and on with it

@@ -147,6 +147,11 @@ fun SettingsScreen(
                     model.launch { if (model.confirmSecret()) go(Route.Health(fromHome = false)) }
                 }
             }
+            com.eumeter.look.EuSettingAnchor("Known-breach check") {
+                NavRow("Known-breach check", if (model.breach.on) "On, on this ${p.deviceWord}. What is sent, to whom, and Check now" else "Off. Whether a password is in the lists found in breaches; what asking would send") {
+                    go(Route.Breach())
+                }
+            }
             com.eumeter.look.EuSettingAnchor("Remembered per site") {
                 NavRow("Remembered per site", "How passwords are made for each site where you changed a suggestion; Forget") { go(Route.Sites()) }
             }
@@ -213,6 +218,7 @@ object SettingsWords {
             GROUP_VAULT to listOf(
                 s("About this vault", "entries deleted archived saved versions name device files"),
                 s("Password health", "reused weak old strength duplicate same password check"),
+                s("Known-breach check", "breach breached leaked leak pwned hacked exposed known haveibeenpwned internet eubrowser"),
                 s("Remembered per site", "suggested password length symbols site settings forget generator"),
                 s(removeLabel(device), "forget delete uninstall"),
             ),

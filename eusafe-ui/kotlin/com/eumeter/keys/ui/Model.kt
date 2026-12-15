@@ -202,6 +202,12 @@ interface LockPlatform {
     /** eusafe › Protect on this device (backups of the family's apps that only the words open); null where it isn't built. */
     val protect: ProtectPlatform? get() = null
 
+    /**
+     * The family app that asks the known-breach service for eusafe on this device ([BreachCarrier]); null where
+     * there is none, and the check is then not offered (eusafe itself has no internet and gets none for it).
+     */
+    val breachCarrier: BreachCarrier? get() = null
+
     companion object { const val CLEAR_SECONDS = DeviceRecord.DEFAULT_CLIP_SECONDS }
 }
 
@@ -834,7 +840,7 @@ class LockModel(
         if (!isFresh()) { fail("Unlock again to export."); return null }
         // a site's password settings hold nothing to export as a row; a made password does (a site may have it).
         // Every kind is a row, archived ones too (marked so in eusafe's own column).
-        return com.eumeter.keys.core.Export.csv(vault.live.filter { it.current.kind != EntryVersion.KIND_SITE }.map { it.current }).toByteArray(Charsets.UTF_8)
+        return com.eumeter.keys.core.Export.csv(vault.live.filter { it.current.kind != EntryVersion.KIND_SITE && it.current.kind != com.eumeter.keys.core.Breach.KIND }.map { it.current }).toByteArray(Charsets.UTF_8)
     }
 
     /** Everything, sealed with [passphrase] (wiped here). The same rule as [exportCsv]. */
@@ -994,6 +1000,21 @@ class LockModel(
         val r = record ?: return@work
         if (y !in com.eumeter.keys.core.Health.OLD_CHOICES) return@work
         val updated = r.copy(healthOldYears = y); platform.saveDevice(updated); record = updated
+    }
+
+    /** The known-breach check (docs/EUSAFE.md §14.9): its switch is this device's, off until the person turns it on. */
+    val breach = BreachCheck(this)
+
+    fun setBreachOn(on: Boolean) = work {
+        val r = record ?: return@work
+        val updated = r.copy(breachOn = on); platform.saveDevice(updated); record = updated
+        if (!on) breach.off()
+    }
+
+    /** A run of the check began here at [at]: kept in this device's record, so a quiet run starts at most once a day. */
+    internal fun breachRan(at: Long) = work {
+        val r = record ?: return@work
+        val updated = r.copy(breachRunAt = at); platform.saveDevice(updated); record = updated
     }
 
     /** A Wi-Fi network read from a QR code, waiting to be opened in a new entry's editor; memory only. */
@@ -1215,6 +1236,7 @@ class LockModel(
         importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null; scannedWifi = null
         confirmedAt = null; freshAt = null
         protect?.locked()
+        breach.locked()
         clearOpened()
         scope.launch {
             mutex.withLock { session?.lock(); session = null }

@@ -6,8 +6,11 @@ import kotlin.math.ln
  * PASSWORD HEALTH (2026-12-14): what the vault's own passwords say about
  * themselves, worked out on the device, in memory, each time it is asked.
  * Nothing here is written anywhere, no password and no hash of one leaves the
- * function that compares them, and nothing is sent: eusafe has no internet,
- * so it cannot say whether a password has leaked (that check is not built).
+ * function that compares them, and nothing is sent: eusafe has no internet.
+ * Whether a password is in known breaches is therefore not worked out here:
+ * that is [Breach] (2026-12-15), which is off until the person switches it
+ * on, is asked through another app, and whose answers the health page shows
+ * beside these.
  *
  * What is looked at: every entry the person keeps ([VaultState.kept]: not
  * archived, not deleted, not a password only made and not yet saved) that

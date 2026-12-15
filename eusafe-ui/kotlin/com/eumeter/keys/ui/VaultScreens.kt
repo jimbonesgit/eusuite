@@ -167,6 +167,8 @@ sealed interface Route {
     class Health(val fromHome: Boolean = true) : Route
     /** How passwords are made per site, as the person last set it there; Forget. */
     class Sites(val fromHome: Boolean = false) : Route
+    /** The known-breach check: what it sends, its switch, Check now. [from]: where Back goes. */
+    class Breach(val from: Route = Settings) : Route
 }
 
 @Composable
@@ -243,7 +245,8 @@ fun OpenVault(model: LockModel) {
         is Route.Import -> ImportPage(model, back = { route = if (r.fromHome) Route.List else Route.Settings })
         Route.Export -> ExportPage(model, back = settings)
         Route.Add -> AddPage(model, back = home, add = { route = Route.Edit(null, it) })
-        is Route.Health -> HealthPage(model, back = if (r.fromHome) home else settings, open = { route = Route.View(it) })
+        is Route.Health -> HealthPage(model, back = if (r.fromHome) home else settings, open = { route = Route.View(it) }, breach = { route = Route.Breach(r) })
+        is Route.Breach -> BreachPage(model, back = { route = r.from })
         is Route.Sites -> SitesPage(model, back = if (r.fromHome) home else settings)
         Route.PlaceCode -> when {
             batch != null -> PlaceBatchScreen(model, batch, done = { hadBatch = false; model.scannedBatch = null; route = Route.Codes },
@@ -346,6 +349,8 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     val hasCodes = all.any { Totp.parse(it.current.totp) != null }
     // PASSWORD HEALTH, worked out here in memory each time the vault changes; a line on home only when it has something to say.
     val health = remember(model.vault, r?.healthOldYears) { com.eumeter.keys.core.Health.report(model.vault, System.currentTimeMillis(), r?.healthOldYears ?: 0) }
+    // what the known-breach check found, read from the vault's own sealed line (nothing is asked for looking)
+    val breached = remember(model.vault) { com.eumeter.keys.core.Breach.report(model.vault).found.size }
 
     // ---- the keyboard ------------------------------------------------------
     val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -455,7 +460,9 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 tags.forEach { t -> FilterChip(selected = t == tag, onClick = { tagChosen = if (t == tag) null else t }, label = { Label(t) }) }
             }
             // The person's own doing, so plain: no count in the accent, and nothing at all when there is nothing to say.
-            if (q.isEmpty() && tag == null && health.anything) NavRow("Password health", health.line) {
+            // …but a password found in a breach is news they could not have had: that one line is in the accent.
+            if (q.isEmpty() && tag == null && (health.anything || breached > 0)) NavRow("Password health", health.line.ifEmpty { null },
+                news = if (breached > 0) "$breached found in known breaches" else null) {
                 model.launch { if (model.confirmSecret()) go(Route.Health()) }
             }
             if (found.isEmpty() && made.isEmpty()) {
@@ -713,7 +720,7 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
         onDispose { if (keys.page === door) keys.page = null }
     }
     Page(c.title.ifBlank { "(no name)" }, onBack = back, actions = {
-        val organised = c.kind != EntryVersion.KIND_MADE && c.kind != EntryVersion.KIND_SITE
+        val organised = organisedKind(c.kind)
         if (!h.deleted && !model.readOnly && organised)
             IconAction(if (c.favourite) Icons.Filled.Star else Icons.Outlined.StarBorder, if (c.favourite) "Favourite: take the star off" else "Make it a favourite",
                 onClick = { model.mark(uid) { it.copy(favourite = !it.favourite) } },
@@ -760,6 +767,8 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
             }
             SelectionContainer { Text(shown.notes) }
         }
+        // what the known-breach check found for the password it has now (nothing when never asked)
+        if (!h.deleted && organisedKind(c.kind)) BreachLine(model, h)
         if (model.platform.hasKeyboard && (shown.user.isNotBlank() || shown.password.isNotBlank()))
             Text("Ctrl+B copies the username · Ctrl+Shift+C the password · Esc goes back", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // how it is organised: its tags, and putting it away

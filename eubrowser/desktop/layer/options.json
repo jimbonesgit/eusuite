@@ -293,6 +293,15 @@
       }
     },
     {
+      "key": "eulock-no-breach",
+      "area": "Passwords",
+      "title": "No known-breach check for eusafe",
+      "says": "eusafe has no internet. If you switch on its known-breach check (in eusafe; it is off there until you do), eubrowser asks the Pwned Passwords service for it: one request per different password, each carrying only the first 5 of the 40 characters of that password's hash, to api.pwnedpasswords.com and nowhere else, with no cookie and nothing naming you. eubrowser never sees a password or what was found. This makes eubrowser never do that: nothing is then asked, and eusafe's check waits.",
+      "prefs": {
+        "eubrowser.eulock.breach": false
+      }
+    },
+    {
       "key": "eulock-keep-own",
       "area": "Passwords",
       "title": "Keep eubrowser's own password saving too",

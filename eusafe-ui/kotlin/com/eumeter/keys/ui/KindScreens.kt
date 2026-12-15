@@ -78,7 +78,7 @@ import java.util.Date
 internal fun tabledKind(id: String): Boolean = Kinds.isTabled(id)
 
 /** Kinds the person organises (a favourite, tags, the archive): everything but what eusafe keeps for itself. */
-internal fun organisedKind(id: String): Boolean = id != EntryVersion.KIND_MADE && id != EntryVersion.KIND_SITE
+internal fun organisedKind(id: String): Boolean = id != EntryVersion.KIND_MADE && id != EntryVersion.KIND_SITE && id != com.eumeter.keys.core.Breach.KIND
 
 /** A kind's icon at its door: Material's own, one each. */
 internal fun kindIcon(id: String): ImageVector = when (id) {
@@ -321,14 +321,16 @@ private fun years(y: Int) = when (y) { 0 -> "Off"; 1 -> "1 year"; else -> "$y ye
  * now from the open vault; nothing of it is written down or sent.
  */
 @Composable
-fun HealthPage(model: LockModel, back: () -> Unit, open: (String) -> Unit) {
+fun HealthPage(model: LockModel, back: () -> Unit, open: (String) -> Unit, breach: () -> Unit = {}) {
     val oldYears = model.record?.healthOldYears ?: 0
     val r = remember(model.vault, oldYears) { Health.report(model.vault, System.currentTimeMillis(), oldYears) }
     val day = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     Page("Password health", onBack = back) {
-        Hint("Worked out on this ${model.platform.deviceWord} from what your vault holds, each time this page opens. Nothing is written down and nothing is sent: " +
-            "eusafe has no internet, so it cannot tell you whether a password has leaked somewhere.")
+        Hint("Reused, weak and old are worked out on this ${model.platform.deviceWord} from what your vault holds, each time this page opens; nothing of that is written down or sent. " +
+            "Whether a password is in known breaches is the one thing that cannot be worked out here: it is asked only if you switch that check on, and says below what it asked and when.")
         Hint("Looked at: ${counted(r.checked, "password", "passwords")} (logins, Wi-Fi, servers and plain passwords that you keep; not archived or deleted ones, not PINs).")
+
+        BreachSection(model, open, breach)
 
         Section(if (r.reused.isEmpty()) "Reused" else "Reused (${r.reusedEntries})")
         if (r.reused.isEmpty()) Hint("None. No two entries have the same password.")

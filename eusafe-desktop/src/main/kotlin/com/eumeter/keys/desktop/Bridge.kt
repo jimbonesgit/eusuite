@@ -90,6 +90,15 @@ data class BridgeSettings(
  *    when the frame being filled AND the page it is in are both https; and
  *    nothing is saved ("formSave") but on the person's yes in the browser's
  *    bar, the security code only when they asked for that too.
+ *  - THE KNOWN-BREACH CHECK (2026-12-15, docs/EUSAFE.md §14.9) turns the
+ *    direction round without opening anything new: eusafe has no internet and
+ *    never connects to anything, so an allowed browser ASKS FOR WORK
+ *    ("breachWork") and is handed, only while the person has the check
+ *    switched on and the vault is open, five-character beginnings of SHA-1
+ *    hashes to fetch from the breach service. It brings back what the service
+ *    said ("breachAnswer"), which is read as hostile text. The browser is
+ *    never told a password, a whole hash, which entry a beginning belongs to,
+ *    or whether anything was found; eusafe never tells it an address to fetch.
  *
  * On Linux any program running as you could talk to it while eusafe is
  * unlocked, just as it could read your keystrokes (docs/EUSAFE.md §2).
@@ -201,6 +210,8 @@ class Bridge(
         val s = settings
         if (op == "status") return ok().put("enabled", s.enabled).put("locked", model.openState() == null)
             .put("paired", s.enabled && known(req)).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest).put("forms", s.forms)
+            // (whether the known-breach check is on is said only to a browser the person allowed: to anyone else the word is not there at all)
+            .also { if (s.enabled && known(req)) it.put("breach", model.breach.on) }
         if (!s.enabled) return err("off")
         if (op == "pair") return pair(req)
         if (!known(req)) return err("not-allowed")
@@ -242,6 +253,8 @@ class Bridge(
             "form" -> form(req, url)
             "formCheck" -> formCheck(req)
             "formSave" -> formSave(req)
+            "breachWork" -> breachWork(req)
+            "breachAnswer" -> breachAnswer(req)
             else -> err("unknown")
         }
     }
@@ -503,6 +516,55 @@ class Bridge(
         return try { ok().put("saved", doSave()) } catch (e: IllegalStateException) { err("read-only") }
     }
 
+    // ---- the known-breach check (docs/EUSAFE.md §14.9; the rules are eusafe-core's Breach) ----------
+
+    /** When an allowed browser last asked for work (ms, this bridge's own run); 0: not yet. For the page's "waiting for eubrowser". */
+    @Volatile var breachAskedAt = 0L; private set
+    /** How long "breachWork" with "wait" is held open for work to come (ms). */
+    @Volatile internal var breachWaitMs: Long = BREACH_WAIT_MS
+
+    /**
+     * The browser asks whether there is anything to fetch. The answer is a job's name and up to [BREACH_BATCH]
+     * beginnings, each exactly five capital hex characters, or "none". With "wait" the question is held up to
+     * [breachWaitMs] for work to come (the person pressing Check now), so that it starts at once and the browser
+     * need not ask every second. Off: "breach-off", at once. Locked: there is no work (and nobody is asked to
+     * unlock for it: nothing here brings eusafe forward).
+     */
+    private fun breachWork(req: JSONObject): JSONObject {
+        if (!model.breach.on) return err("breach-off")
+        breachAskedAt = System.currentTimeMillis()
+        val until = System.nanoTime() + (if (req.optBoolean("wait")) breachWaitMs else 0) * 1_000_000
+        while (true) {
+            val w = model.breach.work(BREACH_BATCH)
+            if (w != null) return ok().put("job", w.job).put("prefixes", JSONArray(w.prefixes))
+            if (System.nanoTime() >= until || !model.breach.on || server == null) return ok().put("none", true)
+            Thread.sleep(250)
+        }
+    }
+
+    /**
+     * What the service said for one beginning ("body": its answer as text), or that it could not be fetched
+     * ("error": why, in words). Only for a beginning of that job that was handed out and is not answered yet;
+     * the reply says "taken" or why not, never what was found.
+     */
+    private fun breachAnswer(req: JSONObject): JSONObject {
+        if (!model.breach.on) return err("breach-off")
+        val job = (req.opt("job") as? String).orEmpty()
+        val prefix = (req.opt("prefix") as? String).orEmpty()
+        if (!com.eumeter.keys.core.Breach.isPrefix(prefix)) return err("not-a-prefix")
+        val body = req.opt("body") as? String
+        if (body == null) {
+            // (the words are the browser's: shown to the person as its words, cut short, letters and plain signs only)
+            val why = (req.opt("error") as? String).orEmpty().filter { it.isLetterOrDigit() || it in " .,:-_()'" }.trim().take(120).ifEmpty { "it could not be fetched" }
+            return if (model.breach.failed(job, prefix, "eubrowser: $why")) ok().put("taken", true) else err("not-asked")
+        }
+        return when (val refused = model.breach.answer(job, prefix, body)) {
+            null -> ok().put("taken", true)
+            com.eumeter.keys.ui.BreachCheck.NO_JOB, com.eumeter.keys.core.Breach.Run.NOT_ASKED -> err(refused)
+            else -> err("not-a-range")
+        }
+    }
+
     private fun rows(list: List<EntryHistory>, matches: Boolean) = JSONArray(list.map { row(it).put("matches", matches) })
 
     private fun row(h: EntryHistory) = JSONObject().put("id", h.uid).put("title", h.current.title.ifBlank { "(untitled)" })
@@ -524,7 +586,14 @@ class Bridge(
     private fun err(what: String) = JSONObject().put("ok", false).put("error", what)
 
     companion object {
-        const val MAX_REQUEST = 64 * 1024
+        /**
+         * The longest request read. 64 KB until 2026-12-15; a range answer carried back for the known-breach check is
+         * up to 256 KB of text ([com.eumeter.keys.core.Breach.MAX_BODY]) before JSON's escapes, hence 384 KB.
+         */
+        const val MAX_REQUEST = 384 * 1024
+        /** The most beginnings handed to a browser at one asking. */
+        const val BREACH_BATCH = 16
+        const val BREACH_WAIT_MS = 25_000L
         /** Connections answered at one time; eubrowser opens one per request and closes it. */
         const val MAX_CONNECTIONS = 32
         const val REQUEST_MS = 10_000L

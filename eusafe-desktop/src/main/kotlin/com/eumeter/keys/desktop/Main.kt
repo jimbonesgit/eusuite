@@ -177,6 +177,23 @@ class DesktopPlatform(
         bridge?.let { BridgeSection(it, quit) }
     }
 
+    /**
+     * The known-breach question is carried by eubrowser, over the bridge it already fills logins by (docs/EUSAFE.md
+     * §14.9): eusafe itself has no internet. No bridge (it could not start): no carrier, and the check is not offered.
+     */
+    override val breachCarrier: com.eumeter.keys.ui.BreachCarrier? get() = bridge?.let { b ->
+        object : com.eumeter.keys.ui.BreachCarrier {
+            override val name = "eubrowser"
+            override val looks = "it is a request like any other from that browser"
+            override val asksWhen = "eubrowser asks for the work within a minute while it is open with \"Fill logins from eusafe\" on, and at once after that."
+            override fun missing(): String? = when {
+                !b.settings.enabled -> "eubrowser cannot reach eusafe: \"Let eubrowser fill and save logins\" is off (Settings › Filling in eubrowser). The check is carried through that same door, so nothing is asked until it is on."
+                b.settings.clients.isEmpty() -> "No eubrowser is allowed here yet. In eubrowser, switch on \"Fill logins from eusafe\" (app menu › eubrowser options) and allow it here when it asks; nothing is asked until then."
+                else -> null
+            }
+        }
+    }
+
     private val clearTimer = Timer("eusafe-clipboard", true)
 
     override fun copy(text: String, sensitive: Boolean, clearSeconds: Int) {

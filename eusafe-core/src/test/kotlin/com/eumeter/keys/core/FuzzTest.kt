@@ -404,6 +404,42 @@ class FuzzTest {
         assertTrue(n >= 4_000)
     }
 
+    // ---- a range answer of the known-breach check (it comes from outside, through another program) ----
+
+    @Test fun aRangeAnswerOfAnyShapeIsRefusedOrReadAndNeverInvents() {
+        val hex = "0123456789ABCDEF"
+        var read = 0
+        val n = Hard.seeds("fuzz/range", 4_000, 2_000) { seed ->
+            val r = Hard.rng(seed)
+            val rows = List(r.nextInt(40)) { (1..35).map { hex[r.nextInt(16)] }.joinToString("") to if (r.nextInt(3) == 0) 0L else r.nextInt(1_000_000).toLong() + 1 }
+            val good = rows.joinToString(if (r.nextBoolean()) "\r\n" else "\n") { "${it.first}:${it.second}" }
+            val text = when (r.nextInt(6)) { 0 -> junk(r, 400); 1 -> good; 2 -> good + junk(r, 20); 3 -> junk(r, 20) + good; else -> mutate(r, good) }
+            val answer = bounded({ text }) { Breach.parseRange(text) }.getOrThrow()      // never throws: an exception here is a failure
+            when (answer) {
+                is Breach.Range.Refused -> assertTrue("a refusal says why", answer.why.isNotBlank())
+                is Breach.Range.Rows -> {
+                    read++
+                    assertTrue(answer.counts.size <= answer.rows && answer.rows <= Breach.MAX_ROWS)
+                    // NOTHING INVENTED: every row it gives is in the text as that row, with that count above 0
+                    val lines = text.split("\n").map { it.removeSuffix("\r") }
+                    for ((suffix, count) in answer.counts) {
+                        assertTrue(suffix.length == 35 && suffix.all { it in hex } && count > 0)
+                        assertTrue("\"$suffix:$count\" is not a line of the text", lines.any { l -> l.substringBefore(':').equals(suffix, ignoreCase = true) && l.substringAfter(':').toLongOrNull() == count })
+                    }
+                    // and what was read is exactly as many lines as the text has
+                    assertEquals(lines.filter { it.isNotEmpty() }.size, answer.rows)
+                }
+            }
+            // a run handed such an answer ends that prefix one way or the other, and never holds a count that was not in it
+            val run = Breach.Run("j", listOf("password"), ByteArray(16), asked = true, random = r)
+            val p = run.take(1).single()
+            bounded({ text }) { run.answer(p, text) }.getOrThrow()
+            assertTrue(run.finished)
+            run.results().values.forEach { res -> assertTrue(res.count == 0L || text.contains(Breach.sha1Hex("password").substring(5), ignoreCase = true)) }
+        }
+        assertTrue("some were read ($read of $n)", read > n / 20)
+    }
+
     @Test fun theWordsAsTypedOfAnyShape() {
         val p = Phrase(ByteArray(32) { 21 })
         val right = p.words().joinToString(" ")

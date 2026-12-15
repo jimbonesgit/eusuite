@@ -668,7 +668,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | One list of everything, by kind, favourites, tags, archive | Built 2026-12-14 (§14.4) | Favourites, tags, a fold per kind, most recently used first (never alphabetical as the way in). |
 | A page for what is remembered per site | Built 2026-12-14 (§14.4) | |
 | Password health: reused, weak, old | Built 2026-12-14 (§14.4) | On the device, no network. |
-| Known-breach check | None: eusafe has no internet | **Jim's call.** It needs a network (the k-anonymity range query sends 5 characters of a hash). Possible only through an app that has internet, asked each time or never. |
+| Known-breach check | Built 2026-12-15 (§14.9), off until switched on; eusafe still has no internet. Desktop: carried by eubrowser, run headless against a stand-in. Phone: carried by eusync, compiled only. The real service was never contacted | The k-anonymity range query: 5 characters of a hash per password leave the device, through a family app that has internet. As it stood: **Jim's call.** It needs a network. Possible only through an app that has internet, asked each time or never. |
 | Files attached to an entry, documents | Built 2026-12-15 (§14.8): add, open, save a copy, replace, remove (kept) and erase for good; desktop run, phone compiled only | Each file sealed in pieces beside the lines, under a key of its own that its entry's line holds. |
 | Bringing passwords in | Built 2026-12-15 (§14.6): 1Password .1pux and CSV, Bitwarden JSON and CSV, Proton Pass ZIP/JSON/CSV, KeePass XML, KeePassXC CSV, Dashlane ZIP, the browsers', LastPass's and NordPass's CSV; a look before the yes; undo as a whole | KeePass .kdbx itself and Bitwarden's encrypted exports are refused in words (§14.6 says why). |
 | Filling logins in the browser and in phone apps | Built (eubrowser; Android autofill) | |
@@ -686,7 +686,8 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 3. Imports from the managers' own files; the recovery sheet. Built 2026-12-15 (§14.6).
 4. Attachments. Built 2026-12-15 (§14.8).
 5. What waits on Jim: Argon2id (built 2026-12-15, §14.5), passkeys,
-   sharing, the breach check, cards and identities filled by eusafe.
+   sharing, the breach check (built 2026-12-15, §14.9), cards and identities
+   filled by eusafe (built 2026-12-15, §14.7).
 
 **Answered by Jim, 2026-12-14: "yes to all, correct. identities also can be in
 eusafe, keep your identity safe you know. keep in mind no real users yet so all
@@ -1767,3 +1768,236 @@ its place so that no program starts); the file choosers likewise.
 - Not fixed: the sweeps compare the file's time as the disk says it with
   this device's clock. A clock set months ahead on one device makes it sweep
   unnamed files early; the adding device puts back what was named.
+
+### 14.9 Added 2026-12-15 — the known-breach check
+
+Jim, 2026-12-14: "yes to all". The row of §14.1 that said "None: eusafe has
+no internet" now reads: built, **and eusafe still has no internet**. Nothing
+in eusafe opens a connection to anything, on either device; no permission
+was added to any app; no network library came in.
+
+**What it tells.** For each password the person keeps: whether it is in the
+published lists of passwords found in breaches, how many times it was seen
+there, when that was asked and of whom. The lists are the Pwned Passwords
+service's (`api.pwnedpasswords.com`).
+
+**The method** (k-anonymity, the service's range query):
+
+```
+h      = SHA-1(password as UTF-8), 40 hex characters, capitals
+prefix = the first 5 characters of h      all that leaves eusafe
+suffix = the other 35                     never leaves
+
+GET https://api.pwnedpasswords.com/range/<prefix>      header: Add-Padding: true
+→ lines of  <suffix>:<count>   every hash the service knows that begins so
+```
+
+eusafe looks for its own suffix among the lines, in memory. `Add-Padding`
+asks the service to add made-up rows with a count of 0 so that every answer
+is about the same size; those rows are left out.
+
+**Who asks, since eusafe cannot.** A family app that has internet already,
+over a door that exists already:
+
+- **Desktop: eubrowser**, over the bridge it fills logins by
+  (`docs/EUSAFE_FORMAT.md` §10). The direction was the question: today
+  eubrowser asks and eusafe answers, and for this eusafe needs eubrowser to
+  fetch. It stays as it was. **eusafe never connects to eubrowser.** An
+  allowed eubrowser asks eusafe "is there anything to fetch?"
+  (`breachWork`, held open up to 25 s so that Check now starts at once) and
+  is handed prefixes; it fetches each and hands back what the service said
+  (`breachAnswer`). Weighed and not taken: eusafe calling eubrowser's family
+  socket (`$XDG_RUNTIME_DIR/eu/eubrowser.sock`) or eusync's. Either would be
+  quicker to build, but it is a door any program of this account can speak
+  to, with no pairing, and it would make eusafe a program that opens
+  connections. The bridge already has the pairing, the token, the size and
+  time bounds and the hardening tests, and a browser is the one program
+  whose ordinary business is an https request to a public host: the request
+  looks like any other of that browser's.
+- **Phone: eusync**, over the family seam (eu-seam), which eusafe and eusync
+  both hold already (`FAMILY_SEAM`, signature-level): eusafe calls eusync's
+  door with `breachRange` and the prefix, eusync answers to eusafe alone
+  (the caller is who Android says it is). eubrowser on the phone is Firefox's
+  Android app with our edits and has no family door; eusync has one and has
+  internet. Built and compiled; **never run on a phone.**
+- **No such app** (no eubrowser allowed on the desktop; no eusync on the
+  phone): the check is not offered, in words, on its own page; what another
+  device found still shows, because the answers travel in the vault.
+
+**Exactly what leaves the device, per different password:** one https
+request to `api.pwnedpasswords.com`, path `/range/` and the 5 characters,
+with the header `Add-Padding: true`. No account, no key, no cookie (none is
+kept and none sent back, tested), no referrer, nothing naming the person,
+eusafe or the entry. From eubrowser it carries the browser's own User-Agent
+and goes by the browser's own network settings (a proxy the person set
+there); it is not written to the browser's cache or history. From eusync it
+carries the User-Agent `range-client/1`, which names no person, phone or
+app. The same password on several entries is one request. The prefixes are
+asked one after another, in a shuffled order, with pauses of 150 to 400 ms.
+
+**Who learns what.**
+
+| | learns | never learns |
+|---|---|---|
+| The service | the prefixes, when each was asked, the internet address they came from; so also roughly how many different passwords the person keeps, and (being asked again a month later) that it is the same set | a password, a whole hash, which of the several hundred hashes under a prefix was meant or whether any was, who the person is beyond that address |
+| The carrier (eubrowser, eusync) | the same prefixes and the answers | a password, a whole hash, which entry a prefix belongs to, whether anything was found (eusafe's reply is only "taken" or "refused") |
+| Anyone on the network path | that this device talked to `api.pwnedpasswords.com` and how much (https; padded answers) | the prefixes |
+| Only eusafe | the passwords, the 35 remaining characters, the result | |
+
+A prefix is one of 16^5 = 1 048 576. Every password there is falls under
+one of them, so a prefix alone names no password; for a password that IS in
+the lists it narrows the service's guess to the several hundred known ones
+under that prefix. That is the method's own limit and is the price of the
+answer.
+
+**No decoy prefixes.** Weighed: mixing in as many made-up prefixes as real
+ones would hide the number of passwords and which half is real, from the
+service and from the carrier. It would not hide the address or the timing,
+and the real half shows itself anyway unless the decoys are the same at
+every run. It doubles the requests to a free public service (by its
+documentation a padded answer is 800 to 1 000 rows, about 40 KB). Not built; Jim's call if he wants it (the decoys would be
+derived from the vault's salt so that they repeat).
+
+**What cannot be promised.** An answer carries no signature. A carrier or
+a service that lies can make a breached password read "not found" or a
+clean one "found". eusafe checks the answer's shape and that it is for a
+prefix it handed out; it cannot check that the lines under it are that
+prefix's lines (`BreachFlowTest.aRightBeginningWithAnotherBeginningsAnswerReadsNotFound`
+pins this). A lie can move a count; it cannot get a password out, make
+eusafe write anything but a count and a date, or stop it. "Not found" has
+never meant safe: the pages say that an answer is the service's word on
+that day.
+
+**Opt-in.** Off by default, per device (`breachOn` in the device's record,
+where only the JSON word `true` is on). Settings › This vault › Known-breach
+check, also reached from Password health: the page states what is sent, to
+whom and who learns what, above the switch. With it on:
+
+- **Check now** asks about every password (the page says how many requests
+  that is before it is pressed);
+- **quietly, by itself**: a password is asked about again no sooner than
+  **30 days** after its last answer; a new or changed one goes with the next
+  quiet run; and a quiet run begins **at most once a day** per device
+  (`breachRunAt` in the device's record), only while the vault is open and
+  the carrier asks. Nothing is shown for a quiet run unless it finds
+  something. Nothing nags: no notification, no badge but the one amber line.
+
+Locked, there is no work: a run holds hashes of the passwords, so it is
+dropped with the keys, and nobody is asked to unlock for it. What a run had
+not yet written is asked again later.
+
+**What is kept.** Sealed in the vault, as one entry of a kind of its own
+(`breach`, uid `breach-results`; `docs/EUSAFE_FORMAT.md` §16): per password,
+how many times it was found and when that was asked, under a salted tag of
+the password (HMAC-SHA-256 with a random salt kept in the same line; no
+plain hash of a password is stored). **A result belongs to a password, not
+to an entry**: an entry shows the result of the password it has now, so the
+moment the password changes nothing is said of it any more, with nothing to
+clean up; the next write drops results no kept password answers to. Because
+it is a line of the vault it reaches every device: a phone with no carrier
+shows what the computer found. "Forget the answers" writes an empty set;
+like every line, the earlier versions stay sealed in the vault's files. One
+line is written per run (about 30 bytes a password before sealing), so a
+vault of 300 passwords grows by some 12 KB at each run that changes
+anything.
+
+**Where it shows.** Password health has "Found in known breaches": the
+entries, each with "Seen 3 861 493 times in known breaches. Asked 14 Dec
+2026 of Pwned Passwords (api.pwnedpasswords.com)", then how many passwords
+were asked about and between which dates, and how many were not. An entry's
+own page says the same of its password (and "Not in known breaches. Asked
+…" when it was asked and not found). Home's Password health row carries one
+line in the accent, "2 found in known breaches", and appears for that alone.
+Amber is used for this and nothing else on these pages: it is news the
+person could not have had. A plain explanation of the method is on the
+check's page, with no link.
+
+**Reading an answer** (`Breach.parseRange`; it comes from outside through
+another program): at most 256 KB and 4 000 lines; each line exactly 35 hex
+characters, a colon, 1 to 10 figures; CR LF or LF between; one line break at
+the end allowed; no empty line, no space, no suffix twice; an empty answer
+is refused. Anything else refuses the whole answer, with the reason, and
+that prefix is said to the person as not answered. Never throws
+(`FuzzTest.aRangeAnswerOfAnyShapeIsRefusedOrReadAndNeverInvents`).
+
+**The carriers cannot be used to fetch anything else.** eusafe never says
+an address, only 5 characters. Each carrier checks those itself (exactly
+five of 0-9 A-F) and puts them after a constant host; anything else is
+refused before any request. No redirect is followed. An answer over 256 KB
+is dropped (unread where its size is said, at the bound where it is not); a
+request has 20 seconds. There is no setting for the host and no mirror. For
+tests alone each carrier has a function that names a stand-in, and it takes
+only `http://127.0.0.1:<port>`: no pref, no environment variable and no
+request reaches it, and all it could ever name is the machine itself.
+
+**Run** (2026-12-15; **the real service was never contacted**, by any test,
+script or hand: every answer was made by a stand-in on 127.0.0.1 from
+hashes worked out on this machine, in the shape the service's documentation
+gives. So the real answer format is taken from that documentation and from
+memory of it, not observed; the first real run is Jim's):
+
+- `:eusafe-core:test`: `BreachTest` 11 tests (SHA-1 against FIPS 180's
+  vectors and three made here with `sha1sum`; the reading of answers, 27
+  refused shapes; one request per different prefix; a carrier can answer only
+  what it was handed, once; what is not brought back is handed out again and
+  then given up; the kept line through a sealed vault, a password changing,
+  two devices; the kept line read with bounds; the tag against the vector in
+  docs/EUSAFE_FORMAT.md) and the range fuzz
+  (4 s of cases from seed 20261214 in the ordinary run: 62 356 in the last,
+  between 51 476 and 82 821 over the runs made). The whole suite:
+  294 tests, none failing.
+- `:eusafe-desktop:test`: `BreachFlowTest` 9 tests over the real socket with
+  the test as the browser and a stand-in range server on 127.0.0.1: off by
+  default and said so; only an allowed browser is handed work or heard; the
+  whole way round (4 requests for 5 passwords, what was said to the browser
+  searched for every password, hash, name and id); quiet runs by a clock the
+  test sets (a day, 30 days); locked; a carrier that lies, floods (a body
+  over the bound, a request over the socket's) or stalls; the lie that cannot
+  be seen; Check now reaching a waiting browser at once; a device with no
+  carrier. Twelve pages drawn off screen and looked at. The whole suite:
+  97 tests, 2 skipped (the two that need a real eubrowser and
+  `EULOCK_E2E=1`), none failing.
+- `eubrowser/desktop/tests/eulock_breach_test.py`: the layer in a headless
+  eubrowser on a copy of the engine, three runs, 28 checks: the one address
+  (compared as text), 23 shapes that give no address, 19 origins the
+  stand-in cannot be, the request's headers, a redirect not followed (the
+  place it points to never asked), an endless answer, one that says it is
+  50 MB, a slow one, a 500, bytes that are no text, exactly 256 KB; the
+  layer's loop against a stand-in eusafe that hands it eleven hostile things
+  beside five real ones; a browser eusafe did not allow and one with the
+  switch off never ask for work. The test's profile sends everything that is
+  not 127.0.0.1 to a proxy that is not there.
+- **The two real halves together**: `BreachFlowTest.aRealEubrowserCarriesTheCheckToTheStandIn`
+  (`EULOCK_E2E=1`): this eusafe, a real headless eubrowser with the layer as
+  it is, the stand-in on 127.0.0.1; the check switched on only once the
+  browser had named the stand-in. 4 requests, the three entries found with
+  their counts. Run once, passed.
+- `:eusync:testDebugUnitTest` `BreachCarryTest` 2 tests (the phone's
+  carrier as plain JVM code against a stand-in on 127.0.0.1: the one address,
+  the refused shapes and origins, each kind of answer, the headers).
+
+**Compiled only, never run:** the phone. `:eusafe:assembleDebug` and
+`:eusync:assembleDebug` build and their unit tests pass. No seam call for
+this was ever made on a phone: not eusafe asking eusync, not eusync's
+`HttpsURLConnection` on Android (its default cookie handling and TLS were
+not exercised there), not the page on a phone's screen. On the phone eusafe
+locks 30 s after it leaves the screen, so a run goes on only while eusafe is
+in front; a long vault's first run may need the screen kept on it.
+
+**Never seen:** the desktop pages in a real window (off-screen pictures
+only); a real eubrowser window with a real eusafe beside it (the end-to-end
+run was headless); the wait of up to a minute before a browser that found
+the check off asks again (the tests switch it on before the first asking).
+
+**Changed on the way:** the bridge's longest request went from 64 KB to
+384 KB (a range answer carried back is up to 256 KB before JSON's escapes);
+`BridgeHostileTest` reads the constant and passes. `status` says `breach`
+to an allowed browser and to no one else. Password health's first paragraph no longer says
+"nothing is sent" of the whole page: it says which part is worked out here
+and that the breach answers are asked only when switched on.
+
+**Not built:** decoy prefixes (above); a self-hosted mirror or any setting
+for the host; a notification when something is found; the check for hidden
+fields that are not the entry's password (PINs, security codes); the
+desktop without eubrowser (eusync's desktop could carry it as the phone's
+does: not built); eubrowser on the phone as a carrier.

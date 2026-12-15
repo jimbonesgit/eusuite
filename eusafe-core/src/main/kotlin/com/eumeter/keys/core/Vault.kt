@@ -195,14 +195,14 @@ class VaultState(
     val live: List<EntryHistory> get() = entries.filter { !it.deleted }
     val bin: List<EntryHistory> get() = entries.filter { it.deleted }
     /** Deleted entries as a person sees them: a forgotten site's settings are not among them ([sites] has its own page). */
-    val binShown: List<EntryHistory> get() = bin.filter { h -> h.versions.none { it.kind == EntryVersion.KIND_SITE } }
+    val binShown: List<EntryHistory> get() = bin.filter { h -> h.versions.none { it.kind == EntryVersion.KIND_SITE || it.kind == Breach.KIND } }
     /**
      * What the person keeps and sees as entries, of every kind ([Kinds]): not [made], not a site's settings,
      * and not what is [archived].
      */
-    val kept: List<EntryHistory> get() = live.filter { it.current.kind != EntryVersion.KIND_MADE && it.current.kind != EntryVersion.KIND_SITE && !it.current.archived }
+    val kept: List<EntryHistory> get() = live.filter { it.current.kind != EntryVersion.KIND_MADE && it.current.kind != EntryVersion.KIND_SITE && it.current.kind != Breach.KIND && !it.current.archived }
     /** Put away by the person: out of the lists and never offered for filling, restorable. Not deleted. */
-    val archived: List<EntryHistory> get() = live.filter { it.current.archived && it.current.kind != EntryVersion.KIND_SITE }
+    val archived: List<EntryHistory> get() = live.filter { it.current.archived && it.current.kind != EntryVersion.KIND_SITE && it.current.kind != Breach.KIND }
     /** Passwords made for a site and not yet a login ([Made]), newest first. */
     val made: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_MADE && !it.current.archived }.sortedByDescending { it.current.at }
     /** THE ONLY ENTRIES EVER OFFERED AT A LOGIN BOX: logins, not archived. No other kind is filled. */
@@ -518,7 +518,7 @@ class VaultSession(
         val exact = HashMap<EntryDraft, EntryVersion>(); val near = HashMap<List<String>, EntryVersion>()
         if (strangers) for (h in state.live) {
             val c = h.current
-            if (c.kind == EntryVersion.KIND_MADE || c.kind == EntryVersion.KIND_SITE || h.uid in targets) continue
+            if (c.kind == EntryVersion.KIND_MADE || c.kind == EntryVersion.KIND_SITE || c.kind == Breach.KIND || h.uid in targets) continue
             val d = EntryDraft.of(c).normalized()
             exact.putIfAbsent(d, c)
             nearKey(d)?.let { near.putIfAbsent(it, c) }

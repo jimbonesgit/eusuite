@@ -96,7 +96,7 @@ class BridgeHostileTest {
         for (s in secrets + names) assertFalse("$what: the answer carries \"$s\": ${answer.take(300)}", answer.contains(s))
     }
 
-    private val ops = listOf("logins", "search", "secret", "check", "save", "suggest", "hold", "held", "keep", "forms", "form", "formCheck", "formSave", "unknown", "")
+    private val ops = listOf("logins", "search", "secret", "check", "save", "suggest", "hold", "held", "keep", "forms", "form", "formCheck", "formSave", "breachWork", "breachAnswer", "unknown", "")
 
     @Test fun aProgramThePersonNeverAllowedGetsNothing() {
         val token = setUp()

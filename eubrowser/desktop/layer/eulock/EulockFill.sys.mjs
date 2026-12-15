@@ -32,6 +32,13 @@
  *     eusafe" (eubrowser.eulock.forms false) or eusafe's own switch.
  *     See "Identities and cards" below and docs/EUSAFE.md §14.7.
  *
+ *   - nothing at all of this: where the person switched on eusafe's
+ *     known-breach check (in eusafe, off by default), this browser fetches
+ *     for eusafe, which has no internet, the range answers that check needs
+ *     and nothing else (EulockBreach.sys.mjs says exactly what, and what
+ *     this browser learns by it). Off with "No known-breach check for
+ *     eusafe" (eubrowser.eulock.breach false). docs/EUSAFE.md §14.9.
+ *
  * And what the person stops seeing: while eusafe's filling is truly in use
  * here (the switch on AND this browser paired with an eusafe that lets it
  * fill), Firefox's own password manager stands down, because two of them at
@@ -42,6 +49,7 @@
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { IDENTITY, CARD } from "resource://eubrowser-eulock/EulockForms.sys.mjs";
+import { start as startBreach } from "resource://eubrowser-eulock/EulockBreach.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -318,7 +326,13 @@ export function init() {
   Services.prefs.addObserver(PREF_KEEP_OWN, () => standDown());
   Services.prefs.addObserver(PREF_FORMS, () => standDown());
   let asked = false;
-  Services.obs.addObserver(() => { if (!asked) { asked = true; refreshStatus(); } }, "browser-delayed-startup-finished");
+  Services.obs.addObserver(() => {
+    if (asked) return;
+    asked = true;
+    refreshStatus();
+    // eusafe's known-breach check: asked for work only with the filling on and this browser one eusafe allowed
+    startBreach((request, ms) => Agent.ask(request, ms), () => isOn() && !!Services.prefs.getStringPref(PREF_TOKEN, "") && Services.prefs.getBoolPref(PREF_PAIRED, false));
+  }, "browser-delayed-startup-finished");
 }
 
 function isOn() { return Services.prefs.getBoolPref(PREF_ON, false); }

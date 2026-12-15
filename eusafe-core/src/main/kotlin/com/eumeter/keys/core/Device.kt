@@ -41,6 +41,11 @@ import javax.crypto.spec.SecretKeySpec
  *  - [fillAsked]: filling in other apps was offered here once (taken or not).
  *  - [healthOldYears]: after how many years without a change Password health
  *    lists a password as old; 0 (the default) = age is not looked at.
+ *  - [breachOn]: the known-breach check is switched on ON THIS DEVICE (off by
+ *    default; [Breach], docs/EUSAFE.md §14.9): this device may hand five
+ *    characters of each password's hash to the family app that asks the service.
+ *  - [breachRunAt]: when a run of that check last began here (ms; 0: never),
+ *    so a quiet run starts no more than once in [Breach.QUIET_GAP_MS].
  */
 data class DeviceRecord(
     val deviceId: String,
@@ -58,6 +63,8 @@ data class DeviceRecord(
     val fails: Int = 0,
     val fillAsked: Boolean = false,
     val healthOldYears: Int = 0,
+    val breachOn: Boolean = false,
+    val breachRunAt: Long = 0,
 ) {
     fun toJson(): String = JSONObject()
         .put("deviceId", deviceId).put("keyId", keyId)
@@ -67,6 +74,7 @@ data class DeviceRecord(
         .put("clipSeconds", clipSeconds).put("recent", org.json.JSONArray(recent))
         .put("pin", pin ?: JSONObject.NULL).put("wordsKept", wordsKept).put("fails", fails).put("fillAsked", fillAsked)
         .put("healthOldYears", healthOldYears)
+        .put("breachOn", breachOn).put("breachRunAt", breachRunAt)
         .toString(2) + "\n"
 
     companion object {
@@ -84,6 +92,8 @@ data class DeviceRecord(
                 // A record from before the words could wait: they were written down at set-up, by definition.
                 o.optBoolean("wordsKept", true), o.optInt("fails", 0).coerceAtLeast(0), o.optBoolean("fillAsked", false),
                 o.optInt("healthOldYears", 0).takeIf { it in Health.OLD_CHOICES } ?: 0,
+                // (only the JSON word true switches it on: a record that says anything else has it off)
+                o.opt("breachOn") == true, o.optLong("breachRunAt", 0).coerceAtLeast(0),
             )
         }.getOrNull()
 

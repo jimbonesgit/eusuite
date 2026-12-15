@@ -88,6 +88,9 @@ import kotlin.coroutines.resume
  * (Until 2026-11-17 the key took either; such a key, if one exists, still
  * opens with the fingerprint and is replaced the next time it is turned on.)
  */
+/** eusync's word for a range answer on the family's door (eusync's BreachCarry.OP). */
+private const val BREACH_OP = "breachRange"
+
 class AndroidPlatform(appContext: Context) : LockPlatform {
     private val ctx: Context = appContext.applicationContext
 
@@ -517,6 +520,48 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
         }
     }
     override fun clearOpened() { openDir.deleteRecursively() }
+
+    // ---- the known-breach check: carried by eusync (docs/EUSAFE.md §14.9) -------------
+
+    /**
+     * Whether the eusync on this phone answers `breachRange` (asked off the main thread by [breachLoop], and only
+     * while the check is on); null: not asked yet.
+     */
+    @Volatile private var eusyncCarries: Boolean? = null
+
+    /**
+     * eusafe has no internet on the phone either. eusync has, and is asked over the family's door (eu-seam), which
+     * both hold already: no permission is added anywhere. No eusync on this phone: no carrier, and the check is not
+     * offered here (what a computer found still shows).
+     */
+    override val breachCarrier: com.eumeter.keys.ui.BreachCarrier? get() =
+        if (!com.eumeter.seam.EuSeam.installed(ctx, com.eumeter.common.EuApps.EUSYNC)) null else object : com.eumeter.keys.ui.BreachCarrier {
+            override val name = "eusync"
+            override val looks = "it says of itself only \"range-client/1\""
+            override val asksWhen = "eusync is asked while eusafe is open and unlocked on this phone."
+            override fun missing(): String? = if (eusyncCarries == false) "The eusync on this phone does not carry this yet (it is from before the check, or cannot be reached): nothing is asked until it does." else null
+        }
+
+    /**
+     * While the check is on and the vault open: takes work from the model, asks eusync for each beginning and hands
+     * the answer back. eusync is told five characters at a time and nothing else. Runs for as long as the process does.
+     */
+    suspend fun breachLoop(model: com.eumeter.keys.ui.LockModel) {
+        while (true) {
+            if (!model.breach.on || !model.isOpen || !com.eumeter.seam.EuSeam.installed(ctx, com.eumeter.common.EuApps.EUSYNC)) { kotlinx.coroutines.delay(5_000); continue }
+            val carries = com.eumeter.seam.EuSeam.offers(ctx, com.eumeter.common.EuApps.EUSYNC, BREACH_OP)
+            eusyncCarries = carries
+            val w = if (carries) model.breach.work(8) else null
+            if (w == null) { kotlinx.coroutines.delay(5_000); continue }
+            for (p in w.prefixes) {
+                val b = com.eumeter.seam.EuSeam.call(ctx, com.eumeter.common.EuApps.EUSYNC, BREACH_OP, p, timeoutMs = 30_000)
+                val body = b?.getString("body")
+                if (b != null && b.getBoolean("ok") && body != null) model.breach.answer(w.job, p, body)
+                else model.breach.failed(w.job, p, "eusync: " + (b?.getString("why")?.take(120) ?: "it did not answer"))
+                kotlinx.coroutines.delay(150L + java.util.Random().nextInt(250))
+            }
+        }
+    }
 
     // ---- filling in other apps -----------------------------------------------------
 

@@ -128,7 +128,10 @@ object Held {
     fun attach(activity: MainActivity): LockModel {
         val p = platform ?: AndroidPlatform(activity.applicationContext).also { platform = it }
         p.activity = activity
-        val m = model ?: LockModel(p, MainScope(), clock = SystemClock::elapsedRealtime).also { model = it; it.start() }
+        val m = model ?: LockModel(p, MainScope(), clock = SystemClock::elapsedRealtime).also { model = it; it.start()
+            // the known-breach check's errands to eusync: nothing is asked unless the person switched the check on
+            it.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { p.breachLoop(it) } }
+        }
         p.errand = { m.expectBack() }
         p.problem = { m.fail(it) }
         return m

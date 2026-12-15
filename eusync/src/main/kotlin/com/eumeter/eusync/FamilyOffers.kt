@@ -12,13 +12,18 @@ import com.eumeter.seam.EuOffers
  *    appears only when it would do something. Nothing to call: it is a
  *    statement in hello, and each app's own switch stays off until its
  *    person turns it on.
+ *  - `breachRange` — to eusafe alone: what the known-breach service says for
+ *    five characters of a hash ([BreachCarry], docs/EUSAFE.md §14.9). eusafe
+ *    has no internet; it asks only where its person switched that check on
+ *    (off by default, in eusafe). eusync fetches that one address and nothing
+ *    else, keeps nothing, and learns no password and no result.
  */
 class FamilyOffers : EuOffers {
     override fun offers(ctx: Context): List<String> {
         val carrying = runCatching {
             EusyncStore.get(ctx).rooms().any { it.kind == "main" && it.mirrored }
         }.getOrDefault(false)
-        return (if (carrying) listOf(CARRIER) else emptyList()) + com.eumeter.seam.EuSwitches.OPS + nearbyOffers(ctx)
+        return (if (carrying) listOf(CARRIER) else emptyList()) + com.eumeter.seam.EuSwitches.OPS + nearbyOffers(ctx) + BreachCarry.OP
     }
 
     /** Nearby (the device link, docs/DEVICE_LINK.md): "nearby" while on, and "nearby.<ch>" per channel on here. */
@@ -77,6 +82,12 @@ class FamilyOffers : EuOffers {
      */
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
         if (method == com.eumeter.common.LinkFamily.STATUS || method == com.eumeter.common.LinkFamily.SEND) return nearby(ctx, method, arg, extras, caller)
+        if (method == BreachCarry.OP) {
+            // eusafe alone (the caller is who Android says it is), and only for five capital hex characters: absent to all else
+            if (caller != com.eumeter.common.EuApps.EUSAFE.androidPackage || !BreachCarry.isPrefix(arg)) return null
+            val a = BreachCarry.fetch(arg)
+            return Bundle().apply { putBoolean("ok", a.body != null); a.body?.let { putString("body", it) }; a.why?.let { putString("why", it) } }
+        }
         if (method !in com.eumeter.seam.EuSwitches.OPS) return null
         val store = EusyncStore.get(ctx)
         return com.eumeter.seam.EuSwitches.answer(method, arg, caller,

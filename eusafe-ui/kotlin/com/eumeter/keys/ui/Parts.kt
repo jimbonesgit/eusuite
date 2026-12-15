@@ -48,10 +48,16 @@ import androidx.compose.ui.unit.dp
 
 /** A row that leads to a page (the family's EuNavRow): label, what is behind it, the arrow. */
 @Composable
-fun NavRow(label: String, about: String? = null, onClick: () -> Unit) {
+fun NavRow(label: String, about: String? = null, onClick: () -> Unit) = NavRow(label, about, null, onClick)
+
+/** The same row with a line of [news] under its label. */
+@Composable
+fun NavRow(label: String, about: String?, news: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            // [news]: something the person could not have known (a password found in a breach), in the accent; never their own doing
+            if (news != null) Text(news, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))

@@ -239,7 +239,9 @@ and the two differ), in the device's private storage (`~/.config/eusafe/`,
 mode 0600 in a 0700 folder, on the desktop). JSON: `deviceId`, `keyId`,
 `folderRef`, `folderLabel`, `quick`, `pin`, `lockMinutes`, `clipSeconds`,
 `recent` (ids of entries last opened), `wordsKept`, `fails`, `quickOffered`,
-`clipTold`, `fillAsked`, `healthOldYears`. None of it is needed to recover.
+`clipTold`, `fillAsked`, `healthOldYears`, `breachOn` (the known-breach check
+is on for this device: only the JSON word `true` is on), `breachRunAt` (when
+a run of it last began here, ms; §16). None of it is needed to recover.
 
 The words are never stored. What may be stored is the 32 bytes wrapped for
 this device by a typed secret, in `quick` (desktop: a passphrase) or `pin`
@@ -363,7 +365,8 @@ A Unix socket, `$XDG_RUNTIME_DIR/eusafe/agent.sock` (mode 0600 in a folder
 made 0700; nothing listens if the folder cannot be closed to other accounts,
 and the other end must run as this account). One request and one answer per
 connection, each one line of JSON. A request has 10 seconds to arrive, may be
-64 KB, and 32 are served at once.
+384 KB (64 KB until 2026-12-15: a range answer of §16 carried back is up to
+256 KB of text before JSON's escapes), and 32 are served at once.
 
 `{"op":"show"}` and `{"op":"status"}` are answered to anyone who can reach
 the socket (status says: on or off, locked or not, whether the token is an
@@ -389,6 +392,16 @@ is dropped, at most 40 are read, a value is cut to 400 characters.
 | `form` `{url, top, id, fields: [names], present?: [names]}` | `kind`, `values: {name: {v, alt: [other shapes]}}` for the names in `fields` only. `present` names boxes the form has but that are not to be filled; they shape the answer (one street line or two) and get no value. A card: `not-https` unless both addresses are https. An id that is not a kept identity or card: `no-such-entry`. |
 | `formCheck` `{url, kind, values: {name: text}}` | One of `nothing` (too little, or a card number that fails its check digit), `known`, `new`, or `update` (the entry's title) with `id` and `changes` (field names). Never a value. |
 | `formSave` `{url, kind, values, into?, fresh?, code?}` | `saved`: `added`, `updated`, `known` or `nothing`; `queued` when locked (saved at the next unlock). `cc-csc` is kept only with `"code":true`. `into` names the entry to update; `fresh` makes a new identity where one of that name exists. |
+
+The known-breach check (2026-12-15; §16; docs/EUSAFE.md §14.9). Both need
+the token. `status` answers `"breach"` (true while the check is on) to an allowed
+browser, and leaves the word out for anyone else. eusafe never names an address: the browser builds it from its
+own constant host and the five characters, and refuses anything else.
+
+| Request | Answer |
+|---|---|
+| `breachWork` `{wait?: true}` | `job` (text) and `prefixes`: up to 16 texts of exactly five characters 0-9 A-F, to fetch now; or `"none":true`. With `wait` the question is held up to 25 s for work to come. `breach-off` (an error, at once) while the check is off. Locked: `none`, and eusafe is not brought forward. A prefix handed out and not answered within 90 s is handed out again, three times in all. |
+| `breachAnswer` `{job, prefix, body}` or `{job, prefix, error}` | `"taken":true`, or an error: `no-such-job` (the run ended or the vault locked), `not-a-prefix`, `not-asked` (not handed out, or answered already), `not-a-range` (`body` was not a range answer as §16 reads one: that prefix is then given up). `body` is the service's answer as text; without it the prefix counts as not fetched, `error` being why, in the browser's words. The reply never says what was found. |
 
 ## 11. Where a password may go
 
@@ -616,6 +629,16 @@ has since been done.
     far down). Change, if wanted: eusafe's own window confirms a card's first
     fill on a site; the security code only ever copied, never filled.
 
+13. **The known-breach check (2026-12-15): an answer is believed** (§16;
+    docs/EUSAFE.md §14.9). A range answer carries no signature, so the
+    carrier (eubrowser, eusync) or the service can make a password read
+    "not found" or "found"; eusafe checks only the answer's shape and that
+    it was asked for. The service and the carrier also learn the five
+    characters each password's hash begins with, their number and the times.
+    Change, if wanted: decoy prefixes derived from the vault's salt (hides
+    the number and which are real, at twice the requests); a second service
+    asked for the same prefixes would only double what is learned.
+
 ## 15. Files kept with entries
 
 Added 2026-12-15 (docs/EUSAFE.md §14.8 has the reasons). A file kept with an
@@ -760,3 +783,62 @@ is still there, and can be restored.
 Limits, as written by eusafe (a reader need not hold them): a file at most
 100 MiB; an entry at most 50 files; a vault's kept files at most 1 GiB
 together.
+
+## 16. The known-breach check
+
+Nothing here is needed to read a vault. It is written down so that another
+implementation shows the same answers, and so that what leaves a device is
+stated in one place (the flow and who learns what: docs/EUSAFE.md §14.9).
+
+**The question.** For a password, `h` = SHA-1 of its UTF-8 bytes (as stored:
+no trimming, no normalising), written as 40 capital hex characters. The first
+5 are the prefix, the other 35 the suffix. Vectors:
+
+| password | SHA-1 |
+|---|---|
+| (empty; never asked) | `DA39A3EE5E6B4B0D3255BFEF95601890AFD80709` |
+| `password` | `5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8` |
+| `correct horse battery staple` | `ABF7AAD6438836DBE526AA231ABDE2D0EEF74D42` |
+| `pässwörd✓` | `A5065DBEC31B78BF7AF7872C3458859762076CBB` |
+
+The request, made by the carrier and never by eusafe:
+`GET https://api.pwnedpasswords.com/range/<prefix>` with `Add-Padding: true`.
+
+**The answer, as eusafe reads it** (stricter than the service needs; the
+service's own shape was taken from its documentation and never observed from
+here): at most 262 144 characters; lines of exactly 35 hex characters (small
+letters are taken as capitals), `:`, 1 to 10 decimal figures; lines separated
+by CR LF or LF; one line break after the last line allowed; at least one
+line, at most 4 000; no suffix twice. A count of 0 is padding and is left
+out. Anything else refuses the whole answer. The password was found `count`
+times when its suffix is a line with a count above 0, and 0 times otherwise.
+
+**What is kept.** One entry, uid `breach-results`, `kind` `breach`, an
+ordinary sealed line (§3, §5) with three `fields`:
+
+```
+salt     32 small hex characters: 16 random bytes, made at the first write, kept after
+results  "<tag>:<count>:<seconds>" joined by single spaces
+source   "Pwned Passwords (api.pwnedpasswords.com)"      (not hidden)
+
+tag     = the first 8 bytes of HMAC-SHA-256(key = the salt's 16 bytes, message = the password's UTF-8 bytes), 16 small hex characters
+count   = how many times the service said it had seen that password (0: not found), 1 to 10 figures
+seconds = when that was asked, Unix time
+```
+
+Vector: salt `01080f161d242b323940474e555c636a`, password `password`: tag
+`fda46cdfdf5ce529` (made with another implementation).
+
+A result belongs to a password, not to an entry. An entry shows the result
+whose tag is the tag of the password it has now; none, when there is none.
+A writer drops every result whose tag is the tag of no kept entry's password
+(not archived, not deleted, not kind `made`, `site` or `breach`), and writes
+nothing when nothing would change. Two devices writing at once: the newest
+version of the entry wins whole, as for every entry; what the other had is
+asked again. A reader passes over anything in `results` that is not such a
+triple and reads at most 20 000. The entry is listed nowhere among the
+person's entries, is not in the CSV export, is carried by a sealed export,
+and is printed by Recover.java as it prints any entry (its two hidden fields
+as they are: tags, counts and dates, no password and no hash of one).
+An eusafe from before 2026-12-15 shows it among "other" entries, as it shows
+any kind it does not know, and keeps it through an edit.
