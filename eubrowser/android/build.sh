@@ -33,7 +33,8 @@ if [ "$ENGINE" = 1 ] || [ ! -f "$FX/obj/config.status.json" ]; then
   ./mach build
 fi
 # Unsigned from Gradle (its default is the debug key); signed below.
-./mach gradle fenix:assembleRelease -PdisableDebugSigning
+# Nothing stays in memory afterwards (2026-12-15: the daemon this left held 9 GB for hours beside an install).
+./mach gradle --no-daemon fenix:assembleRelease -PdisableDebugSigning
 
 APK_DIR="$FX/obj/gradle/build/mobile/android/fenix/app/outputs/apk/release"
 UNSIGNED=$(ls "$APK_DIR"/*arm64-v8a*unsigned*.apk 2>/dev/null | head -1 || true)

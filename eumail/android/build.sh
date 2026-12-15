@@ -35,7 +35,8 @@ export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 KEPT=()
 [ -n "${EUMAIL_KEPT_SNAPSHOTS:-}" ] && KEPT=(--init-script "$HERE/kept-snapshots.init.gradle")
 # shellcheck disable=SC2086
-( cd "$SRC" && ./gradlew "${KEPT[@]}" ${EUMAIL_GRADLE_ARGS:-} :app-thunderbird:assembleFossRelease )
+# Nothing stays in memory afterwards (2026-12-15: the daemon this left held 9 GB for hours beside an install).
+( cd "$SRC" && ./gradlew --no-daemon "${KEPT[@]}" ${EUMAIL_GRADLE_ARGS:-} :app-thunderbird:assembleFossRelease )
 APK_DIR="$SRC/app-thunderbird/build/outputs/apk/foss/release"
 UNSIGNED=$(ls "$APK_DIR"/*.apk 2>/dev/null | head -1 || true)
 [ -n "$UNSIGNED" ] || { echo "no foss release apk under $APK_DIR" >&2; exit 1; }

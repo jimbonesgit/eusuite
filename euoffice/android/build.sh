@@ -129,7 +129,8 @@ make -j "$JOBS"
 cd "$TREE/android"
 # Gradle finds the SDK by ANDROID_HOME (or a local.properties we do not write into upstream's tree).
 export ANDROID_HOME="$SDK"
-./gradlew --no-configuration-cache :app:assembleRelease
+# Nothing stays in memory afterwards (2026-12-15: the daemon this left held 9 GB for hours beside an install).
+./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
 APK_DIR="$(cd "$TREE/android" && pwd)/build/app/outputs/apk/release"
 UNSIGNED=$(ls "$APK_DIR"/*"$ABI"*release*.apk "$APK_DIR"/*release*.apk 2>/dev/null | head -1 || true)
 [ -n "$UNSIGNED" ] || { echo "no release apk under $APK_DIR" >&2; exit 1; }
