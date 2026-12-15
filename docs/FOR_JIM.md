@@ -152,13 +152,11 @@ no real site ever registered with). Yours to say:
    eusafe for every sign-in too?
 4. A second passkey for the same account on a site: keep both (now) or replace the older?
 
-**B15. Sharing: built 15 December (b96f7f74, 5ff67305, 5e6693c1), never seen in a window.** Three words wanted:
-1. "Members can add and remove people" was NOT built: it can only be made sound as "members propose, the
-   owner's device confirms at its next sync", and until then a removed member could still be handed new
-   entries. Leave owner-only, or build that version?
-2. On the phone, eusafe lets eusync see its shared-collections folder as soon as you have added a person, with
-   no switch (so a first offer can arrive). Fine, or a switch?
-3. When there is exactly one shared room with a person, should eusafe pick it by itself?
+**B15. Sharing: built 15 December (b96f7f74, 5ff67305, 5e6693c1, ce6009b8), never seen in a window.**
+Nothing to answer; your words of the day are in: membership stays with the owner; eusync carries what you
+share only after a yes to a plain prompt (also a switch on Sharing, per device); the room is proposed with the
+other rooms, a new room and "as a file" beside it, never picked silently. Look at these first when you
+install: the prompt and the room sheet were pressed by nobody.
 
 As you asked: Share MOVES the entry and it stays in the list, search and filling where it was, marked "Shared
 with ..."; nothing shows under Deleted; Stop sharing brings it back as yours. Between two people with eusync a
