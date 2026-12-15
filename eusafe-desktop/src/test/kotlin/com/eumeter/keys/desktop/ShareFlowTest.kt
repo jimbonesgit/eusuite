@@ -114,7 +114,8 @@ class ShareFlowTest {
         val cid = now(a.model) { it.shareEntry(uid, listOf(ben)) }
         val shared = a.model.vault.kept.single { it.share == cid }
         assertEquals("first-pw", shared.current.password)
-        assertNull("the vault's own copy went to Deleted", a.model.vault.kept.firstOrNull { it.uid == uid })
+        assertNull(a.model.vault.kept.firstOrNull { it.uid == uid })
+        assertTrue("its old line is the shared entry's history, not a deleted entry", a.model.vault.binShown.isEmpty() && a.model.vault.before(shared)?.uid == uid)
         draw("ada-collection") { CollectionPage(a.model, cid, back = {}, go = {}) }
         draw("ada-entry") { EntryScreen(a.model, shared.uid, back = {}, edit = {}, share = {}) }
         draw("ada-shared-entry") { ShareEntryPage(a.model, shared.uid, back = {}, go = {}) }
@@ -150,6 +151,66 @@ class ShareFlowTest {
         // the people and the collections are not entries: not on home, not in a CSV
         assertTrue(a.model.vault.kept.all { it.current.kind == "login" })
         assertFalse(String(a.model.exportCsv() ?: ByteArray(0)).contains("Agreement key"))
+    }
+
+    /** eusync's part between two people, stood in for: the collection files of one room's folder, both ways, lines joined. */
+    private fun carryRoom(tag: String, x: Opened, y: Opened) {
+        for ((from, to) in listOf(x to y, y to x)) File(from.data, "carry/with/$tag").listFiles()?.filter { it.isDirectory }?.forEach { d ->
+            d.listFiles()?.filter { it.isFile && !it.name.startsWith(".") }?.forEach { f ->
+                val dst = File(to.data, "carry/with/$tag/${d.name}/${f.name}").also { it.parentFile.mkdirs() }
+                val lines = LinkedHashSet<String>()
+                if (dst.isFile) lines += dst.readLines().filter { it.isNotBlank() }
+                lines += f.readLines().filter { it.isNotBlank() }
+                dst.writeText(lines.joinToString("\n", postfix = "\n"))
+            }
+        }
+    }
+
+    @Test fun aCollectionArrivesByItselfThroughARoomEusyncCarries() {
+        val a = opened("ada-r", eusync = true); val b = opened("ben-r", eusync = true)
+        now(a.model) { it.setMyName("Ada") }; now(b.model) { it.setMyName("Ben") }
+        val ben = PersonCode.parse(b.model.myCode())!!
+        val benUid = now(a.model) { it.addPerson(ben, "words") }
+        now(b.model) { it.addPerson(PersonCode.parse(a.model.myCode())!!, "words") }
+        // before eusync has named a room: the person's page says so, and there is nothing to choose
+        assertTrue(a.model.rooms().isEmpty())
+        draw("ada-person-no-room") { PersonPage(a.model, benUid, back = {}) }
+        val tag = "00112233445566778899aabb"
+        for (o in listOf(a, b)) File(o.data, "carry/with/$tag").also { it.mkdirs() }.resolve("room.json").writeText("""{"name":"Flat 3"}""")
+        assertEquals(listOf("Flat 3"), a.model.rooms().map { it.name })
+        draw("ada-person-rooms") { PersonPage(a.model, benUid, back = {}) }
+        now(a.model) { it.setRoom(benUid, tag) }
+        assertEquals(tag, a.model.roomOf(ben))
+        draw("ada-person-room-chosen") { PersonPage(a.model, benUid, back = {}) }
+        // Share: no file is made or handed over
+        val uid = runBlocking { a.model.saveNow(null, EntryDraft(title = "Alarm", user = "flat3", password = "first-code", urls = listOf("https://alarm.example.org"))) }!!
+        val cid = now(a.model) { it.shareEntry(uid, listOf(ben)) }
+        assertEquals(listOf("Flat 3"), a.model.roomsCarrying(cid))
+        draw("ada-collection-by-room") { CollectionPage(a.model, cid, back = {}, go = {}) }
+        // the entry is where it was on Ada's home, and nothing shows as deleted
+        assertEquals(listOf("Alarm"), a.model.vault.kept.map { it.current.title })
+        assertTrue(a.model.vault.binShown.isEmpty())
+        draw("ada-home-shared") { HomeScreen(a.model, open = {}, add = {}, settings = {}) }
+        val shared = a.model.vault.kept.single()
+        draw("ada-entry-before-fold") { EntryScreen(a.model, shared.uid, back = {}, edit = {}, share = {}) }
+        carryRoom(tag, a, b)
+        // Ben did nothing but look: the offer is news on his home
+        b.model.refresh(); waitFor("the offer") { b.model.vault.offered.size == 1 }
+        draw("ben-home-offer-by-room") { HomeScreen(b.model, open = {}, add = {}, settings = {}) }
+        now(b.model) { it.acceptShare(cid) }
+        val got = b.model.vault.kept.single()
+        assertEquals("first-code", got.current.password)
+        assertEquals(listOf("Flat 3"), b.model.roomsCarrying(cid))
+        draw("ben-collection-by-room") { CollectionPage(b.model, cid, back = {}, go = {}) }
+        // his change comes back the same way
+        runBlocking { b.model.saveNow(got.uid, EntryDraft(title = "Alarm", user = "flat3", password = "bens-code", urls = listOf("https://alarm.example.org"))) }
+        carryRoom(tag, a, b)
+        a.model.refresh(); waitFor("ben's change") { a.model.vault.entry(shared.uid)?.current?.password == "bens-code" }
+        // Ada stops sharing: the entry is hers alone, the one it always was
+        now(a.model) { it.stopSharing(cid) }
+        val back = a.model.vault.kept.single()
+        assertEquals(uid, back.uid); assertEquals("bens-code", back.current.password); assertNull(back.share)
+        assertTrue(a.model.vault.binShown.isEmpty())
     }
 
     @Test fun aSealedPageForSomeoneWithoutEusafe() {

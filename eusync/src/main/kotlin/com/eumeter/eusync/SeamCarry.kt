@@ -35,11 +35,20 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
     override fun delete(relpath: String) { EuSeam.call(ctx, app, "carryDelete", relpath, timeoutMs = 5_000) }
 
     companion object {
+        /** eusafe's whole carry folder, when eusafe is here and its door is open; null otherwise. */
+        fun eusafe(ctx: Context): LocalTree? =
+            if (EuSeam.offers(ctx, EuApps.EUSAFE, "carryList")) PortTree(SeamCarryPort(ctx, EuApps.EUSAFE)) else null
+
         /** Every family app on this phone whose carry is switched on, as one tree; absent apps' files kept in eusync's own folder. */
         fun suite(ctx: Context, elsewhere: LocalTree): SuiteTree {
             val parts = EuApps.ALL.filter { it != EuApps.EUSYNC && it.androidPackage != null }
                 .filter { EuSeam.offers(ctx, it, "carryList") }
-                .associate { it.carryName to (PortTree(SeamCarryPort(ctx, it)) as LocalTree) }   // carryName: a renamed app's files stay where they were carried
+                .associate {
+                    val tree: LocalTree = PortTree(SeamCarryPort(ctx, it))
+                    // carryName: a renamed app's files stay where they were carried. What eusafe keeps for single
+                    // shared rooms goes to those rooms, never with the record (eusync-core PeoplePass).
+                    it.carryName to (if (it == EuApps.EUSAFE) com.eumeter.eusync.core.PeoplePass.own(tree) else tree)
+                }
             return SuiteTree(parts, elsewhere)
         }
     }

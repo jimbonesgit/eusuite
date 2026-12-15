@@ -72,6 +72,8 @@ class PhoneFlowTest {
         /** eusync is on the stand-in phone (its carry folder is then the stand-in computer's: data/carry). */
         var eusync = false
         override val eusyncHere: Boolean get() = eusync
+        val dataDir = data
+        override fun roomsDir(): File? = if (eusync) File(dataDir, "carry/with").also { it.mkdirs() } else null
 
         override suspend fun enrolQuick(entropy: ByteArray, deviceId: String, secret: CharArray?): JSONObject? {
             prompts++

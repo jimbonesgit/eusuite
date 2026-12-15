@@ -161,6 +161,8 @@ class DesktopPlatform(
      */
     override val eusyncHere: Boolean get() = File(configDir.absoluteFile.parentFile, "eusync").isDirectory
 
+    override fun roomsDir(): File? = if (eusyncHere) File(dataDir, "carry/with").also { privateDir(File(dataDir, "carry")); it.mkdirs() } else null
+
     override fun openFolder(ref: String): VaultFolder? {
         if (ref == com.eumeter.keys.ui.LockModel.EUSYNC_REF) return com.eumeter.keys.core.CarryFolder(File(dataDir, "carry").also { privateDir(it) })
         val picked = File(ref)

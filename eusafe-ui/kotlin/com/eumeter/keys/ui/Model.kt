@@ -106,6 +106,12 @@ interface LockPlatform {
      */
     val eusyncHere: Boolean get() = false
 
+    /** `with/` in eusafe's own carry folder, where eusync says which shared rooms it carries and takes collections to them ([VaultSession.roomsDir]); null without eusync. */
+    fun roomsDir(): java.io.File? = null
+
+    /** Told whenever the open vault is read: whether it keeps any person (the phone opens `with/` to eusync while it does). */
+    fun peopleKept(any: Boolean) {}
+
     /** Wrap the phrase's bytes for quick unlock; null if cancelled or impossible. */
     suspend fun enrolQuick(entropy: ByteArray, deviceId: String, secret: CharArray?): JSONObject?
     /** The phrase's bytes, or null (cancelled, wrong passphrase, key reset). */
@@ -461,7 +467,7 @@ class LockModel(
             parked = null
             val keys = VaultKeys.of(e)
             protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(p))
-            val s = VaultSession(keys, deviceId, platform.localFolder(), null)
+            val s = VaultSession(keys, deviceId, platform.localFolder(), null).also { it.roomsDir = platform.roomsDir() }
             s.refresh()
             val canFinger = !platform.quickNeedsSecret && platform.quickAvailable()
             var r = DeviceRecord(deviceId, keys.keyId, quickOffered = canFinger, wordsKept = false).withTyped(typed)
@@ -557,7 +563,7 @@ class LockModel(
         if (folderRef.isNotEmpty() && folder == null) {
             keys.wipe(); fail("That folder can't be reached. Choose it again."); return@work
         }
-        val s = VaultSession(keys, deviceId, platform.localFolder(), folder)
+        val s = VaultSession(keys, deviceId, platform.localFolder(), folder).also { it.roomsDir = platform.roomsDir() }
         s.refresh()
         if (s.folderStatus is VaultSession.FolderStatus.OtherVault) {
             s.lock()
@@ -694,7 +700,7 @@ class LockModel(
         val deviceId = DeviceRecord.newDeviceId()
         val keys = VaultKeys.of(p)
         protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(p))
-        val s = VaultSession(keys, deviceId, local, null)
+        val s = VaultSession(keys, deviceId, local, null).also { it.roomsDir = platform.roomsDir() }
         s.refresh()
         val r = DeviceRecord(deviceId, keys.keyId, quickOffered = platform.quickAvailable())
         platform.saveDevice(r)
@@ -749,7 +755,7 @@ class LockModel(
         pk?.let { protect?.opened(it) }
         if (keys.keyId != r.keyId) { keys.wipe(); typed?.wipe(); fail("That opens a different vault."); return }
         val folder = r.folderRef.takeIf { it.isNotEmpty() }?.let { platform.openFolder(it) }
-        val s = VaultSession(keys, r.deviceId, platform.localFolder(), folder)
+        val s = VaultSession(keys, r.deviceId, platform.localFolder(), folder).also { it.roomsDir = platform.roomsDir() }
         s.refresh()
         if (folder == null && r.folderRef.isNotEmpty()) {
             fail("Your backup folder can't be reached right now; changes wait on this ${platform.deviceWord}.")
@@ -1075,6 +1081,13 @@ class LockModel(
     /** The name this vault's owner knows a member by: their own name for them, else what the member calls themselves, else three of their words. */
     fun nameOf(p: com.eumeter.keys.core.Person): String =
         if (p.eKey == myKey()) "You" else people().firstOrNull { it.second.eKey == p.eKey }?.first?.current?.title?.takeIf { it.isNotBlank() } ?: p.name.ifBlank { p.words.take(3).joinToString(" ") }
+
+    /** The shared rooms eusync carries on this device, the room chosen for a person, and through which a collection goes now. */
+    fun rooms(): List<VaultSession.Room> = session?.rooms().orEmpty()
+    fun roomOf(p: com.eumeter.keys.core.Person): String = session?.roomOf(p.eKey).orEmpty()
+    fun roomsCarrying(cid: String): List<String> = session?.roomsCarrying(cid).orEmpty()
+    /** The longest line of the vault in bytes when it is over what the phone's door to eusync hands (512 KB); 0 otherwise. */
+    fun tooLongForEusync(): Int = if (!withEusync) 0 else runCatching { platform.openFolder(EUSYNC_REF)?.let { com.eumeter.keys.core.CarryFolder.longestLine(it) } ?: 0 }.getOrDefault(0).takeIf { it > com.eumeter.keys.core.CarryFolder.DOOR } ?: 0
 
     /** A collection's lines as a file to hand over (sealed: only its members open it). */
     fun exportShare(cid: String): ByteArray? = try { session?.exportShare(cid)?.toByteArray(Charsets.UTF_8) } catch (e: Exception) { fail("Not made: ${e.message}."); null }
@@ -1526,6 +1539,7 @@ class LockModel(
         pending = s.pending
         readOnly = s.readOnly
         filesHere = s.filesHere
+        runCatching { platform.peopleKept(s.people().isNotEmpty()) }
     }
 
     private fun work(block: suspend () -> Unit) {

@@ -35,6 +35,14 @@ object EuCarry {
     fun enabled(ctx: Context): Boolean = prefs(ctx).getBoolean("on", false)
     fun setEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("on", on).apply()
 
+    /**
+     * Narrow the door to one folder of the carry folder ("with/"), or null for all of it (the default). For an
+     * app whose folder holds things with switches of their own: what is switched off stays unseen and unwritten
+     * while another part is carried.
+     */
+    fun setOnly(ctx: Context, prefix: String?) = prefs(ctx).edit().apply { if (prefix == null) remove("only") else putString("only", prefix) }.apply()
+    fun only(ctx: Context): String? = prefs(ctx).getString("only", null)
+
     /** What to list in hello when on. */
     fun offers(ctx: Context): List<String> = if (enabled(ctx)) METHODS else emptyList()
 
@@ -63,8 +71,10 @@ object EuCarry {
     fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
         if (method !in METHODS || !enabled(ctx) || caller != EuApps.EUSYNC.androidPackage) return null
         val root = root(ctx).apply { mkdirs() }
+        val only = only(ctx)
+        if (only != null && method != "carryList" && arg?.startsWith(only) != true) return null
         return when (method) {
-            "carryList" -> Bundle().apply { putString("files", list(root).entries.joinToString("\n") { "${it.key}\t${it.value}" }) }
+            "carryList" -> Bundle().apply { putString("files", list(root).entries.filter { only == null || it.key.startsWith(only) }.joinToString("\n") { "${it.key}\t${it.value}" }) }
             "carryRead" -> resolve(root, arg)?.takeIf { it.isFile && it.length() <= MAX_BYTES }?.let { Bundle().apply { putByteArray("bytes", it.readBytes()) } }
             "carryWrite" -> {
                 val f = resolve(root, arg) ?: return null

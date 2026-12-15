@@ -674,7 +674,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Filling logins in the browser and in phone apps | Built (eubrowser; Android autofill) | |
 | Filling cards and identities | Built 2026-12-15 (§14.7): eubrowser on the desktop (run headless), Android autofill on the phone (compiled only) | Jim, 2026-12-14: eusafe takes it over, as with passwords. eubrowser's own address and card filling stands down while eusafe's is in use. |
 | Passkeys | Built 2026-12-15 (§14.10): made, kept and used; eubrowser on the desktop, Android's credential provider (14+) on the phone, the phone compiled only. | Autofill-style (conditional) requests, RS256/EdDSA, the PRF and large-blob extensions, passkeys in another site's frame. |
-| Sharing an entry or a vault with someone | Built 2026-12-15 (§14.11): people by code, checked by scan or ten words; shared collections and single shared entries; a hand-over file; a sealed page for someone without eusafe; the vault kept with eusync. Screens drawn off screen in tests and seen by nobody; the phone compiled only. | Between two PEOPLE through an eusync room (designed, not built: it goes as a file); files and passkeys inside shared entries; a member other than the owner adding people; emergency access. |
+| Sharing an entry or a vault with someone | Built 2026-12-15 (§14.11): people by code, checked by scan or ten words; shared collections and single shared entries; a hand-over file; a sealed page for someone without eusafe; the vault kept with eusync. Screens drawn off screen in tests and seen by nobody; the phone compiled only. | Second round the same day: a shared entry stays one entry where it was (no row under Deleted, comes back as itself); between two PEOPLE through an eusync room both carry, nothing handed over after the room is chosen once. Not built: files and passkeys inside shared entries; a member other than the owner adding people (designed and found not sound enough, §14.11 second round); emergency access. |
 | Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person: not planned here. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
 | Slow hashing of the typed passphrase | Argon2id, 64 MiB and 3 passes, since 2026-12-15 (§14.5); PBKDF2-HMAC-SHA256, 600 000 rounds, before | Done. As it stood: **Jim's call:** Argon2id is what the paid ones use and is stronger against a stolen device record; it needs a library (none on the JVM or Android by default). |
@@ -2635,13 +2635,9 @@ page wanted to. It is opened with a **code that eusafe makes: 12 words**
   direction): found while writing the hostile tests. Without it, one line of
   junk put where the files are made every member's eusafe say "you were
   removed".
-- **Between two people through an eusync room: not built.** The core takes
-  such a folder (`VaultSession.shareFolders`, `ShareDirs`; the tests use one
-  as the room), but eusync has no pass that carries it and no page binds a
-  collection to a room. Between people a collection goes as a file. A
-  person's OWN devices get their collections with the vault, by eusync.
-- **eusync's list of shared rooms is not asked for** (it would only serve the
-  room path).
+- **Between two people through an eusync room: not built in the first
+  round; built in the second (below).** A person's OWN devices get their
+  collections with the vault, by eusync.
 
 **Where it is.** `eusafe-core`: `Sharing.kt` (the keys, the code, key and
 entry lines, the reader), `ShareBook.kt` (a device's collections, in step
@@ -2689,3 +2685,137 @@ computer: the "not checked" path was read, not run); the sealed page in a
 browser's window (its own script was run by node's WebCrypto); a vault line
 over 512 KB through the phone's door (the core has `CarryFolder.longestLine`
 for the warning; no page shows it yet).
+
+#### Second round, 2026-12-15: Jim's three answers
+
+**1. Move or copy: it stays a move, and nothing reads as lost.** His words:
+"maybe copy? if they can stay linked? or just move if simpler. just make it
+simple and intuitive to end users not like cant find things or multiple
+records can begin to conflict". Two records that stay linked are two things
+that can differ; one record cannot. So Share still moves the entry, and what
+changed is everything that made the move look like a loss:
+
+- The shared entry is in the list of everything, in search, among the
+  favourites and tags it had, and wherever logins are offered (the
+  browser's filling and the phone's autofill read `VaultState.logins`, which
+  holds shared entries like any other). Its row carries a small Share mark
+  and "Shared with …".
+- The vault's old line no longer shows under Deleted. It is the shared
+  entry's earlier history, and the entry's page has it folded as "Before it
+  was shared". (How: EUSAFE_FORMAT §19.9, one key on the ending line.)
+- Deleted in the collection, it is one row under Deleted, not two.
+- "Stop sharing", or taking one entry back, puts it where it was: the same
+  entry of the vault, its history going on, with whatever the others changed
+  while it was shared.
+- When the collection is left instead, the old line shows under Deleted
+  again, so nothing is out of reach.
+
+Checked surface by surface: the home list and search (`kept`), filling
+(`logins`: `Matching`, the bridge, the phone's fill service) and Deleted
+(`binShown`) are covered by `ShareTest`. The Sites page lists sites'
+settings, not entries, so it has nothing to show. Recover.java prints the
+ended line under its deleted entries with its history, and the shared entry
+under its collection: true, and not prettier.
+
+**2. A switch "Members can add and remove people": designed, and NOT built.
+The collection stays owner-only.** His words: owner-only is "fine", and "as
+a switch would be coolest if possible". What it would take, and where it
+stops being sound enough to ship today:
+
+- *Who signs.* Today a key line (the members, the new key) is valid only
+  when signed by the owner, and by a per-collection key that only members
+  hold, on the outside. With the switch on, a member's key line would have
+  to count. Then who is a member is no longer what the owner's newest line
+  says; it is what comes out of every signed membership line by anyone who
+  was a member when they signed, in an order all readers compute alike.
+- *What a member could do.* Add anyone; remove anyone but the owner,
+  including the person who added them and every other member at once. The
+  owner cannot be removed and alone turns the switch (both sound: lines by
+  the owner's key outrank).
+- *Two removals at the same moment* converge if removal wins over a
+  concurrent add and every line names the lines it saw: both are removed.
+  That part is sound.
+- *The member using the switch from before it was turned off* is the first
+  hole. "Before" is not a time; it is "did not descend from the owner's
+  off line". A member holding the files can always write a line that does
+  not descend from it. The rule that repairs this is that a member's
+  membership line counts only once an owner's line has countersigned it
+  (named it as seen). That is sound, and it means every add and removal by
+  a member waits for one of the owner's devices to sync: a switch whose
+  effect is "members propose, the owner's device confirms by itself".
+- *A removed member replaying an add* is the second. Removed, they still
+  hold the per-collection outside key of every generation they were handed,
+  and the entry key. They cannot add after the removal (their line does not
+  descend from an owner line that still counts them), but with member-made
+  key lines there are key generations the owner never made, and a removed
+  member can mint more of them from any point where they still were a
+  member. Until an owner line arrives that names which of those count,
+  readers who followed the minted line seal new entries to a key the
+  removed member holds. With owner-only, that window does not exist: no
+  member can make a generation.
+
+So the honest version is "members propose, the owner's eusafe confirms the
+next time it syncs", with entries written in between still sealed under the
+owner's last generation. That is buildable, and it is a rewrite of the
+reader's membership rule (the part with 896 tamper cases against it) for a
+switch whose plain-words promise ("members can remove people") would be
+false until the owner's device has been online. It was not started rather
+than ship a version in which a removed person can keep reading new
+passwords for as long as the owner's device is off. A smaller thing that
+gives most of it with none of the risk: a member's "Ask the owner to add …"
+that sends the owner a line they confirm by hand. Not built either; one
+word from Jim picks.
+
+**3. Between two people through eusync: built** (EUSAFE_FORMAT §21.1). His
+words: "yes for sure for sure thats core to the principle of simple …
+thats part of eusync duty". eumeter's shared rooms are already a folder two
+people's eusync both carry, so that is what carries: beside a room's own
+files, eusync takes the sealed collections eusafe set down for that room to
+the room's storage, and brings the other person's back. eusync holds no key
+and opens nothing; eusafe touches files in its own storage and nothing else.
+
+*What the first connection needs.* Both people have eusync, and one shared
+room between them that has storage of its own (made once in eusync, as for
+eumeter; a room kept inside one person's record is not offered, because the
+other person's eusync does not carry that record). Then:
+
+1. Each adds the other in eusafe (code or scan, and the ten words). This is
+   the trust step and cannot be less.
+2. The one who shares opens that person's page and, under "Through eusync",
+   chooses the room. Once per person, not per collection.
+3. Share. From then on every collection with that person, and every change
+   on either side, arrives the next time eusync has synced on both sides.
+
+The one who receives sets nothing up: a collection that arrives through a
+room and that their words open is answered through the same room. Step 2
+exists because eusafe may not guess which room a person is in: eusync tells
+eusafe each room's name and nothing of who is in it, and a room can hold
+people the collection is not for. Those people's devices carry the sealed
+lines too and cannot open them; their eusafe leaves them where they lie.
+The hand-over file is still there, under More on the collection's page once
+a room carries it, and in the open when none does.
+
+*Where it is.* eusync-core `PeoplePass.kt`; desktop `Main.syncPeople` (after
+a room's own pass, never on a hand-asked quick sync), `DeskSuite.eusafe`;
+phone `RoomSync.syncPeople`, called by `EusyncWorker`, through eusafe's
+family door (`SeamCarryPort.eusafe`). eusafe-core `VaultSession.roomsDir`,
+`rooms`, `setRoom`, `roomsCarrying`; `Shares.opens`. The phone's door:
+`CarryWants.PEOPLE` opens it to `with/` alone (`EuCarry.setOnly`, new in
+eu-seam) while the vault keeps at least one person, so that a first offer
+can arrive with nothing set up; backups and a vault copy whose own switches
+are off stay unseen behind it.
+
+*Weak points.* (a) eusync's key for a room must be the same on both sides;
+it is the storage folder's id on Drive, and for WebDAV the room's address as
+each person typed it, so two spellings of one address would make two tags
+and nothing would arrive (not handled; not tested against a real server).
+(b) Everyone in the room, and its storage, learn that these two share
+something, how many collections, and when they change. (c) Nothing is ever
+deleted from a room's storage. (d) It is as slow as eusync's passes: not on
+a quick sync, so minutes to an hour, not seconds. (e) On the phone, every
+line passes the 512 KB door in pieces of 256 KiB; a single line over 512 KB
+does not pass.
+
+**Small things.** The vault folder's README names `shared/`. The Recovery
+page warns when a line of a vault kept with eusync is too long for a phone's
+door.

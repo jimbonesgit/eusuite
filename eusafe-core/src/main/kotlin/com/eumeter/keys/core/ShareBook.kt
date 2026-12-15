@@ -28,6 +28,19 @@ class Shares internal constructor(
 
     private fun readOne(cid: String): ShareView = ShareReader.read(me, cid, local.shareFiles(cid).map { it to local.readShare(cid, it).orEmpty() })
 
+    /**
+     * Whether [cid] as [f] holds it is one this person can open. A shared room's storage is carried by everyone
+     * in the room, and holds collections between two of them that are nothing to a third: those are left there.
+     */
+    internal fun opens(f: VaultFolder, cid: String): Boolean {
+        views[cid]?.let { return it.tip != null }
+        val files = f.shareFiles(cid).map { it to f.readShare(cid, it).orEmpty() }
+        val size = files.sumOf { it.second.length.toLong() }
+        peeked[cid]?.takeIf { it.first == size }?.let { return it.second }
+        return (runCatching { ShareReader.read(me, cid, files).tip != null }.getOrDefault(false)).also { peeked[cid] = size to it }
+    }
+    private val peeked = HashMap<String, Pair<Long, Boolean>>()
+
     private fun reread(cid: String) { views = (views + (cid to readOne(cid))).toSortedMap() }
 
     private fun linesOf(text: String?): List<String> = text.orEmpty().lineSequence().map { it.trim().removePrefix("﻿").trim() }.filter { it.isNotEmpty() && !it.startsWith(Sharing.FILE_HEAD + " ") }.toList()
@@ -231,12 +244,12 @@ class Shares internal constructor(
             return Person(x, e, v.field(Sharing.F_THEIR_NAME))
         }
 
-        fun personDraft(p: Person, title: String, checked: String): EntryDraft = EntryDraft(
+        fun personDraft(p: Person, title: String, checked: String, room: String = ""): EntryDraft = EntryDraft(
             kind = Sharing.KIND_PERSON, title = title.ifBlank { p.name.ifBlank { p.words.take(3).joinToString(" ") } },
             fields = listOf(
                 EntryVersion.Field(Sharing.F_THEIR_NAME, p.name, false), EntryVersion.Field(Sharing.F_X, p.xKey, false),
                 EntryVersion.Field(Sharing.F_E, p.eKey, false), EntryVersion.Field(Sharing.F_CHECKED, checked, false),
-            ),
+            ) + (if (room.isEmpty()) emptyList() else listOf(EntryVersion.Field(Sharing.F_ROOM, room, false))),
         )
     }
 }

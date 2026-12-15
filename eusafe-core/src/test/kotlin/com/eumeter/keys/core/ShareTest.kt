@@ -33,12 +33,13 @@ class ShareTest {
     private fun entropy(who: Int) = ByteArray(32) { (it * 31 + who * 7 + 1).toByte() }
     private fun identity(who: Int) = VaultKeys.of(entropy(who)).share
 
-    private inner class Dev(val who: Int, val folder: File, val inRoom: Boolean = true) {
+    private inner class Dev(val who: Int, val folder: File, val inRoom: Boolean = true, val carry: File? = null) {
         val id = "%016x".format(0xd0000000L + devs++)
         val local: File = tmp.newFolder()
         var s: VaultSession = open()
         fun open(): VaultSession = VaultSession(VaultKeys.of(entropy(who)), id, FileFolder(local), FileFolder(folder), { now += 7; now }, Hard.Seeded(seeds++)).also {
             if (inRoom) it.shareFolders = listOf(ShareDirs(room, only = { bound }))
+            if (carry != null) it.roomsDir = File(carry, "with").also { d -> d.mkdirs() }
             it.refresh(); s = it
         }
         fun sync() = s.refresh()
@@ -70,6 +71,145 @@ class ShareTest {
         }
     }
 
+    @Test fun aSharedEntryStaysOneEntryWhereItWasAndComesBackAsItself() {
+        val a = Dev(ADA, tmp.newFolder()); val b = Dev(BEN, tmp.newFolder())
+        a.s.setMyName("Ada"); b.s.setMyName("Ben")
+        val ben = PersonCode.parse(b.s.myCode())!!
+        a.s.addPerson(ben, "words")
+        val uid = a.s.save(null, login("bank", "first"))
+        a.s.save(uid, login("bank", "second"), marks = Marks(favourite = true, tags = listOf("money")))
+        val keptBefore = a.s.state.kept.map { it.current.title }
+        val cid = a.s.shareEntry(uid, listOf(ben))
+        bound += cid
+        val st = a.s.state
+        val shared = st.kept.single { it.current.title == "bank" }
+        // one entry, in the list of everything, where logins are offered for its site, with its marks; nothing under Deleted
+        assertEquals(keptBefore, st.kept.map { it.current.title })
+        assertEquals(cid, shared.share)
+        assertTrue(shared.current.favourite); assertEquals(listOf("money"), shared.current.tags)
+        assertTrue(st.logins.any { it.uid == shared.uid && Matching.matches(it.current, "bank.example.com", null) })
+        assertTrue(st.binShown.isEmpty())
+        // its earlier life is still there, reachable from it
+        val before = st.before(shared)!!
+        assertEquals(uid, before.uid)
+        assertTrue(before.versions.any { it.password == "first" } && before.versions.any { it.password == "second" })
+        assertEquals(shared.uid, st.movedTo(before)!!.uid)
+        // a second device of Ada's reads the same from the files alone
+        val a2 = Dev(ADA, a.folder)
+        assertTrue(a2.s.state.binShown.isEmpty()); assertEquals(1, a2.s.state.kept.count { it.current.title == "bank" })
+        // deleted in the collection: one row under Deleted (the shared one), restorable there
+        a.s.delete(shared.uid)
+        assertEquals(listOf(shared.uid), a.s.state.binShown.map { it.uid })
+        a.s.restore(a.s.state.entry(shared.uid)!!.versions.first { !it.deleted })
+        assertTrue(a.s.state.binShown.isEmpty())
+        // Ben changes it; Ada stops sharing: it is hers alone again under the id it always had, history going on, the change kept
+        a.sync(); b.sync(); b.s.acceptShare(cid); b.s.save(shared.uid, login("bank", "third-by-ben")); a.sync()
+        a.s.stopSharing(cid)
+        val back = a.s.state.entry(uid)!!
+        assertFalse(back.deleted); assertNull(back.share)
+        assertEquals("third-by-ben", back.current.password)
+        assertTrue(back.current.favourite)
+        assertTrue(back.versions.any { it.password == "first" })
+        assertFalse("the word that said where it went is that line's alone", back.current.json.has("moved"))
+        assertEquals(1, a.s.state.kept.count { it.current.title == "bank" })
+        assertTrue(a.s.state.binShown.none { it.current.title == "bank" })
+        // deleted now, it is an ordinary deleted entry
+        a.s.delete(uid)
+        assertEquals(listOf(uid), a.s.state.binShown.map { it.uid })
+        // Ben, who never had it in his vault, takes one in a collection back: a new entry of his own
+        val cid2 = a.s.createShare("Two"); a.s.changeShare(cid2, add = listOf(ben)); bound += cid2
+        val s2 = a.s.moveToShare(a.s.save(null, login("shop")), cid2)
+        a.sync(); b.sync(); b.s.acceptShare(cid2)
+        val mine = b.s.moveToVault(s2)
+        assertTrue(mine != s2 && b.s.state.entry(mine)!!.share == null)
+        // Ada leaves nothing: when the collection is left, the old line shows under Deleted again
+        val u3 = a.s.save(null, login("left")); val cid3 = a.s.shareEntry(u3, emptyList())
+        assertTrue(a.s.state.binShown.none { it.uid == u3 })
+        a.s.leaveShare(cid3)
+        assertTrue(a.s.state.binShown.any { it.uid == u3 })
+    }
+
+    /** eusync's part, stood in for: every file under `with/<tag>/<cid>/` of each carry folder to every other, joined line by line; room.json stays. */
+    private fun carryRoom(tag: String, vararg carries: File) {
+        repeat(2) {
+            for (from in carries) for (to in carries) if (from !== to) {
+                val src = File(from, "with/$tag")
+                src.listFiles()?.filter { it.isDirectory && Sharing.isCid(it.name) }?.forEach { d ->
+                    d.listFiles()?.filter { it.isFile && !it.name.startsWith(".") }?.forEach { f ->
+                        val dst = File(to, "with/$tag/${d.name}/${f.name}")
+                        dst.parentFile.mkdirs()
+                        val lines = LinkedHashSet<String>()
+                        if (dst.isFile) lines += dst.readLines().filter { it.isNotBlank() }
+                        lines += f.readLines().filter { it.isNotBlank() }
+                        dst.writeText(lines.joinToString("\n", postfix = "\n"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun aCollectionGoesToAPersonThroughARoomOfEusyncsWithNothingHandedOver() {
+        val tag = "0123456789abcdef01234567"
+        val ca = tmp.newFolder(); val cb = tmp.newFolder(); val cc = tmp.newFolder()
+        val a = Dev(ADA, tmp.newFolder(), inRoom = false, carry = ca)
+        val b = Dev(BEN, tmp.newFolder(), inRoom = false, carry = cb)
+        val c = Dev(CY, tmp.newFolder(), inRoom = false, carry = cc)
+        a.s.setMyName("Ada"); b.s.setMyName("Ben"); c.s.setMyName("Cy")
+        val ben = PersonCode.parse(b.s.myCode())!!
+        val benUid = a.s.addPerson(ben, "words")
+        b.s.addPerson(PersonCode.parse(a.s.myCode())!!, "words")
+        // no room named yet: nothing to choose, and nothing goes anywhere
+        assertTrue(a.s.rooms().isEmpty())
+        // eusync names the room the three are in, on each device
+        for (d in listOf(ca, cb, cc)) File(d, "with/$tag").also { it.mkdirs() }.resolve("room.json").writeText("""{"name":"Flat 3"}""")
+        assertEquals(listOf("Flat 3"), a.s.rooms().map { it.name })
+        val uid = a.s.save(null, login("wifi"))
+        val cid = a.s.shareEntry(uid, listOf(ben))
+        assertTrue("until Ada says which room is theirs, nothing is put in it", File(ca, "with/$tag").listFiles()!!.none { it.isDirectory })
+        assertTrue(a.s.roomsCarrying(cid).isEmpty())
+        // Ada chooses the room for Ben, once
+        a.s.setRoom(benUid, tag)
+        assertEquals(tag, a.s.roomOf(ben.eKey))
+        assertEquals(listOf("Flat 3"), a.s.roomsCarrying(cid))
+        assertTrue(File(ca, "with/$tag/$cid").isDirectory)
+        // only sealed lines are in what eusync carries
+        File(ca, "with/$tag/$cid").listFiles()!!.forEach { f -> assertTrue(f.readLines().all { it.isBlank() || it.startsWith("ES") }); assertFalse(f.readText().contains("wifi")) }
+        carryRoom(tag, ca, cb, cc)
+        // Ben set nothing up: the offer is there at his next look
+        b.sync()
+        assertEquals(cid, b.s.state.offered.single().cid)
+        b.s.acceptShare(cid)
+        val sid = b.s.state.kept.single { it.current.title == "wifi" }.uid
+        // his change goes back the way the offer came
+        b.s.save(sid, login("wifi", "changed-by-ben"))
+        carryRoom(tag, ca, cb, cc); a.sync()
+        assertEquals("changed-by-ben", a.s.state.entry(sid)!!.current.password)
+        // and Ada's next one arrives with nothing done
+        a.s.save(sid, login("wifi", "again-by-ada"))
+        carryRoom(tag, ca, cb, cc); b.sync()
+        assertEquals("again-by-ada", b.s.state.entry(sid)!!.current.password)
+        assertEquals(dump(a.view(cid)), dump(b.view(cid)))
+        // a later collection with Ben needs nothing more
+        val cid2 = a.s.shareEntry(a.s.save(null, login("alarm")), listOf(ben))
+        carryRoom(tag, ca, cb, cc); b.sync()
+        assertTrue(b.s.state.offered.any { it.cid == cid2 })
+        // Cy is in the room and carried the sealed lines; they are nothing to him and his vault takes none of them
+        c.sync()
+        assertTrue(File(cc, "with/$tag/$cid").isDirectory)
+        assertTrue(c.s.state.offered.isEmpty()); assertNull(c.view(cid)); assertNull(c.view(cid2))
+        assertFalse(File(c.folder, "shared/$cid").exists())
+        // Ada stops using the room for Ben: what follows is not put there (what is there stays; removal is the collection's page)
+        a.s.setRoom(benUid, "")
+        val cid3 = a.s.shareEntry(a.s.save(null, login("later")), listOf(ben))
+        assertFalse(File(ca, "with/$tag/$cid3").exists())
+        // the name in the person's entry survives a rename and a check
+        a.s.setRoom(benUid, tag); a.s.addPerson(ben, "scan", "Benjamin")
+        assertEquals(tag, a.s.roomOf(ben.eKey))
+        // a new session reads all of it from the files
+        val a2 = a.open()
+        assertEquals(listOf("Flat 3"), a2.roomsCarrying(cid))
+    }
+
     @Test fun aCollectionIsMadeHandedOverAcceptedAndWrittenByBoth() {
         val t = Two()
         // Ben has it, but nothing of it is among his entries until he says yes
@@ -97,7 +237,8 @@ class ShareTest {
         assertEquals("pw-router", t.b.s.state.entry(t.sid)!!.current.password)
         assertEquals(dump(t.a.view(t.cid)), dump(t.b.view(t.cid)))
         // the vault's own copy went to Deleted with its history, and the people and the record are no entries
-        assertEquals(1, t.a.s.state.binShown.size)
+        assertEquals("the vault's old line is the shared entry's earlier history, not a deleted entry", 0, t.a.s.state.binShown.size)
+        assertEquals(1, t.a.s.state.bin.count { it.share == null && !Sharing.inner(it.current.kind) })
         assertTrue(t.a.s.state.kept.all { it.share == t.cid })
         assertEquals(listOf("Ben"), t.a.s.people().map { it.second.name })
         assertEquals("words", t.a.s.checkedHow(t.a.s.people().single().first).first)

@@ -583,7 +583,14 @@ internal fun EntryRow(h: EntryHistory, model: LockModel? = null, lit: Boolean = 
                     Icon(Icons.Filled.Star, contentDescription = "Favourite", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                     androidx.compose.foundation.layout.Spacer(Modifier.width(5.dp))
                 }
-                Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // shared: a small plain mark with whom (the person's own doing or long known: never in the accent)
+                if (h.share != null && model != null) model.vault.share(h.share)?.let { v ->
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Outlined.Share, contentDescription = "Shared", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(3.dp))
+                    Text(sharedWith(model, v), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             val tabled = com.eumeter.keys.core.Kinds.isTabled(c.kind)
             val sub = when {
@@ -809,6 +816,19 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
         // the files kept with it (not offered on what eusafe holds for itself: a made password, a site's settings)
         if (organisedKind(c.kind) || h.fileSet.kept.isNotEmpty()) FilesSection(model, h)
         HistorySection(model, h)
+        // what it was in this vault before it was shared: its history from then, here and not under Deleted
+        model.vault.before(h)?.let { was ->
+            Fold("Before it was shared (${counted(was.versions.count { !it.deleted }, "version", "versions")})", "Its earlier history in your own vault") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    was.versions.filter { !it.deleted }.asReversed().forEach { v ->
+                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(10.dp)) {
+                            SelectionContainer { Text(madeWhen(v.at) + " · " + v.title.ifBlank { "(no name)" } + (if (v.user.isNotBlank()) " · ${v.user}" else ""), style = MaterialTheme.typography.bodySmall) }
+                            if (v.password.isNotBlank()) ValueRow(model, "Password then", v.password, secret = true)
+                        }
+                    }
+                }
+            }
+        }
     }
     if (askDelete) AlertDialog(
         onDismissRequest = { askDelete = false },

@@ -58,6 +58,12 @@ private fun checkedWords(how: Pair<String, Long>): String = when (how.first) {
     else -> "Not checked yet"
 }
 
+/** The quiet mark on a shared entry's row: with whom, shortly. */
+internal fun sharedWith(model: LockModel, v: ShareView): String {
+    val others = v.members.filter { it.eKey != model.myKey() }.map { model.nameOf(it) }
+    return when (others.size) { 0 -> "shared"; 1 -> "with ${others[0]}"; else -> "with ${others[0]} +${others.size - 1}" }
+}
+
 private fun membersWords(model: LockModel, v: ShareView): String {
     val others = v.members.filter { it.eKey != model.myKey() }.map { model.nameOf(it) }
     return when {
@@ -229,6 +235,27 @@ fun PersonPage(model: LockModel, uid: String, back: () -> Unit) {
             Section("Shared with them")
             inWith.forEach { v -> Text("“${v.name}”", style = MaterialTheme.typography.bodyMedium) }
         }
+        if (model.platform.eusyncHere) {
+            Section("Through eusync")
+            val rooms = model.rooms()
+            val chosen = model.roomOf(person)
+            if (rooms.isEmpty()) Hint("When you and they both have eusync and share a room in it, what you share with them arrives by itself. " +
+                "eusync has not named a shared room on this ${model.platform.deviceWord} yet: one shows here after eusync has next synced it.")
+            else {
+                rooms.forEach { r ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                            SelectionContainer { Text(r.name, style = MaterialTheme.typography.bodyLarge) }
+                            if (r.tag == chosen) Text("What you share with them goes through this room", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (r.tag == chosen) TextButton(onClick = { model.change { it.setRoom(uid, "") } }, enabled = can) { Label("Stop") }
+                        else TextButton(onClick = { model.change { it.setRoom(uid, r.tag) } }, enabled = can) { Label("Use") }
+                    }
+                }
+                Hint(if (chosen.isEmpty()) "Choose the room you and they are both in. From then on, what you share with them arrives by itself each time eusync syncs, and so do their changes. Nothing to hand over."
+                else "It travels locked: eusync and the room's storage see sealed lines and no more. Everyone in that room carries those lines; only the people in a collection open them.")
+            }
+        }
         Fold("More", "Your name for them, removing them") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { renaming = true }, enabled = can) { Label("Change your name for them") }
@@ -316,15 +343,31 @@ fun CollectionPage(model: LockModel, cid: String, back: () -> Unit, go: (Route) 
         }
 
         Section("How it gets to them")
-        Hint((if (model.withEusync) "Your own devices get this collection with your vault, through eusync. " else "Your own devices get this collection with your vault's backup folder. ") +
-            "To the other people it goes as a file: save it here and send it any way you like. It is sealed, and only the people in it open it. " +
-            "After a change on either side, hand the file over again; when both changed, both changes are kept.")
-        p.SaveButton("Save it as a file to hand over", (v.name.ifBlank { "shared" }).replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").take(40) + ".eushare", weighty = false, enabled = true,
+        val carrying = model.roomsCarrying(cid)
+        val files: @Composable () -> Unit = {
+            p.SaveButton("Save it as a file to hand over", (v.name.ifBlank { "shared" }).replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").take(40) + ".eushare", weighty = false, enabled = true,
             make = { model.exportShare(cid) }, onDone = { w, e -> if (w != null) model.notice = "Saved: $w" else if (e != null) model.fail("Not saved: $e.") })
-        if (!model.readOnly) p.FileButton("Take in their file") { _, open -> model.importShare(open) }
+            if (!model.readOnly) p.FileButton("Take in their file") { _, open -> model.importShare(open) }
+        }
+        val own = if (model.withEusync) "Your own devices get this collection with your vault, through eusync. " else "Your own devices get this collection with your vault's backup folder. "
+        if (carrying.isNotEmpty()) {
+            Hint(own + "To the other people it goes by itself through eusync, by the room " + carrying.joinToString(", ") { "“$it”" } +
+                ": each change arrives the next time eusync has synced on both sides, sealed all the way. Nothing to hand over.")
+            val outside = v.members.filter { it.eKey != model.myKey() }.filter { m -> model.people().firstOrNull { it.second.eKey == m.eKey }?.let { model.roomOf(it.second) }.isNullOrEmpty() }
+            if (v.mine && outside.isNotEmpty()) Hint("No room is chosen for " + outside.joinToString(", ") { model.nameOf(it) } + ". If they are in that room too it reaches them the same way; if not, hand them the file (More).")
+        } else {
+            Hint(own + "To the other people it goes as a file: save it here and send it any way you like. It is sealed, and only the people in it open it. " +
+                "After a change on either side, hand the file over again; when both changed, both changes are kept." +
+                (if (p.eusyncHere) " If you and they share a room in eusync, choose it on their page (Sharing, the person) and it arrives by itself from then on." else ""))
+            files()
+        }
 
-        Fold("More", if (v.mine) "Its name, ending it" else "Leaving it") {
+        Fold("More", if (carrying.isNotEmpty()) "Handing it over as a file, " + (if (v.mine) "its name, ending it" else "leaving it") else if (v.mine) "Its name, ending it" else "Leaving it") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (carrying.isNotEmpty()) {
+                    Hint("For someone without eusync, or not in that room: save it as a file and send it any way you like. It is sealed, and only the people in it open it.")
+                    files()
+                }
                 if (v.mine) {
                     TextButton(onClick = { renaming = true }, enabled = can) { Label("Change its name") }
                     TextButton(onClick = { askStop = true }, enabled = can) { Text("Stop sharing", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
@@ -376,7 +419,7 @@ fun ShareEntryPage(model: LockModel, uid: String, back: () -> Unit, go: (Route) 
             NavRow("“${inShare.name}”", "Who is in it, handing it over") { go(Route.Collection(inShare.cid)) }
             if (can && inShare.canWrite) {
                 TextButton(onClick = { var to = ""; model.change(then = { if (to.isNotEmpty()) go(Route.View(to)) }) { to = it.moveToVault(uid) } }) { Label("Take it back into your vault alone") }
-                Hint("It is then deleted in the collection (its history there stays) and kept here. The others keep what they have already seen.")
+                Hint("It is yours alone again, where it was. The others no longer have it among their entries; they keep what they have already seen.")
             }
         } else {
             val people = model.people()
@@ -400,8 +443,8 @@ fun ShareEntryPage(model: LockModel, uid: String, back: () -> Unit, go: (Route) 
                     var cid = ""
                     model.change(then = { if (cid.isNotEmpty()) go(Route.Collection(cid)) }) { cid = it.shareEntry(uid, with) }
                 }, enabled = can && chosen.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Label("Share") }
-                Hint("The entry moves into a shared place that you and they both keep up to date: they can read it, change it and delete it, and you see who did. " +
-                    "What it was before stays in your vault under Deleted. Files and passkeys are not shared.")
+                Hint("It stays one entry, in your lists, in search and in filling as before, now marked as shared. They can read it, change it and delete it, and you see who did. " +
+                    "Its earlier history stays with it on your side only. Stop sharing brings it back as yours alone. Files and passkeys are not shared.")
             }
             val into = model.vault.joined.filter { it.canWrite && !it.single && !it.newer }.sortedByDescending { it.tip?.at ?: 0L }
             if (into.isNotEmpty()) {

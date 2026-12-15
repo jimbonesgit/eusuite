@@ -336,6 +336,86 @@ class SuitePassTest {
         assertEquals(listOf("eusuite/euweather/places/b.jsonl"), next.result!!.pulledPaths)
     }
 
+    /**
+     * WHAT EUSAFE SHARES BETWEEN TWO PEOPLE THROUGH A ROOM THEY BOTH CARRY ([PeoplePass]): the sealed lines
+     * eusafe put under `with/<tag>/<collection>/` go to `eusuite/eulock/` in the ROOM's storage and to the other
+     * person's eusafe; the room's name file and the rest of eusafe's folder go nowhere with them; the person's
+     * own record never takes `with/`.
+     */
+    @Test fun aRoomCarriesWhatEusafeSharesBetweenItsPeopleAndNothingElse() {
+        val roomKey = "drive-folder-123"
+        val tag = PeoplePass.tag(roomKey)
+        assertEquals(24, tag.length); assertFalse(tag.contains(roomKey))
+        val cid = "0123456789abcdef0123456789abcdef"
+        val room = MemEndpoint()
+        // the room's own files are carried by its own pass, as ever
+        room.files["room.json"] = "{}".toByteArray()
+        val ada = MemTree(); val ben = MemTree()
+        val adaState = mutableMapOf<String, FileState>(); val benState = mutableMapOf<String, FileState>()
+        PeoplePass.announce(ada, roomKey, "Flat 3"); PeoplePass.announce(ben, roomKey, "Flat 3")
+        assertEquals("Flat 3", JSONObject(ada.text("with/$tag/room.json")!!).getString("name"))
+        // (said again with the same name: not written again)
+        val before = ada.stat("with/$tag/room.json")
+        PeoplePass.announce(ada, roomKey, "Flat 3")
+        assertEquals(before, ada.stat("with/$tag/room.json"))
+        // Ada's eusafe: her own backups and vault, and one collection put for this room
+        ada.write("backups/euweather/1.eubackup", "sealed backup".toByteArray())
+        ada.write("vault/aaaa.eulock", "EL1 k line\n".toByteArray())
+        ada.write("with/$tag/$cid/deva.eushare", "ESK1 key-1\nESL1 a-1\n".toByteArray())
+        ada.write("with/${PeoplePass.tag("another room")}/$cid/deva.eushare", "ESK1 other-room\n".toByteArray())
+        val first = PeoplePass.run(ada, roomKey, MemTree(), room, adaState)
+        assertFalse(first.failed)
+        assertEquals(setOf("eusuite/eulock/$cid/deva.eushare", "room.json"), room.files.keys.toSet())
+        // Ben has done nothing: it is in his eusafe's folder for this room after his next pass
+        assertFalse(PeoplePass.run(ben, roomKey, MemTree(), room, benState).failed)
+        assertEquals("ESK1 key-1\nESL1 a-1\n", ben.text("with/$tag/$cid/deva.eushare"))
+        assertEquals(setOf("with/$tag/room.json", "with/$tag/$cid/deva.eushare"), ben.files())
+        // Ben answers in his own file; Ada writes on; both arrive
+        ben.write("with/$tag/$cid/devb.eushare", "ESL1 b-1\n".toByteArray())
+        ada.write("with/$tag/$cid/deva.eushare", "ESK1 key-1\nESL1 a-1\nESL1 a-2\n".toByteArray())
+        PeoplePass.run(ben, roomKey, MemTree(), room, benState)
+        PeoplePass.run(ada, roomKey, MemTree(), room, adaState)
+        PeoplePass.run(ben, roomKey, MemTree(), room, benState)
+        assertEquals("ESL1 b-1\n", ada.text("with/$tag/$cid/devb.eushare"))
+        assertEquals("ESK1 key-1\nESL1 a-1\nESL1 a-2\n", ben.text("with/$tag/$cid/deva.eushare"))
+        // the same file changed on both sides (a second device of Ada's writing through Ben's copy never happens,
+        // but a file is still never lost to the other): the lines of both, each once
+        ben.write("with/$tag/$cid/deva.eushare", "ESK1 key-1\nESL1 a-1\nESL1 a-2\nESL1 from-elsewhere\n".toByteArray())
+        ada.write("with/$tag/$cid/deva.eushare", "ESK1 key-1\nESL1 a-1\nESL1 a-2\nESL1 a-3\n".toByteArray())
+        PeoplePass.run(ada, roomKey, MemTree(), room, adaState)
+        PeoplePass.run(ben, roomKey, MemTree(), room, benState)
+        PeoplePass.run(ada, roomKey, MemTree(), room, adaState)
+        val joined = ada.text("with/$tag/$cid/deva.eushare")!!.lines().filter { it.isNotEmpty() }
+        assertEquals(setOf("ESK1 key-1", "ESL1 a-1", "ESL1 a-2", "ESL1 a-3", "ESL1 from-elsewhere"), joined.toSet())
+        assertEquals(joined.size, joined.toSet().size)
+        assertEquals(joined.toSet(), ben.text("with/$tag/$cid/deva.eushare")!!.lines().filter { it.isNotEmpty() }.toSet())
+        // nothing else of eusafe's went to the room, and nothing in the room's storage but collection files comes in
+        assertTrue(room.files.keys.none { it.contains("backups") || it.contains("vault") || it.contains("with") || it.endsWith("eulock/room.json") })
+        room.files["eusuite/eulock/room.json"] = """{"name":"Planted"}""".toByteArray()
+        room.files["eusuite/eulock/$cid/deeper/x.eushare"] = "ESL1 deep\n".toByteArray()
+        room.files["eusuite/eulock/not-a-collection/x.eushare"] = "ESL1 odd\n".toByteArray()
+        room.files["eusuite/eulock/backups/euweather/9.eubackup"] = "planted".toByteArray()
+        PeoplePass.run(ada, roomKey, MemTree(), room, adaState)
+        assertEquals("Flat 3", JSONObject(ada.text("with/$tag/room.json")!!).getString("name"))
+        assertTrue(ada.files().none { it.contains("deeper") || it.contains("not-a-collection") || it.contains("9.eubackup") })
+        assertEquals("sealed backup", ada.text("backups/euweather/1.eubackup"))
+        // Ada's OWN record carries her backups and vault, and nothing kept for a room; what a record holds under with/ is not taken in
+        val record = MemEndpoint()
+        record.files["eusuite/eulock/with/$tag/$cid/planted.eushare"] = "ESL1 planted\n".toByteArray()
+        val own = SuitePass(SuiteTree(mapOf(PeoplePass.APP to PeoplePass.own(ada)), MemTree()), record).run(mutableMapOf())
+        assertFalse(own.failed)
+        assertTrue(record.files.keys.contains("eusuite/eulock/backups/euweather/1.eubackup"))
+        assertTrue(record.files.keys.contains("eusuite/eulock/vault/aaaa.eulock"))
+        assertEquals(setOf("eusuite/eulock/with/$tag/$cid/planted.eushare"), record.files.keys.filter { it.contains("/with/") }.toSet())
+        assertNull(ada.text("with/$tag/$cid/planted.eushare"))
+        // the two passes keep agreements under different keys
+        assertTrue(PeoplePass.stateKey(roomKey) != roomKey && PeoplePass.stateKey(roomKey) != SuitePass.stateKey(roomKey))
+        // the room's own pass leaves eusuite/ alone both ways
+        val mirror = MemTree()
+        MirrorSync(mirror, room).sync(mutableMapOf())
+        assertEquals(setOf("room.json"), mirror.files())
+    }
+
     @Test fun aStopIsPassedOnNotSwallowed() {
         val remote = MemEndpoint()
         remote.files["eusuite/euweather/places/a.jsonl"] = place("a", "A", 1, "a").toByteArray()

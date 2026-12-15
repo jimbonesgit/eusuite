@@ -178,6 +178,8 @@ object Edits {
         val o = previous?.json?.let { JSONObject(it.toString()) } ?: JSONObject()
         // (which import wrote a version is said of that version alone: the next one is somebody's edit)
         o.remove("imp")
+        // (so is where an entry went when it was shared, VaultSession.moveToShare: said by the line that ended it there, and no other)
+        o.remove("moved")
         // (an entry a later eusafe wrote keeps its number: what is carried unread is still that eusafe's)
         o.put("v", maxOf(EntryVersion.FORMAT, o.optInt("v", 0)))
         o.put("uid", uid)

@@ -639,7 +639,11 @@ members and the earlier keys. Ed25519 is checked by Bouncy Castle in eusafe
 and by the JDK in Recover.java (Java 15 or newer; older: not checked, and
 said): the two agree on every signature eusafe makes; on malformed ones
 (a non-canonical point) they have not been compared. Between two people a
-collection travels as a file; the eusync room of §21 is not built.
+collection travels through a room of eusync's that both carry (§21.1), or as
+a file; everyone in that room, and its storage, hold the sealed lines and
+see what §19.8 says. On a phone the family door is open to eusync (for
+`with/` alone, unless the vault or backups are carried too) while the vault
+keeps any person.
 
 **Not built:** a second factor for the vault itself. (Passkeys, the check
 against known breaches and sharing were built on 2026-12-15: §17, §16, §18.) No one outside has reviewed any
@@ -1211,7 +1215,7 @@ any kind it does not know, and Recover.java prints them:
 
 | `kind` | uid | holds |
 |---|---|---|
-| `person` | `person-` + the first 32 hex characters of personId | `title`: the name the vault's owner gives them. Fields `Their name`, `Agreement key` (b64u of xPub), `Signing key` (b64u of ePub), `Checked`: empty, or `scan <ms>` or `words <ms>` (how and when). None hidden: they are public. |
+| `person` | `person-` + the first 32 hex characters of personId | `title`: the name the vault's owner gives them. Fields `Their name`, `Agreement key` (b64u of xPub), `Signing key` (b64u of ePub), `Checked`: empty, or `scan <ms>` or `words <ms>` (how and when). `Room` (absent: none): the tag of the eusync room (§21) through which this vault's owner shares with them. None hidden: they are public. |
 | `share` | `share-` + the collection's id | `title`: its name as last read. Field `State`: `joined`, `declined` or `left`. |
 
 Neither is listed among the person's entries, exported to CSV or offered for
@@ -1399,6 +1403,20 @@ there are and how they grow; the size of every line. A slot's `mark` differs
 in every key line, so a member cannot be followed from line to line by it.
 Nothing says that a set of lines is complete (as §13).
 
+### 19.9 Where a shared entry was before
+
+An entry moved from the vault into a collection is written there under a new
+uid, and the vault's own entry ends with one more ordinary line of §5:
+`deleted: true`, and one key more, **`moved`**: the uid it has in the
+collection. The key is that line's alone (a later line of the same uid never
+carries it). A reader that does not know it sees a deleted entry with its
+whole history, which is true. eusafe reads it as: while an entry of that uid
+is among the person's (in a collection they are in), the ended entry is not
+listed under Deleted; it is that shared entry's earlier history
+(`VaultState.before`). Taken back into the vault by the same person, the
+entry goes on under its first uid. `ShareTest`
+(`aSharedEntryStaysOneEntryWhereItWasAndComesBackAsItself`).
+
 ## 20. A sealed page for someone without eusafe
 
 `Outsider.kt`, `resources/…/outsider.html`; `OutsiderTest` (which opens what
@@ -1455,11 +1473,40 @@ eusync joins two copies of a `.eulock` or `.eushare` file that differ by
 taking every line of both (`MirrorSync`, carry mode), never by keeping a
 second copy.
 
-Between two people (docs/EUSAFE.md §14.11): DESIGNED, NOT BUILT in eusync
-(the core takes such a folder: `ShareDirs`). A collection that is carried
-through a shared room of eusync's is also written, by each member's eusafe,
-to `carry/with/<the room's key on that device>/<cid>/` in the same shape,
-and eusync carries that to `eusuite/eulock/<cid>/` in the room's own
-storage. Which collections go through which room is each device's own list
-(the directory alone does not say: eusync never deletes a carried file, so
-"no longer carried here" cannot be said by taking files away).
+### 21.1 Between two people, through a room both carry (built 2026-12-15)
+
+eusync-core `PeoplePass.kt`; `SuitePassTest`
+(`aRoomCarriesWhatEusafeSharesBetweenItsPeopleAndNothingElse`); eusafe-core
+`VaultSession.roomsDir`, `ShareTest`
+(`aCollectionGoesToAPersonThroughARoomOfEusyncsWithNothingHandedOver`).
+
+eusync already carries a shared room between the people in it. For every
+such room that has storage of its own (not one kept inside a person's
+record), there is a folder in eusafe's carry folder:
+
+```
+carry/with/<tag>/room.json            {"name": "<the room's name>"}   written by eusync, never carried
+carry/with/<tag>/<cid>/<deviceId>.eushare, .2.eushare, …              written by eusafe (and by eusync, arriving)
+```
+
+`<tag>` is the first 24 hex characters of SHA-256 over the UTF-8 bytes of
+`eusafe-room v1`, one zero byte, and eusync's key for the room (its storage
+folder's id or address): the same for everyone in the room, and nothing that
+finds the room. eusync carries exactly the paths `<32 hex>/<one name>` under
+`with/<tag>/` to `eusuite/eulock/<cid>/` IN THAT ROOM'S STORAGE and back, in
+carry mode (above: lines joined, nothing deleted for being absent), with
+agreements of its own. Anything else there is not taken in, and `room.json`
+is not sent. The person's own record never carries `with/`.
+
+eusafe decides what is in a room's folder: every collection the person has
+joined that has a member whose person entry (§18) names that room in `Room`;
+and every collection already there that this person's words open (so an
+answer goes back the way the offer came, and the one who receives sets
+nothing up). A collection there that the words do not open is left as it
+lies: it is between other people of the room. Taking a room off a person
+stops later collections going there; what was carried stays in the room's
+storage (eusync never deletes a carried file), and only removing the member
+(§19) stops them reading what is written after.
+
+What the room's storage and everyone in the room see: §19.8, per collection,
+and that those collections are carried by this room.

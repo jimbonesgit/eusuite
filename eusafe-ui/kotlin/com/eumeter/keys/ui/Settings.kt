@@ -404,6 +404,12 @@ fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
         is VaultSession.FolderStatus.OtherVault -> "${r.folderLabel} holds a different vault. Nothing is written there; choose another folder."
         is VaultSession.FolderStatus.Newer -> "${r.folderLabel} was written by a newer eusafe. Update eusafe to change it."
     })
+    if (model.withEusync) {
+        // (read once per visit and per change of the vault: it reads the whole copy)
+        val long = remember(model.vault) { model.tooLongForEusync() }
+        if (long > 0) Warning("One entry in your vault is too large for a phone to take through eusync (${long / 1024} KB in one piece; a phone takes 512 KB). " +
+            "Your computers carry it. A phone gets everything else, and that entry once it is smaller: a very long note is the usual cause.")
+    }
     if (r.folderRef.isEmpty()) FilledTonalButton(onClick = { go(Route.Backup()) }, modifier = Modifier.fillMaxWidth()) { Label(if (p.eusyncHere) "Keep a copy outside this ${p.deviceWord}" else "Set up a backup folder") }
     else if (model.withEusync) Fold("More", "A folder you choose instead") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

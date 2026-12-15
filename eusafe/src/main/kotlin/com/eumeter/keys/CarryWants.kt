@@ -9,10 +9,16 @@ import com.eumeter.seam.EuCarry
  * folder, each with a wish of its own: Protect's sealed backups ("Carry with eusync") and the vault itself when
  * it is kept with eusync (docs/EUSAFE.md §14.11). The door is open while either wants it, so switching one off
  * never stops the other.
+ *
+ * A third: what is shared with people through a room eusync carries (`with/`). It is wanted while the vault
+ * keeps at least one person, because that is when a collection can come or go, and the one who receives sets
+ * nothing up. Wanted alone, the door shows `with/` and nothing else ([EuCarry.setOnly]): backups and a vault
+ * copy left in the folder by a switch since turned off stay where they are, unseen.
  */
 object CarryWants {
     const val PROTECT = "protect"
     const val VAULT = "vault"
+    const val PEOPLE = "people"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("eusafe-carry-wants", Context.MODE_PRIVATE)
 
@@ -27,7 +33,10 @@ object CarryWants {
 
     private fun sync(ctx: Context) {
         val p = prefs(ctx)
-        val want = p.getBoolean(PROTECT, false) || p.getBoolean(VAULT, false)
+        val whole = p.getBoolean(PROTECT, false) || p.getBoolean(VAULT, false)
+        val want = whole || p.getBoolean(PEOPLE, false)
+        val only = if (whole) null else "with/"
+        if (EuCarry.only(ctx) != only) EuCarry.setOnly(ctx, only)
         if (EuCarry.enabled(ctx) != want) EuCarry.setEnabled(ctx, want)
     }
 }

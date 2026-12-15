@@ -26,12 +26,22 @@ object DeskSuite {
 
     fun carryDir(data: File, app: EuApps.App): File = File(File(data, app.name), "carry")
 
+    /** eusafe's carry folder when eusafe has made it on this computer: where shared rooms are named to it and its collections for them wait. */
+    fun eusafe(data: File): LocalTree? = carryDir(data, EuApps.EUSAFE).takeIf { it.isDirectory }?.let { CarryFolderTree(it) }
+
+    /** What arrived for a room's people pass while eusafe was not here: kept in eusync's own folder, apart from the record's. */
+    fun peopleElsewhere(data: File): FileTree = FileTree(File(File(data, EuApps.EUSYNC.name), "people-elsewhere").apply { mkdirs() })
+
     fun elsewhereDir(data: File): File = File(File(data, EuApps.EUSYNC.name), ELSEWHERE_DIR)
 
     /** The suite as this computer has it now, under [data] (XDG data home). */
     fun tree(data: File): SuiteTree {
         val parts = APPS.mapNotNull { app ->
-            carryDir(data, app).takeIf { it.isDirectory }?.let { app.carryName to (CarryFolderTree(it) as LocalTree) }
+            carryDir(data, app).takeIf { it.isDirectory }?.let { dir ->
+                // what eusafe keeps for single shared rooms is carried to those rooms, never with the record (PeoplePass)
+                val tree: LocalTree = CarryFolderTree(dir)
+                app.carryName to (if (app == EuApps.EUSAFE) com.eumeter.eusync.core.PeoplePass.own(tree) else tree)
+            }
         }.toMap()
         return SuiteTree(parts, FileTree(elsewhereDir(data).apply { mkdirs() }))
     }

@@ -332,6 +332,53 @@ class RoomSync(
      * History: one row under "family apps", only when something moved or it
      * stopped — a quiet suite adds nothing to the list.
      */
+    /**
+     * WHAT EUSAFE SHARES WITH THE PEOPLE OF A ROOM (eusync-core PeoplePass; docs/EUSAFE.md §14.11): a room with
+     * its own storage also carries the sealed collections eusafe put in its carry folder for it, and eusafe is
+     * told the room's name. eusync opens none of it. Null when it did not run: the record, a room kept in place,
+     * a stood-down device, eusafe absent or its door closed, or another sync holding the lock.
+     */
+    fun syncPeople(room: EusyncStore.Room): com.eumeter.eusync.core.SuitePass.Outcome? {
+        if (room.kind == "main" || !room.mirrored) return null
+        if (store.revoked(room.key) != null) return null
+        val eusafe = SeamCarryPort.eusafe(context) ?: return null
+        if (!LOCK.tryLock()) return null
+        try {
+            runningSince = System.currentTimeMillis()
+            val key = com.eumeter.eusync.core.PeoplePass.stateKey(room.key)
+            val state = store.loadSyncState(key)
+            val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, "people-elsewhere").apply { mkdirs() })
+            val outcome = try {
+                com.eumeter.eusync.core.PeoplePass.announce(eusafe, room.key, room.name)
+                com.eumeter.eusync.core.PeoplePass.run(
+                    eusafe, room.key, elsewhere, endpoint, state,
+                    onProgress = { op -> currentOp = "Room \u201C${room.name}\u201D, eusafe \u2014 $op"; lastOp = currentOp },
+                    onCheckpoint = { store.saveSyncState(key, it) },
+                )
+            } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
+                throw e
+            } catch (e: Exception) {
+                com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e)
+            }
+            store.saveSyncState(key, state)
+            outcome.error?.let { android.util.Log.w("eusync", "eusafe's pass in a room stopped", it) }
+            if (outcome.moved || outcome.failed) {
+                val r = outcome.result
+                store.addSyncEvent(
+                    room.name, ok = !outcome.failed, note = "eusafe, shared with people here: " + outcome.note(),
+                    pulled = r?.pulledPaths.orEmpty(), pushed = r?.pushedPaths.orEmpty(),
+                    deleted = r?.deletedPaths.orEmpty(), conflicts = r?.conflictPaths.orEmpty(),
+                    tookMs = System.currentTimeMillis() - runningSince,
+                )
+            }
+            return outcome
+        } finally {
+            runningSince = 0L
+            currentOp = ""
+            LOCK.unlock()
+        }
+    }
+
     fun syncSuite(room: EusyncStore.Room): com.eumeter.eusync.core.SuitePass.Outcome? {
         if (room.kind != "main" || !room.mirrored) return null
         // Stood down for this record = stood down for the family's folder too.

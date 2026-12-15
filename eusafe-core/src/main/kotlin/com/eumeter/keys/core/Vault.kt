@@ -66,7 +66,8 @@ object Layout {
         TO RECOVER, you need only two things:
           1. your 24-word recovery phrase, and
           2. the files in vault/ (any that survive — each device wrote its own),
-             and, for files kept with entries, the sealed files in files/.
+             and, for files kept with entries, the sealed files in files/;
+             what you share with other people, and they with you, is in shared/.
 
         Easiest: install eusafe on any phone or computer, choose
         "I have a recovery phrase", point it at this folder and type the words.
@@ -239,7 +240,19 @@ class VaultState(
     val live: List<EntryHistory> get() = entries.filter { !it.deleted }
     val bin: List<EntryHistory> get() = entries.filter { it.deleted }
     /** Deleted entries as a person sees them: a forgotten site's settings are not among them ([sites] has its own page). */
-    val binShown: List<EntryHistory> get() = bin.filter { h -> h.versions.none { inner(it.kind) } }
+    val binShown: List<EntryHistory> get() = bin.filter { h -> h.versions.none { inner(it.kind) } && movedTo(h) == null }
+    /**
+     * AN ENTRY THAT WAS MOVED INTO A COLLECTION IS NOT A DELETED ENTRY. Its line in the vault is ended with the
+     * word "moved" and the id it has in the collection (this vault's own word: nobody else can write it). While
+     * that shared entry is among the person's, the vault's old line is not shown under Deleted: it is the shared
+     * entry's earlier history ([before]), and one thing is one row (deleted in the collection, the shared entry
+     * is the row under Deleted). Once the shared entry is not among the person's at all (the collection left, or
+     * the entry taken back into the vault), it shows under Deleted again, so nothing is ever out of reach.
+     */
+    fun movedTo(h: EntryHistory): EntryHistory? = h.takeIf { it.share == null && it.deleted }?.current?.json?.optString("moved")?.takeIf { it.isNotEmpty() }
+        ?.let { entry(it) }?.takeIf { it.share != null }
+    /** What a shared entry was in this vault before it was moved: its history from then. Null for one that was never here. */
+    fun before(shared: EntryHistory): EntryHistory? = if (shared.share == null) null else bin.firstOrNull { it.share == null && it.current.json.optString("moved") == shared.uid }
     /**
      * What the person keeps and sees as entries, of every kind ([Kinds]): not [made], not a site's settings,
      * and not what is [archived].
@@ -402,6 +415,58 @@ class VaultSession(
     /** Folders that carry single collections between people (a shared room of eusync's; EUSAFE_FORMAT §21): set by the host before [refresh]. */
     var shareFolders: List<VaultFolder> = emptyList()
 
+    /**
+     * WHERE EUSYNC CARRIES COLLECTIONS BETWEEN PEOPLE: `with/` in eusafe's own carry folder (set by the host; null:
+     * no eusync here). eusync puts `with/<tag>/room.json` there for every shared room it carries, and takes
+     * `with/<tag>/<cid>/` to that room's storage and back (eusync-core PeoplePass; EUSAFE_FORMAT §21). eusafe
+     * reads and writes files in its own storage and nothing else.
+     */
+    var roomsDir: java.io.File? = null
+
+    class Room(val tag: String, val name: String)
+
+    /** The shared rooms eusync told this device of, as their folders stand (no order of its own: by tag). */
+    fun rooms(): List<Room> = roomsDir?.listFiles()?.filter { it.isDirectory && Regex("[0-9a-f]{24}").matches(it.name) }?.sortedBy { it.name }?.mapNotNull { d ->
+        runCatching { JSONObject(java.io.File(d, "room.json").readText()).optString("name") }.getOrNull()?.let { Room(d.name, Sharing.cleanName(it).ifBlank { "A shared room" }) }
+    }.orEmpty()
+
+    /** The room this person's collections go through to [eKey]'s holder ("": none, they go as a file). */
+    fun roomOf(eKey: String): String = personBy(eKey)?.first?.current?.field(Sharing.F_ROOM).orEmpty()
+
+    /**
+     * A room carries: every collection this person JOINED that has a member whose room it is, and every
+     * collection that already came or went through it (so an answer goes back the way the offer came, with
+     * nothing to set up on the receiving side).
+     */
+    private fun roomFolders(): List<VaultFolder> = rooms().map { r ->
+        val dir = java.io.File(roomsDir, r.tag)
+        ShareDirs(dir, r.name, only = {
+            val raw = ShareDirs(dir)
+            val there = raw.shareIds().filter { shares.opens(raw, it) }
+            val sent = state.joined.filter { v -> v.members.any { !it.e.contentEquals(keys.share.ePub) && roomOf(it.eKey) == r.tag } }.map { it.cid }
+            (there + sent).toSet()
+        })
+    }
+
+    /** Through which room(s) [cid] is carried now, by name. */
+    fun roomsCarrying(cid: String): List<String> = rooms().filter { r ->
+        (java.io.File(java.io.File(roomsDir, r.tag), cid).isDirectory && state.share(cid)?.tip != null) || state.share(cid)?.members.orEmpty().any { !it.e.contentEquals(keys.share.ePub) && roomOf(it.eKey) == r.tag }
+    }.map { it.name }
+
+    /** Say through which room things go to a person ("" for none). Their collections follow at once. */
+    fun setRoom(personUid: String, tag: String) {
+        writable()
+        val h = state.entry(personUid)?.takeIf { !it.deleted } ?: throw IllegalArgumentException("that person is not kept")
+        val p = Shares.personOf(h.current) ?: throw IllegalArgumentException("that is not a person")
+        save(personUid, Shares.personDraft(p, h.current.title, h.current.field(Sharing.F_CHECKED), tag))
+        refreshShares()
+    }
+
+    private fun refreshShares() {
+        shares.sync(folder.takeIf { folderStatus is FolderStatus.Ok }, shareFolders + roomFolders(), folderWanted = folder != null, write = !readOnly)
+        state = readLocal()
+    }
+
     var state: VaultState = VaultState.EMPTY; private set
     var folderStatus: FolderStatus = if (folder == null) FolderStatus.NotChosen else FolderStatus.Unavailable("not read yet"); private set
 
@@ -475,7 +540,9 @@ class VaultSession(
             }
         }
         if (local.readText(Layout.HEADER) == null) local.writeText(Layout.HEADER, Layout.header(keys.keyId, clock()))
-        shares.sync(folder.takeIf { folderStatus is FolderStatus.Ok }, shareFolders, folderWanted = folder != null, write = !readOnly)
+        // (which collections go through which room is said by the vault's own entries: read first)
+        if (roomsDir != null) { shares.read(); state = readLocal() }
+        shares.sync(folder.takeIf { folderStatus is FolderStatus.Ok }, shareFolders + roomFolders(), folderWanted = folder != null, write = !readOnly)
         state = readLocal()
         linesPending = folderStatus !is FolderStatus.Ok && local.readVault(own) != null
         syncFiles()
@@ -848,7 +915,7 @@ class VaultSession(
     }
 
     /** The same vault on this device, kept in another folder (call [refresh] next). */
-    fun withFolder(other: VaultFolder?): VaultSession = VaultSession(keys, deviceId, local, other, clock, random, rules)
+    fun withFolder(other: VaultFolder?): VaultSession = VaultSession(keys, deviceId, local, other, clock, random, rules).also { it.roomsDir = roomsDir; it.shareFolders = shareFolders }
 
     // ---- sharing (2026-12-15; docs/EUSAFE.md §14.11) ------------------------------------
 
@@ -886,7 +953,7 @@ class VaultSession(
         val now = if (checked.isEmpty()) was else "$checked ${clock()}"
         val name = title.ifBlank { had?.title.orEmpty() }
         if (had != null && now == was && name == had.title && Shares.personOf(had)?.name == p.name) return p.uid
-        return save(p.uid, Shares.personDraft(p, name, now))
+        return save(p.uid, Shares.personDraft(p, name, now, had?.field(Sharing.F_ROOM).orEmpty()))
     }
 
     /** How a person was checked: "scan", "words" or "" (never), with when (0: never). */
@@ -920,6 +987,7 @@ class VaultSession(
         shares.change(cid, add, remove, name?.let { Sharing.cleanName(it).ifBlank { null } }, myName)
         if (name != null && state.shareState(cid) == Sharing.JOINED) record(cid, shares.views[cid]?.name.orEmpty(), Sharing.JOINED)
         state = readLocal()
+        if (roomsDir != null && add.isNotEmpty()) refreshShares()
     }
 
     /**
@@ -936,9 +1004,14 @@ class VaultSession(
         require(h.passkeys.isEmpty()) { "This entry keeps a passkey, and passkeys are not shared. Take it off first, or share the password alone." }
         check(state.shareState(cid) == Sharing.JOINED) { "that collection is not among yours" }
         val id = newUid()
-        shares.save(cid, id, EntryDraft.of(h.current), false, Marks(tags = h.current.tags), null)
+        shares.save(cid, id, EntryDraft.of(h.current), false, Marks(favourite = h.current.favourite, tags = h.current.tags), null)
         state = readLocal()
-        delete(uid)
+        // the vault's own line ends, saying where the entry went (VaultState.movedTo): it is not shown as deleted
+        val json = Edits.next(h.current, uid, deviceId, (state.maxSeq[deviceId] ?: 0L) + 1, clock(), null, true).put("moved", id)
+        val bytes = json.toString().toByteArray(Charsets.UTF_8)
+        local.appendVault(own, Seal.seal(keys, bytes, random)); bytes.fill(0)
+        pushOwn()
+        state = readLocal()
         return id
     }
 
@@ -948,9 +1021,10 @@ class VaultSession(
         val h = state.entry(uid) ?: throw IllegalArgumentException("that entry is not here")
         val cid = h.share ?: throw IllegalArgumentException("That entry is not shared.")
         val cur = h.current
-        // (a new entry of the vault's own: no version before it, so nothing of the collection's history comes along)
-        val id = newUid()
-        save(id, EntryDraft.of(cur), marks = Marks(tags = cur.tags))
+        // Back where it was when this vault had it before (its history there goes on); a new entry of the vault's
+        // own when it never was here. Nothing of the collection's history comes along.
+        val id = state.before(h)?.uid ?: newUid()
+        save(id, EntryDraft.of(cur), marks = Marks(favourite = cur.favourite, tags = cur.tags))
         shares.save(cid, uid, null, true, null, null)
         state = readLocal()
         return id
@@ -962,6 +1036,7 @@ class VaultSession(
         val cid = createShare(h.current.title.ifBlank { "Shared entry" }, single = true)
         moveToShare(uid, cid)
         if (with.isNotEmpty()) changeShare(cid, add = with)
+        if (roomsDir != null) refreshShares()
         return cid
     }
 

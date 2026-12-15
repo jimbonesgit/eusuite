@@ -466,6 +466,17 @@ class EusyncWorker(
                     }
                 }
             }
+            // What eusafe shares with the people of this room (RoomSync.syncPeople): after the room's own pass,
+            // never on a hand-pressed quick sync; its failure never fails the run.
+            if (recordCarried && room.kind != "main" && scope == null && !stopped && (thorough || !quick || isPeriodic())) {
+                try {
+                    RoomSync(applicationContext, endpoint, store, background = true).syncPeople(room)
+                } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
+                    stopped = true
+                } catch (e: Exception) {
+                    android.util.Log.w("eusync", "eusafe's pass in a room failed", e)
+                }
+            }
         }
         // The pass is over: the watchdog must not outlive it, or the
         // worker's own job never completes.

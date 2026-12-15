@@ -190,6 +190,11 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     /** eusync is on this phone: it reads eusafe's carry folder over the family's door (eu-seam EuCarry), which both hold already. */
     override val eusyncHere: Boolean get() = com.eumeter.seam.EuSeam.installed(ctx, com.eumeter.common.EuApps.EUSYNC)
 
+    /** Shared rooms: eusync writes and reads `files/carry/with/` over the family's door, which is open while a person has a room chosen ([CarryWants]). */
+    override fun roomsDir(): java.io.File? = if (eusyncHere) java.io.File(com.eumeter.seam.EuCarry.root(ctx), "with").also { it.mkdirs() } else null
+
+    override fun peopleKept(any: Boolean) { if (eusyncHere || !any) CarryWants.set(ctx, CarryWants.PEOPLE, any) }
+
     override fun openFolder(ref: String): VaultFolder? {
         // The vault kept with eusync: eusafe's own carry folder (files/carry), in files no longer than the door hands over.
         // Offered to eusync from here on (also before a record exists: a vault being brought back to a new phone).

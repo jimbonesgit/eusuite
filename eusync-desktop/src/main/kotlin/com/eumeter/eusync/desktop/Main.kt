@@ -688,6 +688,10 @@ class SyncManager {
                 com.eumeter.eusync.core.SuitePass.QUICK_EVERY_MS
             if (thorough || ((!quick || unattended) && due)) syncSuite(room)
         }
+        // WHAT EUSAFE SHARES WITH THE PEOPLE OF THIS ROOM (eusync-core PeoplePass; docs/EUSAFE.md §14.11): a room
+        // with its own storage also carries the sealed collections eusafe put in its carry folder for it. eusync
+        // opens none of it. Never on a hand-asked quick sync, and its own failure never fails the room's run.
+        if (room.kind != "main" && room.localDir.isNotBlank() && scope == null && (thorough || !quick || unattended)) syncPeople(room)
         refresh()
         return note
         } finally {
@@ -728,6 +732,37 @@ class SyncManager {
                 deleted = r?.deletedPaths.orEmpty(), conflicts = r?.conflictPaths.orEmpty(),
                 tookMs = System.currentTimeMillis() - startedAt,
                 digest = outcome.digest(),
+            )
+        }
+    }
+
+    /** A room's people pass ([com.eumeter.eusync.core.PeoplePass]). Nothing happens while eusafe has made no carry folder here. History: a row only when something moved or it stopped. */
+    private fun syncPeople(room: DeskPrefs.Room) {
+        val data = com.eumeter.desk.XdgPaths.data
+        val eusafe = DeskSuite.eusafe(data) ?: return
+        val key = com.eumeter.eusync.core.PeoplePass.stateKey(room.key)
+        val state = DeskPrefs.loadSyncState(key)
+        val startedAt = System.currentTimeMillis()
+        val outcome = runCatching {
+            com.eumeter.eusync.core.PeoplePass.announce(eusafe, room.key, room.name)
+            com.eumeter.eusync.core.PeoplePass.run(
+                eusafe, room.key, DeskSuite.peopleElsewhere(data), endpointFor(room), state,
+                onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("Room \u201C${room.name}\u201D, eusafe", op) },
+                onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
+            )
+        }.getOrElse { e ->
+            if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e
+            com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e)
+        }
+        DeskPrefs.saveSyncState(key, state)
+        outcome.error?.let { Forensics.note("eusafe's pass in a room stopped: ${it.stackTraceToString()}") }
+        if (outcome.moved || outcome.failed) {
+            val r = outcome.result
+            DeskPrefs.addSyncEvent(
+                room.name, ok = !outcome.failed, note = "eusafe, shared with people here: " + outcome.note(),
+                pulled = r?.pulledPaths.orEmpty(), pushed = r?.pushedPaths.orEmpty(),
+                deleted = r?.deletedPaths.orEmpty(), conflicts = r?.conflictPaths.orEmpty(),
+                tookMs = System.currentTimeMillis() - startedAt,
             )
         }
     }
