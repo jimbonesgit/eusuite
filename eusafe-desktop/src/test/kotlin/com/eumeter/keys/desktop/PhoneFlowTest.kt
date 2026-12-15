@@ -93,7 +93,16 @@ class PhoneFlowTest {
                 com.eumeter.keys.ui.IconLabel(androidx.compose.material.icons.Icons.Outlined.Folder, text)
             }
         }
-        @Composable override fun FileButton(text: String, onPicked: (name: String, open: () -> java.io.InputStream) -> Unit) {}
+        @Composable override fun FileButton(text: String, onPicked: (name: String, open: () -> java.io.InputStream) -> Unit) {
+            androidx.compose.material3.FilledTonalButton(onClick = {}, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) { com.eumeter.keys.ui.Label(text) }
+        }
+        /** The file the chooser "handed over" (ImportFlowTest sets it), and the sheets sent to the "printer". */
+        var picked: LockPlatform.PickedFile? = null
+        override fun pickedFile() = picked
+        var printer = false
+        val printed = mutableListOf<com.eumeter.keys.core.RecoverySheet>()
+        override val canPrint get() = printer
+        override fun printSheet(sheet: com.eumeter.keys.core.RecoverySheet, onDone: (error: String?) -> Unit) { printed += sheet; onDone(null) }
     }
 
     private val now = AtomicLong(1_000_000)

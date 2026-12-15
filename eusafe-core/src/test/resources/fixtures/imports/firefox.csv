@@ -1,0 +1,3 @@
+"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"
+"https://mail.example.org","anna@example.org","c0rrect-Horse;battery","","https://mail.example.org","{11111111-2222-3333-4444-555555555555}","1612325106000","1765000000000","1748781000000"
+"https://router.example.net","admin","admin-pw-1","Router login","","{11111111-2222-3333-4444-666666666666}","1612325107000","1765000000001","1612325107000"

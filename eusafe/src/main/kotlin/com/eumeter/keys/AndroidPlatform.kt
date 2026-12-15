@@ -136,7 +136,24 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
 
     private fun read(f: AtomicFile): DeviceRecord? = runCatching { DeviceRecord.parse(f.readFully().toString(Charsets.UTF_8)) }.getOrNull()
 
-    override fun loadDevice(): DeviceRecord? = read(recordFile) ?: read(recordCopy)
+    override fun loadDevice(): DeviceRecord? {
+        val record = read(recordFile) ?: return read(recordCopy)
+        mendCopy()
+        return record
+    }
+
+    /**
+     * The copy is written after the record, so a process killed between the two leaves a copy that is whole but
+     * older. Whenever the record itself reads, the copy is brought up to it here rather than at the next save.
+     * Never the other way: a record that does not read is left as it is, and the copy is what opens.
+     */
+    private fun mendCopy() {
+        runCatching {
+            val bytes = recordFile.readFully()
+            val copy = runCatching { recordCopy.readFully() }.getOrNull()
+            if (copy == null || !copy.contentEquals(bytes)) write(recordCopy, bytes)
+        }
+    }
 
     /** A record file is there, and neither it nor its copy can be read: said as damage, never shown as a first run. */
     override fun deviceDamaged(): Boolean =
@@ -450,11 +467,50 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     override fun fillOn(): Boolean =
         runCatching { activity?.getSystemService(android.view.autofill.AutofillManager::class.java)?.hasEnabledAutofillServices() == true }.getOrDefault(false)
 
+    private var picked: LockPlatform.PickedFile? = null
+    override fun pickedFile(): LockPlatform.PickedFile? = picked
+
+    /**
+     * Printing: Android's own print dialog (the person chooses the printer, or the system's "Save as PDF", there).
+     * The page is the core's one-page PDF, handed to the print system through the descriptor it gives and wiped
+     * here; eusafe writes no file. No permission is needed for it.
+     */
+    override val canPrint: Boolean get() = activity != null
+    override fun printSheet(sheet: com.eumeter.keys.core.RecoverySheet, onDone: (error: String?) -> Unit) {
+        val a = activity ?: return onDone("eusafe is not on the screen")
+        val manager = a.getSystemService(android.print.PrintManager::class.java) ?: return onDone("this phone has no printing")
+        val adapter = object : android.print.PrintDocumentAdapter() {
+            override fun onLayout(old: android.print.PrintAttributes?, new: android.print.PrintAttributes?, cancel: android.os.CancellationSignal?,
+                                  callback: LayoutResultCallback, extras: android.os.Bundle?) {
+                if (cancel?.isCanceled == true) { callback.onLayoutCancelled(); return }
+                callback.onLayoutFinished(android.print.PrintDocumentInfo.Builder("eusafe recovery sheet")
+                    .setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(1).build(), old != new)
+            }
+            override fun onWrite(pages: Array<out android.print.PageRange>?, destination: android.os.ParcelFileDescriptor?, cancel: android.os.CancellationSignal?, callback: WriteResultCallback) {
+                val bytes = sheet.pdf()
+                try {
+                    java.io.FileOutputStream(destination!!.fileDescriptor).use { it.write(bytes) }
+                    callback.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES))
+                } catch (e: Exception) { callback.onWriteFailed(e.message) } finally { bytes.fill(0) }
+            }
+            override fun onFinish() { onDone("") }      // (the dialog is closed; whether it printed is the print system's to say)
+        }
+        try { manager.print("eusafe recovery sheet", adapter, android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build()) }
+        catch (e: Exception) { onDone(e.message ?: e.javaClass.simpleName) }
+    }
+
     @Composable
     override fun FileButton(text: String, onPicked: (name: String, open: () -> java.io.InputStream) -> Unit) {
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
-                val name = DocumentFile.fromSingleUri(ctx, uri)?.name ?: "export"
+                val doc = DocumentFile.fromSingleUri(ctx, uri)
+                val name = doc?.name ?: "export"
+                // where it lies, as the system names it ("primary:Download/export.csv"); deleting is the provider's to allow
+                val where = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull()?.takeIf { it.contains('/') || it.contains(':') }?.let { "$name ($it)" } ?: name
+                picked = LockPlatform.PickedFile(where, {
+                    try { if (android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri)) null else "the phone did not delete it" }
+                    catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                })
                 onPicked(name) { ctx.contentResolver.openInputStream(uri) ?: throw IOException("can't open $name") }
             }
         }

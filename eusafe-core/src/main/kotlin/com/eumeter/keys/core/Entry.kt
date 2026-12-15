@@ -11,7 +11,9 @@ import org.json.JSONObject
  *    "title":"…", "user":"…", "password":"…", "urls":["…"],
  *    "notes":"…", "totp":"otpauth://… or a base32 secret",
  *    "fields":[{"name":"…","value":"…","hidden":true}],
- *    "fav":true, "tags":["…"], "archived":true}        (2026-12-14; all three optional)
+ *    "fav":true, "tags":["…"], "archived":true,        (2026-12-14; all three optional)
+ *    "created":1600000000000,                           (2026-12-15, optional: when it was made where it came from)
+ *    "imp":{"id":"…","from":"1Password","at":…,"dev":"…","seq":7}} (2026-12-15, optional: this version was written by that import)
  *
  * A KIND IS A NAMED SET OF FIELDS OVER THIS SAME LINE ([Kinds]): what a Wi-Fi
  * network or a payment card holds beyond the fixed slots sits in "fields"
@@ -52,6 +54,14 @@ class EntryVersion(
     val archived: Boolean get() = json.optBoolean("archived", false)
     val tags: List<String> get() = json.optJSONArray("tags")?.let { a -> List(a.length()) { a.optString(it).trim() } }.orEmpty().filter { it.isNotEmpty() }.distinct()
     val marks: Marks get() = Marks(favourite, tags, archived)
+    /** When the entry was made where it came from (another manager's file says so); 0: not said. */
+    val created: Long get() = json.optLong("created", 0)
+    /**
+     * The import that wrote THIS version ([VaultSession.importItems]), or the undoing of one ("undo":true); null
+     * for every other version. The mark names the version's own writer and number, so a copy of it that an eusafe from
+     * before 2026-12-15 carried into a later version (it carries every key it does not know) marks nothing.
+     */
+    val imp: JSONObject? get() = json.optJSONObject("imp")?.takeIf { it.optLong("seq", -1) == seq && it.optString("dev") == dev && it.optString("id").isNotEmpty() }
     /** The value of the extra field named [name] (the first, if a name repeats); "" when there is none. */
     fun field(name: String): String = fields.firstOrNull { it.name == name }?.value.orEmpty()
 
@@ -140,6 +150,8 @@ object Edits {
         restoring: EntryVersion? = null,
     ): JSONObject {
         val o = previous?.json?.let { JSONObject(it.toString()) } ?: JSONObject()
+        // (which import wrote a version is said of that version alone: the next one is somebody's edit)
+        o.remove("imp")
         // (an entry a later eusafe wrote keeps its number: what is carried unread is still that eusafe's)
         o.put("v", maxOf(EntryVersion.FORMAT, o.optInt("v", 0)))
         o.put("uid", uid)

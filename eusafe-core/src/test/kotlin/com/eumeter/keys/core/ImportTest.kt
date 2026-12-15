@@ -38,7 +38,7 @@ class ImportTest {
            "overview":{"title":"Visa"},"details":{"sections":[{"title":"","name":"","fields":[
              {"title":"number","id":"ccnum","value":{"creditCardNumber":"4111111111111111"}},
              {"title":"expiry date","id":"expiry","value":{"monthYear":202711}},
-             {"title":"cardholder name","id":"name","value":{"string":"A Person"}}]}]}}
+             {"title":"cardholder name","id":"cardholder","value":{"string":"A Person"}}]}]}}
         ]},
         {"attrs":{"uuid":"V2","name":"Shared","type":"E"},"items":[
           {"uuid":"I1","createdAt":1,"updatedAt":2,"state":"active","categoryUuid":"006",
@@ -76,19 +76,21 @@ class ImportTest {
         assertEquals("branch 42", f["branch"]!!.value)
         assertEquals("2010-01-01", f["Since"]!!.value)
         assertTrue(f["Odd"]!!.value.contains("\"a\":1"))           // unknown kinds come over as text
-        assertEquals("money, home", f["Tags"]!!.value)
-        assertEquals("Private", f["1Password vault"]!!.value)       // more than one vault in the export
+        // tags are tags, and with more than one vault in the export the vault's name is one too
+        assertEquals(Marks(favourite = true, tags = listOf("money", "home", "Private"), archived = false), bank.marks)
+        assertEquals(1_600_000_000_000L, bank.created); assertEquals(1_700_000_000_000L, bank.changed)
         assertEquals(listOf("Older-0", "Old-1"), bank.history.map { it.second })
 
         val note = b.items.first { it.draft.title == "Locker code" }
-        assertTrue(note.archived)
+        assertTrue(note.marks!!.archived); assertFalse("archived is not deleted", note.deleted)
         assertEquals(EntryVersion.KIND_NOTE, note.draft.kind)
 
         val card = b.items.first { it.draft.title == "Visa" }
         val cf = card.draft.fields.associateBy { it.name }
-        assertEquals("Credit Card", cf["Kind"]!!.value)
-        assertTrue(cf["number"]!!.hidden)
-        assertEquals("11/2027", cf["expiry date"]!!.value)
+        assertEquals("a card is a card", Kinds.CARD, card.draft.kind)
+        assertTrue(cf[Kinds.CARD_NUMBER]!!.hidden); assertEquals("4111111111111111", cf[Kinds.CARD_NUMBER]!!.value)
+        assertEquals("11/2027", cf[Kinds.EXPIRES]!!.value); assertEquals("A Person", cf["Cardholder"]!!.value)
+        assertEquals(listOf("Cardholder", Kinds.CARD_NUMBER, Kinds.EXPIRES), card.draft.fields.map { it.name })
 
         // Same item uuid in two vaults = two items.
         assertEquals(2, b.items.map { it.sourceKey }.count { it.endsWith("/I1") })
@@ -102,8 +104,8 @@ class ImportTest {
         assertEquals(4, r.added)
         val bank = s.state.live.first { it.current.title == "Bank" }
         assertEquals(listOf("Older-0", "Old-1", "Current-1"), bank.versions.map { it.password })
-        assertTrue(s.state.bin.any { it.current.title == "Locker code" })
-        assertEquals(3, s.state.live.size)
+        assertTrue("archived there, archived here", s.state.archived.any { it.current.title == "Locker code" })
+        assertEquals(0, s.state.bin.size); assertEquals(3, s.state.kept.size)
 
         val again = s.importItems(Import.read("export.1pux") { ByteArrayInputStream(pux()) }.items)
         assertEquals(0, again.added); assertEquals(0, again.updated); assertEquals(4, again.unchanged)
@@ -129,8 +131,9 @@ class ImportTest {
         val mail = b.items.first()
         assertEquals("p,w\"q", mail.draft.password)
         assertEquals("two\nlines", mail.draft.notes)
-        assertEquals(listOf("Favorite", "Tags"), mail.draft.fields.map { it.name })
-        assertTrue(b.items[1].archived)
+        assertEquals(emptyList<String>(), mail.draft.fields.map { it.name })
+        assertEquals(Marks(favourite = true, tags = listOf("work"), archived = false), mail.marks)
+        assertTrue(b.items[1].marks!!.archived); assertFalse(b.items[1].deleted)
         assertFalse(b.items[1].draft.fields.any { it.name == "Favorite" })
     }
 

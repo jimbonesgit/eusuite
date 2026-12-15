@@ -105,7 +105,24 @@ class DesktopPlatform(
 
     private fun read(f: File): DeviceRecord? = runCatching { DeviceRecord.parse(f.takeIf { it.isFile }?.readText()) }.getOrNull()
 
-    override fun loadDevice(): DeviceRecord? = read(recordFile) ?: read(recordCopy)
+    override fun loadDevice(): DeviceRecord? {
+        val record = read(recordFile) ?: return read(recordCopy)
+        mendCopy()
+        return record
+    }
+
+    /**
+     * The copy is written after the record, so a process killed between the two leaves a copy that is whole but
+     * older (after a passphrase change: the old passphrase's wrap). Whenever the record itself reads, the copy is
+     * brought up to it here, rather than at the next save, which may be long in coming. Never the other way: a
+     * record that does not read is left for [deviceDamaged] and the copy is what opens.
+     */
+    private fun mendCopy() {
+        runCatching {
+            val text = recordFile.readText()
+            if (recordCopy.takeIf { it.isFile }?.readText() != text) com.eumeter.common.SafeFile.writeText(recordCopy, text, ownerOnly = true)
+        }
+    }
 
     /** A record file is there, and neither it nor its copy can be read: said as damage, never shown as a first run. */
     override fun deviceDamaged(): Boolean = (recordFile.isFile || recordCopy.isFile) && loadDevice() == null
@@ -179,6 +196,15 @@ class DesktopPlatform(
         }, modifier = Modifier.fillMaxWidth()) { Label(text) }
     }
 
+    private var picked: LockPlatform.PickedFile? = null
+    override fun pickedFile(): LockPlatform.PickedFile? = picked
+
+    /** Printing: Java's own print dialog and the system's printers ([SheetPrint]); off the UI thread, the dialog blocks. */
+    override val canPrint: Boolean get() = !java.awt.GraphicsEnvironment.isHeadless()
+    override fun printSheet(sheet: com.eumeter.keys.core.RecoverySheet, onDone: (error: String?) -> Unit) {
+        Thread({ onDone(SheetPrint.print(sheet)) }, "eusafe-print").apply { isDaemon = true }.start()
+    }
+
     @Composable
     override fun FileButton(text: String, onPicked: (name: String, open: () -> java.io.InputStream) -> Unit) {
         val scope = rememberCoroutineScope()
@@ -186,6 +212,11 @@ class DesktopPlatform(
             scope.launch {
                 val path = withContext(Dispatchers.IO) { pickFileNative() } ?: return@launch
                 val f = File(path)
+                picked = LockPlatform.PickedFile(f.absolutePath) {
+                    // (for good, as the page says: no bin, which would keep every password readable)
+                    try { java.nio.file.Files.deleteIfExists(f.toPath()); if (f.exists()) "it is still there" else null }
+                    catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                }
                 onPicked(f.name) { f.inputStream() }
             }
         }, modifier = Modifier.fillMaxWidth()) { Label(text) }
@@ -297,8 +328,8 @@ fun saveFileNative(name: String): String? {
 fun pickFileNative(): String? {
     val title = "Choose the export file"
     val candidates = listOf(
-        listOf("zenity", "--file-selection", "--title=$title", "--file-filter=Exports | *.1pux *.csv *.zip *.json", "--file-filter=All files | *"),
-        listOf("kdialog", "--getopenfilename", System.getProperty("user.home") ?: "/", "*.1pux *.csv *.zip *.json"),
+        listOf("zenity", "--file-selection", "--title=$title", "--file-filter=Exports | *.1pux *.csv *.zip *.json *.xml", "--file-filter=All files | *"),
+        listOf("kdialog", "--getopenfilename", System.getProperty("user.home") ?: "/", "*.1pux *.csv *.zip *.json *.xml"),
     )
     for (cmd in candidates) {
         try {

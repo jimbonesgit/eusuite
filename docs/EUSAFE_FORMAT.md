@@ -142,6 +142,8 @@ The plaintext of a line is one JSON object, one version of one entry:
 | `fields` | array of `{"name","value","hidden"}` | extra fields, in order. |
 | `fav`, `archived` | boolean | kept at the top of home; out of the lists and out of filling (not deleted). |
 | `tags` | array of strings | |
+| `created` | number, optional | when the entry was made where it came from (an import says so); `at` stays the version's own time. |
+| `imp` | object, optional | `{"id","from","at","dev","seq"}`: this version was written by that import; with `"undo":true`, by its undoing. It counts only when `dev` and `seq` are the version's own, so a copy carried into a later version by an eusafe that does not know the key marks nothing. Not needed to read the vault. |
 
 A version is valid when `uid` and `dev` are not blank, `seq` is a number ≥ 0
 and `at` > 0. A line that opens but is not that is reported as damaged.
@@ -225,7 +227,8 @@ What a crash can leave, and what is done about it, is `CrashSafetyTest`: the
 ## 8. This device's record
 
 `device.json` (and a copy written after it, `device.json.bak`, read when the
-first cannot be), in the device's private storage (`~/.config/eusafe/`,
+first cannot be, and brought up to the record whenever the record is read
+and the two differ), in the device's private storage (`~/.config/eusafe/`,
 mode 0600 in a 0700 folder, on the desktop). JSON: `deviceId`, `keyId`,
 `folderRef`, `folderLabel`, `quick`, `pin`, `lockMinutes`, `clipSeconds`,
 `recent` (ids of entries last opened), `wordsKept`, `fails`, `quickOffered`,

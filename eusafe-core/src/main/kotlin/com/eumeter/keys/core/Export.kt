@@ -146,7 +146,7 @@ object Export {
                 }.orEmpty(),
             )
             Import.Item(
-                sourceKey = KEY_PREFIX + e.optString("uid"), draft = draft, archived = e.optBoolean("deleted", false),
+                sourceKey = KEY_PREFIX + e.optString("uid"), draft = draft, deleted = e.optBoolean("deleted", false),
                 history = e.optJSONArray("history")?.let { h -> List(h.length()) { h.optJSONObject(it) }.filterNotNull().map { it.optLong("at") to it.optString("password") } }.orEmpty(),
                 category = Kinds.of(draft.kind)?.takeIf { Kinds.isTabled(it.id) }?.one ?: if (draft.kind == EntryVersion.KIND_NOTE) "Kept safe" else "Login",
                 // An export from before favourites, tags and the archive says nothing of them: what is here stays.

@@ -175,6 +175,36 @@ class VaultState(
     companion object { val EMPTY = VaultState(emptyList(), emptyList(), emptyMap(), 0) }
 }
 
+/** One import the vault remembers, from the marks on the versions it wrote ([EntryVersion.imp]). */
+class ImportRecord(
+    val id: String,
+    /** What it was brought in from ("1Password"). */
+    val from: String,
+    val at: Long,
+    /** How many entries it wrote to. */
+    val entries: Int,
+    /** How many of them are still as it left them: what [VaultSession.undoImport] would take back. 0: undone, or all changed since. */
+    val standing: Int,
+)
+
+object Imports {
+    /** The imports this vault holds the marks of, the newest first. */
+    fun of(state: VaultState): List<ImportRecord> {
+        class Acc(val from: String, val at: Long) { var entries = 0; var standing = 0 }
+        val by = LinkedHashMap<String, Acc>()
+        for (h in state.entries) {
+            val last = HashMap<String, EntryVersion>()
+            for (v in h.versions) { val i = v.imp ?: continue; if (!i.optBoolean("undo")) last[i.optString("id")] = v }
+            for ((id, v) in last) {
+                val a = by.getOrPut(id) { Acc(v.imp?.optString("from").orEmpty(), v.imp?.optLong("at") ?: 0L) }
+                a.entries++
+                if (h.current === v) a.standing++
+            }
+        }
+        return by.map { (id, a) -> ImportRecord(id, a.from, a.at, a.entries, a.standing) }.sortedByDescending { it.at }
+    }
+}
+
 object VaultReader {
     /** Opens every line of every file; skips (and reports) what it can't read. */
     fun read(keys: VaultKeys, files: List<Pair<String, String>>): VaultState {
@@ -372,50 +402,223 @@ class VaultSession(
         return id
     }
 
-    class ImportReport(val added: Int, val updated: Int, val unchanged: Int)
+    /**
+     * What bringing a batch in did (or, from [planImport], would do). [added]: new entries, [beside] of them
+     * beside an entry already here that they resemble; [updated]: entries the same file brought before, given a
+     * newer version; [unchanged]: brought before and saying nothing new; [twins]: the same as an entry already
+     * here, skipped. [id]: the import's own, for [undoImport]; null when nothing was written or it was not named.
+     */
+    class ImportReport(val added: Int, val updated: Int, val unchanged: Int, val beside: Int = 0, val twins: Int = 0, val id: String? = null)
+
+    /** What is to be done with one item of a batch. */
+    enum class Doing {
+        /** No entry like it here: it becomes one. */
+        NEW,
+        /** The same file (the same item of the same source) was brought in before and says the same: nothing is written. */
+        SAME,
+        /** Brought in before, and the file now says something else: the entry gets a newer version; what is here stays in its history. */
+        NEWER,
+        /** An entry already here, not from this source, holds exactly the same: skipped. */
+        TWIN,
+        /** An entry here has the same name, username and site but differs otherwise: BOTH are kept. */
+        BESIDE,
+    }
+
+    class Planned(
+        val item: Import.Item, val uid: String, val doing: Doing,
+        /** The entry it meets: its own earlier self ([Doing.SAME], [Doing.NEWER]) or the one it resembles; null for [Doing.NEW]. */
+        val here: EntryVersion?,
+        /** [Doing.NEWER] only: the entry here was changed by the person since the file last said it. That change stays in the history. */
+        val overEdit: Boolean = false,
+    )
 
     /**
-     * Bring a batch in, in ONE write: every item becomes an entry (or a new
-     * version of the entry an earlier import of the same item made), with its
-     * old passwords as history the first time. An item whose content hasn't
-     * changed since the last import adds nothing.
+     * WHAT A BATCH WOULD DO, item by item, with nothing written (docs/EUSAFE.md §14.6). The rule, in order:
+     *
+     *  1. An item the same source brought before (its [Import.Item.sourceKey] names the entry) is compared with
+     *     WHAT THAT FILE LAST SAID, not with what the entry holds now: the same → nothing, so a person's own
+     *     changes since are never undone by bringing an unchanged file in again; different → a newer version
+     *     with what the file says (the entry's history keeps what was here). An entry whose import was undone
+     *     comes back.
+     *  2. [strangers] only: an item no import brought before, but which another entry here matches exactly
+     *     (kind, name, username, password, sites, notes, code key and every field) is skipped; one that has the
+     *     name, username and site of an entry here and differs in anything is brought in beside it, and both stay.
+     *  3. Everything else is new.
      */
-    fun importItems(items: List<Import.Item>): ImportReport {
+    fun planImport(items: List<Import.Item>, strangers: Boolean = true): List<Planned> {
+        val out = ArrayList<Planned>(items.size)
+        val inBatch = HashMap<String, Import.Item>()
+        val targets = items.mapTo(HashSet()) { uidOf(it.sourceKey) }
+        // what is kept here that no item of this batch names: by its whole content, and by name + username + site
+        val exact = HashMap<EntryDraft, EntryVersion>(); val near = HashMap<List<String>, EntryVersion>()
+        if (strangers) for (h in state.live) {
+            val c = h.current
+            if (c.kind == EntryVersion.KIND_MADE || c.kind == EntryVersion.KIND_SITE || h.uid in targets) continue
+            val d = EntryDraft.of(c).normalized()
+            exact.putIfAbsent(d, c)
+            nearKey(d)?.let { near.putIfAbsent(it, c) }
+        }
+        // (one item twice in a file: what the file says of it is what it says LAST, so the same file again is the same again)
+        val last = HashMap<String, Import.Item>().also { m -> for (item in items) m[uidOf(item.sourceKey)] = item }
+        fun said(entry: EntryHistory) = entry.versions.lastOrNull { it.imp?.optBoolean("undo") == false } ?: entry.current
+        fun same(item: Import.Item, entry: EntryHistory): Boolean {
+            val v = said(entry); val m = item.marks?.normalized()
+            return entry.current.imp?.optBoolean("undo") != true && EntryDraft.of(v).normalized() == item.draft.normalized() && v.deleted == item.deleted && (m == null || v.marks.normalized() == m)
+        }
+        for (item in items) {
+            val uid = uidOf(item.sourceKey)
+            val draft = item.draft.normalized(); val marks = item.marks?.normalized()
+            fun says(v: EntryDraft, deleted: Boolean, m: Marks) = v == draft && deleted == item.deleted && (marks == null || m == marks)
+            val earlier = inBatch[uid]
+            val entry = state.entry(uid)
+            out += when {
+                entry != null && same(last.getValue(uid), entry) -> Planned(item, uid, Doing.SAME, entry.current)
+                // the same item twice in one file: the later one is the entry
+                earlier != null -> Planned(item, uid, if (says(earlier.draft.normalized(), earlier.deleted, earlier.marks?.normalized() ?: marks ?: Marks())) Doing.SAME else Doing.NEWER, entry?.current)
+                entry != null -> {
+                    val cur = entry.current
+                    val said = entry.versions.lastOrNull { it.imp?.optBoolean("undo") == false } ?: cur
+                    val undone = cur.imp?.optBoolean("undo") == true
+                    if (!undone && says(EntryDraft.of(said).normalized(), said.deleted, said.marks.normalized())) Planned(item, uid, Doing.SAME, cur)
+                    else Planned(item, uid, Doing.NEWER, cur, overEdit = !undone && said !== cur)
+                }
+                exact[draft] != null -> Planned(item, uid, Doing.TWIN, exact[draft])
+                else -> nearKey(draft)?.let { near[it] }?.let { Planned(item, uid, Doing.BESIDE, it) } ?: Planned(item, uid, Doing.NEW, null)
+            }
+            inBatch[uid] = item
+        }
+        return out
+    }
+
+    private fun nearKey(d: EntryDraft): List<String>? {
+        val site = d.urls.firstNotNullOfOrNull { Import.hostOf(it) }.orEmpty()
+        if (d.title.isBlank() && site.isEmpty()) return null
+        return listOf(d.kind, d.title.trim().lowercase(), d.user.trim().lowercase(), site)
+    }
+
+    /**
+     * eusafe's own export names the entry itself: brought back into the vault it came from it changes nothing,
+     * and in another vault it is the same entry. Everything else gets an id from its source.
+     */
+    private fun uidOf(sourceKey: String): String =
+        sourceKey.removePrefix(Export.KEY_PREFIX).takeIf { it != sourceKey && Regex("[0-9A-Za-z-]{8,64}").matches(it) }
+            ?: ("imp-" + sha256(sourceKey.toByteArray(Charsets.UTF_8)).toHex().take(32))
+
+    /**
+     * Bring a batch in, in ONE write, as [planImport] says: every item becomes an entry (or a newer version of
+     * the entry an earlier import of the same item made), with its older passwords as history the first time,
+     * at the times the file gives (never later than now). [from] names the import ("1Password"): every version
+     * it writes is then marked with it, which is what [undoImport] and rule 1 of [planImport] go by; null (the
+     * scanner's batch of code keys, the tests) marks nothing and compares with what the entry holds.
+     * [strangers]: rule 2 of [planImport], for a file a person chose.
+     */
+    fun importItems(items: List<Import.Item>, from: String? = null, strangers: Boolean = false): ImportReport {
         check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
         var seq = state.maxSeq[deviceId] ?: 0L
         val now = clock()
+        val id = from?.let { ByteArray(8).also(random::nextBytes).toHex() }
         val current = HashMap<String, EntryVersion>()
         val lines = ArrayList<String>()
-        var added = 0; var updated = 0; var unchanged = 0
+        var added = 0; var updated = 0; var unchanged = 0; var beside = 0; var twins = 0
         fun put(json: JSONObject): EntryVersion {
+            if (id != null) json.put("imp", JSONObject().put("id", id).put("from", from).put("at", now).put("dev", deviceId).put("seq", json.optLong("seq")))
             val bytes = json.toString().toByteArray(Charsets.UTF_8)
             lines += Seal.seal(keys, bytes, random)
             bytes.fill(0)
             return EntryVersion(json, own).also { current[it.uid] = it }
         }
-        for (item in items) {
-            // eusafe's own export names the entry itself: brought back into the vault it came from it changes
-            // nothing, and in another vault it is the same entry. Everything else gets an id from its source.
-            val uid = item.sourceKey.removePrefix(Export.KEY_PREFIX).takeIf { it != item.sourceKey && Regex("[0-9A-Za-z-]{8,64}").matches(it) }
-                ?: ("imp-" + sha256(item.sourceKey.toByteArray(Charsets.UTF_8)).toHex().take(32))
-            var prev = current[uid] ?: state.entry(uid)?.current
+        fun time(t: Long?): Long = (t ?: now).coerceIn(1, maxOf(1, now))
+        for (p in planImport(items, strangers)) {
+            val item = p.item; val uid = p.uid
             val draft = item.draft.normalized()
-            // What the source says of favourite, tags and archived (null: it says nothing, and what is here stays).
-            val marks = item.marks?.normalized()
-            if (prev != null && EntryDraft.of(prev).normalized() == draft && prev.deleted == item.deleted &&
-                (marks == null || prev.marks.normalized() == marks)) { unchanged++; continue }
-            if (prev == null) {
-                for ((time, old) in item.history) prev = put(Edits.next(prev, uid, deviceId, ++seq, time, draft.copy(password = old), false))
-                added++
-            } else updated++
-            put(Edits.next(prev, uid, deviceId, ++seq, now, draft, item.deleted, marks))
+            when (p.doing) {
+                Doing.SAME -> unchanged++
+                Doing.TWIN -> twins++
+                Doing.NEWER -> {
+                    val prev = current[uid] ?: state.entry(uid)?.current
+                    put(Edits.next(prev, uid, deviceId, ++seq, now, draft, item.deleted, item.marks?.normalized()))
+                    updated++
+                }
+                Doing.NEW, Doing.BESIDE -> {
+                    var prev: EntryVersion? = null
+                    fun first(json: JSONObject) = json.also { j -> if (prev == null) item.created?.takeIf { it in 1..now }?.let { j.put("created", it) } }
+                    for ((t, old) in item.history) prev = put(first(Edits.next(prev, uid, deviceId, ++seq, time(t), draft.copy(password = old), false)))
+                    put(first(Edits.next(prev, uid, deviceId, ++seq, time(item.changed), draft, item.deleted, item.marks?.normalized())))
+                    added++; if (p.doing == Doing.BESIDE) beside++
+                }
+            }
         }
         if (lines.isNotEmpty()) {
             local.appendVaultLines(own, lines)
             pushOwn()
             state = readLocal()
         }
-        return ImportReport(added, updated, unchanged)
+        return ImportReport(added, updated, unchanged, beside, twins, id.takeIf { lines.isNotEmpty() })
+    }
+
+    /** What undoing an import did, or (from [planUndo]) would do. */
+    class UndoReport(
+        /** Entries the import added, now in Deleted (restorable). */
+        val removed: Int,
+        /** Entries the import changed, now saying again what they said before it (the import's version stays in their history). */
+        val putBack: Int,
+        /** Entries changed since the import: left exactly as they are. */
+        val leftChanged: Int,
+        /** Their names, for the person. */
+        val leftNames: List<String>,
+    )
+
+    private class Undoing(val entry: EntryHistory, val before: EntryVersion?)
+
+    /** [id]'s entries that are still as the import left them, each with the version it had before (null: the import added it). */
+    private fun undoable(id: String): Pair<List<Undoing>, List<String>> {
+        val can = ArrayList<Undoing>(); val changed = ArrayList<String>()
+        for (h in state.entries) {
+            val first = h.versions.indexOfFirst { it.imp?.optString("id") == id && it.imp?.optBoolean("undo") == false }
+            if (first < 0) continue
+            val last = h.versions.last { it.imp?.optString("id") == id && it.imp?.optBoolean("undo") == false }
+            val cur = h.current
+            when {
+                cur.imp?.optString("id") == id && cur.imp?.optBoolean("undo") == true -> {}            // undone already
+                cur !== last -> changed += cur.title.ifBlank { "(no name)" }
+                else -> can += Undoing(h, h.versions.getOrNull(first - 1))
+            }
+        }
+        return can to changed
+    }
+
+    fun planUndo(id: String): UndoReport = undoable(id).let { (can, changed) ->
+        UndoReport(can.count { it.before == null }, can.count { it.before != null }, changed.size, changed)
+    }
+
+    /**
+     * UNDO AN IMPORT AS A WHOLE, in one write, by what eusafe already has for taking things back: an entry the
+     * import ADDED goes to Deleted (restorable there, like anything deleted); an entry it CHANGED gets a new
+     * version saying what it said before the import, marks and all (the import's version stays in its history).
+     * An entry that was changed since the import is left exactly as it is, and named. Nothing is erased, so an
+     * undo can itself be taken back, entry by entry; bringing the same file in again brings everything back.
+     */
+    fun undoImport(id: String): UndoReport {
+        check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
+        val (can, changed) = undoable(id)
+        var seq = state.maxSeq[deviceId] ?: 0L
+        val now = clock()
+        val lines = ArrayList<String>()
+        for (u in can) {
+            val cur = u.entry.current; val b = u.before
+            val json = if (b == null) Edits.next(cur, cur.uid, deviceId, ++seq, now, null, deleted = true)
+                else Edits.next(cur, cur.uid, deviceId, ++seq, now, EntryDraft.of(b), b.deleted, b.marks, restoring = b)
+            json.put("imp", JSONObject().put("id", id).put("undo", true).put("at", now).put("dev", deviceId).put("seq", json.optLong("seq")))
+            val bytes = json.toString().toByteArray(Charsets.UTF_8)
+            lines += Seal.seal(keys, bytes, random)
+            bytes.fill(0)
+        }
+        if (lines.isNotEmpty()) {
+            local.appendVaultLines(own, lines)
+            pushOwn()
+            state = readLocal()
+        }
+        return UndoReport(can.count { it.before == null }, can.count { it.before != null }, changed.size, changed)
     }
 
     /**

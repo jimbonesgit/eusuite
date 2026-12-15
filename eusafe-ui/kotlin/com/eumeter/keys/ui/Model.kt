@@ -135,6 +135,24 @@ interface LockPlatform {
     @Composable fun FileButton(text: String, onPicked: (name: String, open: () -> java.io.InputStream) -> Unit)
 
     /**
+     * The file [FileButton] handed over last, beyond its name: where it lies, in words the person would
+     * recognise, and a way to delete it for good ([delete] gives null when it is gone, else why it is not;
+     * null where this device cannot delete it). For the reminder after an import: the export still lies
+     * there unencrypted. eusafe never deletes it unasked.
+     */
+    class PickedFile(val where: String, val delete: (() -> String?)?)
+    fun pickedFile(): PickedFile? = null
+
+    /**
+     * True where this device can print. [printSheet] then hands the recovery sheet to the system's own print
+     * dialog (the person chooses the printer there); [onDone] gets null once it was handed over, or why not
+     * ("" for a dialog closed without printing). The sheet is drawn straight to the printer: eusafe writes no
+     * file for it, though a print system keeps a job in its own queue until it is printed.
+     */
+    val canPrint: Boolean get() = false
+    fun printSheet(sheet: com.eumeter.keys.core.RecoverySheet, onDone: (error: String?) -> Unit) { onDone("this device cannot print") }
+
+    /**
      * A button that asks where to save a file named [name], then writes what
      * [make] gives (null: nothing to write, and [make] has said why).
      * [onDone] gets where it went, or (null, why not). Nothing by default.
@@ -730,19 +748,33 @@ class LockModel(
     /** What a chosen export holds, shown before anything is written. */
     var importPreview by mutableStateOf<com.eumeter.keys.core.Import.Batch?>(null); private set
 
+    /** What bringing [importPreview] in would do, item by item ([VaultSession.planImport]); nothing is written by looking. */
+    var importPlan by mutableStateOf<List<VaultSession.Planned>>(emptyList()); private set
+    /** The file the preview was read from, for the reminder afterwards. */
+    private var importFile: LockPlatform.PickedFile? = null
+
+    /**
+     * Read a chosen file for what it is: told from its own bytes, never from its name and never asked
+     * ([com.eumeter.keys.core.Import.readAny]). eusafe's own encrypted export waits for its passphrase.
+     */
     fun readImport(name: String, open: () -> java.io.InputStream) = work {
-        importSealed = null
-        importPreview = try {
-            val lower = name.lowercase()
-            if (lower.endsWith(".1pux") || lower.endsWith(".zip")) com.eumeter.keys.core.Import.read(name, open)
-            else {
-                val text = com.eumeter.keys.core.Import.text(open)   // bounded: a file that is no export is refused, not read till memory runs out
+        importSealed = null; importPlan = emptyList(); lastImport = null
+        importFile = platform.pickedFile()
+        val batch = try {
+            when (val r = com.eumeter.keys.core.Import.readAny(name, open)) {
+                is com.eumeter.keys.core.Import.Read.Plain -> r.batch
                 // eusafe's own encrypted export: its passphrase is asked for first (openImport).
-                if (com.eumeter.keys.core.Export.isSealed(text)) { importSealed = text; null } else com.eumeter.keys.core.Import.csv(text)
+                is com.eumeter.keys.core.Import.Read.Sealed -> { importSealed = r.text; null }
             }
         } catch (e: Exception) {
             fail("Couldn't read that file: ${e.message ?: e.javaClass.simpleName}."); null
         }
+        look(batch)
+    }
+
+    private fun look(batch: com.eumeter.keys.core.Import.Batch?) {
+        importPlan = batch?.let { b -> session?.planImport(b.items, strangers = true) }.orEmpty()
+        importPreview = batch
     }
 
     /** An encrypted eusafe export that was chosen, waiting for its passphrase; memory only. */
@@ -755,10 +787,10 @@ class LockModel(
         } finally { passphrase.fill(' ') }
         if (b == null) { fail("That passphrase doesn't open this export."); return@work }
         importSealed = null
-        importPreview = b
+        look(b)
     }
 
-    fun cancelImport() { importPreview = null; importSealed = null }
+    fun cancelImport() { importPreview = null; importSealed = null; importPlan = emptyList() }
 
     // ---- taking a vault out ---------------------------------------------------
 
@@ -783,14 +815,39 @@ class LockModel(
         else com.eumeter.keys.core.Export.sealed(vault.entries, passphrase, System.currentTimeMillis()).toByteArray(Charsets.UTF_8)
     } finally { passphrase.fill(' ') }
 
+    /** What the last import of this sitting did, with the file it came from: shown until the page is left or another file chosen. */
+    class ImportDone(val source: String, val report: VaultSession.ImportReport, val file: LockPlatform.PickedFile?, val fileGone: Boolean = false, val undone: VaultSession.UndoReport? = null)
+    var lastImport by mutableStateOf<ImportDone?>(null); private set
+
+    /** The yes after the look: one write ([VaultSession.importItems]), exactly what [importPlan] said. */
     fun runImport() = work {
         val s = session ?: return@work
         val b = importPreview ?: return@work
-        val r = s.importItems(b.items)
+        val r = s.importItems(b.items, from = b.source, strangers = true)
         adopt(s)
-        importPreview = null
-        notice = "From ${b.source}: ${r.added} new, ${r.updated} updated, ${r.unchanged} already here."
+        importPreview = null; importPlan = emptyList()
+        lastImport = ImportDone(b.source, r, importFile)
+        notice = "From ${b.source}: " + listOfNotNull("${r.added} new", "${r.updated} updated".takeIf { r.updated > 0 }, "${r.unchanged + r.twins} already here").joinToString(", ") + "."
         importDone = true
+    }
+
+    /** Take an import back as a whole ([VaultSession.undoImport]): what it added goes to Deleted, what it changed says again what it said before. */
+    fun undoImport(id: String) = work {
+        val s = session ?: return@work
+        val r = try { s.undoImport(id) } catch (e: Exception) { fail("Couldn't undo that import: ${e.message ?: e.javaClass.simpleName}."); return@work }
+        adopt(s)
+        lastImport = lastImport?.takeIf { it.report.id == id }?.let { ImportDone(it.source, it.report, it.file, it.fileGone, r) } ?: lastImport
+        notice = "Import undone: ${counted(r.removed, "entry", "entries")} moved to Deleted" + (if (r.putBack > 0) ", ${r.putBack} put back as before" else "") +
+            (if (r.leftChanged > 0) ", ${r.leftChanged} changed since and left as ${if (r.leftChanged == 1) "it is" else "they are"}" else "") + "."
+    }
+
+    /** Delete the export file the last import was read from. Only ever called from the person's own yes. */
+    fun deleteImportFile() = work {
+        val d = lastImport ?: return@work
+        val delete = d.file?.delete ?: return@work
+        val why = withContext(Dispatchers.IO) { try { delete() } catch (e: Exception) { e.message ?: e.javaClass.simpleName } }
+        if (why == null) { lastImport = ImportDone(d.source, d.report, d.file, true, d.undone); notice = "The export file is deleted." }
+        else fail("Couldn't delete ${d.file.where}: $why. Delete it yourself.")
     }
 
     /** Set after an import, so the screen keeps reminding to delete the plain-text export. */
@@ -1041,12 +1098,12 @@ class LockModel(
         // At once, so nothing of the vault is drawn again; the keys are wiped
         // as soon as running vault work lets go.
         if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked }
-        importPreview = null; importSealed = null; scannedWifi = null
+        importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null; scannedWifi = null
         confirmedAt = null; freshAt = null
         protect?.locked()
         scope.launch {
             mutex.withLock { session?.lock(); session = null }
-            vault = VaultState.EMPTY; pending = false; importPreview = null; importSealed = null
+            vault = VaultState.EMPTY; pending = false; importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null
             if (record != null) screen = Screen.Locked
         }
     }
@@ -1178,7 +1235,7 @@ class LockModel(
     /** The app is closing: wipe the keys now, without waiting for running work. */
     fun closeNow() {
         park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY
-        importPreview = null; importSealed = null; confirmedAt = null; freshAt = null; scannedCode = null; scannedBatch = null; scannedWifi = null
+        importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null; confirmedAt = null; freshAt = null; scannedCode = null; scannedBatch = null; scannedWifi = null
     }
 
     // ---- an unsaved editor, kept through a lock ---------------------------------

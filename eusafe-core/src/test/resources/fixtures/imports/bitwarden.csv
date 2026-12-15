@@ -1,0 +1,4 @@
+folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp
+Work,1,login,Example Mail,Recovery address: second@example.org,"Security question: first pet
+Answer: Rex",0,"https://mail.example.org/login,https://m.mail.example.org",anna@example.org,c0rrect-Horse;battery,otpauth://totp/Example:anna?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example
+,,note,Locker code,4-8-15-16-23-42,,0,,,,

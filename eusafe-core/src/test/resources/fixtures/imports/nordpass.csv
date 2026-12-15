@@ -1,0 +1,6 @@
+name,url,additional_urls,username,password,note,cardholdername,cardnumber,cvc,pin,expirydate,zipcode,folder,full_name,phone_number,email,address1,address2,city,country,state,type,custom_fields
+Example Mail,https://mail.example.org/login,"[""https://m.mail.example.org""]",anna@example.org,c0rrect-Horse;battery,Recovery address: second@example.org,,,,,,,Work,,,,,,,,,password,
+Locker code,,,,,4-8-15-16-23-42,,,,,,,,,,,,,,,,note,
+Example Bank Visa,,,,,Daily limit 2000,ANNA N EXAMPLE,4111111111111111,737,4815,11/27,EX1 2MP,,,,,,,,,,credit_card,
+Me,,,,,,,,,,,EX1 2MP,,Anna Nora Example,+353 1 555 0100,anna@example.org,12 Long Lane,,Exampleton,Ireland,Leinster,identity,
+Work,,,,,,,,,,,,,,,,,,,,,folder,

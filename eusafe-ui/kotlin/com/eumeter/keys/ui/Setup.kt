@@ -368,7 +368,7 @@ fun WhyWordsScreen(model: LockModel, onBack: () -> Unit, onProof: (ByteArray) ->
 }
 
 @Composable
-fun NewPhraseScreen(phrase: Phrase, onBack: () -> Unit, onWritten: () -> Unit) {
+fun NewPhraseScreen(phrase: Phrase, onBack: () -> Unit, onWritten: () -> Unit, model: LockModel? = null) {
     val words = remember(phrase) { phrase.words() }
     Page("Write them down", onBack = onBack) {
         Steps(2, 3)
@@ -376,6 +376,7 @@ fun NewPhraseScreen(phrase: Phrase, onBack: () -> Unit, onWritten: () -> Unit) {
         Hint("In this order, with their numbers. Keep the paper where you keep important papers.")
         WordGrid(words)
         Warning("Paper only. No photo, no screenshot, no other app: whoever has these words can open your vault.")
+        if (model != null) SheetOffer(model, words)
         FilledTonalButton(onClick = onWritten, modifier = Modifier.fillMaxWidth()) { Label("I've written them down") }
         Hint("Next, eusafe asks for four of them, to check your paper. Leaving now loses nothing: these stay your words, and eusafe shows them again.")
     }
@@ -431,7 +432,7 @@ fun WordsFlow(model: LockModel, done: () -> Unit) {
     val p = phrase
     when {
         p == null || stage == 0 -> WhyWordsScreen(model, onBack = done) { e -> phrase?.wipe(); phrase = model.wordsOf(e); stage = 1 }
-        stage == 1 -> NewPhraseScreen(p, onBack = done, onWritten = { stage = 2 })
+        stage == 1 -> NewPhraseScreen(p, onBack = done, model = model, onWritten = { stage = 2 })
         stage == 2 -> ConfirmScreen(p, onBack = { stage = 1 }, onConfirmed = { model.wordsWritten(); stage = 3 })
         else -> BackupFolderScreen(model, afterWords = true, back = done)
     }

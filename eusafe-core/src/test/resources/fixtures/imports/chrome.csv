@@ -1,0 +1,3 @@
+name,url,username,password,note
+mail.example.org,https://mail.example.org/login,anna@example.org,c0rrect-Horse;battery,Recovery address: second@example.org
+shop.example.com,https://shop.example.com/,anna,"p,w""q",

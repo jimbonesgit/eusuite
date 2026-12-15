@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,7 +110,7 @@ fun SettingsScreen(
             words.getValue(GROUP_MOVING),
         ) {
             com.eumeter.look.EuSettingAnchor("Bring in passwords") {
-                NavRow("Bring in passwords", "From 1Password, Bitwarden, a browser, or an eusafe export") { go(Route.Import()) }
+                NavRow("Bring in passwords", "From 1Password, Bitwarden, KeePass, Proton Pass, a browser, or an eusafe export") { go(Route.Import()) }
             }
             com.eumeter.look.EuSettingAnchor("Export") {
                 NavRow("Export", "Take everything out: a file for another password manager, or an encrypted copy") { go(Route.Export) }
@@ -193,7 +194,7 @@ object SettingsWords {
                 s("Clear copies after", "clipboard copy seconds password code"),
             ),
             GROUP_RECOVERY to listOfNotNull(
-                s("Your 24 words", "recovery words phrase paper show write down"),
+                s("Your 24 words", "recovery words phrase paper show write down print sheet"),
                 s("Test your recovery", "drill check practice type"),
                 s("The backup folder", "move another folder copy sync"),
                 if (problems) s("Lines that couldn't be read", "problems damaged") else null,
@@ -201,7 +202,7 @@ object SettingsWords {
             ),
             GROUP_FILL to listOfNotNull(fillName?.let { s(it, "autofill fill logins usernames passwords browser eubrowser save suggestions") }),
             GROUP_MOVING to listOfNotNull(
-                s("Bring in passwords", "import 1Password Bitwarden browser csv eusafe export"),
+                s("Bring in passwords", "import 1Password Bitwarden KeePass KeePassXC Proton Pass LastPass NordPass Dashlane Chrome Edge Firefox Safari browser csv undo eusafe export"),
                 s("Export", "csv encrypted copy take everything out another password manager"),
                 if (protect) s("Protect", "backups eumeter eumessages euweather restore 24 words") else null,
             ),
@@ -357,6 +358,7 @@ fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
             shown != null -> {
                 WordGrid(shown)
                 Warning("Paper only. No photo, no screenshot: whoever has these words can open your vault.")
+                SheetOffer(model, shown)
                 TextButton(onClick = { revealed = null }) { IconLabel(Icons.Outlined.VisibilityOff, "Hide them") }
             }
             asking && (model.hasTyped || model.hasFinger) ->
@@ -435,9 +437,10 @@ fun ImportPage(model: LockModel, back: () -> Unit) {
     val p = model.platform
     var pass by remember { mutableStateOf("") }
     Page("Bring in passwords", onBack = { model.cancelImport(); back() }) {
-        Hint("Export from the password manager you use now, then choose that file here. eusafe shows what it holds before anything is saved.")
+        Hint("Export from the password manager you use now, then choose that file here. eusafe tells what the file is by itself and shows what it holds before anything is saved.")
         val preview = model.importPreview
         val sealed = model.importSealed
+        val done = model.lastImport
         if (model.readOnly) Warning("This vault was written by a newer eusafe. Nothing can be brought in until eusafe is updated.")
         if (sealed != null) {
             Text("An encrypted eusafe export", style = MaterialTheme.typography.titleSmall)
@@ -449,31 +452,159 @@ fun ImportPage(model: LockModel, back: () -> Unit) {
                 TextButton(onClick = { pass = ""; model.cancelImport() }) { Label("Cancel") }
             }
         } else if (preview == null) {
+            if (done != null) ImportDoneCard(model, done)
             if (model.busy) Hint("Reading…")
-            p.FileButton("Choose the export file") { name, open -> model.readImport(name, open) }
-            Fold("How to export", "1Password, Bitwarden, Chrome, Firefox") {
-                Hint("1Password: on a computer, File › Export, choose your account, then the 1PUX format. It keeps " +
-                    "everything (sections, one-time codes, old passwords); its CSV export loses some of that. Others: their CSV export. " +
-                    "eusafe's own exports (Settings › Export) come back in here too.")
+            p.FileButton(if (done == null) "Choose the export file" else "Choose another file") { name, open -> model.readImport(name, open) }
+            Fold("How to export", "1Password, Bitwarden, KeePass, Proton Pass, browsers and others") {
+                Hint("1Password: on a computer, File › Export, choose your account, then the 1PUX format. It keeps everything (sections, one-time codes, old passwords); its CSV keeps less.\n" +
+                    "Bitwarden: Tools › Export vault, file format .json. Not “Encrypted”: eusafe does not open those, and says so.\n" +
+                    "KeePass: File › Export › KeePass XML (2.x). KeePassXC: Database › Export › CSV. A .kdbx file itself is not read yet.\n" +
+                    "Proton Pass: Settings › Export, without encryption (a ZIP or JSON; its CSV keeps less).\n" +
+                    "Chrome, Edge, Brave, Firefox, Safari, LastPass, NordPass, Dashlane: their password export (a CSV, Dashlane's a ZIP of them).\n" +
+                    "Any other CSV with a header row is read by its column names. eusafe's own exports (Settings › Export) come back in here too.")
             }
-        } else {
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SelectionContainer { Text("${preview.source}: ${counted(preview.items.size, "item", "items")}", style = MaterialTheme.typography.titleSmall) }
-                Hint(preview.byCategory.entries.sortedByDescending { it.value }.joinToString(" · ") { "${it.value} ${it.key}" })
-                val archived = preview.items.count { it.archived }
-                if (archived > 0) Hint("$archived archived: ${if (archived == 1) "it arrives" else "they arrive"} in Deleted, and can be restored.")
-                preview.warnings.forEach { Warning(it) }
-                if (preview.items.isEmpty()) Warning("Nothing to bring in: the file holds no entries.")
-                Hint("Bringing the same export in again later updates these entries; it never doubles them.")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = model::runImport, enabled = !model.busy && !model.readOnly && preview.items.isNotEmpty()) { Label("Bring in ${preview.items.size}") }
-                    TextButton(onClick = model::cancelImport) { Label("Cancel") }
+            ImportsList(model)
+        } else ImportLook(model, preview)
+    }
+}
+
+/** The look before the yes: what the file holds, and what bringing it in would do. Nothing has been written. */
+@Composable
+private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.Batch) {
+    val plan = model.importPlan
+    fun n(d: VaultSession.Doing) = plan.count { it.doing == d }
+    val fresh = n(VaultSession.Doing.NEW); val beside = n(VaultSession.Doing.BESIDE); val newer = n(VaultSession.Doing.NEWER)
+    val same = n(VaultSession.Doing.SAME); val twins = n(VaultSession.Doing.TWIN)
+    val over = plan.count { it.overEdit }
+    val writes = fresh + beside + newer
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SelectionContainer { Text("${preview.source}: ${counted(preview.items.size, "item", "items")}", style = MaterialTheme.typography.titleSmall) }
+        // how many of each kind, in the order home shows the kinds
+        if (preview.items.isNotEmpty()) Hint(preview.byKind.joinToString(" · ") { "${it.second} ${it.first}" })
+        if (preview.items.isEmpty()) Warning("Nothing to bring in: the file holds no entries.")
+        else {
+            Text("What bringing it in does", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+            if (fresh > 0) Hint("${counted(fresh, "new entry", "new entries")}.")
+            if (beside > 0) Hint("$beside ${if (beside == 1) "has" else "have"} the name, user name and site of an entry already here but ${if (beside == 1) "differs" else "differ"} from it: both are kept, side by side.")
+            if (newer > 0) Hint("$newer ${if (newer == 1) "was" else "were"} brought in from this source before and the file now says something else: " +
+                "${if (newer == 1) "it becomes" else "each becomes"} a newer version, the old one kept in the entry's history." +
+                (if (over > 0) " $over of them you have changed here since: your version goes into the history too, and can be restored." else ""))
+            if (same + twins > 0) Hint("${same + twins} already here and identical: skipped." + (if (same > 0) " What you changed here yourself since is left alone." else ""))
+            val archived = preview.items.count { it.marks?.archived == true && !it.deleted }
+            val binned = preview.items.count { it.deleted }
+            if (archived > 0) Hint("$archived archived there: ${if (archived == 1) "it arrives" else "they arrive"} archived here.")
+            if (binned > 0) Hint("$binned in the bin there: ${if (binned == 1) "it arrives" else "they arrive"} in Deleted, restorable.")
+        }
+        preview.warnings.forEach { Warning(it) }
+        if (preview.left.isNotEmpty()) {
+            Text("Not carried over", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+            preview.left.forEach { Hint("• $it") }
+        }
+        if (plan.isNotEmpty()) Fold("The items", "Each by name, with what happens to it") {
+            // (a long file is thousands of rows: a list of its own that scrolls inside the page, drawn as it is scrolled to)
+            SelectionContainer {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                    items(plan.size) { i ->
+                        val it = plan[i]
+                        val what = when (it.doing) {
+                            VaultSession.Doing.NEW -> "new"; VaultSession.Doing.BESIDE -> "kept beside the one here"
+                            VaultSession.Doing.NEWER -> if (it.overEdit) "newer version, over your change" else "newer version"
+                            VaultSession.Doing.SAME, VaultSession.Doing.TWIN -> "already here"
+                        }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(it.item.draft.title.ifBlank { "(no name)" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
                 }
             }
         }
-        if (model.importDone || preview != null) Warning("A plain export file holds everything unlocked. Once you've checked your entries here, delete it, " +
-            "and empty the bin or Downloads folder it sits in.")
+        if (preview.items.isNotEmpty() && writes == 0) Hint("Everything in this file is already here: there is nothing to bring in.")
+        else if (writes > 0) Hint("It is saved in one go, and can be undone as a whole afterwards, here.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = model::runImport, enabled = !model.busy && !model.readOnly && writes > 0) { Label("Bring in $writes") }
+            TextButton(onClick = model::cancelImport) { Label("Cancel") }
+        }
+    }
+    Warning("The export file holds everything unlocked. Once it is in, eusafe reminds you where it lies and offers to delete it.")
+}
+
+/** After the yes: what was done, the way to take it back, and the file that still lies there unencrypted. */
+@Composable
+private fun ImportDoneCard(model: LockModel, done: LockModel.ImportDone) {
+    val r = done.report
+    var undoing by remember(done.report) { mutableStateOf(false) }
+    var deleting by remember(done.report) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SelectionContainer { Text("Brought in from ${done.source}", style = MaterialTheme.typography.titleSmall) }
+        Hint(listOfNotNull(counted(r.added, "new entry", "new entries"), "${r.updated} updated".takeIf { r.updated > 0 },
+            "${r.beside} kept beside one already here".takeIf { r.beside > 0 }, "${r.unchanged + r.twins} already here, skipped".takeIf { r.unchanged + r.twins > 0 }).joinToString(" · "))
+        val id = r.id
+        val u = done.undone
+        when {
+            u != null -> Hint("Undone: ${counted(u.removed, "entry", "entries")} moved to Deleted" + (if (u.putBack > 0) ", ${u.putBack} put back as before" else "") + "." +
+                (if (u.leftChanged > 0) " Changed since and left as ${if (u.leftChanged == 1) "it is" else "they are"}: ${u.leftNames.joinToString(", ")}." else ""))
+            id == null -> {}
+            undoing -> {
+                Hint("Undo this import? What it added moves to Deleted, where each can be restored. What it changed says again what it said before. Anything you have changed since is left as it is.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { undoing = false; model.undoImport(id) }, enabled = !model.busy) { Label("Undo the import") }
+                    TextButton(onClick = { undoing = false }) { Label("Keep it") }
+                }
+            }
+            else -> TextButton(onClick = { undoing = true }, enabled = !model.readOnly) { Label("Undo this import") }
+        }
+    }
+    val f = done.file
+    when {
+        done.fileGone -> Hint("The export file is deleted. If a copy went to a bin, a Downloads folder or a cloud folder, delete that too.")
+        f == null -> Warning("The export file is still where you saved it, unencrypted: anyone who opens it reads every password. Delete it once you have checked your entries here, and empty the bin it goes to.")
+        else -> {
+            Warning("The export file is still there, unencrypted:\n${f.where}\nAnyone who opens it reads every password. Delete it once you have checked your entries here.")
+            when {
+                f.delete == null -> Hint("eusafe can't delete it from here: delete it where it lies, and empty the bin it goes to.")
+                deleting -> {
+                    Hint("Delete this file for good? It does not go to the bin. Your entries in eusafe stay.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { deleting = false; model.deleteImportFile() }, enabled = !model.busy) { Label("Delete the file") }
+                        TextButton(onClick = { deleting = false }) { Label("Not now") }
+                    }
+                }
+                else -> FilledTonalButton(onClick = { deleting = true }) { Label("Delete the export file…") }
+            }
+        }
+    }
+}
+
+/** Every import this vault knows, newest first (they are written in the entries, so every device knows them), each with its undo. */
+@Composable
+private fun ImportsList(model: LockModel) {
+    val all = remember(model.vault) { com.eumeter.keys.core.Imports.of(model.vault) }
+    if (all.isEmpty()) return
+    var asking by remember { mutableStateOf<String?>(null) }
+    val day = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT) }
+    Fold("Earlier imports", counted(all.size, "import", "imports")) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (i in all) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SelectionContainer { Text("${i.from} · ${day.format(java.util.Date(i.at))}", style = MaterialTheme.typography.bodyMedium) }
+                Hint(counted(i.entries, "entry", "entries") + when (i.standing) {
+                    0 -> ", none still as it was brought in"
+                    i.entries -> ", all still as brought in"
+                    else -> ", ${i.standing} still as brought in"
+                })
+                if (i.standing > 0 && !model.readOnly) {
+                    if (asking == i.id) {
+                        Hint("What it added moves to Deleted, restorable; what it changed says again what it said before; anything changed since is left as it is.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { asking = null; model.undoImport(i.id) }, enabled = !model.busy) { Label("Undo the import") }
+                            TextButton(onClick = { asking = null }) { Label("Keep it") }
+                        }
+                    } else TextButton(onClick = { asking = i.id }) { Label("Undo this import") }
+                }
+            }
+        }
     }
 }
 

@@ -79,7 +79,7 @@ class Argon2Test {
             assertNotNull(name, batch)
             assertEquals(name, x.getJSONArray("titles").toList(), batch!!.items.map { it.draft.title })
             assertEquals("$name: older passwords", listOf("first", "second"), batch.items[0].history.map { it.second })
-            assertTrue("$name: the deleted one arrives as deleted", batch.items[1].archived)
+            assertTrue("$name: the deleted one arrives as deleted", batch.items[1].deleted)
             assertNull("$name: a wrong passphrase", Export.openSealed(text, "for that file".toCharArray()))
         }
         assertEquals(listOf(1, 2), exports.map { JSONObject(it.getString("text")).getInt("v") })

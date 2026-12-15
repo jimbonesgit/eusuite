@@ -244,6 +244,59 @@ class DoorTest {
 
     private fun record(n: Int) = DeviceRecord("0011223344556677", "a85b1cc58c8c556e", "/sync/$n", "Sync $n", null, n)
 
+    /**
+     * THE COPY LEFT BEHIND (2026-12-15). The record is written, the process dies before its copy is: the copy is
+     * whole but older (after a passphrase change it holds the OLD passphrase's wrap). The next start brings it up
+     * to the record, whatever that start then does; a kill in the middle of that leaves the copy old or new,
+     * never broken, and the record untouched; and a record that does not read is never copied over a good copy.
+     */
+    @Test fun aCopyLeftBehindIsBroughtUpToTheRecordAtTheNextStartAtEveryKill() {
+        val h = home("copy")
+        val file = File(h.config, "device.json"); val copy = File(h.config, "device.json.bak")
+        val old = record(1); val new = record(2)
+        fun leftBehind() { h.platform().saveDevice(old); file.writeText(new.toJson()); assertEquals(old.toJson(), copy.readText()) }
+
+        leftBehind()
+        val probe = Crash(h.config); SafeFile.faults = probe
+        assertEquals(new.toJson(), h.platform().loadDevice()!!.toJson())
+        SafeFile.faults = null
+        assertEquals("the copy is the record again", new.toJson(), copy.readText())
+        assertEquals("rw-------", perms(copy))
+        assertTrue("the mend is a safe write of the copy alone: ${probe.steps.map { it.first + " " + it.second.name }}",
+            probe.steps.isNotEmpty() && probe.steps.none { it.second.name == "device.json" })
+        // nothing is written when there is nothing to mend
+        val quiet = Crash(h.config); SafeFile.faults = quiet
+        h.platform().loadDevice(); SafeFile.faults = null
+        assertEquals(emptyList<Pair<String, File>>(), quiet.steps)
+
+        var kills = 0
+        for (k in probe.steps.indices) {
+            val cuts = if (probe.steps[k].first == "write") probe.sizes.getValue(k).let { n -> listOf(-1, 0, 1, n / 2, n - 1) } else listOf(-1)
+            for (cut in cuts) {
+                leftBehind()
+                SafeFile.faults = Crash(h.config, k, cut)
+                val got = try { h.platform().loadDevice() } catch (_: SafeFile.Killed) { null } finally { SafeFile.faults = null }
+                val at = "killed at step $k (${probe.steps[k].first} ${probe.steps[k].second.name}) cut $cut"
+                // (the mend swallows its own failure, as a full disk must not keep eusafe from starting: the record was read all the same)
+                assertEquals("$at: the record is read", new.toJson(), got?.toJson() ?: file.readText())
+                assertEquals("$at: the record is untouched", new.toJson(), file.readText())
+                assertTrue("$at: the copy is whole, old or new", copy.readText() == old.toJson() || copy.readText() == new.toJson())
+                assertEquals("$at: the next start finishes it", new.toJson(), h.platform().loadDevice()!!.toJson())
+                assertEquals("$at: the copy is the record", new.toJson(), copy.readText())
+                kills++
+            }
+        }
+        // a record that cannot be read is not copied: the good copy opens, and stays
+        h.platform().saveDevice(old); file.writeText("{\"deviceId\":")
+        assertEquals(old.toJson(), h.platform().loadDevice()!!.toJson())
+        assertEquals("a broken record never overwrites the copy", old.toJson(), copy.readText())
+        // no copy at all (a record from before there was one): made
+        h.platform().saveDevice(new); copy.delete()
+        h.platform().loadDevice()
+        assertEquals(new.toJson(), copy.readText())
+        println("[hardening] door/copy left behind: ${probe.steps.size} steps, $kills kills, each mended at the next start")
+    }
+
     @Test fun theRecordIsTheOldOneOrTheNewOneAtEveryKill() {
         val h = home("record")
         val p = h.platform()
@@ -475,16 +528,17 @@ class DoorTest {
                 val crash = Crash(h.config, k, cut)
                 assertFalse("step $k was reached", unlock(h, crash))
                 val at = "killed at step $k (${probe.steps[k].first} ${probe.steps[k].second.name}) cut $cut"
+                // The copy as the kill left it: whole, old or new. Killed between the two writes it holds the old wrap
+                // beside a new record. The same passphrase opens it.
+                val left = wrapIn(File(h.config, "device.json.bak"))
                 val found = h.platform().loadDevice()
                 assertNotNull("$at: the record can be read", found)
                 assertFalse("$at: not taken for damage", h.platform().deviceDamaged())
                 when (found!!.quick!!.getString("type")) { "passphrase-pbkdf2" -> old++; "passphrase-argon2id" -> new++; else -> throw AssertionError("$at: ${found.quick}") }
-                // The copy: whole, old or new. Killed between the two writes it holds the old wrap beside a new record,
-                // until the record is next saved (any use of eusafe saves it: the wrong try below does). The same
-                // passphrase opens it. A known limit (docs/EUSAFE.md §14.5).
-                val bak = wrapIn(File(h.config, "device.json.bak"))
-                if (isWrittenNow(found.quick!!) && !isWrittenNow(bak)) behind++
-                assertNotNull("$at: the copy opens with the same passphrase", PassphraseWrap.unwrap(bak, PASS.toCharArray(), found.deviceId))
+                if (isWrittenNow(found.quick!!) && !isWrittenNow(left)) behind++
+                assertNotNull("$at: the copy opens with the same passphrase", PassphraseWrap.unwrap(left, PASS.toCharArray(), found.deviceId))
+                // … and reading the record has brought the copy up to it (2026-12-15): it no longer waits for the next save
+                assertEquals("$at: the copy is the record again once eusafe has read it", File(h.config, "device.json").readText(), File(h.config, "device.json.bak").readText())
                 val after = started(h)                    // the process is gone; eusafe is started again
                 assertEquals("$at: the record is there", LockModel.Screen.Locked, after.screen)
                 assertFalse("$at: no other passphrase opens it", tryPass(after, NEW))

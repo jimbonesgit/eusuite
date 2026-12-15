@@ -337,7 +337,7 @@ class KindsTest {
             assertEquals(k.id, item.draft.kind)
             // every value back in its place, and what the table hides is hidden again (a CSV column cannot say so)
             assertEquals(k.id, full(k), item.draft)
-            assertFalse(item.archived)
+            assertFalse(item.deleted)
         }
         assertEquals(Marks(true, listOf("home", "guests"), false), batch.items.first { it.draft.kind == "wifi" }.marks)
         assertEquals(Marks(false, emptyList(), true), batch.items.first { it.draft.kind == "bank" }.marks)
@@ -346,12 +346,13 @@ class KindsTest {
         assertEquals(1, t.state.archived.size); assertEquals(Kinds.ALL.size - 1, t.state.kept.size)
         assertTrue(t.state.kept.first { it.current.kind == "wifi" }.current.favourite)
 
-        // a vault with no marks writes the columns it always wrote, and another manager's "archived" and "tags" mean what they did
+        // a vault with no marks writes the columns it always wrote; another manager's "archived", "favorite" and "tags" are what they say (2026-12-15)
         val plain = Export.csv(listOf(s.state.entry(ids.getValue("login"))!!.current))
         assertFalse(plain.contains("eusafe "))
         assertNull(Import.csv(plain).items.single().marks)
         val other = Import.csv("Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nOld,https://old.example.org,me,x,,true,true,work,\n").items.single()
-        assertTrue(other.archived); assertNull(other.marks); assertEquals(listOf("Favorite", "Tags"), other.draft.fields.map { it.name })
+        assertFalse("archived there is archived here, not deleted", other.deleted)
+        assertEquals(Marks(favourite = true, tags = listOf("work"), archived = true), other.marks); assertEquals(emptyList<String>(), other.draft.fields.map { it.name })
     }
 
     // ---- search, and how things are shown ----------------------------------------------

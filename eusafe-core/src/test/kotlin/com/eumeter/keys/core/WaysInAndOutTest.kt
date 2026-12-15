@@ -106,7 +106,7 @@ class WaysInAndOutTest {
         // Every extra field comes back by name and value; a CSV column can't carry "hidden", so the importer guesses it.
         assertEquals(setOf("Member no" to "12345", "Card PIN" to "4815", "Archived (field)" to "x"), m.fields.map { it.name to it.value }.toSet())
         assertTrue(m.fields.first { it.name == "Card PIN" }.hidden)
-        assertFalse("a field named like a flag column never archives the entry", batch.items.any { it.archived })
+        assertFalse("a field named like a flag column never archives the entry", batch.items.any { it.deleted || it.marks?.archived == true })
         val l = batch.items.first { it.draft.title == "Locker" }.draft
         assertEquals(EntryVersion.KIND_NOTE, l.kind)
         assertEquals("code 4815", l.notes)

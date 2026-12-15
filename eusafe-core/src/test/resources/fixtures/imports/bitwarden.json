@@ -1,0 +1,211 @@
+{
+  "encrypted": false,
+  "folders": [
+    {
+      "id": "f0000000-0000-0000-0000-000000000001",
+      "name": "Work"
+    },
+    {
+      "id": "f0000000-0000-0000-0000-000000000002",
+      "name": "Home/Bills"
+    }
+  ],
+  "items": [
+    {
+      "passwordHistory": [
+        {
+          "lastUsedDate": "2024-03-01T10:00:00.000Z",
+          "password": "older-bw-1"
+        },
+        {
+          "lastUsedDate": "2023-01-01T10:00:00.000Z",
+          "password": "oldest-bw-0"
+        }
+      ],
+      "revisionDate": "2025-06-01T12:30:00.000Z",
+      "creationDate": "2021-02-03T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "a0000000-0000-0000-0000-000000000001",
+      "organizationId": null,
+      "folderId": "f0000000-0000-0000-0000-000000000001",
+      "type": 1,
+      "reprompt": 1,
+      "name": "Example Mail",
+      "notes": "Recovery address: second@example.org",
+      "favorite": true,
+      "fields": [
+        {
+          "name": "Security question",
+          "value": "first pet",
+          "type": 0,
+          "linkedId": null
+        },
+        {
+          "name": "Answer",
+          "value": "Rex",
+          "type": 1,
+          "linkedId": null
+        },
+        {
+          "name": "Newsletter",
+          "value": "true",
+          "type": 2,
+          "linkedId": null
+        },
+        {
+          "name": "Same as user",
+          "value": null,
+          "type": 3,
+          "linkedId": 100
+        }
+      ],
+      "login": {
+        "fido2Credentials": [],
+        "uris": [
+          {
+            "match": null,
+            "uri": "https://mail.example.org/login"
+          },
+          {
+            "match": 1,
+            "uri": "https://m.mail.example.org"
+          }
+        ],
+        "username": "anna@example.org",
+        "password": "c0rrect-Horse;battery",
+        "totp": "otpauth://totp/Example:anna?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example"
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-02T12:30:00.000Z",
+      "creationDate": "2021-02-04T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "a0000000-0000-0000-0000-000000000002",
+      "organizationId": null,
+      "folderId": null,
+      "type": 2,
+      "reprompt": 0,
+      "name": "Locker code",
+      "notes": "4-8-15-16-23-42",
+      "favorite": false,
+      "secureNote": {
+        "type": 0
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-03T12:30:00.000Z",
+      "creationDate": "2021-02-05T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "a0000000-0000-0000-0000-000000000003",
+      "organizationId": null,
+      "folderId": "f0000000-0000-0000-0000-000000000002",
+      "type": 3,
+      "reprompt": 0,
+      "name": "Example Bank Visa",
+      "notes": "Daily limit 2000",
+      "favorite": false,
+      "card": {
+        "cardholderName": "ANNA N EXAMPLE",
+        "brand": "Visa",
+        "number": "4111111111111111",
+        "expMonth": "11",
+        "expYear": "2027",
+        "code": "737"
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-04T12:30:00.000Z",
+      "creationDate": "2021-02-06T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "a0000000-0000-0000-0000-000000000004",
+      "organizationId": null,
+      "folderId": null,
+      "type": 4,
+      "reprompt": 0,
+      "name": "Me",
+      "notes": null,
+      "favorite": false,
+      "identity": {
+        "title": "Ms",
+        "firstName": "Anna",
+        "middleName": "Nora",
+        "lastName": "Example",
+        "address1": "12 Long Lane",
+        "address2": null,
+        "address3": null,
+        "city": "Exampleton",
+        "state": "Leinster",
+        "postalCode": "EX1 2MP",
+        "country": "Ireland",
+        "company": null,
+        "email": "anna@example.org",
+        "phone": "+353 1 555 0100",
+        "ssn": "1234567AB",
+        "username": "anna",
+        "passportNumber": "PA1234567",
+        "licenseNumber": null
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-05T12:30:00.000Z",
+      "creationDate": "2021-02-07T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "a0000000-0000-0000-0000-000000000005",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "Passkey site",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "fido2Credentials": [
+          {
+            "credentialId": "cred-1",
+            "keyType": "public-key",
+            "rpId": "passkeys.example.com",
+            "userName": "anna"
+          }
+        ],
+        "uris": [
+          {
+            "match": null,
+            "uri": "https://passkeys.example.com"
+          }
+        ],
+        "username": "anna",
+        "password": "fallback-pw",
+        "totp": null
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-06T12:30:00.000Z",
+      "creationDate": "2021-02-08T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "a0000000-0000-0000-0000-000000000006",
+      "organizationId": null,
+      "folderId": null,
+      "type": 5,
+      "reprompt": 0,
+      "name": "Box key",
+      "notes": null,
+      "favorite": false,
+      "sshKey": {
+        "privateKey": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----",
+        "publicKey": "ssh-ed25519 AAAAC3Nza example",
+        "keyFingerprint": "SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
+      },
+      "collectionIds": null
+    }
+  ]
+}

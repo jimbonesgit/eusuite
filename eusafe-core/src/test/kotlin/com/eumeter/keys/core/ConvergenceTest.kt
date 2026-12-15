@@ -105,8 +105,15 @@ class ConvergenceTest {
                     val held = Made.held(s.state, site, null).firstOrNull()?.current?.password
                     Made.save(s, site, null, if (r.nextBoolean()) "me" else "other", if (held != null && r.nextBoolean()) held else pw()) }
                 15 -> SiteMemory.remember(s, sites[r.nextInt(sites.size)], null, Choice(8 + r.nextInt(30), r.nextBoolean(), r.nextBoolean(), r.nextBoolean()))
-                16 -> s.importItems((0..r.nextInt(3)).map { Import.Item("csv:k${r.nextInt(5)}", draft().copy(kind = "login"), archived = r.nextInt(5) == 0,
-                    history = if (r.nextBoolean()) listOf(1_600_000_000_000L to "old") else emptyList(), category = "Login") })
+                16 -> {
+                    // a file brought in (named, so it can be undone, or not), and now and then an import taken back
+                    s.importItems((0..r.nextInt(3)).map { Import.Item("csv:k${r.nextInt(5)}", draft().copy(kind = "login"), deleted = r.nextInt(5) == 0,
+                        history = if (r.nextBoolean()) listOf(1_600_000_000_000L to "old") else emptyList(), category = "Login",
+                        marks = if (r.nextBoolean()) Marks(r.nextBoolean(), listOf("t${r.nextInt(3)}"), r.nextInt(4) == 0) else null,
+                        created = if (r.nextBoolean()) 1_500_000_000_000L else null, changed = if (r.nextBoolean()) 1_650_000_000_000L + r.nextInt(1000) else null) },
+                        from = if (r.nextBoolean()) "a file" else null, strangers = r.nextBoolean())
+                    if (r.nextInt(3) == 0) Imports.of(s.state).let { l -> if (l.isNotEmpty()) s.undoImport(l[r.nextInt(l.size)].id) }
+                }
                 17 -> s.refresh()
                 18 -> open(d)                                                                            // the app restarted
                 19 -> d.skew = skews[r.nextInt(skews.size)]                                              // its clock was set

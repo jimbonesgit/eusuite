@@ -670,12 +670,12 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Password health: reused, weak, old | Built 2026-12-14 (§14.4) | On the device, no network. |
 | Known-breach check | None: eusafe has no internet | **Jim's call.** It needs a network (the k-anonymity range query sends 5 characters of a hash). Possible only through an app that has internet, asked each time or never. |
 | Files attached to an entry, documents | None | Stage 4: each file sealed in the vault's chunk format beside the lines. |
-| Bringing passwords in | CSV from browsers and other managers | Stage 3: the managers' own export files (1Password .1pux, Bitwarden JSON, KeePass XML/KDBX) so kinds, codes and notes arrive whole. |
+| Bringing passwords in | Built 2026-12-15 (§14.6): 1Password .1pux and CSV, Bitwarden JSON and CSV, Proton Pass ZIP/JSON/CSV, KeePass XML, KeePassXC CSV, Dashlane ZIP, the browsers', LastPass's and NordPass's CSV; a look before the yes; undo as a whole | KeePass .kdbx itself and Bitwarden's encrypted exports are refused in words (§14.6 says why). |
 | Filling logins in the browser and in phone apps | Built (eubrowser; Android autofill) | |
 | Filling cards and identities | eubrowser's own does it | **Jim's call** (FOR_JIM B6.2): eusafe takes it over once it holds those kinds, as with passwords. |
 | Passkeys | None | **Jim's call**, large: Android's credential provider (14+) and eubrowser's WebAuthn. |
 | Sharing an entry or a vault with someone | None | Waits on the public-key parts (§6: a vetted library, Jim's call). |
-| Emergency access, a printed recovery sheet | The 24 words, written down by hand | A sheet to print (words, where the folder is, how Recover.java is run). Small; stage 3. |
+| Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person: not planned here. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
 | Slow hashing of the typed passphrase | Argon2id, 64 MiB and 3 passes, since 2026-12-15 (§14.5); PBKDF2-HMAC-SHA256, 600 000 rounds, before | Done. As it stood: **Jim's call:** Argon2id is what the paid ones use and is stronger against a stolen device record; it needs a library (none on the JVM or Android by default). |
 
@@ -683,7 +683,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 
 1. **Kinds, organising, the per-site page, health.** Built 2026-12-14 (§14.4).
 2. **The hardening suite** (§14.3), before any further feature.
-3. Imports from the managers' own files; the recovery sheet.
+3. Imports from the managers' own files; the recovery sheet. Built 2026-12-15 (§14.6).
 4. Attachments.
 5. What waits on Jim: Argon2id (built 2026-12-15, §14.5), passkeys,
    sharing, the breach check, cards and identities filled by eusafe.
@@ -1069,7 +1069,8 @@ a question.
   (`device.json.bak`) with the old wrap beside a new record until the record
   is next saved (opening an entry, a wrong try, any setting: each saves it).
   The same holds, and held before, for a passphrase change. The copy still
-  opens with the same passphrase. Not changed.
+  opens with the same passphrase. Not changed then; mended 2026-12-15
+  (§14.6): the copy is brought up to the record whenever the record is read.
 - A sealed export of before said its version as `"v":1` and nothing of its
   stretching; an older eusafe given a new export would have answered "wrong
   passphrase". New exports are `"v":2`, which an older eusafe refuses as
@@ -1116,3 +1117,204 @@ phone are an estimate; the PIN wrap being made again on a phone (its
 keystore seal, the `inner` mark) is read from the code. The desktop app
 itself was not started. No graphics card was used: the attacker's figures
 for Argon2id are estimates from published ones.
+
+### 14.6 Added 2026-12-15 — other managers' files, the look before the yes, the recovery sheet (stage 3)
+
+**What a file is, is told from the file.** Nobody is asked what they chose
+and the name is not believed (`Import.readAny`): a ZIP by its first bytes,
+then by what is inside (`export.data`: 1Password; `…/data.json`: Proton
+Pass; CSV files: Dashlane); a KeePass database and a PGP message by theirs
+(refused, with the way round); JSON by its keys; XML by its root; anything
+else as CSV, whose header row says whose it is (`Import.Csv`). UTF-8 with or
+without a mark, UTF-16 with one, LF or CRLF. A CSV nobody recognises is read
+by its column names, every unknown column kept as a field.
+
+**What is read, and what each brings.**
+
+| File | Kinds | Also brought | Not brought, and how it is said |
+|---|---|---|---|
+| 1Password `.1pux` | login, card, identity, bank, document, licence, membership, Wi-Fi, server, password, note (by 1Password's category) | sections and their fields (hidden stays hidden), one-time codes, every web address, tags, favourite, archived, the bin (→ Deleted), older passwords with their times (→ versions), created and changed times, each vault's name as a tag when there are several | attached files: a warning naming the items |
+| 1Password CSV | login | code, tags, favourite, archived, notes | everything else never was in that file (the page's help says the .1pux keeps more) |
+| Bitwarden `.json` | login, note, card, identity, SSH key (→ server) | custom fields (hidden stays hidden), every address, code, folders and collections (→ tags), favourite, archived, bin, password history with times, created and changed times | passkeys (warning, by name); attachments (never in the export: said); "ask master password again", per-address match rules, linked fields (each counted and said) |
+| Bitwarden CSV | login, note | fields, code, folder (→ tag), favourite | the rest never was in that file |
+| Proton Pass ZIP / JSON | login, note, card, identity, alias (a login with a field saying so) | extra fields, codes, every address, vault names (→ tags), pinned (→ favourite), the bin, created and changed times | passkeys and attached files (warnings); what an unknown item type holds arrives as fields of a note |
+| Proton Pass CSV | login, note | code, vault (→ tag), times | |
+| KeePass XML (2.x) | login (note when it has neither user nor password) | every string field (protected stays hidden), TOTP from the usual fields, groups (→ tags, nested as `outer/inner`), the recycle bin (→ Deleted), older passwords from History with their times, created and changed times, tags | attachments (warning, by name); auto-type; icons, colours, database settings; of older versions only the passwords |
+| KeePassXC CSV, KeePass 1.x CSV | login | group (→ tag), code, times where the columns are there | icon numbers |
+| Chrome, Edge, Brave and the other Chromium browsers' CSV; Safari's; Firefox's | login | Safari: code; Firefox: created and changed times, the realm as a field | Firefox's last-used time (said) |
+| LastPass CSV | login, note; its typed secure notes (card, bank, Wi-Fi, server, licence, membership, identity, document) by their `NoteType` | grouping (→ tag), favourite, code | the notes' "Language" line |
+| NordPass CSV | login, note, card, identity | folder (→ tag), more addresses, its custom_fields column as one field | its folder-only rows |
+| Dashlane ZIP of CSVs, or its credentials CSV alone | logins and notes as such | the other CSVs (payments, ids, personal info) arrive with every column as a field under its own name, not as cards or identities, and that is said | |
+| eusafe's own CSV and encrypted export | every kind | marks; the encrypted export also history and Deleted | |
+
+Every mapping goes through one rule (`Import.shaped`): a value the source
+marked secret is never put into a field the kind's table shows openly. What
+has no place in the kind's table is kept as an extra field under the
+source's own name, so nothing readable is dropped silently; what cannot come
+at all is in the batch's `warnings` (things the person must fetch before
+leaving the other manager) or `left` (differences in shape), and both are
+shown before the yes.
+
+**Not built, and why.**
+
+- *KeePass `.kdbx`.* The rule was: only if it can be checked, offline, on
+  this machine, against a file an independent program wrote. There is no
+  keepassxc-cli, no pykeepass and no other KDBX writer here, so nothing
+  could be checked, and an unchecked reader of an encrypted database is a
+  guess. A `.kdbx` is recognised by its first bytes and refused with the way
+  round (KeePass XML, KeePassXC CSV). It waits for a machine with KeePassXC.
+- *Bitwarden's encrypted exports.* The account-encrypted one opens only with
+  the Bitwarden account's own key: no other program can. The
+  password-protected one could be read, but again there is no Bitwarden tool
+  here to write a fixture, so it is refused, saying which of the two it is
+  and to export as `.json`. Encrypted Proton Pass exports (PGP): the same.
+- *Enpass, RoboForm, Keeper, Apple's Passwords app beyond Safari's CSV,
+  Dashlane's `.dash`, 1Password's `.1pif` and `.agilekeychain`.* Their
+  columns or formats could not be stated with confidence from here. A CSV
+  of theirs is still read by its column names (title/name, url, username,
+  password, notes, otp are found under their common spellings); nothing
+  claims to know them.
+- *Attached files and passkeys.* eusafe holds neither (stages 6 and 5).
+- *A QR code on the sheet.* Below.
+
+**All fixtures are made up and hand-shaped**: each is the shape its maker
+documents, written by Python's own `csv`, `json`, `zipfile` and `xml`
+modules (`fixtures/make_import_fixtures.py`), so the bytes come from a
+writer that shares no code with the reader. None was written by the manager
+itself; none of those programs is on this machine. That is the limit of the
+evidence: a column a real export spells differently would be read as an
+extra field, not lost, but the kind could be less exact than the fixture
+shows. No real export of anyone's was used.
+
+**The look before the yes** (`VaultSession.planImport`, nothing written).
+For every item, one of:
+
+1. *The same source item was brought in before* (the entry's id is made from
+   the source's own id, or from name + site + user where it has none). It is
+   compared with **what that file last said**, not with what the entry says
+   now: the same → skipped, so a file brought in twice never undoes what the
+   person changed here since; different → a newer version, the old one kept
+   in the entry's history, and the look says how many of those the person
+   had changed here in between.
+2. *A stranger.* Identical in every value to an entry already here →
+   skipped. Same kind, name, user name and site but otherwise different →
+   **both are kept**, and that is said (eusafe does not guess which is
+   right, and merges nothing).
+3. Otherwise new.
+
+Counts by kind in home's order, how many of each outcome, how many arrive
+archived and how many in Deleted, the warnings, what is not carried, and a
+folded list of every item by name with its outcome (it scrolls; all of it
+can be copied).
+
+**The yes is one write** (`appendVaultLines`, the path CrashSafetyTest
+covers): every version of the batch or none of it survives a kill. Times are
+the file's, never later than now; the first version carries `created`.
+Every version an import writes carries `imp` = `{id, from, at, dev, seq}`.
+The mark counts only on the version whose writer and number it names: an
+eusafe from before today, which carries every key it does not know into its
+own next version, therefore marks nothing by carrying it.
+
+**Undo, as a whole** (`VaultSession.undoImport`), with what was already
+there for taking things back and no second mechanism: an entry the import
+added goes to Deleted; an entry it changed gets a new version saying what it
+said before (the import's stays in the history); an entry changed since is
+left as it is and named. One write. Nothing is erased, so an undo is itself
+undone entry by entry (Restore), and bringing the file in again brings it
+all back. The imports are read out of the entries (`Imports.of`), so every
+device with the folder lists them and can undo one; the page lists earlier
+imports with how many of their entries still stand.
+
+**The file afterwards.** The page says the export still lies there
+unencrypted, with its path (desktop: the absolute path; phone: the name and
+the system's document id), and offers to delete it. Deleting is asked
+twice-over (a button, then "Delete the file" / "Not now") and never
+happens otherwise; it deletes for good, since a bin would keep every
+password readable, and says so. Where the phone's file provider refuses,
+that is said and the person is told to delete it themselves.
+
+**Limits, plainly.**
+
+- A CSV cut short between two rows is a shorter list and nothing in it says
+  so: it cannot be detected. The look shows the count. A ZIP, JSON or XML
+  file cut anywhere is refused (a ZIP must end with its own end record).
+- At most 64 MB of export is read, 100 000 files in a ZIP, 2 GB of attached
+  files read past; XML nests at most 256 deep and may declare no document
+  type (so no entity is ever expanded or fetched).
+- "Kept as both" means two entries. Nothing offers to merge them.
+- A browser names a login by its host and a manager by a title, so the same
+  login from both arrives as two new entries, not as a pair "beside".
+
+**The recovery sheet** (`RecoverySheet` in the core; `SheetOffer` on the
+screens). One A4 page: the 24 words numbered in a frame, the date, the
+vault's key id (no secret), the backup folder as it was that day (or that
+none was chosen; or a line to write it on when its letters are not in the
+page's fonts), what the words open, what they do not, and the way back
+without eusafe in three numbered lines (`java Recover.java /path/to/eulock`).
+It is offered in the two places the words are on the screen: while they are
+written down the first time, and in Settings › Recovery after the fresh
+unlock that shows them. So it is behind exactly that unlock, and gone when
+the words are hidden.
+
+- Desktop: Java's print dialog, the page drawn straight to the printer
+  (`SheetPrint`), black on white, scaled down rather than cut where a
+  printer's margins are wider. eusafe writes no file.
+- Phone: Android's print dialog, given the core's one-page PDF through the
+  descriptor the print system hands over; no file of eusafe's, no
+  permission.
+- What eusafe cannot keep from: the print system (CUPS, Android's spooler)
+  holds the job in its own queue until it is printed, and a network printer
+  sees the page. The screen says so before Print.
+- "Save as a PDF file" is under More, with the warning that it is the words
+  in a file, unlocked. Nothing is written unless that is chosen, and then
+  where the person says; no temporary file is used on either path.
+- The PDF is written by hand (two base fonts, no compression, no date,
+  program or author inside), about 4 KB, and is read back in the tests by
+  poppler.
+- **No QR code.** It would hold the phrase itself: one glance of any camera
+  takes the vault, where 24 words take a deliberate photograph and a reader.
+  Its only gain is not typing 24 words once, at recovery, and eusafe has no
+  scanner on the desktop to read it back. Not offered at all rather than off
+  by default; open for Jim.
+
+**The device record's copy.** A kill between the record's two writes left
+`device.json.bak` whole but older (after a passphrase change: the old
+passphrase's wrap) until the next save. Now `loadDevice` brings the copy up
+to the record whenever the record itself reads and the two differ; never
+the other way (a record that does not read is never copied over a good
+copy). Desktop: a safe write, tested killed at every step and cut. Phone:
+the same lines over `AtomicFile`, compiled only.
+
+**What ran** (this machine, 2026-12-15; figures from the run, in
+`build/hardening-counts.txt` where they are counts):
+
+- `:eusafe-core:test`: 228 tests, none failed, none skipped. New among
+  them: ImportFormatsTest (every fixture, value by value; BOM, UTF-16, CRLF,
+  doubled rows; each brought into a vault, brought in again, read on a
+  second device), ImportPlanTest (the look, re-import, times, marks,
+  history, undo, a mark carried by an older eusafe; the undo killed 809
+  times, each vault opened, the undo finished, the folder alone read),
+  ImportHardTest (3 581 cuts of the six structured fixtures, each refused;
+  2 035 cuts of the eleven CSVs, none broke the reader; about 13 000 randomly
+  damaged fixtures in the default ten seconds, some 7 000 read and saved
+  twice, some 6 000 refused in words; ZIP bombs in each place a ZIP has;
+  100 001 files; a DOCTYPE, an entity bomb, 200 000 nested groups; JSON of
+  wrong shapes; 6 MB values, 60 000 rows, 300 columns), RecoverySheetTest
+  (the PDF's own table checked byte by byte; read back by pdftotext and
+  pdfinfo). The older import fuzz (FuzzTest) still runs: 10 349 cases.
+- `:eusafe-desktop:test`: 79 tests, none failed, 1 skipped (as before).
+  New: ImportFlowTest (look, yes, the same file again, undo, back again,
+  the file deleted only on the yes; two managers' files; the refusals; the
+  sheet offered, Print handing it over, the printed page drawn and checked
+  for colour, margins and fit) and DoorTest's copy-left-behind test (every
+  step and cut of the mend).
+- `:eusafe:compileDebugKotlin` and `:eusafe:testDebugUnitTest`: compiles;
+  10 tests pass (none of them is about this stage).
+
+**Compiled only, or never seen.** The phone: everything of this stage
+compiles and its unit tests pass; the print dialog, the file chooser's
+delete and the copy's mend were never run on a phone. The desktop's real
+print dialog and a real printer: never opened (the page was drawn into a
+picture by the same code and looked at; the PDF was read by poppler). The
+pages were drawn off screen at phone width and looked at as pictures; no
+window was opened and nothing was installed.

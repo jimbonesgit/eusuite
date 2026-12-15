@@ -1,0 +1,25 @@
+url,username,password,totp,extra,name,grouping,fav
+https://mail.example.org/login,anna@example.org,c0rrect-Horse;battery,GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ,Recovery address: second@example.org,Example Mail,Work\Mail,1
+http://sn,,,,4-8-15-16-23-42,Locker code,,0
+http://sn,,,,"NoteType:Credit Card
+Language:en-US
+Name on Card:ANNA N EXAMPLE
+Type:Visa
+Number:4111111111111111
+Security Code:737
+Start Date:November,2023
+Expiration Date:November,2027
+Notes:Daily limit 2000
+second line: with a colon",Example Bank Visa,Money,0
+http://sn,,,,"NoteType:Wi-Fi Password
+Language:en-US
+SSID:Attic 5G
+Password:attic;stairs:42
+Connection Type:WPA2 Personal
+Connection Mode:
+Notes:",Attic,,0
+http://sn,,,,"NoteType:Health Insurance
+Language:en-US
+Company:Example Health
+Policy Number:HX-99
+Notes:",Insurance,,0

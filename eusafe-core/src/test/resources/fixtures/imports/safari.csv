@@ -1,0 +1,2 @@
+Title,URL,Username,Password,Notes,OTPAuth
+mail.example.org (anna@example.org),https://mail.example.org/login,anna@example.org,c0rrect-Horse;battery,Recovery address: second@example.org,otpauth://totp/Example:anna?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example

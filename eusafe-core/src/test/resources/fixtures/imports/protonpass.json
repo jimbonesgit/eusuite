@@ -1,0 +1,206 @@
+{
+ "version": "1.24.0",
+ "userId": "user-1",
+ "encrypted": false,
+ "vaults": {
+  "share-1": {
+   "name": "Personal",
+   "description": "",
+   "display": {
+    "color": 0,
+    "icon": 0
+   },
+   "items": [
+    {
+     "itemId": "pitem-0001",
+     "shareId": "share-1",
+     "data": {
+      "metadata": {
+       "name": "Example Mail",
+       "note": "Recovery address: second@example.org",
+       "itemUuid": "pitem-00"
+      },
+      "extraFields": [
+       {
+        "fieldName": "Answer",
+        "type": "hidden",
+        "data": {
+         "content": "Rex"
+        }
+       },
+       {
+        "fieldName": "Plan",
+        "type": "text",
+        "data": {
+         "content": "family"
+        }
+       }
+      ],
+      "platformSpecific": {},
+      "type": "login",
+      "content": {
+       "itemEmail": "anna@example.org",
+       "itemUsername": "",
+       "password": "c0rrect-Horse;battery",
+       "urls": [
+        "https://mail.example.org/login"
+       ],
+       "totpUri": "otpauth://totp/Example:anna?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example",
+       "passkeys": []
+      }
+     },
+     "state": 1,
+     "aliasEmail": null,
+     "contentFormatVersion": 6,
+     "createTime": 1700000000,
+     "modifyTime": 1750000000,
+     "pinned": true
+    },
+    {
+     "itemId": "pitem-0002",
+     "shareId": "share-1",
+     "data": {
+      "metadata": {
+       "name": "Locker code",
+       "note": "4-8-15-16-23-42",
+       "itemUuid": "pitem-00"
+      },
+      "extraFields": [],
+      "platformSpecific": {},
+      "type": "note",
+      "content": {}
+     },
+     "state": 1,
+     "aliasEmail": null,
+     "contentFormatVersion": 6,
+     "createTime": 1700000000,
+     "modifyTime": 1750000000,
+     "pinned": false
+    },
+    {
+     "itemId": "pitem-0003",
+     "shareId": "share-1",
+     "data": {
+      "metadata": {
+       "name": "Example Bank Visa",
+       "note": "Daily limit 2000",
+       "itemUuid": "pitem-00"
+      },
+      "extraFields": [],
+      "platformSpecific": {},
+      "type": "creditCard",
+      "content": {
+       "cardholderName": "ANNA N EXAMPLE",
+       "cardType": 1,
+       "number": "4111111111111111",
+       "verificationNumber": "737",
+       "expirationDate": "2027-11",
+       "pin": "4815"
+      }
+     },
+     "state": 1,
+     "aliasEmail": null,
+     "contentFormatVersion": 6,
+     "createTime": 1700000000,
+     "modifyTime": 1750000000,
+     "pinned": false
+    },
+    {
+     "itemId": "pitem-0004",
+     "shareId": "share-1",
+     "data": {
+      "metadata": {
+       "name": "Binned",
+       "note": "",
+       "itemUuid": "pitem-00"
+      },
+      "extraFields": [],
+      "platformSpecific": {},
+      "type": "login",
+      "content": {
+       "itemEmail": "",
+       "itemUsername": "old",
+       "password": "gone",
+       "urls": [],
+       "totpUri": "",
+       "passkeys": []
+      }
+     },
+     "state": 2,
+     "aliasEmail": null,
+     "contentFormatVersion": 6,
+     "createTime": 1700000000,
+     "modifyTime": 1750000000,
+     "pinned": false
+    },
+    {
+     "itemId": "pitem-0005",
+     "shareId": "share-1",
+     "data": {
+      "metadata": {
+       "name": "Shopping alias",
+       "note": "",
+       "itemUuid": "pitem-00"
+      },
+      "extraFields": [],
+      "platformSpecific": {},
+      "type": "alias",
+      "content": {}
+     },
+     "state": 1,
+     "aliasEmail": "shop.abc123@passmail.example",
+     "contentFormatVersion": 6,
+     "createTime": 1700000000,
+     "modifyTime": 1750000000,
+     "pinned": false
+    }
+   ]
+  },
+  "share-2": {
+   "name": "Family",
+   "description": "",
+   "display": {
+    "color": 1,
+    "icon": 1
+   },
+   "items": [
+    {
+     "itemId": "pitem-0006",
+     "shareId": "share-1",
+     "data": {
+      "metadata": {
+       "name": "Me",
+       "note": "",
+       "itemUuid": "pitem-00"
+      },
+      "extraFields": [],
+      "platformSpecific": {},
+      "type": "identity",
+      "content": {
+       "fullName": "Anna Nora Example",
+       "firstName": "Anna",
+       "middleName": "Nora",
+       "lastName": "Example",
+       "birthdate": "1990-05-28",
+       "email": "anna@example.org",
+       "phoneNumber": "+353 1 555 0100",
+       "streetAddress": "12 Long Lane",
+       "city": "Exampleton",
+       "zipOrPostalCode": "EX1 2MP",
+       "countryOrRegion": "Ireland",
+       "stateOrProvince": "Leinster",
+       "passportNumber": "PA1234567",
+       "extraSections": []
+      }
+     },
+     "state": 1,
+     "aliasEmail": null,
+     "contentFormatVersion": 6,
+     "createTime": 1700000000,
+     "modifyTime": 1750000000,
+     "pinned": false
+    }
+   ]
+  }
+ }
+}
