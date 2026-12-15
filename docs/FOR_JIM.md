@@ -104,6 +104,21 @@ it would do before writing, and can be undone as a whole. The fixtures are hand-
 5. The sheet prints straight to the printer; "Save as a PDF file" is under More with a warning. Keep it or
    take it out?
 
+**B11. eusafe fills cards and identities** (15 December; in eubrowser, run headless only, never looked at;
+on the phone compiled only). Nothing is filled without a pick in eusafe's list; a card only on https; only
+the frame you clicked in; never a field you cannot see. eubrowser's own address and card saving stand down
+with its passwords. Yours to say:
+1. Identities are offered on http pages too, cards never. Identities https only as well?
+2. Bring eubrowser's saved cards into eusafe? It means eubrowser asking the system key ring for them.
+   (Saved addresses can already be brought in: "Bring eubrowser's saved addresses into eusafe…".)
+3. A card's security code is saved only if you tick a box in the save bar (off by default), and is filled
+   when saved. Should it ever be filled, or only copied from eusafe?
+4. Should eusafe's own window confirm a card's first fill on a site?
+5. "Keep eubrowser's own password saving too" also keeps its address and card lists beside eusafe's. Should
+   it cover passwords only?
+6. A field counts as "in view" from 8×8 px and 30 % opaque. Stricter?
+7. Phone: switch off eubrowser for Android's own address and card saving when eusafe is the autofill service?
+
 **Your list of 14 December (five points), where each stands:**
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
 - eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
