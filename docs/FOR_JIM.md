@@ -152,13 +152,24 @@ no real site ever registered with). Yours to say:
    eusafe for every sign-in too?
 4. A second passkey for the same account on a site: keep both (now) or replace the older?
 
-**B15. Sharing: not started, I need you first.** It is the last approved piece and it changes how the vault's
-key works, so I do not want to guess its shape:
-1. Share with whom: other people with their own eusafe (family, a partner), or also someone without eusafe
-   (a one-time sealed file or link)?
-2. What is shared: single entries, or a shared collection both sides see and edit?
-3. How two people first trust each other: scanning a code in person, or comparing a short word list?
-4. Carried how: the same folder-and-sync way the vault uses, or eusync?
+**B15. Sharing: being built (your answers of 15 December).** Also people without eusafe; single entries and
+collections; scan or word list by your pick where equally safe; eusync as the one plain way, the chosen folder
+kept behind More. Nothing to answer until it reports.
+
+**B16. 1Password parity: what is still missing after sharing** (pick what you want, in order):
+1. Other browsers and systems: 1Password fills in Chrome, Safari, Edge, on Windows, macOS, iPhone. eusafe fills
+   only in eubrowser and Android. The largest gap.
+2. An outside security audit. Theirs are published; ours has had none. Matters more than any feature.
+3. Authenticator replacement, finished: bring codes over from Google Authenticator, Aegis, 2FAS; health says
+   which of your sites offer two-step or passkeys (needs a carried list). Duo/Microsoft push approvals cannot be
+   replaced: they need the company's server.
+4. SSH keys served to the terminal and git signing; a command-line tool.
+5. Quick find from anywhere (a global key), filling into desktop programs.
+6. Travel mode (collections taken off a device for a border crossing).
+7. Emergency access for a named person after a wait.
+8. Passkeys: sign-in offered in the box itself, more key types.
+9. Health extras: cards and passports about to expire.
+10. Not for us unless you say: masked email, virtual cards, business single sign-on.
 
 **Your list of 14 December (five points), where each stands:**
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
