@@ -129,6 +129,16 @@ private copy that goes at lock. 1Password and KeePass imports now bring their fi
 5. An opened copy can be edited and the edits are lost (the page says so). Make it read-only instead?
 6. On the phone the vault stays open up to two minutes while a viewer is in front. Right?
 
+**B13. eusafe's known-breach check** (15 December; off until you switch it on in eusafe's Settings). eusafe
+still has no internet: eubrowser (desktop) or eusync (phone) fetches for it, and only the first 5 characters of
+each password's hash leave the machine. **The real service has never been contacted**, only a stand-in on this
+computer, so the first real "Check now" is yours; say if it reports nonsense. Yours to say:
+1. Is eusync the right carrier on the phone?
+2. Should eusync on the desktop carry it too, for people without eubrowser?
+3. A finding shows on the pages only, no notification. Right?
+4. Re-check every 30 days. Right?
+5. The service can tell roughly how many different passwords you have. Ask for decoys too (more requests)?
+
 **Your list of 14 December (five points), where each stands:**
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
 - eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
