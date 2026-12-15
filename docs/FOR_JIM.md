@@ -44,8 +44,9 @@ Kindle cuts highlights short in the app's export once a book's limit is reached;
 yet, so there is nothing to move into. What is ready is the part that had to be right first: it reads and writes
 Zotero's own citations in Word documents, so after you switch, co-authors with Zotero on Windows, Mac or Linux
 should go on as before. To help it along now:
-1. Open Word with Zotero somewhere (yours or a colleague's), and open a document eureferences has made live. I
-   can make that test document for you. It is the one check I cannot do here.
+1. Open Word with Zotero somewhere (yours or a colleague's), and open `docs/samples/eureferences-live-citations.docx`
+   (invented works). Zotero › Refresh should find three citations and the list, and Document Preferences should
+   change their style. It is the one check I cannot do here.
 2. Answer R1 (may I read your Zotero once, on this computer, read-only) and R4/R5 under §1. If you say nothing on
    R4/R5, I will build a small window of its own with a library in a plain file, and "bring in from Zotero".
 
