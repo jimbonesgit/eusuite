@@ -91,6 +91,19 @@ Yours to say:
 4. A backup of your computer taken before the change keeps the weaker form for ever; only changing the
    passphrase answers that. Shall eusafe say so once?
 
+**B10. eusafe: imports and the recovery sheet** (15 December). Import reads the managers' own files (1Password
+.1pux, Bitwarden .json, Proton Pass, KeePass XML, LastPass, NordPass, Dashlane, the browsers' CSVs), shows what
+it would do before writing, and can be undone as a whole. The fixtures are hand-made to the documented formats:
+**no file written by a real manager has been tried**, so try one of your own exports. Yours to say:
+1. KeePass .kdbx and Bitwarden's password-protected export are refused (nothing on this machine to check a
+   reader against). Build them once KeePassXC or the Bitwarden CLI is here to make test files?
+2. The same login from a browser (named by site) and a manager (named by title) arrives as two entries.
+   Treat same user + same site as the same login, whatever the name?
+3. "Delete the export file" after an import is for good, not to the bin. Keep?
+4. The recovery sheet has no QR of the words (a camera glance would take the vault). Stay without?
+5. The sheet prints straight to the printer; "Save as a PDF file" is under More with a warning. Keep it or
+   take it out?
+
 **Your list of 14 December (five points), where each stands:**
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
 - eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
