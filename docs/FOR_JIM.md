@@ -172,6 +172,21 @@ a WebDAV room typed two ways on the two sides would not connect (untested on a r
 Detail: docs/EUSAFE.md §14.11. Ran: eusafe core 355, desktop 108 (3 skipped, need a real eubrowser), eusync
 core 274. Phone compiled only. No real eusync run has carried a vault or a collection: yours is the first.
 
+**B17. eusafe read by a fresh reader, 15 December: three serious holes found and closed (be81b048).**
+A reader who had built none of it attacked the code. Found: a member of a shared collection could forge your
+own records (a "checked" person) and could collect your real password through "Update ...?"; phone autofill
+could fill a hostile page that framed the real site; desktop fill could go to a frame of another site; a
+paired browser could read every login; an https login was offered on http; a hostile export could plant
+trusted people. Each now has a test that proved the attack first. Detail: docs/EUSAFE.md §14.12.
+What you will notice: a login not saved for the page is confirmed in eusafe's own window; shared rows say
+"shared with ..."; a sign-in matching only a shared login offers "Save as my own" first; on the phone only
+Chrome, Firefox and eubrowser are believed about which page asks (others: "Another login"); a kept file that
+is a program will not Open.
+Still open, next on my list unless you say no: the clipboard is not cleared when eusafe locks or quits, and a
+made password copied in eubrowser is never cleared. Your words wanted: more phone browsers believed (which)?
+Desktop bounds right (12 different logins in 5 minutes before eusafe asks about each; search from 2 letters,
+8 rows)?
+
 **B16. 1Password parity: what is still missing after sharing.** You (15 December): build the ones with the
 highest value for the effort; item 10 agreed as not for us. Order I will take after sharing: a fresh-reader
 vulnerability pass over all of eusafe, then 3 (codes brought over), 6 (travel mode), 5 (quick find), 4 (SSH),
