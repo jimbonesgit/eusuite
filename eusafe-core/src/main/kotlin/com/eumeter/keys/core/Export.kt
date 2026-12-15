@@ -113,7 +113,9 @@ object Export {
                 .put("fields", JSONArray(c.fields.map { JSONObject().put("name", it.name).put("value", it.value).put("hidden", it.hidden) }))
                 .put("fav", c.favourite).put("tags", JSONArray(c.tags)).put("archived", c.archived)
                 .put("history", JSONArray(older.map { JSONObject().put("at", it.at).put("password", it.password) }))
-                .also { o -> if (files) h.files.filter { it.usable }.takeIf { it.isNotEmpty() }?.let { fs -> o.put("files", JSONArray(fs.map { JSONObject(it.json.toString()) })) } })
+                .also { o -> if (files) h.files.filter { it.usable }.takeIf { it.isNotEmpty() }?.let { fs -> o.put("files", JSONArray(fs.map { JSONObject(it.json.toString()) })) } }
+                // a login's passkeys, private keys included: this sealed export is the one file of eusafe's that carries them
+                .also { o -> h.passkeys.takeIf { it.isNotEmpty() }?.let { ps -> o.put("passkeys", JSONArray(ps.map { p -> JSONObject(p.json.toString()).also { it.remove("at"); it.remove("by") } })) } })
         }
         val plain = JSONObject().put("entries", list).toString().toByteArray(Charsets.UTF_8)
         return try {
@@ -185,6 +187,8 @@ object Export {
                     e.optBoolean("fav", false), e.optJSONArray("tags")?.let { t -> List(t.length()) { t.optString(it) } }.orEmpty(), e.optBoolean("archived", false)),
                 files = e.optJSONArray("files")?.let { f -> List(f.length()) { f.optJSONObject(it) } }.orEmpty().filterNotNull().map { FileRef(it) }.filter { it.usable }
                     .map { Import.Attached(it.name, it.size, "files/" + it.blobName, it) },
+                passkeys = e.optJSONArray("passkeys")?.let { p -> List(minOf(p.length(), 64)) { p.optJSONObject(it) } }.orEmpty().filterNotNull()
+                    .filter { Passkeys.isId(it.optString("id")) }.map { Passkey(it) }.filter { it.usable && it.privateKey() != null }.distinctBy { it.id },
             )
         }
         val named = items.sumOf { it.files.size }

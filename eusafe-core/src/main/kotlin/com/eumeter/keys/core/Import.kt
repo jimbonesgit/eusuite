@@ -56,6 +56,8 @@ object Import {
         val changed: Long? = null,
         /** The files that come with it ([Batch.files] gives their bytes when the batch is brought in). */
         val files: List<Attached> = emptyList(),
+        /** The passkeys that come with it (a login's), private keys and all: only from a file that carries them in a form eusafe reads ([Passkeys.imported]). */
+        val passkeys: List<Passkey> = emptyList(),
     )
 
     /**

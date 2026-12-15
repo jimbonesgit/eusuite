@@ -204,6 +204,26 @@ class CrashSafetyTest {
         }
     }
 
+    /**
+     * A passkey kept in a login already there, kept with a new login of its own (one line: the login and its key together or
+     * neither), taken off and put back (docs/EUSAFE.md §14.10).
+     */
+    @Test fun aPasskeyKeptTakenOffAndPutBack() = base().let { b ->
+        val bank = open(copyOf(b), 5).state.live.first { it.current.title == "bank" }.uid
+        fun key(n: Long) = Passkeys.make("example.com", "Example", byteArrayOf(1), "anna", "", true, true, 1_800_000_000_000L, Hard.Seeded(n)).passkey
+        everyCrash("passkey into a login", b, everyByte = true) { it.addPasskey(bank, key(1)) }
+        everyCrash("passkey with its own login", b, everyByte = false) { it.addPasskey(null, key(2), Passkeys.newLogin("example.com", "Example", "anna")) }
+        val w = copyOf(b)
+        open(w, 6).let { it.addPasskey(bank, key(3)); it.addPasskey(bank, key(4)) }
+        val id = key(3).id
+        everyCrash("passkey taken off", w, everyByte = false) { it.removePasskey(bank, id) }
+        everyCrash("passkey taken off and put back", w, everyByte = false) { it.removePasskey(bank, id); it.putBackPasskey(bank, id) }
+        everyCrash("passkey used", w, everyByte = false) { it.usedPasskey(bank, id) }
+        // after any of it the other passkey is still there with its key
+        val after = open(w, 9).state.entry(bank)!!
+        assertEquals(2, after.passkeys.size); assertTrue(after.passkeys.all { it.privateKey() != null })
+    }
+
     /** A made password held and the site's settings remembered: two saves, found after neither, one or both. */
     @Test fun holdingAMadePasswordAndRememberingTheSite() = base().let { b ->
         everyCrash("hold+remember", b, everyByte = false) { s ->

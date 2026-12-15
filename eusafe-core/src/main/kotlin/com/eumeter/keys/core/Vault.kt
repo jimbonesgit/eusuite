@@ -183,6 +183,9 @@ class EntryHistory(val uid: String, val versions: List<EntryVersion>) {
     /** The entry's files, from every version's word together ([FileSet]). */
     val fileSet: FileSet by lazy { FileSet.of(versions) }
     val files: List<FileRef> get() = fileSet.present
+    /** The entry's passkeys, from every version's word together ([PasskeySet]). */
+    val passkeySet: PasskeySet by lazy { PasskeySet.of(versions) }
+    val passkeys: List<Passkey> get() = passkeySet.present
 }
 
 class VaultState(
@@ -431,7 +434,8 @@ class VaultSession(
     }
 
     /** Save a new version; returns the entry's uid. [draft] null = keep content (delete/undelete). */
-    fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false, marks: Marks? = null, restoring: EntryVersion? = null, files: FileEdit? = null): String {
+    fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false, marks: Marks? = null, restoring: EntryVersion? = null, files: FileEdit? = null,
+             passkeys: PasskeyEdit? = null): String {
         check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
         val id = uid ?: newUid()
         val entry = state.entry(id)
@@ -442,7 +446,7 @@ class VaultSession(
         val fileEdit = files ?: entry?.takeIf { it.fileSet !== FileSet.EMPTY }?.let { e ->
             FileEdit(e.files, restoring?.filesStated?.filter { it.id !in e.fileSet.erasedIds } ?: e.files)
         }
-        val json = Edits.next(previous, id, deviceId, seq, clock(), draft, deleted, marks, restoring, fileEdit)
+        val json = Edits.next(previous, id, deviceId, seq, clock(), draft, deleted, marks, restoring, fileEdit, passkeys)
         val bytes = json.toString().toByteArray(Charsets.UTF_8)
         val line = Seal.seal(keys, bytes, random)
         bytes.fill(0)
@@ -526,9 +530,13 @@ class VaultSession(
         // (one item twice in a file: what the file says of it is what it says LAST, so the same file again is the same again)
         val last = HashMap<String, Import.Item>().also { m -> for (item in items) m[uidOf(item.sourceKey)] = item }
         fun said(entry: EntryHistory) = entry.versions.lastOrNull { it.imp?.optBoolean("undo") == false } ?: entry.current
+        /** A passkey the item brings that the entry never had (one the person took off here stays off). */
+        fun lacks(item: Import.Item, entry: EntryHistory): Boolean =
+            item.passkeys.any { p -> entry.passkeySet.let { s -> s.present.none { it.id == p.id } && s.removed.none { it.id == p.id } } }
         fun same(item: Import.Item, entry: EntryHistory): Boolean {
             val v = said(entry); val m = item.marks?.normalized()
-            return entry.current.imp?.optBoolean("undo") != true && EntryDraft.of(v).normalized() == item.draft.normalized() && v.deleted == item.deleted && (m == null || v.marks.normalized() == m)
+            return entry.current.imp?.optBoolean("undo") != true && EntryDraft.of(v).normalized() == item.draft.normalized() && v.deleted == item.deleted && (m == null || v.marks.normalized() == m) &&
+                !lacks(item, entry)
         }
         for (item in items) {
             val uid = uidOf(item.sourceKey)
@@ -544,10 +552,11 @@ class VaultSession(
                     val cur = entry.current
                     val said = entry.versions.lastOrNull { it.imp?.optBoolean("undo") == false } ?: cur
                     val undone = cur.imp?.optBoolean("undo") == true
-                    if (!undone && says(EntryDraft.of(said).normalized(), said.deleted, said.marks.normalized())) Planned(item, uid, Doing.SAME, cur)
+                    if (!undone && says(EntryDraft.of(said).normalized(), said.deleted, said.marks.normalized()) && !lacks(item, entry)) Planned(item, uid, Doing.SAME, cur)
                     else Planned(item, uid, Doing.NEWER, cur, overEdit = !undone && said !== cur)
                 }
-                exact[draft] != null -> Planned(item, uid, Doing.TWIN, exact[draft])
+                // (an entry here that says the same but has no passkey is not the same as an item that brings one)
+                exact[draft] != null && item.passkeys.isEmpty() -> Planned(item, uid, Doing.TWIN, exact[draft])
                 else -> nearKey(draft)?.let { near[it] }?.let { Planned(item, uid, Doing.BESIDE, it) } ?: Planned(item, uid, Doing.NEW, null)
             }
             inBatch[uid] = item
@@ -628,6 +637,12 @@ class VaultSession(
             val more = item.files.mapNotNull { got[it.key] }.distinctBy { it.id }.filter { n -> have.none { it.id == n.id || (it.name == n.name && it.size == n.size && it.sha256 == n.sha256) } }
             return if (more.isEmpty()) null else FileEdit(have, (have + more).take(maxOf(have.size, rules.maxPerEntry)))
         }
+        /** The passkeys an item brings, as an edit of what its entry has: none twice, and none the person took off here. */
+        fun keysOf(item: Import.Item, entry: EntryHistory?): PasskeyEdit? {
+            val have = entry?.passkeys.orEmpty(); val off = entry?.passkeySet?.removed.orEmpty()
+            val more = item.passkeys.distinctBy { it.id }.filter { n -> n.usable && have.none { it.id == n.id } && off.none { it.id == n.id } }
+            return if (more.isEmpty()) null else PasskeyEdit(have, have + more)
+        }
         val id = from?.let { ByteArray(8).also(random::nextBytes).toHex() }
         val current = HashMap<String, EntryVersion>()
         val lines = ArrayList<String>()
@@ -649,14 +664,16 @@ class VaultSession(
                 Doing.NEWER -> {
                     val prev = current[uid] ?: state.entry(uid)?.current
                     put(Edits.next(prev, uid, deviceId, ++seq, now, draft, item.deleted, item.marks?.normalized(),
-                        files = filesOf(item, if (current[uid] != null) current.getValue(uid).filesStated else state.entry(uid)?.files.orEmpty())))
+                        files = filesOf(item, if (current[uid] != null) current.getValue(uid).filesStated else state.entry(uid)?.files.orEmpty()),
+                        passkeys = keysOf(item, state.entry(uid))))
                     updated++
                 }
                 Doing.NEW, Doing.BESIDE -> {
                     var prev: EntryVersion? = null
                     fun first(json: JSONObject) = json.also { j -> if (prev == null) item.created?.takeIf { it in 1..now }?.let { j.put("created", it) } }
                     for ((t, old) in item.history) prev = put(first(Edits.next(prev, uid, deviceId, ++seq, time(t), draft.copy(password = old), false)))
-                    put(first(Edits.next(prev, uid, deviceId, ++seq, time(item.changed), draft, item.deleted, item.marks?.normalized(), files = filesOf(item, emptyList()))))
+                    put(first(Edits.next(prev, uid, deviceId, ++seq, time(item.changed), draft, item.deleted, item.marks?.normalized(), files = filesOf(item, emptyList()),
+                        passkeys = keysOf(item, null))))
                     added++; if (p.doing == Doing.BESIDE) beside++
                 }
             }
@@ -684,7 +701,7 @@ class VaultSession(
         val leftNames: List<String>,
     )
 
-    private class Undoing(val entry: EntryHistory, val before: EntryVersion?)
+    private class Undoing(val entry: EntryHistory, val before: EntryVersion?, /** How many of the entry's versions came before the import's first. */ val earlier: Int = 0)
 
     /** [id]'s entries that are still as the import left them, each with the version it had before (null: the import added it). */
     private fun undoable(id: String): Pair<List<Undoing>, List<String>> {
@@ -697,7 +714,7 @@ class VaultSession(
             when {
                 cur.imp?.optString("id") == id && cur.imp?.optBoolean("undo") == true -> {}            // undone already
                 cur !== last -> changed += cur.title.ifBlank { "(no name)" }
-                else -> can += Undoing(h, h.versions.getOrNull(first - 1))
+                else -> can += Undoing(h, h.versions.getOrNull(first - 1), first)
             }
         }
         return can to changed
@@ -724,7 +741,12 @@ class VaultSession(
             val cur = u.entry.current; val b = u.before
             val json = if (b == null) Edits.next(cur, cur.uid, deviceId, ++seq, now, null, deleted = true)
                 else Edits.next(cur, cur.uid, deviceId, ++seq, now, EntryDraft.of(b), b.deleted, b.marks, restoring = b,
-                    files = u.entry.takeIf { it.fileSet !== FileSet.EMPTY }?.let { e -> FileEdit(e.files, b.filesStated.filter { it.id !in e.fileSet.erasedIds }) })
+                    files = u.entry.takeIf { it.fileSet !== FileSet.EMPTY }?.let { e -> FileEdit(e.files, b.filesStated.filter { it.id !in e.fileSet.erasedIds }) },
+                    // (a passkey the import brought goes off again with it: taken off, kept in the history, as any passkey taken off)
+                    passkeys = u.entry.takeIf { it.passkeySet !== PasskeySet.EMPTY }?.let { e ->
+                        val then = PasskeySet.of(e.versions.subList(0, u.earlier)).present.map { it.id }.toSet()
+                        PasskeyEdit(e.passkeys, e.passkeys.filter { it.id in then })
+                    })
             json.put("imp", JSONObject().put("id", id).put("undo", true).put("at", now).put("dev", deviceId).put("seq", json.optLong("seq")))
             val bytes = json.toString().toByteArray(Charsets.UTF_8)
             lines += Seal.seal(keys, bytes, random)
@@ -770,6 +792,51 @@ class VaultSession(
 
     /** The same vault on this device, kept in another folder (call [refresh] next). */
     fun withFolder(other: VaultFolder?): VaultSession = VaultSession(keys, deviceId, local, other, clock, random, rules)
+
+    // ---- passkeys (2026-12-15; docs/EUSAFE.md §14.10) -----------------------------------
+
+    /**
+     * KEEP A NEW PASSKEY: on the login [uid], or (null) in a login of its own made from [fresh], in ONE version
+     * either way, so that a stop leaves the passkey kept whole or not at all. Returns the entry's uid.
+     */
+    fun addPasskey(uid: String?, p: Passkey, fresh: EntryDraft? = null): String {
+        val h = uid?.let { state.entry(it) }
+        require(uid == null || (h != null && !h.deleted && h.current.kind == EntryVersion.KIND_LOGIN)) { "a passkey is kept with a login" }
+        require(h != null || fresh != null) { "no login to keep the passkey with" }
+        val have = h?.passkeys.orEmpty()
+        return save(uid, if (h == null) fresh else null, passkeys = PasskeyEdit(have, have.filter { it.id != p.id } + p))
+    }
+
+    /** Take a passkey off its login. It stays in the entry's history, key and all: [putBackPasskey] undoes it. */
+    fun removePasskey(uid: String, id: String) {
+        val h = state.entry(uid) ?: return
+        val have = h.passkeys
+        if (have.none { it.id == id }) return
+        save(uid, null, deleted = h.deleted, passkeys = PasskeyEdit(have, have.filter { it.id != id }))
+    }
+
+    /** A passkey that was taken off, on its login again. */
+    fun putBackPasskey(uid: String, id: String) {
+        val h = state.entry(uid) ?: return
+        val p = h.passkeySet.removed.firstOrNull { it.id == id } ?: return
+        save(uid, null, deleted = h.deleted, passkeys = PasskeyEdit(h.passkeys, h.passkeys + p))
+    }
+
+    /** [change] applied to one passkey of [uid] (its "last used", an app let use it); nothing is written when it gives the same. */
+    fun changePasskey(uid: String, id: String, change: (Passkey) -> Passkey) {
+        val h = state.entry(uid) ?: return
+        val have = h.passkeys
+        val old = have.firstOrNull { it.id == id } ?: return
+        val new = change(old)
+        if (new === old || VaultReader.canon(new.json) == VaultReader.canon(old.json)) return
+        save(uid, null, deleted = h.deleted, passkeys = PasskeyEdit(have, have.map { if (it.id == id) new else it }))
+    }
+
+    /** A passkey signed just now: its "last used" is written, at most once in [Passkeys.USED_STEP_MS]. */
+    fun usedPasskey(uid: String, id: String) {
+        val now = clock()
+        changePasskey(uid, id) { if (now - it.used < Passkeys.USED_STEP_MS && it.used <= now) it else Passkeys.used(it, now) }
+    }
 
     // ---- files kept with entries (2026-12-15; docs/EUSAFE.md §14.8) ---------------------
 

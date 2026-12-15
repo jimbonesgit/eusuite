@@ -31,6 +31,11 @@
 // file the latest statement counts ("files": put on; "nofiles": taken off;
 // "erased": gone for good).
 //
+// A passkey (docs/EUSAFE_FORMAT.md §17) is an object of a login's "passkeys":
+// its site ("rp"), its id and its private key ("key": PKCS#8, base64url). They
+// are printed with the entry, the key included; the same rule of the latest
+// statement ("passkeys" / "nopasskeys") says which an entry has.
+//
 // Kept in step with eusafe-core by RecoverToolTest. The wordlist below is the
 // official BIP39 English list; the program checks its SHA-256 before use.
 
@@ -341,7 +346,7 @@ public class Recover {
     }
 
     static final Set<String> KNOWN = new HashSet<>(Arrays.asList("v", "uid", "dev", "seq", "at", "kind", "deleted", "title", "user",
-        "password", "urls", "notes", "totp", "fields", "fav", "tags", "archived", "files", "nofiles", "erased", LINE));
+        "password", "urls", "notes", "totp", "fields", "fav", "tags", "archived", "files", "nofiles", "erased", "passkeys", "nopasskeys", LINE));
 
     // ---- files kept with entries ----------------------------------------------
 
@@ -373,6 +378,41 @@ public class Recover {
             for (Map<String, Object> e : maps(v.get("erased"))) if (isId(str(e, "id"))) erased.add(str(e, "id"));
         }
     }
+
+    /**
+     * The passkeys of an entry (docs/EUSAFE_FORMAT.md §17). Like its files, which passkeys an entry has is every
+     * version's word together: for each passkey the latest statement counts ("passkeys": on; "nopasskeys": taken
+     * off). Each is printed with its site, account, id and its PRIVATE KEY (PKCS#8, base64url), which is what
+     * signs in: with it and the id any passkey program can be given the passkey back. Those taken off are printed
+     * too, marked, so that nothing in the vault is beyond the reach of the words and this file.
+     */
+    static void printPasskeys(PrintStream out, List<Map<String, Object>> h) {
+        Map<String, Object[]> last = new LinkedHashMap<>(); Map<String, Map<String, Object>> known = new HashMap<>();
+        for (Map<String, Object> v : h) {
+            for (Map<String, Object> r : maps(v.get("passkeys"))) {
+                String id = str(r, "id"); if (!id.matches("[A-Za-z0-9_-]{1,1400}")) continue;
+                long at = num(r, "at") > 0 ? num(r, "at") : num(v, "at"); String by = str(r, "by").isEmpty() ? str(v, "dev") : str(r, "by");
+                if (later(at, by, false, last.get(id))) last.put(id, new Object[]{at, by, false, r});
+                known.put(id, r);
+            }
+            for (Map<String, Object> g : maps(v.get("nopasskeys"))) {
+                String id = str(g, "id"); if (!id.matches("[A-Za-z0-9_-]{1,1400}")) continue;
+                long at = num(g, "at") > 0 ? num(g, "at") : num(v, "at"); String by = str(g, "by").isEmpty() ? str(v, "dev") : str(g, "by");
+                if (later(at, by, true, last.get(id))) last.put(id, new Object[]{at, by, true, null});
+            }
+        }
+        for (Map.Entry<String, Object[]> e : last.entrySet()) {
+            boolean off = (Boolean) e.getValue()[2];
+            Map<String, Object> r = off ? known.get(e.getKey()) : castMap(e.getValue()[3]);
+            if (r == null) continue;
+            out.println("  passkey" + (off ? " (removed in eusafe, still kept)" : "") + ": for " + seen(str(r, "rp")) + (str(r, "user").isEmpty() ? "" : ", account " + seen(str(r, "user"))));
+            out.println("    credential id (base64url): " + e.getKey());
+            if (!str(r, "uh").isEmpty()) out.println("    user handle (base64url): " + str(r, "uh"));
+            out.println("    private key (ES256, PKCS#8, base64url): " + str(r, "key"));
+        }
+    }
+
+    @SuppressWarnings("unchecked") static Map<String, Object> castMap(Object o) { return o instanceof Map ? (Map<String, Object>) o : null; }
 
     static boolean later(long at, String by, boolean off, Object[] b) {
         if (b == null) return true;
@@ -545,6 +585,7 @@ public class Recover {
         }
         String notes = str(cur, "notes");
         if (!notes.isEmpty()) { out.println("  notes:"); for (String l : notes.split("\n", -1)) out.println("    " + seen(l)); }
+        printPasskeys(out, h);
         printFiles(out, h, str(cur, "title"));
         if (history && h.size() > 1) {
             out.println("  older versions (oldest first):");

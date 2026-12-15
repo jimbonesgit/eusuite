@@ -15,7 +15,9 @@ import org.json.JSONObject
  *    "created":1600000000000,                           (2026-12-15, optional: when it was made where it came from)
  *    "imp":{"id":"…","from":"1Password","at":…,"dev":"…","seq":7}, (2026-12-15, optional: this version was written by that import)
  *    "files":[{"id":"…","name":"…","size":…,"type":"…","sha256":"…","key":"…","added":…,"at":…,"by":"…"}],
- *    "nofiles":[{"id":"…","at":…,"by":"…"}], "erased":[{"id":"…","at":…}]}   (2026-12-15, optional: [FileSet])
+ *    "nofiles":[{"id":"…","at":…,"by":"…"}], "erased":[{"id":"…","at":…}],   (2026-12-15, optional: [FileSet])
+ *    "passkeys":[{"id":"…","rp":"…","rpName":"…","uh":"…","user":"…","name":"…","alg":-7,"key":"…","created":…,"used":…,"disc":true,"at":…,"by":"…"}],
+ *    "nopasskeys":[{"id":"…","at":…,"by":"…"}]}                            (2026-12-15, optional, a login's: [PasskeySet])
  *
  * A KIND IS A NAMED SET OF FIELDS OVER THIS SAME LINE ([Kinds]): what a Wi-Fi
  * network or a payment card holds beyond the fixed slots sits in "fields"
@@ -70,6 +72,12 @@ class EntryVersion(
      */
     val filesStated: List<FileRef> get() = json.optJSONArray("files")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
         .filter { FileRef.isId(it.optString("id")) }.map { FileRef(it) }
+    /**
+     * The passkeys this version's writer stated on the entry ([Passkey.at], [Passkey.by]). What the ENTRY has is
+     * every version's word together: [EntryHistory.passkeys].
+     */
+    val passkeysStated: List<Passkey> get() = json.optJSONArray("passkeys")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        .filter { Passkeys.isId(it.optString("id")) }.map { Passkey(it) }
     /** The value of the extra field named [name] (the first, if a name repeats); "" when there is none. */
     fun field(name: String): String = fields.firstOrNull { it.name == name }?.value.orEmpty()
 
@@ -161,6 +169,11 @@ object Edits {
          * the one before said (which changes nothing: [FileSet]).
          */
         files: FileEdit? = null,
+        /**
+         * The entry's passkeys as they are and as they are to be ([PasskeyEdit]); null: this version carries what
+         * the one before stated (which changes nothing: [PasskeySet]).
+         */
+        passkeys: PasskeyEdit? = null,
     ): JSONObject {
         val o = previous?.json?.let { JSONObject(it.toString()) } ?: JSONObject()
         // (which import wrote a version is said of that version alone: the next one is somebody's edit)
@@ -207,6 +220,25 @@ object Edits {
             val off = files.have.filter { h -> want.none { it.id == h.id } }
             if (off.isNotEmpty()) o.put("nofiles", JSONArray(off.map { JSONObject().put("id", it.id).put("at", at).put("by", deviceId) }))
             if (erase.isNotEmpty()) o.put("erased", JSONArray(erase.sorted().map { JSONObject().put("id", it).put("at", at) }))
+        }
+        // A taking-off is the statement of the version that made it, as with files; a passkey stated before is
+        // carried as it stood (its own "at" and "by" say when it was stated, whichever version carries it).
+        o.remove("nopasskeys")
+        if (passkeys != null) {
+            val at = o.getLong("at")
+            val have = passkeys.have.associateBy { it.id }
+            val want = passkeys.want.distinctBy { it.id }
+            // (what "passkeys" holds that is no passkey as this eusafe knows one is carried as it stands)
+            val strange = o.optJSONArray("passkeys")?.let { a -> (0 until a.length()).map { a.opt(it) } }.orEmpty().filter { !(it is JSONObject && Passkeys.isId(it.optString("id"))) }
+            val list = want.map { w ->
+                val h = have[w.id]
+                // as it stood: carried with its statement; new or changed (last used, an app allowed): stated now
+                if (h != null && VaultReader.canon(h.json) == VaultReader.canon(w.json)) JSONObject(h.json.toString())
+                else JSONObject(w.json.toString()).put("at", at).put("by", deviceId)
+            }
+            if (list.isEmpty() && strange.isEmpty()) o.remove("passkeys") else o.put("passkeys", JSONArray(list + strange))
+            val off = passkeys.have.filter { h -> want.none { it.id == h.id } }
+            if (off.isNotEmpty()) o.put("nopasskeys", JSONArray(off.map { JSONObject().put("id", it.id).put("at", at).put("by", deviceId) }))
         }
         if (marks != null) {
             val m = marks.normalized()

@@ -180,8 +180,8 @@ must say this, not imply more.
    exports. Filling passwords:
    - **Phone:** Android's autofill service, a system role the person picks in
      Settings. It is a special access, held by eusafe alone; ask before
-     adding it. Passkeys (Android's credential provider, Android 14+) come
-     later.
+     adding it. Passkeys (Android's credential provider, Android 14+):
+     built 2026-12-15, §14.10.
    - **Desktop:** eubrowser's layer talks to the desktop agent. Other
      programs copy from eusafe, with the clipboard cleared after a short time.
    - No breach checks: eusafe has no internet.
@@ -673,7 +673,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Bringing passwords in | Built 2026-12-15 (§14.6): 1Password .1pux and CSV, Bitwarden JSON and CSV, Proton Pass ZIP/JSON/CSV, KeePass XML, KeePassXC CSV, Dashlane ZIP, the browsers', LastPass's and NordPass's CSV; a look before the yes; undo as a whole | KeePass .kdbx itself and Bitwarden's encrypted exports are refused in words (§14.6 says why). |
 | Filling logins in the browser and in phone apps | Built (eubrowser; Android autofill) | |
 | Filling cards and identities | Built 2026-12-15 (§14.7): eubrowser on the desktop (run headless), Android autofill on the phone (compiled only) | Jim, 2026-12-14: eusafe takes it over, as with passwords. eubrowser's own address and card filling stands down while eusafe's is in use. |
-| Passkeys | None | **Jim's call**, large: Android's credential provider (14+) and eubrowser's WebAuthn. |
+| Passkeys | Built 2026-12-15 (§14.10): made, kept and used; eubrowser on the desktop, Android's credential provider (14+) on the phone, the phone compiled only. | Autofill-style (conditional) requests, RS256/EdDSA, the PRF and large-blob extensions, passkeys in another site's frame. |
 | Sharing an entry or a vault with someone | None | Waits on the public-key parts (§6: a vetted library, Jim's call). |
 | Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person: not planned here. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
@@ -685,8 +685,8 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 2. **The hardening suite** (§14.3), before any further feature.
 3. Imports from the managers' own files; the recovery sheet. Built 2026-12-15 (§14.6).
 4. Attachments. Built 2026-12-15 (§14.8).
-5. What waits on Jim: Argon2id (built 2026-12-15, §14.5), passkeys,
-   sharing, the breach check (built 2026-12-15, §14.9), cards and identities
+5. What waits on Jim: Argon2id (built 2026-12-15, §14.5), passkeys
+   (built 2026-12-15, §14.10), sharing, the breach check (built 2026-12-15, §14.9), cards and identities
    filled by eusafe (built 2026-12-15, §14.7).
 
 **Answered by Jim, 2026-12-14: "yes to all, correct. identities also can be in
@@ -1136,7 +1136,7 @@ by its column names, every unknown column kept as a field.
 |---|---|---|---|
 | 1Password `.1pux` | login, card, identity, bank, document, licence, membership, Wi-Fi, server, password, note (by 1Password's category) | sections and their fields (hidden stays hidden), one-time codes, every web address, tags, favourite, archived, the bin (→ Deleted), older passwords with their times (→ versions), created and changed times, each vault's name as a tag when there are several; attached files (since §14.8) | an attached file the archive names but does not hold, or one over a limit: named |
 | 1Password CSV | login | code, tags, favourite, archived, notes | everything else never was in that file (the page's help says the .1pux keeps more) |
-| Bitwarden `.json` | login, note, card, identity, SSH key (→ server) | custom fields (hidden stays hidden), every address, code, folders and collections (→ tags), favourite, archived, bin, password history with times, created and changed times | passkeys (warning, by name); attachments (never in the export: said); "ask master password again", per-address match rules, linked fields (each counted and said) |
+| Bitwarden `.json` | login, note, card, identity, SSH key (→ server) | custom fields (hidden stays hidden), every address, code, folders and collections (→ tags), favourite, archived, bin, password history with times, created and changed times | a passkey that is not a P-256 key written as Bitwarden's export writes it (warning, by name; the others come over, §14.10); attachments (never in the export: said); "ask master password again", per-address match rules, linked fields (each counted and said) |
 | Bitwarden CSV | login, note | fields, code, folder (→ tag), favourite | the rest never was in that file |
 | Proton Pass ZIP / JSON | login, note, card, identity, alias (a login with a field saying so) | extra fields, codes, every address, vault names (→ tags), pinned (→ favourite), the bin, created and changed times | passkeys and attached files (warnings); what an unknown item type holds arrives as fields of a note |
 | Proton Pass CSV | login, note | code, vault (→ tag), times | |
@@ -1175,7 +1175,8 @@ shown before the yes.
   of theirs is still read by its column names (title/name, url, username,
   password, notes, otp are found under their common spellings); nothing
   claims to know them.
-- *Passkeys.* eusafe holds none yet. *Attached files* come from 1Password's
+- *Passkeys.* Bitwarden's come over since §14.10; 1Password's and Proton
+  Pass's still do not (§14.10 says why). *Attached files* come from 1Password's
   and KeePass's files since §14.8; Proton Pass's still do not (§14.8 says why).
 - *A QR code on the sheet.* Below.
 
@@ -2001,3 +2002,330 @@ for the host; a notification when something is found; the check for hidden
 fields that are not the entry's password (PINs, security codes); the
 desktop without eubrowser (eusync's desktop could carry it as the phone's
 does: not built); eubrowser on the phone as a carrier.
+
+### 14.10 Added 2026-12-15 — passkeys
+
+Jim, 2026-12-14: "yes to all … no real users yet so all good to change
+relatively heavily." eusafe now makes, keeps and uses passkeys (WebAuthn /
+FIDO2 credentials): on the desktop for eubrowser, on the phone as one of
+Android's credential providers. **No real site was ever registered with:**
+every passkey in every test was made for a name like `shop.localhost` or
+`example.com` against a relying party that is part of the test.
+
+**What a passkey is, here.** A P-256 key pair made by eusafe for one account
+at one site. The site keeps the public key; eusafe keeps the private key and
+signs the site's challenge with it. There is nothing to type and nothing a
+look-alike page can be handed: the signature names the page it was made for,
+and eusafe will not sign for a page that is not the site's.
+
+**Where it is kept.** In the line of a LOGIN, as one object of its
+`passkeys` array (format: `docs/EUSAFE_FORMAT.md` §17): the credential id,
+the site's id (`rp`), the account as the site named it, the site's own id
+for the account, the private key (PKCS#8), when it was made and last used.
+Sealed with everything else in the line; an older eusafe carries the array
+through its edits unseen. A site with a passkey and no password is a login
+with an empty password. Like files (§14.8), which passkeys an entry has is
+every version's word together, each passkey by its latest statement
+(`passkeys`: on; `nopasskeys`: taken off): a passkey made on the phone while
+the password is changed on the desktop is on both afterwards, which the
+whole-entry rule alone would have lost. Removed is not erased: it stays in
+the entry's history and is put back from there.
+
+**Choices, and why.**
+
+- *ES256 only* (ECDSA, P-256, SHA-256; COSE −7): the one algorithm every
+  site that takes passkeys must take, and the JDK has it. A site that offers
+  only others is not offered eusafe.
+- *The counter is always 0.* A counter that goes up is how a site notices a
+  cloned key. A passkey that syncs between a person's devices cannot keep
+  one (two devices would disagree and the site would lock the account), so
+  like every syncing passkey manager eusafe says 0, which the standard reads
+  as "no counter".
+- *Attestation "none", AAGUID sixteen zero bytes.* eusafe proves nothing
+  about itself to a site and says so. A site that demands attestation of a
+  certified authenticator will refuse eusafe; that is the site's rule.
+- *Backup flags say what is so:* "backup eligible" always (the passkey is in
+  a vault made to be in a folder), "backed up" when this device's vault has
+  its folder.
+- *"User verified" is never a courtesy.* The flag is set only when eusafe
+  itself checked the person (passphrase, PIN, fingerprint or the 24 words:
+  the unlock, or a fresh proof) within the last two minutes
+  (`Passkeys.UV_FRESH_MS`). Where a site REQUIRES verification and that is
+  not so, eusafe's own window asks for the proof; without it nothing is
+  signed. Where the site only prefers it, eusafe signs and says "not
+  verified". "User present" is the person's press in the browser's list (or
+  the system's, on the phone).
+
+**The site rule** (`Passkeys.refusal`, pure Kotlin, eusafe-core). A passkey
+for the site id R may be made or used on a page whose host is R, or ends in
+"." + R **and** R is not a shared ending (`co.uk`, `github.io`) nor a name
+inside the page's own shared ending. Only https (plain http for `localhost`
+alone, as browsers allow); never a number address; never with a user name in
+the address. This is WebAuthn's rule and no looser, and it is NOT the rule
+for passwords (`Matching`, which also offers a subdomain's login on its
+parent): a passkey for `login.example.com` signs nowhere else. Shared
+endings come from the **Public Suffix List**, carried in eusafe-core as a
+dated snapshot (2026-01-29, 10 119 rules, 141 KB, its source's SHA-256 in the
+file's head; `Psl`). It is never fetched. The limit, said plainly: a
+shared ending registered after the snapshot is not known to eusafe until an
+update of eusafe; on the desktop the browser checks first with its own,
+newer list, and both must agree. A site whose subdomains belong to different
+people but which is NOT on the list (`wordpress.com`) is one site to eusafe,
+as it is to every browser.
+
+**The client data is written by eusafe.** What the site verifies is a
+signature over eusafe's authenticator data and the hash of a small JSON text
+naming the challenge and the ORIGIN. On the desktop, and for apps on the
+phone, eusafe writes that text itself from the origin it checked, so a
+browser or an app cannot have one site's challenge signed under another's
+name. (The one exception is a known browser on the phone, below.)
+
+#### The desktop: eubrowser
+
+**What was found about the engine.** The task was to learn first whether
+the layer can serve `navigator.credentials` without changing the engine:
+
+1. *At the service level: no.* The engine's WebAuthn service
+   (`@mozilla.org/webauthn/service;1`) is a compiled component; its
+   `makeCredential` and `getAssertion`, the promise objects they resolve and
+   the result interfaces are all closed to scripts (`[noscript]`, not
+   `[scriptable]`; read in the engine's source, `dom/webauthn/`). Nothing
+   written in the layer can answer a request there or put a result in.
+2. *The engine's software token: not acceptable.* Firefox has a test
+   authenticator behind `security.webauth.webauthn_enable_softtoken`. It
+   takes the place of USB security keys (the two are one switch in the Rust
+   code), it answers every request by itself with consent simulated, and it
+   has no hook per request: eusafe's keys would have to be loaded into the
+   browser's memory in advance. Switching real security keys off and handing
+   every key to the browser is the opposite of what this is for.
+3. *In the page, in front of the engine: yes, and it is what was built.*
+   The layer's page actor (`EulockPasskeyChild`) puts a function of ours in
+   front of `navigator.credentials.create` and `.get` before a page's own
+   scripts run. Ours asks the window side whether eusafe is to answer; if
+   not, the engine's own function is called with the page's own arguments,
+   exactly as if the layer were not there. **The engine is not modified.**
+
+**What this route is, honestly.**
+
+- *Where the page is* never comes from the page's process. The window side
+  (`EulockPasskey.sys.mjs`) takes the frame's origin and its top page's from
+  the browser's own record of them, and what the page side says is read as
+  untrusted. A page that took over its own process could ask for exactly
+  what it can already ask for: a passkey for its own origin.
+- *eusafe is offered only* on an https page whose certificate the browser
+  itself accepted (not one shown after "Accept the risk"), in the tab that
+  is in front, in a frame whose every parent is the same origin, for a site
+  id that passes the browser's own Public-Suffix rule, with "Fill logins
+  from eusafe" on, this browser allowed by eusafe, and passkeys on at both
+  ends. Everything else is the engine's, untouched: security keys, another
+  device by QR code, autofill-style ("conditional") requests, another
+  site's frame, a second request with no gesture.
+- *The choice is in the browser's own panel*, which no page can draw on or
+  press. Its rows cannot be pressed in the first half second. "Use a
+  security key or another device" is always one of them, and hands the
+  request to Firefox unchanged (its own prompt then shows: seen in the
+  test). Closing the panel, the page giving up, and leaving the tab are "no".
+- *A passkey is made only on a second yes in eusafe's own window*, which
+  names the site id as eusafe checked it and the login it will be kept with.
+- *eusafe checks again.* `passkeys`, `passkeyGet`, `passkeyCreate` each
+  carry the page and the top page; eusafe works out the origin, applies its
+  own rule with its own list, and writes the client data. A browser that is
+  not eubrowser, or an eubrowser that has been taken over, gets nothing for
+  a site by naming another.
+- *What a page can tell.* With eusafe's passkeys on, the browser says it has
+  a built-in authenticator (`isUserVerifyingPlatformAuthenticatorAvailable`
+  is true; on Linux Firefox alone says false), and the credential it gets is
+  made in the layer: it has the standard's prototypes, properties and
+  methods (`instanceof`, `toJSON`, `getPublicKey` … all checked), but it is
+  not the engine's own object, which a determined page could find out. The
+  two functions read as native code. No site was found to care; none was
+  tried (no real site was used).
+- *What is not done there:* the PRF and large-blob extensions (absent from
+  the results, as the standard allows; a site that needs PRF, for
+  encryption keys, will say the passkey does not support it); `credProps`
+  is answered. Related origins (a site id shared by several domains through
+  a file fetched from the site) are not supported: eusafe has no internet.
+- *The risk that stays.* This sits in front of a security function of the
+  engine, in the page's own world. An engine update can change what the
+  page-side objects look like; `eulock_passkey_test.py` is what would show
+  it. If the layer fails in any way it does not understand, the engine's
+  own function runs. "No passkeys from eusafe" (eubrowser options) puts
+  every request back to Firefox alone.
+
+#### The phone: Android's credential provider
+
+**Compiled only; it has never run** (no emulator, nothing installed). What
+is built: `PasskeyProviderService` (Android 14+; `androidx.credentials`
+1.3.0, the provider half only, no Play Services) and `PasskeyActivity`.
+**No permission was added**: the manifest's
+`BIND_CREDENTIAL_PROVIDER_SERVICE` is the rule that only the system may
+bind the service, not a permission eusafe holds; the merged manifest's
+permissions were compared before and after. The person switches eusafe on in
+Android's own list of passkey providers (Settings › Autofill has the way
+there).
+
+- The service never opens the vault and knows nothing in it. To every
+  request it answers one line, "eusafe", which opens `PasskeyActivity`
+  **locked**. Only after the unlock does the system learn which passkeys
+  eusafe has for the site that asks; the asking app never gets that list.
+- The system's sign-in is two steps (unlock to list; pick). So that the
+  person is not asked for a fingerprint twice in a row, the vault the first
+  step opened is kept for the one sign-in that follows, for a minute at
+  most, inside eusafe's own process (`PasskeyHold`), and locked after.
+- **Who asks** (`PasskeyCallers`, pure Kotlin, tested). An app that claims
+  to speak for a web page is believed only if it is a browser eusafe knows
+  by package name AND signing certificate: a list in Google's published
+  format, carried in the app (`assets/passkey_browsers.json`, never
+  fetched), plus the family's browser, known by being signed with the very
+  certificate eusafe is signed with. The page it names is then checked
+  against the site id by eusafe's own rule. A known browser may hand eusafe
+  the hash of client data it wrote itself; eusafe then signs a hash it
+  cannot read, on that browser's word. That is how Android's passkeys work
+  for browsers, and it is why the list is pinned.
+- Any other app is an app, whatever it claims. What the site's server is
+  told is `android:apk-key-hash:<the app's own certificate>`, written into
+  the signed client data by eusafe, so a site refuses an app that is not its
+  own. eusafe cannot check that an app belongs to a site (Android's way is a
+  file fetched from the site; eusafe has no internet). So a passkey signs
+  for an app only if that app made it here, or the person allowed that app,
+  named with its package, for that passkey, after being told exactly this.
+- **The two browser fingerprints in the list (Chrome, Firefox) were written
+  from memory**, with no copy of the published list on this machine, and
+  are unchecked. A wrong one fails closed: that browser is refused, in
+  words. They must be compared with the published list before anyone relies
+  on them.
+
+#### Who can do what
+
+| | can | cannot |
+|---|---|---|
+| **A site** | ask for a passkey for its own id; learn the public key, the credential id, and whether eusafe says the person was verified | get a signature for another site's id; learn anything about other passkeys or the vault; learn the private key; make eusafe say "verified" |
+| **A page in another site's frame, or a look-alike domain** | nothing of eusafe's: the request goes to Firefox alone (frame) or is refused by both lists (look-alike) | |
+| **eubrowser (desktop), once allowed by the person** | list the passkeys for the site id of the page it says it is on (names, never keys); ask for a signature for that page; ask for a passkey to be made, which eusafe's window must approve | get a private key; get a signature that names an origin other than the one it gave; make a passkey without the yes in eusafe; get "verified" without eusafe checking the person |
+| **eubrowser taken over (or any program with its token)** | everything in the row above, for ANY site it names: it can sign in as the person wherever a passkey is kept, while eusafe is unlocked, without a prompt (as it can already ask for any password) | read or copy a key; act while eusafe is locked; pass a site's "verification required" after two minutes without the person's proof in eusafe's window |
+| **Another app on the phone** | ask Android for a passkey; if the person unlocks eusafe, picks the passkey and allows that app by name, get one signature that says which app it is | see the list; get a signature that names a web page (unless it is a pinned browser); get anything while eusafe is locked |
+| **A pinned browser on the phone** | have eusafe sign client data only the browser saw | be believed about a page the site id does not cover |
+| **Someone holding the vault folder** | see that sealed lines exist, their sizes and times | read a passkey, the site it is for, or that an entry has one: all inside the sealed line. With the 24 words they have everything, as with passwords |
+| **Someone with the unlocked device** | sign in wherever there is a passkey; remove one | read a private key from any screen or the CSV: it is shown nowhere and leaves only in the sealed export and in `Recover.java`'s output |
+
+**What a syncing passkey means for the threat model.** A passkey in a
+hardware key cannot be copied; that is its promise. A passkey in eusafe is a
+secret in the vault like a password: as safe as the vault and the 24 words,
+on every device that has the vault, and in every backup of the folder. It
+is still much better than a password against the usual attacks (nothing to
+phish, nothing reused, nothing the site can leak), and worse than a hardware
+key against theft of an unlocked device or of the words. A site that needs
+the hardware promise asks for attestation, and eusafe does not pretend.
+Losing every device loses nothing: the words and the folder bring the
+passkeys back. Removing a passkey in eusafe does not remove it at the site.
+
+**Coming in from other managers.** Bitwarden's JSON export carries passkeys
+(`fido2Credentials`); those that are P-256 keys for a site, with a
+credential id and a PKCS#8 key as that export writes them, now come over
+with their login, and are taken off again if the import is undone. The
+others (another curve or algorithm, an id or key that does not read) are
+named in the warning as before. **The shape of that export was written from
+knowledge of Bitwarden's own code, not from a real export**: no such file
+was at hand. 1Password's `.1pux` and Proton Pass's export are not read for
+passkeys: their shapes could not be stated with confidence (Proton Pass
+keeps each key in an encoding of its own), so their warnings stay.
+
+**Going out.** eusafe's sealed export carries passkeys, keys included;
+nothing else does: not the CSV, not a screen, not the clipboard.
+`Recover.java` prints them with their keys, as it prints passwords: the
+words reach everything.
+
+**The screens.** A login's page has a "Passkey" part: the site, the account,
+made, last used; Remove asks (and says that the site keeps accepting the
+passkey until it is removed there too), and "Removed passkeys" puts one
+back. The key is never shown. Settings › eubrowser has "Make and use
+passkeys"; the phone's Settings › Autofill has the way to Android's list.
+One component for the row, shared by phone and desktop (`eusafe-ui`
+`Passkeys.kt`).
+
+**What ran** (2026-12-15; counts below are of that day's runs).
+
+- **Against an implementation that is not eusafe.** `fixtures/passkeys/`
+  holds `rp_check.py`, a relying party's check written apart from eusafe
+  (its own CBOR reader and writer, Python's `cryptography` 46.0.5 for
+  P-256), and vectors it wrote. `PasskeyVectorsTest`: eusafe writes the same
+  CBOR (35 values), the same client data (6 texts), the same authenticator
+  data and attestation objects (3 keys × 4 flag sets) byte for byte, reads
+  the keys, verifies the other's signatures; its Public Suffix List answers
+  as the system's copy does on 56 hosts. And the other way: 641 cases of
+  what eusafe makes, piped through `rp_check.py` as a program: 125 accepted,
+  516 refused (another site's id, another origin, another challenge, the
+  wrong kind of client data, a bit changed, the verified flag turned on
+  afterwards, another key), each as it should be.
+- `PasskeyTest` (16) and `PasskeyWireTest` (3): the site rule on named
+  look-alikes and on 915 800 generated pairs against a second statement of
+  the rule; a passkey through a sealed line; taken off and put back; two
+  devices at once; 40 seeded runs of two and three devices doing everything;
+  an older eusafe's edit; the sealed export out and in, the CSV without;
+  Bitwarden's file in, again, and undone; the phone's request texts and the
+  rule for who asks.
+- `PasskeyFuzzTest` (7): 26 809 CBOR values round the loop and 321 708
+  damaged encodings (refused in words, or another value's ONE encoding);
+  40 things canonical CBOR forbids, each refused; 4.7 million base64url
+  spellings; 2.9 million addresses and ids; 4 496 passkey objects of any
+  shape; 3 000 damaged keys; 12 360 Bitwarden objects and files.
+- `CrashSafetyTest.aPasskeyKeptTakenOffAndPutBack`: every step, and in the
+  first case every byte, of five passkey writes cut off. `RecoverToolTest`:
+  the tool prints passkeys with their keys, on and taken off.
+- `:eusafe-core:test` in all: **327 tests, none failed, none skipped**.
+- `BridgePasskeyTest` (5), over the real socket against a real vault: made
+  and used, judged by the JDK and by `rp_check.py`; 12 pages and 11 ids a
+  page may not use, frames, wrong ids, short challenges, tokens; "verified"
+  only with the proof, also after a "yes" with no proof and a wrong
+  passphrase; locked; 600 requests of any shape (never a key in an answer).
+  `BridgeHostileTest` now also puts the three new words to a program the
+  person never allowed. `PasskeyFlowTest`: the page's words, Remove and Put
+  back through the model, the exports, the three questions drawn off screen.
+  `:eusafe-desktop:test` in all: **104 tests, none failed, 3 skipped** (the three that need a real eubrowser, run by hand with `EULOCK_E2E=1`).
+- `eubrowser/desktop/tests/eulock_passkey_test.py`: a real headless
+  eubrowser on a COPY of the engine, a local https relying party under
+  three `.localhost` names judging with `rp_check.py`, a stand-in eusafe
+  that makes real P-256 passkeys: **34 checks**, run three times, passed.
+  The copy is deleted; the profile sends everything that is not this
+  machine to a proxy that is not there.
+- **The two real halves together:** `EubrowserPasskeyEndToEndTest`
+  (`EULOCK_E2E=1`): this eusafe (real vault, real bridge) behind a real
+  headless eubrowser; a passkey made by the page's own `create()`, then
+  three sign-ins (the site, a host under it, verification required), each
+  accepted by the relying party's independent check. Run once, passed.
+- `eulock_fill_test.py` (the login filling) still passes with the layer as
+  it now is: 97 checks.
+- `:eusafe:testDebugUnitTest` **16 tests, none failed** (none of them about passkeys: the phone's passkey rules are the core's, tested there); `:eusafe:assembleDebug` builds.
+
+**Compiled only, never run:** everything on the phone. The service, the
+activity, Android's own sheet, the two-step sign-in and the minute's hold,
+the fingerprint in that flow, a browser handing over its client data hash,
+an app being named for the person's yes: none of it has run anywhere.
+`androidx.credentials` was fetched once from Google's Maven repository by
+the build (2026-12-15); nothing else was fetched, and no test contacts
+anything.
+
+**Never seen:** a real eubrowser window with a real eusafe window beside it
+(headless only; the pages and eusafe's three questions were drawn off screen
+and looked at as pictures); any real site; Firefox's own prompt beyond its
+name in the test's output; eubrowser for Android with eusafe.
+
+**Found on the way** (real faults, fixed): eusafe's first site rule let a
+page under a wildcard ending of the list use the wildcard's parent as its
+id (`a.b.kawasaki.jp` with `kawasaki.jp`); the generated-pairs test found it
+against the second statement and the rule now refuses it, as HTML's does.
+`status` first told any program on the socket whether passkeys were on;
+`BridgeHostileTest` caught it, and it is now said only to an allowed
+browser. On the phone the sign-in first answered before "last used" and the
+app's permission were written, and the sheet closing would have locked the
+vault under the write.
+
+**Not built:** autofill-style sign-in (`mediation: "conditional"`: the
+passkey offered in the username box); RS256 and EdDSA; PRF, large blob and
+other extensions; related origins; passkeys in another site's frame; an
+AAGUID of eusafe's own (sites would then show "eusafe" in their lists of
+passkeys); replacing the older passkey when a site makes a second one for
+the same account (both are kept, each with its date); taking a passkey off
+at the site (the standard's signal API); passwords through Android's
+Credential Manager (they stay with autofill); 1Password's and Proton Pass's
+passkeys; a passkey shared with another person (sharing is not built).

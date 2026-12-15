@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What eusafe provides to Android's Credential Manager: passkeys only (passwords go through its autofill service). -->
+<credential-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.eumeter.keys.MainActivity">
+    <capabilities>
+        <capability name="androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL" />
+    </capabilities>
+</credential-provider>

@@ -1256,6 +1256,28 @@ class LockModel(
     class PairAsk(val name: String, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>)
     var pairAsk by mutableStateOf<PairAsk?>(null)
 
+    /**
+     * A site asking for a passkey to be made, or for a sign-in it wants the person checked for (docs/EUSAFE.md §14.10).
+     * [site] is the site's id as eusafe checked it against the page; [siteName] and [account] are the site's own words,
+     * cleaned, and only shown. [prove]: the person must be checked now ([Reconfirm]); [sign]: a sign-in, not a new passkey.
+     */
+    class PasskeyAsk(val from: String, val site: String, val siteName: String, val account: String, val into: String?, val prove: Boolean, val sign: Boolean,
+        val answer: kotlinx.coroutines.CompletableDeferred<Boolean>)
+    var passkeyAsk by mutableStateOf<PasskeyAsk?>(null)
+
+    /**
+     * Whether the person PROVED THEMSELVES TO EUSAFE within the last [ms]: the unlock itself (always a passphrase, a PIN,
+     * a fingerprint or the 24 words: nothing opens eusafe without one) or a fresh proof since. This is the only thing a
+     * passkey's "user verified" is ever set from.
+     */
+    fun provedWithin(ms: Long): Boolean = isOpen && freshAt?.let { clock() - it in 0..ms } == true
+
+    /** Whether this vault is also written to a backup folder: what a passkey's "backed up" says to the site. */
+    val keptInAFolder: Boolean get() = record?.folderRef?.isNotEmpty() == true
+
+    fun removePasskey(uid: String, id: String) = fileChange("Not removed") { it.removePasskey(uid, id) }
+    fun putBackPasskey(uid: String, id: String) = fileChange("Not put back") { it.putBackPasskey(uid, id) }
+
     private val whenOpened = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     /** Run [f] the next time the vault is unlocked (a save that waited for it). */

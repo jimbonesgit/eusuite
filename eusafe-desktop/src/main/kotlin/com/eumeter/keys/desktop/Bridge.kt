@@ -9,6 +9,7 @@ import com.eumeter.keys.core.Import
 import com.eumeter.keys.core.Limits
 import com.eumeter.keys.core.Made
 import com.eumeter.keys.core.Matching
+import com.eumeter.keys.core.Passkeys
 import com.eumeter.keys.core.SiteMemory
 import com.eumeter.keys.core.SiteRules
 import com.eumeter.keys.core.Suggest
@@ -43,11 +44,13 @@ data class BridgeSettings(
     val suggest: Boolean = true,
     /** Offer identities and cards in address and card fields, and offer to save new ones (2026-12-15). */
     val forms: Boolean = true,
+    /** Make and use passkeys for sites in the browser (2026-12-15, docs/EUSAFE.md §14.10). */
+    val passkeys: Boolean = true,
     val clients: List<Client> = emptyList(),
 ) {
     data class Client(val name: String, val tokenHash: String, val added: Long)
 
-    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms)
+    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms).put("passkeys", passkeys)
         .put("clients", JSONArray(clients.map { JSONObject().put("name", it.name).put("tokenHash", it.tokenHash).put("added", it.added) }))
         .toString(2) + "\n"
 
@@ -55,7 +58,7 @@ data class BridgeSettings(
         fun parse(text: String?): BridgeSettings = runCatching {
             val o = JSONObject(text ?: return BridgeSettings())
             val a = o.optJSONArray("clients") ?: JSONArray()
-            BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true), o.optBoolean("forms", true),
+            BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true), o.optBoolean("forms", true), o.optBoolean("passkeys", true),
                 List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added")) } })
         }.getOrDefault(BridgeSettings())
     }
@@ -99,6 +102,19 @@ data class BridgeSettings(
  *    said ("breachAnswer"), which is read as hostile text. The browser is
  *    never told a password, a whole hash, which entry a beginning belongs to,
  *    or whether anything was found; eusafe never tells it an address to fetch.
+ *  - PASSKEYS (2026-12-15, docs/EUSAFE.md §14.10). The private key never
+ *    leaves eusafe: the browser is handed a signature, and at a creation the
+ *    public key. Every request names the page and the top page; eusafe works
+ *    out the origin itself, refuses any that is not https (or this machine),
+ *    any frame of another origin than its top page, and any site id the page
+ *    may not use ([Passkeys.refusal], the Public Suffix List eusafe carries),
+ *    whatever the browser already checked. The client data the site verifies
+ *    is written HERE from that origin, so a browser cannot have one site's
+ *    challenge signed under another's name. A list ("passkeys") names the
+ *    passkeys for exactly that site id, never a key. A passkey is MADE only
+ *    on the person's yes in eusafe's own window. "User verified" is said only
+ *    when eusafe itself checked the person within [Passkeys.UV_FRESH_MS];
+ *    where the site requires it and that is not so, eusafe's window asks.
  *
  * On Linux any program running as you could talk to it while eusafe is
  * unlocked, just as it could read your keystrokes (docs/EUSAFE.md §2).
@@ -211,7 +227,8 @@ class Bridge(
         if (op == "status") return ok().put("enabled", s.enabled).put("locked", model.openState() == null)
             .put("paired", s.enabled && known(req)).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest).put("forms", s.forms)
             // (whether the known-breach check is on is said only to a browser the person allowed: to anyone else the word is not there at all)
-            .also { if (s.enabled && known(req)) it.put("breach", model.breach.on) }
+            // (and so with passkeys)
+            .also { if (s.enabled && known(req)) it.put("breach", model.breach.on).put("passkeys", s.passkeys) }
         if (!s.enabled) return err("off")
         if (op == "pair") return pair(req)
         if (!known(req)) return err("not-allowed")
@@ -255,6 +272,9 @@ class Bridge(
             "formSave" -> formSave(req)
             "breachWork" -> breachWork(req)
             "breachAnswer" -> breachAnswer(req)
+            "passkeys" -> passkeys(req, url)
+            "passkeyGet" -> passkeyGet(req, url)
+            "passkeyCreate" -> passkeyCreate(req, url)
             else -> err("unknown")
         }
     }
@@ -567,6 +587,137 @@ class Bridge(
 
     private fun rows(list: List<EntryHistory>, matches: Boolean) = JSONArray(list.map { row(it).put("matches", matches) })
 
+    // ---- passkeys (docs/EUSAFE.md §14.10; the rules and the bytes are eusafe-core's Passkeys) ------------
+
+    /** How long the person has to answer eusafe's window about a passkey (ms). */
+    @Volatile internal var passkeyMs: Long = 120_000
+    private val passkeyAsking = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private class Site(val origin: Passkeys.Origin, val rpId: String)
+
+    /**
+     * The page and the site id of a passkey request, checked by eusafe: null and the refusal otherwise. The frame must be
+     * the top page's own origin (v1: no passkeys in another site's frame, whatever the page's permissions say).
+     */
+    private fun site(req: JSONObject, url: String): Pair<Site?, JSONObject?> {
+        val origin = Passkeys.origin(url) ?: return null to err("not-for-this-site")
+        val top = (req.opt("top") as? String)?.let { Passkeys.origin(it) } ?: return null to err("cross-origin")
+        if (top != origin) return null to err("cross-origin")
+        val rpId = (req.opt("rpId") as? String)?.takeIf { it.isNotEmpty() } ?: origin.host
+        if (Passkeys.refusal(origin, rpId) != null) return null to err("not-for-this-site")
+        return Site(origin, rpId) to null
+    }
+
+    private fun ids(req: JSONObject, name: String): List<String> =
+        req.optJSONArray(name)?.let { a -> (0 until minOf(a.length(), MAX_PASSKEY_IDS)).mapNotNull { a.opt(it) as? String }.filter { Passkeys.isId(it) } }.orEmpty()
+
+    private fun challenge(req: JSONObject): ByteArray? = (req.opt("challenge") as? String)?.let { Passkeys.unb64(it) }?.takeIf { it.size in 16..1024 }
+
+    /** "required", or anything else: only "required" makes eusafe ask; the flag itself is never set from this word. */
+    private fun uvRequired(req: JSONObject) = req.opt("uv") == "required"
+
+    private fun clientName(req: JSONObject): String {
+        val h = hash(req.optString("token"))
+        return settings.clients.firstOrNull { it.tokenHash == h }?.name ?: "A browser"
+    }
+
+    /**
+     * The passkeys eusafe keeps for this site id: each one's id, its login, the account. Never a key. Locked: says so and
+     * does NOT bring eusafe forward (a page asks this by itself; the person has done nothing yet).
+     */
+    private fun passkeys(req: JSONObject, url: String): JSONObject {
+        if (!settings.passkeys) return err("passkeys-off")
+        val (site, no) = site(req, url); if (site == null) return no!!
+        val state = model.openState() ?: return ok().put("locked", true)
+        val held = Passkeys.forSite(state, site.rpId, ids(req, "allow")).take(MAX_PASSKEY_ROWS)
+        return ok().put("rpId", site.rpId).put("items", JSONArray(held.map { JSONObject().put("id", it.passkey.id).put("entry", it.entry.uid)
+            .put("title", it.entry.current.title.ifBlank { site.rpId }).put("user", it.passkey.account).put("name", it.passkey.displayName).put("created", it.passkey.created) }))
+    }
+
+    /** eusafe's own window asks; the answer, or false when the time is up or another question is already open. */
+    private fun ask(make: (CompletableDeferred<Boolean>) -> LockModel.PasskeyAsk): Boolean? {
+        if (!passkeyAsking.compareAndSet(false, true)) return null
+        val answer = CompletableDeferred<Boolean>()
+        return try {
+            model.passkeyAsk = make(answer)
+            raise()
+            runBlocking { withTimeoutOrNull(passkeyMs) { answer.await() } } == true
+        } finally {
+            if (model.passkeyAsk?.answer === answer) model.passkeyAsk = null
+            passkeyAsking.set(false)
+        }
+    }
+
+    /**
+     * SIGN IN with the passkey [id] the person chose in the browser's own list. The signature is over eusafe's own
+     * authenticator data and the hash of client data eusafe wrote itself from the origin it checked.
+     */
+    private fun passkeyGet(req: JSONObject, url: String): JSONObject {
+        if (!settings.passkeys) return err("passkeys-off")
+        val (site, no) = site(req, url); if (site == null) return no!!
+        val ch = challenge(req) ?: return err("bad request")
+        val id = (req.opt("id") as? String)?.takeIf { Passkeys.isId(it) } ?: return err("bad request")
+        val state = model.openState() ?: return locked("eubrowser asks to sign in to ${site.rpId} with a passkey. Unlock to continue.")
+        val held = Passkeys.forSite(state, site.rpId, ids(req, "allow")).firstOrNull { it.passkey.id == id } ?: return err("no-such-passkey")
+        if (uvRequired(req) && !model.provedWithin(Passkeys.UV_FRESH_MS)) {
+            val yes = ask { LockModel.PasskeyAsk(clientName(req), site.rpId, held.passkey.rpName, held.passkey.account, null, prove = true, sign = true, answer = it) } ?: return err("busy")
+            if (!yes) return err("declined")
+            if (!model.provedWithin(Passkeys.UV_FRESH_MS)) return err("declined")
+        }
+        // (the vault may have locked while the window asked)
+        if (model.openState() == null) return err("declined")
+        val uv = model.provedWithin(Passkeys.UV_FRESH_MS)
+        val client = Passkeys.clientData(Passkeys.TYPE_GET, ch, site.origin.text)
+        val signed = Passkeys.sign(held.passkey, Passkeys.sha256(client), uv, model.keptInAFolder) ?: return err("no-such-passkey")
+        // "last used", to the day; a vault that cannot be written (a newer eusafe's) still signs
+        runCatching { runBlocking { model.changeNow { s -> s.usedPasskey(held.entry.uid, id) } } }
+        return ok().put("id", id).put("clientDataJSON", Passkeys.b64(client)).put("authenticatorData", Passkeys.b64(signed.authData))
+            .put("signature", Passkeys.b64(signed.signature)).put("userHandle", held.passkey.userHandle).put("uv", uv)
+    }
+
+    /**
+     * MAKE A PASSKEY for this site, on the person's yes in eusafe's own window. Kept with the one login for this site
+     * and account name when there is exactly one, else as a login of its own. What goes back is public: the id, the
+     * public key, the attestation "none".
+     */
+    private fun passkeyCreate(req: JSONObject, url: String): JSONObject {
+        if (!settings.passkeys) return err("passkeys-off")
+        val (site, no) = site(req, url); if (site == null) return no!!
+        val ch = challenge(req) ?: return err("bad request")
+        val handle = (req.opt("userId") as? String)?.let { Passkeys.unb64(it) }?.takeIf { it.size in 1..Passkeys.MAX_HANDLE } ?: return err("bad request")
+        val algs = req.optJSONArray("algs")?.let { a -> (0 until minOf(a.length(), 64)).map { a.optInt(it, 0) } }.orEmpty()
+        if (Passkeys.OFFERED.none { it in algs }) return err("no-algorithm")
+        val userName = Passkeys.clean(req.optString("userName")); val shown = Passkeys.clean(req.optString("displayName")); val rpName = Passkeys.clean(req.optString("rpName"))
+        val state = model.openState() ?: return locked("eubrowser asks to make a passkey for ${site.rpId}. Unlock to continue.")
+        val exclude = ids(req, "exclude").toSet()
+        val home = Passkeys.home(state, site.rpId, userName)
+        val prove = uvRequired(req) && !model.provedWithin(Passkeys.UV_FRESH_MS)
+        val yes = ask { LockModel.PasskeyAsk(clientName(req), site.rpId, rpName, userName.ifBlank { shown }, home?.current?.title?.ifBlank { site.rpId }, prove, sign = false, answer = it) } ?: return err("busy")
+        if (!yes) return err("declined")
+        if (uvRequired(req) && !model.provedWithin(Passkeys.UV_FRESH_MS)) return err("declined")
+        val uv = model.provedWithin(Passkeys.UV_FRESH_MS)
+        var made: Passkeys.Made? = null
+        val saved = try {
+            runBlocking { model.changeNow { s ->
+                // judged again on the vault as it is now, in the same piece of work as the save
+                if (Passkeys.forSite(s.state, site.rpId, exclude).isNotEmpty() && exclude.isNotEmpty()) return@changeNow "already-there"
+                val m = Passkeys.make(site.rpId, rpName, handle, userName, shown, uv, model.keptInAFolder, System.currentTimeMillis(), random)
+                val into = Passkeys.home(s.state, site.rpId, userName)
+                s.addPasskey(into?.uid, m.passkey, if (into == null) Passkeys.newLogin(site.rpId, rpName, userName.ifBlank { shown }) else null)
+                made = m
+                "made"
+            } }
+        } catch (e: IllegalStateException) { return err("read-only") }
+        val m = made
+        if (saved == "already-there") { model.notice = "eusafe already keeps a passkey for this account at ${site.rpId}. Nothing was made."; return err("already-there") }
+        if (saved == null || m == null) return err("declined")
+        val client = Passkeys.clientData(Passkeys.TYPE_CREATE, ch, site.origin.text)
+        model.notice = "Passkey for ${site.rpId} kept."
+        return ok().put("id", m.passkey.id).put("clientDataJSON", Passkeys.b64(client)).put("attestationObject", Passkeys.b64(m.attestationObject))
+            .put("authenticatorData", Passkeys.b64(m.authData)).put("publicKey", Passkeys.b64(m.spki)).put("publicKeyAlgorithm", Passkeys.ES256)
+            .put("transports", JSONArray(listOf("internal"))).put("uv", uv)
+    }
+
     private fun row(h: EntryHistory) = JSONObject().put("id", h.uid).put("title", h.current.title.ifBlank { "(untitled)" })
         .put("user", h.current.user).put("totp", h.current.totp.isNotBlank())
 
@@ -602,6 +753,9 @@ class Bridge(
         const val CANDIDATE_MS = 30 * 60_000L
         /** The most identities or cards one list carries. */
         const val MAX_FORM_ROWS = 25
+        /** The most passkeys one list carries, and the most ids read from a site's allow or exclude list. */
+        const val MAX_PASSKEY_ROWS = 25
+        const val MAX_PASSKEY_IDS = 256
 
         /** $XDG_RUNTIME_DIR/eusafe/agent.sock, else ~/.cache/eusafe/agent.sock — eubrowser uses the same rule. */
         fun defaultSocket(): Path {

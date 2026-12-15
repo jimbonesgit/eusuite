@@ -6,12 +6,14 @@ Written 2026-12-14 with the hardening suite (docs/EUSAFE.md §14.3); §8, §9
 and the figures of §13 changed 2026-12-15, when a typed secret's stretching
 became Argon2id (docs/EUSAFE.md §14.5); §15 added the same day, with files
 kept with entries (docs/EUSAFE.md §14.8), and §4, §5, §9, §12 and §13 say
-what that changed. The code
+what that changed; §17 added the same day, with passkeys (docs/EUSAFE.md
+§14.10), and §5, §9, §10, §12, §13 and §14 say what that changed. The code
 is `eusafe-core/`; the tests named here hold the code to this page, and two of
 the fixture vaults in `eusafe-core/src/test/resources/fixtures/` were written
 from this page alone by another implementation (`make_fixtures.py`, Python),
 as were the wraps and exports of `fixtures/typed/` (`make_typed_fixtures.py`)
-and the vault with files of `fixtures/with-files/` (`make_files_fixture.py`).
+and the vault with files of `fixtures/with-files/` (`make_files_fixture.py`),
+and the passkey vectors of `fixtures/passkeys/` (`make_passkey_fixtures.py`).
 
 Names on disk still say `eulock` (the app's name until 2026-11-22). They are
 part of the format and stay.
@@ -20,7 +22,7 @@ Contents: 1 the words · 2 the keys · 3 a sealed line · 4 the folder ·
 5 an entry · 6 reading a vault · 7 writing · 8 this device's record ·
 9 a sealed export · 10 the browser's bridge · 11 where a password may go ·
 12 Recover.java · 13 known limits · 14 weaknesses, ranked ·
-15 files kept with entries
+15 files kept with entries · 16 the known-breach check · 17 passkeys
 
 ## 1. The words
 
@@ -150,6 +152,7 @@ The plaintext of a line is one JSON object, one version of one entry:
 | `tags` | array of strings | |
 | `created` | number, optional | when the entry was made where it came from (an import says so); `at` stays the version's own time. |
 | `files`, `nofiles`, `erased` | arrays of objects, optional | the files kept with the entry, those taken off it, those erased for good (§15.2, §15.3). An eusafe that does not know them carries them like any unknown key, and that changes nothing. |
+| `passkeys`, `nopasskeys` | arrays of objects, optional | the passkeys kept with a login and those taken off it (§17.1, §17.2). An eusafe that does not know them carries them like any unknown key, and that loses nothing. |
 | `imp` | object, optional | `{"id","from","at","dev","seq"}`: this version was written by that import; with `"undo":true`, by its undoing. It counts only when `dev` and `seq` are the version's own, so a copy carried into a later version by an eusafe that does not know the key marks nothing. Not needed to read the vault. |
 
 A version is valid when `uid` and `dev` are not blank, `seq` is a number ≥ 0
@@ -350,6 +353,10 @@ eusafe-export.json           the sealed export above, whose entries then carry "
 files/<fileId>.eufile        each file's sealed bytes, exactly as the vault holds them (§15.1)
 ```
 
+**Passkeys** (§17.5): an entry of the sealed export carries its `passkeys`
+(the §17.1 objects, keys included, without `at` and `by`), in the plain sealed
+export and in the one with files alike.
+
 Nothing is sealed a second time: a file's key is inside the sealed export, so
 the export's passphrase opens all of it and nothing else does. The archive
 shows what the folder shows (§13: how many files, and their sizes to within
@@ -435,6 +442,23 @@ and at the end of `BridgeHostileTest.anAllowedBrowserGetsASecretOnlyForTheEntrys
 - on Android a page's address is believed only from a list of browser
   packages by name; the app's signature is not checked.
 
+Passkeys (2026-12-15; §17; docs/EUSAFE.md §14.10). All three need the token
+and eusafe's setting "Make and use passkeys" (`passkeys` in `bridge.json`, on
+by default; `status` answers `"passkeys"` to an allowed browser and leaves the
+word out for anyone else). `url` is the frame's page and `top` the tab's;
+eusafe takes the origin of each (§17.3), refuses `not-for-this-site` when
+`url` has none or the site id fails the rule of §17.3, and `cross-origin` when
+`top` is missing or another origin. `rpId` left out means the page's host.
+Every binary value is base64url without padding.
+
+| Request | Answer |
+|---|---|
+| `passkeys` `{url, top, rpId?, allow?: [ids]}` | `rpId`, `items: [{id, entry, title, user, name, created}]` for exactly that site id: with `allow`, those of its ids eusafe has; without, the discoverable ones. Never a key. Locked: `"locked":true` and nothing else, and eusafe is NOT brought forward. At most 25 rows; at most 256 ids read. |
+| `passkeyGet` `{url, top, rpId?, id, challenge, uv?, allow?}` | `id`, `clientDataJSON`, `authenticatorData`, `signature`, `userHandle`, `uv`. The client data is written by eusafe (§17.4). `challenge` is 16 to 1024 bytes. With `"uv":"required"` and no proof of the person in the last 120 s, eusafe's window asks for one first. Errors: `no-such-passkey`, `declined`, `busy` (another question is open), `bad request`; locked: `"locked":true`, and eusafe comes forward. |
+| `passkeyCreate` `{url, top, rpId?, rpName, userId, userName, displayName, challenge, algs: [numbers], exclude?: [ids], uv?}` | After the person's yes in eusafe's own window: `id`, `clientDataJSON`, `attestationObject`, `authenticatorData`, `publicKey` (SubjectPublicKeyInfo), `publicKeyAlgorithm` (−7), `transports` (`["internal"]`), `uv`. Errors: `no-algorithm` (−7 not among `algs`), `declined`, `already-there` (a passkey named in `exclude` is kept for this site id; said after the yes), `read-only`, `busy`. `userId` is 1 to 64 bytes. |
+
+`BridgePasskeyTest`.
+
 ## 12. Recover.java
 
 `eusafe-core/recovery/Recover.java`, one file, imports only `java.*` and
@@ -461,7 +485,9 @@ thing, through a temporary name so that a file that does not check leaves
 nothing; a second file of the same name gets ` (2)`; characters a path
 cannot hold become `_`. Nothing in the vault's folder is ever written. To a
 file or a pipe it writes UTF-8; in a terminal that cannot show a letter it
-says so. `RecoverToolTest`, `RecoveryRealTest`, `FilesRecoveryTest`,
+says so. A login's passkeys (§17) are printed with it: site, account,
+credential id, user handle and the private key, those taken off marked.
+`RecoverToolTest`, `RecoveryRealTest`, `FilesRecoveryTest`,
 `FixturesTest`, and `CrashSafetyTest` (the folder as each crash left it).
 
 ## 13. Known limits
@@ -564,8 +590,21 @@ one) and, against someone using eusafe's own screen, the wait. A passphrase
 on the phone is as strong as the desktop's. None of this has been run on a
 phone: it is read from the code.
 
-**Not built:** a second factor for the vault itself, sharing, passkeys,
-a check against known breaches. No one outside has reviewed any
+**Passkeys** (§17; 2026-12-15). A passkey's private key is in the entry's
+sealed line: it is exactly as safe as a password there, on every device that
+has the vault and in every copy of the folder, and it can be copied by
+whoever has the words, which a hardware key's cannot. The sign counter is
+always 0, so a site cannot notice a second copy by it. The Public Suffix
+List is a snapshot (2026-01-29) carried in eusafe and never fetched: an ending
+made shared after that date is not known as one until eusafe is updated. A
+vault line with a passkey is longer than one without (about 400 bytes), which
+shows to someone holding the folder, as every line's size does. On the phone
+a known browser hands eusafe a hash to sign whose text eusafe never sees;
+and an app is believed about nothing, but eusafe cannot check that it belongs
+to the site it names. None of the phone's passkey code has run.
+
+**Not built:** a second factor for the vault itself, sharing. (Passkeys and
+the check against known breaches were built on 2026-12-15: §17, §16.) No one outside has reviewed any
 of this.
 
 ## 14. Weaknesses, ranked, with the change recommended
@@ -591,7 +630,8 @@ has since been done.
 3. **No Public Suffix List** (§11). Change: carry the list (it is public
    data, about 250 KB) and match on the registrable domain; let an entry say
    "this host only". Until then the built-in list of shared endings is the
-   only guard.
+   only guard. (2026-12-15: the list is now carried, as a dated snapshot, and
+   PASSKEYS are matched by it, §17.3. Passwords are still matched by §11.)
 4. **The same login on `http` and `https`, and on a parent or child host**
    (§11). Change: refuse `http` for an entry saved on `https` unless the
    person says so once; with the suffix list, stop offering a subdomain's
@@ -638,6 +678,17 @@ has since been done.
     Change, if wanted: decoy prefixes derived from the vault's salt (hides
     the number and which are real, at twice the requests); a second service
     asked for the same prefixes would only double what is learned.
+
+14. **Passkeys (2026-12-15): the browser is believed for which page asks**
+    (§10, §17). An allowed browser can have any passkey sign, for any site it
+    names, while eusafe is unlocked and without a prompt in eusafe, as it can
+    already ask for any password (item 10). What it cannot do is get a key,
+    or a signature that names an origin other than the one it gave, or
+    "verified" without the person's proof. Change, if wanted: a yes in
+    eusafe's own window for every sign-in, or for the first on each site.
+    The phone's list of browsers pins certificates (which item 5 asks for,
+    for passwords, and is not done there); its two fingerprints are
+    unchecked.
 
 ## 15. Files kept with entries
 
@@ -842,3 +893,232 @@ and is printed by Recover.java as it prints any entry (its two hidden fields
 as they are: tags, counts and dates, no password and no hash of one).
 An eusafe from before 2026-12-15 shows it among "other" entries, as it shows
 any kind it does not know, and keeps it through an edit.
+
+## 17. Passkeys
+
+Added 2026-12-15 (docs/EUSAFE.md §14.10). A passkey is a WebAuthn credential:
+a P-256 key pair for one account at one site. Everything a site is handed is
+defined by WebAuthn (Level 3) and CTAP 2.1; this section says which of their
+choices eusafe makes, byte for byte, so that another implementation makes the
+same bytes from the same key. The vectors were written by
+`fixtures/passkeys/make_passkey_fixtures.py` (Python, its own CBOR writer,
+`cryptography` for P-256), not by eusafe; `PasskeyVectorsTest` holds eusafe to
+them, and pipes what eusafe makes through `fixtures/passkeys/rp_check.py`, a
+relying party's check written apart from eusafe.
+
+### 17.1 What the entry's line says
+
+A login's version may carry
+
+```
+"passkeys":   [{"id","rp","rpName","uh","user","name","alg":-7,"key","created","used","disc","apps","at","by"}, …]
+"nopasskeys": [{"id","at","by"}, …]
+```
+
+| Key | Type | |
+|---|---|---|
+| `id` | text | the credential id, base64url without padding (1 to 1023 bytes; eusafe makes 32 random ones). |
+| `rp` | text | the site's id for itself: a host name, lower case. The only thing that says where the key may sign (§17.3). |
+| `rpName` | text | what the site called itself; only shown. |
+| `uh` | text | the site's id for the account (the user handle, 1 to 64 bytes), base64url; handed back at a sign-in that named no account. |
+| `user`, `name` | text | the account as the site named it, and as it wants it shown. Control characters and direction marks are dropped, at most 256 characters. |
+| `alg` | number | −7 (ES256), the only one eusafe makes or signs with. Another number: kept, shown as needing a newer eusafe, never used. |
+| `key` | text | the private key: PKCS#8 (DER), base64url. Read only if it is a P-256 key (the curve's order is compared). |
+| `created`, `used` | number | milliseconds; `used` is rewritten at most once in 24 hours, so that signing in does not write a line each time. |
+| `disc` | boolean | a sign-in that names no account may find it. Absent means true. |
+| `apps` | array, optional | `[{"pkg","cert"}]`: phone apps (not browsers) allowed to use it, by package name and the SHA-256 of the signing certificate, 64 hex characters (§17.6). |
+| `at`, `by` | number, text | when this passkey was put on the entry, and by which device: its statement (§17.2). |
+
+Base64url here is strict: the 64 characters of RFC 4648 §5, no padding, no
+other character, and the spare bits of the last character zero, so that every
+value has one spelling. Kind `login` only. A login may have several.
+
+### 17.2 Which passkeys an entry has
+
+As for files (§15.3), and for the same reason: over ALL versions of the
+entry, not only the newest.
+
+1. for each passkey id, the latest statement about it counts, among
+   `passkeys` objects (by their `at`, `by`; a missing `at` or `by` is the
+   version's) and `nopasskeys` objects naming it: later `at` wins, then the
+   greater `by` as text, then taken off over put on;
+2. the passkey is on the entry if that statement is a `passkeys` one, taken
+   off if it is a `nopasskeys` one. One taken off is still in the history,
+   key included, and is put back by a new `passkeys` statement.
+
+A version written from the one before carries the passkeys it knew with their
+statements unchanged; one put on or changed (its `used`, its `apps`) gets a
+new `at` and `by`; `nopasskeys` names only what THAT version took off. There
+is no "erased": a passkey holds no bytes outside the line. `PasskeyTest`
+(two devices, 40 seeded runs).
+
+### 17.3 Where a passkey may be used
+
+The ORIGIN of a page: scheme, host, and the port when it is not the scheme's
+own. Only `https`; `http` only when the host is exactly `localhost`. An
+address with a user name, a host with a trailing dot, an empty label, a
+character outside `a-z 0-9 -` (after lower-casing; other alphabets must
+already be in their `xn--` form), or a port outside 1 to 65535 has no origin.
+
+A passkey whose site id is R may be made or used on an origin with host H when
+
+- R is a host name of that plain form whose last label is not all digits, and
+  H's last label is not all digits; and
+- H = R; or H ends in "." + R, and R is not a public suffix, and H's public
+  suffix is neither R nor ends in "." + R.
+
+The public suffix of a host is by the Public Suffix List's own algorithm
+(the longest matching rule; a `*.` rule matches one more label; a `!` rule
+wins and gives the rule minus its first label; no rule: the last label), over
+the snapshot in `eusafe-core/src/main/resources/com/eumeter/keys/core/public_suffix_list.dat`
+(the list of 2026-01-29, ICANN and private sections, 10 119 rules, as shipped
+in Debian's `publicsuffix` 20260129.1928-1; the file's head gives its
+source's SHA-256). Examples:
+
+| page host | site id | |
+|---|---|---|
+| `login.example.co.uk` | `example.co.uk` | yes |
+| `login.example.co.uk` | `login.example.co.uk` | yes |
+| `example.co.uk` | `login.example.co.uk` | no: a parent may not use its child's |
+| `a.example.co.uk` | `co.uk` | no: a public suffix |
+| `someone.github.io` | `github.io` | no: a public suffix (private section) |
+| `a.b.kawasaki.jp` | `kawasaki.jp` | no: inside the page's own suffix (`*.kawasaki.jp`) |
+| `a.city.kawasaki.jp` | `city.kawasaki.jp` | yes (`!city.kawasaki.jp`) |
+| `example.com.evil.net` | `example.com` | no |
+| `192.168.0.1` | `192.168.0.1` | no: a number address |
+
+This is not §11's rule: §11 is for passwords and is looser.
+
+### 17.4 What a site is handed
+
+**CBOR.** CTAP2's canonical form, and eusafe reads no other: every number
+and length in its shortest form, no indefinite lengths, no tags, no floats,
+map keys in order (shorter encoded key first, then bytewise) and never twice.
+
+**The public key** (COSE_Key, 77 bytes): the map `{1: 2, 3: -7, -1: 1, -2: x,
+-3: y}`, x and y the point's coordinates as 32 bytes each, big-endian.
+
+**Authenticator data.**
+
+```
+SHA-256(site id as UTF-8)[32] | flags[1] | counter[4] = 00 00 00 00
+at a creation, then:  AAGUID[16] = 00…00 | id length[2, big-endian] | id | COSE_Key
+```
+
+Flags: `0x01` user present, always; `0x04` user verified, only when eusafe
+checked the person within the last 120 s; `0x08` backup eligible, always;
+`0x10` backed up, when this device's vault has its folder; `0x40` at a
+creation. The counter is always 0.
+
+**Attestation** (at a creation): the CBOR map `{"fmt": "none", "attStmt": {},
+"authData": <the authenticator data>}`.
+
+**Client data**: the JSON text of WebAuthn §5.8.1.1, exactly
+
+```
+{"type":"webauthn.create" or "webauthn.get","challenge":"<base64url>","origin":"<origin>","crossOrigin":false}
+```
+
+with `,"androidPackageName":"<package>"` before the closing brace for a phone
+app (§17.6), and strings escaped as that section says (`"` and `\` with a
+backslash, anything below U+0020 as `\u00xx`). eusafe writes it from the
+origin it checked (§17.3).
+
+**The signature** (at a sign-in): ECDSA with SHA-256 over
+`authenticator data | SHA-256(client data)`, as ASN.1 DER. ECDSA signatures
+differ each time; any implementation's verifies under the public key.
+
+**Vectors** (`fixtures/passkeys/vectors.json`, first key). Private key
+(PKCS#8, base64url):
+
+```
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgc8UQUO-j2r1CDzY5ZeqTS-3ohyWZ896faNNr6VVBQIChRANC
+AAS_ychDeaCXwSdMIGn9gM55iMzDzoMBwQBLk-VD43igYjUqGxTcvGH4N66qsEfxnp-15ugmaRlifznY9Xv0WoO0
+```
+
+x = `bfc9c84379a097c1274c2069fd80ce7988ccc3ce8301c1004b93e543e378a062`, y = `352a1b14dcbc61f837aeaab047f19e9fb5e6e8266919627f39d8f57bf45a83b4`. COSE_Key:
+
+```
+a5010203262001215820bfc9c84379a097c1274c2069fd80ce7988ccc3ce8301c1004b93e543e378a062225820352a1b
+14dcbc61f837aeaab047f19e9fb5e6e8266919627f39d8f57bf45a83b4
+```
+
+Site id `example.com`, credential id (base64url) `AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8`. Authenticator
+data at a creation, user verified and backed up (flags `0x5d`):
+
+```
+a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19475d000000000000000000000000000000
+00000000000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fa50102032620012158
+20bfc9c84379a097c1274c2069fd80ce7988ccc3ce8301c1004b93e543e378a062225820352a1b14dcbc61f837aeaab0
+47f19e9fb5e6e8266919627f39d8f57bf45a83b4
+```
+
+The same, not verified and not backed up, differs only in the flags byte
+(`0x49`). Its attestation object is `a363666d74646e6f6e656761747453746d74a068617574684461746158a4` then those 164 bytes.
+
+At a sign-in, verified and backed up (flags `0x1d`), authenticator data:
+
+```
+a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19471d00000000
+```
+
+with the client data
+
+```
+{"type":"webauthn.get","challenge":"vvpa2AKHSKqZmEZhGKRqsvO54BitkfPedov3CvqwOx8","origin":"https://example.com","crossOrigin":false}
+```
+
+and one valid signature over them:
+
+```
+3045022100fd69dd3f141fc3430843e8729d8393eba2a25039deb272003f916d113045c31402207b65801fc71a0dbf69
+f8148d5e77535effc6c3b0e5c06c4fda8d83ddffba59df
+```
+
+Client data with characters that need escaping (the origin here is not one
+eusafe would accept; the vector is for the text only):
+
+```
+{"type":"webauthn.get","challenge":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8","origin":"https://quote\".example\\x","crossOrigin":false}
+```
+
+### 17.5 What leaves the vault
+
+The sealed export (§9) carries each entry's passkeys as on the entry (§17.1,
+without `at` and `by`; taken-off ones are not exported). The CSV carries
+none. `Recover.java` prints them with their keys, those taken off marked.
+Nothing else shows or copies a key.
+
+Coming in, Bitwarden's JSON: an item's `login.fido2Credentials[]` object is
+taken when `keyType` is `public-key`, `keyAlgorithm` `ECDSA`, `keyCurve`
+`P-256`; `credentialId` a UUID (its 16 bytes are the id) or `b64.` followed
+by base64url; `keyValue` a PKCS#8 P-256 key in base64url; `rpId` a site id of
+§17.3; `userHandle` base64url; `discoverable` the text `false` for no;
+`creationDate` an ISO time. Anything else is named in the import's warning
+and left where it is. This shape is from knowledge of Bitwarden's code, not
+from a real export.
+
+### 17.6 The phone
+
+Android hands a credential provider the standard's JSON for a request
+(`PublicKeyCredentialCreationOptionsJSON`, `…RequestOptionsJSON`) and takes
+the standard's JSON for the answer (`RegistrationResponseJSON`,
+`AuthenticationResponseJSON`); `PasskeyWire` reads and writes them, with the
+bounds of §10 (64 KB of text; ids, challenge and user handle as there).
+
+The asking app is known to eusafe by its package name and the SHA-256 of its
+signing certificate. If it gives a web origin it must be in the list of
+`assets/passkey_browsers.json` (Google's published format:
+`{"apps":[{"type":"android","info":{"package_name","signatures":[{"cert_fingerprint_sha256":"AA:BB:…"}]}}]}`)
+or be `com.eumeter.eubrowser` signed with the certificate eusafe itself is
+signed with; the origin is then checked as in §17.3. Such a browser may give
+a 32-byte hash of client data of its own, which is signed in place of the
+hash of eusafe's. Any other app's origin is
+
+```
+android:apk-key-hash:<base64url, no padding, of the SHA-256 of its signing certificate>
+```
+
+and the client data, always eusafe's own, also says `androidPackageName`. A
+passkey signs for such an app only when `apps` (§17.1) names it. Compiled
+only.

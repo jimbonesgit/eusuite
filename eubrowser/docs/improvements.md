@@ -464,6 +464,25 @@ Three switches in the options window, area "Passwords", all off until chosen:
   (`tests/eulock_breach_test.py`); **never run against the real service.**
   docs/EUSAFE.md §14.9.
 
+- **No passkeys from eusafe** (`eubrowser.eulock.passkeys` false;
+  2026-12-15, Jim 2026-12-14: "yes to all"). Part of the filling and on
+  with it (`defaultPref("eubrowser.eulock.passkeys", true)`,
+  `layer/eulock/EulockPasskey*.sys.mjs`): when a page asks to make or use a
+  passkey, eusafe is asked first. A passkey eusafe keeps for that site is
+  offered in a small panel of the browser's own (the site, the account,
+  and "Use a security key or another device" for the browser's own
+  prompt); making one is
+  confirmed in eusafe's window. The site is checked twice, by the browser
+  and by eusafe, and the private key never leaves eusafe. With eusafe
+  closed, not paired, declined, or holding nothing for the site, the page
+  gets the browser's own passkey prompt exactly as before (a security key,
+  the system's). Done on the page's side, since the engine is not modified
+  and its WebAuthn service cannot be answered from script: what that means
+  is said in docs/EUSAFE.md §14.10. This switch turns only that off. Tested
+  headless on local https pages with an independent verifier
+  (`tests/eulock_passkey_test.py`); **no real site was ever registered
+  with.**
+
 - **No cards or identities from eusafe** (`eubrowser.eulock.forms` false;
   2026-12-15, Jim 2026-12-14: eusafe takes over cards and addresses "the
   way it took over passwords"). Part of the filling and on with it

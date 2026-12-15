@@ -510,6 +510,9 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
         SwitchRow("Fill identities and cards", s.forms,
             detail = "In an address or card field eubrowser's list offers your identities and cards by name; one is filled only when you pick it, " +
                 "a card's number and security code only on an https page. A new address or card is saved here only when you say so.") { on -> change { it.copy(forms = on) } }
+        SwitchRow("Make and use passkeys", s.passkeys,
+            detail = "Where a site offers a passkey, eubrowser offers to keep it here and to sign in with it. A passkey is made only when you say so in this window; " +
+                "its key never leaves eusafe. A security key or another device can always be chosen instead.") { on -> change { it.copy(passkeys = on) } }
         if (s.clients.isEmpty()) Hint("No browser allowed yet. eubrowser asks the first time it connects.")
         s.clients.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {

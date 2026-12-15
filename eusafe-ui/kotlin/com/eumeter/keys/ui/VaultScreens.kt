@@ -773,6 +773,8 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
             Text("Ctrl+B copies the username · Ctrl+Shift+C the password · Esc goes back", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // how it is organised: its tags, and putting it away
         if (!h.deleted && organisedKind(c.kind)) OrganiseRows(model, h)
+        // its passkeys (docs/EUSAFE.md §14.10): the site, the account, made, last used; never the key
+        PasskeysSection(model, h)
         // the files kept with it (not offered on what eusafe holds for itself: a made password, a site's settings)
         if (organisedKind(c.kind) || h.fileSet.kept.isNotEmpty()) FilesSection(model, h)
         HistorySection(model, h)

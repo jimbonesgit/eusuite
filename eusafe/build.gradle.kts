@@ -87,6 +87,9 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.coroutines.android)
     implementation(libs.documentfile)
+    // Passkeys (docs/EUSAFE.md §14.10): Android's Credential Manager, the PROVIDER side only (what the system hands a
+    // provider, and the entries it shows for one). Not the Play Services half; no permission comes with it.
+    implementation(libs.credentials)
     // eusafe › Protect: due backups run every few hours while eusafe is closed (ProtectWorker)
     implementation(libs.work.runtime.ktx)
     implementation(libs.compose.material.icons.ext)

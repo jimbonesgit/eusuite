@@ -1,0 +1,279 @@
+{
+  "encrypted": false,
+  "folders": [],
+  "items": [
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-01T12:30:00.000Z",
+      "creationDate": "2021-02-01T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "b0000000-0000-0000-0000-000000000001",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "Shop",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "fido2Credentials": [
+          {
+            "credentialId": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+            "keyType": "public-key",
+            "keyAlgorithm": "ECDSA",
+            "keyCurve": "P-256",
+            "keyValue": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQglTUGj0khfvMGGXmHwaQ2yHcJi2wxIEkQdsTLfYy9k0WhRANCAARIRN0HwHyXjTVnKsqE7ls1iPjGTjeAuO6dAqKMy3NjteONGM4DPZBGLCmrs2MS4ziAOEVuVU2ycJdxmGV5i-NO",
+            "rpId": "shop.example.com",
+            "userHandle": "YW5uYQ",
+            "userName": "anna",
+            "counter": "0",
+            "rpName": "Shop",
+            "userDisplayName": "Anna",
+            "discoverable": "true",
+            "creationDate": "2025-03-04T05:06:07.000Z"
+          }
+        ],
+        "uris": [
+          {
+            "match": null,
+            "uri": "https://shop.example.com/login"
+          }
+        ],
+        "username": "anna",
+        "password": "pw-1",
+        "totp": null
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-02T12:30:00.000Z",
+      "creationDate": "2021-02-02T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "b0000000-0000-0000-0000-000000000002",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "Only a passkey",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "fido2Credentials": [
+          {
+            "credentialId": "b64.T6yzkUu3UGFxkcsp_nSRSZr-KyuE_bu3",
+            "keyType": "public-key",
+            "keyAlgorithm": "ECDSA",
+            "keyCurve": "P-256",
+            "keyValue": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgSn-Z4XqaskPtxSRwg00s2CkyOaj0tFO1qjTLg0FfTLOhRANCAASATHGn6xS7KcSo9aJVg4kY1cu0phI5VC9SI2WeGTwj_hEETqAx5172Z0hvjjCCAFTwS9GQIgO5CDaF_47Kdw2j",
+            "rpId": "example.co.uk",
+            "userHandle": "YW5uYUBleGFtcGxlLm9yZw",
+            "userName": "anna@example.org",
+            "counter": "0",
+            "rpName": "Example",
+            "userDisplayName": "Anna@Example.Org",
+            "discoverable": "false",
+            "creationDate": "2025-03-04T05:06:07.000Z"
+          }
+        ],
+        "uris": [
+          {
+            "match": null,
+            "uri": "https://example.co.uk"
+          }
+        ],
+        "username": "anna@example.org",
+        "password": null,
+        "totp": null
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-03T12:30:00.000Z",
+      "creationDate": "2021-02-03T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "b0000000-0000-0000-0000-000000000003",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "Two of them",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "fido2Credentials": [
+          {
+            "credentialId": "10111213-1415-1617-1819-1a1b1c1d1e1f",
+            "keyType": "public-key",
+            "keyAlgorithm": "ECDSA",
+            "keyCurve": "P-256",
+            "keyValue": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgcYEO_X5ciGM6LQIYPTK_DuRo9oPwlF0cKFg1JXeOJzqhRANCAARN-AXR9wdVWebiZQsWm3-P-wuGdLBdRKevxeNiXBTAPrZLqSmTGVXAlyrjRB-PdpO3NABqzDqF1EzXVwkIl7kk",
+            "rpId": "two.example.org",
+            "userHandle": "YW5uYQ",
+            "userName": "anna",
+            "counter": "0",
+            "rpName": "Two",
+            "userDisplayName": "Anna",
+            "discoverable": "true",
+            "creationDate": "2025-03-04T05:06:07.000Z"
+          },
+          {
+            "credentialId": "20212223-2425-2627-2829-2a2b2c2d2e2f",
+            "keyType": "public-key",
+            "keyAlgorithm": "RSA",
+            "keyCurve": "",
+            "keyValue": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgtVKB-n4O_gb8odRkYJXFly4DHpEM0MOUTII7bV2BKoShRANCAASpHF85Bg4cx7T9Vey_8jYTgIJ1A0uEoN9KnHK-0RVp2jIgTWAT1XkL8W61C2p18n3KObJDsTfLbjoXWZ9y-5Hj",
+            "rpId": "two.example.org",
+            "userHandle": "YW5uYQ",
+            "userName": "anna",
+            "counter": "0",
+            "rpName": "Two",
+            "userDisplayName": "Anna",
+            "discoverable": "true",
+            "creationDate": "2025-03-04T05:06:07.000Z"
+          }
+        ],
+        "uris": [
+          {
+            "match": null,
+            "uri": "https://two.example.org"
+          }
+        ],
+        "username": "anna",
+        "password": "pw-3",
+        "totp": null
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-04T12:30:00.000Z",
+      "creationDate": "2021-02-04T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "b0000000-0000-0000-0000-000000000004",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "Another curve",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "fido2Credentials": [
+          {
+            "credentialId": "30313233-3435-3637-3839-3a3b3c3d3e3f",
+            "keyType": "public-key",
+            "keyAlgorithm": "ECDSA",
+            "keyCurve": "P-256",
+            "keyValue": "MIG2AgEAMBAGByqGSM49AgEGBSuBBAAiBIGeMIGbAgEBBDCDqk-_Wl28rxqfz8yjFqeIiclceRjPNQ-meflQBMXXGqZwUJLVgrJELvCp_LAZJX2hZANiAAS3Tz4XQpoTnKWa5YMS82EvwqFYuwCsXOj6mcaQBaAc-Cgt887xrZ1GTWdiKh98bOq4YTAXXz_c9kifnuxYl33Y8yk2SvsJYt3077oM6Ygx8gcEDNcWAQgRktQeS3RvLRg",
+            "rpId": "curve.example.org",
+            "userHandle": "YW5uYQ",
+            "userName": "anna",
+            "counter": "0",
+            "rpName": "Curve",
+            "userDisplayName": "Anna",
+            "discoverable": "true",
+            "creationDate": "2025-03-04T05:06:07.000Z"
+          }
+        ],
+        "uris": [
+          {
+            "match": null,
+            "uri": "https://curve.example.org"
+          }
+        ],
+        "username": "anna",
+        "password": "pw-4",
+        "totp": null
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-05T12:30:00.000Z",
+      "creationDate": "2021-02-05T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "b0000000-0000-0000-0000-000000000005",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "A bad id",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "fido2Credentials": [
+          {
+            "credentialId": "not-a-guid",
+            "keyType": "public-key",
+            "keyAlgorithm": "ECDSA",
+            "keyCurve": "P-256",
+            "keyValue": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgcMMSDasi_DRPh9qEyocOQ65MiBm7WwHRCIlymWn8bmWhRANCAASsNXP3OgdqJQ7v2WmfajVXAPqIvkFu280H_a4lmvmtitomy8OQ91mlhclKPTdz7wpdAngdpgj9fZg7wg6I8tvI",
+            "rpId": "badid.example.org",
+            "userHandle": "YW5uYQ",
+            "userName": "anna",
+            "counter": "0",
+            "rpName": "Badid",
+            "userDisplayName": "Anna",
+            "discoverable": "true",
+            "creationDate": "2025-03-04T05:06:07.000Z"
+          }
+        ],
+        "uris": [
+          {
+            "match": null,
+            "uri": "https://badid.example.org"
+          }
+        ],
+        "username": "anna",
+        "password": "pw-5",
+        "totp": null
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2025-06-06T12:30:00.000Z",
+      "creationDate": "2021-02-06T04:05:06.000Z",
+      "deletedDate": null,
+      "id": "b0000000-0000-0000-0000-000000000006",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "No key",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "fido2Credentials": [
+          {
+            "credentialId": "40414243-4445-4647-4849-4a4b4c4d4e4f",
+            "keyType": "public-key",
+            "keyAlgorithm": "ECDSA",
+            "keyCurve": "P-256",
+            "keyValue": "AAAA",
+            "rpId": "nokey.example.org",
+            "userHandle": "YW5uYQ",
+            "userName": "anna",
+            "counter": "0",
+            "rpName": "Nokey",
+            "userDisplayName": "Anna",
+            "discoverable": "true",
+            "creationDate": "2025-03-04T05:06:07.000Z"
+          }
+        ],
+        "uris": [
+          {
+            "match": null,
+            "uri": "https://nokey.example.org"
+          }
+        ],
+        "username": "anna",
+        "password": "pw-6",
+        "totp": null
+      },
+      "collectionIds": null
+    }
+  ]
+}

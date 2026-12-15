@@ -320,6 +320,19 @@ export function init() {
     safeForUntrustedWebProcess: true,
   });
 
+  // PASSKEYS (docs/EUSAFE.md §14.10): our function in front of navigator.credentials.create/get, in the page, before its
+  // scripts run; the engine's own is behind it and takes everything eusafe is not to answer. The engine is not touched.
+  ChromeUtils.registerWindowActor("EulockPasskey", {
+    parent: { esModuleURI: "resource://eubrowser-eulock/EulockPasskeyParent.sys.mjs" },
+    child: {
+      esModuleURI: "resource://eubrowser-eulock/EulockPasskeyChild.sys.mjs",
+      events: { DOMDocElementInserted: { capture: true } },
+    },
+    matches: ["https://*/*", "http://localhost/*"],
+    allFrames: true,
+    safeForUntrustedWebProcess: true,   // everything the page side says is untrusted: EulockPasskey.sys.mjs takes where the page is from the browser
+  });
+
   Services.obs.addObserver(win => { try { onWindow(win); } catch (e) { console.error("eusafe: window setup failed", e); } }, "browser-delayed-startup-finished");
   Services.prefs.addObserver(PREF_ON, () => { applyOnOff(); refreshStatus(); });
   Services.prefs.addObserver(PREF_TOKEN, () => refreshStatus());
@@ -1201,6 +1214,9 @@ export async function onSubmitted(actor, data) {
   // it was shown on: keep it through the sign-in's page changes.
   if (bar) bar.persistence = 3;
 }
+
+/** For the passkey module (EulockPasskey.sys.mjs): the one panel, its parts and its rule, not a second copy of them. */
+export const Parts = { panelFor, el, isOn, ARM_MS };
 
 export function hostOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return null; }

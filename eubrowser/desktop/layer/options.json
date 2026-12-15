@@ -302,6 +302,15 @@
       }
     },
     {
+      "key": "eulock-no-passkeys",
+      "area": "Passwords",
+      "title": "No passkeys from eusafe",
+      "says": "With \"Fill logins from eusafe\" on, a site that offers a passkey can keep it in eusafe and sign you in with it: eubrowser asks in its own list whether to use eusafe or a security key or another device, a passkey is made only after you say yes in eusafe's own window, and its key never leaves eusafe. To do this eubrowser answers the site in place of Firefox's built-in passkey code on pages where eusafe may serve; choosing a security key hands the request to Firefox unchanged. This turns only that off: every passkey request is then Firefox's own, and logins are still filled.",
+      "prefs": {
+        "eubrowser.eulock.passkeys": false
+      }
+    },
+    {
       "key": "eulock-keep-own",
       "area": "Passwords",
       "title": "Keep eubrowser's own password saving too",

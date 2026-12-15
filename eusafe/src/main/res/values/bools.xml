@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- eusafe as a passkey provider needs Android 14 (values-v34 says true). -->
+    <bool name="passkeys_available">false</bool>
+</resources>

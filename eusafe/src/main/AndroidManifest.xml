@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- eusafe's ONLY permission: to show the system's own fingerprint
          prompt for quick unlock. Granted at install, never asked
@@ -81,6 +82,34 @@
             </intent-filter>
             <meta-data android:name="android.autofill" android:resource="@xml/autofill_service" />
         </service>
+
+        <!-- PASSKEYS (docs/EUSAFE.md §14.10): eusafe as a credential provider, Android 14 and later (on older
+             phones the service is switched off, res/values/bools.xml). The person switches it on in Android's
+             settings (Passwords, passkeys & accounts). Only the system can bind it; the line below is that rule,
+             not a permission eusafe holds. It never opens the vault: it answers "eusafe (locked)", and every
+             list, sign-in and new passkey goes through PasskeyActivity's unlock. -->
+        <service
+            android:name=".passkey.PasskeyProviderService"
+            tools:targetApi="34"
+            android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher"
+            android:enabled="@bool/passkeys_available"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+            <meta-data android:name="android.credentials.provider" android:resource="@xml/passkey_provider" />
+        </service>
+
+        <activity
+            android:name=".passkey.PasskeyActivity"
+            tools:targetApi="34"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Eulock" />
 
         <activity
             android:name=".fill.FillActivity"

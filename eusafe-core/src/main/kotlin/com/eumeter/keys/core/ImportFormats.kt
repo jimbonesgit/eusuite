@@ -192,15 +192,50 @@ internal object ImportFormats {
         return if (mm != null && mm in 1..12 && yy != null && yy > 0) "%02d/%04d".format(mm, if (yy < 100) 2000 + yy else yy) else listOf(m.trim(), y.trim()).filter { it.isNotEmpty() }.joinToString("/")
     }
 
+    /** The most passkeys read from one login of a file. */
+    private const val MAX_PASSKEYS = 20
+
+    /**
+     * ONE PASSKEY OF A BITWARDEN EXPORT ("fido2Credentials" of a login), as Bitwarden's own code writes it:
+     *
+     *   {"credentialId": "<a GUID, whose 16 bytes are the id>" or "b64.<base64url of the id>",
+     *    "keyType": "public-key", "keyAlgorithm": "ECDSA", "keyCurve": "P-256",
+     *    "keyValue": "<the private key, PKCS#8, base64url>", "rpId": "…", "rpName": "…",
+     *    "userHandle": "<base64url>", "userName": "…", "userDisplayName": "…",
+     *    "counter": "0", "discoverable": "true", "creationDate": "2024-…Z"}
+     *
+     * Null for anything else: another key type, algorithm or curve, a key that is not a P-256 key, an id that is
+     * neither form, a site id that is no host name. Nothing is guessed. The counter is not carried ([Passkeys.authData]).
+     */
+    internal fun bitwardenPasskey(f: JSONObject): Passkey? {
+        if (f.opt("keyType").text() != "public-key" || f.opt("keyAlgorithm").text() != "ECDSA" || f.opt("keyCurve").text() != "P-256") return null
+        val idText = f.opt("credentialId").text()
+        val id: ByteArray = when {
+            idText.startsWith("b64.") -> Passkeys.unb64(idText.substring(4).trimEnd('='))
+            Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").matches(idText) ->
+                idText.replace("-", "").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            else -> null
+        } ?: return null
+        val keyText = f.opt("keyValue").text()
+        if (keyText.isEmpty() || keyText.length > 1024) return null
+        val der = Passkeys.unb64(keyText.trimEnd('=')) ?: runCatching { java.util.Base64.getDecoder().decode(keyText) }.getOrNull() ?: return null
+        val handleText = f.opt("userHandle").text()
+        val handle = if (handleText.isEmpty()) null else (Passkeys.unb64(handleText.trimEnd('=')) ?: return null)
+        return try {
+            Passkeys.imported(id, f.opt("rpId").text(), f.opt("rpName").text(), handle, f.opt("userName").text(), f.opt("userDisplayName").text(), der,
+                Import.timeOf(f.opt("creationDate")) ?: 0L, discoverable = f.opt("discoverable").text() != "false")
+        } finally { der.fill(0) }
+    }
+
     /** Bitwarden's unencrypted JSON (a person's vault, or an organisation's with "collections"). */
     fun bitwarden(root: JSONObject): Import.Batch {
         val folders = (root.optJSONArray("folders").objects() + root.optJSONArray("collections").objects())
             .associate { it.opt("id").text() to it.opt("name").text() }
         val nth = Import.Nth()
-        val passkeys = ArrayList<String>(); var reprompt = 0; var matches = 0; var linked = 0
+        val passkeys = ArrayList<String>(); var reprompt = 0; var matches = 0; var linked = 0; var brought = 0
         val items = root.optJSONArray("items").objects().map { it ->
             val name = it.opt("name").text()
-            val extra = ArrayList<EntryVersion.Field>(); val own = ArrayList<V>()
+            val extra = ArrayList<EntryVersion.Field>(); val own = ArrayList<V>(); val keys = ArrayList<Passkey>()
             for (f in it.optJSONArray("fields").objects()) {
                 val n = f.opt("name").text().ifBlank { "Field" }
                 when (f.optInt("type", 0)) {
@@ -219,7 +254,14 @@ internal object ImportFormats {
                     val uris = l.optJSONArray("uris").objects()
                     urls = uris.map { u -> u.opt("uri").text() }
                     matches += uris.count { u -> u.opt("match").let { m -> m != null && m != JSONObject.NULL } }
-                    if ((l.optJSONArray("fido2Credentials")?.length() ?: 0) > 0) passkeys += name.ifBlank { "(untitled)" }
+                    // Passkeys (2026-12-15): each is brought when it reads as what eusafe keeps, a P-256 key for a site
+                    // ([bitwardenPasskey]); one that does not is named, as all of them were before.
+                    for (f in l.optJSONArray("fido2Credentials").objects().take(MAX_PASSKEYS)) {
+                        val p = bitwardenPasskey(f)
+                        if (p == null || keys.any { k -> k.id == p.id }) passkeys += name.ifBlank { "(untitled)" } else keys += p
+                    }
+                    if ((l.optJSONArray("fido2Credentials")?.length() ?: 0) > MAX_PASSKEYS) passkeys += name.ifBlank { "(untitled)" }
+                    brought += keys.size
                     EntryVersion.KIND_LOGIN
                 }
                 2 -> EntryVersion.KIND_NOTE
@@ -261,11 +303,13 @@ internal object ImportFormats {
                 draft = draft, deleted = it.opt("deletedDate").text().isNotBlank(), history = history, category = Import.categoryOf(draft),
                 marks = Marks(it.opt("favorite") == true, tags.distinct(), it.opt("archivedDate").text().isNotBlank()),
                 created = Import.timeOf(it.opt("creationDate")), changed = Import.timeOf(it.opt("revisionDate")),
+                passkeys = keys,
             )
         }
         val warnings = ArrayList<String>(); val left = ArrayList<String>()
-        if (passkeys.isNotEmpty()) warnings += "Passkeys can't come over (eusafe does not hold passkeys yet): " + passkeys.distinct().joinToString(", ") +
-            ". Their passwords and everything else arrive; the passkeys stay in Bitwarden."
+        if (passkeys.isNotEmpty()) warnings += "Passkeys can't come over for: " + passkeys.distinct().joinToString(", ") +
+            " (eusafe reads a Bitwarden passkey only when it is a P-256 key for a site, written as Bitwarden's export writes it). Their passwords and everything else arrive; those passkeys stay in Bitwarden."
+        if (brought > 0) left += "$brought passkey${if (brought == 1) " comes" else "s come"} over with ${if (brought == 1) "its login" else "their logins"}. A site keeps count of how often a passkey of Bitwarden's signed; eusafe sends no count (0), which sites take from a passkey that syncs."
         left += "Attached files are not in a Bitwarden export at all: keep them from Bitwarden itself before you leave it."
         if (items.any { it.marks?.tags?.isNotEmpty() == true }) left += "Folders and collections arrive as tags: eusafe has tags, not folders."
         if (reprompt > 0) left += "$reprompt item${if (reprompt == 1) " was" else "s were"} set to ask for the master password again; eusafe has no such mark on one entry."
@@ -355,7 +399,7 @@ internal object ImportFormats {
             }
         }
         val warnings = ArrayList<String>(); val left = ArrayList<String>()
-        if (passkeys.isNotEmpty()) warnings += "Passkeys can't come over (eusafe does not hold passkeys yet): " + passkeys.distinct().joinToString(", ") +
+        if (passkeys.isNotEmpty()) warnings += "Passkeys can't come over from Proton Pass (its export keeps each key in a form of its own, which eusafe does not read): " + passkeys.distinct().joinToString(", ") +
             ". Their passwords and everything else arrive; the passkeys stay in Proton Pass."
         if (files > 0) warnings += "Attached files are not brought from a Proton Pass export (how it stores them could not be pinned down from here): $files in the export. Keep them from Proton Pass before you delete it."
         if (many) left += "Separate vaults (the export holds ${ids.size}): eusafe has one vault, so each entry is tagged with the name of the vault it was in."

@@ -62,6 +62,31 @@ class RecoverToolTest {
         assertFalse(r.out.contains("could not be read"))
     }
 
+    /** A passkey is in the reach of the words and this file: its site, its id and its key, also when the entry's newest line does not carry it. */
+    @Test fun printsPasskeysWithTheirKeysOnAndTakenOff() {
+        val p = Phrase.generate()
+        val sync = File(tmp.newFolder("pk"), "eulock")
+        var now = 1_800_000_000_000L
+        val a = VaultSession(VaultKeys.of(p), "phone00000000001", FileFolder(tmp.newFolder("pk1")), FileFolder(sync), { now++ }).also { it.refresh() }
+        val uid = a.save(null, EntryDraft(title = "Shop", user = "anna", password = "pw", urls = listOf("https://shop.example.com")))
+        val b = VaultSession(VaultKeys.of(p), "desk000000000002", FileFolder(tmp.newFolder("pk2")), FileFolder(sync), { now++ }).also { it.refresh() }
+        val one = Passkeys.make("shop.example.com", "Shop", byteArrayOf(7), "anna", "", true, true, now, Hard.Seeded(1)).passkey
+        val two = Passkeys.make("shop.example.com", "Shop", byteArrayOf(7), "anna", "", true, true, now, Hard.Seeded(2)).passkey
+        a.addPasskey(uid, one); a.addPasskey(uid, two); a.removePasskey(uid, two.id)
+        // the desk, having seen none of that, changes the password later: its line is the newest and names no passkey
+        now += 10_000
+        b.save(uid, EntryDraft(title = "Shop", user = "anna", password = "newer", urls = listOf("https://shop.example.com")))
+        val r = recover(sync, p.words().joinToString(" "))
+        assertEquals(r.err, 0, r.code)
+        assertTrue(r.out, r.out.contains("password: newer"))
+        assertTrue(r.out, r.out.contains("passkey: for shop.example.com, account anna"))
+        assertTrue(r.out.contains("credential id (base64url): ${one.id}"))
+        assertTrue("the key that signs in", r.out.contains("private key (ES256, PKCS#8, base64url): ${one.json.getString("key")}"))
+        assertTrue(r.out.contains("user handle (base64url): Bw"))
+        assertTrue("the one taken off is still printed, and marked", r.out.contains("passkey (removed in eusafe, still kept): for shop.example.com") && r.out.contains(two.json.getString("key")))
+        assertFalse("not as a strange key of the entry", r.out.contains("(passkeys)") || r.out.contains("(nopasskeys)"))
+    }
+
     /** Every kind of the table, with its marks, from the words and the folder alone: nothing the app knows is needed. */
     @Test fun printsEveryKindWithEveryFieldAndHowItIsOrganised() {
         val p = Phrase.generate()

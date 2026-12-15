@@ -205,7 +205,7 @@ object SettingsWords {
                 if (problems) s("Lines that couldn't be read", "problems damaged") else null,
                 s("If eusafe itself is gone", "Recover.java README without the app"),
             ),
-            GROUP_FILL to listOfNotNull(fillName?.let { s(it, "autofill fill logins usernames passwords browser eubrowser save suggestions") }),
+            GROUP_FILL to listOfNotNull(fillName?.let { s(it, "autofill fill logins usernames passwords browser eubrowser save suggestions passkeys passkey") }),
             GROUP_MOVING to listOfNotNull(
                 s("Bring in passwords", "import 1Password Bitwarden KeePass KeePassXC Proton Pass LastPass NordPass Dashlane Chrome Edge Firefox Safari browser csv undo eusafe export"),
                 s("Export", "csv encrypted copy take everything out another password manager"),
@@ -733,6 +733,7 @@ fun EulockApp(model: LockModel) {
                     dismissButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(false) }) { Label("Don't allow") } },
                 )
             }
+            model.passkeyAsk?.let { ask -> PasskeyAskDialog(model, ask) }
             // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): bottom centre, a tap or a swipe puts it away.
             // A refusal can take a few lines; the chip wraps them rather than cut the reason off. A passing word goes
             // by itself; something that did NOT happen stays until it is put away (2026-11-22: a failed save was gone in 8 s).

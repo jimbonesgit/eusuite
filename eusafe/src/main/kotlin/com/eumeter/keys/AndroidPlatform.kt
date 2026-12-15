@@ -627,7 +627,7 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     override fun codeScanner(onScanned: (String) -> Unit): (() -> Unit)? = rememberCodeScanner(ctx, errand, { problem(it) }, onScanned)
 
     @Composable
-    override fun ExtraSettings(model: com.eumeter.keys.ui.LockModel) { activity?.let { AutofillSettings(it) } }
+    override fun ExtraSettings(model: com.eumeter.keys.ui.LockModel) { activity?.let { AutofillSettings(it); com.eumeter.keys.passkey.PasskeySettings(it) } }
 
     private fun toast(text: String) = handler.post { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show() }
 
