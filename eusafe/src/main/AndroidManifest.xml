@@ -16,6 +16,12 @@
     <queries>
         <intent><action android:name="com.google.zxing.client.android.SCAN" /></intent>
         <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
+        <!-- The browsers eusafe believes when they say which page a login box is in (fill/Fields.kt Browsers,
+             assets/passkey_browsers.json): eusafe reads who SIGNED them, which Android allows only for apps named
+             here. Not a permission; nothing is asked of the person. -->
+        <package android:name="com.eumeter.eubrowser" />
+        <package android:name="com.android.chrome" />
+        <package android:name="org.mozilla.firefox" />
     </queries>
 
     <!-- No cloud backup and no device-to-device copy: the vault travels only

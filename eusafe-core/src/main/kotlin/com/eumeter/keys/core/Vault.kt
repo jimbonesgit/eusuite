@@ -210,10 +210,14 @@ class EntryHistory(
     val current: EntryVersion get() = versions.last()
     val deleted: Boolean get() = current.deleted
     /** The entry's files, from every version's word together ([FileSet]). */
-    val fileSet: FileSet by lazy { FileSet.of(versions) }
+    val fileSet: FileSet by lazy { if (share != null) FileSet.EMPTY else FileSet.of(versions) }
     val files: List<FileRef> get() = fileSet.present
-    /** The entry's passkeys, from every version's word together ([PasskeySet]). */
-    val passkeySet: PasskeySet by lazy { PasskeySet.of(versions) }
+    /**
+     * The entry's passkeys, from every version's word together ([PasskeySet]). A SHARED ENTRY HAS NONE, AND NO
+     * FILES, whatever its lines say (docs/EUSAFE.md §14.12): eusafe writes neither into a collection, so one
+     * found there is a member's own making, and would be offered at the site it names.
+     */
+    val passkeySet: PasskeySet by lazy { if (share != null) PasskeySet.EMPTY else PasskeySet.of(versions) }
     val passkeys: List<Passkey> get() = passkeySet.present
 }
 
@@ -228,10 +232,19 @@ class VaultState(
 ) {
     /** Kinds that are eusafe's own records, never the person's entries: a site's settings, breach answers, people, collections. */
     private fun inner(kind: String) = Sharing.inner(kind)
+    /**
+     * THE VAULT'S OWN ENTRIES: those read from its own lines, sealed with its own key. EUSAFE'S OWN RECORDS ARE
+     * READ FROM THESE ALONE (docs/EUSAFE.md §14.12): people, what was said of a collection, a site's settings,
+     * the breach answers, a password held for a site. What a collection holds is other people's writing.
+     */
+    val own: List<EntryHistory> by lazy { entries.filter { it.share == null } }
+    /** The vault's own entry [uid]; null for none, and for an entry of a collection. */
+    fun own(uid: String): EntryHistory? = entry(uid)?.takeIf { it.share == null }
+    private val ownLive: List<EntryHistory> get() = own.filter { !it.deleted }
     /** The people this vault's owner knows ([Sharing.KIND_PERSON]), themselves included if they gave a name. */
-    val people: List<EntryHistory> get() = live.filter { it.current.kind == Sharing.KIND_PERSON }
+    val people: List<EntryHistory> get() = ownLive.filter { it.current.kind == Sharing.KIND_PERSON && Shares.personOf(it.current)?.uid == it.uid }
     /** What the owner said of a collection: [Sharing.JOINED], [Sharing.DECLINED], [Sharing.LEFT], or "" (nothing yet). */
-    fun shareState(cid: String): String = entry("share-$cid")?.takeIf { !it.deleted }?.current?.field(Sharing.F_STATE).orEmpty()
+    fun shareState(cid: String): String = own("share-$cid")?.takeIf { !it.deleted && it.current.kind == Sharing.KIND_SHARE }?.current?.field(Sharing.F_STATE).orEmpty()
     /** The collections whose entries are among [entries]. */
     val joined: List<ShareView> get() = shares.filter { it.tip != null && shareState(it.cid) == Sharing.JOINED }
     /** Shared WITH this person and not answered yet: news they could not have known. */
@@ -261,13 +274,24 @@ class VaultState(
     /** Put away by the person: out of the lists and never offered for filling, restorable. Not deleted. */
     val archived: List<EntryHistory> get() = live.filter { it.current.archived && !inner(it.current.kind) }
     /** Passwords made for a site and not yet a login ([Made]), newest first. */
-    val made: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_MADE && !it.current.archived }.sortedByDescending { it.current.at }
+    val made: List<EntryHistory> get() = ownLive.filter { it.current.kind == EntryVersion.KIND_MADE && !it.current.archived }.sortedByDescending { it.current.at }
     /** THE ONLY ENTRIES EVER OFFERED AT A LOGIN BOX: logins, not archived. No other kind is filled. */
     val logins: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_LOGIN && !it.current.archived }
     /** How passwords are made per site ([SiteMemory]), the most recently set first. */
-    val sites: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_SITE }.sortedByDescending { it.current.at }
+    val sites: List<EntryHistory> get() = ownLive.filter { it.current.kind == EntryVersion.KIND_SITE }.sortedByDescending { it.current.at }
     fun entry(uid: String): EntryHistory? = byUid[uid]
-    private val byUid: Map<String, EntryHistory> by lazy { HashMap<String, EntryHistory>(entries.size * 2).also { m -> for (e in entries) m.putIfAbsent(e.uid, e) } }
+    /** (the vault's own entry of an id before a collection's: nothing shared can stand in front of it) */
+    private val byUid: Map<String, EntryHistory> by lazy { HashMap<String, EntryHistory>(entries.size * 2).also { m -> for (e in entries) if (e.share == null) m.putIfAbsent(e.uid, e); for (e in entries) m.putIfAbsent(e.uid, e) } }
+
+    /** Who a shared entry is shared with: the collection's other members (empty for an entry of the vault's own, or a collection of one). */
+    fun sharedWith(h: EntryHistory): List<Person> = share(h.share)?.others.orEmpty()
+    /** The name this vault's owner knows [p] by: their own name for them, else what [p] calls themselves, else three of their words. */
+    fun nameOf(p: Person): String = people.firstOrNull { h -> Shares.personOf(h.current)?.eKey == p.eKey }?.current?.title?.takeIf { it.isNotBlank() } ?: p.name.ifBlank { p.words.take(3).joinToString(" ") }
+    /** "Ben", "Ben and Cy", "Ben, Cy and 2 more": who [h] is shared with, for a prompt; "" for an entry that is not shared with anyone. */
+    fun sharedWithWords(h: EntryHistory): String {
+        val n = sharedWith(h).map(::nameOf)
+        return when { n.isEmpty() -> ""; n.size == 1 -> n[0]; n.size == 2 -> n[0] + " and " + n[1]; else -> n.take(2).joinToString(", ") + " and ${n.size - 2} more" }
+    }
 
     companion object { val EMPTY = VaultState(emptyList(), emptyList(), emptyMap(), 0) }
 }
@@ -468,7 +492,7 @@ class VaultSession(
     fun setRoom(personUid: String, tag: String) {
         writable()
         require(tag.isEmpty() || tag == Sharing.ROOM_FILE || Sharing.isRoomTag(tag)) { "that is no room" }
-        val h = state.entry(personUid)?.takeIf { !it.deleted } ?: throw IllegalArgumentException("that person is not kept")
+        val h = state.own(personUid)?.takeIf { !it.deleted } ?: throw IllegalArgumentException("that person is not kept")
         val p = Shares.personOf(h.current) ?: throw IllegalArgumentException("that is not a person")
         save(personUid, Shares.personDraft(p, h.current.title, h.current.field(Sharing.F_CHECKED), tag))
         refreshShares()
@@ -625,6 +649,8 @@ class VaultSession(
         TWIN,
         /** An entry here has the same name, username and site but differs otherwise: BOTH are kept. */
         BESIDE,
+        /** One of eusafe's own records that a file may not bring ([Planned.why] says which and why): nothing is written. */
+        NOT_TAKEN,
     }
 
     class Planned(
@@ -633,7 +659,53 @@ class VaultSession(
         val here: EntryVersion?,
         /** [Doing.NEWER] only: the entry here was changed by the person since the file last said it. That change stays in the history. */
         val overEdit: Boolean = false,
+        /**
+         * [Doing.NEWER] only: the entry here was never brought in by any import. The file names it by its own id
+         * (only eusafe's own export can), and bringing it in puts what the file says over the person's own entry.
+         * Shown as that in the look before the yes.
+         */
+        val replacesOwn: Boolean = false,
+        /** In words, where something about this item is not as the file says: a person who arrives unchecked, a record not taken. */
+        val why: String? = null,
     )
+
+    /**
+     * A FILE BRINGS ENTRIES, NEVER TRUST (docs/EUSAFE.md §14.12). eusafe's own export names eusafe's own
+     * records as it names entries, and whoever made the file wrote them. So, of what a file says:
+     *  - a PERSON is taken only as the person their two keys are (the id must be theirs), and never as checked
+     *    nor with a room chosen: a person already kept here keeps the check and the room this vault has for
+     *    them; one who is new arrives not checked, and the ten words are compared again;
+     *  - what was said of a COLLECTION (joined, declined, left) and the BREACH ANSWERS are never taken: what
+     *    this vault says of them stays, and a collection is joined by the person, on its own page;
+     *  - an id of eusafe's own records under any other kind is not that id.
+     * Returns the item as it is planned (null: not taken) and the words for the person.
+     */
+    private fun screened(item: Import.Item): Pair<Import.Item?, String?> {
+        val kind = item.draft.kind
+        if (!Sharing.inner(kind)) return item to null
+        val uid = uidOf(item)
+        val here = state.own(uid)?.takeIf { !it.deleted }?.current?.takeIf { it.kind == kind }
+        fun with(draft: EntryDraft) = Import.Item(item.sourceKey, draft, item.deleted, emptyList(), item.category, item.marks, item.created, item.changed)
+        return when (kind) {
+            Sharing.KIND_PERSON -> {
+                val said = EntryVersion(JSONObject().put("kind", kind).put("fields", org.json.JSONArray(item.draft.fields.map { JSONObject().put("name", it.name).put("value", it.value) })), "")
+                val p = Shares.personOf(said)?.takeIf { it.uid == uid } ?: return null to "not a person as eusafe keeps one: not taken"
+                val me = p.e.contentEquals(keys.share.ePub)
+                val wasSelf = said.field(Sharing.F_CHECKED) == "self"
+                val title = if (wasSelf && !me) "" else item.draft.title
+                val checked = if (me) "self" else here?.field(Sharing.F_CHECKED)?.takeIf { it != "self" }.orEmpty()
+                val draft = Shares.personDraft(p, if (me) "You" else title, checked, if (me) "" else here?.field(Sharing.F_ROOM).orEmpty())
+                with(draft) to (if (me || here != null || item.deleted) null else "a person: arrives NOT checked, whatever the file says")
+            }
+            Sharing.KIND_SHARE ->
+                if (here != null) with(EntryDraft.of(here)) to null
+                else null to "what the file says of a shared collection (joined or not) is not taken: you answer for it yourself"
+            Breach.KIND ->
+                if (here != null) with(EntryDraft.of(here)) to null
+                else null to "the answers of a known-breach check are not taken from a file: the check asks again"
+            else -> if (uid.startsWith("site-")) item to null else null to "not a site's settings as eusafe keeps them: not taken"
+        }
+    }
 
     /**
      * WHAT A BATCH WOULD DO, item by item, with nothing written (docs/EUSAFE.md §14.6). The rule, in order:
@@ -648,10 +720,16 @@ class VaultSession(
      *     name, username and site of an entry here and differs in anything is brought in beside it, and both stay.
      *  3. Everything else is new.
      */
-    fun planImport(items: List<Import.Item>, strangers: Boolean = true): List<Planned> {
-        val out = ArrayList<Planned>(items.size)
+    fun planImport(given: List<Import.Item>, strangers: Boolean = true): List<Planned> {
+        val out = ArrayList<Planned>(given.size)
+        val notes = java.util.IdentityHashMap<Import.Item, String>()
+        val items = ArrayList<Import.Item>(given.size)
+        for (g in given) {
+            val (item, why) = screened(g)
+            if (item == null) out += Planned(g, uidOf(g), Doing.NOT_TAKEN, null, why = why) else { items += item; if (why != null) notes[item] = why }
+        }
         val inBatch = HashMap<String, Import.Item>()
-        val targets = items.mapTo(HashSet()) { uidOf(it.sourceKey) }
+        val targets = items.mapTo(HashSet()) { uidOf(it) }
         // what is kept here that no item of this batch names: by its whole content, and by name + username + site
         val exact = HashMap<EntryDraft, EntryVersion>(); val near = HashMap<List<String>, EntryVersion>()
         if (strangers) for (h in state.live) {
@@ -662,7 +740,7 @@ class VaultSession(
             nearKey(d)?.let { near.putIfAbsent(it, c) }
         }
         // (one item twice in a file: what the file says of it is what it says LAST, so the same file again is the same again)
-        val last = HashMap<String, Import.Item>().also { m -> for (item in items) m[uidOf(item.sourceKey)] = item }
+        val last = HashMap<String, Import.Item>().also { m -> for (item in items) m[uidOf(item)] = item }
         fun said(entry: EntryHistory) = entry.versions.lastOrNull { it.imp?.optBoolean("undo") == false } ?: entry.current
         /** A passkey the item brings that the entry never had (one the person took off here stays off). */
         fun lacks(item: Import.Item, entry: EntryHistory): Boolean =
@@ -673,7 +751,7 @@ class VaultSession(
                 !lacks(item, entry)
         }
         for (item in items) {
-            val uid = uidOf(item.sourceKey)
+            val uid = uidOf(item)
             val draft = item.draft.normalized(); val marks = item.marks?.normalized()
             fun says(v: EntryDraft, deleted: Boolean, m: Marks) = v == draft && deleted == item.deleted && (marks == null || m == marks)
             val earlier = inBatch[uid]
@@ -689,12 +767,12 @@ class VaultSession(
                     val said = entry.versions.lastOrNull { it.imp?.optBoolean("undo") == false } ?: cur
                     val undone = cur.imp?.optBoolean("undo") == true
                     if (!undone && says(EntryDraft.of(said).normalized(), said.deleted, said.marks.normalized()) && !lacks(item, entry)) Planned(item, uid, Doing.SAME, cur)
-                    else Planned(item, uid, Doing.NEWER, cur, overEdit = !undone && said !== cur)
+                    else Planned(item, uid, Doing.NEWER, cur, overEdit = !undone && said !== cur, replacesOwn = entry.versions.none { it.imp != null })
                 }
                 // (an entry here that says the same but has no passkey is not the same as an item that brings one)
                 exact[draft] != null && item.passkeys.isEmpty() -> Planned(item, uid, Doing.TWIN, exact[draft])
                 else -> nearKey(draft)?.let { near[it] }?.let { Planned(item, uid, Doing.BESIDE, it) } ?: Planned(item, uid, Doing.NEW, null)
-            }
+            }.let { p -> notes[item]?.takeIf { p.doing == Doing.NEW || p.doing == Doing.NEWER }?.let { Planned(p.item, p.uid, p.doing, p.here, p.overEdit, p.replacesOwn, it) } ?: p }
             inBatch[uid] = item
         }
         return out
@@ -708,11 +786,16 @@ class VaultSession(
 
     /**
      * eusafe's own export names the entry itself: brought back into the vault it came from it changes nothing,
-     * and in another vault it is the same entry. Everything else gets an id from its source.
+     * and in another vault it is the same entry. Everything else gets an id from its source. An id of eusafe's
+     * own records ([Sharing.reserved]) is taken as written only for a record of such a kind ([screened] then
+     * holds it to that record's own id); under any other kind it is not that id.
      */
-    private fun uidOf(sourceKey: String): String =
-        sourceKey.removePrefix(Export.KEY_PREFIX).takeIf { it != sourceKey && Regex("[0-9A-Za-z-]{8,64}").matches(it) }
-            ?: ("imp-" + sha256(sourceKey.toByteArray(Charsets.UTF_8)).toHex().take(32))
+    private fun uidOf(item: Import.Item): String {
+        val sourceKey = item.sourceKey
+        val named = sourceKey.removePrefix(Export.KEY_PREFIX).takeIf { it != sourceKey && Regex("[0-9A-Za-z-]{8,64}").matches(it) }
+        if (named != null && (Sharing.inner(item.draft.kind) == Sharing.reserved(named))) return named
+        return "imp-" + sha256(sourceKey.toByteArray(Charsets.UTF_8)).toHex().take(32)
+    }
 
     /**
      * Bring a batch in, in ONE write, as [planImport] says: every item becomes an entry (or a newer version of
@@ -797,6 +880,7 @@ class VaultSession(
             when (p.doing) {
                 Doing.SAME -> unchanged++
                 Doing.TWIN -> twins++
+                Doing.NOT_TAKEN -> {}
                 Doing.NEWER -> {
                     val prev = current[uid] ?: state.entry(uid)?.current
                     put(Edits.next(prev, uid, deviceId, ++seq, now, draft, item.deleted, item.marks?.normalized(),
@@ -933,7 +1017,7 @@ class VaultSession(
 
     /** This vault's owner as others know them: the two public keys, and the name they chose to give (may be empty). */
     val me: Person get() = keys.share.person(myName)
-    val myName: String get() = state.entry(keys.share.person().uid)?.takeIf { !it.deleted }?.current?.let { Shares.personOf(it)?.name }.orEmpty()
+    val myName: String get() = state.own(keys.share.person().uid)?.takeIf { !it.deleted }?.current?.let { Shares.personOf(it)?.name }.orEmpty()
     /** The owner's code, as text and as what a QR picture holds ([PersonCode]). */
     fun myCode(): String = PersonCode.make(keys.share, myName)
 
@@ -943,7 +1027,7 @@ class VaultSession(
     fun setMyName(name: String) {
         writable()
         val p = keys.share.person(name)
-        if (p.name == myName && state.entry(p.uid)?.deleted == false) return
+        if (p.name == myName && state.own(p.uid)?.deleted == false) return
         save(p.uid, Shares.personDraft(p, "You", "self"))
     }
 
@@ -960,7 +1044,7 @@ class VaultSession(
     fun addPerson(p: Person, checked: String = "", title: String = ""): String {
         writable()
         require(!p.e.contentEquals(keys.share.ePub)) { "That is your own code." }
-        val had = state.entry(p.uid)?.takeIf { !it.deleted }?.current
+        val had = state.own(p.uid)?.takeIf { !it.deleted }?.current
         val was = had?.field(Sharing.F_CHECKED).orEmpty()
         val now = if (checked.isEmpty()) was else "$checked ${clock()}"
         val name = title.ifBlank { had?.title.orEmpty() }
@@ -973,7 +1057,7 @@ class VaultSession(
 
     private fun record(cid: String, name: String, stateWord: String) {
         val uid = "share-$cid"
-        val had = state.entry(uid)?.takeIf { !it.deleted }?.current
+        val had = state.own(uid)?.takeIf { !it.deleted }?.current
         if (had != null && had.field(Sharing.F_STATE) == stateWord && had.title == name) return
         save(uid, EntryDraft(kind = Sharing.KIND_SHARE, title = name, fields = listOf(EntryVersion.Field(Sharing.F_STATE, stateWord, false))))
     }
@@ -1387,7 +1471,8 @@ class VaultSession(
         fun joined(cid: String) = v.entries.firstOrNull { it.uid == "share-$cid" }?.takeIf { !it.deleted }?.current?.field(Sharing.F_STATE) == Sharing.JOINED
         val mine = v.entries.mapTo(HashSet()) { it.uid }
         val shown = views.filter { it.tip != null && joined(it.cid) }
-        val extra = shown.flatMap { it.entries }.filter { mine.add(it.uid) }
+        // (in the order of the collections' ids; an id the vault itself has is the vault's: a shared entry never stands in for one)
+        val extra = shown.sortedBy { it.cid }.flatMap { it.entries }.filter { h -> h.versions.all(Sharing::mayBeShared) && mine.add(h.uid) }
         val said = shown.flatMap { s -> s.problems.map { "Shared \u201c${s.name}\u201d: $it" } }
         return VaultState((v.entries + extra).sortedWith(compareBy({ it.current.title.lowercase() }, { it.uid })), v.problems + said, v.maxSeq, v.versionCount, views)
     }

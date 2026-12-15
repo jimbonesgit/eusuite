@@ -12,8 +12,9 @@ package com.eumeter.keys.core
  * newer eusafe carries a newer list; where a browser asks (the desktop), the
  * browser's own, newer list has already said no before eusafe is asked.
  *
- * Used for passkeys only. Where a PASSWORD may go is [Matching]'s older and
- * looser rule, unchanged.
+ * Used for passkeys, and since 2026-12-15 (docs/EUSAFE.md §14.12) for where
+ * a PASSWORD may go as well ([Matching.sameSite]): the hand list of 43
+ * endings that stood in for it there is gone.
  *
  * The algorithm is the list's own (publicsuffix.org/list): a host's public
  * suffix is its longest ending that matches a rule; `*.ck` matches any one

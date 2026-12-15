@@ -507,6 +507,10 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
     val fresh = n(VaultSession.Doing.NEW); val beside = n(VaultSession.Doing.BESIDE); val newer = n(VaultSession.Doing.NEWER)
     val same = n(VaultSession.Doing.SAME); val twins = n(VaultSession.Doing.TWIN)
     val over = plan.count { it.overEdit }
+    // (docs/EUSAFE.md §14.12) what a file may not bring, and what it would put over an entry of the person's own
+    val notTaken = plan.filter { it.doing == VaultSession.Doing.NOT_TAKEN }
+    val replaces = plan.count { it.replacesOwn }
+    val unchecked = plan.count { it.doing != VaultSession.Doing.NOT_TAKEN && it.item.draft.kind == com.eumeter.keys.core.Sharing.KIND_PERSON && it.why != null }
     val writes = fresh + beside + newer
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -525,6 +529,12 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
                 "${if (newer == 1) "it becomes" else "each becomes"} a newer version, the old one kept in the entry's history." +
                 (if (over > 0) " $over of them you have changed here since: your version goes into the history too, and can be restored." else ""))
             if (same + twins > 0) Hint("${same + twins} already here and identical: skipped." + (if (same > 0) " What you changed here yourself since is left alone." else ""))
+            if (replaces > 0) Warning("$replaces of them ${if (replaces == 1) "names an entry of your own" else "name entries of your own"} that no import brought: what the file says goes over ${if (replaces == 1) "it" else "them"}. " +
+                "What is here now stays in the history. They are marked in the list below.")
+            if (unchecked > 0) Warning("${counted(unchecked, "person", "people")} in the file: ${if (unchecked == 1) "that person arrives" else "they arrive"} NOT checked, whatever the file says. " +
+                "Compare the ten words with ${if (unchecked == 1) "them" else "each of them"} before you share anything.")
+            if (notTaken.isNotEmpty()) Hint("${notTaken.size} of eusafe's own records in the file ${if (notTaken.size == 1) "is" else "are"} not taken: " +
+                notTaken.mapNotNull { it.why }.distinct().joinToString("; ") + ".")
             val archived = preview.items.count { it.marks?.archived == true && !it.deleted }
             val binned = preview.items.count { it.deleted }
             if (archived > 0) Hint("$archived archived there: ${if (archived == 1) "it arrives" else "they arrive"} archived here.")
@@ -543,9 +553,10 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
                         val it = plan[i]
                         val what = when (it.doing) {
                             VaultSession.Doing.NEW -> "new"; VaultSession.Doing.BESIDE -> "kept beside the one here"
-                            VaultSession.Doing.NEWER -> if (it.overEdit) "newer version, over your change" else "newer version"
+                            VaultSession.Doing.NEWER -> if (it.replacesOwn) "goes over your own entry" else if (it.overEdit) "newer version, over your change" else "newer version"
                             VaultSession.Doing.SAME, VaultSession.Doing.TWIN -> "already here"
-                        }
+                            VaultSession.Doing.NOT_TAKEN -> "not taken"
+                        } + (if (it.doing != VaultSession.Doing.NOT_TAKEN && it.why != null && it.item.draft.kind == com.eumeter.keys.core.Sharing.KIND_PERSON) " · not checked" else "")
                         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(it.item.draft.title.ifBlank { "(no name)" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -752,13 +763,25 @@ fun EulockApp(model: LockModel) {
                 AlertDialog(
                     onDismissRequest = {},
                     title = { Text("Let ${ask.name} fill your logins?") },
-                    text = { Text("${ask.name} on this computer asks to connect to eusafe. Once allowed, it can offer your logins " +
-                        "for the site you're on, only while eusafe is unlocked, and offer to save new ones. You can remove it in Settings › ${model.platform.fillName ?: "Filling in"}.") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${ask.name} on this computer asks to connect to eusafe. Once allowed, it can offer your logins " +
+                                "for the site you're on, only while eusafe is unlocked, and offer to save new ones. You can remove it in Settings › ${model.platform.fillName ?: "Filling in"}.")
+                            // what cannot be faked, and that the name can (docs/EUSAFE.md §14.12)
+                            SelectionContainer {
+                                Text(if (ask.program != null) "\"${ask.name}\" is only what the program calls itself; any program can say that. What this computer says is asking: ${ask.program}."
+                                    else "\"${ask.name}\" is only what the program calls itself; any program can say that. eusafe could not find out which program is asking.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("Allow it only if you asked eubrowser to connect just now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
                     confirmButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(true) }) { Label("Allow") } },
                     dismissButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(false) }) { Label("Don't allow") } },
                 )
             }
             model.passkeyAsk?.let { ask -> PasskeyAskDialog(model, ask) }
+            model.fillAsk?.let { ask -> FillAskDialog(model, ask) }
             // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): bottom centre, a tap or a swipe puts it away.
             // A refusal can take a few lines; the chip wraps them rather than cut the reason off. A passing word goes
             // by itself; something that did NOT happen stays until it is put away (2026-11-22: a failed save was gone in 8 s).
@@ -779,3 +802,44 @@ fun EulockApp(model: LockModel) {
 
 /** "1 entry", "3 entries": a count with its noun in the right number. */
 internal fun counted(n: Int, one: String, many: String): String = "$n ${if (n == 1) one else many}"
+
+/**
+ * A BROWSER ASKING FOR A LOGIN THE PAGE HAS NO CLAIM TO (docs/EUSAFE.md §14.12): one saved for another site, one
+ * saved for https where the page is http, or one more after many in a short time. The answer is given HERE, in
+ * eusafe's own window: the entry and the asking site are named by eusafe, not by a page or a browser. The safe
+ * answer is the prominent one (FAMILY_UI §10, "a warning about harm").
+ */
+@Composable
+internal fun FillAskDialog(model: LockModel, ask: LockModel.FillAsk) {
+    fun answer(yes: Boolean) { if (model.fillAsk === ask) model.fillAsk = null; ask.answer.complete(yes) }
+    var remember by remember(ask) { mutableStateOf(false) }
+    val who = if (ask.user.isNotBlank()) " (${ask.user})" else ""
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Fill \"${ask.title}\" on ${ask.site}?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectionContainer {
+                    Text(when {
+                        ask.plain -> "${ask.from} asks for your login \"${ask.title}\"$who to fill it on ${ask.site}. It is saved for the https address of this site. " +
+                            "This page's address starts with http: what is filled there travels unprotected, and anyone on the way can read it."
+                        ask.elsewhere -> "${ask.from} asks for your login \"${ask.title}\"$who to fill it on ${ask.site}. It is saved for " +
+                            "${ask.savedFor.joinToString().ifBlank { "no site" }}, not for that site. If you did not pick it yourself just now, or did not expect to sign in to ${ask.site}, " +
+                            "stop: a look-alike page is how passwords get stolen."
+                        else -> "${ask.from} asks for your login \"${ask.title}\"$who on ${ask.site}."
+                    })
+                }
+                if (ask.many) Text("${ask.from} has asked for many different logins in a short time. If that was not you, answer Don't fill and remove it in Settings › ${model.platform.fillName ?: "Filling in"}.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (ask.shared != null) Text("This login is shared" + (if (ask.shared.isNotEmpty()) " with ${ask.shared}" else "") + ".", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (ask.mayRemember) Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(remember, { remember = it; ask.remember = it })
+                    Text("Offer it on ${ask.site} from now on")
+                }
+            }
+        },
+        confirmButton = { FilledTonalButton(onClick = { answer(false) }) { Label("Don't fill") } },
+        dismissButton = { TextButton(onClick = { ask.remember = remember && ask.mayRemember; answer(true) }) { Label("Fill") } },
+    )
+}

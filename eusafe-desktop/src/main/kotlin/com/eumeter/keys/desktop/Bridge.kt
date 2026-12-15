@@ -73,10 +73,23 @@ data class BridgeSettings(
  *  - nothing at all unless the person switched it on (Settings);
  *  - nothing for a browser the person hasn't allowed (pairing, in eusafe);
  *  - nothing while eusafe is locked except bring eusafe forward to unlock;
- *  - a password only for an entry saved for the asking site — another
- *    entry only when the browser says the person chose it knowingly
- *    ("elsewhere", after eubrowser's own warning);
- *  - never a list of the whole vault: searches return names, not secrets;
+ *  - a password only for an entry saved for the asking site. Another entry
+ *    (one saved for another site, or saved for https where the page is http)
+ *    ONLY ON THE PERSON'S YES IN EUSAFE'S OWN WINDOW, which names the entry
+ *    and the asking site (2026-12-15, docs/EUSAFE.md §14.12). Until then the
+ *    browser's word "elsewhere" was enough, and a paired program could read
+ *    any login by saying it. The browser's word now only makes eusafe ask;
+ *  - never a list of the whole vault: a search returns names, not secrets,
+ *    needs [MIN_QUERY] characters, returns at most [MAX_SEARCH_ROWS] rows and
+ *    is answered [MAX_SEARCHES] times a minute ("slow-down" after that);
+ *  - more than [MAX_RELEASED] different logins within [RELEASED_MS] is not
+ *    what a person does: each further one is asked about in eusafe's window,
+ *    even one saved for the asking site (the browser alone says which site
+ *    it is on, so this bound is what stands against a program that names
+ *    each login's own site in turn);
+ *  - an entry shared with other people is marked as that in every list
+ *    ("shared": with whom), and what a person types on a page is never put
+ *    into it unless they say so knowingly ("check" answers "shared");
  *  - a SUGGESTED password is made here (SecureRandom), never in the browser.
  *    While it is only a suggestion it protects nothing and is shown as it
  *    is; the moment the person fills or copies it, it is HELD in the vault
@@ -118,6 +131,10 @@ data class BridgeSettings(
  *
  * On Linux any program running as you could talk to it while eusafe is
  * unlocked, just as it could read your keystrokes (docs/EUSAFE.md §2).
+ * The question "Let … fill your logins?" therefore shows, beside the name the
+ * program gives itself (which any program can give), WHICH PROGRAM is at the
+ * other end of the socket as the kernel says it ([peers]): its file and its
+ * process number, which the program cannot choose.
  */
 class Bridge(
     private val model: LockModel,
@@ -188,7 +205,7 @@ class Bridge(
             val late = watch.schedule({ runCatching { c.close() } }, requestMs, java.util.concurrent.TimeUnit.MILLISECONDS)
             val request = try { readLine(c) } finally { late.cancel(false) } ?: return@use
             val answer = if (request === TOO_LONG) err("too-long") else
-                try { handle(JSONObject(request)) } catch (e: Throwable) { err("bad request") }
+                try { handle(JSONObject(request)) { peers() } } catch (e: Throwable) { err("bad request") }
             val bytes = (answer.toString() + "\n").toByteArray(Charsets.UTF_8)
             val buf = ByteBuffer.wrap(bytes)
             // …and the answer must be taken as promptly: one that is never read does not hold a thread for ever
@@ -220,7 +237,30 @@ class Bridge(
 
     // ---- the requests ---------------------------------------------------------
 
-    fun handle(req: JSONObject): JSONObject {
+    /**
+     * The programs connected to this socket right now, as the kernel says: "/path/to/program (process 1234)", several
+     * when several are connected; null where that cannot be told (no `ss` on this computer, or it is not allowed to
+     * look). Asked of `ss -Hxp`, which reads the kernel's own table of sockets: each connection to [socketPath] names
+     * the socket at its other end, and that socket the process that holds it. `/proc/<pid>/exe` is the file that
+     * process runs. None of this is said by the program itself. Run only when a browser asks to be allowed.
+     */
+    internal fun peers(): String? = runCatching {
+        val ss = listOf("/usr/bin/ss", "/usr/sbin/ss", "/bin/ss", "/sbin/ss").firstOrNull { File(it).canExecute() } ?: return null
+        val p = ProcessBuilder(ss, "-Hxp").redirectErrorStream(true).start()
+        val kill = watch.schedule({ p.destroyForcibly() }, 3, java.util.concurrent.TimeUnit.SECONDS)
+        val lines = try { p.inputStream.bufferedReader().readLines() } finally { kill.cancel(false) }
+        val rows = lines.map { it.trim().split(Regex("\\s+")) }.filter { it.size >= 8 }
+        val mine = socketPath.toString()
+        // (columns: kind, state, two queues, local name, local number, peer name, peer number, who holds it)
+        val others = rows.filter { it[4] == mine && it[1] == "ESTAB" }.map { it[7] }.toSet()
+        val pids = rows.filter { it[5] in others }.flatMap { r -> Regex("pid=(\\d+)").findAll(r.drop(8).joinToString(" ")).map { it.groupValues[1] }.toList() }.distinct()
+        pids.take(4).map { pid ->
+            val exe = runCatching { Files.readSymbolicLink(Path.of("/proc/$pid/exe")).toString() }.getOrNull()
+            (exe ?: "a program whose file could not be read") + " (process $pid)"
+        }.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }.getOrNull()
+
+    fun handle(req: JSONObject, peer: () -> String? = { null }): JSONObject {
         val op = req.optString("op")
         if (op == "show") { raise(); return ok() }
         val s = settings
@@ -230,23 +270,27 @@ class Bridge(
             // (and so with passkeys)
             .also { if (s.enabled && known(req)) it.put("breach", model.breach.on).put("passkeys", s.passkeys) }
         if (!s.enabled) return err("off")
-        if (op == "pair") return pair(req)
+        if (op == "pair") return pair(req, peer)
         if (!known(req)) return err("not-allowed")
         val url = (req.opt("url") as? String).orEmpty()
         val host = Import.hostOf(url)
         return when (op) {
             "logins" -> {
                 val state = model.openState() ?: return locked("eubrowser asks to fill a login for ${host ?: "a page"}. Unlock to continue.")
-                ok().put("host", host).put("items", rows(Matching.split(state, url, null).first, true))
+                ok().put("host", host).put("items", rows(state, Matching.split(state, url, null).first, true))
             }
             "search" -> {
                 val state = model.openState() ?: return locked("eubrowser asks for a login. Unlock to continue.")
+                // A SEARCH IS WHAT A PERSON TYPES, and is bounded as that (docs/EUSAFE.md §14.12): no list of everything
+                // for an empty question, a few rows, and only so many questions a minute.
                 val q = req.optString("query").trim().lowercase()
+                if (q.length < MIN_QUERY) return ok().put("items", JSONArray())
+                if (!searches.allow()) return err("slow-down")
                 val found = state.logins
-                    .filter { q.isEmpty() || it.current.title.lowercase().contains(q) || it.current.user.lowercase().contains(q) ||
+                    .filter { it.current.title.lowercase().contains(q) || it.current.user.lowercase().contains(q) ||
                         it.current.urls.any { u -> u.lowercase().contains(q) } }
-                    .take(25)
-                ok().put("items", JSONArray(found.map { row(it).put("matches", Matching.matches(it.current, url, null)) }))
+                    .take(MAX_SEARCH_ROWS)
+                ok().put("items", JSONArray(found.map { row(state, it).put("matches", Matching.matches(it.current, url, null)) }))
             }
             "secret" -> secret(req, url, host)
             "check" -> {
@@ -255,6 +299,9 @@ class Bridge(
                 when (val x = Made.onSubmit(state, url, null, req.optString("user"), req.optString("password"))) {
                     Made.Submit.Known -> ok().put("known", true)
                     is Made.Submit.Update -> ok().put("update", x.login.current.title)
+                    // only an entry SHARED with other people has this site and name: said as that, with whom, and with
+                    // its id, which "save" must name back for the typed password to go into it (never by default)
+                    is Made.Submit.Shared -> ok().put("shared", x.login.current.title.ifBlank { "(untitled)" }).put("with", state.sharedWithWords(x.login)).put("id", x.login.uid)
                     is Made.Submit.FromHeld -> ok().put("new", true).put("held", true)
                     // the person's yes was given when it was filled; only the username was missing
                     is Made.Submit.Complete -> ok().put("complete", true)
@@ -279,7 +326,7 @@ class Bridge(
         }
     }
 
-    private fun pair(req: JSONObject): JSONObject {
+    private fun pair(req: JSONObject, peer: () -> String?): JSONObject {
         if (known(req)) return ok()
         // What is shown to the person is letters and figures only: a name cannot bring line breaks or signs of its own.
         val name = req.optString("name", "A browser").filter { it.isLetterOrDigit() || it in " .-_" }.trim().take(60).ifEmpty { "A browser" }
@@ -288,7 +335,7 @@ class Bridge(
         if (!pairing.compareAndSet(false, true)) return err("busy")
         val answer = CompletableDeferred<Boolean>()
         val yes = try {
-            model.pairAsk = LockModel.PairAsk(name, answer)
+            model.pairAsk = LockModel.PairAsk(name, answer, runCatching(peer).getOrNull())
             raise()
             runBlocking { withTimeoutOrNull(pairMs) { answer.await() } } == true
         } finally {
@@ -309,22 +356,82 @@ class Bridge(
         val state = model.openState() ?: return locked("eubrowser asks to fill a login. Unlock to continue.")
         val h = state.entry(req.optString("id"))?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_LOGIN }
             ?: return err("no-such-login")
-        val e = h.current
+        var e = h.current
         val matches = Matching.matches(e, url, null)
         if (!matches && !req.optBoolean("elsewhere")) return err("not-for-this-site")
-        if (!matches && req.optBoolean("remember") && host != null) {
-            runBlocking { model.saveNow(e.uid, EntryDraft.of(e).copy(urls = e.urls + "https://$host")) }
+        // The browser's "elsewhere" only makes eusafe ASK; what it says of "remember" is not read at all.
+        val many = !released.has(e.uid) && released.full()
+        if (!matches || many) {
+            if (host == null) return err("no-site")
+            val site = (Matching.schemeOf(url) ?: "https") + "://" + host
+            // saved for this very site's https address, asked for on its http page
+            val plain = !matches && Matching.schemeOf(url) == "http" && Matching.matches(e, "https://$host", null)
+            var asked: LockModel.FillAsk? = null
+            val yes = fillAsk { answer ->
+                LockModel.FillAsk(clientName(req), e.title.ifBlank { "(untitled)" }, e.user, site,
+                    e.urls.mapNotNull { Import.hostOf(it) }.distinct().take(3), elsewhere = !matches, plain = plain, many = many,
+                    mayRemember = !matches && h.share == null && !model.readOnly, shared = if (h.share != null) state.sharedWithWords(h) else null, answer = answer).also { asked = it }
+            } ?: return err("busy")
+            if (!yes) return err("declined")
+            // (the vault may have locked, and the entry gone, while the window asked)
+            e = model.openState()?.entry(e.uid)?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_LOGIN }?.current ?: return err("declined")
+            val a = asked
+            if (a != null && a.mayRemember && a.remember && !Matching.matches(e, url, null))
+                runCatching { runBlocking { model.saveNow(e.uid, EntryDraft.of(e).copy(urls = e.urls + site)) } }
         }
+        released.note(e.uid)
         val code = Totp.parse(e.totp)?.let { Totp.code(it, System.currentTimeMillis() / 1000) }.orEmpty()
         return ok().put("user", e.user).put("password", e.password).put("totp", code)
     }
+
+    /** How long the person has to answer eusafe's window about a login for another site (ms). */
+    @Volatile internal var fillMs: Long = 120_000
+    private val fillAsking = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** eusafe's own window asks about a login; the answer, false when the time is up, null when another question of this kind is already open. */
+    private fun fillAsk(make: (CompletableDeferred<Boolean>) -> LockModel.FillAsk): Boolean? {
+        if (!fillAsking.compareAndSet(false, true)) return null
+        val answer = CompletableDeferred<Boolean>()
+        return try {
+            model.fillAsk = make(answer)
+            raise()
+            runBlocking { withTimeoutOrNull(fillMs) { answer.await() } } == true
+        } finally {
+            if (model.fillAsk?.answer === answer) model.fillAsk = null
+            fillAsking.set(false)
+        }
+    }
+
+    /** So many times within so long, and no more ([allow] counts one). */
+    private class Paced(private val max: Int, private val ms: Long) {
+        private val at = java.util.ArrayDeque<Long>()
+        @Synchronized fun allow(now: Long = System.currentTimeMillis()): Boolean {
+            while (at.isNotEmpty() && now - at.first() > ms) at.removeFirst()
+            if (at.size >= max) return false
+            at.addLast(now); return true
+        }
+    }
+    private val searches = Paced(MAX_SEARCHES, 60_000)
+
+    /** The different logins whose passwords went to a browser lately: past [MAX_RELEASED] of them within [RELEASED_MS], eusafe asks. */
+    private class Released {
+        private val at = LinkedHashMap<String, Long>()
+        private fun trim(now: Long) { at.entries.removeAll { now - it.value > RELEASED_MS } }
+        @Synchronized fun has(uid: String): Boolean { trim(System.currentTimeMillis()); return uid in at }
+        @Synchronized fun full(): Boolean { trim(System.currentTimeMillis()); return at.size >= MAX_RELEASED }
+        @Synchronized fun note(uid: String) { val now = System.currentTimeMillis(); trim(now); at.putIfAbsent(uid, now) }
+    }
+    private val released = Released()
 
     private fun save(req: JSONObject, url: String, host: String?): JSONObject {
         if (host == null) return err("no-site")
         val user = req.optString("user"); val password = req.optString("password")
         if (password.isEmpty()) return err("no-password")
         val title = req.optString("title").trim().ifBlank { host }
-        fun doSave(): String = when (runBlocking { model.changeNow { s -> Made.save(s, url, null, user, password, title) } }) {
+        // "shared": the id "check" gave for an entry shared with other people, said back only when the person chose
+        // "Update the shared one". Without it nothing typed on a page ever goes into a shared entry (eusafe-core Made).
+        val intoShared = (req.opt("shared") as? String)?.takeIf { it.isNotEmpty() }
+        fun doSave(): String = when (runBlocking { model.changeNow { s -> Made.save(s, url, null, user, password, title, intoShared) } }) {
             null -> "locked"
             Made.Saved.KNOWN -> "known"
             Made.Saved.UPDATED -> "updated"
@@ -413,7 +520,7 @@ class Bridge(
         val state = model.openState() ?: return err("not-held")
         val h = state.entry(uid) ?: return err("not-held")
         return ok().put("held", JSONObject().put("id", uid).put("at", h.current.at).put("length", c.password.length))
-            .put("logins", rows(Matching.split(state, url, null).first, true))
+            .put("logins", rows(state, Matching.split(state, url, null).first, true))
     }
 
     /** The held password itself, for the site it was made for, when the person asks (fill again, show, copy). */
@@ -585,7 +692,7 @@ class Bridge(
         }
     }
 
-    private fun rows(list: List<EntryHistory>, matches: Boolean) = JSONArray(list.map { row(it).put("matches", matches) })
+    private fun rows(state: com.eumeter.keys.core.VaultState, list: List<EntryHistory>, matches: Boolean) = JSONArray(list.map { row(state, it).put("matches", matches) })
 
     // ---- passkeys (docs/EUSAFE.md §14.10; the rules and the bytes are eusafe-core's Passkeys) ------------
 
@@ -718,8 +825,9 @@ class Bridge(
             .put("transports", JSONArray(listOf("internal"))).put("uv", uv)
     }
 
-    private fun row(h: EntryHistory) = JSONObject().put("id", h.uid).put("title", h.current.title.ifBlank { "(untitled)" })
-        .put("user", h.current.user).put("totp", h.current.totp.isNotBlank())
+    /** One login in a list: its name and username, never a secret. One that is in a shared collection says so: "shared" holds with whom ("" when with nobody yet). */
+    private fun row(state: com.eumeter.keys.core.VaultState, h: EntryHistory) = JSONObject().put("id", h.uid).put("title", h.current.title.ifBlank { "(untitled)" })
+        .put("user", h.current.user).put("totp", h.current.totp.isNotBlank()).also { if (h.share != null) it.put("shared", state.sharedWithWords(h)) }
 
     private fun locked(why: String?): JSONObject {
         if (why != null) { model.attention = why; raise() }
@@ -749,6 +857,13 @@ class Bridge(
         const val MAX_CONNECTIONS = 32
         const val REQUEST_MS = 10_000L
         private val TOO_LONG = String(charArrayOf('t', 'o', 'o'))
+        /** A search: the fewest characters asked for, the most rows answered, the most answered in a minute. */
+        const val MIN_QUERY = 2
+        const val MAX_SEARCH_ROWS = 8
+        const val MAX_SEARCHES = 60
+        /** The most different logins whose passwords go to a browser within [RELEASED_MS] before eusafe's window asks about each further one. */
+        const val MAX_RELEASED = 12
+        const val RELEASED_MS = 5 * 60_000L
         const val MAX_CANDIDATES = 32
         const val CANDIDATE_MS = 30 * 60_000L
         /** The most identities or cards one list carries. */

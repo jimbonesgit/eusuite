@@ -10,6 +10,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -234,11 +235,12 @@ class BridgeHostileTest {
         }
         assertEquals("a search does not find by what is secret", 0, ask(req("search", "https://x.example").put("query", "bank-pw")).getJSONArray("items").length())
 
-        // THE RULE'S LIMITS, as they are (docs/EUSAFE_FORMAT.md): the site above the entry's own, http, any port
-        for (u in listOf("https://example.com", "http://bank.example.com", "https://bank.example.com:8443", "https://login.bank.example.com"))
+        // THE RULE'S LIMITS, as they are (docs/EUSAFE_FORMAT.md): the site above the entry's own, any port
+        for (u in listOf("https://example.com", "https://bank.example.com:8443", "https://login.bank.example.com"))
             assertEquals("limit: \"$u\" is taken for the bank's site", "bank-pw", ask(req("secret", u)).optString("password"))
-        // …and "elsewhere" is the browser saying the person chose it knowingly: an allowed browser is believed
-        assertEquals("bank-pw", ask(req("secret", "https://evil.net").put("elsewhere", true)).getString("password"))
+        // a login saved for https is not the http page's (2026-12-15, docs/EUSAFE.md §14.12; a limit until then)
+        assertEquals("not-for-this-site", ask(req("secret", "http://bank.example.com")).optString("error"))
+        assertEquals(0, ask(req("logins", "http://bank.example.com")).getJSONArray("items").length())
 
         // locked: nothing, for the right site and the allowed browser too
         model.lock(); waitFor("locked") { model.openState() == null }
@@ -356,6 +358,103 @@ class BridgeHostileTest {
             assertTrue(JSONObject(a.trim()).optBoolean("locked"))
             for (s in cardSecrets + personal + secrets + listOf("Card", "Anna")) assertFalse("locked \"$op\": \"$s\"", a.contains(s))
         }
+    }
+
+    /**
+     * docs/EUSAFE.md §14.12, finding 5. Until 2026-12-15 an allowed browser that said "elsewhere" was believed and
+     * handed any login. Now that word only makes eusafe ask, in its own window, naming the entry and the asking site.
+     */
+    @Test fun aLoginOfAnotherSiteIsGivenOnlyOnAYesInEusafesOwnWindow() {
+        val token = setUp()
+        bridge.fillMs = 700
+        val id = model.vault.live.first { it.current.title == "Bank" }.uid
+        fun bytes(url: String, elsewhere: Boolean = true) = (JSONObject().put("op", "secret").put("token", token).put("url", url).put("id", id)
+            .also { if (elsewhere) it.put("elsewhere", true).put("remember", true) }.toString() + "\n").toByteArray()
+        fun send(url: String) = pool.submit(Callable { raw(bytes(url), ms = 8_000) })
+        fun urls() = model.vault.entry(id)!!.current.urls
+
+        // nobody answers eusafe's window: nothing is given, and the question is put away
+        var f = send("https://evil.net")
+        waitFor("eusafe's own question") { model.fillAsk != null }
+        val q = model.fillAsk!!
+        assertEquals("Bank", q.title); assertEquals("bank-user", q.user); assertEquals("https://evil.net", q.site)
+        assertEquals("what it is saved for is said", listOf("bank.example.com"), q.savedFor)
+        assertTrue(q.elsewhere && !q.plain && !q.many && q.mayRemember)
+        assertTrue("eusafe came forward to ask", raised > 0)
+        // a second one meanwhile is told "busy" at once: it cannot put its own question over the one being read
+        assertEquals("busy", JSONObject(raw(bytes("https://other.net"))!!.trim()).getString("error"))
+        var a = f.get(10, TimeUnit.SECONDS)!!
+        assertEquals("declined", JSONObject(a.trim()).getString("error"))
+        for (s in secrets) assertFalse("unanswered: no secret", a.contains(s))
+        assertNull(model.fillAsk)
+
+        // the person says no
+        f = send("https://evil.net"); waitFor("the question") { model.fillAsk != null }; model.fillAsk!!.answer.complete(false)
+        a = f.get(10, TimeUnit.SECONDS)!!
+        assertEquals("declined", JSONObject(a.trim()).getString("error")); for (s in secrets) assertFalse(a.contains(s))
+
+        // yes: given. What the BROWSER said of "remember" is not read: the entry gets no new address
+        f = send("https://evil.net"); waitFor("the question") { model.fillAsk != null }; model.fillAsk!!.answer.complete(true)
+        assertEquals("bank-pw", JSONObject(f.get(10, TimeUnit.SECONDS)!!.trim()).getString("password"))
+        assertEquals(listOf("https://bank.example.com"), urls())
+
+        // yes, with the person's own tick in eusafe's window: remembered for that site, and from then on it is that site's
+        f = send("https://elsewhere.example.net"); waitFor("the question") { model.fillAsk != null }; model.fillAsk!!.let { it.remember = true; it.answer.complete(true) }
+        assertEquals("bank-pw", JSONObject(f.get(10, TimeUnit.SECONDS)!!.trim()).getString("password"))
+        waitFor("remembered") { urls().contains("https://elsewhere.example.net") }
+        assertEquals("bank-pw", ask(JSONObject().put("op", "secret").put("token", token).put("url", "https://elsewhere.example.net").put("id", id)).getString("password"))
+
+        // saved for https, asked for on the http page: the same question, said as that; without "elsewhere" no question at all
+        assertEquals("not-for-this-site", JSONObject(raw(bytes("http://bank.example.com", elsewhere = false))!!.trim()).getString("error"))
+        assertNull(model.fillAsk)
+        f = send("http://bank.example.com"); waitFor("the question") { model.fillAsk != null }
+        assertTrue("said as the unprotected page of the same site", model.fillAsk!!.plain && model.fillAsk!!.site == "http://bank.example.com")
+        model.fillAsk!!.answer.complete(false)
+        assertEquals("declined", JSONObject(f.get(10, TimeUnit.SECONDS)!!.trim()).getString("error"))
+    }
+
+    /** docs/EUSAFE.md §14.12, finding 5: a search is bounded as what a person types, and so is how many logins go out in a short time. */
+    @Test fun searchingAndReadingManyLoginsAreBounded() {
+        val token = setUp()
+        bridge.fillMs = 250
+        val n = Bridge.MAX_RELEASED + 6
+        for (i in 1..n) { model.save(null, EntryDraft(title = "Shop $i", user = "u$i", password = "shop-pw-$i", urls = listOf("https://shop$i.example.com"))) {}; waitFor("saved $i") { model.vault.live.size == 2 + i } }
+        fun search(q: String) = ask(JSONObject().put("op", "search").put("token", token).put("url", "https://x.example").put("query", q))
+        assertEquals("an empty question lists nothing", 0, search("").getJSONArray("items").length())
+        assertEquals("nor does one letter", 0, search("s").getJSONArray("items").length())
+        assertEquals("a few rows, never all", Bridge.MAX_SEARCH_ROWS, search("shop").getJSONArray("items").length())
+        var slow = 0
+        repeat(Bridge.MAX_SEARCHES + 5) { if (search("shop").optString("error") == "slow-down") slow++ }
+        assertTrue("past ${Bridge.MAX_SEARCHES} a minute: \"slow-down\" ($slow)", slow >= 5)
+
+        // a program that learned the names asks for each login from "its own site", one after the other
+        var given = 0; var asked = 0
+        for (i in 1..n) {
+            val id = model.vault.live.first { it.current.title == "Shop $i" }.uid
+            val a = raw((JSONObject().put("op", "secret").put("token", token).put("url", "https://shop$i.example.com").put("id", id).toString() + "\n").toByteArray())!!
+            if (a.contains("shop-pw-$i")) given++ else { assertEquals("declined", JSONObject(a.trim()).getString("error")); asked++ }
+        }
+        assertEquals("so many go out unasked", Bridge.MAX_RELEASED, given)
+        assertEquals("each further one was asked about in eusafe's window, and nobody said yes", n - Bridge.MAX_RELEASED, asked)
+        // one that already went out goes out again without a question (filling the same login again is ordinary)
+        val first = model.vault.live.first { it.current.title == "Shop 1" }.uid
+        assertEquals("shop-pw-1", ask(JSONObject().put("op", "secret").put("token", token).put("url", "https://shop1.example.com").put("id", first)).getString("password"))
+    }
+
+    /** docs/EUSAFE.md §14.12, finding 5: the question to allow a browser shows which program is at the other end, as the kernel says it. */
+    @Test fun theQuestionToAllowABrowserSaysWhichProgramIsAsking() {
+        setUp()
+        val f = pool.submit(Callable { raw((JSONObject().put("op", "pair").put("name", "eubrowser").toString() + "\n").toByteArray(), ms = 8_000) })
+        waitFor("the question") { model.pairAsk != null }
+        val q = model.pairAsk!!
+        // (this test's own process is the one connected: its file is the Java it runs on)
+        if (listOf("/usr/bin/ss", "/usr/sbin/ss", "/bin/ss", "/sbin/ss").any { File(it).canExecute() }) {
+            assertNotNull("the program is named", q.program)
+            assertTrue("by its process: ${q.program}", q.program!!.contains("(process ${ProcessHandle.current().pid()})"))
+            assertTrue("and its file: ${q.program}", q.program!!.contains("java"))
+        }
+        q.answer.complete(false)
+        assertEquals("declined", JSONObject(f.get(10, TimeUnit.SECONDS)!!.trim()).getString("error"))
     }
 
     @Test fun askingToBeAllowedCannotBeForcedFloodedOrDressedUp() {

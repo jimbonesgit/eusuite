@@ -131,36 +131,41 @@ class MatchingHardTest {
 
     /**
      * The rule stated a second time, from scratch, on hosts that are already plain: equal once "www." is off,
-     * or one ends in "." + the other, where the other has two labels or more, is not on the list of shared
-     * endings and neither is a number address.
+     * or one ends in "." + the other, where neither is a number address, the shorter is not itself an ending
+     * anyone can register under, and no such ending lies between the two (both have the same public suffix, by
+     * the list eusafe carries).
      */
-    private fun oracle(a: String, b: String, shared: Set<String>): Boolean {
+    private fun oracle(a: String, b: String): Boolean {
         fun bare(h: String) = if (h.startsWith("www.")) h.substring(4) else h
         val x = bare(a); val y = bare(b)
         if (x == y) return true
         fun numbers(h: String) = h.split(".").all { l -> l.isNotEmpty() && l.all { it in '0'..'9' } }
         if (numbers(x) || numbers(y)) return false
-        fun parent(p: String, c: String) = p.split(".").size >= 2 && p !in shared && c.split(".").let { cl -> val pl = p.split("."); cl.size > pl.size && cl.takeLast(pl.size) == pl }
+        fun parent(p: String, c: String) = c.split(".").let { cl -> val pl = p.split("."); cl.size > pl.size && cl.takeLast(pl.size) == pl } &&
+            Psl.publicSuffix(p) != p && Psl.publicSuffix(p) == Psl.publicSuffix(c)
         return parent(x, y) || parent(y, x)
     }
 
     @Test fun theRuleAgainstItsSecondStatementOnGeneratedAddresses() {
-        val shared = setOf("co.uk", "github.io", "com.au", "blogspot.com")
         val labels = listOf("bank", "evil", "login", "com", "co", "uk", "github", "io", "au", "blogspot", "a", "bank-com", "xn--bnk-5cd", "1", "0", "192", "168", "m")
         var yes = 0
         val n = Hard.seeds("matching/generated", 3_000, 20_000) { seed ->
             val r = Hard.rng(seed)
             fun host() = (0..r.nextInt(4)).joinToString(".") { labels[r.nextInt(labels.size)] }
             val a = host(); val b = if (r.nextInt(3) == 0) (listOf("", "www.", "login.", "x.y.")[r.nextInt(4)] + a) else host()
-            fun dress(h: String) = listOf("https://", "http://", "", "HTTPS://")[r.nextInt(4)].let { sch -> sch + listOf("", "user@", if (sch.isEmpty()) "u@" else "u:p@", "bank.com@")[r.nextInt(4)] } +
+            val schemes = listOf("https://", "http://", "", "HTTPS://")
+            fun dress(h: String, sch: String) = sch + listOf("", "user@", if (sch.isEmpty()) "u@" else "u:p@", "bank.com@")[r.nextInt(4)] +
                 (if (r.nextBoolean()) h.uppercase() else h) + listOf("", ".", ":8443", ".:443")[r.nextInt(4)] + listOf("", "/", "/p?q=https://bank.com", "?x@y", "#f", "\\x")[r.nextInt(6)]
             val plainA = a.takeIf { it.contains('.') }; val plainB = b.takeIf { it.contains('.') }
-            val want = plainA != null && plainB != null && (oracle(a, b, shared).also { if (it) yes++ })
+            val want = plainA != null && plainB != null && (oracle(a, b).also { if (it) yes++ })
             // (a host of one label, or "www." alone, is no host eusafe matches by)
             val wantFixed = want && a.removePrefix("www.").contains('.') && b.removePrefix("www.").contains('.')
-            val sa = dress(a); val sb = dress(b)
-            assertEquals("saved \"$sa\", asking \"$sb\"", wantFixed, page(sa, sb))
-            assertEquals("…and the same the other way round", wantFixed, page(sb, sa))
+            val ca = schemes[r.nextInt(4)]; val cb = schemes[r.nextInt(4)]
+            val sa = dress(a, ca); val sb = dress(b, cb)
+            // (and a login saved for https is not for the http page)
+            fun down(saved: String, asking: String) = saved.lowercase() == "https://" && asking == "http://"
+            assertEquals("saved \"$sa\", asking \"$sb\"", wantFixed && !down(ca, cb), page(sa, sb))
+            assertEquals("…and the same the other way round", wantFixed && !down(cb, ca), page(sb, sa))
         }
         assertTrue("both answers were tried ($yes yes of $n)", yes > n / 50 && yes < n * 9 / 10)
         Hard.say("matching/generated", "$yes of $n pairs were the same site")
@@ -168,18 +173,26 @@ class MatchingHardTest {
 
     // ── THE RULE'S LIMITS, pinned so they are known and not stumbled on ──────────────────────────────────
 
-    @Test fun limitHttpAndHttpsAndEveryPortAreOneSite() {
-        assertTrue("a login saved on https is offered on the http page of the same host", page("https://bank.com", "http://bank.com"))
-        assertTrue("…and on any port of it", page("https://bank.com", "https://bank.com:8443"))
+    @Test fun aLoginSavedOnHttpsIsNotForTheHttpPageAndLimitEveryPortIsOneSite() {
+        // (until 2026-12-15 this was a pinned limit: http and https were one site. docs/EUSAFE.md §14.12)
+        assertFalse("a login saved on https is not offered on the http page of the same host", page("https://bank.com", "http://bank.com"))
+        assertTrue("a login saved on http is offered on https (the site moved up)", page("http://bank.com", "https://bank.com"))
+        assertTrue("a login saved with no scheme said nothing of it", page("bank.com", "http://bank.com"))
+        assertTrue("STILL A LIMIT: every port of a host is one site", page("https://bank.com", "https://bank.com:8443"))
     }
 
-    @Test fun limitASiteThatLendsOutSubdomainsAndIsNotOnTheBuiltInListIsOneSite() {
-        // no Public Suffix List inside: only the short built-in list of shared endings is known
-        assertTrue("a login for wordpress.com is offered on anyone's blog there", page("https://wordpress.com", "https://someone.wordpress.com"))
-        assertTrue("…and a login for a blog there on wordpress.com itself", page("https://someone.wordpress.com", "https://wordpress.com"))
-        assertFalse("…but never on another blog", page("https://someone.wordpress.com", "https://other.wordpress.com"))
-        assertTrue("an ending the list lacks (com.pl) is taken for a site of its own", page("https://com.pl", "https://shop.com.pl"))
-        assertFalse("…which still never joins two names under it", page("https://one.com.pl", "https://two.com.pl"))
+    @Test fun aSiteThatLendsOutSubdomainsIsToldByTheListEusafeCarriesAndLimitOneThatIsNotOnItIsOneSite() {
+        // (until 2026-12-15 only a built-in list of 43 endings was known: these were offered across. §14.12)
+        assertFalse("a login for workers.dev is not offered on anyone's site there", page("https://workers.dev", "https://someone.workers.dev"))
+        assertFalse("…nor a login for a site there on workers.dev itself", page("https://someone.workers.dev", "https://workers.dev"))
+        assertFalse("…nor on another site there", page("https://someone.workers.dev", "https://other.workers.dev"))
+        assertFalse("com.pl is an ending, not a site", page("https://com.pl", "https://shop.com.pl"))
+        assertFalse(page("https://one.com.pl", "https://two.com.pl"))
+        // STILL A LIMIT: the list is a snapshot (Psl.DATE) of what its maintainers were told. A site that lends
+        // out subdomains and is not on it (wordpress.com is not) is one site, parent and child; never two children.
+        assertTrue(page("https://wordpress.com", "https://someone.wordpress.com"))
+        assertTrue(page("https://someone.wordpress.com", "https://wordpress.com"))
+        assertFalse(page("https://someone.wordpress.com", "https://other.wordpress.com"))
     }
 
     @Test fun limitANameInAnotherAlphabetMatchesOnlyInTheFormItWasSavedIn() {

@@ -13,7 +13,8 @@ package com.eumeter.eusync.core
  */
 interface Endpoint {
 
-    data class Entry(val ref: String, val name: String, val isDir: Boolean, val sig: String?)
+    /** [size]: the file's length in bytes where the endpoint's listing says it (Drive, WebDAV); null where it does not. Only ever used to leave a file alone. */
+    data class Entry(val ref: String, val name: String, val isDir: Boolean, val sig: String?, val size: Long? = null)
 
     /** The room folder's own ref — where the walk starts. */
     val rootRef: String

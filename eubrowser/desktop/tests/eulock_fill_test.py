@@ -161,10 +161,30 @@ CHECKOUT = """<!doctype html><title>ready</title><style>label{display:block;marg
 
 PAY = {"url": ""}
 
+# A page with no login box of its own. When its address gains "#other" it puts a login form of ANOTHER site
+# (localhost, where the page is 127.0.0.1) into a frame; with "#same", one of its own site. A frame that is
+# filled says so to the page, which shows it in its title (docs/EUSAFE.md §14.12, finding 4).
+OUTER = b"""<!doctype html><title>ready</title><p>No login box here.</p>
+<script>
+addEventListener("message", e => { document.title = "framefilled:" + e.data; });
+addEventListener("hashchange", () => {
+  const f = document.createElement("iframe");
+  f.src = (location.hash === "#other" ? "http://localhost:" + location.port : "") + "/inner";
+  f.onload = () => { if (!document.title.startsWith("framefilled")) document.title = "framed"; };
+  document.body.append(f);
+});
+</script>"""
+INNER = b"""<!doctype html><title>inner</title>
+<form><input id="user" name="username" autocomplete="username"><input id="pass" name="password" type="password" autocomplete="current-password"></form>
+<script>
+const u = document.getElementById("user"), p = document.getElementById("pass");
+p.addEventListener("input", () => { parent.postMessage(u.value + "|" + p.value, "*"); });
+</script>"""
+
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
-        body = (PAGE if path.startswith("/login") else SIGNUP if path.startswith("/signup") else ADDRESS if path == "/address" else
+        body = (OUTER if path == "/outer" else INNER if path == "/inner" else PAGE if path.startswith("/login") else SIGNUP if path.startswith("/signup") else ADDRESS if path == "/address" else
                 CARDFORM if path == "/card" else CARDTEXT if path == "/cardtext" else (CHECKOUT % PAY["url"]).encode() if path == "/checkout" else
                 b"<title>done</title>signed in")
         self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(body)
@@ -312,6 +332,10 @@ def run(engine, work, on, real_runtime=None, port=0, suggest=True, token="test-t
                      ("browser.newtabpage.activity-stream.asrouter.providers.onboarding", '""'),
                      ("browser.newtabpage.activity-stream.asrouter.providers.message-groups", '""'),
                      ("messaging-system.rsexperimentloader.enabled", "false")]:
+            f.write('user_pref("%s", %s);\n' % (k, v))
+        # nothing leaves this machine: whatever is not local goes to a proxy that does not exist
+        for k, v in [("network.proxy.type", "1"), ("network.proxy.http", '"127.0.0.1"'), ("network.proxy.http_port", "9"), ("network.proxy.ssl", '"127.0.0.1"'),
+                     ("network.proxy.ssl_port", "9"), ("network.proxy.no_proxies_on", '"127.0.0.1, localhost, .localhost"'), ("network.proxy.allow_hijacking_localhost", "false")]:
             f.write('user_pref("%s", %s);\n' % (k, v))
         # *.localhost is this computer, by IPv4 (the test's servers listen there)
         f.write('user_pref("network.dns.disableIPv6", true);\n')
@@ -556,6 +580,14 @@ def main():
               "Save hands eusafe the new login (%s)" % saves)
         check(all(q.get("token") == "test-token" for q in seen if q.get("op") not in ("status",)), "every request carries the pairing token")
         print("    requests:", ops)
+
+        print("the frame that gets a login is of the site the list was made for (docs/EUSAFE.md 14.12):")
+        if r.get("framesError"): print(r["framesError"])
+        fo, fs = r.get("frameOther") or {}, r.get("frameSame") or {}
+        check(fo.get("rows") and fo.get("framed"), "a page with no login box of its own gets its list, then puts another site's login form in a frame (%s)" % fo.get("rows"))
+        check(fo.get("framed") and not str(fo.get("title", "")).startswith("framefilled"), "the login picked for the page is NOT filled into the other site's frame (%r)" % fo.get("title"))
+        check("Nothing was filled" in (fo.get("said") or ""), "and the list says so in words (%r)" % fo.get("said"))
+        check(fs.get("title") == "framefilled:me|pw-123", "a frame of the page's own site is filled as before (%r)" % fs.get("title"))
 
         print("suggested passwords:")
         if r.get("suggestError"): print(r["suggestError"])

@@ -390,7 +390,7 @@ object Passkeys {
         val name = userName.trim()
         if (name.isEmpty()) return null
         val found = state.logins.filter { h ->
-            h.current.user.trim().equals(name, ignoreCase = true) &&
+            h.share == null && h.current.user.trim().equals(name, ignoreCase = true) &&
                 h.current.urls.any { u -> Import.hostOf(u)?.let { it == rpId || it.endsWith(".$rpId") || "www.$it" == rpId } == true }
         }
         return found.singleOrNull()

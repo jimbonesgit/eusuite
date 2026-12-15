@@ -73,8 +73,39 @@ class OpenedFiles(val root: File = defaultRoot()) {
             return (if (n.length > 120) n.take(60) + n.takeLast(60) else n).ifEmpty { "file" }
         }
 
+        /** Endings of files that are programs, scripts, installers or launchers: what a desktop's opener may RUN, not show. */
+        private val RUNS = setOf(
+            "desktop", "sh", "bash", "zsh", "fish", "csh", "ksh", "command", "run", "bin", "elf", "appimage", "py", "pyc", "pyw", "pl", "rb", "php", "lua", "tcl",
+            "js", "mjs", "jar", "jnlp", "class", "exe", "com", "bat", "cmd", "msi", "ps1", "vbs", "vbe", "wsf", "scr", "pif", "lnk", "url", "reg", "hta",
+            "deb", "rpm", "snap", "flatpakref", "flatpakrepo", "apk", "dmg", "pkg",
+        )
+
+        /**
+         * WHY EUSAFE WILL NOT OPEN [f], or null when it may (2026-12-15, docs/EUSAFE.md §14.12). "Open" hands a file to
+         * the desktop's opener, and on some desktops that RUNS a launcher (`.desktop`), a script or a program rather than
+         * show it. A file kept with an entry can come from an import or have been saved long ago under any name, so one
+         * that is a program by its name, or by how it begins (a `#!` line, a program's own first bytes, a launcher's
+         * `[Desktop Entry]`), is never handed over. Saving a copy stays, and what the person does with the copy is theirs.
+         */
+        fun runs(f: File): String? {
+            val name = f.name.lowercase()
+            val ext = name.substringAfterLast('.', "")
+            val head = runCatching { f.inputStream().use { it.readNBytes(64) } }.getOrDefault(ByteArray(0))
+            val text = String(head, Charsets.ISO_8859_1)
+            val what = when {
+                ext in RUNS -> "its name says it is a program, a script or a launcher"
+                text.startsWith("#!") -> "it begins as a script does"
+                head.size >= 4 && head[0] == 0x7f.toByte() && text.startsWith("ELF", 1) -> "it is a program"
+                text.startsWith("MZ") -> "it is a program"
+                text.trimStart().startsWith("[Desktop Entry]") -> "it is a launcher"
+                else -> return null
+            }
+            return "eusafe does not open this file: $what, and opening it could run it. Save a copy instead, and open that yourself only if you trust it"
+        }
+
         /** Hand [f] to the desktop's own opener: the program the person has set for such files. Null once handed over, else why not. */
         fun handOver(f: File): String? {
+            runs(f)?.let { return it }
             for (cmd in listOf(listOf("xdg-open", f.absolutePath), listOf("gio", "open", f.absolutePath))) {
                 try {
                     val p = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()

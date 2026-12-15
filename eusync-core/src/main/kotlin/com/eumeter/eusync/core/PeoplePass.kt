@@ -50,6 +50,13 @@ class InsideTree(private val inner: LocalTree, prefix: String, private val keep:
  *
  * eusync also tells eusafe which rooms there are, the only way it can without eusafe asking anything: a small
  * file `with/<tag>/room.json` ({"name": …}) in eusafe's own carry folder, which never leaves the device.
+ *
+ * BOUNDED (2026-12-15, docs/EUSAFE.md §14.12, finding 8d). Whoever can write to the room's storage (everyone in
+ * the room) can put files there, and until then all of them were brought onto every other person's device, however
+ * many and however large. What a room brings IN is now bounded per pass ([Bounded]): [MAX_COLLECTIONS] collections
+ * a room, [MAX_FILES] files a collection, [MAX_FILE] bytes a file and [MAX_TOTAL] bytes of new files a collection.
+ * What is past that is left where it is, never deleted, and said in words ([run]'s `onRefused`). A file this
+ * device already has is never left out (leaving it out would make the mirror send it again as new).
  */
 object PeoplePass {
     /** eusafe's carry name (the app was eulock when its files were first carried). */
@@ -79,9 +86,70 @@ object PeoplePass {
     fun run(
         eusafe: LocalTree, roomKey: String, elsewhere: LocalTree, endpoint: Endpoint, state: MutableMap<String, FileState>,
         onProgress: (String) -> Unit = {}, onCheckpoint: (Map<String, FileState>) -> Unit = {},
+        /** In words, what of the room's storage was not brought in this pass and why ([Bounded]). */
+        onRefused: (String) -> Unit = {},
     ): SuitePass.Outcome {
         val part = InsideTree(eusafe, "$WITH/${tag(roomKey)}") { COLLECTION_FILE.matches(it) }
-        return SuitePass(SuiteTree(mapOf(APP to part as LocalTree), elsewhere), endpoint, onProgress, onCheckpoint).run(state)
+        val bounded = Bounded(endpoint, { part.stat(it) != null }, onRefused)
+        return SuitePass(SuiteTree(mapOf(APP to part as LocalTree), elsewhere), bounded, onProgress, onCheckpoint).run(state)
+    }
+
+    const val MAX_COLLECTIONS = 256
+    const val MAX_FILES = 256
+    const val MAX_FILE = 8L * 1024 * 1024
+    const val MAX_TOTAL = 32L * 1024 * 1024
+
+    /**
+     * The room's storage as the people pass may see it. The folders are known by where they are: the room's root,
+     * `eusuite`, `eusuite/eulock`, then one folder per collection. Collections and files are taken in the order
+     * of their names, so every device leaves out the same ones. [has]: whether this device already has
+     * `<collection>/<file>`.
+     */
+    private class Bounded(private val inner: Endpoint, private val has: (String) -> Boolean, private val refused: (String) -> Unit) : Endpoint by inner {
+        private val depth = HashMap<String, Int>().apply { put(inner.rootRef, 0) }
+        private val collection = HashMap<String, String>()
+        private val ours = HashSet<String>()
+
+        override fun list(dirRef: String): List<Endpoint.Entry> {
+            val all = inner.list(dirRef)
+            when (depth[dirRef]) {
+                0 -> all.filter { it.isDir && it.name == MirrorSync.SUITE_DIR }.forEach { depth[it.ref] = 1 }
+                1 -> all.filter { it.isDir && it.name == APP }.forEach { depth[it.ref] = 2 }
+                2 -> {
+                    val dirs = all.filter { it.isDir }.sortedBy { it.name }
+                    val keep = dirs.take(MAX_COLLECTIONS)
+                    if (dirs.size > keep.size) refused("${dirs.size - keep.size} shared collections in this room were left where they are: a room carries at most $MAX_COLLECTIONS for eusafe")
+                    keep.forEach { depth[it.ref] = 3; collection[it.ref] = it.name }
+                    return all.filter { !it.isDir } + keep
+                }
+                3 -> {
+                    val c = collection[dirRef].orEmpty()
+                    val out = ArrayList<Endpoint.Entry>()
+                    var kept = 0; var fresh = 0L; var left = 0
+                    for (e in all.sortedBy { it.name }) {
+                        if (e.isDir) { out += e; continue }
+                        val here = has("$c/${e.name}")
+                        val size = e.size
+                        if (here || (kept < MAX_FILES && (size == null || (size <= MAX_FILE && fresh + size <= MAX_TOTAL)))) {
+                            out += e; kept++; ours += e.ref
+                            if (!here) fresh += size ?: 0
+                        } else left++
+                    }
+                    if (left > 0) refused("$left ${if (left == 1) "file" else "files"} of a shared collection in this room ${if (left == 1) "was" else "were"} not brought in: too many or too large " +
+                        "(at most $MAX_FILES files a collection, ${MAX_FILE shr 20} MB a file, ${MAX_TOTAL shr 20} MB of new files a pass). Nothing was deleted.")
+                    return out
+                }
+            }
+            return all
+        }
+
+        /** Where the listing gave no size, or the file grew since: one that turns out too large stops this room's pass, in words, before it is written anywhere. */
+        override fun download(ref: String): ByteArray {
+            val bytes = inner.download(ref)
+            if (ref in ours && bytes.size > MAX_FILE)
+                throw java.io.IOException("a file of a shared collection is larger than eusync carries for eusafe (${bytes.size shr 20} MB; at most ${MAX_FILE shr 20} MB)")
+            return bytes
+        }
     }
 
     /** The people pass's agreements key beside a room's own: never the room's. */

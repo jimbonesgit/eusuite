@@ -35,22 +35,16 @@ class FillService : AutofillService() {
 
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
-        val form = FormParser.parse(structure)
+        val form = FormParser.parse(structure) { Browsers.isBrowser(this, it) }
         if (form.isEmpty || form.packageName == packageName) return callback.onSuccess(null)
 
+        // WHICH SITE OR APP ASKS, AND WHICH BOXES, STAY IN THIS PROCESS (2026-12-15, docs/EUSAFE.md §14.12): the
+        // intent below must be one the system can add to (the screen's structure), so nothing the sheet decides
+        // by is read from it. It carries a number; what the number stands for is kept here ([FillStash]), as a
+        // sign-in waiting to be saved always was ([SaveStash]).
         val intent = Intent(this, FillActivity::class.java)
             .putExtra(FillActivity.EXTRA_MODE, FillActivity.MODE_FILL)
-            .putExtra(FillActivity.EXTRA_USERNAME_IDS, form.usernames.toTypedArray())
-            .putExtra(FillActivity.EXTRA_PASSWORD_IDS, form.passwords.toTypedArray())
-            .putExtra(FillActivity.EXTRA_DOMAIN, form.webDomain)
-            .putExtra(FillActivity.EXTRA_PACKAGE, form.packageName)
-            // a box that asks for a NEW password: the sheet can suggest one (made, adjusted and held there, after the unlock)
-            .putExtra(FillActivity.EXTRA_FRESH_IDS, form.fresh.toTypedArray())
-            .putExtra(FillActivity.EXTRA_MAX, form.rules.maxLength ?: -1)
-            .putExtra(FillActivity.EXTRA_MIN, form.rules.minLength ?: -1)
-            .putExtra(FillActivity.EXTRA_RULES, form.rules.passwordRules)
-        // identities and cards (docs/EUSAFE.md §14.7): which boxes, and what each is; never a value
-        FormExtras.put(intent, form)
+            .putExtra(FillActivity.EXTRA_FILL_TOKEN, FillStash.put(form))
         // MUTABLE: the system adds the screen's structure to this intent when it fires.
         val sender = PendingIntent.getActivity(this, request.id, intent,
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
@@ -85,7 +79,7 @@ class FillService : AutofillService() {
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onFailure(null)
-        val form = FormParser.parse(structure)
+        val form = FormParser.parse(structure) { Browsers.isBrowser(this, it) }
         val password = form.passwords.firstNotNullOfOrNull { FormParser.valueOf(structure, it) }.orEmpty()
         val user = form.usernames.firstNotNullOfOrNull { FormParser.valueOf(structure, it) }.orEmpty()
         // a card or an address the person typed (only where the screen has no password box): the card first, as the desktop's bar
@@ -114,36 +108,26 @@ class FillService : AutofillService() {
     }
 }
 
-/** The boxes of an identity and a card, carried to [FillActivity] in its intent: ids, field names, lengths. Never a value. */
-object FormExtras {
-    private const val IDS = "eulock.form.ids"
-    private const val NAMES = "eulock.form.names"
-    private const val MAX = "eulock.form.max"
-    private const val LIST = "eulock.form.list"
-    private const val CARDS = "eulock.form.cards"
+/**
+ * What a "Fill with eusafe" suggestion stands for: the screen's boxes and the site or app that asks ([Form]), kept
+ * in this process under a number. The suggestion's intent carries only the number. A suggestion can be tapped more
+ * than once, so it is read and not taken; a few of the latest are kept, for ten minutes.
+ */
+object FillStash {
+    private class Kept(val form: Form, val at: Long)
+    private val kept = LinkedHashMap<Int, Kept>()
+    private var next = 1
 
-    fun put(intent: Intent, form: Form) {
-        val all = form.card + form.identity
-        if (all.isEmpty()) return
-        intent.putExtra(IDS, all.map { it.id }.toTypedArray())
-            .putExtra(NAMES, all.map { it.name }.toTypedArray())
-            .putExtra(MAX, all.map { it.max }.toIntArray())
-            .putExtra(LIST, all.map { it.list }.toBooleanArray())
-            .putExtra(CARDS, form.card.size)
+    @Synchronized fun put(form: Form): Int {
+        val now = System.currentTimeMillis()
+        kept.entries.removeAll { now - it.value.at > 10 * 60_000 }
+        while (kept.size >= 16) kept.remove(kept.keys.first())
+        val token = next++
+        kept[token] = Kept(form, now)
+        return token
     }
 
-    /** (the card's boxes, the identity's boxes) */
-    fun get(intent: Intent): Pair<List<FormBox>, List<FormBox>> {
-        @Suppress("DEPRECATION")
-        val ids = intent.getParcelableArrayExtra(IDS)?.filterIsInstance<AutofillId>().orEmpty()
-        val names = intent.getStringArrayExtra(NAMES).orEmpty()
-        val max = intent.getIntArrayExtra(MAX) ?: IntArray(0)
-        val list = intent.getBooleanArrayExtra(LIST) ?: BooleanArray(0)
-        if (ids.size != names.size || ids.size != max.size || ids.size != list.size) return emptyList<FormBox>() to emptyList()
-        val all = ids.indices.map { FormBox(ids[it], names[it], max[it], list[it]) }.filter { Forms.kindOf(it.name) != null }
-        val cards = intent.getIntExtra(CARDS, 0).coerceIn(0, all.size)
-        return all.take(cards).filter { Forms.kindOf(it.name) == Forms.CARD } to all.drop(cards).filter { Forms.kindOf(it.name) == Forms.IDENTITY }
-    }
+    @Synchronized fun get(token: Int): Form? = kept[token]?.takeIf { System.currentTimeMillis() - it.at <= 10 * 60_000 }?.form
 }
 
 /** A login waiting to be saved until the person unlocks; lives only in memory, briefly. */

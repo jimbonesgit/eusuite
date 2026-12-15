@@ -358,6 +358,16 @@ eusafe-export.json           the sealed export above, whose entries then carry "
 files/<fileId>.eufile        each file's sealed bytes, exactly as the vault holds them (§15.1)
 ```
 
+**What a reader takes from an export's records of eusafe's own**
+(2026-12-15, docs/EUSAFE.md §14.12). An export names `person`, `share`,
+`site-…` and breach records as it names entries, and whoever made the file
+wrote them. Read back in: a `person` is taken only under the id its two keys
+give, never as checked and with no room, unless this vault already keeps
+that person, who then stays exactly as this vault has them; a `share` record
+and the breach answers are not taken (this vault's own stay); a `site`
+record only under a `site-` id. An item whose `uid` names an entry of this
+vault that no import brought is shown as going over it before the yes.
+
 **Passkeys** (§17.5): an entry of the sealed export carries its `passkeys`
 (the §17.1 objects, keys included, without `at` and `by`), in the plain sealed
 export and in the one with files alike.
@@ -385,11 +395,20 @@ the socket (status says: on or off, locked or not, whether the token is an
 allowed one). Everything else needs the switch in Settings and a `token`: 32
 random bytes in hex, given once when the person allows a browser in eusafe's
 own window, of which eusafe keeps only the SHA-256
-(`~/.config/eusafe/bridge.json`, 0600). A password is answered only for an
-entry whose address matches the `url` of the request (§11), or when the
-request says `"elsewhere":true` (the browser's word that the person chose
-that entry knowingly after its warning). Lists carry titles and usernames,
+(`~/.config/eusafe/bridge.json`, 0600). Lists carry titles and usernames,
 never a secret. `BridgeHostileTest`.
+
+Logins (changed 2026-12-15, docs/EUSAFE.md §14.12):
+
+| Request | Answer |
+|---|---|
+| `pair` `{name}` | After the person's yes in eusafe's own window: `token`. The window shows `name` (letters, figures and ` .-_`, 60 at most) as what the program calls itself, and, apart from it, which program holds the other end of the socket as the kernel says it: its file (`/proc/<pid>/exe`) and process number, read with `ss -Hxp`; or that this could not be told. Errors: `declined`, `busy` (another question is open). |
+| `logins` `{url}` | `items: [{id, title, user, totp, matches: true, shared?}]`: the logins saved for the page (§11), those saved for exactly its host first, the person's own before shared ones. `shared` is there only for an entry of a shared collection (§19) and holds with whom, as the person named them (empty: with nobody else yet). |
+| `search` `{url, query}` | The same rows with `matches` true or false, for logins whose title, username or address contains `query`. Fewer than 2 characters: no rows. At most 8 rows; at most 60 searches a minute, then the error `slow-down`. |
+| `secret` `{url, id, elsewhere?}` | `user`, `password`, `totp` (the code now, or empty). At once only for a login saved for `url`'s site (§11). Otherwise `not-for-this-site`, unless `"elsewhere":true`: then EUSAFE'S OWN WINDOW asks, naming the entry, what it is saved for and the asking site (a login saved for https asked for on that site's http page is said as that), and the answer comes after the person's yes there; `declined` on no or after 120 s, `busy` while another such question is open. Whether the entry is offered on that site from now on is a tick in eusafe's window; `remember` in the request is not read. After 12 different logins have gone out within 5 minutes, each further one is asked about in the same window, matching or not. |
+| `check` `{url, user, password}` | One of `known`, `new` (with `held` when the password is one eusafe made here), `complete`, `update` (the title of the person's own login for this site and name), or `shared` (a title) with `with` and `id`: only an entry shared with other people has this site and name. Never a secret. |
+| `save` `{url, user, password, title, shared?}` | `saved`: `added`, `updated` or `known`; `queued` when locked. What was typed goes into an entry of a shared collection only when `shared` names that entry's id (the person chose "Update the shared one"); without it a new login of the person's own is made. |
+| `keep` `{url, id, user, into?}` | A held password becomes a login, or updates `into`, which is never an entry of a shared collection. |
 
 Identities and cards (2026-12-15; docs/EUSAFE.md §14.7). All four need the
 token and eusafe's setting "Fill identities and cards" (`forms` in
@@ -426,26 +445,47 @@ host with a space, a control character, `%`, brackets, a leading dot or two
 dots together has none; neither has one of a single label (`localhost`).
 
 Two hosts are the same site when they are equal, or one ends in `.` + the
-other and the shorter one has two labels or more, is not a number address and
-is not on a built-in list of 43 shared endings (`co.uk`, `com.au`,
-`github.io`, …). An app matches only `androidapp://<its package>`. In a
-browser only the page counts, never the browser's own package.
+other, neither is a number address, and both have the SAME registrable
+domain by the Public Suffix List eusafe carries (§17.3; since 2026-12-15,
+docs/EUSAFE.md §14.12; until then a built-in list of 43 shared endings). An
+ending anyone can register under (`co.uk`, `github.io`, `workers.dev`) has
+no registrable domain and is nobody's parent or child. A name in another
+alphabet is compared in its `xn--` form.
+
+**The scheme.** A saved address that says `https://` (or `wss://`) does not
+match a page whose address says `http://`. A saved address with `http://` or
+with no scheme matches both. A login saved from a page keeps that page's
+scheme (`Matching.here`).
+
+An app matches only `androidapp://<its package>`. In a browser only the page
+counts, never the browser's own package.
+
+Among the logins for a site, those saved for exactly the asking host come
+first, and at each step the person's own before one of a shared collection.
+
+**On Android** a page's address is believed only from an app that is a
+browser by package name AND signing certificate (`fill/Fields.kt` `Browsers`;
+since 2026-12-15): the browsers of `assets/passkey_browsers.json` (§17.6) and
+the family's browser, the app `com.eumeter.eubrowser` signed with eusafe's
+own certificate. Any other app is matched by its app id. Of a screen with
+several pages (a page and frames in it), one is filled: the one holding the
+box in focus; with none in focus the only one, else the outermost. Only its
+boxes are filled, and logins are matched against its own scheme and host
+(`LoginRules`, `LoginRulesTest`).
 
 Limits of that rule, pinned in `MatchingHardTest` (the tests named `limit…`)
 and at the end of `BridgeHostileTest.anAllowedBrowserGetsASecretOnlyForTheEntrysOwnSite`:
 
-- `http` and `https`, and every port, are one site;
-- there is no Public Suffix List inside. A site that lends out subdomains and
-  is not on the built-in list is one site: a login saved for `wordpress.com`
+- every port is one site;
+- the list is a snapshot (its date is `Psl.DATE`). A site that lends out
+  subdomains and is not on it is one site: a login saved for `wordpress.com`
   is offered on `anyone.wordpress.com`, and one saved for
   `someone.wordpress.com` on `wordpress.com` (never on
-  `other.wordpress.com`). The same for a country ending the list lacks;
-- a parent matches its subdomains and a subdomain its parent: a login for
-  `login.bank.com` is offered on `bank.com` and the other way round;
-- a name in another alphabet matches only in the form it was saved in (its
-  `xn--` form is not known to be the same name: no match);
-- on Android a page's address is believed only from a list of browser
-  packages by name; the app's signature is not checked.
+  `other.wordpress.com`);
+- a parent matches its subdomains and a subdomain its parent inside one
+  registrable domain: a login for `login.bank.com` is offered on `bank.com`
+  and the other way round. Two subdomains of one site do not match each other;
+- a login saved for `http://` is offered on `https://`.
 
 Passkeys (2026-12-15; §17; docs/EUSAFE.md §14.10). All three need the token
 and eusafe's setting "Make and use passkeys" (`passkeys` in `bridge.json`, on
@@ -674,14 +714,16 @@ has since been done.
    data, about 250 KB) and match on the registrable domain; let an entry say
    "this host only". Until then the built-in list of shared endings is the
    only guard. (2026-12-15: the list is now carried, as a dated snapshot, and
-   PASSKEYS are matched by it, §17.3. Passwords are still matched by §11.)
+   PASSKEYS are matched by it, §17.3.) **Done 2026-12-15 for passwords too**
+   (§11; docs/EUSAFE.md §14.12). Left: the list is a snapshot; an entry
+   cannot yet say "this host only".
 4. **The same login on `http` and `https`, and on a parent or child host**
-   (§11). Change: refuse `http` for an entry saved on `https` unless the
-   person says so once; with the suffix list, stop offering a subdomain's
-   login on its parent.
-5. **Android: browsers known by package name only** (§11). Change: pin each
-   listed browser's signing certificate; a package of that name signed by
-   someone else is then an app, not a browser.
+   (§11). **Changed 2026-12-15:** a login saved for https is not offered on
+   http, and goes there only on a yes in eusafe's own window (§10). A parent
+   and its subdomain still match inside one registrable domain.
+5. ~~**Android: browsers known by package name only**~~ **Changed
+   2026-12-15** (§11): by name and signing certificate. Left: the list has
+   two browsers and the family's; a browser not on it is treated as an app.
 6. **One key for everything, for ever** (§13). Change: a key
    per vault generation, wrapped per device, so a device can be shut out and
    the key changed. A large design. Sharing (§19) has this for a COLLECTION
@@ -695,11 +737,16 @@ has since been done.
    §13). It cannot be made to matter against someone with the file; on the
    phone it could be kept by the keystore (a key that needs the screen lock
    after n failures). Low.
-10. **The bridge believes an allowed browser's word for the page it is on and
-    for "elsewhere"** (§10). That is the model (1Password's too); the browser
-    is eubrowser, ours. A program that steals the browser's token while
-    eusafe is open has the same word. Change, if wanted: eusafe shows its own
-    confirmation for "elsewhere" and for the first fill on a site.
+10. **The bridge believes an allowed browser's word for the page it is on**
+    (§10). That is the model (1Password's too); the browser is eubrowser,
+    ours. A program that steals the browser's token while eusafe is open has
+    the same word. **Changed 2026-12-15** (docs/EUSAFE.md §14.12): "elsewhere"
+    is no longer believed (eusafe's own window asks), a search is bounded,
+    and past 12 different logins in 5 minutes every further one is asked
+    about. Left: such a program can still name a login's own site and be
+    handed that login, up to that bound, and can learn names by searching,
+    eight at a time. Change, if wanted: eusafe's own confirmation for the
+    first fill on each site.
 11. **A device whose private copy is wiped while it has no folder opens an
     empty vault without a word** (the record is there, the lines are not).
     Change: the record keeps how many versions it last held; fewer is said.
@@ -730,9 +777,41 @@ has since been done.
     or a signature that names an origin other than the one it gave, or
     "verified" without the person's proof. Change, if wanted: a yes in
     eusafe's own window for every sign-in, or for the first on each site.
-    The phone's list of browsers pins certificates (which item 5 asks for,
-    for passwords, and is not done there); its two fingerprints are
-    unchecked.
+    The phone's list of browsers pins certificates (as passwords' now does,
+    item 5); its two fingerprints are unchecked.
+
+15. **A vault line is bound to its vault, not to its place** (§3; stated
+    2026-12-15, docs/EUSAFE.md §14.12, not changed). The associated data of a
+    line is `EL1 <keyId>` and nothing else: not the file it is in, not the
+    line before it, not its entry. So somebody who can write the folder (the
+    place it is synced to, another program of this account) and holds NO key
+    can still: put an old line back (it is a valid version; versions are
+    ordered by their own `at`, §6, so this changes what an entry is only
+    together with removing its newer lines); remove lines (item 2: nothing notices when no device
+    that held them is left); copy a line into another device's file (it
+    reads the same: a line says its own `uid`, `dev` and `seq` inside the
+    seal); repeat a line (read once). They cannot make a line, change one, or
+    move a version from one entry to another. What a chained form would cost:
+    associated data `EL2 <keyId> <device> <hash of the device's previous line>`
+    makes removal and reordering inside one device's file detectable by any
+    reader, but it is a new line format (old eusafes and `Recover.java` read
+    such lines as "a later format" until updated), a device's file can then
+    be appended only by a writer that read its last line (today two writers
+    of one device, or a sync conflict copy, simply add lines; chained, the
+    second writer's lines no longer verify and must be re-sealed), the union
+    of two copies of a file (how eusync joins them, §21) stops being a valid
+    file, and a damaged line makes every later line of that file unverifiable
+    rather than only itself. Item 2's sealed head line gets most of the
+    benefit (a reader knows it holds less than was written) without any of
+    that, and is the change recommended.
+16. **Quick unlock on a computer is 8 characters at least, the phone's PIN 6
+    figures** (§8; stated 2026-12-15). They are not the same thing: the
+    phone's PIN releases a key the phone's keystore holds and counts tries;
+    the computer's quick passphrase is all that stands between a copy of
+    `~/.config/eusafe` and the vault key, stretched with Argon2id (64 MiB, 3
+    passes). Eight characters of a person's choosing can be few bits. Change,
+    if wanted: a longer minimum on a computer, or the passphrase's strength
+    said as it is typed.
 
 ## 15. Files kept with entries
 
@@ -1223,6 +1302,12 @@ Neither is listed among the person's entries, exported to CSV or offered for
 filling. A collection is shown and written only while its `share` entry says
 `joined`.
 
+**Only the vault's own lines say these** (2026-12-15, docs/EUSAFE.md §14.12).
+A `person`, a `share`, a site's settings (`site-…`), a held password and the
+breach answers (§16) are read from the vault's own files and from nowhere
+else: never from a collection's lines (§19.5), and from an import only as
+§9 says.
+
 ## 19. A shared collection
 
 ### 19.1 The folder
@@ -1340,7 +1425,10 @@ The JSON is one version of one entry exactly as §5, with two more keys:
 `by`, the writer's ePub (b64u), and `prev`, the hash of the entry line this
 device wrote before this one in this collection (empty for its first).
 `seq` counts this device's versions in this collection. No `files`, no
-`passkeys` (eusafe does not write them here; carried if found).
+`passkeys`: eusafe does not write them here, and a reader takes none from a
+collection's line whatever it says (2026-12-15; until then "carried if
+found"). `uid` is 32 lower-case hex characters, and `kind` is none of
+`person`, `share`, `site`, `breach` or a held password's.
 
 ### 19.5 Reading a collection
 
@@ -1360,8 +1448,11 @@ device wrote before this one in this collection (empty for its first).
    for every object of any valid key line's `closed` with `e` = `by` and
    `until` ≥ that key line's `n`: the line is one of its `heads` for the
    line's `dev`, or is reached from one by following `prev` through lines
-   that themselves count for this object. Everything else is refused and
-   counted, with why.
+   that themselves count for this object; and (2026-12-15) its `uid` and
+   `kind` are a collection's to hold (§19.4): a member cannot write one of
+   the reader's own records (§18.3). Everything else is refused and
+   counted, with why. An entry of a collection whose `uid` the reader's own
+   vault also holds is not shown: the vault's own stands.
 5. The versions become entries as in §6 (the same order, the same rule for
    two versions numbered alike).
 

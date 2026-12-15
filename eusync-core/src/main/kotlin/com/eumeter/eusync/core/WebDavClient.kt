@@ -127,7 +127,7 @@ class WebDavClient(
         val abs = URI(rootRef.trimEnd('/') + "/").resolve(href).toString().trimEnd('/')
         val name = java.net.URLDecoder.decode(abs.substringAfterLast('/'), "UTF-8")
         val sig = cleanSig(etag) ?: "$lastModified:$length"
-        return Endpoint.Entry(abs, name, isDir, if (isDir) null else sig)
+        return Endpoint.Entry(abs, name, isDir, if (isDir) null else sig, if (isDir) null else length.toLongOrNull())
     }
 
     /** Depth-0 stat — the connection probe, and the sig source after a PUT

@@ -525,19 +525,24 @@ export async function openMenu(win, opts) {
     if (s.ok && !s.locked && wanted) made = madeBox(win, panel, { actor, url, host, rules, held: s.held || null, cand: s.candidate || null, logins: r.items, status, can });
   }
 
-  const nodes = [el(doc, "p", "eulock-title", "eusafe · " + (host || ""))];
+  // a login box in a frame of another site than the tab's: the list is for the frame's site, and says whose page it sits in
+  const topHost = hostOf(win.gBrowser.selectedBrowser?.currentURI?.spec || "");
+  const nodes = [el(doc, "p", "eulock-title", "eusafe · " + (host || "") + (actor && topHost && topHost !== host ? " (a frame in " + topHost + ")" : ""))];
   if (made && field.fresh) nodes.push(made);
   if (!r.items.length && !(made && opts.screen)) nodes.push(el(doc, "p", "eulock-note", "No login saved for " + host + "."));
-  for (const item of r.items) nodes.push(row(doc, item, () => fill(win, panel, actor, url, item, false, false)));
+  for (const item of r.items) nodes.push(row(doc, item, () => fill(win, panel, actor, url, item, false)));
   if (made && !field.fresh) nodes.push(made);
   const search = el(doc, "input", "eulock-search");
   search.placeholder = "Another login…";
   const results = el(doc, "div");
   search.oninput = async () => {
     const q = search.value.trim();
-    if (!q) return results.replaceChildren();
+    // eusafe answers a search of two characters or more, with a few names, and only so many a minute (docs/EUSAFE.md §14.12)
+    if (q.length < 2) return results.replaceChildren();
     const s = await Agent.ask({ op: "search", url, query: q });
-    results.replaceChildren(...(s.items || []).map(it => row(doc, it, () => fill(win, panel, actor, url, it, !it.matches, true))));
+    if (search.value.trim() !== q) return undefined;
+    if (!s.ok) return results.replaceChildren(el(doc, "p", "eulock-note eulock-quiet", s.error === "slow-down" ? "Too many searches at once. Wait a moment and type again." : "eusafe said: " + s.error));
+    results.replaceChildren(...(s.items || []).map(it => row(doc, it, () => fill(win, panel, actor, url, it, !it.matches))));
   };
   // under a box, by itself: only with something to offer (a saved login, a held password, a suggestion)
   if (!opts.screen || r.items.length || (made && made.childNodes.length)) {
@@ -616,16 +621,25 @@ function madeBox(win, panel, ctx) {
   /** eusafe holds it FIRST; only then does the page (or the clipboard) get it, and the offer to save comes right then. */
   const use = async copy => {
     const c = st.cand;
+    // (nothing is held for a fill that has nowhere to go)
+    if (!copy) { const t = await targetFor(win, ctx.actor, ctx.url); if (!t.actor) { st.error = t.refused; return draw(); } }
     const h = await Agent.ask({ op: "hold", url: ctx.url, id: c.id, copied: !!copy });
     if (!h.ok || h.locked || !h.held) { st.error = failed(h); return draw(); }
-    const target = ctx.actor || (await findLoginFrame(win));
-    let user = "";
+    let sent = { actor: ctx.actor, user: "" };
     if (copy) copySecret(c.password);
-    else if (target) {
-      try { user = (await target.sendQuery("EulockFill:Made", { password: c.password }))?.user || ""; } catch (e) { console.error("eusafe: fill failed", e); }
-    }
+    else { sent = await send(c.password); if (!sent) return undefined; }
     panel.hidePopup();
-    offerKeep(win, target, ctx.url, h.held, h.logins || ctx.logins, user, ctx.status);
+    offerKeep(win, sent.actor, ctx.url, h.held, h.logins || ctx.logins, sent.user, ctx.status);
+    return undefined;
+  };
+
+  /** The password into the frame it was made for, checked at this moment ([targetFor]); null and the reason shown when that frame is not there. */
+  const send = async password => {
+    const t = await targetFor(win, ctx.actor, ctx.url);
+    if (!t.actor) { st.error = t.refused; draw(); return null; }
+    let user = "";
+    try { user = (await t.actor.sendQuery("EulockFill:Made", { password }))?.user || ""; } catch (e) { console.error("eusafe: fill failed", e); }
+    return { actor: t.actor, user };
   };
 
   /** The held password itself, asked of eusafe when the person asks for it. */
@@ -696,13 +710,10 @@ function madeBox(win, panel, ctx) {
         button("Fill again", "again", async () => {
           const pw = await heldPassword();
           if (pw == null) return;
-          const target = ctx.actor || (await findLoginFrame(win));
-          let user = "";
-          if (target) {
-            try { user = (await target.sendQuery("EulockFill:Made", { password: pw }))?.user || ""; } catch (e) { console.error("eusafe: fill failed", e); }
-          }
+          const sent = await send(pw);
+          if (!sent) return;
           panel.hidePopup();
-          offerKeep(win, target, ctx.url, h, ctx.logins, user, ctx.status);
+          offerKeep(win, sent.actor, ctx.url, h, ctx.logins, sent.user, ctx.status);
         }),
         button(st.shown == null ? "Show" : "Hide", "show", async () => {
           st.shown = st.shown == null ? await heldPassword() : null;
@@ -769,7 +780,8 @@ async function offerKeep(win, actor, url, held, logins, user, status) {
   const old = box.getNotificationWithValue(KEEP_BAR);
   if (old) box.removeNotification(old);
   // a login already saved for this site: its password may be what is being changed
-  const list = Array.isArray(logins) ? logins : [];
+  // (one that is shared with other people is never updated from a bar: the password would reach them. In eusafe, knowingly.)
+  const list = (Array.isArray(logins) ? logins : []).filter(l => typeof l.shared !== "string");
   // (a username typed here that no saved login has is a new account, never an update)
   const into = user ? list.find(l => l.user === user) || null : list.length === 1 ? list[0] : null;
   const yes = intoId => () => { keepHeld(actor, url, held, user, intoId); return false; };
@@ -784,38 +796,89 @@ async function offerKeep(win, actor, url, held, logins, user, status) {
 
 function row(doc, item, onClick) {
   const b = el(doc, "button", "eulock-row");
-  b.append(el(doc, "span", "eulock-name", item.title), el(doc, "span", "eulock-user", item.user || ""));
+  // an entry of a shared collection says so, and with whom (eusafe's words: the names this person gave them)
+  const shared = typeof item.shared === "string" ? "shared" + (item.shared ? " with " + item.shared.slice(0, 80) : "") : "";
+  if (shared) b.setAttribute("data-shared", "1");
+  b.append(el(doc, "span", "eulock-name", item.title), el(doc, "span", "eulock-user", [item.user || "", shared].filter(Boolean).join(" · ")));
   b.onclick = onClick;
   return b;
 }
 
-async function fill(win, panel, actor, url, item, elsewhere, fromSearch) {
-  let remember = false;
-  if (elsewhere) {
-    const host = hostOf(url);
-    const check = { value: true };
-    const ok = Services.prompt.confirmCheck(win, "Fill it here?",
-      "\"" + item.title + "\" isn't saved for " + host + ". If you didn't expect to sign in to " + host +
-      ", stop: a look-alike page is how passwords get stolen.", "Offer it for " + host + " from now on", check);
-    if (!ok) return;
-    remember = check.value;
+/**
+ * The person picked [item] in the list made for [url]. A login saved for this site goes at once. One that is
+ * NOT saved for it ([elsewhere]: picked from "Another login…", or saved for https where this page is http) is
+ * asked about in EUSAFE'S OWN WINDOW, which names the entry and this site and which no page and no browser
+ * can draw or answer (docs/EUSAFE.md §14.12): this module only says that eusafe is asking, and waits.
+ */
+async function fill(win, panel, actor, url, item, elsewhere) {
+  const say = text => panel.firstChild.replaceChildren(el(win.document, "p", "eulock-note", text));
+  // where it would go, before eusafe is asked for anything
+  let t = await targetFor(win, actor, url);
+  if (!t.actor) return say(t.refused);
+  if (elsewhere) say("\u201c" + item.title + "\u201d is not saved for " + hostOf(url) + ". eusafe asks you in its own window whether to fill it here.");
+  const s = await Agent.ask({ op: "secret", url, id: item.id, elsewhere }, elsewhere ? ASK_MS : 10000);
+  if (!s.ok || s.locked) {
+    return say(s.locked ? "eusafe is locked. Unlock it and try again." : s.error === "declined" ? "Not filled." :
+      s.error === "busy" ? "eusafe is already asking you something in its window. Answer that first." :
+      s.error === "confirm-in-eusafe" ? "eusafe did not ask in time. Nothing was filled." : "eusafe said: " + s.error);
   }
-  const s = await Agent.ask({ op: "secret", url, id: item.id, elsewhere, remember });
-  if (!s.ok) { panel.firstChild.replaceChildren(el(win.document, "p", "eulock-note", "eusafe said: " + s.error)); return; }
-  const target = actor || (await findLoginFrame(win));
-  if (target) {
-    try { await target.sendQuery("EulockFill:Fill", { user: s.user, password: s.password, totp: s.totp }); } catch (e) { console.error("eusafe: fill failed", e); }
-  }
+  // …and again now: eusafe's answer took time (its window may have asked), and the frame may have gone elsewhere since
+  t = await targetFor(win, t.actor, url);
+  if (!t.actor) return say(t.refused);
+  try { await t.actor.sendQuery("EulockFill:Fill", { user: s.user, password: s.password, totp: s.totp }); } catch (e) { console.error("eusafe: fill failed", e); }
   panel.hidePopup();
+  return undefined;
 }
 
-/** The frame in the selected tab that has login boxes (the focused one first). */
-async function findLoginFrame(win) {
+/** How long eusafe's own window may take to be answered (ms): a little over the two minutes it gives the person. */
+const ASK_MS = 130000;
+
+/** scheme://host:port of an address, as the browser writes it; "" for one that has none. */
+function originOf(url) { try { return Services.io.newURI(url).prePath; } catch (e) { return ""; } }
+
+/** The origin of the document a frame shows NOW, by the browser's own word (its principal); "" when that frame's document has gone. */
+function frameOrigin(actor) {
+  try {
+    const bc = actor.browsingContext, wg = actor.manager;
+    if (!bc || !wg || bc.currentWindowGlobal !== wg) return "";
+    return wg.documentPrincipal?.originNoSuffix || "";
+  } catch (e) { return ""; }
+}
+
+/**
+ * THE FRAME THAT GETS A LOGIN, DECIDED AT THE MOMENT OF SENDING (docs/EUSAFE.md §14.12). A list is made for one
+ * address ([url]: the frame's whose box the person is in, or the tab's when the page had no login box). What
+ * the person picks in it may go only into a document of THAT origin (scheme, host and port), read from the
+ * frame's own principal right before it is sent: never into "whichever frame has a login box now". A frame that
+ * went elsewhere since the list was made, a tab the person left, a login form another site put into a frame
+ * meanwhile: nothing is filled, and the list says so.
+ * Returns { actor } or { refused: the words }.
+ */
+export async function targetFor(win, actor, url) {
+  const want = originOf(url), host = hostOf(url) || "this page";
+  if (!want) return { refused: "Nothing to fill on this page." };
+  const t = actor || (await findLoginFrame(win, want));
+  if (!t) {
+    // no login box of that site: is there one of another site, in a frame? Then say whose.
+    const other = await findLoginFrame(win);
+    const whose = other ? hostOf(frameOrigin(other)) : null;
+    return { refused: whose && whose !== host
+      ? "The login box on this page belongs to another site (" + whose + "), not to " + host + ". Nothing was filled."
+      : "No login box of " + host + " on this page. Nothing was filled." };
+  }
+  const at = frameOrigin(t);
+  if (at !== want) return { refused: "The page changed: the login box is no longer " + host + "\u2019s. Nothing was filled." };
+  return { actor: t };
+}
+
+/** The frame in the selected tab that has login boxes (the focused one first). With [origin]: only a frame whose document is of that origin. */
+async function findLoginFrame(win, origin) {
   const top = win.gBrowser.selectedBrowser.browsingContext;
   let best = null;
   for (const bc of top.getAllBrowsingContextsInSubtree()) {
     const actor = bc.currentWindowGlobal?.getActor?.("EulockFill");
     if (!actor) continue;
+    if (origin && frameOrigin(actor) !== origin) continue;
     try {
       const r = await actor.sendQuery("EulockFill:Find");
       if (r?.fields && (!best || r.focused)) { best = actor; if (r.focused) break; }
@@ -1199,17 +1262,21 @@ export async function onSubmitted(actor, data) {
   // This bar asks the same of the same password, now with the username: it takes the place of the one shown at the fill.
   const earlier = box.getNotificationWithValue(KEEP_BAR);
   if (earlier) box.removeNotification(earlier);
-  const label = c.update ? "Update the password of \"" + c.update + "\" in eusafe?" : "Save your login for " + host + " to eusafe?";
-  const bar = await box.appendNotification("eubrowser-eulock-save", { label, priority: box.PRIORITY_INFO_MEDIUM }, [
-    {
-      label: c.update ? "Update" : "Save",
-      callback: () => {
-        Agent.ask({ op: "save", url, user: data.user, password: data.password, title: host });
-        return false;
-      },
-    },
-    { label: "Not now", callback: () => false },
-  ]);
+  // eusafe has this site and name only as an entry SHARED with other people (docs/EUSAFE.md §14.12): what is typed
+  // here would reach them. So the bar says it is shared and with whom, and its first answer keeps the password the person's own.
+  const shared = typeof c.shared === "string" && typeof c.id === "string" ? c : null;
+  const withWhom = shared && typeof shared.with === "string" && shared.with ? shared.with.slice(0, 80) : "";
+  const label = shared
+    ? "\u201c" + shared.shared.slice(0, 80) + "\u201d in eusafe is shared" + (withWhom ? " with " + withWhom : "") + ": updating it gives " + (withWhom || "everyone it is shared with") +
+      " this password. Save your login for " + host + " as your own?"
+    : c.update ? "Update the password of \"" + c.update + "\" in eusafe?" : "Save your login for " + host + " to eusafe?";
+  const save = extra => () => {
+    Agent.ask(Object.assign({ op: "save", url, user: data.user, password: data.password, title: host }, extra));
+    return false;
+  };
+  const bar = await box.appendNotification("eubrowser-eulock-save", { label, priority: box.PRIORITY_INFO_MEDIUM }, shared
+    ? [{ label: "Save as my own", callback: save({}) }, { label: "Update the shared one", callback: save({ shared: shared.id }) }, { label: "Not now", callback: () => false }]
+    : [{ label: c.update ? "Update" : "Save", callback: save({}) }, { label: "Not now", callback: () => false }]);
   // Signing in moves to the next page, and a bar normally goes with the page
   // it was shown on: keep it through the sign-in's page changes.
   if (bar) bar.persistence = 3;

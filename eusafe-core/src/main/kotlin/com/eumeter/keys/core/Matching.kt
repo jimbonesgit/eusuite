@@ -5,8 +5,13 @@ package com.eumeter.keys.core
  * purpose — a wrong match hands a password to the wrong place:
  *
  *  - a web page matches an entry whose address has the same host, or where one
- *    host is a subdomain of the other (login.bank.com ↔ bank.com); the shorter
- *    host must have at least two labels, so "com" or "co.uk" never match;
+ *    host is a subdomain of the other (login.bank.com ↔ bank.com) AND both are
+ *    of one registrable domain by the Public Suffix List eusafe carries
+ *    ([Psl]; 2026-12-15, docs/EUSAFE.md §14.12): "co.uk", "github.io" or
+ *    "workers.dev" is nobody's parent, and a page at such an ending itself is
+ *    no site's parent or child;
+ *  - a login saved for an https address is not offered on an http page (the
+ *    other way round is, and so is a login whose address names no scheme);
  *  - a number address (192.168.0.1) matches only itself;
  *  - an app matches an entry carrying "androidapp://<its package>";
  *  - in a browser only the page counts, never the browser's own package.
@@ -22,12 +27,17 @@ object Matching {
     /** One saved address against the asking page (if any) or app. */
     fun matchesUrl(url: String, webDomain: String?, packageName: String?): Boolean {
         val domain = webDomain?.let { Import.hostOf(it) }
-        if (domain != null) return Import.hostOf(url)?.let { sameSite(it, domain) } == true
+        if (domain != null) return Import.hostOf(url)?.let { sameSite(it, domain) } == true && !(schemeOf(url) == "https" && schemeOf(webDomain) == "http")
         // A page whose address gives no host eusafe can match by ("localhost", an address in brackets): nothing
         // matches. It never falls through to the browser's own app id: in a browser only the page counts.
         if (!webDomain.isNullOrBlank()) return false
         val pkg = packageName?.takeIf { it.isNotBlank() } ?: return false
         return url.trim().equals(appRef(pkg), ignoreCase = true)
+    }
+
+    /** "https" or "http" when the address says so (a page's address does; a bare host does not); null otherwise. */
+    fun schemeOf(address: String): String? = address.trim().lowercase().let { a ->
+        when { a.startsWith("https://") || a.startsWith("wss://") -> "https"; a.startsWith("http://") || a.startsWith("ws://") -> "http"; else -> null }
     }
 
     fun sameSite(a: String, b: String): Boolean {
@@ -36,29 +46,41 @@ object Matching {
         // A number address is one machine, never a family of names: "0.1" is no parent of "192.168.0.1".
         if (isNumbers(x) || isNumbers(y)) return false
         val (shorter, longer) = if (x.length <= y.length) x to y else y to x
-        return shorter.count { it == '.' } >= 1 && !TWO_LEVEL_SUFFIX.contains(shorter) && longer.endsWith(".$shorter")
+        if (!longer.endsWith(".$shorter")) return false
+        // A parent and its subdomain, and only within ONE registrable domain: an ending anyone can register under
+        // has no registrable domain itself (null), and so is never a site's parent.
+        val r = registrable(shorter) ?: return false
+        return r == registrable(longer)
     }
 
     private fun isNumbers(h: String) = h.all { it.isDigit() || it == '.' }
 
-    /** The logins for this site/app first, then every other login (for "pick another"). Never another kind, never an archived one. */
-    fun split(state: VaultState, webDomain: String?, packageName: String?): Pair<List<EntryHistory>, List<EntryHistory>> =
-        state.logins.partition { matches(it.current, webDomain, packageName) }
+    /** The registrable domain of [host] by the list eusafe carries; a name in another alphabet in its `xn--` form first. */
+    private fun registrable(host: String): String? {
+        val h = if (Psl.isName(host)) host else runCatching { java.net.IDN.toASCII(host, java.net.IDN.ALLOW_UNASSIGNED).lowercase() }.getOrNull()?.takeIf { Psl.isName(it) } ?: return null
+        return Psl.registrable(h)
+    }
 
-    /** The address an entry saved here carries: "https://<host>" for a page, else the app's reference. */
+    /**
+     * The logins for this site/app first, then every other login (for "pick another"). Never another kind, never
+     * an archived one. Among those for the site: the ones saved for exactly this host before a parent's or a
+     * subdomain's, and at each step the person's own before a shared one (EUSAFE.md §14.12).
+     */
+    fun split(state: VaultState, webDomain: String?, packageName: String?): Pair<List<EntryHistory>, List<EntryHistory>> {
+        val (yes, no) = state.logins.partition { matches(it.current, webDomain, packageName) }
+        val host = webDomain?.let { Import.hostOf(it) }?.removePrefix("www.")
+        fun exact(h: EntryHistory) = host == null || h.current.urls.any { u -> Import.hostOf(u)?.removePrefix("www.") == host }
+        return yes.sortedWith(compareBy({ if (exact(it)) 0 else 1 }, { if (it.share == null) 0 else 1 })) to no
+    }
+
+    /**
+     * The address an entry saved here carries: "https://<host>" for a page ("http://<host>" where the page's own
+     * address says http: saved as https it would never be offered on that page again), else the app's reference.
+     */
     fun here(webDomain: String?, packageName: String?): String? =
-        webDomain?.let { Import.hostOf(it) }?.let { "https://$it" } ?: packageName?.takeIf { it.isNotBlank() }?.let { appRef(it) }
+        webDomain?.let { Import.hostOf(it) }?.let { (if (schemeOf(webDomain) == "http") "http" else "https") + "://$it" } ?: packageName?.takeIf { it.isNotBlank() }?.let { appRef(it) }
 
     /** What to show the person as "where this is": the page's host, or the app. */
     fun label(webDomain: String?, packageName: String?): String =
         webDomain?.let { Import.hostOf(it) } ?: packageName.orEmpty()
-
-    /** The common two-label public suffixes, so "example.co.uk" never matches "other.co.uk" via "co.uk". */
-    private val TWO_LEVEL_SUFFIX = setOf(
-        "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk",
-        "com.au", "net.au", "org.au", "edu.au", "gov.au", "co.nz", "org.nz", "net.nz",
-        "co.jp", "ne.jp", "or.jp", "co.za", "com.br", "com.mx", "com.ar", "com.tr", "com.cn", "com.hk",
-        "com.sg", "com.my", "co.in", "co.kr", "co.il", "com.ua", "co.id", "com.ph", "github.io", "gitlab.io",
-        "blogspot.com", "herokuapp.com", "netlify.app", "vercel.app", "pages.dev", "web.app", "firebaseapp.com",
-    )
 }

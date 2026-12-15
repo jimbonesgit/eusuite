@@ -2862,3 +2862,172 @@ drive the model calls the buttons make.
 **Small things.** The vault folder's README names `shared/`. The Recovery
 page warns when a line of a vault kept with eusync is too long for a phone's
 door.
+
+
+### 14.12 The first fresh-reader pass, 2026-12-15
+
+Somebody who had not written any of eusafe read it as of `ce6009b8` and
+listed what a person in a shared collection, a hostile page, a program
+holding the browser's token, or a file could do. Each finding below was
+first confirmed by reading and by a test that failed because of it, then
+the CLASS was closed (every reader of that kind, not the one named), and the
+test passes. Where a finding was not as stated, that is said. The bytes and
+rules that changed are in docs/EUSAFE_FORMAT.md (§9, §10, §11, §14, §18.3,
+§19.4, §19.5).
+
+**1. A member of a collection could write the vault owner's own records
+(high). Confirmed.** A collection's lines were read into the same list as
+the vault's own, and nothing that read eusafe's own records (the people and
+whether they are checked, what the vault says of each collection, a site's
+password settings and held password, the breach answers, passkeys, files)
+asked whether an entry was the vault's own. A member could write a line
+with `kind: person` and `Checked: words …` (a checked person the owner never
+met, or themselves under another name), `share-<id>` with `State: joined`
+(answering for the owner about another collection), `site-…` or a held
+password for a site, the breach answers, or a login whose line carried a
+passkey or a file. One sub-claim was false: a shared line with the SAME id
+as a vault entry never stood in front of it (`readLocal` already let the
+vault win); what did work was any id the vault had not used.
+*Fix, three layers.* (a) The reader refuses: a collection may hold only
+entries with an id of 32 lower-case hex characters and none of eusafe's own
+kinds (`person`, `share`, `site`, `breach`, a held password); such a line is
+counted and said ("not an entry a collection may hold"), `Sharing.mayBeShared`.
+(b) The vault reads its own records only from its own lines: `VaultState.own`,
+and `people`, `shareState`, `sites`, `made`, `Breach.Stored`, `SiteMemory`,
+`Passkeys.home` and the session's writers go through it. (c) A shared entry
+brings no passkey and no file whatever its line says (`EntryHistory.passkeySet`
+and `fileSet` are empty for it). *Tests:* `FreshReaderTest` (the six
+`aMember…`/`aShared…` tests; five failed before).
+`recovery/Recover.java` prints the vault's own lines and each collection
+apart, and takes no trust from either: unchanged.
+
+**2. A member could collect the owner's real password through "Update …?"
+(high). Confirmed.** A sign-in was matched against every login for the
+site, shared ones included, and the bar named only a title: a member who
+put a login for `bank.example` with the owner's user name into a collection
+got "Update the password of "Bank"?" shown to the owner, and one click sent
+the owner's real password into the shared entry.
+*Fix.* What is typed on a page never goes into a shared entry unless the
+person says so knowingly (`Made.onSubmit`, `Made.save(intoShared)`,
+`Made.keep`). The person's own login for the site and name always wins. If
+only a shared one matches, the answer is `Submit.Shared`: the bar (desktop)
+and the sheet (phone) say that the entry is shared and WITH WHOM, the first
+button is "Save as my own", and "Update the shared one" is the second. The
+bridge says it (`check` answers `shared`, `with`, `id`; `save` takes
+`shared` back), every list row of a shared login says "shared with …" on
+both hosts, and the offer to save a made password never names a shared
+login. *Tests:* `FreshReaderTest.aSignInIsNeverSavedIntoASharedEntryWithoutBeingAsked`,
+`…herOwnLoginWinsOverASharedOneOfTheSameSiteAndName` (both failed before).
+The bridge's and the bars' part is compiled and read, not driven by a test.
+
+**3. The phone took the site from any frame and filled every frame's boxes
+(high). Confirmed.** `FormParser` kept the LAST web domain in the tree as
+"the site" and collected the login boxes of all frames into one fill: an
+advertiser's frame could name the site, or receive a password meant for the
+page around it. *Fix* (`LoginRules`, on plain values): every box belongs to
+the page or frame nearest around it; ONE place is filled (the one the
+person's box is in; with none in focus the only one, else the page itself,
+never a frame); logins are matched against that place's own address with
+its scheme; a frame of another site than its page is said on the sheet and
+asked about before any fill ("Fill into this part of the page?", the safe
+answer prominent). *Tests:* `LoginRulesTest` (7 of its 8 frame tests failed on the old rule,
+transplanted unchanged into `LoginRules.pick` to prove it).
+
+**4. Desktop: the frame that got the login was not tied to the address the
+list was made for (medium). Confirmed, narrower than stated.** With a frame
+in hand the actor dies with its document, so a navigated frame got nothing.
+The hole was the other path: a list made for the tab's address (no login
+box on the page) was filled into "whichever frame has a login box now",
+which a page can add, from another site, while the list is open.
+*Fix* (`EulockFill.targetFor`): at the moment of sending, the frame's own
+principal must be of the origin (scheme, host, port) the list was made for,
+for a login, a made password and "Fill again" alike; otherwise nothing is
+filled and the list says why. A list for a frame of another site names it
+("a frame in …"). *Test:* `eulock_fill_test.py`, the `frames` case (a page
+that puts another site's login form into a frame under the open list; the
+control is a frame of its own site, which is filled).
+
+**5. A paired program could read every login (medium). Confirmed.**
+`search` with an empty question listed everything, and `secret` with
+`"elsewhere": true` returned any password on the browser's word.
+*Fix.* A login that is not saved for the asking site, or is saved for https
+and asked for on http, goes out only on the person's yes IN EUSAFE'S OWN
+WINDOW, which names the entry, what it is saved for and the asking site
+(`LockModel.FillAsk`, `FillAskDialog`); the browser's `remember` is not
+read, the tick is in eusafe's window. A matching fill stays one click.
+`search` needs two characters, answers eight rows and sixty times a minute.
+More than twelve different logins in five minutes: each further one is
+asked about in eusafe's window too (the browser alone says which site it is
+on, so this bound is what stands against a program naming each login's own
+site). The question "Let … fill your logins?" now shows which program is at
+the other end of the socket as the kernel says it (file and process number,
+read with `ss`), and says that the name is only what the program calls
+itself. *Tests:* `BridgeHostileTest.aLoginOfAnotherSiteIsGivenOnlyOnAYesInEusafesOwnWindow`,
+`…searchingAndReadingManyLoginsAreBounded`, `…theQuestionToAllowABrowserSaysWhichProgramIsAsking`;
+the old test that pinned "an allowed browser is believed" is gone.
+What is NOT closed, by the model: a program running as the person that
+holds the browser's token can still ask for a login of a site by naming
+that site, up to the bound; and any program running as the person can read
+the browser's profile. The pairing question cannot tell eubrowser from
+another program started from eubrowser's own file.
+
+**6. Matching ignored the scheme and used a hand list (medium/low).
+Confirmed.** *Fix:* the Public Suffix List eusafe already carried for
+passkeys decides every site match (`Matching.sameSite`); a parent and its
+subdomain match only inside one registrable domain; a login saved for https
+is not offered on http (the other way round is; only through finding 5's
+question); the logins saved for exactly this host come first, the person's
+own before shared ones. *Tests:* `FreshReaderTest.aLoginSavedForHttpsIsNotOfferedOnHttp`,
+`…sitesAreToldApartByThePublicSuffixListEusafeCarries`, `MatchingHardTest`
+(its oracle is now the list). Limits kept and pinned: every port is one
+site; a host that lends out subdomains and is not on the list
+(`wordpress.com`) is one site; two sibling subdomains still do not match
+each other (stricter than "same registrable domain").
+
+**7. A file named eusafe's own records and was believed (medium/low).
+Confirmed.** An "eusafe export" could carry `person` entries marked checked,
+`share-…` entries saying joined, and the breach answers. *Fix*
+(`VaultSession.screened`): a file brings entries, never trust. A person is
+taken only as the person their keys are and arrives NOT checked (one this
+vault already keeps is left exactly as this vault has them, so the owner's
+own export back into their own vault changes nothing); what a file says of a
+collection or of the breach check is not taken; the look before the yes
+says each of these in words, and marks an item that would go over an entry
+of the person's own that no import brought. *Tests:*
+`FreshReaderTest.anExportBroughtIn…`, `…herOwnExportBroughtBack…`.
+
+**8. Lower.** (a) *A vault line's associated data is only `EL1 <keyId>`.*
+Not changed: it is the format. Stated in docs/EUSAFE_FORMAT.md §14 item 15
+with what a chained form would cost. (b) *Quick unlock on a computer takes 8
+characters, the phone's PIN 6.* Documented there (item 16); the two are not
+the same thing (the phone's is held by the keystore and counted). (c) *The
+phone believed a browser by its package name.* Confirmed. Now by name AND
+signing certificate, the passkey path's check (`Browsers.believed`,
+`assets/passkey_browsers.json`, the family's browser by eusafe's own
+certificate). An app under a browser's name, and a browser that is not on
+that list, is an app: matched by its app id, "Another login" still there,
+and the sheet says why. `LoginRulesTest.anAppWithABrowsersName…`. (d) *What a
+room carried for eusafe was unbounded.* Confirmed. `PeoplePass` now brings
+in at most 256 collections a room, 256 files a collection, 8 MB a file and
+32 MB of new files a collection a pass; the rest stays where it is, nothing
+is deleted, and the room's history says so. `SuitePassTest.whatARoomBringsInForEusafeIsBounded`.
+
+**Suspected, looked at.** *The fill suggestion's intent is mutable and its
+extras named the site.* Android keeps the creator's extras when it fills an
+intent in, and only the system sends this one, so no way to change them was
+found; all the same nothing the sheet decides by is read from the intent any
+more: it carries a number, and the boxes and the site stay in eusafe's own
+process (`FillStash`, as `SaveStash` always did). If eusafe was closed
+meanwhile the sheet says so and nothing is offered. *Opening a file kept
+with an entry.* The desktop's opener runs a `.desktop` file or a script on
+some desktops. `OpenedFiles.runs` now refuses anything that is a program or
+a launcher by its name or its first bytes, in words, before any opener is
+started; "Save a copy" is unchanged. `OpenedFilesTest`.
+
+**What a person will notice.** On a computer, picking a login that is not
+saved for the page is confirmed in eusafe's window instead of the browser's.
+A login saved for https is no longer offered on the same site's http page.
+On the phone, browsers other than Chrome, Firefox and eubrowser are no
+longer believed for which page asks: there the login is picked under
+"Another login", with a line that says why. A person brought in by a file
+must be checked again.

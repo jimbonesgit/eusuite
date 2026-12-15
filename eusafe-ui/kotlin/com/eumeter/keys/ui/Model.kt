@@ -1340,9 +1340,27 @@ class LockModel(
     /** Why eusafe was brought forward ("eubrowser asks to fill … — unlock"); shown on the lock screen. */
     var attention by mutableStateOf<String?>(null)
 
-    /** A browser asking to be allowed to fill; the screen answers [answer]. */
-    class PairAsk(val name: String, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>)
+    /**
+     * A browser asking to be allowed to fill; the screen answers [answer]. [name] is what the program calls itself,
+     * which any program can do. [program] is which program is at the other end, as the computer says it (its file
+     * and process number: the program cannot choose those); null where that could not be told.
+     */
+    class PairAsk(val name: String, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>, val program: String? = null)
     var pairAsk by mutableStateOf<PairAsk?>(null)
+
+    /**
+     * A browser asking for a login the asking site has no claim to (docs/EUSAFE.md §14.12): one saved for another
+     * site ([elsewhere]), one saved for https asked for on the site's http page ([plain]), or one more after many
+     * within a short time ([many]). Asked in eusafe's own window, which no page and no browser can draw or answer.
+     * [title] and [user] name the entry; [site] is the asking page's scheme and host; [savedFor] the hosts it is
+     * saved for; [shared]: with whom it is shared, null when it is the person's own. [remember] is the person's
+     * tick "offer it there from now on" (only offered where [mayRemember]).
+     */
+    class FillAsk(val from: String, val title: String, val user: String, val site: String, val savedFor: List<String>, val elsewhere: Boolean, val plain: Boolean,
+        val many: Boolean, val mayRemember: Boolean, val shared: String?, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>) {
+        @Volatile var remember: Boolean = false
+    }
+    var fillAsk by mutableStateOf<FillAsk?>(null)
 
     /**
      * A site asking for a passkey to be made, or for a sign-in it wants the person checked for (docs/EUSAFE.md §14.10).

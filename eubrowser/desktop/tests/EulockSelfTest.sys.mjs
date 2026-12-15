@@ -82,6 +82,7 @@ async function run(win, url) {
   await sleep(1500);
   save?.click();
   await sleep(1500);
+  try { await frames(win, url.replace(/login$/, "outer"), out); } catch (e) { out.framesError = String(e) + "\n" + (e.stack || ""); }
   try { await suggested(win, url.replace(/login$/, "signup"), out); } catch (e) { out.suggestError = String(e) + "\n" + (e.stack || ""); }
   if (Services.env.get("EULOCK_SELFTEST_FORMS")) {
     try { await forms(win, JSON.parse(Services.env.get("EULOCK_SELFTEST_FORMS")), out); } catch (e) { out.formsError = String(e) + "\n" + (e.stack || ""); }
@@ -138,6 +139,38 @@ async function standing(out) {
   p.setBoolPref("eubrowser.eulock.fill", false);
   await waitFor("back after switching off", () => !p.prefHasUserValue("eubrowser.eulock.stoodDown"));
   out.ownOff = own();
+}
+
+/**
+ * THE FRAME THAT GETS A LOGIN (docs/EUSAFE.md §14.12, finding 4). A page with no login box gets its list, made
+ * for the page's own address. Then the page puts a login form into a frame: one of another site must get nothing
+ * and the list must say so; one of the page's own site is filled as before.
+ */
+async function frames(win, url, out) {
+  const doc = win.document;
+  const panel = () => doc.getElementById("eubrowser-eulock-panel");
+  const sys = Services.scriptSecurityManager.getSystemPrincipal();
+  for (const [key, hash] of [["frameOther", "#other"], ["frameSame", "#same"]]) {
+    panel()?.hidePopup();
+    const tab = win.gBrowser.addTab(url, { triggeringPrincipal: sys });
+    win.gBrowser.selectedTab = tab;
+    const browser = tab.linkedBrowser;
+    await waitFor("outer page", () => browser.contentTitle === "ready");
+    await openMenu(win, {});
+    await waitFor("menu for the page", () => panel()?.state === "open" && panel().querySelector(".eulock-row"));
+    const rows = [...panel().querySelectorAll(".eulock-row")];
+    const o = (out[key] = { rows: rows.map(b => b.textContent) });
+    // the page changes under the open list: a login form comes into a frame
+    browser.fixupAndLoadURIString(url + hash, { triggeringPrincipal: sys });
+    o.framed = await waitFor("the frame", () => browser.contentTitle === "framed" && browser.browsingContext.children.length === 1, 8000).then(() => true, () => false);
+    await sleep(500);
+    rows[0].click();
+    await waitFor("the fill or its refusal", () => browser.contentTitle.startsWith("framefilled") || /Nothing was filled/.test(panel()?.textContent || ""), 5000).catch(() => {});
+    await sleep(500);
+    o.title = browser.contentTitle;
+    o.said = panel()?.querySelector(".eulock-note")?.textContent || "";
+    win.gBrowser.removeTab(tab);
+  }
 }
 
 function barText(bar) { return bar.messageText?.textContent || bar.label || String(bar.getAttribute("label") || ""); }

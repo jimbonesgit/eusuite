@@ -169,7 +169,7 @@ object Breach {
 
             /** What the vault holds, or null when nothing was ever kept (or what is there cannot be read as it). */
             fun read(state: VaultState): Stored? {
-                val v = state.entry(UID)?.takeIf { !it.deleted }?.current?.takeIf { it.kind == KIND } ?: return null
+                val v = state.own(UID)?.takeIf { !it.deleted }?.current?.takeIf { it.kind == KIND } ?: return null
                 val salt = unhex(v.field(SALT))?.takeIf { it.size == 16 } ?: return null
                 val out = LinkedHashMap<String, Result>()
                 var i = 0

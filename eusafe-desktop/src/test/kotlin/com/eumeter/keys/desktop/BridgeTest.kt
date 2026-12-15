@@ -83,7 +83,9 @@ class BridgeTest {
         assertEquals("bank-pw", secret.getString("password"))
         // The same login asked for by another site: refused unless chosen knowingly.
         assertEquals("not-for-this-site", ask(req("secret", "https://bank.example.com.evil.net").put("id", id)).getString("error"))
-        val knowingly = ask(req("secret", "https://new-bank.example.net").put("id", id).put("elsewhere", true).put("remember", true))
+        // …and then only on the person's yes in eusafe's own window (here the "person" says yes, and ticks "from now on")
+        Thread { waitFor("eusafe's own question") { model.fillAsk != null }; model.fillAsk!!.let { it.remember = true; it.answer.complete(true) } }.start()
+        val knowingly = ask(req("secret", "https://new-bank.example.net").put("id", id).put("elsewhere", true))
         assertEquals("bank-pw", knowingly.getString("password"))
         waitFor("remembered") { model.vault.entry(id)!!.current.urls.contains("https://new-bank.example.net") }
 

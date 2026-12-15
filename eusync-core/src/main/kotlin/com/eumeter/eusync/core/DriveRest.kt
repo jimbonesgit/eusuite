@@ -169,6 +169,8 @@ class DriveRest(
         val name: String,
         val isFolder: Boolean,
         val md5: String?,
+        /** Bytes, where a listing asked for it and Drive said it (it says none for a folder or a Google document). */
+        val size: Long? = null,
     )
 
     fun listChildren(folderId: String): List<RemoteFile> {
@@ -176,7 +178,7 @@ class DriveRest(
         var pageToken: String? = null
         do {
             val q = enc("'$folderId' in parents and trashed=false")
-            val fields = enc("nextPageToken,files(id,name,mimeType,md5Checksum)")
+            val fields = enc("nextPageToken,files(id,name,mimeType,md5Checksum,size)")
             val page = pageToken?.let { "&pageToken=${enc(it)}" } ?: ""
             // ORDERED, so every device sees the same "first" of a
             // duplicate-name pair: DriveEndpoint.list heals duplicates by
@@ -197,6 +199,7 @@ class DriveRest(
                     name = f.getString("name"),
                     isFolder = f.optString("mimeType") == FOLDER_MIME,
                     md5 = f.optString("md5Checksum").takeIf { it.isNotBlank() },
+                    size = f.optString("size").toLongOrNull(),
                 )
             }
             pageToken = o.optString("nextPageToken").takeIf { it.isNotBlank() }
@@ -485,7 +488,7 @@ class DriveEndpoint(
                 }
             }
         }
-        return keep.values.map { Endpoint.Entry(it.id, it.name, it.isFolder, it.md5) }
+        return keep.values.map { Endpoint.Entry(it.id, it.name, it.isFolder, it.md5, it.size) }
     }
 
     override fun download(ref: String): ByteArray = rest.download(ref)

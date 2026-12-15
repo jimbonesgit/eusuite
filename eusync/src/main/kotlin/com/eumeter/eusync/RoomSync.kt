@@ -348,12 +348,15 @@ class RoomSync(
             val key = com.eumeter.eusync.core.PeoplePass.stateKey(room.key)
             val state = store.loadSyncState(key)
             val elsewhere = com.eumeter.eusync.core.FileTree(java.io.File(context.filesDir, "people-elsewhere").apply { mkdirs() })
+            // what the room held for eusafe past what a pass brings in (PeoplePass, bounded): said in the history
+            val leftOut = ArrayList<String>()
             val outcome = try {
                 com.eumeter.eusync.core.PeoplePass.announce(eusafe, room.key, room.name)
                 com.eumeter.eusync.core.PeoplePass.run(
                     eusafe, room.key, elsewhere, endpoint, state,
                     onProgress = { op -> currentOp = "Room \u201C${room.name}\u201D, eusafe \u2014 $op"; lastOp = currentOp },
                     onCheckpoint = { store.saveSyncState(key, it) },
+                    onRefused = { leftOut += it },
                 )
             } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
                 throw e
@@ -362,10 +365,10 @@ class RoomSync(
             }
             store.saveSyncState(key, state)
             outcome.error?.let { android.util.Log.w("eusync", "eusafe's pass in a room stopped", it) }
-            if (outcome.moved || outcome.failed) {
+            if (outcome.moved || outcome.failed || leftOut.isNotEmpty()) {
                 val r = outcome.result
                 store.addSyncEvent(
-                    room.name, ok = !outcome.failed, note = "eusafe, shared with people here: " + outcome.note(),
+                    room.name, ok = !outcome.failed, note = "eusafe, shared with people here: " + outcome.note() + leftOut.joinToString("") { ". $it" },
                     pulled = r?.pulledPaths.orEmpty(), pushed = r?.pushedPaths.orEmpty(),
                     deleted = r?.deletedPaths.orEmpty(), conflicts = r?.conflictPaths.orEmpty(),
                     tookMs = System.currentTimeMillis() - runningSince,

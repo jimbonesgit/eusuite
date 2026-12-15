@@ -65,6 +65,26 @@ object Sharing {
     /** Kinds that are eusafe's own records and never among the person's entries, lists, CSV or filling. */
     fun inner(kind: String): Boolean = kind == EntryVersion.KIND_SITE || kind == Breach.KIND || kind == KIND_PERSON || kind == KIND_SHARE
 
+    /**
+     * THE IDS OF EUSAFE'S OWN RECORDS (docs/EUSAFE.md §14.12): a person (`person-…`), what was said of a
+     * collection (`share-…`), a site's settings (`site-…`), the breach answers (`breach-…`). An entry under one
+     * of them is read as that record only from the vault's own lines: never from a collection, and never under
+     * another kind from a file brought in.
+     */
+    fun reserved(uid: String): Boolean = RESERVED.any { uid.startsWith(it) }
+    private val RESERVED = listOf("person-", "share-", "site-", "breach-")
+
+    /** An entry's id as eusafe makes one (EUSAFE_FORMAT §5): 32 hex letters. The only ids a collection's entries may have (§19.5). */
+    fun isEntryUid(uid: String): Boolean = uid.length == 32 && uid.all { it in '0'..'9' || it in 'a'..'f' }
+
+    /**
+     * WHAT A COLLECTION MAY HOLD (EUSAFE_FORMAT §19.5, rule 4): an entry of the person's own kinds under an id
+     * eusafe makes. Never one of eusafe's own records (a member could otherwise write the reader's people, the
+     * state of their other collections, their sites' settings), and never a password "held for a site", which
+     * is the vault's own and is offered at that site's boxes.
+     */
+    fun mayBeShared(v: EntryVersion): Boolean = isEntryUid(v.uid) && !inner(v.kind) && v.kind != EntryVersion.KIND_MADE
+
     /** Standard base64, read strictly: only the one spelling of the bytes (else one line could be written many ways). */
     internal fun unb64(text: String): ByteArray? {
         val out = runCatching { Base64.getDecoder().decode(text) }.getOrNull() ?: return null
@@ -354,6 +374,8 @@ class ShareView(
     val owner: Person? get() = tip?.let { t -> t.members.firstOrNull { it.eKey == t.owner } }
     val mine: Boolean get() = tip?.owner == me
     val member: Boolean get() = tip?.has(me) == true
+    /** Everyone in it but this reader. */
+    val others: List<Person> get() = members.filter { it.eKey != me }
     /**
      * A key line exists that this reader was not handed. Every key line is handed to every member, so this
      * reader is no longer one (or someone put a line there that is no key line: it cannot be told apart).
@@ -428,7 +450,7 @@ object ShareReader {
         val named = valid.values.flatMapTo(HashSet()) { it.prev }
         val heads = valid.values.filter { it.hash !in named }
         // ---- entry lines ----
-        var unreadable = 0; var noKey = 0; var refused = 0; var forged = 0
+        var unreadable = 0; var noKey = 0; var refused = 0; var forged = 0; var notShared = 0
         val pre = ArrayList<ShareView.Accepted>()
         for (p in rawEntries) {
             val kid = p[2]; val line = p[4]
@@ -448,6 +470,9 @@ object ShareReader {
             plain.fill(0)
             // (signed, but by someone the key it is sealed under was never handed to by the owner's word)
             if (!kl.has(by)) { refused++; continue }
+            // (a member's, and not a thing a collection holds: one of eusafe's own records, or an id of theirs. Refused
+            //  whole, so that nothing a member writes is ever read as the reader's own people, collections or settings.)
+            if (!Sharing.mayBeShared(v)) { notShared++; continue }
             pre += ShareView.Accepted(Sharing.lineHash(line), by, v.dev, v.json.optString("prev"), kl.n, v)
         }
         // ---- removals: of a removed member only the chains the owner named count ----
@@ -486,6 +511,7 @@ object ShareReader {
             if (unreadable > 0) add("$unreadable line${s(unreadable)} unreadable inside")
             if (forged > 0) add("$forged line${s(forged)} whose signature does not hold")
             if (refused > 0) add("$refused line${s(refused)} by someone who was not a member")
+            if (notShared > 0) add("$notShared line${s(notShared)} by a member that ${if (notShared == 1) "is" else "are"} not an entry a collection may hold (refused)")
             if (out.isNotEmpty()) add("${out.size} line${s(out.size)} by a removed member that the owner had not seen before the removal")
             if (noKey > 0 && valid.isNotEmpty()) add("$noKey line${s(noKey)} under a key not handed to you")
             if (newerLines > 0) add("$newerLines line${s(newerLines)} from a newer eusafe")

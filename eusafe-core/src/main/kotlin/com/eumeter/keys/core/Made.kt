@@ -235,7 +235,7 @@ object SiteMemory {
     fun uid(here: String): String = "site-" + sha256(here.lowercase().toByteArray(Charsets.UTF_8)).toHex().take(32)
 
     fun entry(state: VaultState, webDomain: String?, packageName: String?): EntryHistory? =
-        state.live.filter { it.current.kind == EntryVersion.KIND_SITE && Matching.matches(it.current, webDomain, packageName) }
+        state.sites.filter { Matching.matches(it.current, webDomain, packageName) }
             .maxWithOrNull { a, b -> EntryVersion.ORDER.compare(a.current, b.current) }
 
     fun choice(state: VaultState, webDomain: String?, packageName: String?): Choice? = entry(state, webDomain, packageName)?.current?.let(::read)
@@ -315,13 +315,29 @@ object Made {
         class FromHeld(val held: EntryHistory) : Submit { override val into get() = held }
         /** A held password the person already said yes to, saved before the username was typed: it takes the username now. */
         class Complete(val login: EntryHistory) : Submit { override val into get() = login }
+        /**
+         * The only login here for this site and name is in a SHARED collection ([login]), and holds another
+         * password. What was typed is the person's own and is never written there by a plain yes: saved, it is
+         * a login of their own ([into] is null). Only their word for exactly that entry ([save]'s `intoShared`)
+         * puts it where the collection's other members read it.
+         */
+        class Shared(val login: EntryHistory, override val spent: EntryHistory?) : Submit
     }
 
+    /**
+     * THE PERSON'S OWN LOGIN WINS (docs/EUSAFE.md §14.12): a sign-in is matched against the vault's own logins
+     * first, and a shared one is never updated by it unasked. A member of a collection can put a login for any
+     * site and name there; were it matched like the person's own, "Update …?" would write the password they
+     * typed where that member reads it.
+     */
     fun onSubmit(state: VaultState, webDomain: String?, packageName: String?, user: String, password: String): Submit {
-        val logins = state.logins.filter { Matching.matches(it.current, webDomain, packageName) }
+        val all = state.logins.filter { Matching.matches(it.current, webDomain, packageName) }
+        val logins = all.filter { it.share == null }
+        val shared = all.filter { it.share != null && it.current.user == user }
         val held = held(state, webDomain, packageName).firstOrNull { h -> h.versions.any { !it.deleted && it.password == password } }
         val same = logins.firstOrNull { it.current.user == user }
         if (same != null) return if (same.current.password == password) Submit.Known else Submit.Update(same, held)
+        if (shared.any { it.current.password == password }) return Submit.Known
         if (held != null) {
             // a change-password form has no username box: the one login this site has is the one being changed
             val only = logins.singleOrNull()
@@ -331,14 +347,25 @@ object Made {
         if (user.isNotBlank()) logins.firstOrNull { l ->
             l.current.user.isBlank() && l.current.password == password && l.versions.any { it.kind == EntryVersion.KIND_MADE }
         }?.let { return Submit.Complete(it) }
+        shared.firstOrNull()?.let { return Submit.Shared(it, null) }
         return Submit.New
     }
 
     enum class Saved { KNOWN, ADDED, UPDATED }
 
-    /** Save a sign-in as [onSubmit] reads it. A held password becomes or updates the login; it never makes a second one. */
-    fun save(s: VaultSession, webDomain: String?, packageName: String?, user: String, password: String, title: String? = null): Saved =
-        when (val x = onSubmit(s.state, webDomain, packageName, user, password)) {
+    /**
+     * Save a sign-in as [onSubmit] reads it. A held password becomes or updates the login; it never makes a second one.
+     * [intoShared]: the person's word that the shared login of that id is to get the password ([Submit.Shared]);
+     * without it, what was typed is saved as a login of their own.
+     */
+    fun save(s: VaultSession, webDomain: String?, packageName: String?, user: String, password: String, title: String? = null, intoShared: String? = null): Saved {
+        fun fresh(): Saved {
+            val here = requireNotNull(Matching.here(webDomain, packageName)) { "no site" }
+            s.save(null, EntryDraft(title = title?.takeIf { it.isNotBlank() } ?: Matching.label(webDomain, packageName),
+                user = user, password = password, urls = listOf(here)))
+            return Saved.ADDED
+        }
+        return when (val x = onSubmit(s.state, webDomain, packageName, user, password)) {
             Submit.Known -> Saved.KNOWN
             is Submit.Update -> {
                 s.save(x.login.uid, EntryDraft.of(x.login.current).copy(password = password))
@@ -347,27 +374,27 @@ object Made {
             }
             is Submit.FromHeld -> { s.save(x.held.uid, loginOf(x.held.current, user, password, title)); Saved.ADDED }
             is Submit.Complete -> { s.save(x.login.uid, EntryDraft.of(x.login.current).copy(user = user)); Saved.UPDATED }
-            Submit.New -> {
-                val here = requireNotNull(Matching.here(webDomain, packageName)) { "no site" }
-                s.save(null, EntryDraft(title = title?.takeIf { it.isNotBlank() } ?: Matching.label(webDomain, packageName),
-                    user = user, password = password, urls = listOf(here)))
-                Saved.ADDED
-            }
+            is Submit.Shared ->
+                if (intoShared != null && intoShared == x.login.uid) { s.save(x.login.uid, EntryDraft.of(x.login.current).copy(password = password)); Saved.UPDATED }
+                else fresh()
+            Submit.New -> fresh()
         }
+    }
 
     /**
      * The person's yes to "Save as a login?": the held entry [heldUid] becomes
      * a login with [user] (which may still be blank: a sign-in fills it in,
      * [Submit.Complete]), or, with [into], gives its password to that login of
      * the same site (whose old password stays in its history) and is put away.
-     * Null when there is no such held entry for this site.
+     * Null when there is no such held entry for this site, and when [into] is a SHARED login and [intoShared]
+     * does not say the person chose it as that (what eusafe made for them is not handed to others by a plain yes).
      */
-    fun keep(s: VaultSession, heldUid: String, webDomain: String?, packageName: String?, user: String, into: String? = null): Saved? {
+    fun keep(s: VaultSession, heldUid: String, webDomain: String?, packageName: String?, user: String, into: String? = null, intoShared: Boolean = false): Saved? {
         val h = s.state.entry(heldUid)?.takeIf { !it.deleted && it.current.kind == EntryVersion.KIND_MADE && Matching.matches(it.current, webDomain, packageName) }
             ?: return null
         if (into == null) { s.save(h.uid, loginOf(h.current, user, h.current.password, null)); return Saved.ADDED }
         val login = s.state.entry(into)?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_LOGIN && Matching.matches(it.current, webDomain, packageName) }
-            ?: return null
+            ?.takeIf { it.share == null || intoShared } ?: return null
         if (login.current.password != h.current.password) s.save(login.uid, EntryDraft.of(login.current).copy(password = h.current.password))
         s.delete(h.uid)
         return Saved.UPDATED

@@ -743,12 +743,15 @@ class SyncManager {
         val key = com.eumeter.eusync.core.PeoplePass.stateKey(room.key)
         val state = DeskPrefs.loadSyncState(key)
         val startedAt = System.currentTimeMillis()
+        // what the room held for eusafe past what a pass brings in (PeoplePass, bounded): said in the history
+        val leftOut = ArrayList<String>()
         val outcome = runCatching {
             com.eumeter.eusync.core.PeoplePass.announce(eusafe, room.key, room.name)
             com.eumeter.eusync.core.PeoplePass.run(
                 eusafe, room.key, DeskSuite.peopleElsewhere(data), endpointFor(room), state,
                 onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("Room \u201C${room.name}\u201D, eusafe", op) },
                 onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
+                onRefused = { leftOut += it },
             )
         }.getOrElse { e ->
             if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e
@@ -756,10 +759,10 @@ class SyncManager {
         }
         DeskPrefs.saveSyncState(key, state)
         outcome.error?.let { Forensics.note("eusafe's pass in a room stopped: ${it.stackTraceToString()}") }
-        if (outcome.moved || outcome.failed) {
+        if (outcome.moved || outcome.failed || leftOut.isNotEmpty()) {
             val r = outcome.result
             DeskPrefs.addSyncEvent(
-                room.name, ok = !outcome.failed, note = "eusafe, shared with people here: " + outcome.note(),
+                room.name, ok = !outcome.failed, note = "eusafe, shared with people here: " + outcome.note() + leftOut.joinToString("") { ". $it" },
                 pulled = r?.pulledPaths.orEmpty(), pushed = r?.pushedPaths.orEmpty(),
                 deleted = r?.deletedPaths.orEmpty(), conflicts = r?.conflictPaths.orEmpty(),
                 tookMs = System.currentTimeMillis() - startedAt,

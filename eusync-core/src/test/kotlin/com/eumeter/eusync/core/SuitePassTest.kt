@@ -342,6 +342,54 @@ class SuitePassTest {
      * person's eusafe; the room's name file and the rest of eusafe's folder go nowhere with them; the person's
      * own record never takes `with/`.
      */
+    /**
+     * docs/EUSAFE.md §14.12, finding 8d: someone in the room fills its storage with files for eusafe. Until
+     * 2026-12-15 every one of them came onto the other person's device. Now a pass brings in a bounded number
+     * and size, leaves the rest where it is (nothing deleted), and says so.
+     */
+    @Test fun whatARoomBringsInForEusafeIsBounded() {
+        val roomKey = "drive-folder-456"
+        val tag = PeoplePass.tag(roomKey)
+        val cid = "0123456789abcdef0123456789abcdef"
+        val room = SizedEndpoint()
+        val n = PeoplePass.MAX_FILES + 40
+        for (i in 0 until n) room.files["eusuite/eulock/$cid/dev%04d.eushare".format(i)] = "ESL1 line $i\n".toByteArray()
+        // one honest small file after a huge one, in another collection
+        val big = "fedcba9876543210fedcba9876543210"
+        room.files["eusuite/eulock/$big/a-huge.eushare"] = ByteArray((PeoplePass.MAX_FILE + 1).toInt()) { 'x'.code.toByte() }
+        room.files["eusuite/eulock/$big/b-small.eushare"] = "ESL1 small\n".toByteArray()
+        val ben = MemTree(); val state = mutableMapOf<String, FileState>()
+        val said = ArrayList<String>()
+        val out = PeoplePass.run(ben, roomKey, MemTree(), room, state, onRefused = { said += it })
+        assertFalse(out.failed)
+        val got = ben.files().filter { it.startsWith("with/$tag/$cid/") }
+        assertEquals("no more files of one collection than the bound", PeoplePass.MAX_FILES, got.size)
+        assertEquals("the small file came", "ESL1 small\n", ben.text("with/$tag/$big/b-small.eushare"))
+        assertNull("the huge one did not, and was never fetched", ben.text("with/$tag/$big/a-huge.eushare"))
+        assertFalse("a-huge.eushare" in room.fetched.joinToString())
+        assertTrue("said in words: $said", said.size == 2 && said.all { it.contains("not brought in") && it.contains("Nothing was deleted") })
+        assertEquals("nothing in the room's storage was deleted or changed", n + 2, room.files.size)
+        // a second pass: the same ones again, and nothing sent back
+        said.clear()
+        assertFalse(PeoplePass.run(ben, roomKey, MemTree(), room, state, onRefused = { said += it }).failed)
+        assertEquals(PeoplePass.MAX_FILES, ben.files().count { it.startsWith("with/$tag/$cid/") })
+        assertEquals(n + 2, room.files.size)
+    }
+
+    /** A [MemEndpoint] whose listing says each file's size, as Drive's and WebDAV's do, and that notes what was fetched. */
+    private class SizedEndpoint : Endpoint {
+        val inner = MemEndpoint()
+        val files get() = inner.files
+        val fetched = ArrayList<String>()
+        override val rootRef get() = inner.rootRef
+        override fun list(dirRef: String) = inner.list(dirRef).map { e -> if (e.isDir) e else e.copy(size = inner.download(e.ref).size.toLong()) }
+        override fun download(ref: String): ByteArray { fetched += ref; return inner.download(ref) }
+        override fun uploadNew(dirRef: String, name: String, bytes: ByteArray) = inner.uploadNew(dirRef, name, bytes)
+        override fun uploadUpdate(ref: String, bytes: ByteArray) = inner.uploadUpdate(ref, bytes)
+        override fun createDir(parentRef: String, name: String) = inner.createDir(parentRef, name)
+        override fun delete(ref: String) = inner.delete(ref)
+    }
+
     @Test fun aRoomCarriesWhatEusafeSharesBetweenItsPeopleAndNothingElse() {
         val roomKey = "drive-folder-123"
         val tag = PeoplePass.tag(roomKey)
