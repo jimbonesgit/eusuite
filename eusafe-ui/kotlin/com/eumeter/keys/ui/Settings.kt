@@ -482,6 +482,9 @@ private fun ImportLook(model: LockModel, preview: com.eumeter.keys.core.Import.B
         SelectionContainer { Text("${preview.source}: ${counted(preview.items.size, "item", "items")}", style = MaterialTheme.typography.titleSmall) }
         // how many of each kind, in the order home shows the kinds
         if (preview.items.isNotEmpty()) Hint(preview.byKind.joinToString(" · ") { "${it.second} ${it.first}" })
+        // the files that come with entries: sealed as they are read, each with the entry it was on
+        if (preview.fileCount > 0) Hint("${counted(preview.fileCount, "file", "files")} kept with entries" + (if (preview.fileBytes > 0) " (${com.eumeter.keys.core.FileRef.sizeWords(preview.fileBytes)})" else "") +
+            ": ${if (preview.fileCount == 1) "it comes" else "they come"} in with ${if (preview.fileCount == 1) "its entry" else "their entries"}.")
         if (preview.items.isEmpty()) Warning("Nothing to bring in: the file holds no entries.")
         else {
             Text("What bringing it in does", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
@@ -540,7 +543,12 @@ private fun ImportDoneCard(model: LockModel, done: LockModel.ImportDone) {
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SelectionContainer { Text("Brought in from ${done.source}", style = MaterialTheme.typography.titleSmall) }
         Hint(listOfNotNull(counted(r.added, "new entry", "new entries"), "${r.updated} updated".takeIf { r.updated > 0 },
-            "${r.beside} kept beside one already here".takeIf { r.beside > 0 }, "${r.unchanged + r.twins} already here, skipped".takeIf { r.unchanged + r.twins > 0 }).joinToString(" · "))
+            "${r.beside} kept beside one already here".takeIf { r.beside > 0 }, "${r.unchanged + r.twins} already here, skipped".takeIf { r.unchanged + r.twins > 0 },
+            "${counted(r.files, "file", "files")} with them".takeIf { r.files > 0 }).joinToString(" · "))
+        if (r.filesLeft.isNotEmpty()) {
+            Warning("${counted(r.filesLeft.size, "file was", "files were")} not brought in. The entries themselves are in.")
+            r.filesLeft.forEach { Hint("• $it") }
+        }
         val id = r.id
         val u = done.undone
         when {
@@ -621,9 +629,12 @@ fun ExportPage(model: LockModel, back: () -> Unit) {
     var pass by remember { mutableStateOf("") }
     var pass2 by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf<String?>(null) }
+    // with the files kept with entries, unless the person says without (an "everything" that silently lacked them would be worse)
+    var withFiles by remember { mutableStateOf(true) }
     val day = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date()) }
     val done = { what: String -> { where: String?, error: String? ->
-        if (where != null) { saved = "$what saved: $where"; model.notice = "$what saved." }
+        // (a copy saved WITHOUT some files has said so, to stay: that is not written over by "saved")
+        if (where != null) { saved = "$what saved: $where"; if (!model.noticeStays) model.notice = "$what saved." }
         else if (error != null) model.fail("Not exported: $error.")
     } }
     Page("Export", onBack = back) {
@@ -647,13 +658,25 @@ fun ExportPage(model: LockModel, back: () -> Unit) {
             pass2.isNotEmpty() && pass != pass2 -> "The two don't match."
             else -> "Without this passphrase the file can't be opened by anyone, you included. It is not your eusafe ${model.typedWord} unless you type the same."
         })
-        p.SaveButton("Save the encrypted copy", "eusafe-export-$day.json", weighty = false, enabled = ok,
+        val (fileCount, fileBytes) = model.keptFiles
+        if (fileCount > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(withFiles, { withFiles = it })
+                Text("With the ${counted(fileCount, "file", "files")} kept with entries (${com.eumeter.keys.core.FileRef.sizeWords(fileBytes)})", modifier = Modifier.weight(1f))
+            }
+            Hint(if (withFiles) "One archive (.zip): the encrypted copy and, beside it, each file still sealed. The same passphrase opens all of it; nothing in it is readable without."
+                 else "Without them: the entries only. Their files are NOT in this copy, and bringing it in elsewhere brings no file.")
+        }
+        if (fileCount > 0 && withFiles) p.SaveStreamButton("Save the encrypted copy with its files", "eusafe-export-$day.zip", weighty = false, enabled = ok,
+            write = { out -> model.exportWithFiles(pass.toCharArray(), out) }, onDone = { w, e -> if (w != null) { pass = ""; pass2 = "" }; done("Encrypted copy")(w, e) })
+        else p.SaveButton("Save the encrypted copy", "eusafe-export-$day.json", weighty = false, enabled = ok,
             make = { model.exportSealed(pass.toCharArray()) }, onDone = { w, e -> if (w != null) { pass = ""; pass2 = "" }; done("Encrypted copy")(w, e) })
 
         Section("A file for another password manager")
         Hint("A CSV with the usual columns (name, website, username, password, authenticator key, notes) for your ${counted(n, "entry", "entries")}. Most password managers and browsers read it.")
         Hint("Every kind is a row, its own fields as further columns (a card's number, a network's name), with its kind in the \"type\" column. " +
             "A CSV cannot carry which fields were hidden, older passwords, deleted entries or what is remembered per site: the encrypted copy above keeps all of those.")
+        if (fileCount > 0) Warning("The ${counted(fileCount, "file", "files")} kept with entries ${if (fileCount == 1) "is" else "are"} NOT in a CSV. Save each from its entry (Save a copy), or use the encrypted copy with its files.")
         Warning("This file is NOT locked. Anyone who gets it, and any app that can read where you save it, reads every password in it. " +
             "Bring it into the other app at once, then delete it and empty the bin.")
         Row(verticalAlignment = Alignment.CenterVertically) {

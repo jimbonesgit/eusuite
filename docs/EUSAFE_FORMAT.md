@@ -4,11 +4,14 @@ Everything eusafe writes, byte for byte, and every key it derives, so that
 someone outside can check it, or read a vault, without reading the code.
 Written 2026-12-14 with the hardening suite (docs/EUSAFE.md §14.3); §8, §9
 and the figures of §13 changed 2026-12-15, when a typed secret's stretching
-became Argon2id (docs/EUSAFE.md §14.5). The code
+became Argon2id (docs/EUSAFE.md §14.5); §15 added the same day, with files
+kept with entries (docs/EUSAFE.md §14.8), and §4, §5, §9, §12 and §13 say
+what that changed. The code
 is `eusafe-core/`; the tests named here hold the code to this page, and two of
 the fixture vaults in `eusafe-core/src/test/resources/fixtures/` were written
 from this page alone by another implementation (`make_fixtures.py`, Python),
-as were the wraps and exports of `fixtures/typed/` (`make_typed_fixtures.py`).
+as were the wraps and exports of `fixtures/typed/` (`make_typed_fixtures.py`)
+and the vault with files of `fixtures/with-files/` (`make_files_fixture.py`).
 
 Names on disk still say `eulock` (the app's name until 2026-11-22). They are
 part of the format and stay.
@@ -16,7 +19,8 @@ part of the format and stay.
 Contents: 1 the words · 2 the keys · 3 a sealed line · 4 the folder ·
 5 an entry · 6 reading a vault · 7 writing · 8 this device's record ·
 9 a sealed export · 10 the browser's bridge · 11 where a password may go ·
-12 Recover.java · 13 known limits · 14 weaknesses, ranked
+12 Recover.java · 13 known limits · 14 weaknesses, ranked ·
+15 files kept with entries
 
 ## 1. The words
 
@@ -105,6 +109,8 @@ eulock/
   README.txt                   what this is and how to recover, in plain words
   vault/
     <deviceId>.eulock          one per device: its sealed lines, one per line, "\n" after each
+  files/
+    <fileId>.eufile            one per file kept with an entry, sealed (§15); there only once a file was added
 ```
 
 `<deviceId>` is 16 hex letters, random, new on every install. A device only
@@ -143,6 +149,7 @@ The plaintext of a line is one JSON object, one version of one entry:
 | `fav`, `archived` | boolean | kept at the top of home; out of the lists and out of filling (not deleted). |
 | `tags` | array of strings | |
 | `created` | number, optional | when the entry was made where it came from (an import says so); `at` stays the version's own time. |
+| `files`, `nofiles`, `erased` | arrays of objects, optional | the files kept with the entry, those taken off it, those erased for good (§15.2, §15.3). An eusafe that does not know them carries them like any unknown key, and that changes nothing. |
 | `imp` | object, optional | `{"id","from","at","dev","seq"}`: this version was written by that import; with `"undo":true`, by its undoing. It counts only when `dev` and `seq` are the version's own, so a copy carried into a later version by an eusafe that does not know the key marks nothing. Not needed to read the vault. |
 
 A version is valid when `uid` and `dev` are not blank, `seq` is a number ≥ 0
@@ -332,6 +339,24 @@ passphrase; a larger `v` is said to be a newer eusafe's. An eusafe of before
 2026-12-15 says of a `"v":2` export that a newer eusafe made it. The plain CSV
 export is plain: it is the person's choice and said as such where it is made.
 
+**Files.** The export above names no file: its entries have no `files` key,
+and the page that makes it says so when the vault keeps any. The export
+*with its files* is a ZIP archive, nothing in it compressed:
+
+```
+eusafe-export.json           the sealed export above, whose entries then carry "files": the §15.2 objects, keys included
+files/<fileId>.eufile        each file's sealed bytes, exactly as the vault holds them (§15.1)
+```
+
+Nothing is sealed a second time: a file's key is inside the sealed export, so
+the export's passphrase opens all of it and nothing else does. The archive
+shows what the folder shows (§13: how many files, and their sizes to within
+the padding). A file whose sealed bytes the exporting device did not hold is
+named in the JSON and absent from `files/`; the exporter says which, and the
+importer says so again. Read back in, a file is checked whole (§15.1) before
+its entry is written; `files` taken off or erased are not exported. The CSV
+holds no file, and says so.
+
 ## 10. The browser's bridge (desktop)
 
 A Unix socket, `$XDG_RUNTIME_DIR/eusafe/agent.sock` (mode 0600 in a folder
@@ -402,7 +427,7 @@ and at the end of `BridgeHostileTest.anAllowedBrowserGetsASecretOnlyForTheEntrys
 `eusafe-core/recovery/Recover.java`, one file, imports only `java.*` and
 `javax.crypto` (it opens a vault from the 24 words and reads neither a
 device's record nor a sealed export, so it has no need of Argon2id and of no
-library; it is still compiled with an empty class path in the tests): `java Recover.java /path/to/eulock [--history]` with any JDK
+library; it is still compiled with an empty class path in the tests): `java Recover.java /path/to/eulock [--history] [--files <folder>]` with any JDK
 11 or later, no network, no other file. It carries the word list (and checks
 its SHA-256), reads every `.eulock` file under `vault/` as bytes, asks for
 the words, repairs one slip (one word wrong or left as `?`, one word missing,
@@ -412,10 +437,19 @@ rules as the app, and prints every entry: title and kind, marks, user,
 password, addresses, one-time code key, every extra field, notes, and any key
 it does not know as it stands; deleted entries under their own heading with
 their last content; with `--history` every older version. Lines it cannot
-read are counted per file at the end. It writes nothing. To a file or a pipe
-it writes UTF-8; in a terminal that cannot show a letter it says so.
-`RecoverToolTest`, `RecoveryRealTest`, `FixturesTest`, and `CrashSafetyTest`
-(the folder as each crash left it).
+read are counted per file at the end. Files kept with entries (§15) are
+listed under their entry by name, size and day, with whether their sealed
+bytes are in the folder; those taken off under their own heading; of one
+erased for good, its name. It writes nothing, unless `--files <folder>` is
+given: then each file that opens and checks whole (§15.1) is written there,
+UNENCRYPTED, as `<entry's title>/<file's name>` (taken-off ones under
+`<title>/taken off/`), for this account only where the disk knows such a
+thing, through a temporary name so that a file that does not check leaves
+nothing; a second file of the same name gets ` (2)`; characters a path
+cannot hold become `_`. Nothing in the vault's folder is ever written. To a
+file or a pipe it writes UTF-8; in a terminal that cannot show a letter it
+says so. `RecoverToolTest`, `RecoveryRealTest`, `FilesRecoveryTest`,
+`FixturesTest`, and `CrashSafetyTest` (the folder as each crash left it).
 
 ## 13. Known limits
 
@@ -429,6 +463,13 @@ their ids (file names); how many saves each device has made (lines) and
 roughly when (file times, and `created` in the header); the size of every
 version to the byte (lines are not padded: a long note is visibly long, and a
 password change of the same entry gives a line of nearly the same length).
+Of files kept with entries (§15): how many there are; the size of each to
+within the padding (about 12 % at most; every file under 4 KiB looks the
+same); when each arrived (file times); and, by the growth of a device's
+vault file at the same moment, which device added it. Not its name, its
+type, its content, or which entry it belongs to; and not whether two files
+are the same file (each has its own key and its own name in the folder). A
+file erased for good is seen to go.
 
 **What they can do.** They cannot read, alter or make a line (AES-GCM, 128-bit
 tag). They can delete lines or files, or put an old copy back: a device that
@@ -511,7 +552,7 @@ on the phone is as strong as the desktop's. None of this has been run on a
 phone: it is read from the code.
 
 **Not built:** a second factor for the vault itself, sharing, passkeys,
-attachments, a check against known breaches. No one outside has reviewed any
+a check against known breaches. No one outside has reviewed any
 of this.
 
 ## 14. Weaknesses, ranked, with the change recommended
@@ -574,3 +615,148 @@ has since been done.
     picked, and a field can be in view and still not noticed (small, pale,
     far down). Change, if wanted: eusafe's own window confirms a card's first
     fill on a site; the security code only ever copied, never filled.
+
+## 15. Files kept with entries
+
+Added 2026-12-15 (docs/EUSAFE.md §14.8 has the reasons). A file kept with an
+entry is one sealed file in `files/`, and one object in the entry's line that
+names it and holds its key. `Files.kt`; `BlobTest`, `FilesTest`,
+`FilesCrashTest`, `FilesConvergenceTest`, `FilesRecoveryTest`.
+
+### 15.1 One sealed file
+
+`files/<fileId>.eufile`. `<fileId>` is 32 hex letters: 16 random bytes, made
+when the file is added. It is not derived from the content: the same file
+added twice gives two ids, two keys and two sealed files that have nothing
+in common.
+
+```
+header  (24 bytes)   "EUF1" | fileId (16 bytes) | chunk (4 bytes, big-endian)
+piece 0              nonce (12 bytes, random) | AES-256-GCM ciphertext | tag (16 bytes)
+piece 1              …
+```
+
+- **Key**: 32 random bytes, made for this file alone, kept only in the
+  entry's line (§15.2). Not derived from the vault's key.
+- **chunk**: how many plaintext bytes each piece but the last holds. Written
+  65 536; read from 1 to 1 048 576 (anything else: damaged).
+- **Plaintext**: the file's bytes, then zero bytes up to the padded length
+  (below), cut into pieces of `chunk` bytes. Every piece but the last is
+  full; the last holds what is left, 0 to `chunk` bytes. There is always at
+  least one piece.
+- **Associated data of piece i** (33 bytes): `"EUF1" | fileId (16) | chunk
+  (4, big-endian) | i (8, big-endian, from 0) | last (1 byte: 1 for the last
+  piece, 0 otherwise)`.
+- **Padded length** of a file of n bytes: with E = ⌊log2 n⌋ and
+  S = ⌊log2 E⌋ + 1, n rounded up to a multiple of 2^(E−S) ("Padmé"), and
+  never less than 4096. So 0 → 4096, 4097 → 4352, 5000 → 5120,
+  65 537 → 67 584, 100 000 → 100 352, 1 000 000 → 1 015 808,
+  1 048 577 → 1 081 344, 100 000 000 → 100 663 296. The sealed file is
+  24 + padded + 28 × pieces bytes long.
+
+**Opening** (`Blob.read`, and `openBlob` in Recover.java) takes the entry's
+object and gives the file or refuses; it never gives part of one. In order:
+the first four bytes are `EUF1` (`EUF2`…`EUF9`: a newer eusafe's, said so);
+the header's id is the object's id (else: another file's sealed copy under
+this name); every piece opens under its key and its associated data, the
+last one being the one after which the file ends; the first `size` bytes of
+what came out have the object's `sha256`, and there are at least `size` of
+them. What follows `size` is not looked at: the reader does not hold the
+writer to a padding rule. Because the piece's number and the last-piece mark
+are in the associated data, a sealed file that is cut short (at any byte, a
+piece boundary included), has pieces moved, repeated, dropped or added, or
+has a piece of another file put in, does not open; because the id and the
+key are the file's own, a whole sealed file of another entry or another
+vault under this name does not open either. Whoever writes the bytes
+somewhere writes to a place it throws away on refusal.
+
+**A vector** (made by Python's `cryptography`, not by eusafe; `BlobTest.
+thePagesVector`): key `000102…1e1f` (32 bytes), id
+`a0a1a2a3a4a5a6a7a8a9aaabacadaeaf`, chunk 16, no floor to the padding, the
+nonce of piece i being twelve bytes of value i, plaintext the 26 bytes
+`eusafe keeps files sealed.` (SHA-256 `79a030943e6cce8d8660a45e9621df70ab212fd8a1fccf0a52586bea143469e4`;
+26 pads to 26). The sealed file, 106 bytes:
+
+```
+45554631 a0a1a2a3a4a5a6a7a8a9aaabacadaeaf 00000010
+000000000000000000000000 6bc9c6bfd349a3d66dcdd946384af8f5 8feb65d154db94506c7b3dd5889c39c0
+010101010101010101010101 12b0c5460de40403b07a 49e21ccb77918f5d6db89b24c9bdc82b
+```
+
+### 15.2 What the entry's line says
+
+```
+"files":   [{"id":"<fileId>","name":"scan.pdf","size":70000,"type":"application/pdf","sha256":"<hex>",
+             "key":"<base64 of the 32 bytes>","added":<ms>,"at":<ms>,"by":"<deviceId>"}, …]
+"nofiles": [{"id":"<fileId>","at":<ms>,"by":"<deviceId>"}, …]
+"erased":  [{"id":"<fileId>","at":<ms>}, …]
+```
+
+`files`: the files this version saw on the entry. `name` is the file's own
+name, without a path; `size` and `sha256` are of the file, not of the sealed
+file; `type` is a guess from the name and may be empty; `added` is when the
+file was first added and never changes. `at` and `by` are the *statement*:
+when, and by which device, this file was put on the entry (first, or again
+after being taken off). A version that merely still has a file repeats its
+object unchanged. `nofiles`: the files this version took off, each with when
+and by whom. `erased`: the files this version erased for good.
+
+An object in `files` with `"v"` above 1, or without a 32-byte `key`, was
+attached by a later eusafe in a way this one does not read: it is kept,
+carried, shown by name and never opened.
+
+### 15.3 Which files an entry has
+
+Not "what the newest version lists": two devices that each add a file to the
+same entry, apart, write two versions, and the newer would drop the other's
+file. Instead, over **all** versions of the entry (§6's merged set, tombstones
+included):
+
+1. for each file id, the **latest statement** counts, of all the `files`
+   objects (by their `at`, `by`) and `nofiles` objects naming it: later `at`
+   wins; at the same `at`, the larger `by`; at the same both, taking off
+   wins. A statement without `at` or `by` takes its version's `at` and `dev`.
+   The file is on the entry if that statement is a `files` object, taken off
+   if it is a `nofiles` one;
+2. an id in any version's `erased` is erased, whatever else is said, for ever.
+
+This is the same on every device in whatever order the lines arrive, and
+repeating a statement changes nothing, so an eusafe that does not know these
+keys and carries them into its own versions does no harm. A deleted entry
+keeps its files (they come back with it). Restoring an old version puts the
+entry's files back to what that version listed (new statements, stamped now),
+less the erased.
+
+### 15.4 When a sealed file may go, and what a missing one means
+
+A sealed file is **kept** while any version of any entry names it in `files`
+and no version of that entry erases it (an id erased in one entry and named
+by another, which only an import of an eusafe export can cause, is kept).
+Taking a file off an entry therefore removes nothing: the version that had it
+is still there, and can be restored.
+
+- **Erased for good**: every device that reads the `erased` statement
+  deletes that sealed file from its private copy and from the folder, and
+  never puts it back. A device that has not read it yet may put the file
+  back in the folder once (§7's "what the folder lost is put back"); it goes
+  again when that device reads the statement.
+- **No line names it** (an add that stopped before its line was written; a
+  temp file `.<fileId>.eufile.part`): removed from the private copy once it
+  is a day old, from the folder once it is thirty days old, by the file's
+  own time. Thirty days in the folder because the line that names a file may
+  still be on its way from a device that has been off; and a device that
+  added a file holds it and puts it back if the folder lacks it, so a file
+  swept too soon returns. A file with no time (0) is never swept. Only names
+  of the two shapes above are ever touched in `files/`: a stranger's file or
+  a sync tool's conflict copy is left alone (and never read).
+- **Named and not here**, on a device: its line has come and its bytes have
+  not (the folder does not hold it, or holds it cut short: both are "not yet"
+  and are looked at again at every read of the folder); or this device added
+  it and its copy is gone (said as lost, unless the folder still has it); or
+  it is here and does not check (the folder's whole copy replaces it). In
+  every case the entry opens, the file is listed by name with why it cannot
+  be opened, and nothing is written in its place.
+
+Limits, as written by eusafe (a reader need not hold them): a file at most
+100 MiB; an entry at most 50 files; a vault's kept files at most 1 GiB
+together.

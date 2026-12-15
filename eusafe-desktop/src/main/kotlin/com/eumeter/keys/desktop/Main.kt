@@ -78,6 +78,14 @@ object SteadyClock {
 class DesktopPlatform(
     private val configDir: File = xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe"),
     private val dataDir: File = xdg("XDG_DATA_HOME", ".local/share").resolve("eusafe"),
+    /**
+     * Where a file kept with an entry lies while another program shows it ([OpenedFiles]). The system's
+     * in-memory folder for the real eusafe; beside [dataDir] for one made on other folders (the tests), which
+     * must never empty the real one.
+     */
+    val opened: OpenedFiles = OpenedFiles(if (dataDir == xdg("XDG_DATA_HOME", ".local/share").resolve("eusafe")) OpenedFiles.defaultRoot() else File(dataDir, "opened")),
+    /** Hands an unsealed copy to the program the person's desktop opens such a file with; null once handed over, else why not. */
+    private val handOver: (File) -> String? = OpenedFiles::handOver,
 ) : LockPlatform {
     override val deviceWord = "computer"
     override val quickName = "a passphrase for this computer"
@@ -210,7 +218,8 @@ class DesktopPlatform(
         val scope = rememberCoroutineScope()
         FilledTonalButton(onClick = {
             scope.launch {
-                val path = withContext(Dispatchers.IO) { pickFileNative() } ?: return@launch
+                val path = withContext(Dispatchers.IO) { // (the import's two buttons look for an export first; "Add a file" and "Replace" take any file)
+                    pickFileNative(text.trimEnd('…', '.'), exports = text.startsWith("Choose")) } ?: return@launch
                 val f = File(path)
                 picked = LockPlatform.PickedFile(f.absolutePath) {
                     // (for good, as the page says: no bin, which would keep every password readable)
@@ -245,6 +254,35 @@ class DesktopPlatform(
             }
         }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Label(text) }
     }
+
+    /**
+     * Saving what may be large (a file kept with an entry, an export with its files): the same dialog, then
+     * straight into the file, for this account only from its first byte, whole or not there at all.
+     */
+    @Composable
+    override fun SaveStreamButton(text: String, name: String, weighty: Boolean, enabled: Boolean, write: (java.io.OutputStream) -> Unit, onDone: (where: String?, error: String?) -> Unit) {
+        val scope = rememberCoroutineScope()
+        WeighedButton(weighty, onClick = {
+            scope.launch {
+                val path = withContext(Dispatchers.IO) { saveFileNative(name, text.trimEnd('…', '.')) } ?: return@launch
+                val error = withContext(Dispatchers.IO) {
+                    val f = File(path)
+                    try { com.eumeter.common.SafeFile.writeStream(f, ownerOnly = true) { write(it) }; null }
+                    catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                }
+                if (error == null) onDone(path.replace(System.getProperty("user.home"), "~"), null) else onDone(null, error)
+            }
+        }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Label(text) }
+    }
+
+    // ---- opening a file kept with an entry (OpenedFiles) ------------------------------
+
+    override val opensFiles: Boolean get() = !java.awt.GraphicsEnvironment.isHeadless()
+    override fun openFile(name: String, type: String, write: (java.io.OutputStream) -> Unit): String? {
+        val f = opened.put(name, write)
+        return handOver(f)?.also { runCatching { f.delete(); f.parentFile.delete() } }
+    }
+    override fun clearOpened() { opened.clear() }
 
     companion object {
         fun xdg(env: String, fallback: String): File =
@@ -302,8 +340,7 @@ fun pickFolderNative(startAt: String = ""): String? {
 }
 
 /** Where to save a file named [name], through the desktop's own dialog (zenity, kdialog), Swing last; null if cancelled. */
-fun saveFileNative(name: String): String? {
-    val title = "Save the export"
+fun saveFileNative(name: String, title: String = "Save the export"): String? {
     val start = File(System.getProperty("user.home") ?: "/", name).path
     val candidates = listOf(
         listOf("zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=$title", "--filename=$start"),
@@ -325,11 +362,10 @@ fun saveFileNative(name: String): String? {
 }
 
 /** One export file, through the desktop's own dialog (zenity, kdialog), Swing last. */
-fun pickFileNative(): String? {
-    val title = "Choose the export file"
+fun pickFileNative(title: String = "Choose the export file", exports: Boolean = true): String? {
     val candidates = listOf(
-        listOf("zenity", "--file-selection", "--title=$title", "--file-filter=Exports | *.1pux *.csv *.zip *.json *.xml", "--file-filter=All files | *"),
-        listOf("kdialog", "--getopenfilename", System.getProperty("user.home") ?: "/", "*.1pux *.csv *.zip *.json *.xml"),
+        listOf("zenity", "--file-selection", "--title=$title") + (if (exports) listOf("--file-filter=Exports | *.1pux *.csv *.zip *.json *.xml") else emptyList()) + "--file-filter=All files | *",
+        listOf("kdialog", "--getopenfilename", System.getProperty("user.home") ?: "/") + (if (exports) listOf("*.1pux *.csv *.zip *.json *.xml") else emptyList()),
     )
     for (cmd in candidates) {
         try {

@@ -1,0 +1,125 @@
+{
+ "note": "entries that keep files, written from docs/EUSAFE_FORMAT.md §15 by an independent implementation",
+ "words": "abandon math mimic master filter design carbon crystal rookie group knife wrap vehicle bird van hero harvest service toss enter equip truly march basic",
+ "keyId": "912125bcc4f3aaba",
+ "entries": [
+  {
+   "uid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "kind": "identity",
+   "title": "Passport",
+   "user": "",
+   "password": "",
+   "notes": "renewed in 2026",
+   "totp": "",
+   "urls": [],
+   "deleted": false,
+   "fields": [
+    [
+     "First names",
+     "Anna Nora",
+     false
+    ]
+   ],
+   "fav": false,
+   "tags": [],
+   "archived": false,
+   "order": [
+    "phone00000000001:1",
+    "phone00000000001:2",
+    "desk000000000002:1",
+    "phone00000000001:3"
+   ],
+   "files": [
+    [
+     "passport scan.png",
+     3000,
+     "f541874101876255b4baf3a739778d04cb9cba25ffa38b30bc1fb8b0701f2a45"
+    ],
+    [
+     "codes — ünïcode.txt",
+     44,
+     "bc4e21f1ff500f3ba61e78f69c78eafd2368fe05f076e7b0f9efad008a3a5ab8"
+    ]
+   ],
+   "filesOff": [],
+   "filesErased": []
+  },
+  {
+   "uid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "kind": "server",
+   "title": "Server",
+   "user": "root",
+   "password": "s3rver",
+   "notes": "",
+   "totp": "",
+   "urls": [],
+   "deleted": false,
+   "fields": [
+    [
+     "Host",
+     "host.example.org",
+     false
+    ]
+   ],
+   "fav": false,
+   "tags": [],
+   "archived": false,
+   "order": [
+    "desk000000000002:2",
+    "desk000000000002:3",
+    "desk000000000002:4"
+   ],
+   "files": [
+    [
+     "id_ed25519",
+     100,
+     "8471359dc3b770a9c61f3c561042d564759176a085114f6ca7dd30c2fb463171"
+    ],
+    [
+     "shared with someone.bin",
+     9,
+     ""
+    ]
+   ],
+   "filesOff": [
+    [
+     "old notes.txt",
+     22,
+     "ec85f8cba96c04fd65febbd3c5dec34751f3c5ba18e0cb904404364e9a95575e"
+    ]
+   ],
+   "filesErased": [
+    "erased.bin"
+   ]
+  },
+  {
+   "uid": "cccccccccccccccccccccccccccccccc",
+   "kind": "login",
+   "title": "Old login",
+   "user": "me",
+   "password": "as before files",
+   "notes": "",
+   "totp": "",
+   "urls": [
+    "https://old.example.org"
+   ],
+   "deleted": false,
+   "fields": [],
+   "fav": false,
+   "tags": [],
+   "archived": false,
+   "order": [
+    "phone00000000001:4"
+   ],
+   "files": [],
+   "filesOff": [],
+   "filesErased": []
+  }
+ ],
+ "blobSizes": {
+  "20d99d736abb2ee4059986cf0b77bc24": 4232,
+  "d75ee4c0ea93e57ceb8f08fcda1fd9b2": 4148,
+  "ea8a87a27e186fb99f06eafa805c2c8a": 4148,
+  "06d7f1d545332704493b92e8e885678e": 4148
+ }
+}

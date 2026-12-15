@@ -4,19 +4,32 @@
 //
 //     java Recover.java /path/to/eulock            prints every entry
 //     java Recover.java /path/to/eulock --history  ... and every older version
+//     java Recover.java /path/to/eulock --files /path/to/an/empty/folder
+//                                                  ... and writes out the files kept with entries
 //
 // It asks for the 24 words (numbers, commas, capitals and 4-letter
 // abbreviations are fine). One wrong, missing or "?" word, or two swapped
 // neighbours, is found and fixed by checking against the vault itself.
 //
-// It writes nothing anywhere. Everything is printed to this terminal — clear
-// the screen and the scrollback afterwards.
+// It writes nothing anywhere unless --files names a folder: then the files kept
+// with entries are written there, UNENCRYPTED, each under its entry's name.
+// Everything else is printed to this terminal — clear the screen and the
+// scrollback afterwards.
 //
 // Format (docs/EUSAFE.md): each line of vault/*.eulock is
 //   EL1 <keyId> <base64(nonce[12] | AES-256-GCM ciphertext | tag[16])>
 // with associated data "EL1 <keyId>"; key = HKDF-SHA256(phrase bytes,
 // salt "eulock/v1", info "vault-key", 32); keyId = hex of the same with info
 // "key-id", 8 bytes. The phrase bytes are BIP39 (English list) entropy.
+//
+// A file kept with an entry (docs/EUSAFE_FORMAT.md §15) is files/<id>.eufile
+// beside vault/:  "EUF1" | id[16] | chunk[4, big-endian]  then pieces of
+//   nonce[12] | AES-256-GCM(key, nonce, aad, plain) | tag[16]
+// with aad = "EUF1" | id[16] | chunk[4] | index[8] | last[1]; the key (32 bytes,
+// Base64), the name, the length and the SHA-256 are in the entry's line, under
+// "files". Which files an entry has is every version's word together: for each
+// file the latest statement counts ("files": put on; "nofiles": taken off;
+// "erased": gone for good).
 //
 // Kept in step with eusafe-core by RecoverToolTest. The wordlist below is the
 // official BIP39 English list; the program checks its SHA-256 before use.
@@ -177,9 +190,12 @@ public class Recover {
 
     public static void main(String[] args) throws Exception {
         boolean history = Arrays.asList(args).contains("--history");
-        String path = null;
-        for (String a : args) if (!a.startsWith("--")) path = a;
-        if (path == null) { System.err.println("usage: java Recover.java /path/to/eulock [--history]"); System.exit(64); }
+        String path = null, filesOut = null;
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].equals("--files")) { if (i + 1 < args.length) filesOut = args[++i]; else { System.err.println("--files needs a folder to write into"); System.exit(64); } }
+            else if (!args[i].startsWith("--")) path = args[i];
+        }
+        if (path == null) { System.err.println("usage: java Recover.java /path/to/eulock [--history] [--files /folder/to/write/them/into]"); System.exit(64); }
 
         words = WORDS.split(" ");
         String joined = String.join("\n", words) + "\n";
@@ -267,6 +283,11 @@ public class Recover {
                 (damaged > 0 ? damaged + " unreadable line(s) " : "") + (other > 0 ? other + " line(s) from another phrase" : ""));
         }
         Arrays.fill(key, (byte) 0);
+        blobs = vault.resolveSibling("files");
+        if (filesOut != null) {
+            outDir = Paths.get(filesOut);
+            try { Files.createDirectories(outDir); } catch (IOException ex) { System.err.println("Cannot make the folder " + filesOut + " (" + ex.getMessage() + ")."); System.exit(73); }
+        }
 
         Map<String, List<Map<String, Object>>> byUid = new TreeMap<>();
         int count = 0;
@@ -307,6 +328,12 @@ public class Recover {
             out.println("=== Lines that could not be read (everything else is above) ===");
             for (String p : problems) out.println("  " + p);
         }
+        if (filesSeen > 0) {
+            out.println("=== Files kept with entries ===");
+            out.println("  " + filesSeen + " named by entries; " + filesMissing + " of them not in this folder's files/" + (filesBad > 0 ? "; " + filesBad + " there but damaged or cut off" : "") + ".");
+            if (outDir != null) out.println("  " + filesWritten + " written, UNENCRYPTED, under " + outDir.toAbsolutePath() + ". Delete them when you are done with them.");
+            else out.println("  To write them out:  java Recover.java " + path + " --files /an/empty/folder");
+        }
         out.flush();
         if (lossy) System.err.println("\nSOME LETTERS OR SIGNS COULD NOT BE SHOWN IN THIS TERMINAL and appear as \"?\". " +
             "Write the output to a file instead, where they are kept exactly:  java Recover.java " + path + " > recovered.txt");
@@ -314,7 +341,175 @@ public class Recover {
     }
 
     static final Set<String> KNOWN = new HashSet<>(Arrays.asList("v", "uid", "dev", "seq", "at", "kind", "deleted", "title", "user",
-        "password", "urls", "notes", "totp", "fields", "fav", "tags", "archived", LINE));
+        "password", "urls", "notes", "totp", "fields", "fav", "tags", "archived", "files", "nofiles", "erased", LINE));
+
+    // ---- files kept with entries ----------------------------------------------
+
+    static Path blobs, outDir;
+    static int filesSeen, filesMissing, filesBad, filesWritten;
+
+    static List<Map<String, Object>> maps(Object o) {
+        List<Map<String, Object>> r = new ArrayList<>();
+        if (o instanceof List) for (Object x : (List<?>) o) if (x instanceof Map) { @SuppressWarnings("unchecked") Map<String, Object> m = (Map<String, Object>) x; r.add(m); }
+        return r;
+    }
+
+    static boolean isId(String s) { return s.matches("[0-9a-f]{32}"); }
+
+    /** The latest statement about each file of an entry (eusafe's FileSet): {at, by, off, ref}, and the ids erased for good. */
+    static void filesOf(List<Map<String, Object>> h, Map<String, Object[]> last, Map<String, Map<String, Object>> known, Set<String> erased) {
+        for (Map<String, Object> v : h) {
+            for (Map<String, Object> r : maps(v.get("files"))) {
+                String id = str(r, "id"); if (!isId(id)) continue;
+                long at = num(r, "at") > 0 ? num(r, "at") : num(v, "at"); String by = str(r, "by").isEmpty() ? str(v, "dev") : str(r, "by");
+                if (later(at, by, false, last.get(id))) last.put(id, new Object[]{at, by, false, r});
+                known.put(id, r);
+            }
+            for (Map<String, Object> g : maps(v.get("nofiles"))) {
+                String id = str(g, "id"); if (!isId(id)) continue;
+                long at = num(g, "at") > 0 ? num(g, "at") : num(v, "at"); String by = str(g, "by").isEmpty() ? str(v, "dev") : str(g, "by");
+                if (later(at, by, true, last.get(id))) last.put(id, new Object[]{at, by, true, null});
+            }
+            for (Map<String, Object> e : maps(v.get("erased"))) if (isId(str(e, "id"))) erased.add(str(e, "id"));
+        }
+    }
+
+    static boolean later(long at, String by, boolean off, Object[] b) {
+        if (b == null) return true;
+        long bat = (Long) b[0]; int c = by.compareTo((String) b[1]);
+        return at > bat || (at == bat && (c > 0 || (c == 0 && off && !(Boolean) b[2])));
+    }
+
+    static String sizeWords(long n) {
+        if (n < 0) return "size not known";
+        if (n < 1024) return n + (n == 1 ? " byte" : " bytes");
+        double x = n < 1024 * 1024 ? n / 1024.0 : n < 1024L * 1024 * 1024 ? n / (1024.0 * 1024) : n / (1024.0 * 1024 * 1024);
+        String u = n < 1024 * 1024 ? " KB" : n < 1024L * 1024 * 1024 ? " MB" : " GB";
+        String t = x >= 100 ? String.format(Locale.ROOT, "%.0f", x) : String.format(Locale.ROOT, "%.1f", x);
+        return (t.endsWith(".0") ? t.substring(0, t.length() - 2) : t) + u;
+    }
+
+    /** A name that is safe as one part of a path on any disk. */
+    static String safeName(String s, String or) {
+        StringBuilder b = new StringBuilder();
+        for (char c : s.toCharArray()) b.append(c < ' ' || c == 127 || "/\\:*?\"<>|".indexOf(c) >= 0 ? '_' : c);
+        String n = b.toString().trim();
+        while (n.startsWith(".")) n = n.substring(1);
+        if (n.length() > 120) n = n.substring(0, 60) + n.substring(n.length() - 60);
+        return n.isEmpty() ? or : n;
+    }
+
+    /** [name] under [dir]; where this system cannot spell the name (a terminal set to plain ASCII), with _ for what it cannot. */
+    static Path child(Path dir, String name) {
+        try { return dir.resolve(name); }
+        catch (java.nio.file.InvalidPathException ex) {
+            StringBuilder b = new StringBuilder();
+            for (char c : name.toCharArray()) b.append(c < 127 ? c : '_');
+            return dir.resolve(b.toString());
+        }
+    }
+
+    static void printFiles(PrintStream out, List<Map<String, Object>> h, String title) {
+        Map<String, Object[]> last = new TreeMap<>(); Map<String, Map<String, Object>> known = new HashMap<>(); Set<String> erased = new TreeSet<>();
+        filesOf(h, last, known, erased);
+        if (last.isEmpty() && erased.isEmpty()) return;
+        List<Map<String, Object>> on = new ArrayList<>(), off = new ArrayList<>();
+        for (Map.Entry<String, Object[]> e : last.entrySet()) {
+            if (erased.contains(e.getKey())) continue;
+            if (!(Boolean) e.getValue()[2]) { @SuppressWarnings("unchecked") Map<String, Object> r = (Map<String, Object>) e.getValue()[3]; on.add(r); }
+            else if (known.containsKey(e.getKey())) off.add(known.get(e.getKey()));
+        }
+        Comparator<Map<String, Object>> byAdded = Comparator.comparingLong((Map<String, Object> r) -> num(r, "added")).thenComparing(r -> str(r, "id"));
+        on.sort(byAdded); off.sort(byAdded);
+        if (!on.isEmpty()) { out.println("  files:"); for (Map<String, Object> r : on) fileLine(out, r, title, null); }
+        if (!off.isEmpty()) { out.println("  files taken off this entry (still kept):"); for (Map<String, Object> r : off) fileLine(out, r, title, "taken off"); }
+        for (String id : erased) if (known.containsKey(id)) out.println("  file erased for good (only its name is left): " + seen(str(known.get(id), "name")));
+    }
+
+    static void fileLine(PrintStream out, Map<String, Object> r, String title, String sub) {
+        filesSeen++;
+        String name = str(r, "name").isEmpty() ? "file" : str(r, "name");
+        long size = r.get("size") instanceof Number ? num(r, "size") : -1;
+        Path blob = blobs.resolve(str(r, "id") + ".eufile");
+        String state;
+        if (!Files.isRegularFile(blob)) { filesMissing++; state = "NOT in this folder (its sealed file " + blob.getFileName() + " is missing: it never arrived here, or was lost)"; }
+        else if (outDir == null) state = "in the folder";
+        else {
+            Path dir = child(outDir, safeName(title, "untitled"));
+            if (sub != null) dir = dir.resolve(sub);
+            Path target = null, part = null;
+            try {
+                Files.createDirectories(dir);
+                String n = safeName(name, "file");
+                target = child(dir, n);
+                n = target.getFileName().toString();
+                for (int k = 2; Files.exists(target); k++) { int dot = n.lastIndexOf('.'); target = dir.resolve(dot > 0 ? n.substring(0, dot) + " (" + k + ")" + n.substring(dot) : n + " (" + k + ")"); }
+                part = dir.resolve("." + target.getFileName() + ".part");
+                try (InputStream in = new BufferedInputStream(Files.newInputStream(blob), 1 << 16); OutputStream o = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
+                    try { Files.setPosixFilePermissions(part, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")); } catch (UnsupportedOperationException | IOException ex) { /* a disk without such permissions */ }
+                    openBlob(r, in, o);
+                }
+                Files.move(part, target);
+                filesWritten++;
+                state = "written to " + target;
+            } catch (Exception ex) {
+                if (part != null) try { Files.deleteIfExists(part); } catch (IOException ignored) { }
+                if (ex instanceof BadBlob) { filesBad++; state = "in the folder but NOT WRITTEN: " + ex.getMessage(); }
+                else state = "NOT WRITTEN (" + ex.getMessage() + ")";
+            }
+        }
+        out.println("    - " + seen(name) + " (" + sizeWords(size) + (num(r, "added") > 0 ? ", added " + new Date(num(r, "added")) : "") + "): " + state);
+    }
+
+    static final class BadBlob extends Exception { BadBlob(String m) { super(m); } }
+
+    static int readFully(InputStream in, byte[] b, int off, int len) throws IOException {
+        int n = 0;
+        while (n < len) { int k = in.read(b, off + n, len - n); if (k < 0) break; n += k; }
+        return n;
+    }
+
+    /** One sealed file, opened as its entry's line says and checked whole (eusafe's Blob.read). What reached the output before a failure is not the file. */
+    static void openBlob(Map<String, Object> r, InputStream in, OutputStream out) throws Exception {
+        String id = str(r, "id");
+        byte[] key;
+        try { key = Base64.getDecoder().decode(str(r, "key")); } catch (IllegalArgumentException ex) { key = new byte[0]; }
+        long size = r.get("size") instanceof Number ? num(r, "size") : -1;
+        if (key.length != 32 || size < 0 || (r.get("v") instanceof Number && num(r, "v") > 1)) throw new BadBlob("it was attached by a newer eusafe in a way this program does not read");
+        byte[] idb = new byte[16];
+        for (int i = 0; i < 16; i++) idb[i] = (byte) Integer.parseInt(id.substring(i * 2, i * 2 + 2), 16);
+        byte[] head = new byte[24];
+        if (readFully(in, head, 0, 24) < 24 || head[0] != 'E' || head[1] != 'U' || head[2] != 'F' || head[3] != '1') throw new BadBlob("it is not a sealed file of eusafe's, or is cut off at its start");
+        if (!Arrays.equals(Arrays.copyOfRange(head, 4, 20), idb)) throw new BadBlob("it is another file's sealed copy under this one's name");
+        int chunk = java.nio.ByteBuffer.wrap(head, 20, 4).getInt();
+        if (chunk < 1 || chunk > 1024 * 1024) throw new BadBlob("it is damaged at its start");
+        SecretKeySpec spec = new SecretKeySpec(key, "AES");
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        int piece = 12 + chunk + 16;
+        byte[] buf = new byte[piece];
+        long index = 0, left = size;
+        int ahead = in.read();
+        while (true) {
+            int n = 0;
+            if (ahead >= 0) { buf[0] = (byte) ahead; n = 1; }
+            n += readFully(in, buf, n, piece - n);
+            ahead = n == piece ? in.read() : -1;
+            boolean last = ahead < 0;
+            if (n < 28) throw new BadBlob("it is cut off");
+            byte[] plain;
+            try {
+                c.init(Cipher.DECRYPT_MODE, spec, new GCMParameterSpec(128, buf, 0, 12));
+                c.updateAAD(java.nio.ByteBuffer.allocate(33).put(head, 0, 4).put(idb).putInt(chunk).putLong(index).put((byte) (last ? 1 : 0)).array());
+                plain = c.doFinal(buf, 12, n - 12);
+            } catch (java.security.GeneralSecurityException ex) { throw new BadBlob("it is damaged or cut off (its piece " + (index + 1) + " does not check)"); }
+            int take = (int) Math.min(left, plain.length);
+            if (take > 0) { sha.update(plain, 0, take); out.write(plain, 0, take); left -= take; }
+            index++;
+            if (last) break;
+        }
+        if (left > 0 || !hex(sha.digest()).equalsIgnoreCase(str(r, "sha256"))) throw new BadBlob("it opens but is not the file the entry names (its length or its check sum differs)");
+    }
 
     static void print(PrintStream out, List<Map<String, Object>> h, boolean history) {
         Map<String, Object> cur = h.get(h.size() - 1);
@@ -350,6 +545,7 @@ public class Recover {
         }
         String notes = str(cur, "notes");
         if (!notes.isEmpty()) { out.println("  notes:"); for (String l : notes.split("\n", -1)) out.println("    " + seen(l)); }
+        printFiles(out, h, str(cur, "title"));
         if (history && h.size() > 1) {
             out.println("  older versions (oldest first):");
             for (int i = 0; i < h.size() - 1; i++) {

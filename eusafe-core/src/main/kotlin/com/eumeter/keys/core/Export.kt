@@ -29,6 +29,9 @@ object Export {
     /** The version written: 2 = stretched with Argon2id. 1 = PBKDF2, read only. */
     const val VERSION = 2
 
+    /** The sealed export's name inside an export that carries its files ([withFiles]). */
+    const val ZIP_JSON = "eusafe-export.json"
+
     /** The fixed columns, named as [Import.csv] (and most other managers) read them. */
     val COLUMNS = listOf("name", "url", "username", "password", "totp", "notes", "type")
 
@@ -95,7 +98,9 @@ object Export {
         if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' } || s != s.trim()) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
     /** Everything in [entries], sealed with [passphrase] (which the caller wipes). */
-    fun sealed(entries: List<EntryHistory>, passphrase: CharArray, now: Long, random: SecureRandom = SecureRandom(), cost: PassphraseWrap.Cost = PassphraseWrap.Cost.WRITTEN): String {
+    fun sealed(entries: List<EntryHistory>, passphrase: CharArray, now: Long, random: SecureRandom = SecureRandom(), cost: PassphraseWrap.Cost = PassphraseWrap.Cost.WRITTEN,
+               /** Each entry also names its files, keys and all ([FileRef]): only for [withFiles], which puts the sealed files beside it. */
+               files: Boolean = false): String {
         val list = JSONArray()
         for (h in entries) {
             // What the entry holds: its last version that isn't a delete (a deleted entry keeps its content).
@@ -107,12 +112,38 @@ object Export {
                 .put("password", c.password).put("urls", JSONArray(c.urls)).put("notes", c.notes).put("totp", c.totp)
                 .put("fields", JSONArray(c.fields.map { JSONObject().put("name", it.name).put("value", it.value).put("hidden", it.hidden) }))
                 .put("fav", c.favourite).put("tags", JSONArray(c.tags)).put("archived", c.archived)
-                .put("history", JSONArray(older.map { JSONObject().put("at", it.at).put("password", it.password) })))
+                .put("history", JSONArray(older.map { JSONObject().put("at", it.at).put("password", it.password) }))
+                .also { o -> if (files) h.files.filter { it.usable }.takeIf { it.isNotEmpty() }?.let { fs -> o.put("files", JSONArray(fs.map { JSONObject(it.json.toString()) })) } })
         }
         val plain = JSONObject().put("entries", list).toString().toByteArray(Charsets.UTF_8)
         return try {
             PassphraseWrap.seal(plain, passphrase, AAD, random, cost).put("kind", KIND).put("v", VERSION).put("created", now).toString(2) + "\n"
         } finally { plain.fill(0) }
+    }
+
+    /**
+     * THE EXPORT WITH ITS FILES (2026-12-15): a ZIP, not compressed, of the sealed export ([ZIP_JSON], which then
+     * names every entry's files with their keys) and each file's sealed bytes exactly as the vault holds them
+     * (`files/<id>.eufile`, [Blob]). Nothing is sealed again: a file's key is inside the sealed export, so the
+     * export's passphrase opens all of it and nothing else does. Written straight to [out] (never held whole).
+     * [open] gives a file's sealed bytes, or null when this device does not hold them: those are returned, not
+     * written, and the caller says so.
+     */
+    fun withFiles(entries: List<EntryHistory>, passphrase: CharArray, now: Long, out: java.io.OutputStream, open: (FileRef) -> java.io.InputStream?,
+                  random: SecureRandom = SecureRandom(), cost: PassphraseWrap.Cost = PassphraseWrap.Cost.WRITTEN): List<FileRef> {
+        val json = sealed(entries, passphrase, now, random, cost, files = true)
+        val missing = ArrayList<FileRef>(); val done = HashSet<String>()
+        val zip = java.util.zip.ZipOutputStream(out)
+        zip.setLevel(java.util.zip.Deflater.NO_COMPRESSION)
+        zip.putNextEntry(java.util.zip.ZipEntry(ZIP_JSON).apply { time = now }); zip.write(json.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+        for (h in entries) for (r in h.files) {
+            if (!r.usable || !done.add(r.id)) continue
+            val input = open(r)
+            if (input == null) { missing += r; continue }
+            input.use { zip.putNextEntry(java.util.zip.ZipEntry("files/" + r.blobName).apply { time = now }); it.copyTo(zip, 64 * 1024); zip.closeEntry() }
+        }
+        zip.finish(); zip.flush()
+        return missing
     }
 
     /** True for a file [sealed] made (whatever its name). */
@@ -124,7 +155,7 @@ object Export {
      * words, and so is one whose stretching this eusafe does not read (a name it does not know, a cost outside its
      * bounds, a version and a stretching that do not go together): before any work is done, and never as "wrong passphrase".
      */
-    fun openSealed(text: String, passphrase: CharArray): Import.Batch? {
+    fun openSealed(text: String, passphrase: CharArray, files: Import.Files? = null): Import.Batch? {
         val o = JSONObject(text)
         require(o.optString("kind") == KIND) { "this isn't an eusafe export" }
         val v = o.opt("v")
@@ -152,8 +183,13 @@ object Export {
                 // An export from before favourites, tags and the archive says nothing of them: what is here stays.
                 marks = if (!e.has("fav") && !e.has("tags") && !e.has("archived")) null else Marks(
                     e.optBoolean("fav", false), e.optJSONArray("tags")?.let { t -> List(t.length()) { t.optString(it) } }.orEmpty(), e.optBoolean("archived", false)),
+                files = e.optJSONArray("files")?.let { f -> List(f.length()) { f.optJSONObject(it) } }.orEmpty().filterNotNull().map { FileRef(it) }.filter { it.usable }
+                    .map { Import.Attached(it.name, it.size, "files/" + it.blobName, it) },
             )
         }
-        return Import.Batch("eusafe export", items, emptyList())
+        val named = items.sumOf { it.files.size }
+        return Import.Batch("eusafe export", items,
+            if (named > 0 && files == null) listOf("This export names $named attached file${if (named == 1) "" else "s"} and they are not beside it (it is the export's inner file alone). Bring in the whole export, the ZIP, to have them.") else emptyList(),
+            files = files.takeIf { named > 0 })
     }
 }

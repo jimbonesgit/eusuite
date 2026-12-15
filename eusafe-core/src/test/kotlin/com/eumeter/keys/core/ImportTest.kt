@@ -94,7 +94,9 @@ class ImportTest {
 
         // Same item uuid in two vaults = two items.
         assertEquals(2, b.items.map { it.sourceKey }.count { it.endsWith("/I1") })
-        assertTrue(b.warnings.single().contains("Passport scan"))
+        // the file the archive holds for an item comes with it (2026-12-15), so nothing is warned of
+        assertEquals(emptyList<String>(), b.warnings)
+        assertEquals(1, b.fileCount); assertEquals(1, b.items.single { it.files.isNotEmpty() }.files.size)
     }
 
     @Test fun importsIntoTheVaultWithHistoryAndArchiveAndIsIdempotent() {

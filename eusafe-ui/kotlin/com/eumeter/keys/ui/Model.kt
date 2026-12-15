@@ -159,6 +159,27 @@ interface LockPlatform {
      */
     @Composable fun SaveButton(text: String, name: String, weighty: Boolean, enabled: Boolean, make: () -> ByteArray?, onDone: (where: String?, error: String?) -> Unit) {}
 
+    /**
+     * [SaveButton] for what may be large (a file kept with an entry, an export with its files): [write] is handed
+     * the chosen file's stream and never holds the whole in memory. It throws to say why not (the half-written
+     * file is then removed). Here: through [SaveButton], whole in memory; both apps write straight to the file.
+     */
+    @Composable fun SaveStreamButton(text: String, name: String, weighty: Boolean, enabled: Boolean, write: (java.io.OutputStream) -> Unit, onDone: (where: String?, error: String?) -> Unit) =
+        SaveButton(text, name, weighty, enabled, make = { java.io.ByteArrayOutputStream().also(write).toByteArray() }, onDone = onDone)
+
+    /**
+     * OPEN A FILE KEPT WITH AN ENTRY in whatever app the person's own system opens such a file with (never a
+     * family app by force). [write] gives the file's bytes, unsealed, to a place only eusafe owns: a private
+     * temporary folder (the desktop: memory-backed where the system has one, owner-only) or eusafe's own cache
+     * lent to the one app for the one read (the phone: never shared storage). Null once it was handed over, else
+     * why not. Everything opened this way is removed by [clearOpened]: when the vault locks, when eusafe quits and
+     * when it next starts. False [opensFiles]: this device has no such way, and only "Save a copy" is offered.
+     */
+    val opensFiles: Boolean get() = false
+    fun openFile(name: String, type: String, write: (java.io.OutputStream) -> Unit): String? = "this device cannot open files from here"
+    /** Remove every unsealed copy [openFile] made. Safe to call at any time, on any thread. */
+    fun clearOpened() {}
+
     /** True where there is a real keyboard: search takes the focus as home opens, and the shortcuts are said. */
     val hasKeyboard: Boolean get() = false
 
@@ -234,6 +255,8 @@ class LockModel(
     var folderStatus by mutableStateOf<VaultSession.FolderStatus>(VaultSession.FolderStatus.NotChosen); private set
     var pending by mutableStateOf(false); private set
     var readOnly by mutableStateOf(false); private set
+    /** Where each file kept with an entry stands on this device ([VaultSession.filesHere]), by file id. */
+    var filesHere by mutableStateOf<Map<String, VaultSession.FileHere>>(emptyMap()); private set
     var busy by mutableStateOf(false); private set
     private var noticeText by mutableStateOf<String?>(null)
     /**
@@ -268,6 +291,9 @@ class LockModel(
 
     fun start() {
         scope.launch {
+            // whatever an earlier run opened and could not remove (it was killed): gone before anything else
+            // (not the model behind autofill's sheet: it opens no file, and the app's own vault may be open beside it)
+            if (offersQuick) withContext(Dispatchers.IO) { runCatching { platform.clearOpened() } }
             val r = withContext(Dispatchers.IO) { platform.loadDevice()?.let(::withoutDeadQuick) }
             record = r
             lastFailAt = clock()
@@ -758,13 +784,13 @@ class LockModel(
      * ([com.eumeter.keys.core.Import.readAny]). eusafe's own encrypted export waits for its passphrase.
      */
     fun readImport(name: String, open: () -> java.io.InputStream) = work {
-        importSealed = null; importPlan = emptyList(); lastImport = null
+        importSealed = null; importSealedFiles = null; importPlan = emptyList(); lastImport = null
         importFile = platform.pickedFile()
         val batch = try {
             when (val r = com.eumeter.keys.core.Import.readAny(name, open)) {
                 is com.eumeter.keys.core.Import.Read.Plain -> r.batch
                 // eusafe's own encrypted export: its passphrase is asked for first (openImport).
-                is com.eumeter.keys.core.Import.Read.Sealed -> { importSealed = r.text; null }
+                is com.eumeter.keys.core.Import.Read.Sealed -> { importSealed = r.text; importSealedFiles = r.files; null }
             }
         } catch (e: Exception) {
             fail("Couldn't read that file: ${e.message ?: e.javaClass.simpleName}."); null
@@ -779,18 +805,20 @@ class LockModel(
 
     /** An encrypted eusafe export that was chosen, waiting for its passphrase; memory only. */
     var importSealed by mutableStateOf<String?>(null); private set
+    /** The sealed files that came in the same archive as [importSealed] (an export "with its files"); read again from the chosen file when brought in. */
+    private var importSealedFiles: com.eumeter.keys.core.Import.Files? = null
 
     fun openImport(passphrase: CharArray) = work {
         val text = importSealed ?: run { passphrase.fill(' '); return@work }
-        val b = try { com.eumeter.keys.core.Export.openSealed(text, passphrase) } catch (e: Exception) {
+        val b = try { com.eumeter.keys.core.Export.openSealed(text, passphrase, importSealedFiles) } catch (e: Exception) {
             fail("Couldn't read that export: ${e.message ?: e.javaClass.simpleName}."); return@work
         } finally { passphrase.fill(' ') }
         if (b == null) { fail("That passphrase doesn't open this export."); return@work }
-        importSealed = null
+        importSealed = null; importSealedFiles = null
         look(b)
     }
 
-    fun cancelImport() { importPreview = null; importSealed = null; importPlan = emptyList() }
+    fun cancelImport() { importPreview = null; importSealed = null; importSealedFiles = null; importPlan = emptyList() }
 
     // ---- taking a vault out ---------------------------------------------------
 
@@ -815,6 +843,91 @@ class LockModel(
         else com.eumeter.keys.core.Export.sealed(vault.entries, passphrase, System.currentTimeMillis()).toByteArray(Charsets.UTF_8)
     } finally { passphrase.fill(' ') }
 
+    /** How many files are on entries (not those taken off), and their size together: what an export "with its files" carries. */
+    val keptFiles: Pair<Int, Long> get() = vault.entries.flatMap { it.files }.filter { it.usable }.distinctBy { it.id }.let { it.size to it.sumOf { f -> f.size } }
+
+    /**
+     * Everything WITH the files kept with entries, as one archive written straight to [out]
+     * ([com.eumeter.keys.core.Export.withFiles]): the sealed export and, beside it, each file still sealed as it
+     * lies in the vault. Called off the main thread by the save button; throws to say why not. The same rule as
+     * [exportCsv]. [passphrase] is wiped here. Files whose bytes are not on this device are named afterwards.
+     */
+    fun exportWithFiles(passphrase: CharArray, out: java.io.OutputStream) {
+        try {
+            if (!isFresh()) { fail("Unlock again to export."); throw IllegalStateException("unlock again to export") }
+            val local = platform.localFolder()
+            val missing = com.eumeter.keys.core.Export.withFiles(vault.entries, passphrase, System.currentTimeMillis(), out, open = { ref -> runCatching { local.openBlob(ref.blobName) }.getOrNull() })
+            if (missing.isNotEmpty()) fail("The copy is saved, but WITHOUT ${counted(missing.size, "file", "files")} whose contents are not on this ${platform.deviceWord}: " +
+                missing.take(5).joinToString(", ") { it.name } + (if (missing.size > 5) ", …" else "") + ". Their entries are in it.")
+        } finally { passphrase.fill(' ') }
+    }
+
+    // ---- files kept with entries ------------------------------------------------
+
+    /** Why a file is not here, in words ([VaultSession.whyNotHere]); "" while locked. */
+    fun whyNotHere(ref: com.eumeter.keys.core.FileRef): String = session?.whyNotHere(ref).orEmpty()
+
+    /** Add the chosen file to an entry: sealed as it is read, never held whole. */
+    fun addFile(uid: String, name: String, open: () -> java.io.InputStream, replacing: String? = null) = work {
+        val s = session ?: return@work
+        try {
+            val ref = open().use { s.addFile(uid, name, java.io.BufferedInputStream(it, 64 * 1024), replacing = replacing) }
+            notice = if (replacing == null) "\"${ref.name}\" is kept with this entry." else "Replaced by \"${ref.name}\". The earlier file is among the removed files below."
+        } catch (e: Exception) {
+            fail("Not added: ${e.message ?: e.javaClass.simpleName}.")
+        } finally { adopt(s) }
+    }
+
+    fun removeFile(uid: String, fileId: String) = fileChange("Not removed") { it.removeFile(uid, fileId) }
+    fun putBackFile(uid: String, fileId: String) = fileChange("Not put back") { it.putBackFile(uid, fileId) }
+    fun eraseFile(uid: String, fileId: String) = fileChange("Not erased") { it.eraseFile(uid, fileId) }
+
+    private fun fileChange(notDone: String, block: (VaultSession) -> Unit) = work {
+        val s = session ?: return@work
+        try { block(s) } catch (e: Exception) { fail("$notDone: ${e.message ?: e.javaClass.simpleName}.") } finally { adopt(s) }
+    }
+
+    /**
+     * [ref]'s bytes are on this device and whole, or this throws with why not in words. A copy here that does not
+     * check is fetched again from the folder once ([VaultSession.mendFile]) before giving up. Checked BEFORE a
+     * byte is handed anywhere: what is opened or saved is the whole file or nothing.
+     */
+    private fun whole(s: VaultSession, ref: com.eumeter.keys.core.FileRef) {
+        try { s.readFile(ref, null) } catch (e: com.eumeter.keys.core.BlobException) {
+            if (!s.mendFile(ref)) throw e
+            s.readFile(ref, null)
+        }
+    }
+
+    /** The file's bytes into [out], for "Save a copy": called off the main thread by the save button; throws to say why not. */
+    fun writeFile(ref: com.eumeter.keys.core.FileRef, out: java.io.OutputStream) {
+        val s = session ?: throw IllegalStateException("eusafe is locked")
+        try { whole(s, ref); s.readFile(ref, out) } finally { filesHere = s.filesHere }
+    }
+
+    /** True once a file was opened in another app since the last lock: its unsealed copy lies in eusafe's temporary place until the lock. */
+    var filesOpened by mutableStateOf(false); private set
+
+    /** Open [ref] with the person's own app for such files ([LockPlatform.openFile]). The caller has asked [confirmSecret]. */
+    fun openFile(ref: com.eumeter.keys.core.FileRef) = work {
+        val s = session ?: return@work
+        val why = try {
+            whole(s, ref)
+            openedAny = true
+            platform.openFile(ref.name, ref.type) { out -> s.readFile(ref, out) }.also { if (it == null) filesOpened = true }
+        } catch (e: Exception) { e.message ?: e.javaClass.simpleName } finally { filesHere = s.filesHere }
+        if (why != null) fail("\"${ref.name}\" was not opened: ${why.trimEnd('.')}.")
+    }
+
+    /** True from the first file this model handed to [LockPlatform.openFile] until its copies were removed. */
+    @Volatile private var openedAny = false
+
+    /** No unsealed copy of a file outlives the open vault. (Only a model that opened one clears: autofill's has none to clear.) */
+    private fun clearOpened() {
+        filesOpened = false
+        if (openedAny) Thread({ runCatching { platform.clearOpened() } }, "eusafe-clear-opened").start()
+    }
+
     /** What the last import of this sitting did, with the file it came from: shown until the page is left or another file chosen. */
     class ImportDone(val source: String, val report: VaultSession.ImportReport, val file: LockPlatform.PickedFile?, val fileGone: Boolean = false, val undone: VaultSession.UndoReport? = null)
     var lastImport by mutableStateOf<ImportDone?>(null); private set
@@ -823,11 +936,12 @@ class LockModel(
     fun runImport() = work {
         val s = session ?: return@work
         val b = importPreview ?: return@work
-        val r = s.importItems(b.items, from = b.source, strangers = true)
-        adopt(s)
+        val r = try { s.importItems(b.items, from = b.source, strangers = true, files = b.files) } finally { adopt(s) }
         importPreview = null; importPlan = emptyList()
         lastImport = ImportDone(b.source, r, importFile)
-        notice = "From ${b.source}: " + listOfNotNull("${r.added} new", "${r.updated} updated".takeIf { r.updated > 0 }, "${r.unchanged + r.twins} already here").joinToString(", ") + "."
+        notice = "From ${b.source}: " + listOfNotNull("${r.added} new", "${r.updated} updated".takeIf { r.updated > 0 }, "${r.unchanged + r.twins} already here",
+            counted(r.files, "file", "files").takeIf { r.files > 0 }).joinToString(", ") + "."
+        if (r.filesLeft.isNotEmpty()) fail("Brought in from ${b.source}, but ${counted(r.filesLeft.size, "file was", "files were")} not: ${r.filesLeft.take(3).joinToString("; ")}${if (r.filesLeft.size > 3) "; …" else ""}. The entries themselves are in.")
         importDone = true
     }
 
@@ -1101,9 +1215,12 @@ class LockModel(
         importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null; scannedWifi = null
         confirmedAt = null; freshAt = null
         protect?.locked()
+        clearOpened()
         scope.launch {
             mutex.withLock { session?.lock(); session = null }
-            vault = VaultState.EMPTY; pending = false; importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null
+            // (again, after running work let go: a file that was being opened as the vault locked)
+            if (openedAny) withContext(Dispatchers.IO) { runCatching { platform.clearOpened() }; openedAny = false }
+            vault = VaultState.EMPTY; pending = false; filesHere = emptyMap(); importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null
             if (record != null) screen = Screen.Locked
         }
     }
@@ -1234,7 +1351,9 @@ class LockModel(
 
     /** The app is closing: wipe the keys now, without waiting for running work. */
     fun closeNow() {
-        park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY
+        park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; filesHere = emptyMap(); filesOpened = false
+        // at once and on this thread: the process may be gone before another thread runs
+        if (openedAny) runCatching { platform.clearOpened(); openedAny = false }
         importPreview = null; importSealed = null; importPlan = emptyList(); lastImport = null; importFile = null; confirmedAt = null; freshAt = null; scannedCode = null; scannedBatch = null; scannedWifi = null
     }
 
@@ -1308,6 +1427,7 @@ class LockModel(
         folderStatus = s.folderStatus
         pending = s.pending
         readOnly = s.readOnly
+        filesHere = s.filesHere
     }
 
     private fun work(block: suspend () -> Unit) {

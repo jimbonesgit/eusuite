@@ -669,7 +669,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | A page for what is remembered per site | Built 2026-12-14 (§14.4) | |
 | Password health: reused, weak, old | Built 2026-12-14 (§14.4) | On the device, no network. |
 | Known-breach check | None: eusafe has no internet | **Jim's call.** It needs a network (the k-anonymity range query sends 5 characters of a hash). Possible only through an app that has internet, asked each time or never. |
-| Files attached to an entry, documents | None | Stage 4: each file sealed in the vault's chunk format beside the lines. |
+| Files attached to an entry, documents | Built 2026-12-15 (§14.8): add, open, save a copy, replace, remove (kept) and erase for good; desktop run, phone compiled only | Each file sealed in pieces beside the lines, under a key of its own that its entry's line holds. |
 | Bringing passwords in | Built 2026-12-15 (§14.6): 1Password .1pux and CSV, Bitwarden JSON and CSV, Proton Pass ZIP/JSON/CSV, KeePass XML, KeePassXC CSV, Dashlane ZIP, the browsers', LastPass's and NordPass's CSV; a look before the yes; undo as a whole | KeePass .kdbx itself and Bitwarden's encrypted exports are refused in words (§14.6 says why). |
 | Filling logins in the browser and in phone apps | Built (eubrowser; Android autofill) | |
 | Filling cards and identities | Built 2026-12-15 (§14.7): eubrowser on the desktop (run headless), Android autofill on the phone (compiled only) | Jim, 2026-12-14: eusafe takes it over, as with passwords. eubrowser's own address and card filling stands down while eusafe's is in use. |
@@ -684,7 +684,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 1. **Kinds, organising, the per-site page, health.** Built 2026-12-14 (§14.4).
 2. **The hardening suite** (§14.3), before any further feature.
 3. Imports from the managers' own files; the recovery sheet. Built 2026-12-15 (§14.6).
-4. Attachments.
+4. Attachments. Built 2026-12-15 (§14.8).
 5. What waits on Jim: Argon2id (built 2026-12-15, §14.5), passkeys,
    sharing, the breach check, cards and identities filled by eusafe.
 
@@ -1133,13 +1133,13 @@ by its column names, every unknown column kept as a field.
 
 | File | Kinds | Also brought | Not brought, and how it is said |
 |---|---|---|---|
-| 1Password `.1pux` | login, card, identity, bank, document, licence, membership, Wi-Fi, server, password, note (by 1Password's category) | sections and their fields (hidden stays hidden), one-time codes, every web address, tags, favourite, archived, the bin (→ Deleted), older passwords with their times (→ versions), created and changed times, each vault's name as a tag when there are several | attached files: a warning naming the items |
+| 1Password `.1pux` | login, card, identity, bank, document, licence, membership, Wi-Fi, server, password, note (by 1Password's category) | sections and their fields (hidden stays hidden), one-time codes, every web address, tags, favourite, archived, the bin (→ Deleted), older passwords with their times (→ versions), created and changed times, each vault's name as a tag when there are several; attached files (since §14.8) | an attached file the archive names but does not hold, or one over a limit: named |
 | 1Password CSV | login | code, tags, favourite, archived, notes | everything else never was in that file (the page's help says the .1pux keeps more) |
 | Bitwarden `.json` | login, note, card, identity, SSH key (→ server) | custom fields (hidden stays hidden), every address, code, folders and collections (→ tags), favourite, archived, bin, password history with times, created and changed times | passkeys (warning, by name); attachments (never in the export: said); "ask master password again", per-address match rules, linked fields (each counted and said) |
 | Bitwarden CSV | login, note | fields, code, folder (→ tag), favourite | the rest never was in that file |
 | Proton Pass ZIP / JSON | login, note, card, identity, alias (a login with a field saying so) | extra fields, codes, every address, vault names (→ tags), pinned (→ favourite), the bin, created and changed times | passkeys and attached files (warnings); what an unknown item type holds arrives as fields of a note |
 | Proton Pass CSV | login, note | code, vault (→ tag), times | |
-| KeePass XML (2.x) | login (note when it has neither user nor password) | every string field (protected stays hidden), TOTP from the usual fields, groups (→ tags, nested as `outer/inner`), the recycle bin (→ Deleted), older passwords from History with their times, created and changed times, tags | attachments (warning, by name); auto-type; icons, colours, database settings; of older versions only the passwords |
+| KeePass XML (2.x) | login (note when it has neither user nor password) | every string field (protected stays hidden), TOTP from the usual fields, groups (→ tags, nested as `outer/inner`), the recycle bin (→ Deleted), older passwords from History with their times, created and changed times, tags; attachments (since §14.8) | auto-type; icons, colours, database settings; of older versions only the passwords |
 | KeePassXC CSV, KeePass 1.x CSV | login | group (→ tag), code, times where the columns are there | icon numbers |
 | Chrome, Edge, Brave and the other Chromium browsers' CSV; Safari's; Firefox's | login | Safari: code; Firefox: created and changed times, the realm as a field | Firefox's last-used time (said) |
 | LastPass CSV | login, note; its typed secure notes (card, bank, Wi-Fi, server, licence, membership, identity, document) by their `NoteType` | grouping (→ tag), favourite, code | the notes' "Language" line |
@@ -1174,7 +1174,8 @@ shown before the yes.
   of theirs is still read by its column names (title/name, url, username,
   password, notes, otp are found under their common spellings); nothing
   claims to know them.
-- *Attached files and passkeys.* eusafe holds neither (stages 6 and 5).
+- *Passkeys.* eusafe holds none yet. *Attached files* come from 1Password's
+  and KeePass's files since §14.8; Proton Pass's still do not (§14.8 says why).
 - *A QR code on the sheet.* Below.
 
 **All fixtures are made up and hand-shaped**: each is the shape its maker
@@ -1525,3 +1526,244 @@ both lines when the second-line box was there but already filled (found only
 with the real eusafe behind the browser). Not fixed: Firefox's storage adds
 its default country to a saved address that has none, and that country comes
 along when the address is brought into eusafe.
+
+### 14.8 Added 2026-12-15 — files kept with an entry (stage 4)
+
+A scan of a passport, a key file, a contract: kept sealed with the entry it
+belongs to, on every device that has the vault. The bytes on disk are in
+docs/EUSAFE_FORMAT.md §15, with a vector made by another implementation.
+What was decided, and why:
+
+**Where the bytes live.** One sealed file per attachment,
+`files/<id>.eufile` in the vault's folder (and in each device's private
+copy), never inside a line: lines are read whole into memory at every open,
+and a sync tool moves a 40 MB file better than a 40 MB line. The name is 32
+random hex letters and says nothing: not the file's name, not its entry, not
+its content. It is NOT a hash of the content, on purpose: a name made from
+the content would let whoever holds the folder test a guess ("is this that
+PDF?") and see two entries keep the same file.
+
+**How it is sealed.** In pieces of 64 KiB, each AES-256-GCM with its own
+random nonce, and with the file's id, the piece's number and a "this is the
+last piece" mark bound in as associated data. So a file is read and written
+as a stream (never whole in memory; a phone opens a 100 MiB file in 64 KiB),
+and a sealed file that was cut short at any byte, or had pieces moved,
+repeated, dropped, added or borrowed from another file, does not open. Only
+whole files open: every reader writes to a place it throws away on refusal,
+and the entry's line also holds the file's length and SHA-256, checked last.
+
+**Its key.** 32 random bytes per file, kept in the entry's sealed line, not
+derived from the vault's key. Three reasons. Whoever can read the entry can
+read its file and nobody else can, with no second rule to keep in step.
+Erasing a file for good is real once its lines' key is gone from a device.
+And **sharing an entry later needs nothing new for files**: handing someone
+the entry's line (re-sealed to them, the part that waits on the public-key
+library) hands them the file's key, and the sealed file itself can be given
+as it lies, without sealing it again and without the vault's key ever being
+involved. A file sealed under the vault's key would have had to be sealed
+again for every person it was shared with.
+
+**What the entry records.** Each version lists the files it saw (`files`),
+those it took off (`nofiles`) and those it erased (`erased`). Which files an
+entry HAS is not read from its newest version but from all of them: for each
+file the latest statement counts, and an erasure is for ever
+(EUSAFE_FORMAT §15.3). That is what makes two devices agree: phone and
+laptop each add a file to the same entry while apart; whole-entry
+newest-wins would silently drop one of the two; with this rule both files
+are on the entry on both devices, whichever line is newer, and the fields
+are still newest-wins as before. History, Deleted and restore need nothing
+special: a version names its files, a deleted entry keeps them, restoring a
+version puts its files back. An eusafe from before today carries the three
+keys untouched through its own edits (unknown keys are kept), and repeating
+a statement changes nothing, so an old device editing the entry removes no
+file.
+
+**Remove is not erase.** "Remove" takes a file off the entry and asks first.
+Its sealed bytes stay, because the version that had it is still there and
+restorable: the file sits under "Removed files" on the entry and is put back
+with one tap. Only "Erase for good…" (asked again, in words) deletes sealed
+bytes: from this device and the folder at once, and from every other device
+when it reads the statement; no version brings it back, and its name stays
+so the history still makes sense. A sealed file is therefore deleted only
+(a) by that explicit act, or (b) when NO line names it at all.
+
+**The sweep for what no line names** (an add that died between writing the
+sealed file and writing the line; a temp file) runs at every read of the
+folder: in the device's private copy after a day, in the folder after thirty
+days. Why two devices cannot hurt each other with it: a file whose line
+exists somewhere but has not reached this device yet looks unnamed here; the
+thirty days are for that. And if a device is away longer than that, the
+device that added the file still holds it in its private copy and puts it
+back in the folder at its next look, as it does for lines. Files in `files/`
+that are not eusafe's by name (a sync tool's conflict copy, anything else)
+are never deleted and never read.
+
+**A file that is not here** is never a crash and never an empty file. Its
+row says which of four things it is, in words: not on this device yet (its
+line came, the folder does not hold its bytes: sync has not finished, or the
+device that added it has not been opened with the folder in reach); still
+arriving (the folder holds it cut short; looked at again whenever the
+folder's copy changes); its contents are missing (this device added it and
+its own copy is gone, and the folder has none); needs a newer eusafe. A copy
+on this device that no longer checks is replaced from the folder's whole
+copy when the file is next opened, unasked, and that is the only "repair".
+What cannot be known: whether a file that has not come will ever come. The
+words say "yet" and say what to do (open eusafe on the device that added
+it).
+
+**What the folder's holder sees.** That files exist, how many, when each
+arrived, and each one's size to within the padding: a file is padded before
+sealing to at least 4 KiB and above that by "Padmé" rounding, at most about
+12 % and less for larger files. So every small file looks alike and a larger
+one's exact length is hidden, at a cost of a few per cent of space. Not
+hidden: the rough size (a 3 MB scan is visibly not a 40 KB key), and, from
+the times, which device added it. Lines themselves are still not padded
+(EUSAFE_FORMAT §14, point 8).
+
+**Limits.** 100 MiB a file, 50 files an entry, 1 GiB of kept files a vault
+(removed-but-kept files count until erased). Reasons: every device carries a
+whole private copy, a phone among them; the folder is someone's sync quota;
+and a vault is for papers and keys, not a photo library. They are refused in
+words while the file is read (nothing is kept of a file that turns out too
+large), and they are the writer's limits, not the format's.
+
+**Open, and Save a copy.** Tapping a file's row asks what showing a password
+asks (the fingerprint on the phone), then offers:
+
+- *Open*: the file is unsealed into a place only eusafe owns and handed to
+  the app the person's own system opens such a file with. Never a family app
+  by force: `xdg-open` on the desktop, an ordinary "view" request on the
+  phone. Desktop: `$XDG_RUNTIME_DIR/eusafe/open/<random>/<name>`, memory, not
+  disk, folder 0700 and file 0600 from its first byte (without such a
+  folder: `~/.cache/eusafe/open`, on disk). Phone: eusafe's own cache,
+  lent to the one app for the one read through eusafe's existing file
+  provider (not exported; no new permission; nothing on shared storage).
+  Every such copy is removed when the vault locks, when eusafe quits, and at
+  its next start (after a kill). **What that cannot do:** the other program
+  has read the file and may keep its own copy, a thumbnail or a "recent
+  files" line; eusafe says the copy is temporary and that changes made to it
+  are not kept (save the changed file and use Replace).
+- *Save a copy…*: the system's own "save as", then the bytes, unsealed. The
+  page says the copy is not locked.
+- *Replace with another file…*: the new file is put on, the old one taken
+  off (kept), in one version.
+
+**Export.** The encrypted export is offered *with its files* when the vault
+keeps any (ticked by default; one archive, the sealed export and each file
+still sealed beside it, opened by the one passphrase; EUSAFE_FORMAT §9), or
+without, which the page then says in words. The CSV holds no file and the
+page says so. A file whose bytes are not on the exporting device is named
+after the export as not in it. Removed and erased files are not exported.
+
+**Imports.** 1Password `.1pux`: the archive's `files/` are brought in with
+their items (a document item's own file and files in sections). KeePass XML:
+the binaries (`Meta/Binaries`, by reference or inline, gzip or not) are
+brought in with their entries. Each is sealed as it is read and counted in
+the look before the yes; a file that cannot be read whole, or is over a
+limit, is left out and named, and its entry still comes. **Proton Pass:
+still a warning.** Where its ZIP puts an item's files could not be stated
+with confidence from here, so the items are named and their files are not
+guessed at. Bitwarden's exports never held attachments. A ZIP bomb through
+an attachment is stopped twice: the import stops reading a file at the
+per-file limit (it never trusts the size a ZIP declares), and stops reading
+the archive at the import's total.
+
+**Recover.java** lists every entry's files (name, size, day, whether the
+sealed bytes are in the folder), the removed ones apart, an erased one by
+name; and with `--files <folder>` writes out every file that opens and
+checks whole. Still one file, still nothing but `java.*` and `javax.crypto`,
+still compiled on an empty class path.
+
+**What ran** (2026-12-15, this machine; `:eusafe-core:test` 282 tests,
+`:eusafe-desktop:test` 87 (one skipped: the eubrowser end-to-end run, which needs the browser), `:eusafe:testDebugUnitTest` 16, all
+passing):
+
+- `BlobTest` (7): a file of each of 177 lengths around every boundary sealed
+  and opened, its sealed length the page's arithmetic; the page's vector,
+  made by Python; a table of 2162 damaged sealed files (cut at every byte,
+  every bit flipped, every piece dropped, repeated, swapped, moved in from another file, the
+  last-piece mark forged by cutting at a boundary, the header's id, magic
+  and chunk changed, another file's and another key's sealed bytes), each
+  refused; a fuzz of the reader for a fixed time, 153 209 cases in this run
+  (seed 20261214), each either refused in words or untouched and opened as
+  the same bytes, never anything else; the limit; names and sizes.
+- `FilesTest` (14): the whole life of a file through an open vault;
+  versions, Deleted, restore; an older eusafe editing the entry; a later
+  eusafe's file; the limits; a file not yet here, cut short, lost, damaged
+  and mended; a stranger's file in `files/`; the sweep and its margins; the
+  folder away; the export with its files and back; 1Password's and KeePass's
+  files; bombs; two devices adding apart.
+- `FilesCrashTest` (9): the "process" ended before every step and after
+  bytes of every write of add (three shapes), first file of a vault, add
+  with no folder, take off, put back, replace, erase, and an import with
+  files: 6169 kills. After each: the vault opens with nothing damaged; the
+  entry has the files of before or of after, never between; every named file
+  is there and opens to the bytes that were added; once the margins have
+  passed, `files/` holds the named sealed files and nothing else, here and
+  in the folder; a new device with the folder alone sees the same; the next
+  add works.
+- `FilesConvergenceTest` (3): 102 seeded runs of two devices and 100 of
+  three, adding, removing, putting back, replacing and erasing files and
+  editing fields apart, with a sync tool that delays, reorders, duplicates
+  and holds back both lines and sealed files: every device ends with the
+  same files on every entry, all readable, and the reads of a file whose
+  bytes had not come yet were answered in words; and a file whose bytes
+  never arrive breaks nothing, on the devices or in Recover.java.
+- `FilesRecoveryTest` (4): Recover.java lists and, with `--files`, writes
+  the same bytes eusafe gives (names no path may hold, two files of one
+  name, an empty file, the removed apart, the erased by name only); a
+  missing, cut, changed, swapped or foreign sealed file is said and never
+  written, nothing half-made left; and a vault with files WRITTEN BY PYTHON
+  from EUSAFE_FORMAT §15 alone (`fixtures/with-files`, two devices adding
+  apart, a removed, an erased and a later-eusafe file) is read by eusafe and
+  written out by Recover.java as the page says. `FixturesTest` now holds
+  every later eusafe to that fixture too.
+- Desktop `FilesFlowTest` (5), through the model and page both apps share,
+  on the real desktop platform with a stand-in for the opener: the life of a
+  file; an opened file lies in a 0700 folder as a 0600 file and IS GONE at
+  lock, at quit and at the next start after a kill; a file that cannot be
+  opened says why and leaves nothing; a file whose bytes come later; the
+  export with its files brought in on another computer.
+- The older import tests were changed where they expected the warning that
+  1Password's files cannot come.
+
+**Compiled only, never run:** everything on the phone. The phone app
+compiles and its unit tests pass; no file was ever added, opened or saved on
+a phone or an emulator. Unverified there: the synced folder through
+Android's storage framework holding `files/` (written under a temporary name
+and renamed; a provider that cannot rename gets an error, said as pending);
+what the system's "view" request does with eusafe's lent address in each
+viewer app; that the lock really comes before a slow viewer has read the
+file (eusafe locks itself two minutes after it left the screen for this, and
+the copy goes with it; a viewer that reads the file later than that finds
+nothing).
+
+**Never seen on a screen:** the desktop pages were drawn off screen and
+looked at as pictures (the entry with its files, a row open, the removed
+files, a file not yet here); they were not used in a window by a person. The
+desktop's `xdg-open` hand-over was never run (the tests put a stand-in in
+its place so that no program starts); the file choosers likewise.
+
+**Found on the way** (fixed, each with a test unless said):
+
+- Recover.java, started in a terminal with no UTF-8 locale, could not write
+  a file whose name has a letter outside ASCII ("Malformed input"): it now
+  writes it under the name with `_` for those letters.
+- A temp file left in the folder by an add that died was never swept when
+  its id was one a line names (the sweep skipped every name carrying a kept
+  id). Found by the crash test.
+- Putting a file back wrote its sealed bytes into the folder again though
+  they were there. Harmless, wasteful; it now looks first.
+- An id erased in one entry and kept by another (an import of eusafe's own
+  export can make that) was deleted for both. Kept now.
+- KeePass binaries: Java's lenient Base64 reader accepted damaged text as
+  shorter data. It is read strictly now; a damaged binary is left out and
+  named.
+- A ZIP whose attachment fails its check sum ended the whole import. It
+  ends the reading of files; the entries still come and the file is named.
+- Not fixed: an import is one write of many lines, so a kill in the middle
+  leaves the first entries of it (each whole, with its files). Importing the
+  same file again completes it, as before files existed.
+- Not fixed: the sweeps compare the file's time as the disk says it with
+  this device's clock. A clock set months ahead on one device makes it sweep
+  unnamed files early; the adding device puts back what was named.

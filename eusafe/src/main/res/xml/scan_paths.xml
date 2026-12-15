@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="scan" path="scan/" />
+    <!-- a file kept with an entry, while the person's own app shows it: eusafe's cache, lent for the one read,
+         emptied when the vault locks and at the next start (AndroidPlatform.openFile) -->
+    <cache-path name="open" path="open/" />
 </paths>

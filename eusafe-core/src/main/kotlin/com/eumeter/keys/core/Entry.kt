@@ -13,7 +13,9 @@ import org.json.JSONObject
  *    "fields":[{"name":"…","value":"…","hidden":true}],
  *    "fav":true, "tags":["…"], "archived":true,        (2026-12-14; all three optional)
  *    "created":1600000000000,                           (2026-12-15, optional: when it was made where it came from)
- *    "imp":{"id":"…","from":"1Password","at":…,"dev":"…","seq":7}} (2026-12-15, optional: this version was written by that import)
+ *    "imp":{"id":"…","from":"1Password","at":…,"dev":"…","seq":7}, (2026-12-15, optional: this version was written by that import)
+ *    "files":[{"id":"…","name":"…","size":…,"type":"…","sha256":"…","key":"…","added":…,"at":…,"by":"…"}],
+ *    "nofiles":[{"id":"…","at":…,"by":"…"}], "erased":[{"id":"…","at":…}]}   (2026-12-15, optional: [FileSet])
  *
  * A KIND IS A NAMED SET OF FIELDS OVER THIS SAME LINE ([Kinds]): what a Wi-Fi
  * network or a payment card holds beyond the fixed slots sits in "fields"
@@ -62,6 +64,12 @@ class EntryVersion(
      * before 2026-12-15 carried into a later version (it carries every key it does not know) marks nothing.
      */
     val imp: JSONObject? get() = json.optJSONObject("imp")?.takeIf { it.optLong("seq", -1) == seq && it.optString("dev") == dev && it.optString("id").isNotEmpty() }
+    /**
+     * The files this version's writer saw on the entry, each with the statement that put it there ([FileRef.at],
+     * [FileRef.by]). What the ENTRY has is every version's word together: [EntryHistory.files].
+     */
+    val filesStated: List<FileRef> get() = json.optJSONArray("files")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        .filter { FileRef.isId(it.optString("id")) }.map { FileRef(it) }
     /** The value of the extra field named [name] (the first, if a name repeats); "" when there is none. */
     fun field(name: String): String = fields.firstOrNull { it.name == name }?.value.orEmpty()
 
@@ -148,6 +156,11 @@ object Edits {
         marks: Marks? = null,
         /** The older version being put back, if this is that: its extra fields give their unknown keys first. */
         restoring: EntryVersion? = null,
+        /**
+         * The entry's files as they are and as they are to be ([FileEdit]); null: this version says of them what
+         * the one before said (which changes nothing: [FileSet]).
+         */
+        files: FileEdit? = null,
     ): JSONObject {
         val o = previous?.json?.let { JSONObject(it.toString()) } ?: JSONObject()
         // (which import wrote a version is said of that version alone: the next one is somebody's edit)
@@ -178,6 +191,22 @@ object Edits {
                     ?.also { unused.remove(it) }
                 (old?.let { JSONObject(it.toString()) } ?: JSONObject()).put("name", f.name).put("value", f.value).put("hidden", f.hidden)
             }))
+        }
+        // What a version says of files is its own: the takings-off and erasures of the version before are that
+        // version's statements, not this one's (repeating them would change nothing; it would only grow the line).
+        o.remove("nofiles"); o.remove("erased")
+        if (files != null) {
+            val at = o.getLong("at")
+            val have = files.have.associateBy { it.id }
+            val erase = files.erase.filter { FileRef.isId(it) }.toSet()
+            val want = files.want.filter { it.id !in erase }.distinctBy { it.id }
+            // (what "files" holds that is no file as this eusafe knows one is carried as it stands)
+            val strange = o.optJSONArray("files")?.let { a -> (0 until a.length()).map { a.opt(it) } }.orEmpty().filter { !(it is JSONObject && FileRef.isId(it.optString("id"))) }
+            val list = want.map { w -> have[w.id]?.let { JSONObject(it.json.toString()) } ?: JSONObject(w.json.toString()).put("at", at).put("by", deviceId).also { if (!it.has("added")) it.put("added", at) } }
+            if (list.isEmpty() && strange.isEmpty()) o.remove("files") else o.put("files", JSONArray(list + strange))
+            val off = files.have.filter { h -> want.none { it.id == h.id } }
+            if (off.isNotEmpty()) o.put("nofiles", JSONArray(off.map { JSONObject().put("id", it.id).put("at", at).put("by", deviceId) }))
+            if (erase.isNotEmpty()) o.put("erased", JSONArray(erase.sorted().map { JSONObject().put("id", it).put("at", at) }))
         }
         if (marks != null) {
             val m = marks.normalized()

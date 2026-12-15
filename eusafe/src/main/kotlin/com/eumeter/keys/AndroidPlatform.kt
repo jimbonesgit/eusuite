@@ -460,6 +460,64 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
         }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Label(text) }
     }
 
+    /** Saving what may be large: the system's "save as", then straight into the chosen document; a failure removes it. */
+    @Composable
+    override fun SaveStreamButton(text: String, name: String, weighty: Boolean, enabled: Boolean, write: (java.io.OutputStream) -> Unit, onDone: (where: String?, error: String?) -> Unit) {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val writeNow = androidx.compose.runtime.rememberUpdatedState(write)
+        val doneNow = androidx.compose.runtime.rememberUpdatedState(onDone)
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+            if (uri != null) scope.launch {
+                var where: String? = null
+                val error = withContext(Dispatchers.IO) {
+                    try {
+                        (ctx.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file couldn't be opened")).use { out ->
+                            java.io.BufferedOutputStream(out, 64 * 1024).let { writeNow.value(it); it.flush() }
+                        }
+                        where = DocumentFile.fromSingleUri(ctx, uri)?.name ?: name
+                        null
+                    } catch (e: Exception) { runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, uri) }; e.message ?: e.javaClass.simpleName }
+                }
+                if (error == null) doneNow.value(where, null) else doneNow.value(null, error)
+            }
+        }
+        WeighedButton(weighty, onClick = {
+            errand()
+            runCatching { launcher.launch(name) }.onFailure { onDone(null, "this phone has no file chooser to open") }
+        }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Label(text) }
+    }
+
+    // ---- opening a file kept with an entry --------------------------------------------
+
+    /**
+     * The unsealed copy lies in eusafe's own cache (cacheDir/open/<random>/<name>: app-private storage, never
+     * shared storage) and is LENT to the one app the person's phone opens such a file with, for reading, through
+     * eusafe's FileProvider (not exported; one grant for one address). No permission is asked for. [clearOpened]
+     * removes every copy: at lock, and at the next start.
+     */
+    private val openDir get() = File(ctx.cacheDir, OPEN_DIR)
+    override val opensFiles: Boolean get() = true
+    override fun openFile(name: String, type: String, write: (java.io.OutputStream) -> Unit): String? {
+        val dir = File(openDir, java.util.UUID.randomUUID().toString().replace("-", "")).also { it.mkdirs() }
+        val safe = name.substringAfterLast('/').map { c -> if (c < ' ' || c in "/\\:*?\"<>|") '_' else c }.joinToString("").trim().trimStart('.').ifEmpty { "file" }
+        val f = File(dir, safe)
+        try { f.outputStream().buffered(64 * 1024).use(write) } catch (e: Exception) { f.delete(); dir.delete(); throw e }
+        return try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + SCAN_AUTHORITY, f)
+            val mime = type.takeIf { it.contains('/') } ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(safe.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            errand()
+            // the person's own app for such a file (or the phone's own question, where several could): never one chosen by eusafe
+            (activity ?: ctx).startActivity(if (activity == null) view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else view)
+            null
+        } catch (e: android.content.ActivityNotFoundException) {
+            f.delete(); dir.delete(); "no app on this phone opens this kind of file. Save a copy instead"
+        } catch (e: Exception) {
+            f.delete(); dir.delete(); e.message ?: e.javaClass.simpleName
+        }
+    }
+    override fun clearOpened() { openDir.deleteRecursively() }
+
     // ---- filling in other apps -----------------------------------------------------
 
     override val fillName = "Autofill"
@@ -534,6 +592,8 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
         const val PIN_TYPE = "android-pin"
         const val CLIP_LABEL = "eusafe"
         const val LAST_FOLDER = "lastFolder"
+        /** Under the cache: the unsealed copies of files being shown by another app (res/xml/scan_paths.xml lends them). */
+        const val OPEN_DIR = "open"
     }
 }
 
@@ -566,6 +626,48 @@ class SafFolder(private val ctx: Context, private val picked: DocumentFile, over
     override fun readVault(name: String): String? = vaultDir(false)?.findFile(name)?.let(::read)
 
     override fun writeVault(name: String, text: String) = write(vaultDir(true)!!, name, text)
+
+    // ---- the sealed files kept with entries (files/<id>.eufile) --------------------------
+
+    private fun filesDir(create: Boolean): DocumentFile? {
+        val r = root(create) ?: return null
+        return r.findFile(Layout.FILES) ?: if (create) r.createDirectory(Layout.FILES) ?: throw IOException("can't create files/") else null
+    }
+
+    override fun blobs(): List<VaultFolder.BlobInfo> = filesDir(false)?.listFiles()?.filter { it.isFile }
+        ?.mapNotNull { f -> f.name?.let { VaultFolder.BlobInfo(it, f.length(), f.lastModified()) } }.orEmpty()
+
+    override fun openBlob(name: String): java.io.InputStream? = filesDir(false)?.findFile(name)?.takeIf { it.isFile }?.let { ctx.contentResolver.openInputStream(it.uri) }
+
+    /**
+     * Written under a temporary name and renamed once whole, so another device never takes a half-written file
+     * for the file; where the provider cannot rename, written in place (the reader checks every piece and takes
+     * nothing that is not whole). The length is read back: a provider that did not take it all is an error.
+     */
+    override fun writeBlob(name: String, write: (java.io.OutputStream) -> Unit) {
+        val dir = filesDir(true)!!
+        val tmpName = ".$name.part"
+        dir.findFile(tmpName)?.delete()
+        val tmp = dir.createFile("application/octet-stream", tmpName) ?: throw IOException("can't create $name")
+        var written = 0L
+        try {
+            (ctx.contentResolver.openOutputStream(tmp.uri, "wt") ?: ctx.contentResolver.openOutputStream(tmp.uri, "w") ?: throw IOException("can't write $name")).use { raw ->
+                val counting = object : java.io.OutputStream() {
+                    override fun write(b: Int) { raw.write(b); written++ }
+                    override fun write(b: ByteArray, off: Int, len: Int) { raw.write(b, off, len); written += len }
+                }
+                java.io.BufferedOutputStream(counting, 64 * 1024).let { write(it); it.flush() }
+            }
+            if (tmp.length() != written) throw IOException("$name didn't save whole")
+            dir.findFile(name)?.delete()
+            if (!tmp.renameTo(name) || dir.findFile(name) == null) throw IOException("the folder would not name the file $name")
+        } catch (e: Exception) {
+            runCatching { tmp.delete() }
+            throw e
+        }
+    }
+
+    override fun deleteBlob(name: String) { filesDir(false)?.findFile(name)?.delete() }
 
     private fun read(f: DocumentFile): String =
         ctx.contentResolver.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException("can't read ${f.name}")

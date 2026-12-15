@@ -111,7 +111,9 @@ class ImportFormatsTest {
         assertTrue(token.f("credential").hidden); assertEquals("tok_live_0123456789", token.f("credential").value)
 
         assertEquals(listOf("Shared"), b.item("Passport scan").marks!!.tags)
-        assertTrue("the file that cannot come is named: ${b.warnings}", b.warnings.single().contains("Passport scan"))
+        // the file the archive holds comes with its item (2026-12-15: FilesTest brings it in), so nothing is warned of
+        assertEquals(emptyList<String>(), b.warnings)
+        assertEquals(1, b.item("Passport scan").files.size)
         comesIn(b)
     }
 

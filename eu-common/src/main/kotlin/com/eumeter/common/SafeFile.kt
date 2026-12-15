@@ -66,6 +66,45 @@ object SafeFile {
         }
     }
 
+    /**
+     * The same safe write for what is too large to hold in memory (eusafe's sealed files, 2026-12-15): [body]
+     * writes into the temp file through a 64 KiB buffer; then the flush, the move and the folder's flush as in
+     * [write]. [body] failing leaves no file under [target]'s name and removes the temp file.
+     */
+    fun writeStream(target: File, ownerOnly: Boolean = false, tmp: File = tmpFor(target), body: (java.io.OutputStream) -> Unit) {
+        target.absoluteFile.parentFile?.mkdirs()
+        val f = faults
+        try {
+            f?.before("open", tmp)
+            if (ownerOnly) runCatching {
+                Files.deleteIfExists(tmp.toPath())
+                Files.createFile(tmp.toPath(), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+            }
+            FileOutputStream(tmp).use { raw ->
+                val out = java.io.BufferedOutputStream(object : java.io.OutputStream() {
+                    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        if (f == null) raw.write(b, off, len) else put(raw, tmp, b.copyOfRange(off, off + len), f)
+                    }
+                }, 64 * 1024)
+                body(out)
+                out.flush()
+                f?.before("sync", tmp)
+                raw.fd.sync()
+            }
+            if (ownerOnly) runCatching {
+                Files.setPosixFilePermissions(tmp.toPath(), PosixFilePermissions.fromString("rw-------"))
+            }
+            f?.before("move", target)
+            moveOver(tmp, target)
+            f?.before("dirsync", target)
+            syncDir(target.absoluteFile.parentFile)
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
+    }
+
     fun writeText(target: File, text: String, ownerOnly: Boolean = false, tmp: File = tmpFor(target)) =
         write(target, text.toByteArray(Charsets.UTF_8), ownerOnly, tmp)
 

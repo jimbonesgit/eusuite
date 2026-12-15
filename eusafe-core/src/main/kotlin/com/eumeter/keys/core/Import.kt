@@ -54,7 +54,24 @@ object Import {
         /** When it was made and when it was last changed where it came from (ms since 1970); null: the file does not say. */
         val created: Long? = null,
         val changed: Long? = null,
+        /** The files that come with it ([Batch.files] gives their bytes when the batch is brought in). */
+        val files: List<Attached> = emptyList(),
     )
+
+    /**
+     * A file attached to an item where it came from. [key] names its bytes within the source ([Files.each]);
+     * [size] is what the source says (-1: it does not). [ref]: it is eusafe's own, sealed already (an export
+     * with its files): it is taken as it is, under the id and key it has.
+     */
+    class Attached(val name: String, val size: Long, val key: String, val ref: FileRef? = null)
+
+    /**
+     * The bytes of a batch's attached files, read from the source again when the batch is brought in: [each]
+     * walks the source once and hands [take] every file whose key is [wanted], as a stream to read there and
+     * then (never closed by the taker, never kept whole). A file the source names and does not hold is simply
+     * not handed over; whoever asked says so.
+     */
+    fun interface Files { fun each(wanted: Set<String>, take: (key: String, input: InputStream) -> Unit) }
 
     class Batch(
         val source: String, val items: List<Item>,
@@ -62,7 +79,12 @@ object Import {
         val warnings: List<String>,
         /** What was left behind because eusafe has no place or use for it: each a plain sentence. */
         val left: List<String> = emptyList(),
+        /** Where the items' attached files are read from; null when the batch has none it can bring. */
+        val files: Files? = null,
     ) {
+        /** How many files come with the items, and what the source says they weigh together (those it gives a size for). */
+        val fileCount: Int get() = if (files == null) 0 else items.sumOf { it.files.size }
+        val fileBytes: Long get() = if (files == null) 0 else items.sumOf { i -> i.files.sumOf { maxOf(0L, it.size) } }
         val byCategory: Map<String, Int> get() = items.groupingBy { it.category }.eachCount()
         /** How many of each kind, in the order home shows the kinds ([Kinds.ALL]); a kind eusafe does not know last. */
         val byKind: List<Pair<String, Int>> get() {
@@ -74,7 +96,8 @@ object Import {
     /** What a chosen file is: a batch to look at, or eusafe's own encrypted export, which wants its passphrase first. */
     sealed interface Read {
         class Plain(val batch: Batch) : Read
-        class Sealed(val text: String) : Read
+        /** [files]: the export came with its files (a ZIP of the sealed export and the sealed files): where they are read from. */
+        class Sealed(val text: String, val files: Files? = null) : Read
     }
 
     /** The file's batch; an encrypted eusafe export is refused here ([readAny] hands it over to be opened). */
@@ -99,7 +122,7 @@ object Import {
             when {
                 n == 0 -> throw IllegalArgumentException("the file is empty")
                 starts(0x50, 0x4b, 0x03, 0x04) || starts(0x50, 0x4b, 0x05, 0x06) || ((lower.endsWith(".1pux") || lower.endsWith(".zip")) && !starts('{'.code)) ->
-                    Read.Plain(ImportFormats.zip(input))
+                    ImportFormats.zip(input, open)
                 starts(0x03, 0xd9, 0xa2, 0x9a) -> throw IllegalArgumentException(
                     "this is a KeePass database (.kdbx), which eusafe does not read yet. In KeePass: File › Export › KeePass XML (2.x). " +
                         "In KeePassXC: Database › Export › CSV. Bring that file in, then delete it")
@@ -295,10 +318,16 @@ object Import {
      */
     fun onePux(open: () -> InputStream): Batch = read("export.1pux", open)
 
-    fun onePuxData(root: JSONObject, filesInArchive: Int = 0): Batch {
+    /**
+     * [archive]: where the export's `files/` are read from, and [inArchive] the document ids found there (a
+     * 1PUX names an attached file `files/<documentId>__<fileName>`). With them an item's files come with it;
+     * without (a bare export.data) they are named in a warning.
+     */
+    fun onePuxData(root: JSONObject, filesInArchive: Int = 0, archive: Files? = null, inArchive: Set<String> = emptySet()): Batch {
         val items = ArrayList<Item>()
         val warnings = ArrayList<String>()
         val withFiles = ArrayList<String>()
+        var brought = 0
         val vaults = root.optJSONArray("accounts").objects().flatMap { it.optJSONArray("vaults").objects() }
         val manyVaults = vaults.size > 1
         for (vault in vaults) {
@@ -306,23 +335,29 @@ object Import {
             val vaultId = vAttrs.opt("uuid").text()
             val vaultName = vAttrs.opt("name").text()
             for (item in vault.optJSONArray("items").objects()) {
-                val it = onePuxItem(item, vaultId, vaultName.takeIf { manyVaults })
-                items += it
+                val read = onePuxItem(item, vaultId, vaultName.takeIf { manyVaults })
                 val d = item.optJSONObject("details")
-                if (item.has("file") || d?.has("documentAttributes") == true ||
-                    d?.optJSONArray("sections").objects().flatMap { s -> s.optJSONArray("fields").objects() }
-                        .any { f -> f.optJSONObject("value")?.has("file") == true }) {
-                    withFiles += it.draft.title.ifBlank { "(untitled)" }
-                }
+                // its files: the document itself (a Document item), and any file field of its sections
+                val named = (listOfNotNull(d?.optJSONObject("documentAttributes")) +
+                    d?.optJSONArray("sections").objects().flatMap { s -> s.optJSONArray("fields").objects() }.mapNotNull { f -> f.optJSONObject("value")?.optJSONObject("file") })
+                val here = named.mapNotNull { f ->
+                    val doc = f.opt("documentId").text()
+                    if (archive == null || doc.isEmpty() || doc !in inArchive) null
+                    else Attached(f.opt("fileName").text().ifBlank { "file" }, (f.opt("decryptedSize") as? Number)?.toLong() ?: -1, "doc:$doc")
+                }.distinctBy { it.key }
+                brought += here.size
+                // (a file it names in a shape this reader does not know, or that the export does not hold: said by name)
+                if (item.has("file") || here.size < named.size) withFiles += read.draft.title.ifBlank { "(untitled)" }
+                items += if (here.isEmpty()) read else Item(read.sourceKey, read.draft, read.deleted, read.history, read.category, read.marks, read.created, read.changed, here)
             }
         }
-        if (withFiles.isNotEmpty() || filesInArchive > 0) {
-            warnings += "Attached files can't come over yet (eusafe doesn't hold files): " +
-                (if (withFiles.isEmpty()) "$filesInArchive file(s) in the export" else withFiles.distinct().joinToString(", ")) +
-                ". Keep them from 1Password before you delete it."
-        }
+        val stray = filesInArchive - brought
+        if (withFiles.isNotEmpty()) warnings += (if (archive == null) "Attached files are not in this file (they are in the .1pux beside export.data): "
+            else "Some attached files are not in the export, or are attached in a way eusafe does not read: ") + withFiles.distinct().joinToString(", ") +
+            ". Keep them from 1Password before you delete it."
+        else if (stray > 0) warnings += "$stray file${if (stray == 1) "" else "s"} in the export belong${if (stray == 1) "s" else ""} to no item eusafe could match ${if (stray == 1) "it" else "them"} to. Keep them from 1Password before you delete it."
         val left = if (manyVaults) listOf("Separate vaults (the export holds ${vaults.size}): eusafe has one vault, so each entry is tagged with the name of the vault it was in.") else emptyList()
-        return Batch("1Password", items, warnings, left)
+        return Batch("1Password", items, warnings, left, archive.takeIf { brought > 0 })
     }
 
     private fun onePuxItem(item: JSONObject, vaultId: String, vaultName: String?): Item {

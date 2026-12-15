@@ -29,6 +29,8 @@ object Layout {
     const val HEADER = "eulock.json"
     const val README = "README.txt"
     const val VAULT = "vault"
+    /** The sealed files kept with entries ([Blob]), one each, beside [VAULT]: `files/<id>.eufile`. */
+    const val FILES = "files"
     /**
      * An unsaved editor put away when the vault locked ([ParkedEditor]):
      * sealed, in a device's PRIVATE copy only — never written to the synced folder.
@@ -63,7 +65,8 @@ object Layout {
 
         TO RECOVER, you need only two things:
           1. your 24-word recovery phrase, and
-          2. the files in vault/ (any that survive — each device wrote its own).
+          2. the files in vault/ (any that survive — each device wrote its own),
+             and, for files kept with entries, the sealed files in files/.
 
         Easiest: install eusafe on any phone or computer, choose
         "I have a recovery phrase", point it at this folder and type the words.
@@ -74,7 +77,10 @@ object Layout {
 
             java Recover.java /path/to/this/eulock
 
-        It asks for the phrase and prints every entry.
+        It asks for the phrase and prints every entry. Files kept with entries
+        are named, and written out (unencrypted) only when you ask:
+
+            java Recover.java /path/to/this/eulock --files /an/empty/folder
 
         PLEASE DON'T edit, rename or delete files here. Each device only ever
         adds to its own file; nothing is lost by keeping old ones.
@@ -84,6 +90,8 @@ object Layout {
         with associated data "EL1 <keyId>". The key is HKDF-SHA256 of the
         phrase's 32 bytes (BIP39, English list) with salt "eulock/v1" and info
         "vault-key"; keyId is the hex of 8 bytes with info "key-id".
+        files/<id>.eufile is one file kept with an entry, sealed in pieces with
+        a key of its own that its entry's line holds (docs/EUSAFE_FORMAT.md §15).
     """.trimIndent() + "\n"
 }
 
@@ -109,6 +117,19 @@ interface VaultFolder {
         val now = readVault(name).orEmpty()
         writeVault(name, now + (if (now.isEmpty() || now.endsWith("\n")) "" else "\n") + lines.joinToString("\n", postfix = "\n"))
     }
+
+    // ---- sealed files (files/, 2026-12-15) ----------------------------------------
+
+    /** One file in `files/`: its name there, its length, when it was last written (ms; 0 where the folder cannot say). */
+    class BlobInfo(val name: String, val size: Long, val modified: Long)
+
+    /** Everything in `files/`, whatever its name (a blob, something left by a write that never finished, a stranger). */
+    fun blobs(): List<BlobInfo> = emptyList()
+    /** The bytes of `files/<name>`; null when it is not there. The caller closes it. */
+    fun openBlob(name: String): java.io.InputStream? = null
+    /** Make `files/<name>` from what [write] writes: whole or not there, where the folder can promise that. */
+    fun writeBlob(name: String, write: (java.io.OutputStream) -> Unit) { throw java.io.IOException("this folder cannot hold files") }
+    fun deleteBlob(name: String) {}
 }
 
 /** A plain directory: the desktop's folder, and every device's private copy. */
@@ -136,6 +157,21 @@ class FileFolder(val root: File, override val label: String = root.path) : Vault
         com.eumeter.common.SafeFile.appendLines(File(vaultDir, name), lines)
     }
 
+    private val filesDir get() = File(root, Layout.FILES)
+
+    override fun blobs(): List<VaultFolder.BlobInfo> =
+        filesDir.listFiles()?.filter { it.isFile }?.map { VaultFolder.BlobInfo(it.name, it.length(), it.lastModified()) }?.sortedBy { it.name }.orEmpty()
+
+    override fun openBlob(name: String): java.io.InputStream? = File(filesDir, name).takeIf { it.isFile }?.let { java.io.FileInputStream(it) }
+
+    /** The family's safe write, streamed: `.<name>.part` beside it, flushed, moved over, the folder flushed. */
+    override fun writeBlob(name: String, write: (java.io.OutputStream) -> Unit) {
+        filesDir.mkdirs()
+        com.eumeter.common.SafeFile.writeStream(File(filesDir, name), body = write)
+    }
+
+    override fun deleteBlob(name: String) { File(filesDir, name).delete() }
+
     /** The family's safe write (eu-common): temp `.<name>.part` — a dot-name, so [Layout.isVaultFile] never lists it. */
     private fun atomicWrite(target: File, text: String) = com.eumeter.common.SafeFile.writeText(target, text)
 }
@@ -144,6 +180,9 @@ class FileFolder(val root: File, override val label: String = root.path) : Vault
 class EntryHistory(val uid: String, val versions: List<EntryVersion>) {
     val current: EntryVersion get() = versions.last()
     val deleted: Boolean get() = current.deleted
+    /** The entry's files, from every version's word together ([FileSet]). */
+    val fileSet: FileSet by lazy { FileSet.of(versions) }
+    val files: List<FileRef> get() = fileSet.present
 }
 
 class VaultState(
@@ -297,6 +336,8 @@ class VaultSession(
     private val folder: VaultFolder?,
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: SecureRandom = SecureRandom(),
+    /** The sizes and waits of attached files ([FileRules]); other values only in tests. */
+    val rules: FileRules = FileRules(),
 ) {
     sealed interface FolderStatus {
         data object NotChosen : FolderStatus
@@ -314,8 +355,10 @@ class VaultSession(
     var state: VaultState = VaultState.EMPTY; private set
     var folderStatus: FolderStatus = if (folder == null) FolderStatus.NotChosen else FolderStatus.Unavailable("not read yet"); private set
 
-    /** True when this device has changes the folder doesn't have yet. */
-    var pending: Boolean = false; private set
+    /** True when this device has changes the folder doesn't have yet (lines, or sealed files). */
+    val pending: Boolean get() = linesPending || filesPending
+    private var linesPending = false
+    private var filesPending = false
 
     val readOnly: Boolean get() = folderStatus is FolderStatus.Newer
 
@@ -383,23 +426,43 @@ class VaultSession(
         }
         if (local.readText(Layout.HEADER) == null) local.writeText(Layout.HEADER, Layout.header(keys.keyId, clock()))
         state = readLocal()
-        pending = folderStatus !is FolderStatus.Ok && local.readVault(own) != null
+        linesPending = folderStatus !is FolderStatus.Ok && local.readVault(own) != null
+        syncFiles()
     }
 
     /** Save a new version; returns the entry's uid. [draft] null = keep content (delete/undelete). */
-    fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false, marks: Marks? = null, restoring: EntryVersion? = null): String {
+    fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false, marks: Marks? = null, restoring: EntryVersion? = null, files: FileEdit? = null): String {
         check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
         val id = uid ?: newUid()
-        val previous = state.entry(id)?.current
+        val entry = state.entry(id)
+        val previous = entry?.current
         val seq = (state.maxSeq[deviceId] ?: 0L) + 1
-        val json = Edits.next(previous, id, deviceId, seq, clock(), draft, deleted, marks, restoring)
+        // Its files: as asked; for an older version put back, the files that version named (what was erased
+        // stays erased); otherwise what the entry has, said again in full so that this version names them all.
+        val fileEdit = files ?: entry?.takeIf { it.fileSet !== FileSet.EMPTY }?.let { e ->
+            FileEdit(e.files, restoring?.filesStated?.filter { it.id !in e.fileSet.erasedIds } ?: e.files)
+        }
+        val json = Edits.next(previous, id, deviceId, seq, clock(), draft, deleted, marks, restoring, fileEdit)
         val bytes = json.toString().toByteArray(Charsets.UTF_8)
         val line = Seal.seal(keys, bytes, random)
         bytes.fill(0)
         local.appendVault(own, line)
+        // (a file this version puts on the entry goes to the folder before the line that names it)
+        if (fileEdit != null) pushNew(fileEdit.want.filter { w -> fileEdit.have.none { it.id == w.id } })
         pushOwn()
         state = readLocal()
         return id
+    }
+
+    /** Sealed files this device holds, put in the folder where it lacks them; one that cannot be put waits ([pending]). */
+    private fun pushNew(refs: Collection<FileRef>) {
+        if (refs.isEmpty() || folder == null || folderStatus !is FolderStatus.Ok) return
+        val there = runCatching { folder?.blobs().orEmpty().associate { it.name to it.size } }.getOrDefault(emptyMap())
+        for (r in refs) try {
+            if (!r.usable) continue
+            val mine = local.blobs().firstOrNull { it.name == r.blobName } ?: continue
+            if (there[r.blobName] != mine.size) push(r.blobName)
+        } catch (e: Exception) { filesPending = true }
     }
 
     /**
@@ -408,7 +471,9 @@ class VaultSession(
      * newer version; [unchanged]: brought before and saying nothing new; [twins]: the same as an entry already
      * here, skipped. [id]: the import's own, for [undoImport]; null when nothing was written or it was not named.
      */
-    class ImportReport(val added: Int, val updated: Int, val unchanged: Int, val beside: Int = 0, val twins: Int = 0, val id: String? = null)
+    class ImportReport(val added: Int, val updated: Int, val unchanged: Int, val beside: Int = 0, val twins: Int = 0, val id: String? = null,
+                       /** Attached files brought in with their entries, and those that were not, each named with why. */
+                       val files: Int = 0, val filesLeft: List<String> = emptyList())
 
     /** What is to be done with one item of a batch. */
     enum class Doing {
@@ -512,10 +577,57 @@ class VaultSession(
      * scanner's batch of code keys, the tests) marks nothing and compares with what the entry holds.
      * [strangers]: rule 2 of [planImport], for a file a person chose.
      */
-    fun importItems(items: List<Import.Item>, from: String? = null, strangers: Boolean = false): ImportReport {
+    fun importItems(items: List<Import.Item>, from: String? = null, strangers: Boolean = false, files: Import.Files? = null): ImportReport {
         check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
         var seq = state.maxSeq[deviceId] ?: 0L
         val now = clock()
+        val plan = planImport(items, strangers)
+        // THE FILES FIRST, sealed into this device's copy, before any line names them (as [addFile] does): a
+        // stop anywhere before the one write below leaves sealed files no line names, which [refresh] removes.
+        val got = HashMap<String, FileRef>(); val filesLeft = ArrayList<String>()
+        val wanted = LinkedHashMap<String, Import.Attached>()
+        for (p in plan) if (p.doing == Doing.NEW || p.doing == Doing.BESIDE || p.doing == Doing.NEWER) for (a in p.item.files) wanted.putIfAbsent(a.key, a)
+        if (wanted.isNotEmpty() && files != null) {
+            var held = keptFiles().first.values.sumOf { maxOf(0L, it.size) }
+            val mine = runCatching { local.blobs() }.getOrDefault(emptyList()).mapTo(HashSet()) { it.name }
+            files.each(wanted.keys) { k, input ->
+                val a = wanted[k]
+                if (a != null && k !in got) try {
+                    val own = a.ref
+                    if (own != null) {
+                        // eusafe's own, sealed already: kept as it is, once it has been checked whole
+                        if (own.blobName !in mine) {
+                            if (held + own.size > rules.maxTotal) throw BlobException(BlobException.Problem.TOO_LARGE, "the vault would hold more than ${FileRef.sizeWords(rules.maxTotal)} of files")
+                            local.writeBlob(own.blobName) { out ->
+                                Blob.read(own, object : java.io.FilterInputStream(input) {
+                                    override fun read(): Int = super.read().also { if (it >= 0) out.write(it) }
+                                    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) out.write(b, off, it) }
+                                    override fun close() {}
+                                }, null)
+                            }
+                            held += own.size
+                        }
+                        got[k] = own
+                    } else {
+                        val id = newUid(); val key = ByteArray(32).also { random.nextBytes(it) }
+                        try {
+                            var w: Blob.Written? = null
+                            local.writeBlob(FileRef.blobName(id)) { out -> w = Blob.write(id, key, input, out, random, rules.chunk, rules.padFloor, minOf(rules.maxFile, rules.maxTotal - held)) }
+                            held += w!!.size
+                            got[k] = FileRef.make(id, a.name, w!!.size, FileRef.typeOf(a.name), w!!.sha256, key, now)
+                        } finally { key.fill(0) }
+                    }
+                } catch (e: java.io.IOException) {
+                    filesLeft += a.name + ": " + (e.message ?: e.javaClass.simpleName)
+                }
+            }
+        }
+        for ((k, a) in wanted) if (k !in got && filesLeft.none { it.startsWith(a.name + ": ") }) filesLeft += a.name + ": " + (if (files == null) "its bytes are not in what was chosen" else "it is not in the export")
+        /** The files an item brings, as an edit of what its entry has: none twice (by id, or by name and length). */
+        fun filesOf(item: Import.Item, have: List<FileRef>): FileEdit? {
+            val more = item.files.mapNotNull { got[it.key] }.distinctBy { it.id }.filter { n -> have.none { it.id == n.id || (it.name == n.name && it.size == n.size && it.sha256 == n.sha256) } }
+            return if (more.isEmpty()) null else FileEdit(have, (have + more).take(maxOf(have.size, rules.maxPerEntry)))
+        }
         val id = from?.let { ByteArray(8).also(random::nextBytes).toHex() }
         val current = HashMap<String, EntryVersion>()
         val lines = ArrayList<String>()
@@ -528,7 +640,7 @@ class VaultSession(
             return EntryVersion(json, own).also { current[it.uid] = it }
         }
         fun time(t: Long?): Long = (t ?: now).coerceIn(1, maxOf(1, now))
-        for (p in planImport(items, strangers)) {
+        for (p in plan) {
             val item = p.item; val uid = p.uid
             val draft = item.draft.normalized()
             when (p.doing) {
@@ -536,24 +648,28 @@ class VaultSession(
                 Doing.TWIN -> twins++
                 Doing.NEWER -> {
                     val prev = current[uid] ?: state.entry(uid)?.current
-                    put(Edits.next(prev, uid, deviceId, ++seq, now, draft, item.deleted, item.marks?.normalized()))
+                    put(Edits.next(prev, uid, deviceId, ++seq, now, draft, item.deleted, item.marks?.normalized(),
+                        files = filesOf(item, if (current[uid] != null) current.getValue(uid).filesStated else state.entry(uid)?.files.orEmpty())))
                     updated++
                 }
                 Doing.NEW, Doing.BESIDE -> {
                     var prev: EntryVersion? = null
                     fun first(json: JSONObject) = json.also { j -> if (prev == null) item.created?.takeIf { it in 1..now }?.let { j.put("created", it) } }
                     for ((t, old) in item.history) prev = put(first(Edits.next(prev, uid, deviceId, ++seq, time(t), draft.copy(password = old), false)))
-                    put(first(Edits.next(prev, uid, deviceId, ++seq, time(item.changed), draft, item.deleted, item.marks?.normalized())))
+                    put(first(Edits.next(prev, uid, deviceId, ++seq, time(item.changed), draft, item.deleted, item.marks?.normalized(), files = filesOf(item, emptyList()))))
                     added++; if (p.doing == Doing.BESIDE) beside++
                 }
             }
         }
         if (lines.isNotEmpty()) {
             local.appendVaultLines(own, lines)
+            pushNew(got.values)
             pushOwn()
             state = readLocal()
+            if (got.isNotEmpty()) recount()
         }
-        return ImportReport(added, updated, unchanged, beside, twins, id.takeIf { lines.isNotEmpty() })
+        val named = current.values.flatMapTo(HashSet()) { v -> v.filesStated.map { it.id } }
+        return ImportReport(added, updated, unchanged, beside, twins, id.takeIf { lines.isNotEmpty() }, got.values.count { it.id in named }, filesLeft)
     }
 
     /** What undoing an import did, or (from [planUndo]) would do. */
@@ -607,7 +723,8 @@ class VaultSession(
         for (u in can) {
             val cur = u.entry.current; val b = u.before
             val json = if (b == null) Edits.next(cur, cur.uid, deviceId, ++seq, now, null, deleted = true)
-                else Edits.next(cur, cur.uid, deviceId, ++seq, now, EntryDraft.of(b), b.deleted, b.marks, restoring = b)
+                else Edits.next(cur, cur.uid, deviceId, ++seq, now, EntryDraft.of(b), b.deleted, b.marks, restoring = b,
+                    files = u.entry.takeIf { it.fileSet !== FileSet.EMPTY }?.let { e -> FileEdit(e.files, b.filesStated.filter { it.id !in e.fileSet.erasedIds }) })
             json.put("imp", JSONObject().put("id", id).put("undo", true).put("at", now).put("dev", deviceId).put("seq", json.optLong("seq")))
             val bytes = json.toString().toByteArray(Charsets.UTF_8)
             lines += Seal.seal(keys, bytes, random)
@@ -652,20 +769,242 @@ class VaultSession(
     }
 
     /** The same vault on this device, kept in another folder (call [refresh] next). */
-    fun withFolder(other: VaultFolder?): VaultSession = VaultSession(keys, deviceId, local, other, clock, random)
+    fun withFolder(other: VaultFolder?): VaultSession = VaultSession(keys, deviceId, local, other, clock, random, rules)
+
+    // ---- files kept with entries (2026-12-15; docs/EUSAFE.md §14.8) ---------------------
+
+    /** Where a file's sealed bytes are, as this device knows it. */
+    enum class FileHere {
+        /** In this device's copy, whole. */
+        HERE,
+        /** Its line has come and its bytes have not: another device added it and the folder does not hold it (yet). */
+        WAITING,
+        /** The folder holds something under its name that is not the whole file: still arriving, or damaged there. */
+        INCOMPLETE,
+        /** This device added it and no longer holds it. */
+        LOST,
+        /** Attached by a newer eusafe in a way this one does not read. */
+        UNREADABLE,
+    }
+
+    /** Every kept file of the vault by id ([FileSet.kept]), with where its bytes are; as of the last [refresh] or change of files. */
+    var filesHere: Map<String, FileHere> = emptyMap(); private set
+
+    /** What the folder held under a file's name that did not open whole, by its length and time: looked at again only when those change. */
+    private val badInFolder = HashMap<String, Pair<Long, Long>>()
+
+    private fun keptFiles(): Pair<LinkedHashMap<String, FileRef>, Set<String>> {
+        val kept = LinkedHashMap<String, FileRef>(); val erased = HashSet<String>()
+        for (h in state.entries) {
+            val fs = h.fileSet
+            if (fs === FileSet.EMPTY) continue
+            erased += fs.erasedIds
+            for (r in fs.kept) kept.putIfAbsent(r.id, r)
+        }
+        // (a file erased on one entry and still kept by another, as an import can bring one file to two entries, is kept)
+        erased.removeAll(kept.keys)
+        return kept to erased
+    }
+
+    private fun recount(kept: Map<String, FileRef> = keptFiles().first) {
+        if (kept.isEmpty()) { filesHere = emptyMap(); return }
+        val mine = runCatching { local.blobs() }.getOrDefault(emptyList()).mapTo(HashSet()) { it.name }
+        filesHere = kept.mapValues { (_, r) ->
+            when {
+                !r.usable -> FileHere.UNREADABLE
+                r.blobName in mine -> FileHere.HERE
+                r.blobName in badInFolder -> FileHere.INCOMPLETE
+                r.by == deviceId -> FileHere.LOST
+                else -> FileHere.WAITING
+            }
+        }
+    }
+
+    private fun ours(name: String): String? = FileRef.idOf(name) ?: FileRef.idOf(name.removePrefix(".").removeSuffix(".part")).takeIf { name.startsWith(".") && name.endsWith(".part") }
+
+    /**
+     * THE SEALED FILES, BROUGHT IN STEP, on every [refresh]. Lines say which files there are; this moves bytes.
+     *  - a file a line names that this copy lacks and the folder holds is copied in, AND CHECKED WHOLE while it
+     *    is copied (only a whole file is ever kept here; one that does not check is left and looked at again
+     *    when the folder's copy changes);
+     *  - a file this copy holds that the folder lacks (never pushed, deleted there, cut short there) is put there;
+     *  - a file erased for good ([eraseFile]) is removed from both, by every device that learns of it;
+     *  - a blob no line names is an add that never finished: removed from this copy after
+     *    [FileRules.localMarginMs], and from the folder after [FileRules.folderMarginMs] (there its line may
+     *    still be on its way; were it removed too soon, the device that added it holds it and puts it back).
+     */
+    private fun syncFiles() {
+        val (kept, erased) = keptFiles()
+        val now = clock()
+        val mine = runCatching { local.blobs() }.getOrDefault(emptyList()).associateByTo(HashMap()) { it.name }
+        if (kept.isEmpty() && erased.isEmpty() && mine.isEmpty() && (folder == null || folderStatus !is FolderStatus.Ok)) { filesHere = emptyMap(); filesPending = false; return }
+        for (id in erased) FileRef.blobName(id).let { n -> if (n in mine) { runCatching { local.deleteBlob(n) }; mine.remove(n) } }
+        for (b in mine.values.toList()) {
+            val id = FileRef.idOf(b.name)
+            if (id != null && id in kept) continue          // (a temp file of a kept file is not it: it goes with the rest)
+            if (b.modified > 0 && now - b.modified > rules.localMarginMs) { runCatching { local.deleteBlob(b.name) }; mine.remove(b.name) }
+        }
+        var waiting = false
+        if (folder != null && folderStatus is FolderStatus.Ok) try {
+            val theirs = folder.blobs().associateBy { it.name }
+            for ((_, ref) in kept) {
+                if (!ref.usable) continue
+                val name = ref.blobName; val l = mine[name]; val t = theirs[name]
+                if (l == null && t != null) {
+                    val seen = badInFolder[name]
+                    if (seen != null && seen.first == t.size && seen.second == t.modified) continue
+                    if (pull(ref)) badInFolder.remove(name) else badInFolder[name] = t.size to t.modified
+                } else if (l != null && (t == null || t.size != l.size)) {
+                    try { push(name) } catch (e: Exception) { waiting = true }
+                }
+                if (t == null) badInFolder.remove(name)
+            }
+            for (id in erased) theirs[FileRef.blobName(id)]?.let { runCatching { folder?.deleteBlob(it.name) } }
+            for (t in theirs.values) {
+                val id = ours(t.name) ?: continue
+                if (FileRef.idOf(t.name) != null && (id in kept || id in erased)) continue
+                if (t.modified > 0 && now - t.modified > rules.folderMarginMs) runCatching { folder?.deleteBlob(t.name) }
+            }
+        } catch (e: Exception) {
+            waiting = true
+        }
+        filesPending = waiting
+        recount(kept)
+    }
+
+    /** The folder's copy of [ref] into this device's, checked whole on the way; false (and nothing kept) when it is not the whole file. */
+    private fun pull(ref: FileRef): Boolean {
+        val f = folder ?: return false
+        return try {
+            (f.openBlob(ref.blobName) ?: return false).use { src ->
+                local.writeBlob(ref.blobName) { out ->
+                    Blob.read(ref, object : java.io.FilterInputStream(src) {
+                        override fun read(): Int = super.read().also { if (it >= 0) out.write(it) }
+                        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) out.write(b, off, it) }
+                    }, null)
+                }
+            }
+            true
+        } catch (_: Exception) { false }
+    }
+
+    private fun push(name: String) {
+        val f = folder ?: return
+        (local.openBlob(name) ?: return).use { src -> f.writeBlob(name) { src.copyTo(it, 64 * 1024) } }
+    }
+
+    private fun entryForFiles(uid: String): EntryHistory {
+        check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
+        return state.entry(uid) ?: throw IllegalArgumentException("that entry is not in the vault")
+    }
+
+    /**
+     * ADD A FILE to an entry: sealed from [input] (read to its end, never held whole; closed by the caller) into
+     * this device's copy, then named by a new version of the entry, then put in the folder. The line is what
+     * makes it an attachment: a stop before it leaves the entry as it was and a sealed file no line names,
+     * which a later [refresh] removes; a stop after it leaves the attachment whole, and the folder gets it at
+     * the next look. [replacing]: that file is taken off in the same version (it stays among the taken-off).
+     */
+    fun addFile(uid: String, name: String, input: java.io.InputStream, type: String = FileRef.typeOf(name), replacing: String? = null): FileRef {
+        val h = entryForFiles(uid)
+        require(!h.deleted) { "that entry is deleted: restore it first" }
+        val have = h.files
+        require(replacing == null || have.any { it.id == replacing }) { "the file to replace is not on that entry" }
+        require(have.size - (if (replacing != null) 1 else 0) < rules.maxPerEntry) { "an entry holds at most ${rules.maxPerEntry} files" }
+        val id = newUid()
+        val key = ByteArray(32).also { random.nextBytes(it) }
+        try {
+            var w: Blob.Written? = null
+            local.writeBlob(FileRef.blobName(id)) { out -> w = Blob.write(id, key, input, out, random, rules.chunk, rules.padFloor, rules.maxFile) }
+            val written = w!!
+            val held = keptFiles().first.values.sumOf { maxOf(0L, it.size) }
+            if (held + written.size > rules.maxTotal) {
+                runCatching { local.deleteBlob(FileRef.blobName(id)) }
+                throw BlobException(BlobException.Problem.TOO_LARGE, "the vault would hold more than ${FileRef.sizeWords(rules.maxTotal)} of files, the most eusafe keeps (files taken off count until they are erased)")
+            }
+            val ref = FileRef.make(id, name, written.size, type, written.sha256, key, clock())
+            save(uid, null, files = FileEdit(have, have.filter { it.id != replacing } + ref))
+            val stated = state.entry(uid)?.files?.firstOrNull { it.id == id } ?: ref
+            recount()
+            return stated
+        } finally { key.fill(0) }
+    }
+
+    /** Another file in a file's place: the new one added, the old one taken off, in one version. */
+    fun replaceFile(uid: String, fileId: String, name: String, input: java.io.InputStream, type: String = FileRef.typeOf(name)): FileRef =
+        addFile(uid, name, input, type, replacing = fileId)
+
+    /** Take a file off an entry. Its sealed bytes stay (every version that named it still does): [putBackFile] undoes it. */
+    fun removeFile(uid: String, fileId: String) {
+        val h = entryForFiles(uid)
+        val have = h.files
+        if (have.none { it.id == fileId }) return
+        save(uid, null, deleted = h.deleted, files = FileEdit(have, have.filter { it.id != fileId }))
+        recount()
+    }
+
+    /** A file that was taken off, on the entry again. */
+    fun putBackFile(uid: String, fileId: String) {
+        val h = entryForFiles(uid)
+        val ref = h.fileSet.removed.firstOrNull { it.id == fileId } ?: return
+        require(h.files.size < rules.maxPerEntry) { "an entry holds at most ${rules.maxPerEntry} files" }
+        save(uid, null, deleted = h.deleted, files = FileEdit(h.files, h.files + ref))
+        recount()
+    }
+
+    /**
+     * ERASE A FILE FOR GOOD: the one change in eusafe that cannot be taken back. A version of the entry says so
+     * (it names the file's id; the name stays readable in the history), and from then on every device that
+     * learns of it removes the sealed bytes from its own copy and from the folder, and never puts them back. A
+     * device that has not learned of it yet may put the bytes in the folder once more; they go again when it does.
+     */
+    fun eraseFile(uid: String, fileId: String) {
+        val h = entryForFiles(uid)
+        if (h.fileSet.kept.none { it.id == fileId }) return
+        val have = h.files
+        save(uid, null, deleted = h.deleted, files = FileEdit(have, have.filter { it.id != fileId }, erase = listOf(fileId)))
+        val name = FileRef.blobName(fileId)
+        runCatching { local.deleteBlob(name) }
+        if (folder != null && folderStatus is FolderStatus.Ok) runCatching { folder?.deleteBlob(name) }
+        recount()
+    }
+
+    /**
+     * The file's bytes into [out], from this device's copy, every piece checked ([Blob.read]). Throws
+     * [BlobException] when it is not here or does not open whole: WHAT REACHED [out] BEFORE THAT IS NOT THE FILE.
+     */
+    fun readFile(ref: FileRef, out: java.io.OutputStream?) {
+        val input = local.openBlob(ref.blobName) ?: throw BlobException(BlobException.Problem.NOT_HERE, whyNotHere(ref))
+        input.use { Blob.read(ref, java.io.BufferedInputStream(it, 64 * 1024), out) }
+    }
+
+    /** This device's copy of [ref] did not open: take the folder's, if that is whole. True when it was replaced. */
+    fun mendFile(ref: FileRef): Boolean {
+        if (folder == null || folderStatus !is FolderStatus.Ok) return false
+        return pull(ref).also { recount() }
+    }
+
+    /** Why a file's bytes are not on this device, in words for the person. */
+    fun whyNotHere(ref: FileRef): String = when (filesHere[ref.id]) {
+        FileHere.UNREADABLE -> "This file was attached by a newer eusafe in a way this one does not read. Update eusafe to open it."
+        FileHere.INCOMPLETE -> "The folder holds this file, but not whole: it is still arriving, or it is damaged there. eusafe looks again each time it reads the folder. If it stays so, open eusafe on the device it was added on (with the folder in reach): it puts the file back."
+        FileHere.LOST -> "This file was added on this device and its sealed copy is no longer here. If another device has it, it comes back through the folder; otherwise it is lost."
+        else -> if (folder == null) "This file is not on this device, and no folder is chosen to bring it from."
+            else "This file is not on this device yet. Its entry has arrived and the file itself has not: the device it was added on has not put it in the folder yet, or your sync program is still carrying it. If that device is gone and the folder never got the file, it is lost."
+    }
 
     private fun pushOwn() {
-        val f = folder ?: run { pending = true; return }
-        if (folderStatus is FolderStatus.OtherVault || folderStatus is FolderStatus.Newer) { pending = true; return }
+        val f = folder ?: run { linesPending = true; return }
+        if (folderStatus is FolderStatus.OtherVault || folderStatus is FolderStatus.Newer) { linesPending = true; return }
         try {
             val both = union(local.readVault(own), f.readVault(own))
             if (both != local.readVault(own).orEmpty()) local.writeVault(own, both)
             f.writeVault(own, both)
             folderStatus = FolderStatus.Ok(clock())
-            pending = false
+            linesPending = false
         } catch (e: Exception) {
             folderStatus = FolderStatus.Unavailable(e.message ?: e.javaClass.simpleName)
-            pending = true
+            linesPending = true
         }
     }
 

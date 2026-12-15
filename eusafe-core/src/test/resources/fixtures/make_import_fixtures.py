@@ -270,3 +270,55 @@ write("dashlane.zip", zip_bytes([
     ("ids.csv", csv_text([["type", "number", "name", "issue_date", "expiration_date", "place_of_issue", "state"]], crlf=False)),
 ]))
 print("written:", ", ".join(sorted(os.listdir(OUT))))
+
+# ---- attached files (2026-12-15; docs/EUSAFE.md §14.8) -----------------------------------------------
+# 1Password: a Document item's own file (documentAttributes), a file in a section's field, a file an item names
+# that the export does not hold, and a file in files/ that no item names. A 1PUX names each
+# files/<documentId>__<fileName>.
+import gzip, hashlib
+SCAN = bytes(range(256)) * 9 + b"end of the scan"                  # 2319 bytes: more than one small chunk
+CODES = ("recovery codes\n" + "\n".join("%04d-%04d" % (i * 37 % 10000, i * 91 % 10000) for i in range(10)) + "\n").encode()
+pux_files = {"accounts": [{"attrs": {"accountName": "Anna Example", "name": "Anna", "email": "anna@example.org", "uuid": "ACCT000000000001", "domain": "https://my.1password.com/"},
+  "vaults": [{"attrs": {"uuid": "VAULT00000000009", "desc": "", "avatar": "", "name": "Private", "type": "P"}, "items": [
+      {"uuid": "FILE000000000001", "favIndex": 0, "createdAt": 1660000000, "updatedAt": 1760000000, "state": "active", "categoryUuid": "006",
+       "overview": {"title": "Passport scan"},
+       "details": {"notesPlain": "front page", "sections": [], "documentAttributes": {"fileName": "passport scan.bin", "documentId": "docaaaaaaaaaaaa01", "decryptedSize": len(SCAN)}}},
+      {"uuid": "FILE000000000002", "favIndex": 0, "createdAt": 1660000000, "updatedAt": 1760000000, "state": "active", "categoryUuid": "001",
+       "overview": {"title": "Example Mail", "url": "https://mail.example.org/login"},
+       "details": {"loginFields": [{"value": "anna@example.org", "id": "", "name": "username", "fieldType": "T", "designation": "username"},
+                                   {"value": "c0rrect-Horse;battery", "id": "", "name": "password", "fieldType": "P", "designation": "password"}],
+          "notesPlain": "", "sections": [{"title": "Related Items", "name": "linked items", "fields": [
+              {"title": "recovery codes", "id": "f1", "value": {"file": {"fileName": "codes — ünïcode.txt", "documentId": "docaaaaaaaaaaaa02", "decryptedSize": len(CODES)}}, "guarded": False, "multiline": False},
+              {"title": "lost", "id": "f2", "value": {"file": {"fileName": "never-exported.pdf", "documentId": "docaaaaaaaaaaaa03", "decryptedSize": 5}}, "guarded": False, "multiline": False}]}]}},
+  ]}]}]}
+write("1password-files.1pux", zip_bytes([
+    ("export.attributes", json.dumps({"version": 3, "description": "1Password Unencrypted Export", "createdAt": 1765800000})),
+    ("files/docaaaaaaaaaaaa01__passport scan.bin", SCAN),
+    ("export.data", json.dumps(pux_files, ensure_ascii=False)),
+    ("files/docaaaaaaaaaaaa02__codes — ünïcode.txt", CODES),
+    ("files/docaaaaaaaaaaaa09__nobody's.txt", b"a file no item names"),
+]))
+
+# KeePass 2 XML: the files once in Meta/Binaries (one gzip-compressed, one as it is), named by entries through
+# Ref; the same binary on two entries; one entry holding its bytes in its own <Value>.
+kpf = ET.Element("KeePassFile")
+meta = el(kpf, "Meta"); el(meta, "Generator", "KeePass"); el(meta, "DatabaseName", "Files")
+bins = el(meta, "Binaries")
+el(bins, "Binary", base64.b64encode(gzip.compress(SCAN, mtime=0)).decode(), ID="0", Compressed="True")
+el(bins, "Binary", base64.b64encode(CODES).decode(), ID="1")
+root = el(kpf, "Root")
+top = el(root, "Group"); el(top, "UUID", "Uk9PVAAAAAAAAAAAAAAAAA=="); el(top, "Name", "Files")
+def with_bins(e, bins_):
+    for name, ref, inline in bins_:
+        b = el(e, "Binary"); el(b, "Key", name)
+        if ref is not None: el(b, "Value", None, Ref=ref)
+        else: el(b, "Value", base64.b64encode(inline).decode())
+e1 = entry(top, "RklMRQAAAAAAAAAAAAAAAQ==", [("Title", "Passport", False), ("UserName", "", False), ("Password", "", True), ("URL", "", False), ("Notes", "the scan is attached", False)])
+with_bins(e1, [("passport scan.bin", "0", None), ("codes.txt", "1", None)])
+e2 = entry(top, "RklMRQAAAAAAAAAAAAAAAg==", [("Title", "Example Mail", False), ("UserName", "anna@example.org", False), ("Password", "c0rrect-Horse;battery", True), ("URL", "https://mail.example.org/login", False), ("Notes", "", False)])
+with_bins(e2, [("codes.txt", "1", None), ("key.pub", None, b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEexampleexampleexampleexampleexampleexamplee anna@example\n"), ("gone.bin", "7", None)])
+write("keepass-files.xml", b'<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n' + ET.tostring(kpf, encoding="utf-8"))
+write("files-expected.json", json.dumps({
+    "scan": {"size": len(SCAN), "sha256": hashlib.sha256(SCAN).hexdigest()},
+    "codes": {"size": len(CODES), "sha256": hashlib.sha256(CODES).hexdigest()},
+}, indent=1) + "\n")

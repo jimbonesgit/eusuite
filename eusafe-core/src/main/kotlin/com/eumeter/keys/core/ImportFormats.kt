@@ -61,10 +61,12 @@ internal object ImportFormats {
     /**
      * A ZIP: 1Password's .1pux (export.data), Proton Pass's (…/data.json), Dashlane's (credentials.csv and its
      * sisters). Only those are unpacked, and together no more than [Import.MAX_BYTES]; attached files are counted
-     * and read past, never kept.
+     * and read past here; those that belong to an item are read again, one by one and straight into sealed files,
+     * when the batch is brought in ([zipFiles]). eusafe's own export with its files is such a ZIP too.
      */
-    fun zip(input: InputStream): Import.Batch {
-        var pux: String? = null; var proton: String? = null
+    fun zip(input: InputStream, open: (() -> InputStream)? = null): Import.Read {
+        var pux: String? = null; var proton: String? = null; var own: String? = null
+        val docs = HashSet<String>()
         val csvs = LinkedHashMap<String, String>()
         var files = 0; var entries = 0
         var budget = Import.MAX_BYTES
@@ -82,17 +84,18 @@ internal object ImportFormats {
                 when {
                     e.isDirectory -> {}
                     name == "export.data" -> pux = keep()
+                    name == Export.ZIP_JSON -> own = keep()
                     base == "data.json" && !attached -> proton = keep()
                     base.endsWith(".csv", ignoreCase = true) && !attached -> csvs[base] = keep()
                     else -> {
-                        if (attached) files++
+                        if (attached) { files++; puxDoc(name)?.let { docs += it } }
                         // read past it, counted: a file made to unpack without end is not unpacked without end
                         while (true) {
                             val n = zip.read(buf); if (n < 0) break
                             skipped += n
                             if (skipped > skipMax) {
                                 // the one file that holds everything is in hand and whole; several CSVs may not all be
-                                require(pux != null || proton != null) { "this file is too large to be a password export" }
+                                require(pux != null || proton != null || own != null) { "this file is too large to be a password export" }
                                 readOn = true
                                 break@all
                             }
@@ -107,11 +110,42 @@ internal object ImportFormats {
             }
         }
         return when {
-            pux != null -> Import.onePuxData(JSONObject(pux!!), files)
-            proton != null -> proton(JSONObject(proton!!), files)
-            csvs.isNotEmpty() -> csvFiles(csvs)
+            own != null -> { require(Export.isSealed(own!!)) { "this ZIP's ${Export.ZIP_JSON} is not an eusafe export" }; Import.Read.Sealed(own!!, open?.let { o -> zipFiles(o) { n -> n.takeIf { FileRef.idOf(it.removePrefix("files/")) != null && it.startsWith("files/") } } }) }
+            pux != null -> Import.Read.Plain(Import.onePuxData(JSONObject(pux!!), files, open?.let { o -> zipFiles(o) { n -> puxDoc(n)?.let { "doc:$it" } } }, docs))
+            proton != null -> Import.Read.Plain(proton(JSONObject(proton!!), files))
+            csvs.isNotEmpty() -> Import.Read.Plain(csvFiles(csvs))
             else -> throw IllegalArgumentException(
                 "this ZIP holds no export eusafe knows (it reads 1Password's .1pux, Proton Pass's ZIP and Dashlane's ZIP of CSV files)")
+        }
+    }
+
+    /** The document id of a 1PUX attached file's name in the ZIP (`files/<documentId>__<fileName>`); null for any other name. */
+    private fun puxDoc(name: String): String? =
+        name.takeIf { it.startsWith("files/") && "__" in it }?.removePrefix("files/")?.substringBefore("__")?.takeIf { it.isNotEmpty() && '/' !in it }
+
+    /**
+     * A ZIP's files, read again from its start: every entry [keyOf] gives a key that is wanted is handed over as
+     * a stream; the rest is read past. What is read past is counted, and at [skipMax] the walk stops (a file
+     * made to unpack without end is not unpacked without end): what was not reached is then simply not brought.
+     */
+    internal fun zipFiles(open: () -> InputStream, keyOf: (String) -> String?): Import.Files = Import.Files { wanted, take ->
+        open().use { raw ->
+            ZipInputStream(java.io.BufferedInputStream(raw, 64 * 1024)).use { zip ->
+                val buf = ByteArray(64 * 1024); var skipped = 0L; var entries = 0
+                // (a ZIP that stops reading as one part-way: what came before it is kept, the rest is not brought and is said)
+                walk@ while (true) try {
+                    val e = zip.nextEntry ?: break
+                    if (++entries > 100_000) break
+                    if (e.isDirectory) continue
+                    val key = keyOf(e.name)
+                    if (key != null && key in wanted) take(key, object : java.io.FilterInputStream(zip) { override fun close() {} })
+                    while (true) {
+                        val n = zip.read(buf); if (n < 0) break
+                        skipped += n
+                        if (skipped > skipMax) break@walk
+                    }
+                } catch (_: java.io.IOException) { break }
+            }
         }
     }
 
@@ -323,7 +357,7 @@ internal object ImportFormats {
         val warnings = ArrayList<String>(); val left = ArrayList<String>()
         if (passkeys.isNotEmpty()) warnings += "Passkeys can't come over (eusafe does not hold passkeys yet): " + passkeys.distinct().joinToString(", ") +
             ". Their passwords and everything else arrive; the passkeys stay in Proton Pass."
-        if (files > 0) warnings += "Attached files can't come over yet (eusafe doesn't hold files): $files in the export. Keep them from Proton Pass before you delete it."
+        if (files > 0) warnings += "Attached files are not brought from a Proton Pass export (how it stores them could not be pinned down from here): $files in the export. Keep them from Proton Pass before you delete it."
         if (many) left += "Separate vaults (the export holds ${ids.size}): eusafe has one vault, so each entry is tagged with the name of the vault it was in."
         return Import.Batch("Proton Pass", items, warnings, left)
     }
@@ -425,6 +459,14 @@ internal object ImportFormats {
         val nth = Import.Nth()
         val items = ArrayList<Import.Item>()
         val withFiles = ArrayList<String>(); var autoType = 0; var older = 0
+        // The attached files: KeePass keeps them once, in Meta/Binaries, each with an ID and (mostly) gzip-compressed;
+        // an entry names one by <Binary><Key>name</Key><Value Ref="ID"/></Binary>. An older export may hold the
+        // bytes in the entry's own <Value>. All of it is Base64 in the XML's text.
+        class Bin(val base64: String, val gzip: Boolean)
+        val pool = HashMap<String, Bin>()
+        for (b in root.kid("Meta")?.kid("Binaries")?.kids("Binary").orEmpty())
+            b.attrs["ID"]?.let { id -> pool.putIfAbsent("ref:$id", Bin(b.text, b.attrs["Compressed"].equals("True", true))) }
+        var inline = 0
         // (a stack, not a function calling itself: the groups may be nested as deeply as the reader allowed)
         class At(val group: TinyXml.Node, val path: String, val binned: Boolean)
         val stack = ArrayDeque<At>()
@@ -467,7 +509,21 @@ internal object ImportFormats {
                 val extra = strings.map { (k, v) -> EntryVersion.Field(k, v.first, v.second || Import.secretName(k)) }.filter { it.value.isNotEmpty() }.toMutableList()
                 val times = e.kid("Times")
                 if (times?.kid("Expires")?.text?.trim().equals("True", true)) keepassTime(times?.kid("ExpiryTime")?.text.orEmpty())?.let { extra += EntryVersion.Field("Expires", Import.isoDate(it), false) }
-                if (e.kids("Binary").isNotEmpty()) withFiles += title.ifBlank { "(untitled)" }
+                val attached = ArrayList<Import.Attached>()
+                for (b in e.kids("Binary")) {
+                    val v = b.kid("Value")
+                    val name = b.kid("Key")?.text?.trim().orEmpty().ifBlank { "file" }
+                    val ref = v?.attrs?.get("Ref")
+                    val key = when {
+                        v == null -> null
+                        ref != null -> "ref:$ref".takeIf { it in pool }
+                        v.text.isNotBlank() -> "inline:${inline++}".also { pool[it] = Bin(v.text, v.attrs["Compressed"].equals("True", true)) }
+                        else -> null
+                    }
+                    if (key == null) withFiles += title.ifBlank { "(untitled)" }
+                    // (its size: what the Base64 holds, which for a compressed one is not the file's: not said then)
+                    else attached += Import.Attached(name, if (pool.getValue(key).gzip) -1 else pool.getValue(key).base64.count { !it.isWhitespace() }.toLong() * 3 / 4, key)
+                }
                 e.kid("AutoType")?.let { a -> if (a.kids("Association").isNotEmpty() || a.kid("DefaultSequence")?.text?.isNotBlank() == true) autoType++ }
                 val past = e.kid("History")?.kids("Entry").orEmpty()
                 older += past.size
@@ -485,17 +541,27 @@ internal object ImportFormats {
                     draft = draft, deleted = binned, history = history, category = Import.categoryOf(draft),
                     marks = Marks(false, tags.distinct(), false),
                     created = keepassTime(times?.kid("CreationTime")?.text.orEmpty()), changed = keepassTime(times?.kid("LastModificationTime")?.text.orEmpty()),
+                    files = attached,
                 )
             }
         }
         val warnings = ArrayList<String>(); val left = ArrayList<String>()
-        if (withFiles.isNotEmpty()) warnings += "Attached files can't come over yet (eusafe doesn't hold files): " + withFiles.distinct().joinToString(", ") +
+        if (withFiles.isNotEmpty()) warnings += "Some attached files are named in this export and their bytes are not in it: " + withFiles.distinct().joinToString(", ") +
             ". Keep them from KeePass before you delete the database."
+        val files = if (items.none { it.files.isNotEmpty() }) null else Import.Files { wanted, take ->
+            for (key in wanted) {
+                val bin = pool[key] ?: continue
+                val raw = try { Base64.getDecoder().decode(bin.base64.filterNot { it.isWhitespace() }) } catch (_: IllegalArgumentException) { continue }
+                // (a compressed one is unpacked as it is read, into the sealed file, and never beyond what a file may hold: the taker stops it)
+                val input: InputStream = try { if (bin.gzip) java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(raw)) else java.io.ByteArrayInputStream(raw) } catch (_: java.io.IOException) { continue }
+                input.use { take(key, it) }
+            }
+        }
         if (items.any { it.marks?.tags?.isNotEmpty() == true }) left += "Groups arrive as tags, a group inside a group as \"outer/inner\": eusafe has tags, not folders."
         if (older > 0) left += "Of the $older older version${if (older == 1) "" else "s"} KeePass keeps of its entries, the passwords arrive as each entry's history; what else an older version said does not."
         if (autoType > 0) left += "Auto-type sequences and window matches ($autoType entr${if (autoType == 1) "y" else "ies"}): eusafe does not type into other windows."
         left += "Icons, colours and the database's own settings."
-        return Import.Batch("KeePass (XML)", items, warnings, left)
+        return Import.Batch("KeePass (XML)", items, warnings, left, files)
     }
 }
 
