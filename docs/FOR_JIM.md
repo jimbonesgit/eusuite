@@ -1,6 +1,6 @@
 # For Jim: start here
 
-Last updated 2026-12-14. Three short lists, then the detail for whoever wants it.
+Last updated 2026-12-15. Four short lists, then the detail for whoever wants it.
 
 ## A. Run these (nothing below is on your devices until you do)
 
@@ -15,6 +15,39 @@ flickers through Drafts · Ctrl+B / I / U in the composer · eufiles on the phon
 deleted rooms keep their content and can be restored · eusafe suggesting passwords at a new-password box in
 eubrowser and on the phone · eucalendar without its own notifications · the From day on
 every-N-days alarms · eutube opening on Music when signed out.
+
+## Your transfers (yours to do, in your own time; each can be stopped and taken up again)
+
+**1. 1Password → eusafe.** Logins can go now. Wait with filling real cards until the fixes named in B17 are in.
+1. 1Password on the computer: File › Export › your account › **1PUX**. Save it on this computer's own disk, not
+   in a synced folder.
+2. eusafe: Settings › Bring in passwords › choose the file. It shows what would come in before anything is
+   written, and the whole import can be undone.
+3. Check ten entries you know, with a one-time code, a card and an attachment among them.
+4. "Delete the export file…" in eusafe, then empty the bin. Until then anyone who opens that file reads it all.
+5. Sign in to each site that uses a **passkey** and make a new one for eusafe: 1Password's do not come across.
+6. Keep 1Password, unused, for a month. Then close it.
+The import was built from 1Password's documented format and has never met a real export: yours is the first. If a
+count or a field looks wrong, undo it and tell me which kind of entry.
+
+**2. Kindle → eubooks.**
+1. Put the EPUBs you own into eubooks: "Find my copies in a folder", or drop them on the window.
+2. Books read on a Kindle e-reader: connect it by USB with eubooks open. All its highlights come at once.
+3. Books read in the Kindle app, one by one (Kindle has no "all books"): open the book › notebook icon › Export
+   notebook › None › share to **eubooks** on the phone. Only books with highlights need it.
+   `read.amazon.com/notebook` lists exactly those.
+4. Books you own as EPUB get their highlights placed in the text. The others are kept as a book of highlights
+   only, and are placed the day a copy arrives.
+Kindle cuts highlights short in the app's export once a book's limit is reached; the e-reader's file has no limit.
+
+**3. Zotero → eureferences: not yet, keep using Zotero.** eureferences has no window and no library of its own
+yet, so there is nothing to move into. What is ready is the part that had to be right first: it reads and writes
+Zotero's own citations in Word documents, so after you switch, co-authors with Zotero on Windows, Mac or Linux
+should go on as before. To help it along now:
+1. Open Word with Zotero somewhere (yours or a colleague's), and open a document eureferences has made live. I
+   can make that test document for you. It is the one check I cannot do here.
+2. Answer R1 (may I read your Zotero once, on this computer, read-only) and R4/R5 under §1. If you say nothing on
+   R4/R5, I will build a small window of its own with a library in a plain file, and "bring in from Zotero".
 
 ## B. Answer these (a word each is enough)
 
@@ -182,15 +215,19 @@ What you will notice: a login not saved for the page is confirmed in eusafe's ow
 "shared with ..."; a sign-in matching only a shared login offers "Save as my own" first; on the phone only
 Chrome, Firefox and eubrowser are believed about which page asks (others: "Another login"); a kept file that
 is a program will not Open.
-Still open, next on my list unless you say no: the clipboard is not cleared when eusafe locks or quits, and a
-made password copied in eubrowser is never cleared. Your words wanted: more phone browsers believed (which)?
-Desktop bounds right (12 different logins in 5 minutes before eusafe asks about each; search from 2 letters,
-8 rows)?
+Your answers (15 December): no other phone browsers, the desktop bounds stay, the clipboard as I judge (it will be
+cleared when eusafe locks or quits, and after a made password copied in eubrowser), a paired program's reach and
+the synced folder's risk stay as documented.
+**Cards and identities read closely, 15 December: nothing critical, six serious faults, fixes being built.** Your
+private details could land in an identity or card shared with someone; a list redrawn under the pointer could give
+the wrong card; fields you cannot see could pass as seen; a security-code box of the password kind was taken for a
+login; the phone could give a card on a page that is not https; any paired program could read every card with its
+security code. **Until I say they are in, do not fill real cards from eusafe.** Logins are not affected.
 
 **B16. 1Password parity: what is still missing after sharing.** You (15 December): build the ones with the
 highest value for the effort; item 10 agreed as not for us. Order I will take after sharing: a fresh-reader
 vulnerability pass over all of eusafe, then 3 (codes brought over), 6 (travel mode), 5 (quick find), 4 (SSH),
-7 (emergency access). Item 1 (other browsers) waits for your word: it means an extension.
+7 (emergency access). Item 1: no other browsers needed (you, 15 December).
 1. Other browsers and systems: 1Password fills in Chrome, Safari, Edge, on Windows, macOS, iPhone. eusafe fills
    only in eubrowser and Android. The largest gap.
 2. An outside security audit. Theirs are published; ours has had none. Matters more than any feature.
