@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sealed by eusafe</title>
+<style>
+html{background:#0D0A08;color:#EDE3D4;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{max-width:38rem;margin:0 auto;padding:1.5rem 1rem 4rem}
+h1{font-size:1.25rem;font-weight:600;margin:0 0 .25rem}
+h2{font-size:1.05rem;font-weight:600;margin:1.75rem 0 .25rem}
+p{margin:.5rem 0}.quiet{color:#A8998A;font-size:.9rem}.warn{color:#F2B8AA}
+textarea,button{font:inherit;color:inherit}
+textarea{width:100%;box-sizing:border-box;min-height:5.5rem;background:#17120E;border:1px solid #5A4E44;border-radius:.6rem;padding:.7rem;resize:vertical}
+textarea:focus,button:focus-visible{outline:2px solid #E0A34A;outline-offset:1px}
+button{background:#3A2C1C;border:0;border-radius:1.2rem;padding:.45rem 1rem;cursor:pointer}
+button:hover{background:#4A3823}button.small{padding:.15rem .7rem;font-size:.85rem;margin-left:.5rem}
+.row{display:flex;gap:.5rem;align-items:baseline;border-top:1px solid #2A221B;padding:.45rem 0;flex-wrap:wrap}
+.row .k{flex:0 0 8.5rem;color:#A8998A;font-size:.9rem}.row .v{flex:1 1 12rem;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font-family:ui-monospace,Menlo,Consolas,monospace}
+.entry{background:#17120E;border-radius:.8rem;padding:.6rem 1rem 1rem;margin:1rem 0}
+#said{min-height:1.5rem}
+</style>
+</head>
+<body>
+<h1>Sealed by eusafe</h1>
+<p class="quiet" id="about"></p>
+<div id="door">
+<p>Type the 12 words you were told. They were sent to you another way than this file.</p>
+<textarea id="code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="The 12 words"></textarea>
+<p><button id="open">Open</button></p>
+<p id="said" class="warn" role="status"></p>
+</div>
+<div id="out"></div>
+<p class="quiet">This page works with the network off and asks nothing of any server: everything happens in this window. It is a copy made at one moment; it does not change when the sender changes theirs. Close the window when you are done, and delete the file if you no longer need it.</p>
+<script type="application/json" id="sealed">"__SEALED__"</script>
+<script id="main">
+'use strict';
+function norm(t) { return (String(t).toLowerCase().match(/[a-z]+/g) || []).join(' '); }
+function unb64(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+async function openSealed(sealed, typed) {
+  if (!sealed || sealed.kind !== 'eusafe-outsider' || sealed.v !== 1) throw new Error('format');
+  var enc = new TextEncoder();
+  var ikm = await crypto.subtle.importKey('raw', enc.encode(norm(typed)), 'HKDF', false, ['deriveKey']);
+  var key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: unb64(sealed.salt), info: enc.encode('eusafe-outsider v1') }, ikm, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  var label = enc.encode('eusafe-outsider v1'), head = enc.encode(sealed.head), aad = new Uint8Array(label.length + 1 + head.length);
+  aad.set(label, 0); aad.set(head, label.length + 1);
+  var plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(sealed.iv), additionalData: aad, tagLength: 128 }, key, unb64(sealed.box));
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain));
+}
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function day(ms) { try { return new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }); } catch (e) { return String(ms); } }
+function row(box, name, value, hidden) {
+  if (value === undefined || value === null || value === '') return;
+  var r = el('div', 'row'); r.appendChild(el('span', 'k', name));
+  var v = el('span', 'v', hidden ? '••••••••' : String(value)); r.appendChild(v);
+  if (hidden) { var s = el('button', 'small', 'Show'); s.onclick = function () { var on = s.textContent === 'Show'; v.textContent = on ? String(value) : '••••••••'; s.textContent = on ? 'Hide' : 'Show'; }; r.appendChild(s); }
+  var c = el('button', 'small', 'Copy');
+  c.onclick = function () {
+    var done = function () { c.textContent = 'Copied'; setTimeout(function () { c.textContent = 'Copy'; }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(String(value)).then(done, function () { v.textContent = String(value); });
+    else { v.textContent = String(value); var g = getSelection(), rg = document.createRange(); rg.selectNodeContents(v); g.removeAllRanges(); g.addRange(rg); }
+  };
+  r.appendChild(c); box.appendChild(r);
+}
+function show(data) {
+  var out = document.getElementById('out'); out.textContent = '';
+  if (data.note) out.appendChild(el('p', '', data.note));
+  (data.entries || []).forEach(function (e) {
+    var box = el('div', 'entry'); box.appendChild(el('h2', '', e.title || '(no name)'));
+    row(box, 'Username', e.user, false); row(box, 'Password', e.password, true);
+    (e.urls || []).forEach(function (u) { row(box, 'Address', u, false); });
+    row(box, 'One-time code key', e.totp, true);
+    (e.fields || []).forEach(function (f) { row(box, f.name || 'Field', f.value, !!f.hidden); });
+    row(box, 'Notes', e.notes, false);
+    out.appendChild(box);
+  });
+  document.getElementById('door').style.display = 'none';
+}
+function boot() {
+  var sealed = null, head = {};
+  try { sealed = JSON.parse(document.getElementById('sealed').textContent); head = JSON.parse(sealed.head); } catch (e) {}
+  var about = document.getElementById('about'), said = document.getElementById('said'), door = document.getElementById('door');
+  if (!sealed || typeof sealed !== 'object') { about.textContent = 'This file is damaged: what it held cannot be read.'; door.style.display = 'none'; return; }
+  about.textContent = (head.from ? 'From ' + head.from + '. ' : '') + 'Made on ' + day(head.made) + '.' + (head.until ? ' Meant to be opened until ' + day(head.until) + '.' : '');
+  if (head.until && Date.now() > head.until) {
+    door.textContent = '';
+    door.appendChild(el('p', 'warn', 'The sender meant this to be opened until ' + day(head.until) + '. That day has passed, so this page does not open it. Ask the sender for a new one.'));
+    return;
+  }
+  if (!(window.crypto && crypto.subtle)) { door.textContent = ''; door.appendChild(el('p', 'warn', 'This browser does not offer what is needed to open the file from here. A current Firefox, Chrome, Edge or Safari does.')); return; }
+  var go = function () {
+    said.textContent = '';
+    var typed = document.getElementById('code').value, n = norm(typed).split(' ').filter(Boolean).length;
+    if (n !== 12) { said.textContent = 'The code is 12 words; ' + n + ' ' + (n === 1 ? 'is' : 'are') + ' typed.'; return; }
+    openSealed(sealed, typed).then(show, function () { said.textContent = 'Those words do not open it. Check each word; if they are right, the file was damaged or changed on its way.'; });
+  };
+  document.getElementById('open').onclick = go;
+}
+if (typeof document !== 'undefined') boot();
+</script>
+</body>
+</html>

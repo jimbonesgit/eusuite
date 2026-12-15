@@ -130,6 +130,19 @@ interface VaultFolder {
     /** Make `files/<name>` from what [write] writes: whole or not there, where the folder can promise that. */
     fun writeBlob(name: String, write: (java.io.OutputStream) -> Unit) { throw java.io.IOException("this folder cannot hold files") }
     fun deleteBlob(name: String) {}
+
+    // ---- shared collections (shared/<cid>/, 2026-12-15; docs/EUSAFE_FORMAT.md §19.1) ----
+
+    /** The collections this folder holds a directory for (an empty directory counts: it asks to be filled). */
+    fun shareIds(): List<String> = emptyList()
+    fun shareFiles(cid: String): List<String> = emptyList()
+    fun readShare(cid: String, name: String): String? = null
+    fun writeShare(cid: String, name: String, text: String) { throw java.io.IOException("this folder cannot hold shared collections") }
+    fun appendShare(cid: String, name: String, lines: List<String>) {
+        if (lines.isEmpty()) return
+        val now = readShare(cid, name).orEmpty()
+        writeShare(cid, name, now + (if (now.isEmpty() || now.endsWith("\n")) "" else "\n") + lines.joinToString("\n", postfix = "\n"))
+    }
 }
 
 /** A plain directory: the desktop's folder, and every device's private copy. */
@@ -172,12 +185,27 @@ class FileFolder(val root: File, override val label: String = root.path) : Vault
 
     override fun deleteBlob(name: String) { File(filesDir, name).delete() }
 
+    private fun shareDir(cid: String): File { require(Sharing.isCid(cid)); return File(File(root, Sharing.DIR), cid) }
+    override fun shareIds(): List<String> = File(root, Sharing.DIR).listFiles()?.filter { it.isDirectory && Sharing.isCid(it.name) }?.map { it.name }?.sorted().orEmpty()
+    override fun shareFiles(cid: String): List<String> = shareDir(cid).listFiles()?.filter { it.isFile && Sharing.isShareFile(it.name) }?.map { it.name }?.sorted().orEmpty()
+    override fun readShare(cid: String, name: String): String? = File(shareDir(cid), name).takeIf { it.isFile }?.readText()
+    override fun writeShare(cid: String, name: String, text: String) { shareDir(cid).mkdirs(); atomicWrite(File(shareDir(cid), name), text) }
+    override fun appendShare(cid: String, name: String, lines: List<String>) {
+        if (lines.isEmpty()) return
+        shareDir(cid).mkdirs()
+        com.eumeter.common.SafeFile.appendLines(File(shareDir(cid), name), lines)
+    }
+
     /** The family's safe write (eu-common): temp `.<name>.part` — a dot-name, so [Layout.isVaultFile] never lists it. */
     private fun atomicWrite(target: File, text: String) = com.eumeter.common.SafeFile.writeText(target, text)
 }
 
 /** Every version of one entry, oldest first; the last is the entry. */
-class EntryHistory(val uid: String, val versions: List<EntryVersion>) {
+class EntryHistory(
+    val uid: String, val versions: List<EntryVersion>,
+    /** The shared collection this entry is in ([Sharing]); null for an entry of the vault itself. */
+    val share: String? = null,
+) {
     val current: EntryVersion get() = versions.last()
     val deleted: Boolean get() = current.deleted
     /** The entry's files, from every version's word together ([FileSet]). */
@@ -194,25 +222,39 @@ class VaultState(
     val problems: List<String>,
     val maxSeq: Map<String, Long>,
     val versionCount: Int,
+    /** Every shared collection this device holds lines of, joined or not ([Shares]). */
+    val shares: List<ShareView> = emptyList(),
 ) {
+    /** Kinds that are eusafe's own records, never the person's entries: a site's settings, breach answers, people, collections. */
+    private fun inner(kind: String) = Sharing.inner(kind)
+    /** The people this vault's owner knows ([Sharing.KIND_PERSON]), themselves included if they gave a name. */
+    val people: List<EntryHistory> get() = live.filter { it.current.kind == Sharing.KIND_PERSON }
+    /** What the owner said of a collection: [Sharing.JOINED], [Sharing.DECLINED], [Sharing.LEFT], or "" (nothing yet). */
+    fun shareState(cid: String): String = entry("share-$cid")?.takeIf { !it.deleted }?.current?.field(Sharing.F_STATE).orEmpty()
+    /** The collections whose entries are among [entries]. */
+    val joined: List<ShareView> get() = shares.filter { it.tip != null && shareState(it.cid) == Sharing.JOINED }
+    /** Shared WITH this person and not answered yet: news they could not have known. */
+    val offered: List<ShareView> get() = shares.filter { it.tip != null && it.member && !it.mine && shareState(it.cid).isEmpty() }
+    fun share(cid: String?): ShareView? = shares.firstOrNull { it.cid == cid }
     val live: List<EntryHistory> get() = entries.filter { !it.deleted }
     val bin: List<EntryHistory> get() = entries.filter { it.deleted }
     /** Deleted entries as a person sees them: a forgotten site's settings are not among them ([sites] has its own page). */
-    val binShown: List<EntryHistory> get() = bin.filter { h -> h.versions.none { it.kind == EntryVersion.KIND_SITE || it.kind == Breach.KIND } }
+    val binShown: List<EntryHistory> get() = bin.filter { h -> h.versions.none { inner(it.kind) } }
     /**
      * What the person keeps and sees as entries, of every kind ([Kinds]): not [made], not a site's settings,
      * and not what is [archived].
      */
-    val kept: List<EntryHistory> get() = live.filter { it.current.kind != EntryVersion.KIND_MADE && it.current.kind != EntryVersion.KIND_SITE && it.current.kind != Breach.KIND && !it.current.archived }
+    val kept: List<EntryHistory> get() = live.filter { it.current.kind != EntryVersion.KIND_MADE && !inner(it.current.kind) && !it.current.archived }
     /** Put away by the person: out of the lists and never offered for filling, restorable. Not deleted. */
-    val archived: List<EntryHistory> get() = live.filter { it.current.archived && it.current.kind != EntryVersion.KIND_SITE && it.current.kind != Breach.KIND }
+    val archived: List<EntryHistory> get() = live.filter { it.current.archived && !inner(it.current.kind) }
     /** Passwords made for a site and not yet a login ([Made]), newest first. */
     val made: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_MADE && !it.current.archived }.sortedByDescending { it.current.at }
     /** THE ONLY ENTRIES EVER OFFERED AT A LOGIN BOX: logins, not archived. No other kind is filled. */
     val logins: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_LOGIN && !it.current.archived }
     /** How passwords are made per site ([SiteMemory]), the most recently set first. */
     val sites: List<EntryHistory> get() = live.filter { it.current.kind == EntryVersion.KIND_SITE }.sortedByDescending { it.current.at }
-    fun entry(uid: String): EntryHistory? = entries.firstOrNull { it.uid == uid }
+    fun entry(uid: String): EntryHistory? = byUid[uid]
+    private val byUid: Map<String, EntryHistory> by lazy { HashMap<String, EntryHistory>(entries.size * 2).also { m -> for (e in entries) m.putIfAbsent(e.uid, e) } }
 
     companion object { val EMPTY = VaultState(emptyList(), emptyList(), emptyMap(), 0) }
 }
@@ -355,11 +397,16 @@ class VaultSession(
     val keyId: String get() = keys.keyId
     private val own = Layout.ownFile(deviceId)
 
+    /** The shared collections this device holds ([Shares]); their joined entries are among [state]'s. */
+    val shares = Shares(keys.share, deviceId, local, clock, random)
+    /** Folders that carry single collections between people (a shared room of eusync's; EUSAFE_FORMAT §21): set by the host before [refresh]. */
+    var shareFolders: List<VaultFolder> = emptyList()
+
     var state: VaultState = VaultState.EMPTY; private set
     var folderStatus: FolderStatus = if (folder == null) FolderStatus.NotChosen else FolderStatus.Unavailable("not read yet"); private set
 
     /** True when this device has changes the folder doesn't have yet (lines, or sealed files). */
-    val pending: Boolean get() = linesPending || filesPending
+    val pending: Boolean get() = linesPending || filesPending || shares.pending
     private var linesPending = false
     private var filesPending = false
 
@@ -367,7 +414,7 @@ class VaultSession(
 
     fun refresh() {
         local.readText(Layout.HEADER).let(Layout::parseHeader)?.let { h ->
-            if (h.format > Layout.FORMAT) { folderStatus = FolderStatus.Newer(h.format); state = readLocal(); return }
+            if (h.format > Layout.FORMAT) { folderStatus = FolderStatus.Newer(h.format); shares.read(); state = readLocal(); return }
         }
         dropTornTail()
         if (folder != null) {
@@ -428,6 +475,7 @@ class VaultSession(
             }
         }
         if (local.readText(Layout.HEADER) == null) local.writeText(Layout.HEADER, Layout.header(keys.keyId, clock()))
+        shares.sync(folder.takeIf { folderStatus is FolderStatus.Ok }, shareFolders, folderWanted = folder != null, write = !readOnly)
         state = readLocal()
         linesPending = folderStatus !is FolderStatus.Ok && local.readVault(own) != null
         syncFiles()
@@ -439,6 +487,13 @@ class VaultSession(
         check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
         val id = uid ?: newUid()
         val entry = state.entry(id)
+        // An entry of a shared collection is written there, signed, under that collection's key (never the vault's).
+        entry?.share?.let { cid ->
+            require(files == null && passkeys == null) { "A shared entry keeps no files and no passkeys yet." }
+            shares.save(cid, id, draft, deleted, marks, restoring)
+            state = readLocal()
+            return id
+        }
         val previous = entry?.current
         val seq = (state.maxSeq[deviceId] ?: 0L) + 1
         // Its files: as asked; for an older version put back, the files that version named (what was erased
@@ -522,7 +577,7 @@ class VaultSession(
         val exact = HashMap<EntryDraft, EntryVersion>(); val near = HashMap<List<String>, EntryVersion>()
         if (strangers) for (h in state.live) {
             val c = h.current
-            if (c.kind == EntryVersion.KIND_MADE || c.kind == EntryVersion.KIND_SITE || c.kind == Breach.KIND || h.uid in targets) continue
+            if (c.kind == EntryVersion.KIND_MADE || Sharing.inner(c.kind) || h.uid in targets) continue
             val d = EntryDraft.of(c).normalized()
             exact.putIfAbsent(d, c)
             nearKey(d)?.let { near.putIfAbsent(it, c) }
@@ -545,6 +600,8 @@ class VaultSession(
             val earlier = inBatch[uid]
             val entry = state.entry(uid)
             out += when {
+                // (an entry that is in a shared collection is here already, and is not the vault's to write)
+                entry?.share != null -> Planned(item, uid, Doing.SAME, entry.current)
                 entry != null && same(last.getValue(uid), entry) -> Planned(item, uid, Doing.SAME, entry.current)
                 // the same item twice in one file: the later one is the entry
                 earlier != null -> Planned(item, uid, if (says(earlier.draft.normalized(), earlier.deleted, earlier.marks?.normalized() ?: marks ?: Marks())) Doing.SAME else Doing.NEWER, entry?.current)
@@ -793,6 +850,141 @@ class VaultSession(
     /** The same vault on this device, kept in another folder (call [refresh] next). */
     fun withFolder(other: VaultFolder?): VaultSession = VaultSession(keys, deviceId, local, other, clock, random, rules)
 
+    // ---- sharing (2026-12-15; docs/EUSAFE.md §14.11) ------------------------------------
+
+    /** This vault's owner as others know them: the two public keys, and the name they chose to give (may be empty). */
+    val me: Person get() = keys.share.person(myName)
+    val myName: String get() = state.entry(keys.share.person().uid)?.takeIf { !it.deleted }?.current?.let { Shares.personOf(it)?.name }.orEmpty()
+    /** The owner's code, as text and as what a QR picture holds ([PersonCode]). */
+    fun myCode(): String = PersonCode.make(keys.share, myName)
+
+    private fun writable() = check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
+
+    /** The name this person gives themselves in their code and in collections. Kept as a person entry of their own. */
+    fun setMyName(name: String) {
+        writable()
+        val p = keys.share.person(name)
+        if (p.name == myName && state.entry(p.uid)?.deleted == false) return
+        save(p.uid, Shares.personDraft(p, "You", "self"))
+    }
+
+    /** The people this person knows, each with their entry (the owner's own entry is not among them). */
+    fun people(): List<Pair<EntryHistory, Person>> = state.people.mapNotNull { h -> Shares.personOf(h.current)?.let { h to it } }.filter { !it.second.e.contentEquals(keys.share.ePub) }
+
+    fun personBy(eKey: String): Pair<EntryHistory, Person>? = people().firstOrNull { it.second.eKey == eKey }
+
+    /**
+     * KEEP A PERSON, from their code or from a collection's member list. [checked]: "" (not checked), "scan" or
+     * "words" (docs/EUSAFE.md §14.11: both vouch for the same fingerprint). A person already kept keeps their
+     * name here and an earlier check. Returns the entry's uid.
+     */
+    fun addPerson(p: Person, checked: String = "", title: String = ""): String {
+        writable()
+        require(!p.e.contentEquals(keys.share.ePub)) { "That is your own code." }
+        val had = state.entry(p.uid)?.takeIf { !it.deleted }?.current
+        val was = had?.field(Sharing.F_CHECKED).orEmpty()
+        val now = if (checked.isEmpty()) was else "$checked ${clock()}"
+        val name = title.ifBlank { had?.title.orEmpty() }
+        if (had != null && now == was && name == had.title && Shares.personOf(had)?.name == p.name) return p.uid
+        return save(p.uid, Shares.personDraft(p, name, now))
+    }
+
+    /** How a person was checked: "scan", "words" or "" (never), with when (0: never). */
+    fun checkedHow(h: EntryHistory): Pair<String, Long> = h.current.field(Sharing.F_CHECKED).split(' ').let { (it.getOrNull(0).orEmpty()) to (it.getOrNull(1)?.toLongOrNull() ?: 0L) }
+
+    private fun record(cid: String, name: String, stateWord: String) {
+        val uid = "share-$cid"
+        val had = state.entry(uid)?.takeIf { !it.deleted }?.current
+        if (had != null && had.field(Sharing.F_STATE) == stateWord && had.title == name) return
+        save(uid, EntryDraft(kind = Sharing.KIND_SHARE, title = name, fields = listOf(EntryVersion.Field(Sharing.F_STATE, stateWord, false))))
+    }
+
+    /** A new collection of this person's own, with themselves in it. */
+    fun createShare(name: String, single: Boolean = false): String {
+        writable()
+        val cid = shares.create(Sharing.cleanName(name).ifBlank { "Shared" }, single, myName)
+        record(cid, shares.views[cid]?.name.orEmpty(), Sharing.JOINED)
+        state = readLocal()
+        return cid
+    }
+
+    /** Join a collection shared with this person: its entries are among theirs from now on. */
+    fun acceptShare(cid: String) { writable(); record(cid, shares.views[cid]?.name.orEmpty(), Sharing.JOINED); state = readLocal() }
+    fun declineShare(cid: String) { writable(); record(cid, shares.views[cid]?.name.orEmpty(), Sharing.DECLINED); state = readLocal() }
+    /** Stop showing and writing a collection. What was read stays read; only its owner's removal stops later lines being handed over. */
+    fun leaveShare(cid: String) { writable(); record(cid, shares.views[cid]?.name.orEmpty(), Sharing.LEFT); state = readLocal() }
+
+    /** The owner adds and removes members and renames ([Shares.change]): a new key for what is written after. */
+    fun changeShare(cid: String, add: List<Person> = emptyList(), remove: Set<String> = emptySet(), name: String? = null) {
+        writable()
+        shares.change(cid, add, remove, name?.let { Sharing.cleanName(it).ifBlank { null } }, myName)
+        if (name != null && state.shareState(cid) == Sharing.JOINED) record(cid, shares.views[cid]?.name.orEmpty(), Sharing.JOINED)
+        state = readLocal()
+    }
+
+    /**
+     * MOVE AN ENTRY OF THE VAULT INTO A COLLECTION: written there first (what it holds now, not its earlier
+     * versions, under a new id), then the vault's own goes to Deleted, where its history stays. A stop between
+     * the two leaves both. Refused, in words, while it has files or passkeys: those are not shared yet.
+     */
+    fun moveToShare(uid: String, cid: String): String {
+        writable()
+        val h = state.entry(uid) ?: throw IllegalArgumentException("that entry is not in the vault")
+        require(h.share == null) { "That entry is in a shared collection already." }
+        require(!h.deleted && h.current.kind != EntryVersion.KIND_MADE && !Sharing.inner(h.current.kind)) { "That cannot be shared." }
+        require(h.files.isEmpty()) { "This entry keeps files, and files are not shared yet. Take them off first (they stay in its history here)." }
+        require(h.passkeys.isEmpty()) { "This entry keeps a passkey, and passkeys are not shared. Take it off first, or share the password alone." }
+        check(state.shareState(cid) == Sharing.JOINED) { "that collection is not among yours" }
+        val id = newUid()
+        shares.save(cid, id, EntryDraft.of(h.current), false, Marks(tags = h.current.tags), null)
+        state = readLocal()
+        delete(uid)
+        return id
+    }
+
+    /** A shared entry back into the vault alone: written here first, then deleted there (it stays in that collection's history). */
+    fun moveToVault(uid: String): String {
+        writable()
+        val h = state.entry(uid) ?: throw IllegalArgumentException("that entry is not here")
+        val cid = h.share ?: throw IllegalArgumentException("That entry is not shared.")
+        val cur = h.current
+        // (a new entry of the vault's own: no version before it, so nothing of the collection's history comes along)
+        val id = newUid()
+        save(id, EntryDraft.of(cur), marks = Marks(tags = cur.tags))
+        shares.save(cid, uid, null, true, null, null)
+        state = readLocal()
+        return id
+    }
+
+    /** "Share…" on one entry: a collection of one, named after it, with [with] in it; the entry moves there. Returns the collection's id. */
+    fun shareEntry(uid: String, with: List<Person>): String {
+        val h = state.entry(uid) ?: throw IllegalArgumentException("that entry is not in the vault")
+        val cid = createShare(h.current.title.ifBlank { "Shared entry" }, single = true)
+        moveToShare(uid, cid)
+        if (with.isNotEmpty()) changeShare(cid, add = with)
+        return cid
+    }
+
+    /** End a collection this person owns: every entry back into the vault, every member removed. They keep what they saw. */
+    fun stopSharing(cid: String) {
+        writable()
+        val v = shares.views[cid] ?: return
+        check(v.mine) { "only the person who made a collection ends it" }
+        for (e in v.live) moveToVault(e.uid)
+        val others = shares.views[cid]?.members.orEmpty().map { it.eKey }.filter { it != keys.share.eKey }.toSet()
+        if (others.isNotEmpty()) shares.change(cid, emptyList(), others, null)
+        record(cid, v.name, Sharing.LEFT)
+        state = readLocal()
+    }
+
+    fun exportShare(cid: String): String = shares.export(cid)
+
+    /** Take a hand-over file in ([Shares.import]). Returns the collection's id and how many lines were new. */
+    fun importShare(text: String): Pair<String, Int> {
+        writable()
+        return shares.import(text).also { state = readLocal() }
+    }
+
     // ---- passkeys (2026-12-15; docs/EUSAFE.md §14.10) -----------------------------------
 
     /**
@@ -802,6 +994,7 @@ class VaultSession(
     fun addPasskey(uid: String?, p: Passkey, fresh: EntryDraft? = null): String {
         val h = uid?.let { state.entry(it) }
         require(uid == null || (h != null && !h.deleted && h.current.kind == EntryVersion.KIND_LOGIN)) { "a passkey is kept with a login" }
+        require(h?.share == null) { "A shared entry keeps no passkeys yet." }
         require(h != null || fresh != null) { "no login to keep the passkey with" }
         val have = h?.passkeys.orEmpty()
         return save(uid, if (h == null) fresh else null, passkeys = PasskeyEdit(have, have.filter { it.id != p.id } + p))
@@ -863,6 +1056,7 @@ class VaultSession(
     private fun keptFiles(): Pair<LinkedHashMap<String, FileRef>, Set<String>> {
         val kept = LinkedHashMap<String, FileRef>(); val erased = HashSet<String>()
         for (h in state.entries) {
+            if (h.share != null) continue
             val fs = h.fileSet
             if (fs === FileSet.EMPTY) continue
             erased += fs.erasedIds
@@ -962,7 +1156,9 @@ class VaultSession(
 
     private fun entryForFiles(uid: String): EntryHistory {
         check(!readOnly) { "this vault was written by a newer eusafe — update eusafe before changing it" }
-        return state.entry(uid) ?: throw IllegalArgumentException("that entry is not in the vault")
+        val h = state.entry(uid) ?: throw IllegalArgumentException("that entry is not in the vault")
+        require(h.share == null) { "A shared entry keeps no files yet. Files stay with entries of your own vault." }
+        return h
     }
 
     /**
@@ -1096,8 +1292,18 @@ class VaultSession(
     }
 
     /** What the last [refresh] found wrong with the folder's copies (not with this device's own): said beside the reader's problems. */
-    private fun readLocal(): VaultState =
-        VaultReader.read(keys, local.vaultFiles().map { it to local.readVault(it).orEmpty() })
+    private fun readLocal(): VaultState {
+        val v = VaultReader.read(keys, local.vaultFiles().map { it to local.readVault(it).orEmpty() })
+        val views = shares.views.values.toList()
+        if (views.isEmpty()) return v
+        // The entries of every collection the owner JOINED are entries like any other, each naming its collection.
+        fun joined(cid: String) = v.entries.firstOrNull { it.uid == "share-$cid" }?.takeIf { !it.deleted }?.current?.field(Sharing.F_STATE) == Sharing.JOINED
+        val mine = v.entries.mapTo(HashSet()) { it.uid }
+        val shown = views.filter { it.tip != null && joined(it.cid) }
+        val extra = shown.flatMap { it.entries }.filter { mine.add(it.uid) }
+        val said = shown.flatMap { s -> s.problems.map { "Shared \u201c${s.name}\u201d: $it" } }
+        return VaultState((v.entries + extra).sortedWith(compareBy({ it.current.title.lowercase() }, { it.uid })), v.problems + said, v.maxSeq, v.versionCount, views)
+    }
 
     private fun newUid(): String = ByteArray(16).also { random.nextBytes(it) }.toHex()
 

@@ -48,7 +48,14 @@ object Hkdf {
  * mistyped word can be repaired (PhraseRepair). It reveals nothing about the
  * key.
  */
-class VaultKeys private constructor(val keyId: String, private val key: ByteArray) {
+class VaultKeys private constructor(
+    val keyId: String, private val key: ByteArray,
+    /**
+     * The owner's two key pairs for sharing ([ShareIdentity]; docs/EUSAFE.md §14.11), from the same words under
+     * labels of their own: `share-x25519` and `share-ed25519` (EUSAFE_FORMAT §18.1). Wiped with the vault key.
+     */
+    val share: ShareIdentity,
+) {
 
     @Volatile private var wiped = false
 
@@ -59,7 +66,7 @@ class VaultKeys private constructor(val keyId: String, private val key: ByteArra
      */
     internal fun secretKey(): SecretKeySpec { check(!wiped) { "the vault is locked" }; return SecretKeySpec(key, "AES") }
 
-    fun wipe() { wiped = true; key.fill(0) }
+    fun wipe() { wiped = true; key.fill(0); share.wipe() }
 
     override fun toString(): String = "VaultKeys($keyId)"
 
@@ -75,7 +82,8 @@ class VaultKeys private constructor(val keyId: String, private val key: ByteArra
 
         fun of(entropy: ByteArray): VaultKeys {
             require(entropy.size == Phrase.ENTROPY_BYTES)
-            return VaultKeys(keyIdOf(entropy), Hkdf.derive(entropy, SALT, INFO_KEY, 32))
+            val prk = Hkdf.extract(SALT, entropy)
+            return try { VaultKeys(keyIdOf(entropy), Hkdf.expand(prk, INFO_KEY, 32), ShareIdentity.of(prk)) } finally { prk.fill(0) }
         }
 
         fun keyIdOf(entropy: ByteArray): String = Hkdf.derive(entropy, SALT, INFO_ID, 8).toHex()

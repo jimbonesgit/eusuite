@@ -7,13 +7,16 @@ and the figures of §13 changed 2026-12-15, when a typed secret's stretching
 became Argon2id (docs/EUSAFE.md §14.5); §15 added the same day, with files
 kept with entries (docs/EUSAFE.md §14.8), and §4, §5, §9, §12 and §13 say
 what that changed; §17 added the same day, with passkeys (docs/EUSAFE.md
-§14.10), and §5, §9, §10, §12, §13 and §14 say what that changed. The code
+§14.10), and §5, §9, §10, §12, §13 and §14 say what that changed; §18 to §21
+added the same day, with sharing (docs/EUSAFE.md §14.11). The code
 is `eusafe-core/`; the tests named here hold the code to this page, and two of
 the fixture vaults in `eusafe-core/src/test/resources/fixtures/` were written
 from this page alone by another implementation (`make_fixtures.py`, Python),
 as were the wraps and exports of `fixtures/typed/` (`make_typed_fixtures.py`)
 and the vault with files of `fixtures/with-files/` (`make_files_fixture.py`),
-and the passkey vectors of `fixtures/passkeys/` (`make_passkey_fixtures.py`).
+and the passkey vectors of `fixtures/passkeys/` (`make_passkey_fixtures.py`),
+and the people, the collection and the sealed box of `fixtures/sharing/`
+(`make_share_fixtures.py`).
 
 Names on disk still say `eulock` (the app's name until 2026-11-22). They are
 part of the format and stay.
@@ -22,7 +25,9 @@ Contents: 1 the words · 2 the keys · 3 a sealed line · 4 the folder ·
 5 an entry · 6 reading a vault · 7 writing · 8 this device's record ·
 9 a sealed export · 10 the browser's bridge · 11 where a password may go ·
 12 Recover.java · 13 known limits · 14 weaknesses, ranked ·
-15 files kept with entries · 16 the known-breach check · 17 passkeys
+15 files kept with entries · 16 the known-breach check · 17 passkeys ·
+18 sharing: a person's keys and code · 19 a shared collection ·
+20 a sealed page for someone without eusafe · 21 the carry folder
 
 ## 1. The words
 
@@ -1122,3 +1127,304 @@ android:apk-key-hash:<base64url, no padding, of the SHA-256 of its signing certi
 and the client data, always eusafe's own, also says `androidPackageName`. A
 passkey signs for such an app only when `apps` (§17.1) names it. Compiled
 only.
+
+## 18. Sharing: a person's keys and code
+
+Added 2026-12-15 (docs/EUSAFE.md §14.11 has the design and the reasons).
+`Sharing.kt`, `ShareBook.kt`; `ShareTest`, `ShareVectorsTest`.
+
+### 18.1 The keys
+
+From the PRK of §2 (so from the 24 words and nothing else):
+
+```
+xPriv = HKDF-Expand(PRK, info = "share-x25519", 32 bytes)    X25519 private key (RFC 7748; clamped as that says when used)
+eSeed = HKDF-Expand(PRK, info = "share-ed25519", 32 bytes)   Ed25519 private key (RFC 8032's 32-byte seed)
+xPub, ePub                                                    their public keys, 32 bytes each
+personId = SHA-256("eusafe-person-id v1" ‖ 0x00 ‖ xPub ‖ ePub)
+check words = the first 110 bits of personId, as 10 words of the BIP39 list (11 bits each, the first bits first)
+```
+
+For the 32 zero bytes of §1: xPub
+`3e166a8d…086c`, ePub `ae16f021…03c0`, check words `loyal story bundle junior
+change gold magic priority parrot autumn`. `fixtures/sharing/vectors.json`
+(written by `make_share_fixtures.py`, Python's `cryptography`, not by eusafe)
+has the keys, ids, words and codes of three phrases in full.
+
+### 18.2 A person's code
+
+One line of text, also what the QR picture holds:
+
+```
+eusafe-person:1:<b64u(xPub ‖ ePub)>:<b64u(sig)>:<b64u(name as UTF-8)>
+sig = Ed25519(eSeed, "eusafe-person v1" ‖ 0x00 ‖ xPub ‖ ePub ‖ name as UTF-8)
+```
+
+`b64u` is base64url without padding, strict as in §17.1; every base64 text
+of §18 and §19 is read strictly too (the standard alphabet, padded, and only
+the one spelling of its bytes: a second spelling of a line would be a second
+line). The name is what the
+person calls themselves: at most 64 characters, control characters and
+direction marks dropped; it may be empty. A code is taken only when the
+signature holds under its own `ePub`: nobody can put their own `xPub` beside
+someone else's `ePub`. A code proves nothing about who sent it; the check
+words do (docs/EUSAFE.md §14.11).
+
+### 18.3 What the vault keeps
+
+Two kinds of ordinary entry (§5), so an eusafe of before carries them like
+any kind it does not know, and Recover.java prints them:
+
+| `kind` | uid | holds |
+|---|---|---|
+| `person` | `person-` + the first 32 hex characters of personId | `title`: the name the vault's owner gives them. Fields `Their name`, `Agreement key` (b64u of xPub), `Signing key` (b64u of ePub), `Checked`: empty, or `scan <ms>` or `words <ms>` (how and when). None hidden: they are public. |
+| `share` | `share-` + the collection's id | `title`: its name as last read. Field `State`: `joined`, `declined` or `left`. |
+
+Neither is listed among the person's entries, exported to CSV or offered for
+filling. A collection is shown and written only while its `share` entry says
+`joined`.
+
+## 19. A shared collection
+
+### 19.1 The folder
+
+```
+eulock/shared/<cid>/<deviceId>.eushare     one per device of any member: its lines, "\n" after each
+```
+
+`<cid>` is 32 hex characters (§19.2). As in `vault/`, a device appends only
+to its own file, every file whose name contains `.eushare` and does not
+begin with a dot is read, and a file's name means nothing: a collection is a
+set of lines. Lines are of two kinds, `ESK1` (a key line) and `ESL1` (an
+entry line). A first line `eusafe-share 1 <cid>` (the hand-over file, §19.7)
+is passed over. `ESK<n>` or `ESL<n>` with n above 1 is a later eusafe's: it is
+kept, carried and counted, and a collection that holds one is read as far as
+it can be and not written by this eusafe. Anything else that is not blank is
+damage, and is said.
+
+The hash of a line is SHA-256 of its text (ASCII, without the line break),
+64 hex characters.
+
+### 19.2 A collection key and its id
+
+```
+K        32 random bytes, new for every key line
+PRK_K    = HMAC-SHA256(key = "eusafe-share v1", message = K)
+kid      = hex(HKDF-Expand(PRK_K, "key-id", 8 bytes))         public
+lineKey  = HKDF-Expand(PRK_K, "line-key", 32 bytes)           seals entry lines
+ctlKey   = HKDF-Expand(PRK_K, "control-key", 32 bytes)        seals the key line's own body
+
+cid      = hex(first 16 bytes of SHA-256("eusafe-share id v1" ‖ 0x00 ‖ owner's ePub ‖ salt))    salt: 16 random bytes
+cSeed    = HKDF-SHA256(ikm = owner's eSeed, salt = "eusafe-share v1", info = "collection-sign" ‖ salt, 32 bytes)
+csign    = the Ed25519 public key of cSeed         this collection's own signing key, the owner's alone
+```
+
+The id is a hash of the owner's signing key: nobody else can make a key line
+for it. `csign` signs the outside of every key line (§19.3), so that someone
+who cannot open a key line can still tell the owner's from anyone's; it is a
+key of this collection only, so it does not say whose collection it is.
+
+### 19.3 A key line
+
+```
+ESK1 <cid> <kid> <base64(handed)> <base64(nonce[12] ‖ AES-256-GCM ciphertext ‖ tag[16])> <base64(outer[64])>
+outer = Ed25519(cSeed, "eusafe-share outer v1" ‖ 0x00 ‖ the line's first five fields as ASCII, one space between)
+```
+
+six fields, one space between. `handed` is the key for each member:
+
+```
+handed = eph[32] ‖ slot ‖ slot ‖ …          1 to 64 slots of 68 bytes
+slot   = mark[8] ‖ nonce[12] ‖ AES-256-GCM(wrapKey, nonce, aad = ASCII "ESK1 <cid> <kid>", K) ‖ tag[16]
+
+eph: a one-time X25519 public key, new for every key line (its private half is thrown away)
+s    = X25519(the one-time private key, the member's xPub)     = X25519(the member's xPriv, eph)
+okm  = HKDF-SHA256(ikm = s, salt = "eusafe-share v1", info = "handed" ‖ cid as 16 bytes ‖ eph ‖ the member's xPub, 40 bytes)
+wrapKey = okm[0..32)      mark = okm[32..40)
+```
+
+An `s` of 32 zero bytes is refused by writer and reader. A member finds their
+slot by working out their own `mark`; nobody else can work it out, so the
+line does not say who its members are. Slots are in random order.
+
+The last field is sealed with `ctlKey`, associated data the ASCII text
+`ESK1 <cid> <kid> <base64(handed)>` (the line's first four fields), and
+opens to
+
+```
+sig[64] ‖ body
+sig  = Ed25519(the owner's eSeed, "eusafe-share key v1" ‖ 0x00 ‖ ASCII "<cid> <kid> <base64(handed)>" ‖ 0x00 ‖ body)
+body = one JSON object, UTF-8, signed as the bytes it is written in:
+```
+
+| key | type | |
+|---|---|---|
+| `v` | number | 1. Larger: a later eusafe's; the collection is then not written by this one. |
+| `owner`, `salt` | b64u | the owner's ePub, and the 16 bytes that with it give `cid` (§19.2). |
+| `csign` | b64u | the collection's signing key (§19.2). Members cannot work it out from `owner`; they take it from here. |
+| `n` | number | the generation, from 1; one more than the largest among `prev`. |
+| `prev` | array of line hashes | the key line(s) this one follows: none for the first, one usually, several when it joins lines that two of the owner's devices wrote apart. |
+| `name` | text | the collection's name. |
+| `single` | boolean | made by "Share…" on one entry; only how it is shown. |
+| `members` | array of `{"x","e","name"}` | everyone handed this key, the owner among them (b64u keys; the name as in their code). |
+| `old` | object `{kid: b64u K}` | every earlier key its writer held. |
+| `closed` | array of `{"e","until","heads":{deviceId:[line hashes]}}` | for a member removed: their ePub, the largest generation whose key they were handed before that, and per device the last entry lines of theirs the owner had seen. Carried from line to line. |
+| `at`, `dev` | number, text | when and on which of the owner's devices. |
+
+A key line is **valid** to a reader who has its K (from a slot, or from
+`old` of another valid key line) when: `kid` is K's; the body opens; `owner`
+and `salt` give `cid`; the signature holds under `owner`; `n` ≥ 1; `owner` is
+among `members`; `members` are 1 to 64, none twice; `outer` holds under the
+body's `csign`. A key line whose K the reader has not is carried unread; it
+is **the owner's, and not for this reader** when its `outer` holds under the
+`csign` of a key line the reader found valid, and damage otherwise. A reader
+who holds a valid key line and finds one of the owner's that is not for them
+has been removed (or reads from before they were added): eusafe then writes
+nothing more into the collection and says so. Without `outer`, anyone holding
+the files could write a line that made every member look removed.
+
+### 19.4 An entry line
+
+```
+ESL1 <cid> <kid> <base64(nonce[12] ‖ AES-256-GCM ciphertext ‖ tag[16])>
+```
+
+sealed with `lineKey` of the key `kid`, associated data ASCII `ESL1 <cid> <kid>`,
+opening to
+
+```
+sig[64] ‖ JSON
+sig = Ed25519(the writer's eSeed, "eusafe-share line v1" ‖ 0x00 ‖ ASCII "<cid> <kid>" ‖ 0x00 ‖ JSON)
+```
+
+The JSON is one version of one entry exactly as §5, with two more keys:
+`by`, the writer's ePub (b64u), and `prev`, the hash of the entry line this
+device wrote before this one in this collection (empty for its first).
+`seq` counts this device's versions in this collection. No `files`, no
+`passkeys` (eusafe does not write them here; carried if found).
+
+### 19.5 Reading a collection
+
+1. Every line of every file. The set of lines is all there is.
+2. **Keys.** For each key line, work out the reader's `mark` and look for
+   the slot; open K. For each valid key line, take its `old`. Repeat until
+   nothing new opens (a key from `old` may open a key line the reader was
+   never handed).
+3. **Heads.** The valid key lines no other valid key line names in `prev`.
+   The **tip** is the head with the largest `n`, then the largest hash. Its
+   `name`, `members` and `closed` are the collection's. More than one head
+   is said; one of the owner's devices then writes a line over all of them
+   (§19.6).
+4. **Entry lines.** One counts when: its `kid` is a valid key line's; it
+   opens; the signature holds under `by`; `by` is among the `members` of
+   THAT key line (the one that made `kid`); it is a valid version (§5); and,
+   for every object of any valid key line's `closed` with `e` = `by` and
+   `until` ≥ that key line's `n`: the line is one of its `heads` for the
+   line's `dev`, or is reached from one by following `prev` through lines
+   that themselves count for this object. Everything else is refused and
+   counted, with why.
+5. The versions become entries as in §6 (the same order, the same rule for
+   two versions numbered alike).
+
+### 19.6 Writing
+
+An entry line is sealed under the tip's key. Only the owner writes key
+lines, always with a new K and a new `eph`:
+
+- **first**: `n` 1, no `prev`, the owner the one member;
+- **a member added, or the name changed**: `prev` the tip, `members` as they
+  are to be, `old` every key the owner holds, `closed` as the tip's (every earlier object stays: a person added again is
+  a member of the NEW key, and the old objects still bound what they wrote
+  under the old ones);
+- **a member removed**: the same, and one more object in `closed`: their
+  ePub, `until` the tip's `n`, and per device the entry lines of theirs that
+  count and that no other counting line of that device names in `prev`;
+- **several heads**: `prev` all of them; `members` those in every head, and
+  those in any head that the newest key line all heads descend from did not
+  have (added by one side); `closed` and `old` of all together.
+
+The private copy, the folder and what is put back are as §7, per collection:
+this device's own file is the union of both copies, another device's file is
+written only when the folder lacks it, and lines this device holds that the
+folder holds in no file are appended to this device's own.
+
+### 19.7 The hand-over file
+
+`<name>.eushare`, text: a first line `eusafe-share 1 <cid>`, then every line
+of the collection the device holds, in any order. It is read exactly as a
+device's file is. Taken in, its lines go into the taker's own file of that
+collection (what it already holds is not added twice). A file may hold lines
+of one collection only; lines naming another `cid` are damage.
+
+### 19.8 Limits and what shows
+
+At most 64 members. To whoever holds the files: the collection's id and
+every `kid` (so how often its members or name changed, and when); how many
+slots each key line has (how many members, not who); which device files
+there are and how they grow; the size of every line. A slot's `mark` differs
+in every key line, so a member cannot be followed from line to line by it.
+Nothing says that a set of lines is complete (as §13).
+
+## 20. A sealed page for someone without eusafe
+
+`Outsider.kt`, `resources/…/outsider.html`; `OutsiderTest` (which opens what
+eusafe seals with node's WebCrypto, running the page's own script).
+
+```
+code    = 16 random bytes as 12 words, exactly as BIP39 writes 128 bits (4 bits of SHA-256 as the check)
+text    = the 12 words in small letters with one space between
+key     = HKDF-SHA256(ikm = text as UTF-8, salt = 16 random bytes, info = "eusafe-outsider v1", 32 bytes)
+head    = a JSON text: {"made":<ms>,"from":"<name, may be empty>","until":<ms, optional>}
+box     = AES-256-GCM(key, iv = 12 random bytes, aad = "eusafe-outsider v1" ‖ 0x00 ‖ head as UTF-8, plain) ‖ tag[16]
+plain   = {"entries":[{"kind","title","user","password","urls":[…],"notes","totp","fields":[{"name","value","hidden"}]}], "note":"…"} as UTF-8
+```
+
+In the page they are one JSON object in a `<script type="application/json"
+id="sealed">` element: `{"kind":"eusafe-outsider","v":1,"salt":<base64>,
+"iv":<base64>,"box":<base64>,"head":<the head text, as a JSON string>}`
+(`<` written `<`). The reader's typing is made small letters, everything
+that is not a letter a separator, joined with single spaces. `head` is
+readable by anyone with the file and is authenticated: a changed `until`
+does not open. `until` is advisory (docs/EUSAFE.md §14.11): the page declines
+after it; the format does not. The page's policy is `default-src 'none'`
+with inline script and style only; it sets no cookie, stores nothing and
+asks for nothing.
+
+Vector: `fixtures/sharing/vectors.json`, `outsider`.
+
+## 21. The carry folder: the vault as eusync carries it
+
+`CarryFolder.kt`; `CarryFolderTest`. Where the person keeps the vault with
+eusync (docs/EUSAFE.md §14.11), the folder of §4 is `vault/` inside eusafe's
+carry folder (`~/.local/share/eusafe/carry/vault` on a computer, the app's
+`files/carry/vault` on a phone), carried by eusync at
+`eusuite/eulock/vault/` beside the person's record. It is the folder of §4
+with two differences, both because a file handed through the phone's family
+door is at most 512 KB:
+
+- **Lines in files of at most 256 KiB.** A device's lines are in
+  `<deviceId>.eulock`, then `<deviceId>.2.eulock`, `<deviceId>.3.eulock`, …
+  (and `.eushare` alike): a file is closed when the next line would take it
+  past 262 144 bytes, and only the last one grows. A reader takes every such
+  file as §4 says (the name means nothing). One line longer than that has a
+  file to itself; a line over 512 KB cannot pass the phone's door, and the
+  device that holds it says so.
+- **A kept file in pieces.** `files/<fileId>.eufile` is
+  `files/<fileId>.eufile.0001`, `.0002`, … of 262 144 bytes each (the last
+  shorter), which joined in order are the sealed file of §15.1. A piece
+  missing or short makes the join fail §15.1's check: "not here yet". A file
+  erased for good has every piece replaced by an EMPTY file of the same
+  name, because eusync never deletes a carried file for being absent
+  somewhere; an empty piece means erased.
+
+eusync joins two copies of a `.eulock` or `.eushare` file that differ by
+taking every line of both (`MirrorSync`, carry mode), never by keeping a
+second copy.
+
+Between two people (docs/EUSAFE.md §14.11): a collection that is carried
+through a shared room of eusync's is also written, by each member's eusafe,
+to `carry/with/<the room's key on that device>/<cid>/` in the same shape,
+and eusync carries that to `eusuite/eulock/<cid>/` in the room's own
+storage. Which collections go through which room is each device's own list
+(the directory alone does not say: eusync never deletes a carried file, so
+"no longer carried here" cannot be said by taking files away).

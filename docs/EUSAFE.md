@@ -2330,3 +2330,284 @@ the same account (both are kept, each with its date); taking a passkey off
 at the site (the standard's signal API); passwords through Android's
 Credential Manager (they stay with autofill); 1Password's and Proton Pass's
 passkeys; a passkey shared with another person (sharing is not built).
+
+### 14.11 Added 2026-12-15 — sharing, and eusync as the one plain way to carry the vault
+
+Jim, 2026-12-15, on the four questions sharing waited on (FOR_JIM B15):
+with people who have eusafe "also without"; single entries and a shared
+collection, "both possible"; the first trust by scanning a code or comparing
+a short word list, "user-select if safety is equivalent"; and of the vault's
+own "folder you choose" beside eusync: "it is doing a separate sync from
+eusync? sounds confusing to users should be simple."
+
+This section is the design, written before the code. The bytes are in
+`docs/EUSAFE_FORMAT.md` §18 to §21. What ran is at the end.
+
+#### What is shared, in one paragraph
+
+A **shared collection** is a set of entries that several people's eusafes
+read and write. It has a key of its own, never the vault's. Each member is
+handed that key sealed to their own public key. A **single shared entry** is
+a collection that holds one entry; on screen it is "Share…" on the entry and
+nothing else is said of collections. **Someone without eusafe** gets a
+one-time sealed copy as one file that opens in any browser, offline, with a
+code said by another way. Nothing of the vault's key ever leaves the vault,
+in any of the three.
+
+#### The keys
+
+Every vault has two key pairs for sharing: X25519 (to be handed keys) and
+Ed25519 (to sign what it writes). Both are **derived from the 24 words**, by
+the same HKDF as the vault key under other labels (`share-x25519`,
+`share-ed25519`). The direction was "private halves sealed in the vault";
+derived is better and is what is built, because:
+
+- every device of a person has the same pair from the moment it has the
+  vault. A pair made at random and stored in a vault line would be made
+  twice by two devices that both open "Sharing" before they have synced, and
+  the person would then have two identities;
+- the words recover it with nothing else: there is no line that must have
+  arrived first;
+- it is no weaker: a key sealed in the vault falls to whoever has the words,
+  and so does a derived one.
+
+What it costs: the pair cannot be changed without a new vault (as the vault
+key cannot, EUSAFE_FORMAT §14.6). Bouncy Castle's plain classes do the
+curve work (already a dependency since Argon2id; no provider registered), so
+the phone and the computer run the same code and Android's own X25519
+(API 33+) is not needed.
+
+A person, to others, is the two public keys. Their **check words** are the
+first 110 bits of SHA-256 over both keys, as 10 words of the BIP39 list.
+
+A collection's key is 32 random bytes, new at every change of its members
+or its name. It is handed to each member by X25519 with a one-time key pair
+(the usual sealed-box shape: one-time X25519, HKDF, AES-256-GCM), inside a
+**key line** that the collection's owner signs. The key line also carries,
+sealed under the new key: the members, the earlier keys (so a new member
+reads what was written before), and for every removed member the last lines
+of theirs the owner had seen.
+
+Every entry line in a collection is signed by the member who wrote it, with
+the signature inside the sealed part.
+
+#### The first trust: scan or words, and why they are the same
+
+Before Ada can share with Ben, Ada's eusafe must hold Ben's two public keys
+and know they are Ben's and not someone's in between. Ben's eusafe shows his
+**code** (his two public keys, his name as he gives it, signed by himself;
+as a QR picture and as text). Two ways, the person picks:
+
+1. **Scan in person.** Ada's phone reads the QR off Ben's screen.
+2. **Compare words.** The code reaches Ada by any way at all (a message,
+   mail, a file), and then Ben reads his 10 check words to Ada, face to face
+   or on a call where she knows his voice, and she compares them with the
+   10 words her eusafe shows for the code it was given.
+
+**Both authenticate the same thing: the fingerprint of Ben's two public
+keys.** The scan carries the keys whole over a way nobody else can write on
+(his screen, in front of her). The words carry 110 bits of their hash over
+such a way (his voice), and the keys themselves over any way. To pass the
+second as Ben, someone must make a key pair whose hash begins with the same
+110 bits as Ben's: 2^110 tries, which is not a thing that can be done. (Each
+person reads their OWN words and the other compares; there is no combined
+code, which would have halved that to a birthday search.) So the two are
+offered side by side as equal. What makes either worthless is the same in
+both: scanning a QR that came as a picture in a message, or "comparing" words
+that were sent along with the code. The screens say this in one sentence
+each, and the record of a person keeps which way was used and when.
+
+A computer has no camera: it shows its QR for a phone to scan, takes a code
+as pasted text or a file, and compares words. A phone does all of it.
+
+A person can be added without either step ("not checked"). eusafe then says
+so on everything shared with them, in plain words, and offers the check.
+Sharing with an unchecked person is allowed (never forced), and is exactly
+as safe as the way the code came.
+
+The other direction needs no second exchange: a collection names its owner's
+keys in a way that cannot be changed (its id is a hash of them), so when one
+arrives Ben's eusafe shows whose it is: a person he has checked, by name; or
+"someone not among your people", with their 10 words to compare first.
+Nothing shared WITH a person joins their lists until they accept it.
+
+#### Who may do what in a collection
+
+- **The owner** (who made it) adds and removes members and renames it. Only
+  the owner: one authority, so two people's changes can never pull a
+  collection's membership apart (§5: "only the room's host rotates").
+- **Every member** reads everything in it, history included, and adds,
+  edits, deletes and restores entries. A member cannot write as another:
+  every line carries its writer's signature and is refused without it.
+- **A new member reads everything**, also what was written before they
+  came, and every earlier version. The screen says so before the yes. (An
+  entry moved in from a vault brings only what it holds now, not its
+  earlier passwords.)
+- **Removing a member makes a new key** for everything written after, which
+  they are not handed. **They keep what they already saw**: it was on their
+  device, readable, and nothing can take that back. The screen says exactly
+  this and adds what follows from it: change the passwords that matter.
+- **A removed member's later writes are refused.** They still hold the old
+  keys, so they could seal a line that looks like one from before. The
+  owner's removal therefore names, per device of theirs, the last line the
+  owner had seen from it; every line of theirs links to the one before, and
+  only lines on that chain count. A line they date into the past still fails.
+- The owner's two devices changing members at the same moment give two key
+  lines with the same parent. Nothing is lost (every key in either is still
+  held by whoever was handed it); the next time one of the owner's devices
+  sees both it writes one line over both: removed by either is removed,
+  added by either is added.
+- A member can **leave**: their eusafe stops showing and writing it. It
+  cannot un-know what it read; only the owner's removal stops later writes
+  from reaching them.
+
+Not in a shared entry, on purpose, for now: files kept with it and passkeys.
+Moving such an entry into a collection is refused in words until they are
+taken off (they stay in the vault's history). A passkey handed to another
+person is a different promise from a password and needs its own thought.
+
+#### A single entry: it moves
+
+"Share…" on an entry makes a collection of one, named after it, and **moves**
+the entry there: the shared one is the entry from then on (it stays in the
+lists, marked with who it is shared with, and fills as before), and the
+vault's own copy goes to Deleted, where its history stays and from where it
+can be put back. Two copies that drift apart (the password changed in one
+and not the other) are worse than one that moved; 1Password and Bitwarden
+move for the same reason. "Stop sharing" on it moves it back to the vault
+and removes every member; they keep what they saw.
+
+#### Carrying: eusync is the one plain way
+
+**What existed before this stage.** The vault had one way out of the device:
+"the backup folder", a folder the person picks, into which eusafe writes its
+sealed files, and which some other program (eusync's record folder, Drive,
+Nextcloud, a USB stick) may or may not carry. Separately, Protect's sealed
+BACKUPS of other apps could go to eusafe's carry folder, which eusync takes
+to the person's other devices (`eusuite/eulock/backups`). So with eusync
+installed a person met two things that sounded like syncing, and the vault
+itself was the one eusync did not carry (eusync's own list said "not yet").
+
+**Now.** Where eusync is installed and carries a record, the page has one
+button: **Keep it with eusync**. eusafe then writes its sealed files into
+its own carry folder (`…/eusafe/carry/vault`), and eusync carries that
+between the person's devices at `eusuite/eulock/vault` beside their record,
+as it carries the backups. No folder is chosen. On a new device:
+"Bring it back with eusync", then the 24 words.
+
+The folder a person chooses is still there, **under "More"**, as "A folder
+of your own instead": for people without eusync, a USB stick, another sync
+program. The two are one setting with two values, never both: eusafe keeps
+its copy in ONE place, and the page says which. Where eusync is not
+installed the page is as it was (the folder is the plain way there), with no
+mention of eusync beyond one line. eusync is never asked for and nothing
+nags.
+
+What did not change: **eusafe has no internet and no new permission.** It
+writes files in its own storage; eusync reads them (on the phone over the
+family door that already serves the backups, which answers eusync alone).
+**eusync never holds a key**: every byte it is given is a sealed line or a
+sealed piece of a file.
+
+A file handed through the phone's family door may be 512 KB at most, so in
+the carry folder a device's lines are cut into files of at most 256 KiB
+(only the last one grows) and a kept file into pieces of 256 KiB. That is
+the carry folder's shape only; a folder the person chooses is as before.
+
+**Shared collections ride the same way.** A collection's files live in the
+vault's folder (`shared/<id>/`), so a person's own devices get them with the
+vault, by eusync or by the chosen folder. **Between two people:**
+
+- **Both have eusync and a shared room between them**: the owner (or any
+  member) picks that room on the collection's page, and each side's eusync
+  carries the collection's sealed files through that room's own place
+  (`eusuite/eulock/<id>/` there), the way it already carries the room.
+  Everyone in that room's storage can fetch those files; they are sealed and
+  only the collection's members can open them.
+- **Otherwise: a file.** "Hand over as a file" writes every sealed line of
+  the collection into one `.eushare` file, to be sent by any means; the
+  other eusafe takes it in ("Take in a shared file"), and hands its own
+  changes back the same way. Taking the same file in twice changes nothing.
+
+**One format for both**: the file IS the lines eusync would have carried.
+
+#### Someone without eusafe: a sealed page
+
+One file, `<name>.html`, that holds a sealed copy of the entries chosen and
+the few lines of script that open it. It makes **no request of any kind**:
+no link, no picture, no font, no script from elsewhere; its own
+Content-Security-Policy forbids the browser to fetch anything even if the
+page wanted to. It is opened with a **code that eusafe makes: 12 words**
+(128 random bits), to be said by another way than the file went.
+
+- *Why a made code and not a passphrase of the person's choosing.* A browser
+  has no Argon2id. The honest choices were PBKDF2 at a high count (weak
+  against a graphics card, and a person's passphrase is what falls) or a code
+  long enough to need no stretching at all. 128 random bits cannot be
+  guessed, so the key is one HKDF of the code and the file's salt. The cost
+  is that the code is 12 words to say and cannot be chosen.
+- It is a **copy as of that moment**, not live. Changing the entry later
+  changes nothing in a file already sent.
+- It holds **nothing of the vault**: not its key, not its key id, not the
+  sharing keys; only the chosen entries' fields.
+- **"Opens until" is advisory.** The page declines to open after that day,
+  and says so. Whoever keeps the file and the code can set their clock back
+  or read the format (it is written down). A file cannot expire; eusafe does
+  not pretend it does.
+- **A file is also a program.** Whoever can alter the file on its way can
+  make it do something else with the code typed into it (send it somewhere,
+  if the reader is online). The tag makes a changed SEALED part fail to
+  open; nothing can protect the script around it. So: the page tells the
+  reader it works with the network off, and the sender is told to send the
+  file one way and the code another.
+- Taken back it cannot be. Said before it is made.
+
+#### Threats, plainly
+
+| Who | Can | Cannot |
+|---|---|---|
+| **eusync, the storage it carries to (Drive, a WebDAV server), anyone who gets those files** | see that an eusafe vault and collections exist; the vault's key id and each collection's id; how many devices write and how much, and when; for a collection, how many people each key was handed to and when that changed (not who); sizes of lines; delete or hold back files, or put old ones back | read a title, a name, a secret, a member's name or key; tell whether a given person is a member (the mark on each handed key is made from the shared secret, not from the public key); make or change a line or a key line |
+| **Someone between two people at the first trust** | pass their own code if the people skip the check, or "check" over the same way the code came | pass either check done as written: both rest on the hash of the keys |
+| **A member** | read everything in the collection and its history; write, delete, restore; write a time in the future so their version stays newest (the history keeps what was there, and every version names its writer); copy everything out | write as another member; add or remove members; read anything outside the collection; change what an earlier line said |
+| **A removed member** | keep and use everything they saw; if they still receive the files, see that lines are being added, and read those a slow device still seals under the old key until it learns of the new one | read what is sealed under the new key; have any line written after the removal accepted, however it is dated |
+| **The owner** | everything a member can; add and remove members; rename | read a member's vault; write as a member |
+| **Whoever holds an outsider's file** | try codes: 2^128 | open it |
+| **Whoever holds the file and the code** | read that copy, for ever | anything else |
+| **Whoever can alter an outsider's file on its way** | change what the page does with the code typed in | make a changed sealed part open |
+| **Someone with a person's 24 words** | everything that person can, in every collection they are in, past and (until removed) future, and sign as them | |
+
+#### Who learns what
+
+| | learns | never learns |
+|---|---|---|
+| **eusync** (and the storage) | the table's first row | any content; any key |
+| **A member's eusafe** | the collection's name, every member's name (as that member gave it) and public keys, every entry and version, who wrote each | another member's vault, words, or other collections |
+| **The owner's eusafe** | as a member, and which devices of each member have written | |
+| **A person who was sent a code** | the sender's two public keys and the name they chose | anything else |
+| **The reader of an outsider's file** | the entries chosen, the sender's name if they gave one, when it was made | that eusafe has a vault key at all |
+
+#### What stays weak, said now
+
+1. A collection's key is on every member's device; **one careless member is
+   everyone's leak**.
+2. **Removal does not reach back.** And between the removal and a slow
+   device learning of it, that device still seals under the old key.
+3. **Nothing says "this is all of it"** (as for the vault, EUSAFE_FORMAT
+   §13): whoever carries the files can hold back the newest, including a
+   removal. A device that had the removal keeps it; a new one cannot know.
+4. **The sharing keys are the words'**: they cannot be changed without a new
+   vault, and whoever has the words can sign as the person.
+5. **Names are what people call themselves.** The check words, not the name,
+   say who a code belongs to.
+6. A member can win every edit by dating it ahead.
+7. **Owner-only membership**: if the owner loses their vault and words, the
+   collection can still be read and written by its members and its
+   membership can never change again.
+8. The outsider's file: the script can be altered on the way; expiry is
+   advisory; 12 words must be said without a slip; it was run by a real
+   engine's WebCrypto in the tests and never opened in a browser's window.
+9. Lines are not padded (as in the vault), and a key line grows with the
+   number of members and of earlier keys.
+10. Recover.java checks signatures only on a JDK that has Ed25519 (15 or
+    later); on an older one it opens everything and says in words that the
+    writers were not checked.
