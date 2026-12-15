@@ -351,6 +351,20 @@ request says `"elsewhere":true` (the browser's word that the person chose
 that entry knowingly after its warning). Lists carry titles and usernames,
 never a secret. `BridgeHostileTest`.
 
+Identities and cards (2026-12-15; docs/EUSAFE.md §14.7). All four need the
+token and eusafe's setting "Fill identities and cards" (`forms` in
+`bridge.json`, on by default; `status` answers `"forms":true`, which an
+older eusafe does not, and the browser then leaves its own filling alone).
+Field names are the web's `autocomplete` tokens; a name eusafe does not know
+is dropped, at most 40 are read, a value is cut to 400 characters.
+
+| Request | Answer |
+|---|---|
+| `forms` `{url, top, kinds?: ["identity","card"]}` | `items: [{id, kind, title, line}]`: `line` is an identity's city or a card as "Visa ·· 1111"; never a value. Cards only when `url` and `top` both begin `https://` (`top` must be there as text); else none, and `"cards":"not-https"`. |
+| `form` `{url, top, id, fields: [names], present?: [names]}` | `kind`, `values: {name: {v, alt: [other shapes]}}` for the names in `fields` only. `present` names boxes the form has but that are not to be filled; they shape the answer (one street line or two) and get no value. A card: `not-https` unless both addresses are https. An id that is not a kept identity or card: `no-such-entry`. |
+| `formCheck` `{url, kind, values: {name: text}}` | One of `nothing` (too little, or a card number that fails its check digit), `known`, `new`, or `update` (the entry's title) with `id` and `changes` (field names). Never a value. |
+| `formSave` `{url, kind, values, into?, fresh?, code?}` | `saved`: `added`, `updated`, `known` or `nothing`; `queued` when locked (saved at the next unlock). `cc-csc` is kept only with `"code":true`. `into` names the entry to update; `fresh` makes a new identity where one of that name exists. |
+
 ## 11. Where a password may go
 
 The host of an address is read as a browser reads it (`Import.hostOf`): after
@@ -551,3 +565,12 @@ has since been done.
 11. **A device whose private copy is wiped while it has no folder opens an
     empty vault without a word** (the record is there, the lines are not).
     Change: the record keeps how many versions it last held; fewer is said.
+12. **Identities and cards (2026-12-15): the same word believed for more**
+    (§10; docs/EUSAFE.md §14.7). "This frame and its page are https", "these
+    are the boxes in view" and "the person picked this entry" are the
+    browser's word; eusafe checks only the two addresses it is given. A
+    program holding the browser's token while eusafe is open can ask for any
+    card by id, as it can for a password. A page gets what is in view and
+    picked, and a field can be in view and still not noticed (small, pale,
+    far down). Change, if wanted: eusafe's own window confirms a card's first
+    fill on a site; the security code only ever copied, never filled.

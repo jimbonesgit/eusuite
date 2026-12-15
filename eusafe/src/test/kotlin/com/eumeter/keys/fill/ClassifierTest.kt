@@ -59,4 +59,69 @@ class ClassifierTest {
         assertEquals(listOf(1, 2), Classifier.fresh(listOf(pw(new = false), pw(new = true), pw(new = true))))
         assertEquals(listOf(1), Classifier.fresh(listOf(pw(), pw(new = true), pw())))                  // only what is said, when anything is
     }
+
+    // ── identities and cards (docs/EUSAFE.md §14.7) ──
+
+    private fun box(name: String, origin: String? = null, https: Boolean = false, focused: Boolean = false, seen: Boolean = true) =
+        FormRules.Box(name, origin, https, focused, seen)
+
+    @Test fun aBoxIsAnAddressOrACardOnlyWhenItSaysSo() {
+        assertEquals("street-address", FormRules.name(listOf("postalAddress"), null))
+        assertEquals("cc-number", FormRules.name(listOf("creditCardNumber"), null))
+        assertEquals("postal-code", FormRules.name(listOf("postalCode"), null))
+        assertEquals("cc-csc", FormRules.name(emptyList(), "cc-csc"))
+        assertEquals("address-level2", FormRules.name(emptyList(), "section-a shipping address-level2"))
+        assertEquals("the hint before the page's word", "cc-number", FormRules.name(listOf("creditCardNumber"), "name"))
+        for (nothing in listOf("off", "on", "", "current-password", "username", "one-time-code")) assertEquals(nothing, null, FormRules.name(emptyList(), nothing))
+        assertEquals(null, FormRules.name(listOf("password"), null))
+        assertEquals(null, FormRules.name(emptyList(), null))
+    }
+
+    @Test fun anIdentityIsOfferedForAnAddressNotForALoneEmail() {
+        assertEquals(emptyList<Int>(), FormRules.pick(listOf(box("email")), false).identity)
+        assertEquals(emptyList<Int>(), FormRules.pick(listOf(box("email"), box("email")), false).identity)
+        assertEquals("one telling thing is not a form", emptyList<Int>(), FormRules.pick(listOf(box("email"), box("tel")), false).identity)
+        assertEquals(listOf(0, 1, 2), FormRules.pick(listOf(box("email"), box("tel"), box("given-name")), false).identity)
+        assertEquals("a part of an address is enough", listOf(0, 1), FormRules.pick(listOf(box("email"), box("postal-code")), false).identity)
+    }
+
+    @Test fun onlyBoxesInViewAreFilled() {
+        val p = FormRules.pick(listOf(box("given-name"), box("family-name"), box("tel", seen = false), box("street-address"), box("cc-number", seen = false)), false)
+        assertEquals(listOf(0, 1, 3), p.identity)
+        assertEquals(emptyList<Int>(), p.card)
+        // an address form whose only telling boxes are out of view is no form
+        assertEquals(true, FormRules.pick(listOf(box("email"), box("street-address", seen = false), box("postal-code", seen = false)), false).isEmpty)
+    }
+
+    @Test fun aCardInABrowserOnlyOverHttps() {
+        val shop = "https://shop.example"
+        assertEquals(listOf(0, 1), FormRules.pick(listOf(box("cc-number", shop, https = true), box("cc-csc", shop, https = true)), true).card)
+        assertEquals(emptyList<Int>(), FormRules.pick(listOf(box("cc-number", "http://shop.example"), box("cc-csc", "http://shop.example")), true).card)
+        assertEquals("a browser that does not say is not https", emptyList<Int>(), FormRules.pick(listOf(box("cc-number")), true).card)
+        // an app's own screen has no address to be https or not: its hinted card boxes are filled
+        assertEquals(listOf(0), FormRules.pick(listOf(box("cc-number")), false).card)
+        // an identity goes to http as well
+        assertEquals(listOf(0, 1), FormRules.pick(listOf(box("given-name", "http://shop.example"), box("street-address", "http://shop.example")), true).identity)
+    }
+
+    @Test fun onlyThePageOrFrameThePersonIsIn() {
+        val shop = "https://shop.example"; val pay = "https://pay.example"
+        val boxes = listOf(box("cc-number", shop, https = true), box("cc-csc", shop, https = true), box("cc-number", pay, https = true, focused = true), box("cc-exp", pay, https = true))
+        assertEquals("the frame with the focus, not the page around it", listOf(2, 3), FormRules.pick(boxes, true).card)
+        assertEquals("the page, not the frame in it", listOf(0, 1), FormRules.pick(boxes.mapIndexed { i, b -> FormRules.Box(b.name, b.origin, b.https, i == 0, b.seen) }, true).card)
+        assertEquals("no focus to tell which: neither", emptyList<Int>(), FormRules.pick(boxes.map { FormRules.Box(it.name, it.origin, it.https, false, it.seen) }, true).card)
+        // the focus in a box that is not in view tells nothing
+        assertEquals(emptyList<Int>(), FormRules.pick(boxes.map { FormRules.Box(it.name, it.origin, it.https, it.focused, seen = !it.focused) }, true).card)
+    }
+
+    @Test fun aValueGoesInOnlyInAShapeTheBoxTakes() {
+        val exp = com.eumeter.keys.core.Forms.Value("04/31", listOf("04/2031", "0431"))
+        assertEquals("04/31", FormRules.text(exp, null)); assertEquals("04/31", FormRules.text(exp, 5)); assertEquals("0431", FormRules.text(exp, 4))
+        assertEquals("never cut to fit", null, FormRules.text(exp, 3))
+        val month = com.eumeter.keys.core.Forms.Value("04", listOf("4", "April", "Apr"))
+        assertEquals(3, FormRules.option(month, listOf("January", "February", "March", " april ")))
+        assertEquals(4, FormRules.option(month, listOf("Month", "01", "02", "03", "04")))
+        assertEquals("nothing is chosen by guess", null, FormRules.option(month, listOf("Q1", "Q2")))
+        assertEquals(null, FormRules.option(month, emptyList()))
+    }
 }

@@ -454,6 +454,9 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
         SwitchRow("Offer to save new logins", s.offerSave) { on -> change { it.copy(offerSave = on) } }
         SwitchRow("Suggest a password in new-password boxes", s.suggest,
             detail = "Made here, adjusted right at the box, and kept from the moment it is filled or copied.") { on -> change { it.copy(suggest = on) } }
+        SwitchRow("Fill identities and cards", s.forms,
+            detail = "In an address or card field eubrowser's list offers your identities and cards by name; one is filled only when you pick it, " +
+                "a card's number and security code only on an https page. A new address or card is saved here only when you say so.") { on -> change { it.copy(forms = on) } }
         if (s.clients.isEmpty()) Hint("No browser allowed yet. eubrowser asks the first time it connects.")
         s.clients.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {

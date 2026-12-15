@@ -284,10 +284,19 @@
       }
     },
     {
+      "key": "eulock-no-forms",
+      "area": "Passwords",
+      "title": "No cards or identities from eusafe",
+      "says": "With \"Fill logins from eusafe\" on, an address or card field you click into offers your identities or cards from eusafe by name; the one you pick is filled into the empty fields you can see, a card only on an https page, and a new address or card you type is saved in eusafe only when you say so. This turns only that off: logins are still filled and saved, and eubrowser's own address and card filling is as it was.",
+      "prefs": {
+        "eubrowser.eulock.forms": false
+      }
+    },
+    {
       "key": "eulock-keep-own",
       "area": "Passwords",
       "title": "Keep eubrowser's own password saving too",
-      "says": "While eusafe fills logins here, eubrowser's own password manager stands down by itself (no offer to save, no filling, no password suggestion of its own), because two at one box get in each other's way. This keeps both. Either way, passwords eubrowser already saved stay where they are, in its own Passwords page, and its settings come back as they were when eusafe's filling is switched off. Addresses and cards are not affected.",
+      "says": "While eusafe fills logins here, eubrowser's own password manager stands down by itself (no offer to save, no filling, no password suggestion of its own), and so do its own saving and filling of addresses and cards while eusafe fills those, because two at one box get in each other's way. This keeps both. Either way, the passwords, addresses and cards eubrowser already saved stay where they are, in its own Settings, and its settings come back as they were when eusafe's filling is switched off.",
       "prefs": {
         "eubrowser.eulock.keepOwn": true
       }

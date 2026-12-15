@@ -117,10 +117,11 @@ object Kinds {
             Field("Bank"), Field("Account holder"), Field("IBAN or account number", input = Input.GROUPED), Field("BIC or sort code"),
             Field("PIN", hidden = true, input = Input.NUMBER), NOTES,
         ), nameFrom = "Bank", rowFields = listOf("Bank", "Account holder")),
-        Kind(IDENTITY, "Identity", "Identities", "A person's names, birthday, address, phone and email, to copy into forms.", listOf(
+        // "State or region" and "Company" came with form filling (2026-12-15, [Forms]); an identity saved before has neither and is as it was.
+        Kind(IDENTITY, "Identity", "Identities", "A person's names, birthday, address, phone and email, filled into forms or copied.", listOf(
             Field("First names"), Field("Last name"), Field("Birthday", input = Input.DATE, example = "YYYY-MM-DD"),
-            Field("Address line 1"), Field("Address line 2"), Field("City"), Field("Postcode"), Field("Country"),
-            Field("Phone", input = Input.PHONE), Field("Email", input = Input.EMAIL), NOTES,
+            Field("Address line 1"), Field("Address line 2"), Field("City"), Field(Forms.STATE), Field("Postcode"), Field("Country"),
+            Field("Phone", input = Input.PHONE), Field("Email", input = Input.EMAIL), Field(Forms.COMPANY), NOTES,
         ), nameFrom = "First names", rowFields = listOf("Email", "Phone", "City")),
         Kind(DOCUMENT, "Document or ID", "Documents and IDs", "A passport, driving licence or ID card: its number, who issued it, when it runs out.", listOf(
             Field("Document", input = Input.CHOICE, options = listOf("Passport", "Driving licence", "ID card", "Other")),

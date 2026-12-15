@@ -68,7 +68,9 @@ def main():
         if not ok: fails.append(what)
     try:
         engine = os.path.join(work, "firefox")
-        shutil.copytree(a.engine, engine, symlinks=True)
+        # a staged engine update is left out of the COPY: applied at its start it replaces the folder, this
+        # test's module with it, and the run ends with no result (as eulock_fill_test.py; found here 2026-12-15)
+        shutil.copytree(a.engine, engine, symlinks=True, ignore=lambda d, names: [n for n in names if d == a.engine and n in ("updated", "updates", "active-update.xml")])
         shutil.copy(os.path.join(LAYER, "autoconfig.js"), os.path.join(engine, "defaults", "pref", "autoconfig.js"))
         mod = os.path.join(engine, "eubrowser-autofill"); shutil.rmtree(mod, ignore_errors=True); shutil.copytree(os.path.join(LAYER, "autofill"), mod)
         shutil.copy(os.path.join(HERE, "AutofillSelfTest.sys.mjs"), mod)

@@ -52,6 +52,7 @@ import com.eumeter.keys.R
 import com.eumeter.keys.core.EntryDraft
 import com.eumeter.keys.core.EntryHistory
 import com.eumeter.keys.core.EntryVersion
+import com.eumeter.keys.core.Forms
 import com.eumeter.keys.core.Choice
 import com.eumeter.keys.core.Limits
 import com.eumeter.keys.core.Made
@@ -77,6 +78,7 @@ import kotlinx.coroutines.cancel
  * The only place autofill touches the vault: unlock (fingerprint / eusafe's
  * PIN or passphrase / words), then pick a login to fill, or confirm a login to save.
  * Opened by the system for [FillService]; never on its own.
+ * The same for a card or an identity (docs/EUSAFE.md §14.7): pick one to fill, or confirm one to save.
  */
 class FillActivity : ComponentActivity() {
     private val scope = MainScope()
@@ -106,11 +108,11 @@ class FillActivity : ComponentActivity() {
         val fresh = intent.getParcelableArrayExtra(EXTRA_FRESH_IDS)?.filterIsInstance<AutofillId>().orEmpty()
         val rules = SiteRules(intent.getIntExtra(EXTRA_MAX, -1).takeIf { it > 0 }, intent.getIntExtra(EXTRA_MIN, -1).takeIf { it > 0 },
             intent.getStringExtra(EXTRA_RULES)?.takeIf { it.isNotBlank() })
-        val typedUser = runCatching {
-            @Suppress("DEPRECATION")
-            val structure = intent.getParcelableExtra<android.app.assist.AssistStructure>(AutofillManager.EXTRA_ASSIST_STRUCTURE)
-            structure?.let { st -> users.firstNotNullOfOrNull { FormParser.valueOf(st, it) } }
-        }.getOrNull().orEmpty()
+        @Suppress("DEPRECATION")
+        val structure = runCatching { intent.getParcelableExtra<android.app.assist.AssistStructure>(AutofillManager.EXTRA_ASSIST_STRUCTURE) }.getOrNull()
+        val typedUser = runCatching { structure?.let { st -> users.firstNotNullOfOrNull { FormParser.valueOf(st, it) } } }.getOrNull().orEmpty()
+        // The boxes of a card and of an identity on that screen (FormParser; none beside a password box).
+        val (cardBoxes, identityBoxes) = FormExtras.get(intent)
 
         // eusafe's theme choice (dark unless chosen otherwise), as in the app itself
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
@@ -129,7 +131,11 @@ class FillActivity : ComponentActivity() {
                         when (model.screen) {
                             LockModel.Screen.Locked -> LockedScreen(model)
                             LockModel.Screen.Open ->
-                                if (save != null) SaveScreen(model, save, saveEdits, onDone = ::finish)
+                                if (save?.typed != null) FormSaveScreen(model, save, save.typed, onDone = ::finish)
+                                else if (save != null) SaveScreen(model, save, saveEdits, onDone = ::finish)
+                                else if (passwords.isEmpty() && (cardBoxes.isNotEmpty() || identityBoxes.isNotEmpty()))
+                                    FormPickScreen(model, domain, pkg, cards = cardBoxes.isNotEmpty(), identities = identityBoxes.isNotEmpty(),
+                                        onFill = { e -> fillForm(e, if (e.kind == Forms.CARD) cardBoxes else identityBoxes, structure) }, onCancel = ::finish)
                                 else {
                                     val into = fresh.ifEmpty { passwords }
                                     val nothingHere = remember(model.vault) {
@@ -171,6 +177,31 @@ class FillActivity : ComponentActivity() {
             val here = domain?.let { "https://${com.eumeter.keys.core.Import.hostOf(it) ?: it}" } ?: Matching.appRef(pkg)
             model.save(e.uid, EntryDraft.of(e).copy(urls = e.urls + here)) { finish() }
         } else finish()
+    }
+
+    /**
+     * The picked identity or card into its boxes on that screen: each box
+     * gets the shape of the value it takes (eusafe-core [Forms.values]; a
+     * list box the option that says it), and a box nothing fits gets nothing.
+     * Android puts a value only into the boxes named here, which are the ones
+     * [FormParser] found: in view, in the page or frame the person is in.
+     */
+    private fun fillForm(e: EntryVersion, boxes: List<FormBox>, structure: android.app.assist.AssistStructure?) {
+        val values = Forms.values(e, boxes.map { it.name })
+        val shown = RemoteViews(packageName, R.layout.fill_item).apply { setTextViewText(R.id.fill_text, e.title.ifBlank { "eusafe" }) }
+        val b = Dataset.Builder()
+        var any = false
+        for (box in boxes) {
+            val v = values[box.name] ?: continue
+            val value = if (box.list) {
+                val options = structure?.let { FormParser.optionsOf(it, box.id) }.orEmpty()
+                FormRules.option(v, options)?.let { AutofillValue.forList(it) }
+            } else FormRules.text(v, box.max.takeIf { it > 0 })?.let { AutofillValue.forText(it) }
+            if (value != null) { @Suppress("DEPRECATION") b.setValue(box.id, value, shown); any = true }
+        }
+        if (any) setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build()))
+        model.used(e.uid)
+        finish()
     }
 
     /** A password eusafe made (and already holds) into the new-password boxes; the username is left as the person has it. */
@@ -327,6 +358,104 @@ private fun LoginRow(h: EntryHistory, onClick: () -> Unit) {
     }
 }
 
+/** The words for what a set of boxes asks for: "name, address, phone and email". */
+private fun words(names: Collection<String>): String {
+    val w = LinkedHashSet<String>()
+    for (n in names) w += when {
+        n.startsWith("cc-") -> when (n) { "cc-number" -> "number"; "cc-csc" -> "security code"; "cc-name", "cc-given-name", "cc-family-name" -> "name on the card"; "cc-type" -> "kind of card"; else -> "expiry" }
+        n in setOf("name", "given-name", "additional-name", "family-name") -> "name"
+        n == "organization" -> "company"
+        n.startsWith("tel") -> "phone"
+        n == "email" -> "email"
+        n.startsWith("bday") -> "birthday"
+        else -> "address"
+    }
+    val l = w.toList()
+    return if (l.size <= 1) l.joinToString() else l.dropLast(1).joinToString(", ") + " and " + l.last()
+}
+
+/**
+ * Pick a card or an identity for the screen that asked. Each is named by its
+ * title and one telling line (a card: its kind and last four figures; an
+ * identity: its city); nothing more of it is shown here.
+ */
+@Composable
+private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, cards: Boolean, identities: Boolean, onFill: (EntryVersion) -> Unit, onCancel: () -> Unit) {
+    val where = Matching.label(domain, pkg)
+    Page("Fill $where", onBack = onCancel) {
+        for ((kind, wanted, none) in listOf(Triple(Forms.CARD, cards, "No payment card in eusafe yet."), Triple(Forms.IDENTITY, identities, "No identity in eusafe yet."))) {
+            if (!wanted) continue
+            val list = remember(model.vault, kind) { model.byUse(Forms.offered(model.vault, kind)) }
+            Section(if (kind == Forms.CARD) "Payment cards" else "Identities")
+            if (list.isEmpty()) Hint("$none Add one in eusafe, or fill the form by hand: Android then offers to save it here.")
+            list.forEach { h ->
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+                    .clickable { onFill(h.current) }.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(h.current.title.ifBlank { "(untitled)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Forms.line(h.current).takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        Hint("Only the boxes in view on that screen are filled. If you didn't expect $where to ask for this, stop.")
+        TextButton(onClick = onCancel) { Label("Cancel") }
+    }
+}
+
+/**
+ * Android's "Save to eusafe?" for a card or an address typed into a form:
+ * what would be kept, said in words; a card's security code only if the box
+ * here is ticked (it starts unticked). Update where eusafe holds that card,
+ * or that person, with something different.
+ */
+@Composable
+private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.Typed, onDone: () -> Unit) {
+    val where = Matching.label(p.webDomain, p.packageName)
+    val card = t.kind == Forms.CARD
+    val code = t.values["cc-csc"].orEmpty()
+    var keepCode by remember { mutableStateOf(false) }
+    val plain = remember(t) { t.values - "cc-csc" }
+    val check = remember(model.vault) { Forms.check(model.vault, t.kind, plain) }
+    val update = check as? Forms.Check.Update
+    val send = { into: String?, fresh: Boolean ->
+        val withCode = card && keepCode && code.isNotEmpty()
+        model.change(then = onDone) { s -> Forms.save(s, t.kind, if (withCode) t.values else plain, into, fresh, withCode) }
+    }
+    Page(when {
+        update != null && card -> "Update the card?"
+        update != null -> "Update the address?"
+        card -> "Save this card?"
+        else -> "Save this address?"
+    }, onBack = onDone) {
+        when (check) {
+            is Forms.Check.Known -> Hint("eusafe already holds this: \"${check.entry.current.title.ifBlank { "(untitled)" }}\".")
+            Forms.Check.Nothing -> Hint("There is too little here to keep.")
+            else -> {
+                Hint(if (update != null) "\"${update.entry.current.title.ifBlank { "(untitled)" }}\" would change: ${update.changes.joinToString()}. What it held stays in its history."
+                    else "Typed into $where.")
+                // what the person typed, theirs to read and copy (the sheet is kept out of screenshots)
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Column {
+                        if (card) Text(Forms.cardLine(plain["cc-number"].orEmpty()), style = MaterialTheme.typography.titleMedium)
+                        for ((name, value) in plain) if (name != "cc-number") Text(value, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Hint("Kept: ${words(plain.keys)}.")
+                if (card && code.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(keepCode, { keepCode = it }); Text("Keep its security code too")
+                }
+                if (model.readOnly) Warning("This vault was written by a newer eusafe; update eusafe to save here.")
+                if (update != null) {
+                    FilledTonalButton(onClick = { send(update.entry.uid, false) }, enabled = !model.busy && !model.readOnly, modifier = Modifier.fillMaxWidth()) { Label("Update") }
+                    if (!card) FilledTonalButton(onClick = { send(null, true) }, enabled = !model.busy && !model.readOnly, modifier = Modifier.fillMaxWidth()) { Label("Save as new") }
+                } else FilledTonalButton(onClick = { send(null, false) }, enabled = !model.busy && !model.readOnly, modifier = Modifier.fillMaxWidth()) { Label("Save") }
+            }
+        }
+        TextButton(onClick = onDone) { Label(if (check is Forms.Check.Known || check == Forms.Check.Nothing) "Close" else "Not now") }
+    }
+}
+
 @Composable
 private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.compose.runtime.MutableState<List<String>?>, onDone: () -> Unit) {
     val where = Matching.label(p.webDomain, p.packageName)
@@ -383,6 +512,8 @@ fun AutofillSettings(activity: ComponentActivity) {
             Text("Autofill is on", style = MaterialTheme.typography.titleMedium)
             Hint("In apps and browsers, eubrowser among them, a login box offers \"Fill with eusafe\". Your logins appear only after you unlock. " +
                 "When you sign in somewhere new, Android offers to save it here.")
+            Hint("A form that asks for an address or a payment card offers the same: you pick the identity or the card after unlocking, and only the boxes in view are filled. " +
+                "A card is filled on a web page only over https.")
             Hint("Some browsers also need it switched on in their own settings (\"autofill using another service\").")
             TextButton(onClick = ask) { Label("Change in Android settings") }
         }

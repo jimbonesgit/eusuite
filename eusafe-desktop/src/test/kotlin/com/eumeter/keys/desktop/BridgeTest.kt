@@ -305,6 +305,129 @@ class BridgeTest {
         assertEquals("bank-pw", ask(req("secret", "https://bank.example.com").put("id", bank)).getString("password"))
     }
 
+    // ---- identities and cards in forms (2026-12-15, docs/EUSAFE.md §14.7) --------------
+
+    private fun field(name: String, value: String, hidden: Boolean = false) = com.eumeter.keys.core.EntryVersion.Field(name, value, hidden)
+    private fun names(a: org.json.JSONArray) = (0 until a.length()).map { a.getJSONObject(it).getString("title") }
+
+    @Test fun identitiesAndCardsGoOutOnlyForTheOnePickedAndACardOnlyOverHttps() {
+        val token = setUp()
+        fun req(op: String, url: String, top: String = url) = JSONObject().put("op", op).put("token", token).put("url", url).put("top", top)
+        model.save(null, EntryDraft(kind = "identity", title = "Anna at home", fields = listOf(field("First names", "Anna Nora"), field("Last name", "Dyke"),
+            field("Address line 1", "12 Long Lane"), field("Address line 2", "Flat 3"), field("City", "Exampleton"), field("Postcode", "EX1 2MP"), field("Country", "Ireland"), field("Phone", "+353 1 555 0100"),
+            field("Email", "anna@example.org")))) {}
+        model.save(null, EntryDraft(kind = "card", title = "Everyday card", fields = listOf(field("Cardholder", "Anna Dyke"), field("Card number", "4111 1111 1111 1111", true),
+            field("Expires", "04/31"), field("Security code", "737", true)))) {}
+        waitFor("saved") { model.vault.kept.size == 4 }
+        val shop = "https://shop.example.com/checkout"
+
+        // the list: a name and a telling line; never a value, never more of the number than its last four figures
+        val list = ask(req("forms", shop))
+        val items = list.getJSONArray("items")
+        assertEquals(setOf("Anna at home", "Everyday card"), names(items).toSet())
+        val card = (0 until items.length()).map { items.getJSONObject(it) }.first { it.getString("kind") == "card" }
+        val anna = (0 until items.length()).map { items.getJSONObject(it) }.first { it.getString("kind") == "identity" }
+        assertEquals("Visa ·· 1111", card.getString("line")); assertEquals("Exampleton", anna.getString("line"))
+        assertEquals(setOf("id", "kind", "title", "line"), card.keySet())
+        for (secret in listOf("4111111111111111", "4111 1111", "737", "anna@example.org", "+353")) assertFalse("the list carries \"$secret\"", list.toString().contains(secret))
+        // logins are no part of it, and only the kinds asked for are listed
+        assertEquals(listOf("Everyday card"), names(ask(req("forms", shop).put("kinds", org.json.JSONArray().put("card"))).getJSONArray("items")))
+
+        // picked: the values for the fields the browser names, each with its other shapes; nothing it did not name
+        val filled = ask(req("form", shop).put("id", anna.getString("id")).put("fields", org.json.JSONArray(listOf("given-name", "family-name", "postal-code", "country", "tel", "cc-number", "password"))))
+        val v = filled.getJSONObject("values")
+        assertEquals(setOf("given-name", "family-name", "postal-code", "country", "tel"), v.keySet())
+        assertEquals("Anna Nora", v.getJSONObject("given-name").getString("v")); assertEquals("EX1 2MP", v.getJSONObject("postal-code").getString("v"))
+        assertTrue(v.getJSONObject("country").getJSONArray("alt").toList().contains("IE"))
+        assertEquals("no field named: nothing", 0, ask(req("form", shop).put("id", anna.getString("id"))).getJSONObject("values").length())
+        // a form whose second address line is not to be filled (it holds something) still has one: the first line stays one line, and the second gets no value
+        val line1 = org.json.JSONArray().put("address-line1")
+        val alone = ask(req("form", shop).put("id", anna.getString("id")).put("fields", line1)).getJSONObject("values")
+        val beside = ask(req("form", shop).put("id", anna.getString("id")).put("fields", line1).put("present", org.json.JSONArray(listOf("address-line2", "password", 7)))).getJSONObject("values")
+        assertEquals(setOf("address-line1"), beside.keySet())
+        assertEquals("12 Long Lane", beside.getJSONObject("address-line1").getString("v"))
+        assertEquals("12 Long Lane, Flat 3", alone.getJSONObject("address-line1").getString("v"))
+
+        // the card: its number and code for an https frame in an https page
+        val all = org.json.JSONArray(com.eumeter.keys.core.Forms.CARD_NAMES)
+        val paid = ask(req("form", "https://pay.example.net/frame", shop).put("id", card.getString("id")).put("fields", all)).getJSONObject("values")
+        assertEquals("4111111111111111", paid.getJSONObject("cc-number").getString("v")); assertEquals("737", paid.getJSONObject("cc-csc").getString("v"))
+        assertEquals("04/31", paid.getJSONObject("cc-exp").getString("v")); assertEquals("04", paid.getJSONObject("cc-exp-month").getString("v"))
+        // …and never otherwise: an http page, an https frame in an http page, an http frame in an https page
+        for ((url, top) in listOf("http://shop.example.com/checkout" to "http://shop.example.com/checkout", "https://pay.example.net/frame" to "http://shop.example.com/",
+            "http://pay.example.net/frame" to shop)) {
+            val a = ask(req("form", url, top).put("id", card.getString("id")).put("fields", all))
+            assertEquals("$url in $top", "not-https", a.getString("error")); assertFalse(a.toString().contains("4111"))
+            val l = ask(req("forms", url, top))
+            assertEquals("not-https", l.getString("cards")); assertEquals("no card is even listed there, identities are", listOf("Anna at home"), names(l.getJSONArray("items")))
+        }
+        // an identity is filled on http too (as a browser fills addresses there)
+        assertEquals("Dyke", ask(req("form", "http://shop.example.com/").put("id", anna.getString("id")).put("fields", org.json.JSONArray().put("family-name")))
+            .getJSONObject("values").getJSONObject("family-name").getString("v"))
+        // a login is no form entry; nor is an archived card
+        val bank = model.vault.logins.first().uid
+        assertEquals("no-such-entry", ask(req("form", shop).put("id", bank).put("fields", all)).getString("error"))
+        model.archive(card.getString("id"), true)
+        waitFor("archived") { model.vault.archived.any { it.uid == card.getString("id") } }
+        assertEquals("no-such-entry", ask(req("form", shop).put("id", card.getString("id")).put("fields", all)).getString("error"))
+        assertEquals(listOf("Anna at home"), names(ask(req("forms", shop)).getJSONArray("items")))
+
+        // eusafe's own switch: nothing of it at all, logins as before
+        bridge.update { it.copy(forms = false) }
+        assertFalse(ask(JSONObject().put("op", "status").put("token", token)).getBoolean("forms"))
+        for (op in listOf("forms", "form", "formCheck", "formSave")) assertEquals("forms-off", ask(req(op, shop).put("id", anna.getString("id")).put("kind", "identity")).getString("error"))
+        assertEquals(1, ask(req("logins", "https://bank.example.com")).getJSONArray("items").length())
+    }
+
+    @Test fun aNewAddressOrCardIsSavedOnlyOnTheYesAndTheCodeOnlyWhenAsked() {
+        val token = setUp()
+        fun req(op: String, kind: String, values: Map<String, String>) = JSONObject().put("op", op).put("token", token).put("url", "https://shop.example.com/checkout")
+            .put("kind", kind).put("values", JSONObject(values))
+        val card = mapOf("cc-name" to "Anna Dyke", "cc-number" to "5555 5555 5555 4444", "cc-exp-month" to "04", "cc-exp-year" to "2031", "cc-csc" to "987")
+        // asking is not saving
+        assertTrue(ask(req("formCheck", "card", card)).getBoolean("new"))
+        assertEquals(2, model.vault.kept.size)
+        assertEquals("added", ask(req("formSave", "card", card)).getString("saved"))
+        val saved = model.vault.kept.single { it.current.kind == "card" }
+        assertEquals("5555555555554444", saved.current.field("Card number")); assertEquals("04/31", saved.current.field("Expires")); assertEquals("Mastercard ·· 4444", saved.current.title)
+        assertEquals("the security code is not kept unless asked for", "", saved.current.field("Security code"))
+        assertTrue(ask(req("formCheck", "card", card)).getBoolean("known"))
+        // a later expiry: "Update", naming the entry and what differs, never a value; with the code ticked it is kept, hidden
+        val later = card + ("cc-exp-year" to "2034")
+        val c = ask(req("formCheck", "card", later))
+        assertEquals("Mastercard ·· 4444", c.getString("update")); assertEquals(saved.uid, c.getString("id")); assertEquals(listOf<Any>("Expires"), c.getJSONArray("changes").toList())
+        assertFalse(c.toString().contains("5555555555554444"))
+        assertEquals("updated", ask(req("formSave", "card", later).put("into", saved.uid).put("code", true)).getString("saved"))
+        val now = model.vault.entry(saved.uid)!!.current
+        assertEquals("04/34", now.field("Expires")); assertEquals("987", now.field("Security code")); assertTrue(now.fields.first { it.name == "Security code" }.hidden)
+
+        // an address: new, then known; the same person elsewhere is an update or, when asked, a second identity
+        val home = mapOf("name" to "Anna Dyke", "street-address" to "12 Long Lane", "address-level2" to "Exampleton", "postal-code" to "EX1 2MP", "country" to "IE")
+        assertTrue(ask(req("formCheck", "identity", home)).getBoolean("new"))
+        assertEquals("added", ask(req("formSave", "identity", home)).getString("saved"))
+        assertTrue(ask(req("formCheck", "identity", home)).getBoolean("known"))
+        assertEquals("known", ask(req("formSave", "identity", home)).getString("saved"))
+        val moved = home + ("street-address" to "3 New Road")
+        assertEquals("Anna Dyke", ask(req("formCheck", "identity", moved)).getString("update"))
+        assertEquals("added", ask(req("formSave", "identity", moved).put("fresh", true)).getString("saved"))
+        assertEquals(2, model.vault.kept.count { it.current.kind == "identity" })
+        // too little to be either
+        assertTrue(ask(req("formCheck", "identity", mapOf("email" to "a@example.org"))).getBoolean("nothing"))
+        assertEquals("nothing-to-save", ask(req("formSave", "card", mapOf("cc-number" to "1234"))).getString("error"))
+        assertEquals("no-kind", ask(req("formSave", "login", home)).getString("error"))
+
+        // locked: the check says only that; a save waits for the unlock, as a login's does
+        model.lock()
+        waitFor("locked") { model.screen == LockModel.Screen.Locked }
+        assertTrue(ask(req("formCheck", "card", card)).getBoolean("locked"))
+        assertTrue(ask(req("forms", "card", card)).getBoolean("locked"))
+        val other = card + ("cc-number" to "4111111111111111")
+        assertTrue(ask(req("formSave", "card", other)).getBoolean("queued"))
+        assertTrue(model.attention!!.contains("save the card"))
+        model.unlockQuick("computer pass".toCharArray())
+        waitFor("saved after unlock") { model.vault.kept.any { it.current.field("Card number") == "4111111111111111" } }
+    }
+
     @Test fun aRemovedBrowserIsRefused() {
         val token = setUp()
         bridge.update { it.copy(clients = emptyList()) }

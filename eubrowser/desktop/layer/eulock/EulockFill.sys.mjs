@@ -23,13 +23,25 @@
  *     right then. Off with "No password suggestions from eusafe"
  *     (eubrowser.eulock.suggest false) or eusafe's own switch.
  *
+ *   - in an address or card field, after the person's own click or key
+ *     there, the list offers eusafe's identities or cards by name (a card:
+ *     its network and last four figures). Picking one fills that form, in
+ *     that frame, where the fields are empty and can be seen; a card only on
+ *     https. After a form with a new address or card is sent, a bar: "Save
+ *     this address / card in eusafe?". Off with "No cards or identities from
+ *     eusafe" (eubrowser.eulock.forms false) or eusafe's own switch.
+ *     See "Identities and cards" below and docs/EUSAFE.md §14.7.
+ *
  * And what the person stops seeing: while eusafe's filling is truly in use
  * here (the switch on AND this browser paired with an eusafe that lets it
  * fill), Firefox's own password manager stands down, because two of them at
- * one box conflict (Jim, 2026-12-14). See "Firefox's own stands down".
+ * one box conflict (Jim, 2026-12-14), and so do its own saving and filling
+ * of addresses and cards while eusafe fills those. See "Firefox's own stands
+ * down".
  */
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
+import { IDENTITY, CARD } from "resource://eubrowser-eulock/EulockForms.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -47,6 +59,9 @@ const PREF_SUGGEST = "eubrowser.eulock.suggest";
 const PREF_KEEP_OWN = "eubrowser.eulock.keepOwn";
 const PREF_PAIRED = "eubrowser.eulock.paired";
 const PREF_STOOD = "eubrowser.eulock.stoodDown";
+const PREF_FORMS = "eubrowser.eulock.forms";
+const PREF_FORMS_OK = "eubrowser.eulock.formsOk";
+const PREF_SCOPE = "eubrowser.autofill.scope";   // the gentle filling's own choice of how much (layer/autofill): one choice for both
 const WIDGET = "eubrowser-eulock-button";
 const HTML = "http://www.w3.org/1999/xhtml";
 
@@ -171,7 +186,10 @@ async function offerPhoneCode(win, actor, screen) {
 // (the switch on, and eusafe last said this browser is paired and may fill),
 // Firefox's own login features are switched off: offering to save, filling
 // and listing saved logins, its own password suggestion, the Relay offer in
-// a login box. Addresses and cards are not eusafe's and are left alone.
+// a login box. And while eusafe fills identities and cards here (the same
+// conditions, eusafe's own switch for it on, "No cards or identities from
+// eusafe" not chosen), Firefox's own saving and filling of addresses and
+// cards (2026-12-15; Jim: "saving identities and stuff, they conflict").
 //
 // Reversible and honest: what each setting was is written down first
 // (eubrowser.eulock.stoodDown, ours), and exactly that is put back when the
@@ -179,13 +197,20 @@ async function offerPhoneCode(win, actor, screen) {
 // chooses "Keep eubrowser's own password saving too". A setting the person
 // changes themselves meanwhile is theirs: it is not set again, and not
 // "restored" over. Nothing is touched for a person who does not use eusafe.
-// Passwords Firefox already saved are not touched at all (about:logins).
+// Passwords, addresses and cards Firefox already saved are not touched at all
+// (about:logins; Settings › Autofill).
 
 const OWN = [
   ["signon.rememberSignons", false],
   ["signon.autofillForms", false],
   ["signon.generation.enabled", false],
   ["signon.firefoxRelay.feature", "disabled"],
+];
+// Checked in Firefox 161.0.1 (greprefs.js): with these two off Firefox neither recognises, fills nor offers to
+// save an address or a card ("…addresses.capture.enabled" is only read while the first is on).
+const OWN_FORMS = [
+  ["extensions.formautofill.addresses.enabled", false],
+  ["extensions.formautofill.creditCards.enabled", false],
 ];
 
 function prefGet(name) {
@@ -203,28 +228,40 @@ function prefSet(name, value) {
   else Services.prefs.setStringPref(name, String(value));
 }
 
-/** Bring Firefox's own login settings in line with whether eusafe's filling is in use. Cheap; called on every change. */
+/** Whether eusafe fills identities and cards here: the filling on, this switch not turned off, and eusafe last said it does. */
+function formsOn() {
+  return isOn() && Services.prefs.getBoolPref(PREF_FORMS, true);
+}
+
+/**
+ * Bring Firefox's own settings in line with whether eusafe's filling is in use. Cheap; called on every change.
+ * Each setting stands down and comes back by itself: the logins' with the filling, the addresses' and cards' with
+ * the filling of those. What is written down (PREF_STOOD) is one entry per setting that is standing down now.
+ */
 export function standDown() {
   const p = Services.prefs;
-  const want = isOn() && p.getBoolPref(PREF_PAIRED, false) && !!p.getStringPref(PREF_TOKEN, "") && !p.getBoolPref(PREF_KEEP_OWN, false);
+  const inUse = isOn() && p.getBoolPref(PREF_PAIRED, false) && !!p.getStringPref(PREF_TOKEN, "") && !p.getBoolPref(PREF_KEEP_OWN, false);
+  const want = new Map(inUse ? [...OWN, ...(formsOn() && p.getBoolPref(PREF_FORMS_OK, false) ? OWN_FORMS : [])] : []);
   let stood = null;
   try { stood = JSON.parse(p.getStringPref(PREF_STOOD, "") || "null"); } catch (e) {}
-  if (want && !stood) {
-    const was = {};
-    for (const [name, off] of OWN) {
-      if (prefGet(name) === undefined) continue;          // an engine without it
-      // had: the person's own value before (null: none, the default stood); set: what was put in its place
-      was[name] = { had: p.prefHasUserValue(name) ? prefGet(name) : null, set: off };
-      prefSet(name, off);
-    }
-    p.setStringPref(PREF_STOOD, JSON.stringify(was));
-  } else if (!want && stood) {
-    for (const [name, w] of Object.entries(stood)) {
-      if (!OWN.some(o => o[0] === name) || !w || prefGet(name) !== w.set) continue;   // changed since by the person: theirs
-      if (w.had === null || w.had === undefined) p.clearUserPref(name); else prefSet(name, w.had);
-    }
-    p.clearUserPref(PREF_STOOD);
+  if (!stood || typeof stood !== "object") stood = {};
+  let changed = false;
+  for (const [name, off] of want) {
+    if (stood[name] || prefGet(name) === undefined) continue;          // standing down already; or an engine without it
+    // had: the person's own value before (null: none, the default stood); set: what was put in its place
+    stood[name] = { had: p.prefHasUserValue(name) ? prefGet(name) : null, set: off };
+    prefSet(name, off);
+    changed = true;
   }
+  for (const [name, w] of Object.entries(stood)) {
+    if (want.has(name)) continue;
+    delete stood[name];
+    changed = true;
+    if (![...OWN, ...OWN_FORMS].some(o => o[0] === name) || !w || prefGet(name) !== w.set) continue;   // changed since by the person: theirs
+    if (w.had === null || w.had === undefined) p.clearUserPref(name); else prefSet(name, w.had);
+  }
+  if (!changed) return;
+  if (Object.keys(stood).length) p.setStringPref(PREF_STOOD, JSON.stringify(stood)); else p.clearUserPref(PREF_STOOD);
 }
 
 /** What eusafe says of this browser, kept (an eusafe that isn't running says nothing, and nothing changes). */
@@ -232,6 +269,9 @@ function noteStatus(status) {
   if (status && status.ok) {
     const paired = !!(status.enabled && status.paired);
     if (Services.prefs.getBoolPref(PREF_PAIRED, false) !== paired) Services.prefs.setBoolPref(PREF_PAIRED, paired);
+    // (an eusafe from before identities and cards says nothing of them: Firefox's own stay)
+    const forms = paired && status.forms === true;
+    if (Services.prefs.getBoolPref(PREF_FORMS_OK, false) !== forms) Services.prefs.setBoolPref(PREF_FORMS_OK, forms);
   }
   standDown();
 }
@@ -258,6 +298,7 @@ export function init() {
       events: {
         focusin: {},
         input: { createActor: false },
+        change: { createActor: false },
         DOMFormBeforeSubmit: {},
         pagehide: { createActor: false },
       },
@@ -275,6 +316,7 @@ export function init() {
   Services.prefs.addObserver(PREF_ON, () => { applyOnOff(); refreshStatus(); });
   Services.prefs.addObserver(PREF_TOKEN, () => refreshStatus());
   Services.prefs.addObserver(PREF_KEEP_OWN, () => standDown());
+  Services.prefs.addObserver(PREF_FORMS, () => standDown());
   let asked = false;
   Services.obs.addObserver(() => { if (!asked) { asked = true; refreshStatus(); } }, "browser-delayed-startup-finished");
 }
@@ -372,6 +414,11 @@ export async function openMenu(win, opts) {
     else panel.openPopup(win.gURLBar?.textbox || doc.documentElement, "bottomleft topleft");
   };
 
+  // asked for by hand with an address or card field in focus: the identities or cards, where there is something to say
+  if (!opts.screen && !opts.actor && formsOn()) {
+    const f = await findFormFrame(win);
+    if (f && (await openForms(win, { screen: f.screen, actor: f.actor, form: f.form, byHand: true }))) return;
+  }
   const actor = opts.actor || (await findLoginFrame(win));
   const url = actor ? actor.manager.documentURI?.spec : win.gBrowser.currentURI.spec;
   if (!/^https?:/.test(url || "")) { if (!opts.screen) { render(el(doc, "p", "eulock-note", "Nothing to fill on this page.")); show(); } return; }
@@ -468,6 +515,13 @@ export async function openMenu(win, opts) {
   // under a box, by itself: only with something to offer (a saved login, a held password, a suggestion)
   if (!opts.screen || r.items.length || (made && made.childNodes.length)) {
     nodes.push(search, results);
+    // by hand only: eubrowser's own saved addresses, out of reach at the box while eusafe fills identities, can be copied into eusafe
+    if (!opts.screen && formsOn() && status.forms === true && (await savedAddresses()).length) {
+      const bring = el(doc, "button", "eulock-row", "Bring eubrowser's saved addresses into eusafe…");
+      bring.setAttribute("data-act", "bring");
+      bring.onclick = () => bringAddresses(win, url, text => render(el(doc, "p", "eulock-note", text)));
+      nodes.push(bring);
+    }
     render(...nodes);
     show();
   }
@@ -743,6 +797,332 @@ async function findLoginFrame(win) {
   return best;
 }
 
+// ── Identities and cards (docs/EUSAFE.md §14.7) ────────────────────────────
+//
+// The rules, all kept on this side (the browser's own), never the page's:
+//   - NOTHING of an identity or a card reaches a page until the person picks
+//     the entry in this list, which is the browser's own window and not page
+//     content. The list comes by itself only after the person's own click or
+//     key in the page (the page side says so), and its rows take no click for
+//     the first half second, so a list that appears under a moving pointer is
+//     not picked by accident.
+//   - It goes into ONE frame: the one the person is in. The list names that
+//     frame's site, and the page's when they differ ("Fill a card into
+//     pay.example on shop.example"): many payment forms sit in the
+//     processor's frame, and the person sees whose it is before picking.
+//   - A CARD only when that frame and every page it sits in are https; eusafe
+//     checks the frame and the top page again. An identity on http too.
+//   - eusafe is asked only for the fields the form has and the chosen "how
+//     much" covers, and the page side fills only what a person can see.
+//   - Both addresses are the browser's own (the actor's document and its
+//     ancestors), read again at the pick: a frame that went elsewhere since
+//     the list opened gets nothing.
+
+const NAMES = { identity: IDENTITY, card: CARD };
+const WORDS = [
+  [/^(name|given-name|additional-name|family-name)$/, "name"], [/^organization$/, "company"], [/^(street-address|address-|postal-code|country)/, "address"],
+  [/^tel/, "phone"], [/^email$/, "email"], [/^bday/, "birthday"], [/^cc-(name|given-name|additional-name|family-name)$/, "name on the card"],
+  [/^cc-number$/, "card number"], [/^cc-exp/, "expiry"], [/^cc-csc$/, "security code"], [/^cc-type$/, "card type"],
+];
+const SCOPE_WORDS = { name: "Only the name", contact: "Only phone and email", address: "Only the address", birthday: "Only the birthday", card: "Only the card", cardname: "Only the name" };
+/** How long the list's rows take no click after it shows (ms). */
+const ARM_MS = 500;
+
+function listed(words) { return words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1]; }
+function wordsFor(names) { return [...new Set(names.map(n => WORDS.find(([re]) => re.test(n))?.[1]).filter(Boolean))]; }
+
+/** What the page side said of the field in focus, cut to what it may be: a kind, names of that kind, three lists of them. */
+function cleanForm(f) {
+  const kind = f?.kind === "card" ? "card" : f?.kind === "identity" ? "identity" : null;
+  if (!kind) return null;
+  const ok = list => (Array.isArray(list) ? [...new Set(list.filter(n => typeof n === "string" && NAMES[kind].includes(n)))].slice(0, 40) : []);
+  const names = [0, 1, 2].map(i => ok(f.names?.[i]));
+  const name = NAMES[kind].includes(f.name) ? f.name : null;
+  if (!name || !names[0].length) return null;
+  return { kind, name, group: Object.hasOwn(SCOPE_WORDS, f.group) ? f.group : "", names, present: ok(f.present), undo: f.undo === true };
+}
+
+/** What eusafe answered to "form", cut to the names asked for: name → { v, alt }. */
+function cleanValues(values, names) {
+  const out = {};
+  if (!values || typeof values !== "object") return out;
+  for (const n of names) {
+    const x = values[n];
+    if (!x || typeof x.v !== "string" || !x.v || x.v.length > 400) continue;
+    out[n] = { v: x.v, alt: Array.isArray(x.alt) ? x.alt.filter(a => typeof a === "string" && a && a.length <= 400).slice(0, 60) : [] };
+  }
+  return out;
+}
+
+/** Where a frame is, by the browser's own word: its address, the tab's, and whether it and every page it sits in are https. Null: the frame has gone. */
+function whereOf(actor) {
+  try {
+    const bc = actor.browsingContext, wg = actor.manager;
+    if (!bc || !wg || bc.currentWindowGlobal !== wg) return null;
+    const url = wg.documentURI?.spec || "", top = bc.top.currentWindowGlobal?.documentURI?.spec || "";
+    if (!/^https?:/.test(url) || !/^https?:/.test(top)) return null;
+    let secure = true;
+    for (let b = bc; b; b = b.parent) if (b.currentWindowGlobal?.documentURI?.scheme !== "https") secure = false;
+    return { url, top, secure, frameHost: hostOf(url) || "", topHost: hostOf(top) || "" };
+  } catch (e) { return null; }
+}
+
+function scopeNow() { const s = Services.prefs.getIntPref(PREF_SCOPE, 0); return s === 1 || s === 2 ? s : 0; }
+
+/** The frame of the selected tab that has the keyboard, when the field in it is an address or card field: for the menu opened by hand. */
+async function findFormFrame(win) {
+  try {
+    const top = win.gBrowser.selectedBrowser.browsingContext;
+    const focused = Services.focus.focusedContentBrowsingContext;
+    const bc = focused && focused.top === top ? focused : top;
+    const actor = bc.currentWindowGlobal?.getActor?.("EulockFill");
+    const r = actor && (await actor.sendQuery("EulockFill:Find"));
+    const form = cleanForm(r?.form);
+    if (form && Number.isFinite(r.at?.x) && Number.isFinite(r.at?.y)) return { actor, form, screen: { x: r.at.x, y: r.at.y } };
+  } catch (e) {}
+  return null;
+}
+
+/**
+ * The list under an address or card field: eusafe's identities or cards by
+ * name. True when it showed something. [opts.byHand]: asked for with the
+ * button or Ctrl+\ (then it says why there is nothing; by itself it stays away).
+ */
+async function openForms(win, opts) {
+  const { actor, form } = opts;
+  if (!formsOn() || !form) return false;
+  const where = whereOf(actor);
+  if (!where) return false;
+  const quiet = !opts.byHand;
+  const panel = panelFor(win), box = panel.firstChild, doc = win.document;
+  const render = (...nodes) => { box.replaceChildren(...nodes); };
+  let armed = 0;
+  const show = () => {
+    if (panel.state === "open" || panel.state === "showing") return;
+    armed = Date.now() + ARM_MS;
+    panel.openPopupAtScreen(opts.screen.x, opts.screen.y, false);
+  };
+  const what = form.kind === "card" ? "a card" : "an identity";
+
+  const status = opts.status || (await Agent.ask({ op: "status" }, 3000));
+  noteStatus(status);
+  // not running, not on, not paired: by itself nothing; by hand the ordinary menu says what to do
+  if (!status.ok || !status.enabled || !status.paired) return false;
+  if (status.forms !== true || (quiet && !status.inline)) return false;
+  if (form.kind === "card" && !where.secure) {
+    if (quiet) return false;
+    render(el(doc, "p", "eulock-title", "eusafe · " + where.frameHost),
+      el(doc, "p", "eulock-note", "eusafe fills a card only on a page whose address starts with https. This one does not" +
+        (where.frameHost !== where.topHost ? ", or sits in a page that does not." : ".")));
+    show();
+    return true;
+  }
+  if (status.locked && !opts.force) {
+    const go = el(doc, "button", "eulock-row", "eusafe is locked — unlock to fill");
+    go.onclick = () => openForms(win, Object.assign({}, opts, { force: true, status: null }));
+    render(go);
+    show();
+    return true;
+  }
+  const r = await Agent.ask({ op: "forms", url: where.url, top: where.top, kinds: [form.kind] });
+  if (r.locked) {
+    render(el(doc, "p", "eulock-note", "Unlock eusafe to fill " + what + "…"));
+    show();
+    for (let i = 0; i < 120 && panel.state === "open"; i++) {
+      await new Promise(res => setTimeout(res, 1000));
+      const s = await Agent.ask({ op: "status" }, 3000);
+      if (s.ok && !s.locked) return openForms(win, Object.assign({}, opts, { status: s }));
+    }
+    return true;
+  }
+  const items = (Array.isArray(r.items) ? r.items : []).filter(i => i && i.kind === form.kind && typeof i.id === "string" && typeof i.title === "string").slice(0, 25);
+  if (!r.ok || !items.length) {
+    if (quiet) return false;
+    render(el(doc, "p", "eulock-title", "eusafe · " + where.frameHost),
+      el(doc, "p", "eulock-note", !r.ok ? "eusafe said: " + r.error : form.kind === "card" ? "No card saved in eusafe." : "No identity saved in eusafe."));
+    show();
+    return true;
+  }
+
+  const draw = () => {
+    const scope = [0, 1, 2].filter(s => s === 0 || s === 2 || (form.names[1].length > 1 && form.names[1].length < form.names[0].length)).includes(scopeNow()) ? scopeNow() : 0;
+    const names = form.names[scope];
+    const nodes = [el(doc, "p", "eulock-title", "eusafe · " + where.frameHost)];
+    const into = el(doc, "p", "eulock-note", "Fill " + what + " into " + where.frameHost + (where.frameHost !== where.topHost ? " on " + where.topHost : ""));
+    into.setAttribute("data-into", where.frameHost);
+    nodes.push(into);
+    for (const item of items) {
+      const b = el(doc, "button", "eulock-row");
+      b.setAttribute("data-form", item.kind);
+      b.append(el(doc, "span", "eulock-name", item.title), el(doc, "span", "eulock-user", typeof item.line === "string" ? item.line : ""));
+      b.onclick = () => { if (Date.now() >= armed) fillForm(win, panel, actor, where, form, item, scope); };
+      nodes.push(b);
+    }
+    const fills = el(doc, "p", "eulock-note eulock-quiet",
+      scope === 2 ? "Fills only this field." : "Fills what is empty and in view here: " + listed(wordsFor(names)) + ".");
+    fills.setAttribute("data-fills", names.join(" "));
+    nodes.push(fills);
+    if (form.names[0].length > 1) {
+      const pick = [[0, "Everything empty"]];
+      if (form.names[1].length > 1 && form.names[1].length < form.names[0].length) pick.push([1, SCOPE_WORDS[form.group] || "Only this part"]);
+      pick.push([2, "Only this field"]);
+      for (const [s, words] of pick) {
+        const b = el(doc, "button", "eulock-row eulock-scope", (s === scope ? "● " : "○ ") + words);
+        b.setAttribute("data-scope", String(s));
+        b.onclick = () => { Services.prefs.setIntPref(PREF_SCOPE, s); draw(); };
+        nodes.push(b);
+      }
+    }
+    if (form.undo) {
+      const u = el(doc, "button", "eulock-row", "Undo last fill");
+      u.setAttribute("data-act", "undo");
+      u.onclick = async () => {
+        try { await actor.sendQuery("EulockFill:FormUndo"); } catch (e) { console.error("eusafe: undo failed", e); }
+        panel.hidePopup();
+      };
+      nodes.push(u);
+    }
+    render(...nodes);
+  };
+  draw();
+  show();
+  return true;
+}
+
+/** The person picked [item]: eusafe is asked for that entry's values for this form's fields, and the frame the person is in gets them. */
+async function fillForm(win, panel, actor, where, form, item, scope) {
+  const say = text => panel.firstChild.replaceChildren(el(win.document, "p", "eulock-note", text));
+  // the frame as it is NOW: one that went elsewhere since the list opened gets nothing
+  const now = whereOf(actor);
+  if (!now || now.url !== where.url || now.top !== where.top || (form.kind === "card" && !now.secure)) return say("The page changed. Nothing was filled.");
+  const names = form.names[scope];
+  const a = await Agent.ask({ op: "form", id: item.id, url: now.url, top: now.top, fields: names, present: form.present.filter(n => !names.includes(n)) });
+  if (!a.ok || a.locked) return say(a.locked ? "eusafe is locked. Unlock it and try again." : a.error === "not-https" ? "eusafe fills a card only on an https page." : "eusafe said: " + a.error);
+  if (a.kind !== form.kind) return say("eusafe answered with something else. Nothing was filled.");
+  const values = cleanValues(a.values, names);
+  if (whereOf(actor)?.url !== where.url) return say("The page changed. Nothing was filled.");
+  try { await actor.sendQuery("EulockFill:FormFill", { kind: form.kind, values, scope }); } catch (e) { console.error("eusafe: fill failed", e); }
+  panel.hidePopup();
+}
+
+const FORM_BAR = "eubrowser-eulock-form-";
+const formOffered = new Map();
+
+/**
+ * After a form with an address or a card the person typed was sent: the bar
+ * "Save this address / card in eusafe?", or "Update …" when eusafe holds that
+ * card or that person with something different. Never saved unasked. A card's
+ * security code is kept only if the person ticks the box in the bar, which
+ * starts unticked; until the bar is answered the code stays in this window's
+ * memory and nowhere else, and it is dropped with the bar.
+ */
+export async function onFormSubmitted(actor, data) {
+  if (!formsOn() || !data || typeof data !== "object") return;
+  const url = actor.manager.documentURI?.spec || "";
+  const browser = actor.browsingContext.top.embedderElement;
+  const win = actor.browsingContext.topChromeWindow;
+  const host = hostOf(url);
+  if (!host || !browser || !win?.gBrowser) return;
+  const found = {};
+  for (const kind of ["identity", "card"]) {
+    const o = data[kind];
+    if (!o || typeof o !== "object") continue;
+    const v = {};
+    for (const n of NAMES[kind]) if (typeof o[n] === "string" && o[n].trim()) v[n] = o[n].trim().slice(0, 400);
+    if (Object.keys(v).length) found[kind] = v;
+  }
+  if (!found.identity && !found.card) return;
+  const status = await Agent.ask({ op: "status" }, 3000);
+  if (!status.ok || !status.enabled || !status.paired || !status.offerSave || status.forms !== true) return;
+  for (const kind of ["card", "identity"]) {
+    const all = found[kind];
+    if (!all) continue;
+    const { "cc-csc": code, ...values } = all;
+    const key = host + "\n" + kind + "\n" + JSON.stringify(values);
+    if (Date.now() - (formOffered.get(key) || 0) < 60000) continue;
+    formOffered.set(key, Date.now());
+    const c = await Agent.ask({ op: "formCheck", url, kind, values });
+    if (!c.ok || c.known || c.nothing) continue;
+    const update = typeof c.update === "string" && typeof c.id === "string" ? c : null;
+    const box = win.gBrowser.getNotificationBox(browser);
+    const old = box.getNotificationWithValue(FORM_BAR + kind);
+    if (old) box.removeNotification(old);
+    const digits = (values["cc-number"] || "").replace(/\D/g, "");
+    const label = kind === "card"
+      ? (update ? "Update the card “" + update.update + "” in eusafe?" : "Save this card (ending " + digits.slice(-4) + ") in eusafe?")
+      : (update ? "Update the address of “" + update.update + "” in eusafe?" : "Save this address in eusafe?");
+    let tick = null;
+    const save = extra => () => {
+      const withCode = !!(code && tick?.checked);
+      Agent.ask(Object.assign({ op: "formSave", url, kind, values: withCode ? Object.assign({ "cc-csc": code }, values) : values, code: withCode }, extra));
+      return false;
+    };
+    const buttons = update
+      ? [{ label: "Update", callback: save({ into: update.id }) }, ...(kind === "identity" ? [{ label: "Save as new", callback: save({ fresh: true }) }] : [])]
+      : [{ label: "Save", callback: save({}) }];
+    buttons.push({ label: "Not now", callback: () => false });
+    const bar = await box.appendNotification(FORM_BAR + kind, { label, priority: box.PRIORITY_INFO_MEDIUM }, buttons);
+    if (!bar) continue;
+    bar.persistence = 3;
+    if (kind === "card" && code && bar.buttonContainer) {
+      // the one thing of a card that is kept only when asked for: a box to tick, unticked
+      const l = el(win.document, "label", "eulock-bar-tick");
+      tick = el(win.document, "input");
+      tick.type = "checkbox";
+      tick.checked = false;
+      l.append(tick, el(win.document, "span", null, "Keep its security code too"));
+      bar.buttonContainer.prepend(l);
+    }
+  }
+}
+
+// ── eubrowser's own saved addresses, brought into eusafe ───────────────────
+//
+// While eusafe fills identities here Firefox's own address filling stands
+// down, and what it saved before would be out of reach at the box. This copies
+// those addresses into eusafe when the person asks (the menu opened by hand).
+// They are read through Firefox's own storage, never deleted and never
+// changed; one eusafe already holds is skipped. Saved CARDS are not brought:
+// their numbers are sealed with the system's key ring, and opening that from
+// here would mean asking for the system password on eusafe's behalf.
+
+async function savedAddresses() {
+  try {
+    const { formAutofillStorage } = ChromeUtils.importESModule("resource://autofill/FormAutofillStorage.sys.mjs");
+    await formAutofillStorage.initialize();
+    return await formAutofillStorage.addresses.getAll();
+  } catch (e) {
+    return [];
+  }
+}
+
+export async function bringAddresses(win, url, say, confirm = (title, text) => Services.prompt.confirm(win, title, text)) {
+  const records = await savedAddresses();
+  if (!records.length) return say("eubrowser has no saved addresses.");
+  const n = records.length;
+  if (!confirm("Bring saved addresses into eusafe?",
+    (n === 1 ? "The address saved in eubrowser is" : "The " + n + " addresses saved in eubrowser are") +
+    " copied into eusafe as identities. " + (n === 1 ? "It stays" : "They stay") + " in eubrowser too; nothing is deleted.")) return undefined;
+  let added = 0, known = 0, little = 0, failed = 0;
+  for (const rec of records) {
+    const values = {};
+    for (const name of IDENTITY) if (typeof rec[name] === "string" && rec[name].trim()) values[name] = rec[name].trim().slice(0, 400);
+    // (Firefox's computed parts say the same thing twice: the whole street and the whole number are what is brought)
+    delete values["address-line1"]; delete values["address-line2"]; delete values["tel-national"]; delete values["tel-country-code"]; delete values["country-name"];
+    const a = await Agent.ask({ op: "formSave", url, kind: "identity", values });
+    if (a.ok && a.saved === "added") added++;
+    else if (a.ok && (a.saved === "known" || a.saved === "updated")) known++;
+    else if (a.error === "nothing-to-save") little++;
+    else failed++;
+    if (a.locked || a.queued) return say("eusafe is locked. Unlock it and ask again.");
+  }
+  const parts = [added + " brought into eusafe"];
+  if (known) parts.push(known + " already there");
+  if (little) parts.push(little + " left out (no name, or no street or postcode: too little to be an identity)");
+  if (failed) parts.push(failed + " eusafe did not take");
+  return say(parts.join(", ") + ". All of them are still in eubrowser.");
+}
+
 // ── From the page's side (EulockFillParent hands these on) ─────────────────
 
 export async function onFocused(actor, data) {
@@ -752,6 +1132,8 @@ export async function onFocused(actor, data) {
   // a one-time code box: the phone's fresh code first (eusync's Nearby), whether or not eusafe fills here
   if (data?.role === "otp" && (await offerPhoneCode(win, actor, screen))) return;
   if (!isOn()) return;
+  // an address or card field (what the page side says of it is untrusted and only draws the list)
+  if (data?.role === "form") { openForms(win, { screen, actor, form: cleanForm(data.form) }); return; }
   // what the page says of its box (untrusted): it only shapes a suggestion, never where anything goes
   const field = data?.role === "password" ? { role: "password", fresh: data.fresh === true, rules: cleanRules(data.rules) } : null;
   openMenu(win, { screen, actor, field });
@@ -835,4 +1217,7 @@ const STYLE = `
 #eubrowser-eulock-panel .eulock-len-label { opacity: .8; font-size: .9em; min-width: 6.5em; }
 #eubrowser-eulock-panel .eulock-tick { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; }
 #eubrowser-eulock-panel .eulock-quiet { opacity: .7; font-size: .9em; }
+#eubrowser-eulock-panel .eulock-note, #eubrowser-eulock-panel .eulock-title { user-select: text; -moz-user-select: text; }
+#eubrowser-eulock-panel .eulock-scope { padding-block: 3px; opacity: .85; }
+.eulock-bar-tick { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 8px; }
 `;

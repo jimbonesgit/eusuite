@@ -431,7 +431,8 @@ Three switches in the options window, area "Passwords", all off until chosen:
   "disabled", each put back exactly as it was when eusafe's filling goes off
   or the pairing goes. This switch keeps both. Never touched for a person not
   using eusafe; a value changed by hand meanwhile is left alone; saved
-  passwords stay in about:logins; addresses and cards are not affected. A
+  passwords stay in about:logins; address and card filling: see "No cards or
+  identities from eusafe" below (since 2026-12-15 they stand down too). A
   profile that had the old switch on keeps `signon.rememberSignons` false as
   its own value (Firefox's Settings › Passwords turns it back on).
 - **No password suggestions from eusafe** (`eubrowser.eulock.suggest` false;
@@ -443,10 +444,49 @@ Three switches in the options window, area "Passwords", all off until chosen:
   then. Seen only while "Fill logins from eusafe" is on. This switch turns
   only that off. docs/EUSAFE.md, "suggested passwords".
 
+- **No cards or identities from eusafe** (`eubrowser.eulock.forms` false;
+  2026-12-15, Jim 2026-12-14: eusafe takes over cards and addresses "the
+  way it took over passwords"). Part of the filling and on with it
+  (`defaultPref("eubrowser.eulock.forms", true)`): clicked into an address or
+  card field, eusafe's list offers the person's identities (name and city)
+  and cards ("Visa ·· 1111"), and the pick fills that form's empty fields
+  that are in view, in the frame the person is in; a card only where the
+  frame and everything around it is https; the same choice of how much and
+  the same Undo as the address filling below; a sent form with a new address
+  or card shows "Save this address / card in eusafe?" (a card's security
+  code only if the bar's box is ticked) or "Update …". Which box is which is
+  told by Firefox's own recognition, called from `EulockForms.sys.mjs`
+  (`FormAutofillHeuristics.getFormInfo`, `AutofillFormFactory`; if an update
+  moves them: the `autocomplete` attribute and a few label words, one line
+  in the console). **Firefox's own address and card filling stand down**
+  with the password manager, by the same `standDown`:
+  `extensions.formautofill.addresses.enabled` and
+  `extensions.formautofill.creditCards.enabled` (both in the engine's own
+  defaults, read in 161.0.1; with them off Firefox neither offers, fills nor
+  saves) are remembered, switched off and put back exactly as they were when
+  eusafe's filling goes off, the pairing goes, this switch is chosen, eusafe
+  says it does not fill forms (its own setting, or an older eusafe), or
+  "Keep eubrowser's own password saving too" is chosen (it keeps all of
+  Firefox's own; the two fillings then both show their lists). A value
+  changed by hand meanwhile is left alone. Saved addresses and cards are
+  never deleted; the list opened by hand offers "Bring eubrowser's saved
+  addresses into eusafe…" (asks first, copies, leaves them). Saved cards are
+  not brought: their numbers are sealed with the system key ring. The rules
+  and what a page can still do: docs/EUSAFE.md §14.7. Tested headless
+  (`tests/eulock_fill_test.py`, and with the real eusafe behind it); never
+  seen on a real screen. While this is in use the "gentle" wrap below has
+  nothing to wrap (Firefox's filling is off); it is unchanged and works as
+  before whenever Firefox's own filling is on.
+
 Android needs nothing: Firefox for Android hands login forms to Android's
 autofill (GeckoView `Autofill.java`: page domain, password/email hints), and
 eusafe's autofill service answers there. The person may want to turn off
 eubrowser's own "Save passwords" in its settings — not changed for them.
+Cards and identities on the phone (2026-12-15) go the same way, through
+eusafe's autofill service (docs/EUSAFE.md §14.7); nothing in eubrowser's
+Android layer changed. GeckoView hands over text boxes only (no drop-downs)
+and each box's own frame origin; eubrowser's own address and card saving on
+the phone is not switched off for the person. Compiled only.
 
 **Other password managers on Android (1Password, 2026-11-18).** eubrowser
 hands over the page's domain exactly as Firefox does, but an autofill

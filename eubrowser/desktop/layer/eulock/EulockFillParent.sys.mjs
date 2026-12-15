@@ -1,7 +1,7 @@
 /* eubrowser × eusafe — the window side of the page actor: hands the page's
  * messages to EulockFill.sys.mjs. */
 
-import { onFocused, onTyping, onSubmitted } from "resource://eubrowser-eulock/EulockFill.sys.mjs";
+import { onFocused, onTyping, onSubmitted, onFormSubmitted } from "resource://eubrowser-eulock/EulockFill.sys.mjs";
 
 export class EulockFillParent extends JSWindowActorParent {
   receiveMessage(msg) {
@@ -9,6 +9,7 @@ export class EulockFillParent extends JSWindowActorParent {
       case "EulockFill:Focused": onFocused(this, msg.data); break;
       case "EulockFill:Typing": onTyping(this); break;
       case "EulockFill:Submitted": onSubmitted(this, msg.data); break;
+      case "EulockFill:FormSubmitted": onFormSubmitted(this, msg.data); break;
     }
   }
 }

@@ -4,6 +4,7 @@ import com.eumeter.keys.core.EntryDraft
 import com.eumeter.keys.core.EntryHistory
 import com.eumeter.keys.core.EntryVersion
 import com.eumeter.keys.core.Choice
+import com.eumeter.keys.core.Forms
 import com.eumeter.keys.core.Import
 import com.eumeter.keys.core.Limits
 import com.eumeter.keys.core.Made
@@ -40,11 +41,13 @@ data class BridgeSettings(
     val inline: Boolean = true,
     /** Suggest a password in a new-password box (2026-12-14). */
     val suggest: Boolean = true,
+    /** Offer identities and cards in address and card fields, and offer to save new ones (2026-12-15). */
+    val forms: Boolean = true,
     val clients: List<Client> = emptyList(),
 ) {
     data class Client(val name: String, val tokenHash: String, val added: Long)
 
-    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest)
+    fun toJson(): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms)
         .put("clients", JSONArray(clients.map { JSONObject().put("name", it.name).put("tokenHash", it.tokenHash).put("added", it.added) }))
         .toString(2) + "\n"
 
@@ -52,7 +55,7 @@ data class BridgeSettings(
         fun parse(text: String?): BridgeSettings = runCatching {
             val o = JSONObject(text ?: return BridgeSettings())
             val a = o.optJSONArray("clients") ?: JSONArray()
-            BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true),
+            BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true), o.optBoolean("forms", true),
                 List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added")) } })
         }.getOrDefault(BridgeSettings())
     }
@@ -78,6 +81,15 @@ data class BridgeSettings(
  *    any other: lists say only that it exists and when it was made, and it
  *    travels again only for the site it was made for, when the person asks
  *    ("held": fill again, show, copy).
+ *  - IDENTITIES AND CARDS (2026-12-15, docs/EUSAFE.md §14.7) belong to no
+ *    site, so the site rule cannot guard them. What does: a list ("forms")
+ *    says an entry's name and one telling line (a card: its network and last
+ *    four figures), never a value; the values ("form") go out for ONE entry
+ *    the browser says the person picked in its own list, and only for the
+ *    form fields the browser names; a card's number and security code only
+ *    when the frame being filled AND the page it is in are both https; and
+ *    nothing is saved ("formSave") but on the person's yes in the browser's
+ *    bar, the security code only when they asked for that too.
  *
  * On Linux any program running as you could talk to it while eusafe is
  * unlocked, just as it could read your keystrokes (docs/EUSAFE.md §2).
@@ -188,11 +200,11 @@ class Bridge(
         if (op == "show") { raise(); return ok() }
         val s = settings
         if (op == "status") return ok().put("enabled", s.enabled).put("locked", model.openState() == null)
-            .put("paired", s.enabled && known(req)).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest)
+            .put("paired", s.enabled && known(req)).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest).put("forms", s.forms)
         if (!s.enabled) return err("off")
         if (op == "pair") return pair(req)
         if (!known(req)) return err("not-allowed")
-        val url = req.optString("url")
+        val url = (req.opt("url") as? String).orEmpty()
         val host = Import.hostOf(url)
         return when (op) {
             "logins" -> {
@@ -226,6 +238,10 @@ class Bridge(
             "hold" -> hold(req, url, host)
             "held" -> held(req, url)
             "keep" -> keep(req, url)
+            "forms" -> forms(req, url, host)
+            "form" -> form(req, url)
+            "formCheck" -> formCheck(req)
+            "formSave" -> formSave(req)
             else -> err("unknown")
         }
     }
@@ -385,6 +401,108 @@ class Bridge(
         return ok().put("saved", if (r == Made.Saved.UPDATED) "updated" else "added")
     }
 
+    // ---- identities and cards in forms (docs/EUSAFE.md §14.7; the rules are eusafe-core's Forms) ------
+
+    /**
+     * Both the frame that would be filled ("url") and the page it sits in ("top") are https: what a card's number
+     * and code need. Both must be said: a request that leaves the page out is not taken to be its own page.
+     */
+    private fun secure(req: JSONObject, url: String): Boolean {
+        fun https(u: String) = u.startsWith("https://") && Import.hostOf(u) != null
+        return https(url) && https((req.opt("top") as? String).orEmpty())
+    }
+
+    /** The form field names a request carries: only names eusafe knows, each once, no more than a form has. */
+    private fun names(req: JSONObject, key: String = "fields"): List<String> {
+        val a = req.optJSONArray(key) ?: return emptyList()
+        return (0 until minOf(a.length(), 4 * Forms.MAX_FIELDS)).mapNotNull { a.opt(it) as? String }.filter { Forms.kindOf(it) != null }.distinct().take(Forms.MAX_FIELDS)
+    }
+
+    /** What a submitted form held, as the request says it: text values under names eusafe knows, cut to what a field may hold. */
+    private fun said(req: JSONObject, kind: String): Map<String, String> {
+        val o = req.optJSONObject("values") ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (name in Forms.namesOf(kind)) (o.opt(name) as? String)?.take(Forms.MAX_VALUE)?.let { out[name] = it }
+        return out
+    }
+
+    private fun kindOf(req: JSONObject): String? = req.optString("kind").takeIf { it == Forms.IDENTITY || it == Forms.CARD }
+
+    /**
+     * The identities and cards the list under an address or card field may show: a name and one telling line each,
+     * the most recently used first. Cards only for an https frame in an https page ("cards":"not-https" otherwise,
+     * so the browser can say why there are none).
+     */
+    private fun forms(req: JSONObject, url: String, host: String?): JSONObject {
+        if (!settings.forms) return err("forms-off")
+        val state = model.openState() ?: return locked("eubrowser asks to fill a form on ${host ?: "a page"}. Unlock to continue.")
+        val wanted = req.optJSONArray("kinds")?.let { a -> (0 until minOf(a.length(), 8)).mapNotNull { a.opt(it) as? String } } ?: listOf(Forms.IDENTITY, Forms.CARD)
+        val out = ok().put("host", host)
+        val items = JSONArray()
+        for (kind in listOf(Forms.IDENTITY, Forms.CARD)) {
+            if (kind !in wanted) continue
+            if (kind == Forms.CARD && !secure(req, url)) { out.put("cards", "not-https"); continue }
+            for (h in model.byUse(Forms.offered(state, kind)).take(MAX_FORM_ROWS))
+                items.put(JSONObject().put("id", h.uid).put("kind", kind).put("title", h.current.title.ifBlank { "(untitled)" }).put("line", Forms.line(h.current)))
+        }
+        return out.put("items", items)
+    }
+
+    /**
+     * What ONE identity or card puts into the form fields the browser names, each with the other shapes a box may
+     * want it in. The browser asks only after the person picked the entry in its list. A card: https only.
+     */
+    private fun form(req: JSONObject, url: String): JSONObject {
+        if (!settings.forms) return err("forms-off")
+        val state = model.openState() ?: return locked("eubrowser asks to fill a form. Unlock to continue.")
+        val h = state.entry(req.optString("id"))?.takeIf { !it.deleted && !it.current.archived && (it.current.kind == Forms.IDENTITY || it.current.kind == Forms.CARD) }
+            ?: return err("no-such-entry")
+        if (h.current.kind == Forms.CARD && !secure(req, url)) return err("not-https")
+        val values = JSONObject()
+        // "present": boxes the form has but that are not to be filled (one that already holds something). They shape
+        // what is asked for (a street stays one line when the form has a second line of its own) and get no value.
+        val asked = names(req)
+        for ((name, v) in Forms.values(h.current, (asked + names(req, "present")).distinct())) if (name in asked) values.put(name, JSONObject().put("v", v.value).put("alt", JSONArray(v.forms)))
+        return ok().put("kind", h.current.kind).put("values", values)
+    }
+
+    /** A form was sent with an address or a card in it: is that known here, an update of an entry, or new? Never a value in the answer. */
+    private fun formCheck(req: JSONObject): JSONObject {
+        if (!settings.forms) return err("forms-off")
+        val kind = kindOf(req) ?: return err("no-kind")
+        val state = model.openState() ?: return locked(null)
+        return when (val c = Forms.check(state, kind, said(req, kind))) {
+            Forms.Check.Nothing -> ok().put("nothing", true)
+            is Forms.Check.Known -> ok().put("known", true)
+            is Forms.Check.Update -> ok().put("update", c.entry.current.title.ifBlank { "(untitled)" }).put("id", c.entry.uid).put("changes", JSONArray(c.changes))
+            Forms.Check.New -> ok().put("new", true)
+        }
+    }
+
+    /** The person's yes to "Save this address / card in eusafe?" (or "Update …"). The security code only with "code". Waits for an unlock, as a login does. */
+    private fun formSave(req: JSONObject): JSONObject {
+        if (!settings.forms) return err("forms-off")
+        val kind = kindOf(req) ?: return err("no-kind")
+        val code = req.optBoolean("code")
+        val form = said(req, kind)
+        if (Forms.read(kind, form, code) == null) return err("nothing-to-save")
+        val into = req.optString("into").takeIf { it.isNotEmpty() }
+        val fresh = req.optBoolean("fresh")
+        fun doSave(): String = when (runBlocking { model.changeNow { s -> Forms.save(s, kind, form, into, fresh, code) } }) {
+            null -> "locked"
+            Forms.Saved.NOTHING -> "nothing"
+            Forms.Saved.KNOWN -> "known"
+            Forms.Saved.UPDATED -> "updated"
+            Forms.Saved.ADDED -> "added"
+        }
+        if (model.openState() == null) {
+            model.onNextOpen { runCatching { doSave() } }
+            locked(if (kind == Forms.CARD) "Unlock eusafe to save the card." else "Unlock eusafe to save the address.")
+            return ok().put("queued", true)
+        }
+        return try { ok().put("saved", doSave()) } catch (e: IllegalStateException) { err("read-only") }
+    }
+
     private fun rows(list: List<EntryHistory>, matches: Boolean) = JSONArray(list.map { row(it).put("matches", matches) })
 
     private fun row(h: EntryHistory) = JSONObject().put("id", h.uid).put("title", h.current.title.ifBlank { "(untitled)" })
@@ -413,6 +531,8 @@ class Bridge(
         private val TOO_LONG = String(charArrayOf('t', 'o', 'o'))
         const val MAX_CANDIDATES = 32
         const val CANDIDATE_MS = 30 * 60_000L
+        /** The most identities or cards one list carries. */
+        const val MAX_FORM_ROWS = 25
 
         /** $XDG_RUNTIME_DIR/eusafe/agent.sock, else ~/.cache/eusafe/agent.sock — eubrowser uses the same rule. */
         fun defaultSocket(): Path {

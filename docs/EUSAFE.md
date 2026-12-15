@@ -672,7 +672,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Files attached to an entry, documents | None | Stage 4: each file sealed in the vault's chunk format beside the lines. |
 | Bringing passwords in | Built 2026-12-15 (§14.6): 1Password .1pux and CSV, Bitwarden JSON and CSV, Proton Pass ZIP/JSON/CSV, KeePass XML, KeePassXC CSV, Dashlane ZIP, the browsers', LastPass's and NordPass's CSV; a look before the yes; undo as a whole | KeePass .kdbx itself and Bitwarden's encrypted exports are refused in words (§14.6 says why). |
 | Filling logins in the browser and in phone apps | Built (eubrowser; Android autofill) | |
-| Filling cards and identities | eubrowser's own does it | **Jim's call** (FOR_JIM B6.2): eusafe takes it over once it holds those kinds, as with passwords. |
+| Filling cards and identities | Built 2026-12-15 (§14.7): eubrowser on the desktop (run headless), Android autofill on the phone (compiled only) | Jim, 2026-12-14: eusafe takes it over, as with passwords. eubrowser's own address and card filling stands down while eusafe's is in use. |
 | Passkeys | None | **Jim's call**, large: Android's credential provider (14+) and eubrowser's WebAuthn. |
 | Sharing an entry or a vault with someone | None | Waits on the public-key parts (§6: a vetted library, Jim's call). |
 | Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person: not planned here. |
@@ -1318,3 +1318,210 @@ print dialog and a real printer: never opened (the page was drawn into a
 picture by the same code and looked at; the PDF was read by poppler). The
 pages were drawn off screen at phone width and looked at as pictures; no
 window was opened and nothing was installed.
+
+### 14.7 Added 2026-12-15 — identities and cards filled into forms
+
+Jim, 2026-12-14: eusafe fills cards and identities in eubrowser, and on the
+phone through Android autofill, taking over from the browser's own address
+and card saving the way it took over passwords.
+
+**The design, as a security design.** A form is a page asking for things. The
+page is not trusted: it may have fields nobody can see, a frame from somewhere
+else, a look copied from a shop. So:
+
+1. **Nothing goes into a page without the person's act in eusafe's own
+   list**, which is the browser's interface and not the page's (a page cannot
+   draw it, cover it, read it or click it). The list opens by itself only
+   under a field the person clicked or tabbed into (the document has a fresh
+   user gesture); a page that moves the focus by script gets no list. Its
+   rows do nothing for their first half second, so a click the page invited a
+   moment earlier cannot land on one.
+2. **The list says what, into where.** A row is the entry's name and one
+   telling line: an identity's city, a card as "Visa ·· 1111". Never the
+   number, never the security code, never a street. Above the rows: "Fill a
+   card into pay.example on shop.example" (the frame's site, and the page's
+   when they differ), and what would be filled, in words ("name, address,
+   phone and email").
+3. **Only the frame the person is in.** One pick fills the fields of the
+   document that holds the focused field: never the page around a frame,
+   never a frame beside it, never a frame inside it. A checkout whose card
+   number, expiry and code sit in three frames takes three picks. The
+   address eusafe is told is the browser's own for that frame and for the
+   page (the page process is never asked where it is).
+4. **A card only over https, all the way up.** The frame and every frame
+   around it up to the page must be https. Otherwise no card is listed, the
+   list by hand says why, and eusafe is not asked for one; eusafe checks
+   again itself (`url` and `top` of the request both https, `top` given
+   outright) and answers `not-https`. An identity is offered on http too, as
+   a browser fills an address there.
+5. **No field a person cannot see.** A field is filled only if it is in
+   view: not `display:none` or `visibility:hidden` (itself or anything around
+   it), at least 8 × 8 px, opacity 0.3 or more counted through everything
+   around it, not clipped away, not scrolled out of a box that hides its
+   overflow, not outside the page's scrollable area, not `type=hidden`, and
+   the thing under its middle is the field itself (or its label), not a cover
+   laid over it. **eusafe is asked only for the fields that pass**: a value
+   for a hidden box never leaves eusafe, so there is nothing for the page's
+   scripts to find.
+6. **Only empty fields**, as the address filling already did (§ "Filling
+   addresses and cards" in eubrowser/docs/improvements.md): what the person
+   typed or chose, and what the page had put there, stays. The same three
+   choices of how much (Everything empty · Only the address · Only this
+   field; the same remembered setting) and Undo last fill.
+7. **Nothing is saved unasked.** A form sent with an address or a card the
+   person typed shows a bar: "Save this address in eusafe?", "Save this card
+   (ending 4444) in eusafe?", or "Update …" when eusafe holds that card or
+   that person with something different. A card's security code is kept only
+   if the box "Keep its security code too" in the bar is ticked; it starts
+   unticked. Until the bar is answered the code is in the browser's own
+   memory and nowhere else, and the question whether eusafe knows the card is
+   asked without it.
+
+**What a page gets, and what it cannot.** A page the person picks an entry on
+gets what was put into its visible fields: it is the form's owner and can
+read them, as with anything typed. It gets nothing before the pick, nothing
+for fields out of view, no card unless everything is https, and never the
+list (names, last four figures). **What a hostile page can still do:**
+- show fields that are in view but small, pale (opacity 0.3 is in view) or
+  far down the page, and receive them with the rest. The words above the rows
+  ("name, address, phone and email") are what tells the person; a page asking
+  for a birthday beside a newsletter box is filled if they pick;
+- make the list appear: within a few seconds of any click on the page a
+  script may move the focus into a field, and the list opens there. It shows
+  names and last fours to the person, not to the page, and fills nothing;
+- label a card box "promo code". The list still says "Fill a card into …";
+- be a look-alike shop on its own https address. eusafe does not know which
+  shops are the person's; the site named in the list is the defence;
+- read what is filled into a frame it shares an origin with, and (any page)
+  what the person types, as ever.
+A page cannot move the fill elsewhere after the list opened: the pick is
+checked against the frame's address then and now, the values are only those
+the list named, and each field is checked for being in view again at the
+moment of filling.
+
+**Field names** are the web's own (`autocomplete` tokens: `given-name`,
+`street-address`, `cc-number`, `cc-exp-month`, …). In eubrowser which box is
+which is told by Firefox's own recognition (its heuristics, called from the
+layer; the engine is untouched), so forms without `autocomplete` attributes
+work as they did with Firefox's filling. If an engine update moves that, the
+layer falls back to the `autocomplete` attribute and a few label words, and
+says so once in the console.
+
+**What eusafe-core gives each field** (`Forms.kt`, tested in `FormsTest`).
+Each value comes with its other shapes and the page side takes the one the
+box takes (its type, `maxlength`, placeholder, a drop-down's options); a value
+is never cut to fit, and a drop-down with no matching option is left.
+- Names: first names and last name as stored; one "name" box gets both; a
+  middle-name box gets the words after the first. A cardholder in one field
+  is split for forms that ask in two: "First Last", "First Middle Last",
+  "Last, First", and last names beginning van, von, de, del, della, di, da,
+  dos, du, la, le, ter, ten, bin, ibn, al, el, st. Not handled: names written
+  without spaces (Chinese, Japanese, Korean) stay whole as the first names.
+- Address: two lines; a form with one street box gets both joined, a form
+  with a second-line box gets them apart (also when that box is not to be
+  filled because it holds something: the request's `present`). City, "State
+  or region" (new field), postcode. A state or province as its name or its
+  two-letter code for the United States and Canada; elsewhere as typed.
+- Country: as typed, with its ISO code (two and three letters) and its name
+  in thirteen languages, so a drop-down of codes or of names is chosen.
+- Phone: as typed, as "+35315550100", and as dialled inside the country (the
+  leading 0 put back for the countries that use one); the country code alone
+  for a box that asks it. Not handled: extensions; a number split into area
+  code and parts.
+- Birthday: one date box, or day, month, year apart.
+- Card: number bare or in groups; expiry as MM/YY, MM/YYYY, YYYY-MM, MMYY,
+  with dots, dashes or spaces, or as separate month (04, 4, April, Apr, "04 -
+  April", in seven languages) and year (2031 or 31); name; security code if
+  the entry holds one; the kind of card (Visa, Mastercard, American Express,
+  Discover, Diners, JCB, UnionPay, Maestro) from the number. A card number
+  split over four boxes is filled across them.
+- New fields on the identity kind: "State or region", "Company". Stored
+  names of existing fields are unchanged; an identity saved before has
+  neither and is as it was. (An identity brought in from another manager
+  kept its state as an extra field named "State"; that is not moved.)
+
+**Saving.** `Forms.check`: a card is known by its number; an identity by
+first and last name. Same in everything the form says: nothing is asked.
+Something different: Update, the old version in the entry's history, fields
+the form did not have kept (an update never empties a PIN or a security
+code). A card number must pass its check digit to be offered at all. A new
+card is titled by its kind and last four; a new identity by its name.
+
+**eubrowser's own address and card filling stands down** while eusafe's is
+in use, with the password manager and by the same `standDown`:
+`extensions.formautofill.addresses.enabled` and
+`extensions.formautofill.creditCards.enabled` (both read from the engine's
+own defaults, Firefox 161.0.1) are written down as they were, switched off,
+and put back exactly when eusafe's filling goes off, the pairing goes, the
+new switch "No cards or identities from eusafe" (`eubrowser.eulock.forms`
+false) is chosen, eusafe's own setting "Fill identities and cards" is off or
+eusafe is too old to have it, or "Keep eubrowser's own password saving too"
+is chosen (that switch keeps all of Firefox's own). A value the person
+changes meanwhile is not fought. Nothing Firefox saved is deleted or changed.
+**Bringing them over:** the list opened by hand (toolbar button, Ctrl+\) has
+"Bring eubrowser's saved addresses into eusafe…": it asks first, copies each
+address as an identity through the same save, skips what eusafe holds and
+what is too little to be one, and leaves every one in eubrowser. **Saved
+cards are not brought**: Firefox seals each number with a key in the system's
+key ring, and reading them would mean eubrowser asking the key ring on
+eusafe's behalf; not done without Jim's word. They stay where they are and
+come back when eusafe's filling is off.
+
+**The phone.** `FillService` answers a screen whose boxes SAY they are an
+address's or a card's (Android's hints: `postalAddress`, `postalCode`,
+`creditCardNumber`, `creditCardExpirationDate/Month/Year`,
+`creditCardSecurityCode`, `personName`, `phone`, …; or a web page's
+`autocomplete` tokens as the browser hands them on) with the same one
+suggestion, "Fill with eusafe"; nothing is guessed from labels there. The
+pick is behind the same unlock, in `FillActivity`; a typed card or address is
+offered through Android's own "Save to eusafe?", and the sheet then asks
+with the same unticked box for the security code. The rules (`FormRules`,
+unit-tested): only boxes Android calls visible and that have a size; only the
+page or frame the focused box is in; a card in a browser only where that
+frame and all around it say https (a browser that does not say: no card); an
+identity only where the screen asks for more than an email; never beside a
+password box (that screen stays a login's). No new permission. Weaker than
+the desktop in one thing, said plainly: on the phone eusafe sees only what
+the browser tells Android about a page's boxes. GeckoView (eubrowser, Firefox)
+says visible or not by its own reckoning and gives each box its frame's
+origin; it hands over text boxes only, so an expiry in drop-downs is not
+filled there. What Chrome and others say of frames was not looked at.
+
+**What ran (2026-12-15).**
+- `:eusafe-core:test` FormsTest, 16 tests: names, address lines, country,
+  state, phone, birthday, expiry shapes, number and network, the list line,
+  check digit, read-back from a form, new / known / update, hints, and a
+  fuzz of forms.
+- `:eusafe-desktop:test` BridgeTest (2 new tests) and BridgeHostileTest (1
+  new, and the new ops in the existing sweeps): a list never carries a
+  value; a card refused without https at either level, with `top` left out,
+  null or not a string; unknown ids, a login's id asked as a form; fields
+  nobody named; over-long and over-many values; digits that are not ASCII;
+  saves only with the yes, the code only when asked.
+- `eubrowser/desktop/tests/eulock_fill_test.py`, on a copy of the engine,
+  headless, temporary profile, local pages only (https by a certificate made
+  for the run and trusted only in that profile): the cases of the docstring's
+  point 5 and the stand-down, with a stand-in eusafe; and the same pages with
+  the REAL eusafe behind them (`EULOCK_E2E=1 … '*EubrowserEndToEnd*'`), where
+  the vault is then read: the new address, a card without its code, a card
+  with it, the updated card still holding its code and PIN.
+- The phone: `:eusafe:testDebugUnitTest` ClassifierTest (6 new tests on the
+  rules) and the app compiles.
+
+**Never seen on a screen.** The desktop list, bars and the tick box were run
+headless only and never looked at; the bar's tick box is a plain checkbox put
+beside Firefox's buttons and may want styling. The phone's part was compiled
+and its rules unit-tested; no autofill request was ever answered on a phone
+or an emulator, so what Android and each browser really hand over (frames,
+`autocomplete`, visibility) is unverified.
+
+**Found on the way** (all in this stage's own code, fixed, each with a test):
+a "card number" in fullwidth or Arabic-Indic digits passed the check digit
+and would have been saved; a request that left out `top` was taken as its
+own top, so a card could go to an https frame in an http page; the list's
+line for an identity carried the street; a drop-down left on "Choose…" was
+read as the country "Choose" for the save offer; the first address line got
+both lines when the second-line box was there but already filled (found only
+with the real eusafe behind the browser). Not fixed: Firefox's storage adds
+its default country to a saved address that has none, and that country comes
+along when the address is brought into eusafe.
