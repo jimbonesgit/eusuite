@@ -21,6 +21,8 @@ ENGINE=0; RELEASE=0
 for a in "$@"; do case "$a" in --engine) ENGINE=1 ;; --release) RELEASE=1 ;; esac; done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
+# one heavy job at a time, and nothing of it left running however it ends (scripts/eu-run; Jim, 2026-12-15)
+[ -n "${EU_JOB:-}" ] || exec nice -n 10 "$REPO/scripts/eu-run" --heavy --mem "${EU_JOB_MEM:-14G}" --hours 10 eubrowser -- "$HERE/build.sh" "$@"
 FX="${EUBROWSER_FIREFOX:-$(cd "$REPO/.." && pwd)/eubrowser-firefox}"
 SRC="$FX/src"
 [ -x "$SRC/mach" ] || { echo "no Firefox source at $SRC — see eubrowser/CLAUDE.md" >&2; exit 1; }

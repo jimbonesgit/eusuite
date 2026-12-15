@@ -29,6 +29,8 @@ for a in "$@"; do case "$a" in --release) RELEASE=1 ;; *) echo "unknown: $a" >&2
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EU="$(cd "$HERE/.." && pwd)"
 REPO="$(cd "$EU/.." && pwd)"
+# one heavy job at a time, and nothing of it left running however it ends (scripts/eu-run; Jim, 2026-12-15)
+[ -n "${EU_JOB:-}" ] || exec nice -n 10 "$REPO/scripts/eu-run" --heavy --mem "${EU_JOB_MEM:-12G}" --hours 10 euoffice_phone -- "$HERE/build.sh" "$@"
 ROOT="${EUOFFICE_COLLABORA:-$(cd "$REPO/.." && pwd)/euoffice-collabora}"
 TREE="${EUOFFICE_ANDROID_TREE:-$ROOT/android}"
 [ -d "$TREE/android/app" ] || { echo "no Collabora source at $TREE — run euoffice/fetch.sh (see euoffice/CLAUDE.md)" >&2; exit 1; }

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# scripts/eu-left: what our work has left running. Run it before saying a piece of work is done.
+# It only looks; it ends nothing. Exit 1 when there is something. End what you started yourself, by its number
+# (kill <pid>, or systemctl --user stop <unit>); anything you cannot tie to your own work you leave and report.
+#
+# Never listed: Jim's own running apps (eumeter, eubrowser, eumail … from their installed places, his editors).
+set -u
+found=0
+jobs=$(systemctl --user list-units --type=scope --state=running --plain --no-legend 'eu-job-*' | awk '{print $1}')
+for u in $jobs; do
+  found=1; echo "job      $u  $(( $(systemctl --user show -p MemoryCurrent --value "$u") / 1048576 )) MB, since $(systemctl --user show -p ActiveEnterTimestamp --value "$u")"
+done
+while read -r pid rss secs args; do
+  grep -q 'eu-job-' "/proc/$pid/cgroup" 2>/dev/null && continue   # counted above
+  found=1; printf 'program  pid %s  %s MB  running %s min  %s\n' "$pid" $((rss / 1024)) $((secs / 60)) "$(echo "$args" | cut -c1-130)"
+done < <(ps -u "$USER" -o pid=,rss=,etimes=,args= | awk '
+  { line = $0; $1 = $2 = $3 = ""; a = $0 }
+  a ~ /awk|eu-left/ || a ~ /^ *(\/bin\/|\/usr\/bin\/)?(bash -c|timeout|flock|pgrep|grep|tail|nice) / || a ~ /^ *\/snap\// { next }   # shells and waiters, his editors
+  a ~ /GradleDaemon|GradleWrapperMain|KotlinCompileDaemon|GradleWorkerMain|qemu-system|\/emulator |Xvfb|Xephyr|Xnest|--headless|-headless|geckodriver|chromedriver|http\.server|soffice\.bin.*(UserInstallation|convert-to)|compose\/binaries|build\/install\/|bazel|sccache|\/tmp\/claude-/ { print line }')
+n=$(ls "$(dirname "$0")/.."/java_pid*.hprof 2>/dev/null | wc -l)
+[ "$n" -gt 0 ] && { found=1; echo "dumps    $n Java memory dumps in the repo root (java_pid*.hprof): $(du -ch "$(dirname "$0")/.."/java_pid*.hprof | tail -1 | cut -f1)"; }
+[ $found = 0 ] && echo "nothing left running"
+exit $found

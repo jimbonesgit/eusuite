@@ -16,6 +16,8 @@ RELEASE=0
 for a in "$@"; do case "$a" in --release) RELEASE=1 ;; esac; done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
+# one heavy job at a time, and nothing of it left running however it ends (scripts/eu-run; Jim, 2026-12-15)
+[ -n "${EU_JOB:-}" ] || exec nice -n 10 "$REPO/scripts/eu-run" --heavy --mem "${EU_JOB_MEM:-12G}" --hours 10 eumail -- "$HERE/build.sh" "$@"
 TB="${EUMAIL_THUNDERBIRD:-$(cd "$REPO/.." && pwd)/eumail-thunderbird}"
 SRC="$TB/src"
 [ -x "$SRC/gradlew" ] || { echo "no Thunderbird source at $SRC — run eumail/fetch.sh (see eumail/CLAUDE.md)" >&2; exit 1; }

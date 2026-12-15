@@ -13,19 +13,16 @@
 #
 # ONE BUILD AT A TIME ON THIS MACHINE (scripts/gb): this script takes the
 # machine-wide lock itself and waits its turn, however long another session's
-# build takes. Never run Gradle in the SmartTube tree by hand outside it. If
-# the caller already holds the lock (flock … build.sh), say so with
-# EU_BUILD_LOCK_HELD=1 or the two would wait on each other for ever.
+# build takes. Never run Gradle in the SmartTube tree by hand outside it. It
+# does so through scripts/eu-run, which also ends anything left running.
 # Nothing stays in memory afterwards: no Gradle daemon, two workers.
 #
 # Needs SmartTube's tree beside this repo (eutube/fetch.sh), JDK 17 and the
 # Android SDK. It installs nothing on any device.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if [ -z "${EU_BUILD_LOCK_HELD:-}" ]; then
-  EU_BUILD_LOCK_HELD=1 exec nice -n 10 flock "${EU_BUILD_LOCK:-/tmp/eu-build.lock}" "$0" "$@"
-fi
 REPO="$(cd "$HERE/../.." && pwd)"
+[ -n "${EU_JOB:-}" ] || exec nice -n 10 "$REPO/scripts/eu-run" --heavy --mem "${EU_JOB_MEM:-8G}" --hours 3 eutube -- "$HERE/build.sh" "$@"
 SRC="${EUTUBE_SMARTTUBE:-$(cd "$REPO/.." && pwd)/eutube-smarttube}"
 [ -x "$SRC/gradlew" ] || { echo "no SmartTube source at $SRC: run eutube/fetch.sh (eutube/CLAUDE.md)" >&2; exit 1; }
 # SmartTube builds with Gradle 7.5 + Android Gradle Plugin 7.4.2: JDK 17 (their CI's), not newer.

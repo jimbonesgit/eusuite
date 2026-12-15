@@ -32,6 +32,31 @@ app `com.eumeter.<name>.family`, the client), **`eu-desk`** (desktop: the
 family socket `$XDG_RUNTIME_DIR/eu/<app>.sock`, windows, paths). Reach for
 these before writing another copy; `eu-widget-kit` is the phone widget face.
 
+## Leave nothing running (every agent, every time)
+
+Jim, 2026-12-15: memory-heavy programs left running by agents that say they
+are done, "even after log out log in", are "awful" and "happening too
+frequently". Using memory while working is fine. Leaving it used is not.
+
+1. **Gradle only through `scripts/gb <tasks>`.** Never `./gradlew`, never a
+   Gradle or Kotlin daemon.
+2. **Everything else that stays or grows goes through `scripts/eu-run`**: other
+   builds (`scripts/eu-run --heavy --mem 10G --hours 8 euoffice -- euoffice/desktop/build.sh`),
+   the emulator, headless browsers, Xvfb, soffice, servers, an app started to
+   test it. It ends all of it, daemons too, when the command ends, is stopped or
+   killed, or the session goes away. Never `nohup`, `disown`, a bare `&` or
+   `setsid` for something that will outlive the command.
+3. **One heavy job at a time**, and none while Jim runs an install script
+   (`--heavy` and `gb` wait for both by themselves). `free -m` first.
+4. **Before you say "done", run `scripts/eu-left`.** It must say "nothing left
+   running", or name only jobs you say are still working. End what you started,
+   by its pid or unit; what you cannot tie to your own work you report, never
+   stop. Delete what you left on disk too: worktrees, `/tmp` folders, dumps.
+5. **Say it in the report**: the last line of a finished piece of work, and of a
+   helper's report to its lead, states what `eu-left` answered. A helper given
+   work here is told these five points in its brief, and its lead runs `eu-left`
+   again after it reports.
+
 Installing: `install-phone.sh` and `install-desktop.sh` at the repo root
 install the whole family, or only the apps named (`./install-phone.sh
 euweather`, `./install-desktop.sh eufiles eusafe`). Neither relaunches

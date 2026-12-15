@@ -17,7 +17,7 @@
 #       eu_build_why                       a short reason for a build that did not finish
 
 EU_REPORT_TITLE=""; EU_REPORT_APPS=(); declare -A EU_REPORT_STATE=() EU_REPORT_TEXT=()
-EU_BUILD_LOG=""; EU_BUILD_END=""
+EU_BUILD_LOG=""; EU_BUILD_END=""; EU_BUILD_PID=""
 
 eu_report_begin() { EU_REPORT_TITLE="$1"; shift; EU_REPORT_APPS=("$@"); trap eu_report_print EXIT; trap 'exit 130' INT TERM HUP; }
 eu_result() { EU_REPORT_STATE[$1]="$2"; EU_REPORT_TEXT[$1]="$3"; }
@@ -25,6 +25,7 @@ eu_result() { EU_REPORT_STATE[$1]="$2"; EU_REPORT_TEXT[$1]="$3"; }
 eu_report_print() {
   local code=$? app bad=0 waiting=0 state
   trap - EXIT
+  [ -n "${EU_BUILD_PID:-}" ] && kill -TERM "$EU_BUILD_PID" 2>/dev/null   # (still running only when we were stopped)
   [ -n "${SUDO_KEEPALIVE:-}" ] && kill "$SUDO_KEEPALIVE" 2>/dev/null
   echo; echo "════════ $EU_REPORT_TITLE: what happened to each app ════════"
   for app in "${EU_REPORT_APPS[@]}"; do
@@ -47,14 +48,26 @@ eu_report_print() {
 }
 
 # eu_gradle <tasks…>: the build, shown as it runs and kept in a log; never ends the script; ends a hung build.
+# The whole family in one build needs more than one module does: on 2026-12-15 the Java class space (1 GB) ran out and
+# eumessages' packaging failed with no reason given. So it gets more here, and when memory was what failed it, the
+# build is run once more, one app at a time, and only what is missing is built.
 eu_gradle() {
+  EU_GRADLE_EXTRA=(--max-workers="${EU_INSTALL_WORKERS:-4}" "-Dorg.gradle.jvmargs=-Xmx4608m -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8")
+  eu_gradle_once "$@" && return 0
+  grep -qE "running out of JVM|OutOfMemoryError" "$EU_BUILD_LOG" || return 1
+  echo; echo "The build ran short of memory. Building what is missing once more, one app at a time."
+  EU_GRADLE_EXTRA=(--max-workers=1 "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8")
+  eu_gradle_once "$@"
+}
+eu_gradle_once() {
   local stall=${EU_BUILD_STALL_S:-$(( ${EU_BUILD_STALL:-15} * 60 ))} limit=$(( ${EU_BUILD_LIMIT:-60} * 60 )) start now last pid
   EU_BUILD_LOG="${EU_TMP:-/tmp}/eu-install-$(date +%Y%m%d-%H%M%S)-$$.log"; EU_BUILD_END=""
   : > "$EU_BUILD_LOG"
-  setsid java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
+  # in a job of its own (scripts/eu-run): Ctrl-C, a closed terminal or a failure leaves no build behind in memory
+  setsid scripts/eu-run --mem 11G --hours 2 install -- java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
     -Dorg.gradle.java.home="$JBR" -Djava.io.tmpdir="${EU_TMP:-/tmp}" -Dorg.gradle.daemon=false \
-    -Pkotlin.compiler.execution.strategy=in-process --continue --console=plain "$@" >"$EU_BUILD_LOG" 2>&1 &
-  pid=$!
+    -Pkotlin.compiler.execution.strategy=in-process --continue --console=plain "${EU_GRADLE_EXTRA[@]}" "$@" >"$EU_BUILD_LOG" 2>&1 &
+  pid=$!; EU_BUILD_PID=$pid
   tail -n +1 -f --pid="$pid" "$EU_BUILD_LOG" &
   local shown=$!
   start=$(date +%s)
@@ -65,9 +78,9 @@ eu_gradle() {
     elif [ $((now - last)) -gt "$stall" ]; then EU_BUILD_END="the build wrote nothing for $((stall / 60)) minutes and was ended as hung"
     elif [ $((now - start)) -gt "$limit" ]; then EU_BUILD_END="the build ran over $((limit / 60)) minutes and was ended"
     fi
-    if [ -n "$EU_BUILD_END" ]; then kill -TERM -- "-$pid" 2>/dev/null; sleep 3; kill -KILL -- "-$pid" 2>/dev/null; fi
+    if [ -n "$EU_BUILD_END" ]; then kill -TERM -- "-$pid" 2>/dev/null; sleep 12; kill -KILL -- "-$pid" 2>/dev/null; fi
   done
-  wait "$pid" 2>/dev/null; local code=$?
+  wait "$pid" 2>/dev/null; local code=$?; EU_BUILD_PID=""
   # Only the two started here are waited for. A bare `wait` also waits for the caller's own background jobs, and
   # install-desktop.sh keeps one running for as long as it lives (the sudo keep-alive): on 2026-12-07 that made
   # the script sit for good after "BUILD SUCCESSFUL".
@@ -87,7 +100,11 @@ eu_task_state() {
 eu_build_why() {
   local failed
   failed=$(grep -m1 "^> Task $1:[A-Za-z0-9]* FAILED" "$EU_BUILD_LOG" | sed 's/^> Task //; s/ FAILED//')
-  if [ -n "$failed" ]; then echo "its build failed at $failed (first error: $(grep -m1 -E '^e: |error: ' "$EU_BUILD_LOG" | cut -c1-160))"
+  if [ -n "$failed" ]; then
+    local why; why=$(grep -A6 -F "Execution failed for task '$failed'" "$EU_BUILD_LOG" | grep -m1 '^> ' | cut -c3-162)
+    grep -qE "running out of JVM|OutOfMemoryError" "$EU_BUILD_LOG" && why="the build ran short of memory"
+    [ -n "$why" ] || why=$(grep -m1 -E '^e: |error: ' "$EU_BUILD_LOG" | cut -c1-160)
+    echo "its build failed at $failed ($why)"
   elif [ -n "$EU_BUILD_END" ]; then echo "$EU_BUILD_END before this app was built"
   else echo "its build did not finish (something it needs failed to build; see the log)"; fi
 }

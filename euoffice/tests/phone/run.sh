@@ -7,7 +7,7 @@
 #
 # What runs: the tree's BUILT editor page (android/lib/src/release/assets/dist, written by
 # android/build.sh; after a change to the layer's CSS or script alone:
-#   python3 -I euoffice/android/apply.py && flock /tmp/eu-build.lock make -C TREE/browser \
+#   python3 -I euoffice/android/apply.py && scripts/eu-run --heavy euoffice -- make -C TREE/browser \
 #       DIST_FOLDER=TREE/android/lib/src/release/assets/dist BUNDLE=RELEASE      (a minute and a half)
 # ) in a private headless Chrome set up as a phone, with a made-up kit in place of the engine
 # (mock.mjs): phone.mjs (every control on the screen and touchable, looking and editing; comments

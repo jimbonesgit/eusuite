@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# scripts/eu-run [--heavy] [--mem 7G] [--hours 4] <label> -- <command…>
+#
+# Runs a command so that NOTHING it started is left behind (Jim, 2026-12-15: agents keep leaving memory-heavy
+# programs running after they say they are done, "even after log out log in"; that day an idle Gradle daemon from a
+# finished build held 9 GB). Telling people to clean up was not enough: a daemon detaches itself from whoever
+# started it. So the command and everything it starts, daemons too, live in one systemd scope, eu-job-<label>-<pid>,
+# and the whole scope is ended when
+#   - the command ends, well or badly;
+#   - this script is stopped (Ctrl-C, TaskStop, a closed terminal), even killed outright;
+#   - the Claude session that started it is gone (VS Code closed, logged out);
+#   - it has run for --hours (default 4).
+# --mem is a ceiling for all of it together, with no swap: a runaway is ended alone, and nothing else is touched.
+# --heavy: waits until Jim's own install scripts have finished, then takes the one-build-at-a-time lock.
+#
+# For anything that stays or grows: builds, servers, emulators, headless browsers, soffice, Xvfb, test apps.
+# What is left over now, if anything:  scripts/eu-left
+set -u
+HEAVY=0; MEM=7G; HOURS=4
+while [ $# -gt 0 ]; do case "$1" in
+  --heavy) HEAVY=1; shift ;;
+  --mem) MEM="$2"; shift 2 ;;
+  --hours) HOURS="$2"; shift 2 ;;
+  *) break ;;
+esac; done
+LABEL="${1:-}"; [ -n "$LABEL" ] && [ "${2:-}" = -- ] && [ $# -ge 3 ] || { sed -n 2p "$0" >&2; exit 2; }
+shift 2
+LABEL="${LABEL//[^A-Za-z0-9_]/_}"; UNIT="eu-job-$LABEL-$$"
+
+# inside a job already: its scope ends us with it, and it may hold the lock (waiting for it here would be for ever)
+[ -n "${EU_JOB:-}" ] && exec "$@"
+
+if [ "$HEAVY" = 1 ]; then
+  said=0
+  while pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null; do
+    [ $said = 0 ] && echo "eu-run: Jim's install script is running; waiting for it to finish." >&2; said=1; sleep 10
+  done
+  exec 9>>"${EU_BUILD_LOCK:-/tmp/eu-build.lock}"
+  flock -n 9 || { echo "eu-run: another build is running; waiting for it to finish." >&2; flock 9; }
+fi
+
+# the session this belongs to: the nearest Claude above us, if there is one
+SESSION=$PPID
+while [ "${SESSION:-0}" -gt 1 ]; do
+  case "$(cat "/proc/$SESSION/comm" 2>/dev/null)" in claude*) break ;; esac
+  SESSION=$(awk '/^PPid:/{print $2}' "/proc/$SESSION/status" 2>/dev/null)
+done
+
+if ! systemd-run --user --scope -q true 2>/dev/null; then
+  echo "eu-run: no systemd scope to be had here; running without one. Check scripts/eu-left afterwards." >&2
+  "$@" 9>&-; exit $?
+fi
+stop() { systemctl --user stop "$UNIT.scope" >/dev/null 2>&1; }
+trap 'stop; exit 143' TERM HUP; trap 'stop; exit 130' INT; trap stop EXIT
+
+# the watcher stands outside the scope and outlives us: it is what ends the scope when we are killed outright
+setsid bash -c '
+  while kill -0 "$1" 2>/dev/null && { [ "${2:-0}" -le 1 ] || kill -0 "$2" 2>/dev/null; }; do sleep 5; done
+  systemctl --user stop "$3.scope"' eu-run-watch "$$" "${SESSION:-0}" "$UNIT" 9>&- </dev/null >/dev/null 2>&1 &
+
+EU_JOB="$UNIT" systemd-run --user --scope -q --unit="$UNIT" -p MemoryMax="$MEM" -p MemorySwapMax=0 -p RuntimeMaxSec="${HOURS}h" \
+  -p TimeoutStopSec=10 "$@" 9>&- &
+wait $!; code=$?
+# said aloud, so that it can be mended at its source
+left=$(systemctl --user show -p ControlGroup --value "$UNIT.scope" 2>/dev/null)
+if [ -n "$left" ] && [ -n "$(cat "/sys/fs/cgroup$left/cgroup.procs" 2>/dev/null)" ]; then
+  echo "eu-run: the command ended and left these running; ending them now:" >&2
+  while read -r p; do ps -o pid=,rss=,args= -p "$p" | cut -c1-140 >&2; done < "/sys/fs/cgroup$left/cgroup.procs"
+fi
+exit "$code"
