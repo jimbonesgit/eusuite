@@ -69,6 +69,9 @@ class PhoneFlowTest {
         override fun localFolder(): VaultFolder = files.localFolder()
         override fun setAsideLocal() = files.setAsideLocal()
         override fun openFolder(ref: String) = files.openFolder(ref)
+        /** eusync is on the stand-in phone (its carry folder is then the stand-in computer's: data/carry). */
+        var eusync = false
+        override val eusyncHere: Boolean get() = eusync
 
         override suspend fun enrolQuick(entropy: ByteArray, deviceId: String, secret: CharArray?): JSONObject? {
             prompts++

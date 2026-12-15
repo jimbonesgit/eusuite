@@ -457,8 +457,29 @@ fun BackupFolderScreen(model: LockModel, afterWords: Boolean = false, back: () -
             Hint("Well done: that was the important part. One more thing makes them useful.")
         }
         if (has) {
-            Hint("A locked copy of your vault is kept in ${r!!.folderLabel}. With that folder and your 24 words, everything comes back on a new $d.")
+            Hint(if (model.withEusync) "A locked copy of your vault is kept with eusync, which takes it to your other devices when it syncs. With eusync and your 24 words, everything comes back on a new $d."
+                else "A locked copy of your vault is kept in ${r!!.folderLabel}. With that folder and your 24 words, everything comes back on a new $d.")
             FilledTonalButton(onClick = back, modifier = Modifier.fillMaxWidth()) { Label("Done") }
+            return@Page
+        }
+        // WITH EUSYNC ON THIS DEVICE there is one plain way, and no folder to choose (Jim, 2026-12-15: "should be simple").
+        // The folder of the person's own choosing stays, behind More.
+        if (model.platform.eusyncHere) {
+            Text("Keep a copy outside this $d", style = MaterialTheme.typography.titleMedium)
+            Hint("Right now everything you keep in eusafe is on this $d only. If the $d is lost or broken, it is gone: " +
+                "the 24 words are a key, and a key needs something to open.")
+            Hint("eusync can take a locked copy to your other devices, beside your record. eusync cannot open it: only your 24 words do. eusafe itself still has no internet.")
+            if (model.busy) Hint("Copying…")
+            FilledTonalButton(onClick = { model.keepWithEusync() }, modifier = Modifier.fillMaxWidth()) { Label("Keep it with eusync") }
+            TextButton(onClick = back) { Label("Not now") }
+            Fold("More", "A folder you choose instead") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Hint("Any folder that is also somewhere else: one a cloud app on this $d already copies, or a USB stick you keep. " +
+                        "eusafe puts a folder named eulock in it and keeps the locked copy there. The copy is kept in one place: with a folder chosen here, eusync does not carry the vault.")
+                    model.platform.FolderButton("Choose a backup folder", "", weighty = false) { ref, label -> model.changeFolder(ref, label) }
+                }
+            }
+            Hint("Home keeps a button for this until it is done.")
             return@Page
         }
         Text("Keep a copy outside this $d", style = MaterialTheme.typography.titleMedium)
@@ -535,13 +556,24 @@ fun RecoverScreen(model: LockModel) {
 
     // 24 typed words are not thrown away by one stray Back.
     Page("Bring your vault here", onBack = { if (words.isNotBlank()) askLeave = true else model.backToWelcome() }) {
-        Text("1. The folder that holds it", style = MaterialTheme.typography.titleMedium)
-        Hint("Your backup folder: the one you chose in eusafe, with a folder named eulock in it.")
-        model.platform.FolderButton(if (ref.isEmpty()) "Choose the folder" else "Choose a different folder", ref, weighty = false) { r, l -> ref = r; label = l; verdict = null }
+        val viaEusync = ref == LockModel.EUSYNC_REF
+        Text(if (model.platform.eusyncHere) "1. Where it is" else "1. The folder that holds it", style = MaterialTheme.typography.titleMedium)
+        if (model.platform.eusyncHere) {
+            Hint("If you kept it with eusync, eusync brings it to this ${model.platform.deviceWord}: set eusync up here with your record first, and let it sync once.")
+            FilledTonalButton(onClick = {
+                // (asked again on each press: eusync may have brought it since)
+                if (viaEusync) model.launch { looked = false; keyIds = model.keyIdsIn(ref); looked = true } else { ref = LockModel.EUSYNC_REF; label = LockModel.EUSYNC_LABEL; verdict = null }
+            }, modifier = Modifier.fillMaxWidth()) { Label(if (viaEusync) "Look again" else "Bring it back with eusync") }
+            Hint("Or, if you chose a folder for it yourself:")
+        } else Hint("Your backup folder: the one you chose in eusafe, with a folder named eulock in it.")
+        model.platform.FolderButton(if (ref.isEmpty() || viaEusync) "Choose the folder" else "Choose a different folder", if (viaEusync) "" else ref, weighty = false) { r, l -> ref = r; label = l; verdict = null }
         if (ref.isNotEmpty()) {
             val k = keyIds
             when {
                 !looked -> Hint("Looking in $label…")
+                viaEusync && k.isNullOrEmpty() -> Warning("eusync has not brought a vault to this ${model.platform.deviceWord} yet. Open eusync, sync once, then press Look again. " +
+                    "(On the device that has the vault, it must be kept with eusync: Settings, Recovery.)")
+                viaEusync -> Hint("Found the vault eusync brought.")
                 k == null -> Warning("$label couldn't be read. Choose it again, or check that it is reachable on this ${model.platform.deviceWord}.")
                 k.isEmpty() -> Warning("No eusafe vault found in $label. Choose the folder that has a folder named eulock in it.")
                 else -> Hint("Found a vault in $label.")

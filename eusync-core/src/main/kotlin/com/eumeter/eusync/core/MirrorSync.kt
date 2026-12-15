@@ -264,8 +264,30 @@ class MirrorSync(
         if (carry && path.endsWith(".jsonl")) {
             return ConflictSet.mergeJournals(String(mine), String(theirs)).toByteArray()
         }
+        if (carry) {
+            val name = path.substringAfterLast('/')
+            // eusafe's sealed line files (docs/EUSAFE_FORMAT.md §21): one device's append-only lines, each whole
+            // and sealed, so two copies combine by taking every line of both. eusync opens none of them.
+            if (name.contains(".eulock") || name.contains(".eushare")) return unionLines(mine, theirs)
+            // A piece of a file kept in the vault never changes, but for being EMPTIED when the file is erased
+            // for good. An empty side is that erasure, and it holds.
+            if (EUFILE_PIECE.containsMatchIn(name) && (mine.isEmpty() || theirs.isEmpty())) return ByteArray(0)
+        }
         if (!ConflictSet.isJournalPath(path)) return null
         return ConflictSet.mergeJournals(String(mine), String(theirs)).toByteArray()
+    }
+
+    /** Every line of [mine], then every line of [theirs] not among them. A line that is only the beginning of
+     *  another (a write that was cut, then finished elsewhere) goes: the whole one says all it said. */
+    private fun unionLines(mine: ByteArray, theirs: ByteArray): ByteArray {
+        val seen = LinkedHashSet<String>()
+        for (text in listOf(String(mine, Charsets.UTF_8), String(theirs, Charsets.UTF_8)))
+            for (line in text.lineSequence()) { val l = line.trim(); if (l.isNotEmpty()) seen += l }
+        val sorted = seen.sorted()
+        val cut = HashSet<String>()
+        for (i in 0 until sorted.size - 1) if (sorted[i + 1].startsWith(sorted[i])) cut += sorted[i]
+        val kept = seen.filter { it !in cut }
+        return if (kept.isEmpty()) ByteArray(0) else (kept.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
     }
 
     /** Round trips the last walk needed — one per folder. */
@@ -1418,6 +1440,7 @@ class MirrorSync(
     }
 
     companion object {
+        private val EUFILE_PIECE = Regex("\\.eufile\\.[0-9]{4,}$")
         /**
          * The floor between two checkpoint writes.
          *

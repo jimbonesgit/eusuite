@@ -154,7 +154,15 @@ class DesktopPlatform(
         localDir.renameTo(File(dataDir, "local-set-aside-${System.currentTimeMillis()}"))
     }
 
+    /**
+     * eusync has been set up on this computer (its own `~/.config/eusync` is there). It picks up
+     * `~/.local/share/eusafe/carry` by itself when that folder exists (eusync-desktop DeskSuite), and carries it
+     * as `eusuite/eulock/` beside the record: nothing is asked of it, and eusafe opens no connection.
+     */
+    override val eusyncHere: Boolean get() = File(configDir.absoluteFile.parentFile, "eusync").isDirectory
+
     override fun openFolder(ref: String): VaultFolder? {
+        if (ref == com.eumeter.keys.ui.LockModel.EUSYNC_REF) return com.eumeter.keys.core.CarryFolder(File(dataDir, "carry").also { privateDir(it) })
         val picked = File(ref)
         if (!picked.isDirectory) return null
         return FileFolder(eusafeDirFor(picked), picked.path)

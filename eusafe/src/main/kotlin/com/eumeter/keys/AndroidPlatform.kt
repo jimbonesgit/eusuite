@@ -163,6 +163,8 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
         (recordFile.baseFile.exists() || recordCopy.baseFile.exists()) && loadDevice() == null
 
     override fun saveDevice(record: DeviceRecord) {
+        // the vault kept with eusync (or no longer): eusafe's carry folder is offered to eusync while anything wants it carried
+        CarryWants.set(ctx, CarryWants.VAULT, record.folderRef == com.eumeter.keys.ui.LockModel.EUSYNC_REF)
         val bytes = record.toJson().toByteArray(Charsets.UTF_8)
         write(recordFile, bytes)
         runCatching { write(recordCopy, bytes) }
@@ -185,7 +187,16 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
         if (localDir.exists()) localDir.renameTo(File(ctx.filesDir, "vault-local-set-aside-${System.currentTimeMillis()}"))
     }
 
+    /** eusync is on this phone: it reads eusafe's carry folder over the family's door (eu-seam EuCarry), which both hold already. */
+    override val eusyncHere: Boolean get() = com.eumeter.seam.EuSeam.installed(ctx, com.eumeter.common.EuApps.EUSYNC)
+
     override fun openFolder(ref: String): VaultFolder? {
+        // The vault kept with eusync: eusafe's own carry folder (files/carry), in files no longer than the door hands over.
+        // Offered to eusync from here on (also before a record exists: a vault being brought back to a new phone).
+        if (ref == com.eumeter.keys.ui.LockModel.EUSYNC_REF) {
+            CarryWants.set(ctx, CarryWants.VAULT, true)
+            return com.eumeter.keys.core.CarryFolder(com.eumeter.seam.EuCarry.root(ctx).also { it.mkdirs() })
+        }
         val uri = runCatching { Uri.parse(ref) }.getOrNull() ?: return null
         val granted = ctx.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
         if (!granted) return null
@@ -713,6 +724,25 @@ class SafFolder(private val ctx: Context, private val picked: DocumentFile, over
     }
 
     override fun deleteBlob(name: String) { filesDir(false)?.findFile(name)?.delete() }
+
+    // ---- shared collections (shared/<cid>/<deviceId>.eushare; docs/EUSAFE_FORMAT.md §19.1) -------
+
+    private fun shareDir(cid: String, create: Boolean): DocumentFile? {
+        require(com.eumeter.keys.core.Sharing.isCid(cid))
+        val r = root(create) ?: return null
+        val all = r.findFile(com.eumeter.keys.core.Sharing.DIR) ?: if (create) r.createDirectory(com.eumeter.keys.core.Sharing.DIR) ?: throw IOException("can't create shared/") else return null
+        return all.findFile(cid) ?: if (create) all.createDirectory(cid) ?: throw IOException("can't create shared/$cid") else null
+    }
+
+    override fun shareIds(): List<String> = root(false)?.findFile(com.eumeter.keys.core.Sharing.DIR)?.listFiles()
+        ?.filter { it.isDirectory && com.eumeter.keys.core.Sharing.isCid(it.name.orEmpty()) }?.mapNotNull { it.name }?.sorted().orEmpty()
+
+    override fun shareFiles(cid: String): List<String> = shareDir(cid, false)?.listFiles()
+        ?.filter { it.isFile && com.eumeter.keys.core.Sharing.isShareFile(it.name.orEmpty()) }?.mapNotNull { it.name }?.sorted().orEmpty()
+
+    override fun readShare(cid: String, name: String): String? = shareDir(cid, false)?.findFile(name)?.takeIf { it.isFile }?.let(::read)
+
+    override fun writeShare(cid: String, name: String, text: String) = write(shareDir(cid, true)!!, name, text)
 
     private fun read(f: DocumentFile): String =
         ctx.contentResolver.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException("can't read ${f.name}")

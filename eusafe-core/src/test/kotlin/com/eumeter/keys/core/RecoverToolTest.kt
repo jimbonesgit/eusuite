@@ -118,6 +118,103 @@ class RecoverToolTest {
         assertTrue(r.out.contains("[site]") && r.out.contains("length: 18"))
     }
 
+    /**
+     * SHARED COLLECTIONS are in the reach of the words and this file (docs/EUSAFE.md §14.11): one this person made
+     * and one shared with them are printed with who is in them and who wrote what; one they were never added to is
+     * named as closed; after a removal the removed person's words still open what they had, and no more.
+     */
+    @Test fun printsSharedCollectionsAndSaysWhatTheWordsDoNotOpen() {
+        val ada = Phrase.generate(); val ben = Phrase.generate(); val cy = Phrase.generate()
+        var now = 1_800_000_000_000L
+        val room = tmp.newFolder("room")
+        fun open(p: Phrase, dev: String, folder: File) = VaultSession(VaultKeys.of(p), dev, FileFolder(tmp.newFolder()), FileFolder(folder), { now += 9; now }, Hard.Seeded(dev.hashCode().toLong()))
+            .also { it.shareFolders = listOf(ShareDirs(room)); it.refresh() }
+        val fa = tmp.newFolder("ada"); val fb = tmp.newFolder("ben"); val fc = tmp.newFolder("cy")
+        val a = open(ada, "a".repeat(16), fa); val b = open(ben, "b".repeat(16), fb); val c = open(cy, "c".repeat(16), fc)
+        a.setMyName("Ada Ö"); b.setMyName("Ben"); c.save(null, EntryDraft(title = "Cy's own", password = "x"))
+        val benP = PersonCode.parse(b.myCode())!!
+        a.addPerson(benP, "words")
+        val cid = a.createShare("Household ✓")
+        val wifi = a.moveToShare(a.save(null, EntryDraft(title = "Router", user = "admin", password = "first \"pw\"")), cid)
+        a.changeShare(cid, add = listOf(benP))
+        ShareDirs(room).writeShare(cid, "seed.eushare", a.exportShare(cid))
+        b.refresh(); b.acceptShare(cid)
+        b.save(wifi, EntryDraft(title = "Router", user = "admin", password = "ben's pw ✓"))
+        val gone = b.save(null, EntryDraft(title = "Old door code", password = "1234")).let { b.moveToShare(it, cid) }
+        b.delete(gone)
+        a.refresh(); c.refresh(); b.refresh()
+        val mine = a.createShare("Only mine"); a.moveToShare(a.save(null, EntryDraft(title = "Safe", password = "9-9-9")), mine)
+        a.refresh()
+
+        val ra = recover(fa, ada.words().joinToString(" "))
+        assertEquals(ra.err, 0, ra.code)
+        val shared = ra.out.substringAfter("=== Shared collection: Household ✓")
+        assertTrue(ra.out, shared.contains("made by Ada Ö; in it: Ada Ö, Ben"))
+        assertTrue(shared.contains("in this vault: joined"))
+        assertTrue(shared.contains("## Router")); assertTrue(shared.contains("password: ben's pw ✓")); assertTrue(shared.contains("(last written by Ben)"))
+        assertTrue(shared.contains("Old door code")); assertTrue(shared.contains("password: 1234"))
+        assertTrue(ra.out.contains("=== Shared collection: Only mine")); assertTrue(ra.out.contains("password: 9-9-9"))
+        assertFalse(ra.out.contains("NOT CHECKED")); assertFalse(ra.out.contains("do not open")); assertFalse(shared.substringBefore("=== Shared collection: Only mine").contains("not taken"))
+        // with --history the first version, which Ada wrote, is there too
+        assertTrue(recover(fa, ada.words().joinToString(" "), "--history").out.contains("first \"pw\""))
+
+        // Ben's words open the one shared with him from his own folder, and name the other as closed (he holds no line of it: it is not there)
+        val rb = recover(fb, ben.words().joinToString(" "))
+        assertEquals(rb.err, 0, rb.code)
+        assertTrue(rb.out, rb.out.contains("=== Shared collection: Household ✓")); assertTrue(rb.out.contains("password: ben's pw ✓"))
+        assertFalse(rb.out.contains("9-9-9"))
+        // Cy has the files (the room) and was never added: nothing of it opens, and that is said
+        val rc = recover(fc, cy.words().joinToString(" "))
+        assertTrue(rc.out + rc.err, rc.out.contains("=== Shared collections these words do not open ===")); assertTrue(rc.out.contains("$cid: "))
+        assertFalse(rc.out.contains("Router") || rc.out.contains("ben's pw") || rc.out.contains("Household"))
+
+        // Ben removed; Ada writes on. His words still open what he had, say he was removed, and show nothing later;
+        // a line he writes afterwards under the old key is not taken by Ada's
+        a.changeShare(cid, remove = setOf(benP.eKey))
+        a.save(wifi, EntryDraft(title = "Router", user = "admin", password = "after-removal"))
+        val before = b.shares.views[cid]!!
+        val late = ShareWriter.entryLine(VaultKeys.of(ben).share, cid, before.tip!!.key,
+            Edits.next(before.entries.first { it.uid == wifi }.current, wifi, "b".repeat(16), 99, now + 50, EntryDraft(title = "Router", password = "written-after-removal"), false)
+                .put("by", benP.eKey).put("prev", ""), Hard.Seeded(5))
+        ShareDirs(room).appendShare(cid, "b".repeat(16) + ".eushare", listOf(late))
+        a.refresh(); b.refresh()
+        val ra2 = recover(fa, ada.words().joinToString(" "))
+        assertTrue(ra2.out, ra2.out.contains("password: after-removal")); assertFalse(ra2.out.contains("written-after-removal"))
+        assertTrue(ra2.out.contains("not taken")); assertTrue(ra2.out.contains("made by Ada Ö; in it: Ada Ö\n"))
+        val rb2 = recover(fb, ben.words().joinToString(" "))
+        assertTrue(rb2.out, rb2.out.contains("were not handed to these words")); assertFalse(rb2.out.contains("password: after-removal"))
+        // (his own late line is his own folder's newest: his words show it to him, as his eusafe does; nobody else's take it)
+        assertTrue(rb2.out.contains("password: written-after-removal"))
+        // the same as eusafe itself shows each of them
+        assertEquals("after-removal", a.state.entry(wifi)!!.current.password)
+        assertTrue(b.shares.views[cid]!!.shutOut)
+    }
+
+    /** A vault kept with eusync (lines in several files, kept files in pieces) is read from the carry folder as it is. */
+    @Test fun readsAVaultFromTheFolderEusyncCarries() {
+        val p = Phrase.generate()
+        val carry = tmp.newFolder("carry")
+        var now = 1_800_000_000_000L
+        val s = VaultSession(VaultKeys.of(p), "c".repeat(16), FileFolder(tmp.newFolder()), CarryFolder(carry), { now += 3; now }, Hard.Seeded(8)).also { it.refresh() }
+        val uid = s.save(null, EntryDraft(title = "Deeds", password = "pw-0"))
+        repeat(9) { s.save(uid, EntryDraft(title = "Deeds", password = "pw-${it + 1}", notes = "n".repeat(40_000))) }
+        val bytes = ByteArray(600_000) { (it * 7).toByte() }
+        s.addFile(uid, "scan.bin", bytes.inputStream())
+        val cid = s.createShare("Ours"); s.moveToShare(s.save(null, EntryDraft(title = "Gate", password = "2468")), cid)
+        assertTrue(File(carry, "vault").list()!!.size >= 2); assertTrue(File(carry, "files").list()!!.size >= 3)
+        val out = tmp.newFolder("out")
+        val r = recover(carry, p.words().joinToString(" "), "--files", out.path)
+        assertEquals(r.err, 0, r.code)
+        assertTrue(r.out, r.out.contains("## Deeds")); assertTrue(r.out.contains("password: pw-9"))
+        assertTrue(r.out.contains("=== Shared collection: Ours")); assertTrue(r.out.contains("password: 2468"))
+        assertTrue(File(out, "Deeds/scan.bin").readBytes().contentEquals(bytes))
+        // a piece that never arrived: said, and nothing half-written is left
+        File(carry, "files").listFiles()!!.first { it.name.endsWith(".0002") }.delete()
+        val out2 = tmp.newFolder("out2")
+        val r2 = recover(carry, p.words().joinToString(" "), "--files", out2.path)
+        assertTrue(r2.out, r2.out.contains("NOT WRITTEN")); assertFalse(File(out2, "Deeds/scan.bin").exists())
+    }
+
     @Test fun showsOlderVersionsOnRequest() {
         val p = Phrase.generate()
         val r = recover(vault(p), p.words().joinToString(" "), "--history")

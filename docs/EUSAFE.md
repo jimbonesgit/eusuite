@@ -674,7 +674,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 | Filling logins in the browser and in phone apps | Built (eubrowser; Android autofill) | |
 | Filling cards and identities | Built 2026-12-15 (§14.7): eubrowser on the desktop (run headless), Android autofill on the phone (compiled only) | Jim, 2026-12-14: eusafe takes it over, as with passwords. eubrowser's own address and card filling stands down while eusafe's is in use. |
 | Passkeys | Built 2026-12-15 (§14.10): made, kept and used; eubrowser on the desktop, Android's credential provider (14+) on the phone, the phone compiled only. | Autofill-style (conditional) requests, RS256/EdDSA, the PRF and large-blob extensions, passkeys in another site's frame. |
-| Sharing an entry or a vault with someone | None | Waits on the public-key parts (§6: a vetted library, Jim's call). |
+| Sharing an entry or a vault with someone | Built 2026-12-15 (§14.11): people by code, checked by scan or ten words; shared collections and single shared entries; a hand-over file; a sealed page for someone without eusafe; the vault kept with eusync. Screens drawn off screen in tests and seen by nobody; the phone compiled only. | Between two PEOPLE through an eusync room (designed, not built: it goes as a file); files and passkeys inside shared entries; a member other than the owner adding people; emergency access. |
 | Emergency access, a printed recovery sheet | Built 2026-12-15 (§14.6): one page to print, offered wherever the words are shown | Emergency access for another person: not planned here. |
 | Other browsers | None | Not planned: other programs copy from eusafe (clipboard cleared). |
 | Slow hashing of the typed passphrase | Argon2id, 64 MiB and 3 passes, since 2026-12-15 (§14.5); PBKDF2-HMAC-SHA256, 600 000 rounds, before | Done. As it stood: **Jim's call:** Argon2id is what the paid ones use and is stronger against a stolen device record; it needs a library (none on the JVM or Android by default). |
@@ -686,7 +686,7 @@ anyone else's secrets go in (§14.3). Status is kept in each line.
 3. Imports from the managers' own files; the recovery sheet. Built 2026-12-15 (§14.6).
 4. Attachments. Built 2026-12-15 (§14.8).
 5. What waits on Jim: Argon2id (built 2026-12-15, §14.5), passkeys
-   (built 2026-12-15, §14.10), sharing, the breach check (built 2026-12-15, §14.9), cards and identities
+   (built 2026-12-15, §14.10), sharing (built 2026-12-15, §14.11), the breach check (built 2026-12-15, §14.9), cards and identities
    filled by eusafe (built 2026-12-15, §14.7).
 
 **Answered by Jim, 2026-12-14: "yes to all, correct. identities also can be in
@@ -2329,7 +2329,8 @@ passkeys); replacing the older passkey when a site makes a second one for
 the same account (both are kept, each with its date); taking a passkey off
 at the site (the standard's signal API); passwords through Android's
 Credential Manager (they stay with autofill); 1Password's and Proton Pass's
-passkeys; a passkey shared with another person (sharing is not built).
+passkeys; a passkey shared with another person (sharing, §14.11, moves an
+entry only once its passkeys are taken off).
 
 ### 14.11 Added 2026-12-15 — sharing, and eusync as the one plain way to carry the vault
 
@@ -2488,7 +2489,8 @@ to the person's other devices (`eusuite/eulock/backups`). So with eusync
 installed a person met two things that sounded like syncing, and the vault
 itself was the one eusync did not carry (eusync's own list said "not yet").
 
-**Now.** Where eusync is installed and carries a record, the page has one
+**Now.** Where eusync is on the device (the phone: installed; the computer: set up,
+its `~/.config/eusync` is there), the page has one
 button: **Keep it with eusync**. eusafe then writes its sealed files into
 its own carry folder (`…/eusafe/carry/vault`), and eusync carries that
 between the person's devices at `eusuite/eulock/vault` beside their record,
@@ -2496,7 +2498,7 @@ as it carries the backups. No folder is chosen. On a new device:
 "Bring it back with eusync", then the 24 words.
 
 The folder a person chooses is still there, **under "More"**, as "A folder
-of your own instead": for people without eusync, a USB stick, another sync
+you choose instead": for people without eusync, a USB stick, another sync
 program. The two are one setting with two values, never both: eusafe keeps
 its copy in ONE place, and the page says which. Where eusync is not
 installed the page is as it was (the folder is the plain way there), with no
@@ -2518,15 +2520,16 @@ the carry folder's shape only; a folder the person chooses is as before.
 vault's folder (`shared/<id>/`), so a person's own devices get them with the
 vault, by eusync or by the chosen folder. **Between two people:**
 
-- **Both have eusync and a shared room between them**: the owner (or any
+- **Both have eusync and a shared room between them** (DESIGNED, NOT BUILT:
+  see "As built" below; today it goes as a file): the owner (or any
   member) picks that room on the collection's page, and each side's eusync
   carries the collection's sealed files through that room's own place
   (`eusuite/eulock/<id>/` there), the way it already carries the room.
   Everyone in that room's storage can fetch those files; they are sealed and
   only the collection's members can open them.
-- **Otherwise: a file.** "Hand over as a file" writes every sealed line of
+- **Otherwise: a file.** "Save it as a file to hand over" writes every sealed line of
   the collection into one `.eushare` file, to be sent by any means; the
-  other eusafe takes it in ("Take in a shared file"), and hands its own
+  other eusafe takes it in ("Take in a file someone gave you"), and hands its own
   changes back the same way. Taking the same file in twice changes nothing.
 
 **One format for both**: the file IS the lines eusync would have carried.
@@ -2611,3 +2614,78 @@ page wanted to. It is opened with a **code that eusafe makes: 12 words**
 10. Recover.java checks signatures only on a JDK that has Ed25519 (15 or
     later); on an older one it opens everything and says in words that the
     writers were not checked.
+
+#### As built, 2026-12-15
+
+**Departures from the direction given, and why.**
+
+- **The person's keys are derived from the 24 words, not made at random and
+  sealed in the vault.** Two devices that both opened Sharing before they
+  had synced would each have made a pair, and one person would have had two
+  identities; and Recover.java then needs no line to have survived to open a
+  collection. The cost is weakness 4 above.
+- **Only the owner adds and removes.** "Members add/edit" was built as: every
+  member adds, edits and deletes ENTRIES; membership is the owner's. A
+  collection any member could add to has no one who can remove.
+- **"Share" moves the entry** into a collection of one; it is not a second
+  copy that then drifts.
+- **Files and passkeys are not shared.** An entry that has them is refused, in
+  words, until they are taken off.
+- **A per-collection signature on the outside of every key line** (not in the
+  direction): found while writing the hostile tests. Without it, one line of
+  junk put where the files are made every member's eusafe say "you were
+  removed".
+- **Between two people through an eusync room: not built.** The core takes
+  such a folder (`VaultSession.shareFolders`, `ShareDirs`; the tests use one
+  as the room), but eusync has no pass that carries it and no page binds a
+  collection to a room. Between people a collection goes as a file. A
+  person's OWN devices get their collections with the vault, by eusync.
+- **eusync's list of shared rooms is not asked for** (it would only serve the
+  room path).
+
+**Where it is.** `eusafe-core`: `Sharing.kt` (the keys, the code, key and
+entry lines, the reader), `ShareBook.kt` (a device's collections, in step
+with its folders), `Outsider.kt` and `outsider.html`, `CarryFolder.kt`;
+`Vault.kt` holds the session's calls. `eusafe-ui`: `ShareScreens.kt` (Sharing,
+Add a person, a person, a collection, Share on an entry, a sealed page);
+`Setup.kt` and `Settings.kt` for "Keep it with eusync". Hosts:
+`openFolder("eusync:")` on both; the phone's `CarryWants` keeps the family
+door open while Protect's backups or the vault want carrying, and its chosen
+(SAF) folder holds collections too. eusync: carry mode joins two copies of a
+`.eulock` or `.eushare` file line by line and keeps an emptied piece empty
+(`MirrorSync.selfResolve`); its list of what travels names the vault.
+`Recover.java` opens every collection the words were handed a key of, says
+which it cannot, checks signatures on Java 15 or newer and says so on an
+older one, and reads a vault from the carry folder as it lies.
+
+**What ran** (all on this computer, temp folders, no network, no window):
+`:eu-common:test` 244, `:eusafe-core:test` 353 (26 of them new: `ShareTest` 14,
+`ShareVectorsTest` 3, `OutsiderTest` 4, `CarryFolderTest` 3, two in
+`RecoverToolTest`), `:eusafe-desktop:test` 107 with 3 skipped (the three that
+were skipped before this stage; `ShareFlowTest` 3 new), `:eusync-core:test`
+273 (one new, in `SuitePassTest`), `:eusync-desktop:test` 24,
+`:eusync:testDebugUnitTest` 6; none failed. The hostile cases are in
+`ShareTest`: a reader with the files and no key, a stranger's and a member's
+forged lines, a removed member's later lines and a member added again, lines
+in any order and an old folder put back, two devices each with edits at the
+same moment, the owner's two devices changing members apart, every character
+of every line changed (896 changed lines, none taken), a kill at every write,
+and 25 seeded runs that must end alike. The fixtures of `fixtures/sharing/`
+were written by Python from EUSAFE_FORMAT.md alone. The sealed page's own
+script was run by node 22's WebCrypto (3 opened, 4 refused).
+
+**Compiled only, never run:** the phone (`:eusafe:compileDebugKotlin`): the
+carry folder behind the family door, `CarryWants`, collections in a chosen
+(SAF) folder, the scanner on Add a person, every screen on a phone.
+
+**Never seen by a person:** every page of this section. They were composed
+and drawn off screen in the tests, which shows that they do not crash and
+what the model then holds, not how they read or look. No eusync run has
+carried a real vault: the tests stand in for it with a memory endpoint
+(eusync-core) and with two folders (eusafe-core, eusafe-desktop).
+
+**Not checked at all:** Recover.java on Java 11 to 14 (no such Java on this
+computer: the "not checked" path was read, not run); the sealed page in a
+browser's window (its own script was run by node's WebCrypto); a vault line
+over 512 KB through the phone's door (the core has `CarryFolder.longestLine`
+for the warning; no page shows it yet).

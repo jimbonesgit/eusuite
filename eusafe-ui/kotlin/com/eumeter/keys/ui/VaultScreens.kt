@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Close
@@ -169,6 +170,15 @@ sealed interface Route {
     class Sites(val fromHome: Boolean = false) : Route
     /** The known-breach check: what it sends, its switch, Check now. [from]: where Back goes. */
     class Breach(val from: Route = Settings) : Route
+    /** Sharing (docs/EUSAFE.md §14.11): who shares with you, what you share, your people, your code. */
+    class Sharing(val fromHome: Boolean = false) : Route
+    data object AddPerson : Route
+    class Person(val uid: String) : Route
+    class Collection(val cid: String) : Route
+    /** "Share" on one entry. */
+    class ShareEntry(val uid: String) : Route
+    /** A sealed page for someone without eusafe, holding [uids] (none: chosen on the page). [from]: where Back goes. */
+    class SealedPage(val uids: kotlin.collections.List<String>, val from: Route) : Route
 }
 
 @Composable
@@ -222,6 +232,9 @@ fun OpenVault(model: LockModel) {
     }
     val home = { route = Route.List }
     val settings = { route = Route.Settings }
+    // Sharing's pages lead to one another and back to Sharing; Sharing itself goes back to where it was opened from.
+    var sharingFromHome by remember { mutableStateOf(true) }
+    val sharing = { route = Route.Sharing(sharingFromHome) }
     // WHERE THE PERSON IS IN THE SETTINGS (eu-look EuSettings): kept here, so a flow left from a group's page
     // (the words, a folder, bringing in) comes back to that page; leaving the settings for home starts them afresh.
     val settingsPages = remember { com.eumeter.look.EuSettingsState() }
@@ -230,7 +243,7 @@ fun OpenVault(model: LockModel) {
     when (val r = route) {
         Route.List -> HomeScreen(model, open = { route = Route.View(it) }, add = { route = Route.Edit(null, it) },
             settings = settings, go = { route = it })
-        is Route.View -> EntryScreen(model, r.uid, back = home, edit = { route = Route.Edit(r.uid, it) })
+        is Route.View -> EntryScreen(model, r.uid, back = home, edit = { route = Route.Edit(r.uid, it) }, share = { route = Route.ShareEntry(r.uid) })
         is Route.Edit -> EditScreen(model, r.uid, r.kind, r.code, r.resume,
             done = { saved -> route = if (saved != null) Route.View(saved) else if (r.uid != null) Route.View(r.uid) else Route.List })
         Route.Codes -> CodesScreen(model, back = home, open = { route = Route.View(it) })
@@ -248,6 +261,12 @@ fun OpenVault(model: LockModel) {
         is Route.Health -> HealthPage(model, back = if (r.fromHome) home else settings, open = { route = Route.View(it) }, breach = { route = Route.Breach(r) })
         is Route.Breach -> BreachPage(model, back = { route = r.from })
         is Route.Sites -> SitesPage(model, back = if (r.fromHome) home else settings)
+        is Route.Sharing -> { sharingFromHome = r.fromHome; SharingPage(model, back = if (r.fromHome) home else settings, go = { route = it }, fromHome = r.fromHome) }
+        Route.AddPerson -> AddPersonPage(model, back = sharing, done = { route = Route.Person(it) })
+        is Route.Person -> PersonPage(model, r.uid, back = sharing)
+        is Route.Collection -> CollectionPage(model, r.cid, back = sharing, go = { route = it })
+        is Route.ShareEntry -> ShareEntryPage(model, r.uid, back = { route = Route.View(r.uid) }, go = { route = it })
+        is Route.SealedPage -> SealedPagePage(model, r.uids, back = { route = r.from })
         Route.PlaceCode -> when {
             batch != null -> PlaceBatchScreen(model, batch, done = { hadBatch = false; model.scannedBatch = null; route = Route.Codes },
                 cancel = { hadBatch = false; model.scannedBatch = null; route = Route.List })
@@ -278,13 +297,13 @@ fun FolderBanner(model: LockModel, go: (Route) -> Unit = {}) {
             "Until you do, what you keep here opens only on this $d, with your ${model.typedWord}" + (if (model.hasFinger) " (or fingerprint)" else "") + ". " +
                 "Forget it, or lose or break the $d, and it is all gone for good. Three minutes, pen and paper.") { go(Route.Words(fromHome = true)) }
     } else when (val s = model.folderStatus) {
-        VaultSession.FolderStatus.NotChosen -> Task(Icons.Outlined.Folder, "Set up a backup folder",
+        VaultSession.FolderStatus.NotChosen -> Task(Icons.Outlined.Folder, if (model.platform.eusyncHere) "Keep a copy outside this $d" else "Set up a backup folder",
             "Everything is kept on this $d only. If it is lost or broken, your 24 words have nothing to open.") { go(Route.Backup(fromHome = true)) }
-        is VaultSession.FolderStatus.Unavailable -> Warning("Your backup folder can't be reached (${s.reason}). Changes are safe on this $d and are copied when it's back.")
+        is VaultSession.FolderStatus.Unavailable -> Warning((if (model.withEusync) "The copy kept with eusync" else "Your backup folder") + " can't be reached (${s.reason}). Changes are safe on this $d and are copied when it's back.")
         is VaultSession.FolderStatus.OtherVault -> Task(Icons.Outlined.Folder, "Choose another backup folder",
             "The chosen folder holds a different vault; nothing is written there.") { go(Route.Recovery) }
         is VaultSession.FolderStatus.Newer -> Warning("This vault was written by a newer eusafe. You can read it; update eusafe to change it.")
-        is VaultSession.FolderStatus.Ok -> if (model.pending) Warning("Some changes haven't reached your backup folder yet. They are safe on this $d.")
+        is VaultSession.FolderStatus.Ok -> if (model.pending) Warning("Some changes haven't reached " + (if (model.withEusync) "the copy kept with eusync" else "your backup folder") + " yet. They are safe on this $d.")
     }
     if (model.vault.problems.isNotEmpty()) Task(Icons.Outlined.History, "Some lines couldn't be read",
         "Everything else is here. Settings › Recovery lists them.") { go(Route.Recovery) }
@@ -400,7 +419,8 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     Page("eusafe", actions = {
         GearMenu(onOpenSettings = settings) {
             Action("Lock now") { model.lock() }
-            if (r != null && r.folderRef.isNotEmpty()) Action("Read the backup folder again") { model.refresh() }
+            Action("Sharing") { go(Route.Sharing(fromHome = true)) }
+            if (r != null && r.folderRef.isNotEmpty()) Action(if (model.withEusync) "Read what eusync brought" else "Read the backup folder again") { model.refresh() }
             Divider()
             if (r != null) {
                 if (!p.quickNeedsSecret) {
@@ -419,6 +439,11 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     }) {
         RecordCard(model, go)
         FolderBanner(model, go)
+        // SHARED WITH YOU and not answered yet: news, so in the accent; nothing is shown when there is none
+        model.vault.offered.firstOrNull()?.let { v ->
+            NavRow("Sharing", null, (v.owner?.let { model.nameOf(it) } ?: "Someone") + " shares \u201c${v.name}\u201d with you" +
+                (if (model.vault.offered.size > 1) ", and ${model.vault.offered.size - 1} more" else "")) { go(Route.Sharing(fromHome = true)) }
+        }
         if (all.isEmpty()) {
             Text("What would you like to keep safe?", style = MaterialTheme.typography.titleLarge)
             Door(Icons.Outlined.Key, "Keep passwords", "Your logins and one-time codes, filled in for you in ${p.fillWhere}.", enabled = can) { add(EntryVersion.KIND_LOGIN) }
@@ -695,7 +720,7 @@ fun PlaceBatchScreen(model: LockModel, batch: OtpScan.Result.Many, done: () -> U
 // ---- one entry ----------------------------------------------------------------
 
 @Composable
-fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) -> Unit) {
+fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) -> Unit, share: (() -> Unit)? = null) {
     val h = model.vault.entry(uid)
     if (h == null) { LaunchedEffect(uid) { back() }; return }
     val c = h.current
@@ -725,6 +750,7 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
             IconAction(if (c.favourite) Icons.Filled.Star else Icons.Outlined.StarBorder, if (c.favourite) "Favourite: take the star off" else "Make it a favourite",
                 onClick = { model.mark(uid) { it.copy(favourite = !it.favourite) } },
                 tint = if (c.favourite) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!h.deleted && organised && share != null) IconAction(Icons.Outlined.Share, if (h.share != null) "Shared: with whom" else "Share", onClick = share)
         if (!h.deleted && !model.readOnly) {
             // The editor shows everything the entry holds: the same check as showing a password.
             IconAction(Icons.Outlined.Edit, "Edit", onClick = { model.launch { if (model.confirmSecret()) edit(c.kind) } })
@@ -738,6 +764,11 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
         if (!h.deleted && c.archived) {
             Warning("Archived. It is out of your lists and is never offered for filling. Nothing of it is gone.")
             FilledTonalButton(onClick = { model.archive(uid, false) }, enabled = !model.readOnly) { IconLabel(Icons.Outlined.Unarchive, "Put back") }
+        }
+        // an entry of a shared collection says so, and who wrote what it holds now
+        h.share?.let { model.vault.share(it) }?.let { v ->
+            val by = c.json.optString("by").let { k -> v.keyLines.values.flatMap { it.members }.firstOrNull { it.eKey == k } }
+            Hint("Shared in \u201c${v.name}\u201d" + (by?.let { ". Last changed by ${model.nameOf(it)}" } ?: "") + ".")
         }
         val shown = if (h.deleted) h.versions.lastOrNull { !it.deleted } ?: c else c
         val kind = com.eumeter.keys.core.Kinds.of(shown.kind)?.takeIf { tabledKind(it.id) }

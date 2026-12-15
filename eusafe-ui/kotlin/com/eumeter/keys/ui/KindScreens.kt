@@ -78,7 +78,7 @@ import java.util.Date
 internal fun tabledKind(id: String): Boolean = Kinds.isTabled(id)
 
 /** Kinds the person organises (a favourite, tags, the archive): everything but what eusafe keeps for itself. */
-internal fun organisedKind(id: String): Boolean = id != EntryVersion.KIND_MADE && id != EntryVersion.KIND_SITE && id != com.eumeter.keys.core.Breach.KIND
+internal fun organisedKind(id: String): Boolean = id != EntryVersion.KIND_MADE && id != EntryVersion.KIND_SITE && id != com.eumeter.keys.core.Breach.KIND && !com.eumeter.keys.core.Sharing.inner(id)
 
 /** A kind's icon at its door: Material's own, one each. */
 internal fun kindIcon(id: String): ImageVector = when (id) {

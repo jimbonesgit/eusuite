@@ -266,6 +266,43 @@ class SuitePassTest {
         assertTrue(weather.files().none { "conflict" in it })
     }
 
+    /** eusafe's vault as eusync carries it (docs/EUSAFE_FORMAT.md §21): sealed lines, which eusync cannot read. */
+    @Test fun eusafesSealedLineFilesCombineLineByLineAndAnErasedPieceStaysErased() {
+        val remote = MemEndpoint()
+        val lines = "eusuite/eulock/vault/aaaaaaaaaaaaaaaa.eulock"
+        val shared = "eusuite/eulock/shared/00112233445566778899aabbccddeeff/aaaaaaaaaaaaaaaa.2.eushare"
+        val piece = "eusuite/eulock/files/0123.eufile.0001"
+        val other = "eusuite/eulock/files/4567.eufile.0001"
+        remote.files[lines] = "EL1 k one\nEL1 k two\nEL1 k thr".toByteArray()          // the last line cut short there
+        remote.files[shared] = "ESL1 c k one\n".toByteArray()
+        remote.files[piece] = ByteArray(0)                                                // erased on another device
+        remote.files[other] = byteArrayOf(1, 2, 3)
+        // first sight with different bytes on this device (its agreements were lost, or it is new and wrote first)
+        val safe = MemTree().apply {
+            write("vault/aaaaaaaaaaaaaaaa.eulock", "EL1 k one\nEL1 k three\n".toByteArray())
+            write("shared/00112233445566778899aabbccddeeff/aaaaaaaaaaaaaaaa.2.eushare", "ESL1 c k two\n".toByteArray())
+            write("files/0123.eufile.0001", byteArrayOf(9, 9, 9))
+            write("files/4567.eufile.0001", byteArrayOf(4, 5, 6))                         // two different pieces: nothing says which is right
+        }
+        val phone = Device("phone", mapOf("eulock" to safe))
+        val out = phone.run(remote)
+        assertEquals("EL1 k one\nEL1 k three\nEL1 k two\n", safe.text("vault/aaaaaaaaaaaaaaaa.eulock"))
+        assertEquals(safe.text("vault/aaaaaaaaaaaaaaaa.eulock"), remote.text(lines))
+        assertEquals(setOf("ESL1 c k one", "ESL1 c k two"), remote.text(shared)!!.trim().lines().toSet())
+        assertEquals(remote.text(shared), safe.text("shared/00112233445566778899aabbccddeeff/aaaaaaaaaaaaaaaa.2.eushare"))
+        assertEquals(0, safe.read("files/0123.eufile.0001")!!.size); assertEquals(0, remote.files.getValue(piece).size)
+        // the one thing it cannot settle is kept twice, never dropped
+        assertEquals(1, out.result!!.conflicts)
+        // a second run moves nothing, and nothing was deleted for being absent
+        val again = phone.run(remote)
+        assertFalse(again.moved)
+        // the app's folder emptied (reinstalled): everything comes back, the erased piece still erased
+        safe.files.clear()
+        phone.run(remote)
+        assertEquals("EL1 k one\nEL1 k three\nEL1 k two\n", safe.text("vault/aaaaaaaaaaaaaaaa.eulock"))
+        assertEquals(0, safe.read("files/0123.eufile.0001")!!.size)
+    }
+
     @Test fun anAppThatStopsAnsweringEndsOnlyTheSuitesPassAndKeepsWhatTransferred() {
         val remote = MemEndpoint()
         remote.files["eusuite/euweather/places/a.jsonl"] = place("a", "A", 1, "a").toByteArray()

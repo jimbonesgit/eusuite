@@ -36,6 +36,22 @@
 // are printed with the entry, the key included; the same rule of the latest
 // statement ("passkeys" / "nopasskeys") says which an entry has.
 //
+// A vault kept with eusync (docs/EUSAFE_FORMAT.md §21) is the same folder with its lines in several files
+// (<device>.eulock, <device>.2.eulock, …) and each kept file in pieces (files/<id>.eufile.0001, .0002, …):
+// both are read here as they are.
+//
+// SHARED COLLECTIONS (docs/EUSAFE_FORMAT.md §18, §19) are in shared/<id>/*.eushare beside vault/. From the
+// same 24 words come a person's two keys:  X25519 private = HKDF-Expand(PRK, "share-x25519", 32)  and an
+// Ed25519 seed ("share-ed25519"). A key line  ESK1 <id> <kid> <handed> <sealed body> <outer signature>  hands
+// the collection's key K to each member: handed = eph[32] then slots of mark[8] | nonce[12] | AES-GCM(K) | tag;
+// a member's slot is found and opened with HKDF-SHA256(X25519(theirs, eph), salt "eusafe-share v1",
+// "handed" | id[16] | eph | their public key, 40) = wrap key[32] | mark[8]. An entry line
+// ESL1 <id> <kid> <sealed>  opens with HKDF-Expand(HMAC("eusafe-share v1", K), "line-key") to
+// signature[64] | one version as JSON, signed by the member it names in "by". This program opens every
+// collection these words were handed a key of, checks every signature WHERE THIS JAVA CAN (Ed25519 needs
+// Java 15 or newer; on an older one it says that who wrote what was not checked), and prints them after the vault.
+// What it cannot open it names: a collection none of whose keys was handed to these words.
+//
 // Kept in step with eusafe-core by RecoverToolTest. The wordlist below is the
 // official BIP39 English list; the program checks its SHA-256 before use.
 
@@ -187,6 +203,7 @@ public class Recover {
     static boolean sameContent(Map<String, Object> a, Map<String, Object> b) {
         Map<String, Object> x = new HashMap<>(a), y = new HashMap<>(b);
         x.remove(LINE); y.remove(LINE);
+        x.remove(GEN); y.remove(GEN); x.remove(HASH); y.remove(HASH);
         return x.equals(y);
     }
 
@@ -243,6 +260,7 @@ public class Recover {
         if (entropy == null) System.exit(65);
         String keyId = hex(hkdf(entropy, "key-id", 8));
         byte[] key = hkdf(entropy, "vault-key", 32);
+        byte[] xPriv = hkdf(entropy, "share-x25519", 32);
         Arrays.fill(entropy, (byte) 0);
         if (!keyIds.contains(keyId)) {
             System.err.println("These words are valid but they belong to a different vault (key " + keyId +
@@ -333,6 +351,8 @@ public class Recover {
             out.println("=== Lines that could not be read (everything else is above) ===");
             for (String p : problems) out.println("  " + p);
         }
+        printShared(out, vault.resolveSibling("shared"), xPriv, byUid, history);
+        Arrays.fill(xPriv, (byte) 0);
         if (filesSeen > 0) {
             out.println("=== Files kept with entries ===");
             out.println("  " + filesSeen + " named by entries; " + filesMissing + " of them not in this folder's files/" + (filesBad > 0 ? "; " + filesBad + " there but damaged or cut off" : "") + ".");
@@ -342,11 +362,293 @@ public class Recover {
         out.flush();
         if (lossy) System.err.println("\nSOME LETTERS OR SIGNS COULD NOT BE SHOWN IN THIS TERMINAL and appear as \"?\". " +
             "Write the output to a file instead, where they are kept exactly:  java Recover.java " + path + " > recovered.txt");
-        System.exit(live.isEmpty() && deleted.isEmpty() ? 2 : 0);
+        System.exit(live.isEmpty() && deleted.isEmpty() && sharedEntries == 0 ? 2 : 0);
     }
 
+    // ---- shared collections (docs/EUSAFE_FORMAT.md §18, §19) ---------------------
+
+    static int sharedEntries = 0;
+    static final byte[] SHARE_SALT = "eusafe-share v1".getBytes(StandardCharsets.US_ASCII);
+
+    static byte[] cat(byte[]... parts) {
+        int n = 0; for (byte[] p : parts) n += p.length;
+        byte[] out = new byte[n]; int at = 0;
+        for (byte[] p : parts) { System.arraycopy(p, 0, out, at, p.length); at += p.length; }
+        return out;
+    }
+    static byte[] ascii(String s) { return s.getBytes(StandardCharsets.US_ASCII); }
+    static byte[] unhex(String s) { byte[] b = new byte[s.length() / 2]; for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16); return b; }
+    static byte[] hmac(byte[] key, byte[] msg) throws Exception { Mac m = Mac.getInstance("HmacSHA256"); m.init(new SecretKeySpec(key, "HmacSHA256")); return m.doFinal(msg); }
+    static byte[] expand(byte[] prk, byte[] info, int len) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256"); mac.init(new SecretKeySpec(prk, "HmacSHA256"));
+        byte[] out = new byte[len], t = new byte[0];
+        int done = 0;
+        for (int counter = 1; done < len; counter++) {
+            mac.update(t); mac.update(info); mac.update((byte) counter); t = mac.doFinal();
+            int n = Math.min(t.length, len - done); System.arraycopy(t, 0, out, done, n); done += n;
+        }
+        return out;
+    }
+    /** base64url without padding, and only the one spelling of its bytes; null otherwise. */
+    static byte[] unb64u(String s) {
+        try { byte[] b = Base64.getUrlDecoder().decode(s); return Base64.getUrlEncoder().withoutPadding().encodeToString(b).equals(s) ? b : null; } catch (RuntimeException e) { return null; }
+    }
+    /** Standard base64, padded, and only the one spelling of its bytes; null otherwise. */
+    static byte[] unb64(String s) {
+        try { byte[] b = Base64.getDecoder().decode(s); return Base64.getEncoder().encodeToString(b).equals(s) ? b : null; } catch (RuntimeException e) { return null; }
+    }
+    static byte[] gcmOpen(byte[] key, byte[] nonce, byte[] aad, byte[] box, int off, int len) {
+        try {
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, nonce));
+            c.updateAAD(aad);
+            return c.doFinal(box, off, len);
+        } catch (Exception e) { return null; }
+    }
+
+    /** X25519 (RFC 7748) with the JDK's own (Java 11 and newer); null when the point is refused. */
+    static byte[] x25519(byte[] priv, byte[] pub) {
+        try {
+            java.security.KeyFactory kf = java.security.KeyFactory.getInstance("X25519");
+            java.security.PrivateKey sk = kf.generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(cat(unhex("302e020100300506032b656e04220420"), priv)));
+            java.security.PublicKey pk = kf.generatePublic(new java.security.spec.X509EncodedKeySpec(cat(unhex("302a300506032b656e032100"), pub)));
+            javax.crypto.KeyAgreement ka = javax.crypto.KeyAgreement.getInstance("X25519");
+            ka.init(sk); ka.doPhase(pk, true);
+            return ka.generateSecret();
+        } catch (Exception e) { return null; }
+    }
+
+    /** Set when this Java has no Ed25519 (older than 15): signatures are then not checked, and that is said. */
+    static boolean unsigned = false;
+
+    /** An Ed25519 signature (RFC 8032): TRUE holds, FALSE does not, null when this Java cannot check. */
+    static Boolean edVerify(byte[] pub, byte[] msg, byte[] sig) {
+        if (pub == null || pub.length != 32 || sig == null || sig.length != 64) return Boolean.FALSE;
+        try {
+            java.security.KeyFactory kf = java.security.KeyFactory.getInstance("Ed25519");
+            java.security.PublicKey pk = kf.generatePublic(new java.security.spec.X509EncodedKeySpec(cat(unhex("302a300506032b6570032100"), pub)));
+            java.security.Signature s = java.security.Signature.getInstance("Ed25519");
+            s.initVerify(pk); s.update(msg);
+            return s.verify(sig);
+        } catch (java.security.NoSuchAlgorithmException e) { unsigned = true; return null; }
+        catch (Exception e) { return Boolean.FALSE; }
+    }
+
+    static final class KeyLine {
+        String line, hash, kid; byte[] k, lineKey; Map<String, Object> body; long n; List<String> prev = new ArrayList<>(); Set<String> members = new LinkedHashSet<>();
+        List<String> names = new ArrayList<>();
+    }
+
+    /** A key line that opens with [k] and holds, or null. */
+    static KeyLine keyLine(String cid, String line, String[] p, byte[] k) throws Exception {
+        byte[] prk = hmac(SHARE_SALT, k);
+        if (!hex(expand(prk, ascii("key-id"), 8)).equals(p[2])) return null;
+        byte[] raw = unb64(p[4]);
+        if (raw == null || raw.length < 12 + 16 + 64) return null;
+        byte[] plain = gcmOpen(expand(prk, ascii("control-key"), 32), Arrays.copyOfRange(raw, 0, 12), ascii("ESK1 " + cid + " " + p[2] + " " + p[3]), raw, 12, raw.length - 12);
+        if (plain == null || plain.length < 64) return null;
+        byte[] sig = Arrays.copyOfRange(plain, 0, 64), body = Arrays.copyOfRange(plain, 64, plain.length);
+        Object parsed;
+        try { parsed = new Json(new String(body, StandardCharsets.UTF_8)).value(); } catch (RuntimeException | StackOverflowError ex) { return null; }
+        Map<String, Object> b = castMap(parsed);
+        if (b == null) return null;
+        byte[] owner = unb64u(str(b, "owner")), salt = unb64u(str(b, "salt")), csign = unb64u(str(b, "csign"));
+        if (owner == null || owner.length != 32 || salt == null || csign == null || csign.length != 32) return null;
+        // the collection's id is a hash of its owner's key: nobody else can make a key line for it
+        if (!hex(Arrays.copyOfRange(sha256(cat(ascii("eusafe-share id v1"), new byte[1], owner, salt)), 0, 16)).equals(cid)) return null;
+        if (Boolean.FALSE.equals(edVerify(owner, cat(ascii("eusafe-share key v1"), new byte[1], ascii(cid + " " + p[2] + " " + p[3]), new byte[1], body), sig))) return null;
+        if (Boolean.FALSE.equals(edVerify(csign, cat(ascii("eusafe-share outer v1"), new byte[1], ascii(p[0] + " " + p[1] + " " + p[2] + " " + p[3] + " " + p[4])), unb64(p[5])))) return null;
+        KeyLine kl = new KeyLine();
+        kl.line = line; kl.hash = hex(sha256(ascii(line))); kl.kid = p[2]; kl.k = k; kl.lineKey = expand(prk, ascii("line-key"), 32); kl.body = b; kl.n = num(b, "n");
+        if (kl.n < 1) return null;
+        if (b.get("prev") instanceof List) for (Object o : (List<?>) b.get("prev")) kl.prev.add(String.valueOf(o));
+        for (Map<String, Object> m : maps(b.get("members"))) { if (!kl.members.add(str(m, "e"))) return null; kl.names.add(str(m, "name").isEmpty() ? "(no name)" : str(m, "name")); }
+        if (kl.members.isEmpty() || kl.members.size() > 64 || !kl.members.contains(str(b, "owner"))) return null;
+        return kl;
+    }
+
+    static void printShared(PrintStream out, Path shared, byte[] xPriv, Map<String, List<Map<String, Object>>> vaultEntries, boolean history) throws Exception {
+        if (!Files.isDirectory(shared)) return;
+        byte[] base = new byte[32]; base[0] = 9;
+        byte[] xPub = x25519(xPriv, base);
+        List<Path> dirs = new ArrayList<>();
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(shared)) { for (Path d : ds) if (Files.isDirectory(d) && isId(d.getFileName().toString())) dirs.add(d); }
+        Collections.sort(dirs);
+        List<String> closedToMe = new ArrayList<>();
+        for (Path d : dirs) {
+            String cid = d.getFileName().toString();
+            Set<String> lines = new LinkedHashSet<>();
+            List<Path> fs = new ArrayList<>();
+            try (DirectoryStream<Path> ds = Files.newDirectoryStream(d)) { for (Path f : ds) { String n = f.getFileName().toString(); if (Files.isRegularFile(f) && !n.startsWith(".") && n.contains(".eushare")) fs.add(f); } }
+            Collections.sort(fs);
+            for (Path f : fs) {
+                try { for (String l : new String(Files.readAllBytes(f), StandardCharsets.UTF_8).split("\\r?\\n", -1)) { String t = l.trim(); if (t.startsWith("\uFEFF")) t = t.substring(1).trim(); if (!t.isEmpty() && !t.startsWith("eusafe-share ")) lines.add(t); } }
+                catch (IOException ex) { System.err.println("Could not read " + f + " (" + ex.getMessage() + "); going on without it."); }
+            }
+            // ---- the keys: those handed to these words, then those every opened key line carries of earlier ones
+            Map<String, byte[]> ks = new HashMap<>();
+            Map<String, KeyLine> valid = new LinkedHashMap<>();
+            List<String[]> keyLines = new ArrayList<>(), entryLines = new ArrayList<>();
+            Map<String[], String> text = new IdentityHashMap<>();
+            int refused = 0, later = 0;
+            for (String l : lines) {
+                String[] p = l.split(" ");
+                if (p[0].equals("ESK1") && p.length == 6 && p[1].equals(cid)) { keyLines.add(p); text.put(p, l); }
+                else if (p[0].equals("ESL1") && p.length == 4 && p[1].equals(cid)) { entryLines.add(p); text.put(p, l); }
+                else if (p[0].matches("ES[KL][0-9]+")) later++;
+                else refused++;
+            }
+            if (xPub != null) for (String[] p : keyLines) {
+                byte[] handed = unb64(p[3]);
+                if (handed == null || handed.length < 32 + 68 || (handed.length - 32) % 68 != 0) continue;
+                byte[] eph = Arrays.copyOfRange(handed, 0, 32);
+                byte[] s = x25519(xPriv, eph);
+                if (s == null) continue;
+                boolean zero = true; for (byte x : s) if (x != 0) zero = false;
+                if (zero) continue;
+                byte[] okm = expand(hmac(SHARE_SALT, s), cat(ascii("handed"), unhex(cid), eph, xPub), 40);
+                for (int at = 32; at + 68 <= handed.length; at += 68) {
+                    if (!Arrays.equals(Arrays.copyOfRange(handed, at, at + 8), Arrays.copyOfRange(okm, 32, 40))) continue;
+                    byte[] k = gcmOpen(Arrays.copyOfRange(okm, 0, 32), Arrays.copyOfRange(handed, at + 8, at + 20), ascii("ESK1 " + cid + " " + p[2]), handed, at + 20, 48);
+                    if (k != null && k.length == 32) ks.put(p[2], k);
+                }
+            }
+            for (boolean more = true; more; ) {
+                more = false;
+                for (String[] p : keyLines) {
+                    String l = text.get(p);
+                    byte[] k = ks.get(p[2]);
+                    if (k == null || valid.values().stream().anyMatch(v -> v.line.equals(l))) continue;
+                    KeyLine kl = keyLine(cid, l, p, k);
+                    if (kl == null) { ks.remove(p[2]); continue; }
+                    valid.put(kl.hash, kl); more = true;
+                    Map<String, Object> old = castMap(kl.body.get("old"));
+                    if (old != null) for (Map.Entry<String, Object> e : old.entrySet()) { byte[] ok = unb64u(String.valueOf(e.getValue())); if (ok != null && ok.length == 32 && !ks.containsKey(e.getKey())) ks.put(e.getKey(), ok); }
+                }
+            }
+            if (valid.isEmpty()) { closedToMe.add(cid + ": " + lines.size() + " line(s), no key of it was handed to these words"); continue; }
+            // ---- what the collection is now: the newest key line no other names
+            Set<String> named = new HashSet<>();
+            for (KeyLine kl : valid.values()) named.addAll(kl.prev);
+            KeyLine tip = null; int heads = 0;
+            for (KeyLine kl : valid.values()) if (!named.contains(kl.hash)) { heads++; if (tip == null || kl.n > tip.n || (kl.n == tip.n && kl.hash.compareTo(tip.hash) > 0)) tip = kl; }
+            if (tip == null) { closedToMe.add(cid + ": its key lines name each other in a circle; not read"); continue; }
+            Map<String, KeyLine> byKid = new HashMap<>();
+            for (KeyLine kl : valid.values()) byKid.put(kl.kid, kl);
+            int notForMe = 0;
+            for (String[] p : keyLines) { String l = text.get(p); if (valid.values().stream().noneMatch(v -> v.line.equals(l))) notForMe++; }
+            // ---- the entry lines: opened, signed by a member of the key they were written under
+            List<Map<String, Object>> opened = new ArrayList<>();
+            Map<String, Map<String, Object>> byHash = new HashMap<>();
+            for (String[] p : entryLines) {
+                String l = text.get(p);
+                KeyLine kl = byKid.get(p[2]);
+                byte[] raw = kl == null ? null : unb64(p[3]);
+                if (raw == null || raw.length < 12 + 16 + 64) { refused++; continue; }
+                byte[] plain = gcmOpen(kl.lineKey, Arrays.copyOfRange(raw, 0, 12), ascii("ESL1 " + cid + " " + p[2]), raw, 12, raw.length - 12);
+                if (plain == null || plain.length < 64) { refused++; continue; }
+                byte[] json = Arrays.copyOfRange(plain, 64, plain.length);
+                Object parsed;
+                try { parsed = new Json(new String(json, StandardCharsets.UTF_8)).value(); } catch (RuntimeException | StackOverflowError ex) { refused++; continue; }
+                Map<String, Object> v = castMap(parsed);
+                if (v == null || str(v, "uid").trim().isEmpty() || str(v, "dev").trim().isEmpty() || !(v.get("seq") instanceof Number) || num(v, "seq") < 0 || num(v, "at") <= 0) { refused++; continue; }
+                String by = str(v, "by");
+                if (!kl.members.contains(by)) { refused++; continue; }
+                if (Boolean.FALSE.equals(edVerify(unb64u(by), cat(ascii("eusafe-share line v1"), new byte[1], ascii(cid + " " + p[2]), new byte[1], json), Arrays.copyOfRange(plain, 0, 64)))) { refused++; continue; }
+                v.put(LINE, l); v.put(GEN, kl.n); v.put(HASH, hex(sha256(ascii(l))));
+                opened.add(v); byHash.put((String) v.get(HASH), v);
+            }
+            // ---- someone removed: of theirs, only the lines the owner had seen (and those before them) count
+            List<Map<String, Object>> closed = new ArrayList<>();
+            for (KeyLine kl : valid.values()) closed.addAll(maps(kl.body.get("closed")));
+            Map<String, List<Map<String, Object>>> versions = new LinkedHashMap<>();
+            for (Map<String, Object> v : opened) {
+                boolean counts = true;
+                for (Map<String, Object> c : closed) {
+                    if (!str(c, "e").equals(str(v, "by")) || num(c, "until") < num(v, GEN)) continue;
+                    Map<String, Object> hs = castMap(c.get("heads"));
+                    Object mine = hs == null ? null : hs.get(str(v, "dev"));
+                    boolean reached = false;
+                    if (mine instanceof List) for (Object h : (List<?>) mine) {
+                        String cur = String.valueOf(h);
+                        for (int guard = 0; !cur.isEmpty() && guard < 1_000_000; guard++) {
+                            if (cur.equals(v.get(HASH))) { reached = true; break; }
+                            Map<String, Object> at = byHash.get(cur);
+                            if (at == null || !str(at, "by").equals(str(v, "by")) || !str(at, "dev").equals(str(v, "dev"))) break;
+                            cur = str(at, "prev");
+                        }
+                        if (reached) break;
+                    }
+                    if (!reached) { counts = false; break; }
+                }
+                if (!counts) { refused++; continue; }
+                String id = str(v, "uid") + "/" + str(v, "dev") + "/" + num(v, "seq");
+                List<Map<String, Object>> known = versions.computeIfAbsent(id, k -> new ArrayList<>());
+                boolean done = false;
+                for (int k = 0; k < known.size() && !done; k++) {
+                    Map<String, Object> o = known.get(k);
+                    if (sameContent(o, v)) { if (((String) v.get(LINE)).compareTo((String) o.get(LINE)) < 0) known.set(k, v); done = true; }
+                }
+                if (!done) known.add(v);
+            }
+            Map<String, List<Map<String, Object>>> byUid = new TreeMap<>();
+            for (List<Map<String, Object>> vs : versions.values()) for (Map<String, Object> v : vs) byUid.computeIfAbsent(str(v, "uid"), k -> new ArrayList<>()).add(v);
+            Comparator<Map<String, Object>> order = Comparator.comparingLong((Map<String, Object> v) -> num(v, "at")).thenComparing(v -> str(v, "dev")).thenComparingLong(v -> num(v, "seq")).thenComparing(v -> str(v, LINE));
+            List<List<Map<String, Object>>> live = new ArrayList<>(), deleted = new ArrayList<>();
+            for (List<Map<String, Object>> h : byUid.values()) { h.sort(order); (Boolean.TRUE.equals(h.get(h.size() - 1).get("deleted")) ? deleted : live).add(h); }
+            Comparator<List<Map<String, Object>>> byTitle = Comparator.comparing(h -> str(h.get(h.size() - 1), "title").toLowerCase());
+            live.sort(byTitle); deleted.sort(byTitle);
+            sharedEntries += live.size() + deleted.size();
+            // what this vault's owner said of it (its "share" entry in the vault): joined, declined, left, or nothing yet
+            List<Map<String, Object>> rec = vaultEntries.get("share-" + cid);
+            String said = "";
+            if (rec != null && !Boolean.TRUE.equals(rec.get(rec.size() - 1).get("deleted"))) for (Map<String, Object> f : maps(rec.get(rec.size() - 1).get("fields"))) if (str(f, "name").equals("State")) said = str(f, "value");
+            String ownerName = "";
+            { int i = 0; for (String e : tip.members) { if (e.equals(str(tip.body, "owner"))) ownerName = tip.names.get(i); i++; } }
+            out.println("=== Shared collection: " + seen(str(tip.body, "name").isEmpty() ? "(no name)" : str(tip.body, "name")) + "   [" + cid + "] ===");
+            out.println("  made by " + seen(ownerName) + "; in it: " + seen(String.join(", ", tip.names)));
+            out.println("  " + live.size() + " entr" + (live.size() == 1 ? "y" : "ies") + ", " + deleted.size() + " deleted" +
+                (said.isEmpty() ? "; not answered in this vault (never joined)" : "; in this vault: " + said));
+            if (notForMe > 0) out.println("  " + notForMe + " key line(s) here were not handed to these words: a newer key you were not given (you were removed), or lines that are not the owner's. What is below is what these words open.");
+            if (heads > 1) out.println("  Its owner changed it on two devices apart and had not joined the two yet: the newer is shown.");
+            if (later > 0) out.println("  " + later + " line(s) are of a later eusafe's format and were not read.");
+            if (refused > 0) out.println("  " + refused + " line(s) were not taken: damaged, not signed by a member, or written by someone after they were removed.");
+            out.println();
+            for (List<Map<String, Object>> h : live) { print(out, h, history); by(out, h, tip, valid); }
+            if (!deleted.isEmpty()) {
+                out.println("  --- deleted in this collection (the last version before deletion is shown) ---");
+                out.println();
+                for (List<Map<String, Object>> h : deleted) { print(out, h, true); by(out, h, tip, valid); }
+            }
+        }
+        if (!closedToMe.isEmpty()) {
+            out.println("=== Shared collections these words do not open ===");
+            for (String c : closedToMe) out.println("  " + c);
+            out.println("  (Each is sealed for its members only. If one should be yours, its owner has not added you, or added a different code.)");
+            out.println();
+        }
+        if (unsigned) {
+            out.println("=== NOT CHECKED: who wrote what in the shared collections ===");
+            out.println("  This Java is older than 15 and has no Ed25519. Every line above was opened with a key only the members hold,");
+            out.println("  but a member could have written a line in another member's name, and a removed member's later lines may be shown.");
+            out.println("  Run this program with Java 15 or newer to have every signature checked.");
+            out.println();
+        }
+    }
+
+    /** Who wrote the version shown, by the name the collection gives them. */
+    static void by(PrintStream out, List<Map<String, Object>> h, KeyLine tip, Map<String, KeyLine> valid) {
+        String by = str(h.get(h.size() - 1), "by"), name = "";
+        for (KeyLine kl : valid.values()) { int i = 0; for (String e : kl.members) { if (e.equals(by) && name.isEmpty()) name = kl.names.get(i); i++; } }
+        out.println("  (last written by " + seen(name.isEmpty() ? "a member" : name) + ")");
+        out.println();
+    }
+
+    static final String GEN = "\u0000gen", HASH = "\u0000hash";
+
     static final Set<String> KNOWN = new HashSet<>(Arrays.asList("v", "uid", "dev", "seq", "at", "kind", "deleted", "title", "user",
-        "password", "urls", "notes", "totp", "fields", "fav", "tags", "archived", "files", "nofiles", "erased", "passkeys", "nopasskeys", LINE));
+        "password", "urls", "notes", "totp", "fields", "fav", "tags", "archived", "files", "nofiles", "erased", "passkeys", "nopasskeys", LINE,
+        "by", "prev", "\u0000gen", "\u0000hash"));
 
     // ---- files kept with entries ----------------------------------------------
 
@@ -471,8 +773,9 @@ public class Recover {
         String name = str(r, "name").isEmpty() ? "file" : str(r, "name");
         long size = r.get("size") instanceof Number ? num(r, "size") : -1;
         Path blob = blobs.resolve(str(r, "id") + ".eufile");
+        final List<Path> pieces = Files.isRegularFile(blob) ? Collections.singletonList(blob) : piecesOf(blob);
         String state;
-        if (!Files.isRegularFile(blob)) { filesMissing++; state = "NOT in this folder (its sealed file " + blob.getFileName() + " is missing: it never arrived here, or was lost)"; }
+        if (pieces.isEmpty()) { filesMissing++; state = "NOT in this folder (its sealed file " + blob.getFileName() + " is missing: it never arrived here, or was lost)"; }
         else if (outDir == null) state = "in the folder";
         else {
             Path dir = child(outDir, safeName(title, "untitled"));
@@ -485,7 +788,7 @@ public class Recover {
                 n = target.getFileName().toString();
                 for (int k = 2; Files.exists(target); k++) { int dot = n.lastIndexOf('.'); target = dir.resolve(dot > 0 ? n.substring(0, dot) + " (" + k + ")" + n.substring(dot) : n + " (" + k + ")"); }
                 part = dir.resolve("." + target.getFileName() + ".part");
-                try (InputStream in = new BufferedInputStream(Files.newInputStream(blob), 1 << 16); OutputStream o = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
+                try (InputStream in = new BufferedInputStream(joined(pieces), 1 << 16); OutputStream o = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
                     try { Files.setPosixFilePermissions(part, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")); } catch (UnsupportedOperationException | IOException ex) { /* a disk without such permissions */ }
                     openBlob(r, in, o);
                 }
@@ -502,6 +805,26 @@ public class Recover {
     }
 
     static final class BadBlob extends Exception { BadBlob(String m) { super(m); } }
+
+    /** A kept file in a vault eusync carries: <id>.eufile.0001, .0002, … in order (none, or all empty: not here, or erased). */
+    static List<Path> piecesOf(Path blob) {
+        List<Path> out = new ArrayList<>();
+        long bytes = 0;
+        try {
+            for (int i = 1; ; i++) {
+                Path p = blob.resolveSibling(blob.getFileName() + "." + String.format("%04d", i));
+                if (!Files.isRegularFile(p)) break;
+                out.add(p); bytes += Files.size(p);
+            }
+        } catch (IOException e) { return new ArrayList<>(); }
+        return bytes == 0 ? new ArrayList<>() : out;
+    }
+
+    static InputStream joined(List<Path> pieces) throws IOException {
+        List<InputStream> ins = new ArrayList<>();
+        for (Path p : pieces) ins.add(Files.newInputStream(p));
+        return new SequenceInputStream(Collections.enumeration(ins));
+    }
 
     static int readFully(InputStream in, byte[] b, int off, int len) throws IOException {
         int n = 0;

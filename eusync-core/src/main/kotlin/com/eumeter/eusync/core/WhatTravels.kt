@@ -65,10 +65,11 @@ object WhatTravels {
             "euweather › Settings › Your other devices › Carry places with eusync"),
         Item("eusafe.backups", EuApps.EUSAFE, "Sealed backups of the apps you choose (eusync can't open them)", Way.CARRIED,
             "eusafe › Settings › Protect › Carry with eusync"),
+        Item("eusafe.vault", EuApps.EUSAFE, "Your vault, locked, and what you share from it (eusync can't open it)", Way.CARRIED,
+            "eusafe › Settings › Recovery › Keep it with eusync"),
 
         // ── Not yet ────────────────────────────────────────────────────
         Item("eumessages.threads", EuApps.EUMESSAGES, "Your chats and answer-later list: waits until eusafe can seal them", Way.NOT_YET, null),
-        Item("eusafe.vault", EuApps.EUSAFE, "The vault itself, ready on a new device", Way.NOT_YET, null),
         Item("eufiles.marks", EuApps.EUFILES, "Bookmarks, starred files and the list of linked folders", Way.NOT_YET, null),
         Item("eumaps.places", EuApps.EUMAPS, "Saved places", Way.NOT_YET, null),
         Item("family.common", EuApps.EUSYNC, "One device name and one look for every app", Way.NOT_YET, null),

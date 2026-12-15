@@ -92,8 +92,19 @@ interface LockPlatform {
      * never deleted) so a new or recovered vault starts clean.
      */
     fun setAsideLocal()
-    /** The chosen synced folder's eusafe/ folder, or null if it can't be reached now. */
+    /**
+     * The chosen synced folder's eusafe/ folder, or null if it can't be reached now. The ref [EUSYNC_REF] is no
+     * folder of the person's: it is eusafe's own carry folder, which eusync takes to their other devices
+     * (docs/EUSAFE.md §14.11), as a [com.eumeter.keys.core.CarryFolder].
+     */
     fun openFolder(ref: String): VaultFolder?
+
+    /**
+     * True when eusync is on this device: then "Keep it with eusync" is the plain way to keep the vault somewhere
+     * else too, and a folder of the person's choosing is behind More. eusafe itself still has no internet: it
+     * writes locked files into its own carry folder, and eusync, which cannot open them, carries them.
+     */
+    val eusyncHere: Boolean get() = false
 
     /** Wrap the phrase's bytes for quick unlock; null if cancelled or impossible. */
     suspend fun enrolQuick(entropy: ByteArray, deviceId: String, secret: CharArray?): JSONObject?
@@ -840,7 +851,7 @@ class LockModel(
         if (!isFresh()) { fail("Unlock again to export."); return null }
         // a site's password settings hold nothing to export as a row; a made password does (a site may have it).
         // Every kind is a row, archived ones too (marked so in eusafe's own column).
-        return com.eumeter.keys.core.Export.csv(vault.live.filter { it.current.kind != EntryVersion.KIND_SITE && it.current.kind != com.eumeter.keys.core.Breach.KIND }.map { it.current }).toByteArray(Charsets.UTF_8)
+        return com.eumeter.keys.core.Export.csv(vault.live.filter { it.current.kind != EntryVersion.KIND_SITE && it.current.kind != com.eumeter.keys.core.Breach.KIND && !com.eumeter.keys.core.Sharing.inner(it.current.kind) }.map { it.current }).toByteArray(Charsets.UTF_8)
     }
 
     /** Everything, sealed with [passphrase] (wiped here). The same rule as [exportCsv]. */
@@ -1044,7 +1055,50 @@ class LockModel(
         platform.saveDevice(updated); record = updated
         session = s
         adopt(s)
-        notice = "A copy of your vault is now kept in $label."
+        notice = if (ref == EUSYNC_REF) "A locked copy of your vault is now kept with eusync. It goes to your other devices the next time eusync syncs." else "A copy of your vault is now kept in $label."
+    }
+
+    /** The vault kept with eusync ([LockPlatform.eusyncHere]): the same change as any folder, in its own words. */
+    fun keepWithEusync() = changeFolder(EUSYNC_REF, EUSYNC_LABEL)
+    val withEusync: Boolean get() = record?.folderRef == EUSYNC_REF
+
+    // ---- sharing (docs/EUSAFE.md §14.11) ------------------------------------
+
+    /** This person's own code (what the QR picture holds), their ten check words and the name they give themselves. */
+    fun myCode(): String = session?.myCode().orEmpty()
+    fun myWords(): List<String> = session?.me?.words.orEmpty()
+    fun myName(): String = session?.myName.orEmpty()
+    fun myKey(): String = session?.me?.eKey.orEmpty()
+    /** The people kept, the most recently added first (never by name). */
+    fun people(): List<Pair<com.eumeter.keys.core.EntryHistory, com.eumeter.keys.core.Person>> = session?.people().orEmpty().sortedByDescending { it.first.versions.first().at }
+    fun checkedHow(h: com.eumeter.keys.core.EntryHistory): Pair<String, Long> = session?.checkedHow(h) ?: ("" to 0L)
+    /** The name this vault's owner knows a member by: their own name for them, else what the member calls themselves, else three of their words. */
+    fun nameOf(p: com.eumeter.keys.core.Person): String =
+        if (p.eKey == myKey()) "You" else people().firstOrNull { it.second.eKey == p.eKey }?.first?.current?.title?.takeIf { it.isNotBlank() } ?: p.name.ifBlank { p.words.take(3).joinToString(" ") }
+
+    /** A collection's lines as a file to hand over (sealed: only its members open it). */
+    fun exportShare(cid: String): ByteArray? = try { session?.exportShare(cid)?.toByteArray(Charsets.UTF_8) } catch (e: Exception) { fail("Not made: ${e.message}."); null }
+
+    /** Take a hand-over file in. [then] gets the collection's id. */
+    fun importShare(open: () -> java.io.InputStream, then: (String) -> Unit = {}) = work {
+        val s = session ?: return@work
+        val text = open().use { it.readNBytes(64 * 1024 * 1024 + 1) }.toString(Charsets.UTF_8)
+        val (cid, n) = try { s.importShare(text) } catch (e: IllegalArgumentException) { fail(e.message ?: "That is not a shared collection's file."); return@work } finally { adopt(s) }
+        val v = s.shares.views[cid]
+        notice = when {
+            v?.tip == null -> "Taken in, but nothing in it was sealed for you. Whoever made it has to add you first: send them your code."
+            n == 0 -> "Nothing new in that file: you have all of it."
+            else -> "Taken in: \u201c${v.name}\u201d."
+        }
+        withContext(Dispatchers.Main) { then(cid) }
+    }
+
+    /** A sealed page for someone without eusafe ([com.eumeter.keys.core.Outsider]): the same check as an export, since it takes passwords out. */
+    fun sealedPage(uids: List<String>, note: String, until: Long?): com.eumeter.keys.core.Outsider.Made? {
+        if (!isFresh()) { fail("Unlock again to make a sealed page."); return null }
+        val entries = uids.mapNotNull { vault.entry(it)?.takeIf { h -> !h.deleted }?.current }
+        return try { com.eumeter.keys.core.Outsider.make(entries, note, myName(), until, clock(), java.security.SecureRandom()) }
+        catch (e: Exception) { fail("Not made: ${e.message}"); null }
     }
 
     /** Filling in other apps was offered on home and answered (taken or not): not offered there again. */
@@ -1492,6 +1546,9 @@ class LockModel(
     }
 
     companion object {
+        /** The vault's folder when eusync carries it: eusafe's own carry folder ([LockPlatform.openFolder]). */
+        const val EUSYNC_REF = "eusync:"
+        const val EUSYNC_LABEL = "eusync"
         const val HIDDEN_GRACE_MS = 30_000L
         /** How long one fingerprint stands for showing and copying passwords. */
         const val CONFIRM_MS = 30_000L

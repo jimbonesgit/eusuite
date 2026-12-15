@@ -492,6 +492,26 @@ cannot hold become `_`. Nothing in the vault's folder is ever written. To a
 file or a pipe it writes UTF-8; in a terminal that cannot show a letter it
 says so. A login's passkeys (§17) are printed with it: site, account,
 credential id, user handle and the private key, those taken off marked.
+
+Shared collections (§19): from the same words it derives the X25519 key of
+§18.1 (the JDK's own, Java 11 or newer), and for every `shared/<cid>/`
+beside `vault/` it finds its slot in each key line, opens the keys and those
+they carry in `old`, and reads the collection by §19.5: name, who made it,
+who is in it, what this vault said of it (joined, declined, left, never
+answered), every entry as above with who wrote its newest version, deleted
+ones with their last content. It says how many lines were not taken, that a
+newer key was not handed to these words (the person was removed), and it
+names every collection none of whose keys these words were handed. Ed25519
+signatures (the owner's on key lines, the collection's on their outside, the
+writer's on entry lines) are checked with the JDK's own where it has them
+(Java 15 or newer); on an older Java it prints, under its own heading, that
+who wrote what was NOT checked. It does not read a hand-over file by itself
+(put it in `shared/<cid>/` under any name ending `.eushare`) nor a sealed
+page (§20 is enough to open one with its twelve words).
+
+A vault kept with eusync (§21) is read from the carry folder as it lies:
+every file with `.eulock` in its name, and a kept file from its pieces
+`.0001`, `.0002`, … when the whole file is not there.
 `RecoverToolTest`, `RecoveryRealTest`, `FilesRecoveryTest`,
 `FixturesTest`, and `CrashSafetyTest` (the folder as each crash left it).
 
@@ -608,8 +628,21 @@ a known browser hands eusafe a hash to sign whose text eusafe never sees;
 and an app is believed about nothing, but eusafe cannot check that it belongs
 to the site it names. None of the phone's passkey code has run.
 
-**Not built:** a second factor for the vault itself, sharing. (Passkeys and
-the check against known breaches were built on 2026-12-15: §17, §16.) No one outside has reviewed any
+**Sharing (§18 to §21), as built 2026-12-15.** The person's keys come from
+the 24 words and cannot be changed without a new vault; whoever has the
+words signs as the person. A removed member keeps what they saw, and a
+device that has not yet learned of a removal goes on sealing under the old
+key. Nothing says a collection's lines are all of them: whoever carries the
+files can hold back the newest, a removal included. Only the owner changes
+who is in a collection. Lines are not padded, and a key line grows with the
+members and the earlier keys. Ed25519 is checked by Bouncy Castle in eusafe
+and by the JDK in Recover.java (Java 15 or newer; older: not checked, and
+said): the two agree on every signature eusafe makes; on malformed ones
+(a non-canonical point) they have not been compared. Between two people a
+collection travels as a file; the eusync room of §21 is not built.
+
+**Not built:** a second factor for the vault itself. (Passkeys, the check
+against known breaches and sharing were built on 2026-12-15: §17, §16, §18.) No one outside has reviewed any
 of this.
 
 ## 14. Weaknesses, ranked, with the change recommended
@@ -644,9 +677,10 @@ has since been done.
 5. **Android: browsers known by package name only** (§11). Change: pin each
    listed browser's signing certificate; a package of that name signed by
    someone else is then an app, not a browser.
-6. **One key for everything, for ever** (§13). Change, with sharing: a key
+6. **One key for everything, for ever** (§13). Change: a key
    per vault generation, wrapped per device, so a device can be shut out and
-   the key changed. A large design; belongs with sharing.
+   the key changed. A large design. Sharing (§19) has this for a COLLECTION
+   (a new key at every change of members); the vault itself still has not.
 7. **Secrets as strings in memory while open** (§13). Change: keep sealed
    lines in memory and open an entry only when shown or filled; char arrays
    wiped after. Worth doing where it is cheap; no JVM program can promise it.
@@ -1421,7 +1455,8 @@ eusync joins two copies of a `.eulock` or `.eushare` file that differ by
 taking every line of both (`MirrorSync`, carry mode), never by keeping a
 second copy.
 
-Between two people (docs/EUSAFE.md §14.11): a collection that is carried
+Between two people (docs/EUSAFE.md §14.11): DESIGNED, NOT BUILT in eusync
+(the core takes such a folder: `ShareDirs`). A collection that is carried
 through a shared room of eusync's is also written, by each member's eusafe,
 to `carry/with/<the room's key on that device>/<cid>/` in the same shape,
 and eusync carries that to `eusuite/eulock/<cid>/` in the room's own

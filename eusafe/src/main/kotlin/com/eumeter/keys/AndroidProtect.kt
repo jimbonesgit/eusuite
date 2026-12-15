@@ -59,7 +59,7 @@ class AndroidProtect(context: Context) : ProtectPlatform {
 
     override fun carryStore(): BackupStore = DirStore(File(EuCarry.root(ctx), BackupLayout.DIR).also { it.mkdirs() }, "eusync")
 
-    override fun setCarry(on: Boolean) = EuCarry.setEnabled(ctx, on)
+    override fun setCarry(on: Boolean) = CarryWants.set(ctx, CarryWants.PROTECT, on)
 
     override fun folderStore(ref: String): BackupStore? = runCatching {
         val tree = Uri.parse(ref)

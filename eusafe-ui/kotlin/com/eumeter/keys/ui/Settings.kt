@@ -142,6 +142,11 @@ fun SettingsScreen(
                     }
                 }
             }
+            com.eumeter.look.EuSettingAnchor("Sharing") {
+                val offered = model.vault.offered.size
+                NavRow("Sharing", "With people who have eusafe, and a sealed page for someone who has not",
+                    if (offered > 0) counted(offered, "collection is", "collections are") + " shared with you and not answered" else null) { go(Route.Sharing()) }
+            }
             com.eumeter.look.EuSettingAnchor("Password health") {
                 NavRow("Password health", "Reused, weak and long-unchanged passwords, worked out on this ${p.deviceWord}") {
                     model.launch { if (model.confirmSecret()) go(Route.Health(fromHome = false)) }
@@ -217,6 +222,7 @@ object SettingsWords {
             ),
             GROUP_VAULT to listOf(
                 s("About this vault", "entries deleted archived saved versions name device files"),
+                s("Sharing", "share shared people person collection family send give code words sealed page without eusafe"),
                 s("Password health", "reused weak old strength duplicate same password check"),
                 s("Known-breach check", "breach breached leaked leak pwned hacked exposed known haveibeenpwned internet eubrowser"),
                 s("Remembered per site", "suggested password length symbols site settings forget generator"),
@@ -392,15 +398,28 @@ fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
     Section("The backup folder")
     Hint(when (val s = model.folderStatus) {
         VaultSession.FolderStatus.NotChosen -> "None yet: your vault is only on this ${p.deviceWord}. If it is lost, the 24 words have nothing to open."
-        is VaultSession.FolderStatus.Ok -> "${r.folderLabel}, up to date. eusafe keeps a locked copy there; whatever syncs or carries that folder carries it."
+        is VaultSession.FolderStatus.Ok -> if (model.withEusync) "Kept with eusync, which takes a locked copy to your other devices when it syncs. eusync cannot open it; your 24 words do."
+            else "${r.folderLabel}, up to date. eusafe keeps a locked copy there; whatever syncs or carries that folder carries it."
         is VaultSession.FolderStatus.Unavailable -> "${r.folderLabel} can't be reached (${s.reason}). Changes wait on this ${p.deviceWord}."
         is VaultSession.FolderStatus.OtherVault -> "${r.folderLabel} holds a different vault. Nothing is written there; choose another folder."
         is VaultSession.FolderStatus.Newer -> "${r.folderLabel} was written by a newer eusafe. Update eusafe to change it."
     })
-    if (r.folderRef.isEmpty()) FilledTonalButton(onClick = { go(Route.Backup()) }, modifier = Modifier.fillMaxWidth()) { Label("Set up a backup folder") }
+    if (r.folderRef.isEmpty()) FilledTonalButton(onClick = { go(Route.Backup()) }, modifier = Modifier.fillMaxWidth()) { Label(if (p.eusyncHere) "Keep a copy outside this ${p.deviceWord}" else "Set up a backup folder") }
+    else if (model.withEusync) Fold("More", "A folder you choose instead") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Hint("The copy is kept in one place: with eusync, or in a folder you choose. Choosing a folder here moves it there, and eusync then stops bringing its copy up to date (what it already took stays where it is).")
+            p.FolderButton("Move to a folder you choose", "", weighty = true) { ref, label -> model.changeFolder(ref, label) }
+        }
+    }
     else {
         p.FolderButton("Move to another folder", r.folderRef, weighty = true) { ref, label -> model.changeFolder(ref, label) }
         Hint("Everything this ${p.deviceWord} holds is copied into the new folder. The old folder is left as it is.")
+        if (p.eusyncHere) Fold("More", "Keep it with eusync instead") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint("eusync can take the locked copy to your other devices itself, with no folder to choose. The copy is kept in one place: moving it to eusync leaves this folder as it is, no longer brought up to date.")
+                WeighedButton(true, onClick = { model.keepWithEusync() }, modifier = Modifier.fillMaxWidth()) { Label("Keep it with eusync") }
+            }
+        }
     }
 
     }
