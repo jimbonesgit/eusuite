@@ -2189,11 +2189,12 @@ there).
   file fetched from the site; eusafe has no internet). So a passkey signs
   for an app only if that app made it here, or the person allowed that app,
   named with its package, for that passkey, after being told exactly this.
-- **The two browser fingerprints in the list (Chrome, Firefox) were written
-  from memory**, with no copy of the published list on this machine, and
-  are unchecked. A wrong one fails closed: that browser is refused, in
-  words. They must be compared with the published list before anyone relies
-  on them.
+- **The two browser fingerprints in the list (Chrome, Firefox)** were
+  written from memory and then, on 2026-12-15 with Jim's word, compared
+  in one fetch with Google's published list
+  (`gpm-passkeys-privileged-apps/apps.json`, 74 apps that day): both are
+  the release entries there, character for character. A browser not in
+  eusafe's list is refused, in words.
 
 #### Who can do what
 

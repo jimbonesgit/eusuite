@@ -145,9 +145,9 @@ no real site ever registered with). Yours to say:
    for people with eusafe paired, eubrowser puts its own passkey functions over the page's. A page that looks
    hard can tell, or go round it, and then only reaches Firefox's own passkey prompt. Acceptable, or leave
    desktop passkeys to Firefox until there is a better way? (Off with "No passkeys from eusafe".)
-2. On the phone, Chrome and Firefox are recognised by signature fingerprints **written from memory, not
-   checked**. Wrong ones mean passkeys do not work in that browser (not that they leak). May I check them
-   against the published list (one fetch from Google's public file)?
+2. Done 2026-12-15 (your word): the phone's two browser fingerprints (Chrome, Firefox) were compared with
+   Google's published list in one fetch and both match exactly. Only those two browsers are believed; the list
+   names 74 (Brave, Edge, Samsung, Vivaldi, DuckDuckGo, Chrome beta...). Say which others you want.
 3. A sign-in is confirmed in the browser's panel only; making a passkey also asks in eusafe's window. Ask in
    eusafe for every sign-in too?
 4. A second passkey for the same account on a site: keep both (now) or replace the older?
