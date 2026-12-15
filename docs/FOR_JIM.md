@@ -119,6 +119,16 @@ with its passwords. Yours to say:
 6. A field counts as "in view" from 8×8 px and 30 % opaque. Stricter?
 7. Phone: switch off eubrowser for Android's own address and card saving when eusafe is the autofill service?
 
+**B12. eusafe keeps files with an entry** (15 December; desktop tested but never used in a window, phone
+compiled only). A scan, a licence, a key file: sealed in the vault folder, opened with your own program from a
+private copy that goes at lock. 1Password and KeePass imports now bring their files. Yours to say:
+1. Limits: 100 MiB a file, 50 files an entry, 1 GiB a vault. Right?
+2. Sizes are padded (up to about 12 % more space) so the folder does not show exact sizes. Keep?
+3. Remove keeps the bytes and can be undone; "Erase for good" also exists. Keep both?
+4. The encrypted export includes files by default. Right?
+5. An opened copy can be edited and the edits are lost (the page says so). Make it read-only instead?
+6. On the phone the vault stays open up to two minutes while a viewer is in front. Right?
+
 **Your list of 14 December (five points), where each stands:**
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
 - eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
