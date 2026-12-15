@@ -221,7 +221,7 @@ class Page {
                 on(hostActor, 'notify::visible', () => this.lay());
         }
         on(this.hostWin, 'workspace-changed', () => this.lay());
-        on(this.hostWin, 'unmanaging', () => this.free());
+        on(this.hostWin, 'unmanaging', () => { this.why = "its host's window went"; this.free(); });
         // a window going away is never touched again: moving or showing it then can bring the desktop down
         on(this.guestWin, 'unmanaging', () => this.free(true));
         // a window just made is placed by the window manager after it is first asked to stand somewhere, and a page
@@ -274,6 +274,11 @@ class Page {
      */
     free(guestGoing = false, stay = false) {
         const guest = this.guestWin;
+        // SAID IN THE JOURNAL (2026-12-15, Jim: eumail "pops out of browser" again): a held window let go is the one
+        // thing nobody could reconstruct afterwards. One line, why; never a title (a mail's subject is the person's).
+        if (guest)
+            console.log(`eushell: ${this.key} let its window go (${this.why ?? (guestGoing ? 'the window went' : stay ? 'left where it stands' : 'asked')})`);
+        this.why = null;
         // LINGER: closed on purpose by its host (or owner): never shown again here, kept out of sight until it goes
         const linger = !guestGoing && !stay && this.ending && !!guest?.get_compositor_private();
         this.unedge();
@@ -1155,6 +1160,7 @@ class Shell {
             if (page.owner && title && page.guestWin && !window && page.guestWin.get_title() !== title) {
                 const other = this.find({pid, window: 0, title}, page);
                 if (other && other !== page.guestWin) {
+                    page.why = 'its owner named another of its windows by title';
                     page.free();
                     page.guestWin = null;
                 }
