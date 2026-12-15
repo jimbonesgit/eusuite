@@ -301,6 +301,26 @@ would also need upstream's small-screen gate lifted (a patch). Stage E4.
 
 No request was ever made to Zotero's web API while building this.
 
+### 4.3 Documents that go to and from Word with Zotero (2026-12-15)
+
+Two faults found by reading and by a round trip, patched in the layer
+(`layer.lay_citation_fields`, both trees), **not yet built**:
+
+1. **The space before the code.** The engine trims a field's code when it reads
+   a .docx and writes it back trimmed (seen with LibreOffice 26.2 too). Zotero's
+   Word plugins search for ` ADDIN ZOTERO_` with the space, so after a save here
+   a co-author's Zotero may find no citations. The export now writes the space
+   before and after, for Zotero's and Mendeley's fields only.
+2. **The address of a work.** The plugin wrote the web API's and the website's
+   links; Zotero finds a work only by `http://zotero.org/users/<number>/items/<key>`
+   (or `groups/`) and otherwise uses the copy inside the document, no longer tied
+   to the library. It now writes that address. With it, `branding.js` gives the
+   plugin the local library's own number, so the person's own citations are not
+   called unreachable.
+
+A document already saved without the spaces is mended by eureferences
+(docs/EUREFERENCES.md, "Word documents"). Not tried in Word itself.
+
 ## 5. Microsoft compatibility (Jim: "all microsoft compatibility to start")
 
 ### 5.1 Laid (2026-11-20)

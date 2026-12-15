@@ -667,7 +667,9 @@ def main(src):
          "\t\t\t\t(window as any).brandProductName || 'Collabora Online',\n"
          "\t\t\t),\n"),
     ])
-    t.patch("browser/src/control/Control.Zotero.js", [
+    # PATCH "citation fields" (2026-12-15, one engine edit and the plugin's): citations stay live for
+    # people with Zotero in Word, on Windows and Mac (docs/EUOFFICE.md §4.3).
+    layer.lay_citation_fields(t, also=[
         ("the unlink warning names euoffice",
          "\t\t\t_('Unlinking citations will prevent Collabora Online from updating citations and bibliography in this document.'),\n",
          "\t\t\t_('Unlinking citations will prevent Collabora Online from updating citations and bibliography in this document.') // euoffice\n"

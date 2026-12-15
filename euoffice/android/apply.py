@@ -647,6 +647,8 @@ def main(src):
     #     keeps its change bars in the margin, as Word's Simple Markup (docs/EUOFFICE.md §14.1).
     layer.lay_simple_markup(t)
     layer.lay_pptx_fidelity(t)
+    # 8 · citations stay live for people with Zotero in Word (2026-12-15; docs/EUOFFICE.md §4.3).
+    layer.lay_citation_fields(t)
     layer.lay_cross_pocheck(t)
     print(f"euoffice Android layer laid ({t.changed} file(s) written).")
 

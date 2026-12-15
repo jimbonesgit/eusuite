@@ -103,6 +103,57 @@ static bool lcl_EuofficeLineHasChange(const SwTextFrame& rFrame, const IDocument
 '''
 
 
+# ── Citations that Zotero in Word can find again (2026-12-15; docs/EUOFFICE.md §4.3) ──
+ENGINE_DOCX_ATTRIBUTES = "engine/sw/source/filter/ww8/docxattributeoutput.cxx"
+JS_ZOTERO = "browser/src/control/Control.Zotero.js"
+
+
+def lay_citation_fields(t, also=()):
+    """PATCH (both trees, one engine file and one script): citations stay live for people with Zotero in Word.
+
+    Zotero's Word plugins (Windows and Mac) look for a field whose code holds " ADDIN ZOTERO_", with the
+    space in front; the engine takes a field's outer spaces away when it reads a .docx. And Zotero ties a
+    citation to a work only by an address of the form http://zotero.org/users/<number>/items/<key>; the
+    plugin wrote the web API's and the website's. [also]: a tree's further edits of the same script."""
+    t.patch(ENGINE_DOCX_ATTRIBUTES, [
+        ("citations: the field's code as Zotero's Word plugins look for it",
+         '    m_pSerializer->startElementNS(XML_w, nTextToken, FSNS(XML_xml, XML_space), "preserve");\n'
+         "    m_pSerializer->writeEscaped( rCmd );\n"
+         "    m_pSerializer->endElementNS( XML_w, nTextToken );\n",
+         '    m_pSerializer->startElementNS(XML_w, nTextToken, FSNS(XML_xml, XML_space), "preserve");\n'
+         "    // euoffice: the import trims the code; Zotero in Word searches for \" ADDIN ZOTERO_\" and \" CSL_\"\n"
+         "    if (o3tl::starts_with(sCmd, u\"ADDIN ZOTERO_\") || o3tl::starts_with(sCmd, u\"ADDIN CSL_CITATION\"))\n"
+         '        m_pSerializer->writeEscaped( Concat2View(OUString::Concat(u" ") + sCmd + u" ") );\n'
+         "    else\n"
+         "        m_pSerializer->writeEscaped( rCmd );\n"
+         "    m_pSerializer->endElementNS( XML_w, nTextToken );\n"),
+    ])
+    t.patch(JS_ZOTERO, [
+        ("citations: a work's address as Zotero itself writes it",
+         "\tgetCitationJSONString: function(items) {\n",
+         "\t// euoffice: the one form by which Zotero finds the work again; null when it cannot be told\n"
+         "\tzoteroAddress: function(item) {\n"
+         "\t\tvar id = item.csljson ? String(item.csljson.id) : '';\n"
+         "\t\tvar said = id.match(/^https?:\\/\\/(?:www\\.)?zotero\\.org\\/((?:users|groups)\\/(?:local\\/)?\\w+)\\/items\\/(\\w+)$/);\n"
+         "\t\tif (said)\n"
+         "\t\t\treturn 'http://zotero.org/' + said[1] + '/items/' + said[2];\n"
+         "\t\tif (item.library && item.library.id && item.key)\n"
+         "\t\t\treturn 'http://zotero.org/' + (item.library.type === 'group' ? 'groups/' : 'users/') + item.library.id + '/items/' + item.key;\n"
+         "\t\treturn null;\n"
+         "\t},\n"
+         "\n"
+         "\tgetCitationJSONString: function(items) {\n"
+         "\t\tvar that = this;\n"),
+        ("citations: the address is written",
+         "\t\t\t\turis: Object.keys(item['links']).map(function(link) {return item['links'][link]['href'];}),\n",
+         "\t\t\t\turis: that.zoteroAddress(item) ? [that.zoteroAddress(item)]\n"
+         "\t\t\t\t\t: Object.keys(item['links']).map(function(link) {return item['links'][link]['href'];}),\n"),
+        ("citations: a body citation's note number is the number 0",
+         "\t\t\tnoteIndex: '0'\n",
+         "\t\t\tnoteIndex: 0\n"),
+    ] + list(also))
+
+
 def lay_simple_markup(t):
     """PATCH (both trees, an engine change): the hidden view of tracked changes keeps its change bars."""
     t.patch(ENGINE_FRMPAINT, [

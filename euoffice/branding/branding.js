@@ -93,6 +93,7 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
 	var LOCAL = 'http://localhost:23119/api/';
 	var SENTINEL = 'euoffice-local';        // the "key" the plugin carries while local; never sent anywhere
 	var local = false;
+	var owner = 'local';                    // whose library it is: its number once it is synced, as its works' addresses say it
 	var realFetch = window.fetch.bind(window);
 
 	function toLocal(url) {
@@ -107,8 +108,9 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
 		var url = typeof input === 'string' ? input : (input && input.url) || '';
 		if (local && url.indexOf(WEB) === 0) {
 			if (url.indexOf(WEB + 'keys/') === 0) {
-				// "whose key is this?" — the local library ("local" as Zotero's own unsynced URIs say it)
-				return Promise.resolve(new Response(JSON.stringify({ userID: 'local', username: 'local', access: { user: { library: true } } }),
+				// "whose key is this?" — the local library ("local" as Zotero's own unsynced URIs say it), so that
+				// the plugin does not call the person's own citations unreachable
+				return Promise.resolve(new Response(JSON.stringify({ userID: owner, username: 'local', access: { user: { library: true } } }),
 					{ status: 200, headers: { 'Content-Type': 'application/json' } }));
 			}
 			// no custom headers: a plain GET needs no CORS preflight (the API version rides in v=3)
@@ -126,7 +128,13 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
 	var os = document.getElementById('init-mobile-app-os-type');
 	if (os && os.value === 'QT') {
 		realFetch(LOCAL + 'users/0/items/top?limit=1&v=3')
-			.then(function (r) { local = r.ok; })
+			.then(function (r) {
+				local = r.ok;
+				if (r.ok) r.json().then(function (items) {
+					var library = items && items[0] && items[0].library;
+					if (library && library.type === 'user' && library.id) owner = String(library.id);
+				}).catch(function () { /* no number to be had: 'local' stays */ });
+			})
 			.catch(function () { local = false; });
 	}
 })();
