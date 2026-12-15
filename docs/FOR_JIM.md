@@ -152,9 +152,20 @@ no real site ever registered with). Yours to say:
    eusafe for every sign-in too?
 4. A second passkey for the same account on a site: keep both (now) or replace the older?
 
-**B15. Sharing: being built (your answers of 15 December).** Also people without eusafe; single entries and
-collections; scan or word list by your pick where equally safe; eusync as the one plain way, the chosen folder
-kept behind More. Nothing to answer until it reports.
+**B15. Sharing: built 15 December (b96f7f74, 5ff67305), never seen in a window.** Three words wanted:
+1. "Share" on an entry MOVES it into the shared collection (the original goes to Deleted with its history).
+   Move, or copy?
+2. Only a collection's owner adds and removes people; every member adds, edits and deletes entries. Fine?
+3. Between two PEOPLE a collection goes as a file handed over, again each time it changes. Live carrying
+   through an eusync shared room is designed but not built. Build it next?
+
+What is there: Sharing, Add a person (a code or its QR, ten check words), collections, Share on an entry, a
+sealed page for someone without eusafe (one file, opens offline in a browser with 12 words). "Keep it with
+eusync" is the one plain button for the vault where eusync is installed; the chosen folder is under More.
+Not in it: files and passkeys inside shared entries (refused in words). Weaknesses, plainly: removing someone
+does not take back what they saw; whoever carries the files can hold back the newest lines, a removal too; if
+a collection's owner loses vault and words, its membership is frozen. Detail: docs/EUSAFE.md §14.11.
+Ran: eusafe core 353 tests, desktop 107 (3 skipped, need a real eubrowser), eusync core 273. Phone compiled only.
 
 **B16. 1Password parity: what is still missing after sharing.** You (15 December): build the ones with the
 highest value for the effort; item 10 agreed as not for us. Order I will take after sharing: a fresh-reader
