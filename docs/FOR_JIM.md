@@ -139,6 +139,27 @@ computer, so the first real "Check now" is yours; say if it reports nonsense. Yo
 4. Re-check every 30 days. Right?
 5. The service can tell roughly how many different passwords you have. Ask for decoys too (more requests)?
 
+**B14. eusafe passkeys** (15 December; desktop run headless against a real eubrowser, phone compiled only,
+no real site ever registered with). Yours to say:
+1. **The desktop way needs your yes.** Firefox's own passkey machinery cannot be answered from our layer, so
+   for people with eusafe paired, eubrowser puts its own passkey functions over the page's. A page that looks
+   hard can tell, or go round it, and then only reaches Firefox's own passkey prompt. Acceptable, or leave
+   desktop passkeys to Firefox until there is a better way? (Off with "No passkeys from eusafe".)
+2. On the phone, Chrome and Firefox are recognised by signature fingerprints **written from memory, not
+   checked**. Wrong ones mean passkeys do not work in that browser (not that they leak). May I check them
+   against the published list (one fetch from Google's public file)?
+3. A sign-in is confirmed in the browser's panel only; making a passkey also asks in eusafe's window. Ask in
+   eusafe for every sign-in too?
+4. A second passkey for the same account on a site: keep both (now) or replace the older?
+
+**B15. Sharing: not started, I need you first.** It is the last approved piece and it changes how the vault's
+key works, so I do not want to guess its shape:
+1. Share with whom: other people with their own eusafe (family, a partner), or also someone without eusafe
+   (a one-time sealed file or link)?
+2. What is shared: single entries, or a shared collection both sides see and edit?
+3. How two people first trust each other: scanning a code in person, or comparing a short word list?
+4. Carried how: the same folder-and-sync way the vault uses, or eusync?
+
 **Your list of 14 December (five points), where each stands:**
 - A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
 - eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
