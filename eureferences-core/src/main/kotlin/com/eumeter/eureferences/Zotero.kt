@@ -55,10 +55,11 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
     override fun byKey(key: String): Work? = held.byKey(key) ?: short[key.trim().lowercase()]
     override fun byDoi(doi: String): Work? = held.byDoi(doi)
     override fun search(query: String): List<Work> = held.search(query)
+    override fun source(work: Work): Map<String, Any?>? = held.source(work)
 
     /** Reads the library again. Throws [ZoteroUnavailable] and keeps what it had when Zotero cannot be read. */
     fun refresh() {
-        held = ListLibrary(readAll(fetch))
+        held = readAll(fetch)
         short = shortKeys(held)
     }
 
@@ -76,7 +77,7 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
         fun pageAddress(start: Int, limit: Int = PAGE): String = BASE + "users/0/items/top?format=csljson&sort=dateAdded&direction=asc&limit=$limit&start=$start&v=3"
 
         /** Opens the person's Zotero and reads the library. Throws [ZoteroUnavailable] with a plain message when it cannot. */
-        fun open(fetch: ZoteroFetch = ZoteroLocal): ZoteroLibrary = ZoteroLibrary(fetch, ListLibrary(readAll(fetch)))
+        fun open(fetch: ZoteroFetch = ZoteroLocal): ZoteroLibrary = ZoteroLibrary(fetch, readAll(fetch))
 
         /** Whether Zotero would answer, without reading the library: null when it would, else why not. */
         fun unavailable(fetch: ZoteroFetch = ZoteroLocal): ZoteroUnavailable? =
@@ -95,8 +96,8 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
         }
 
         /** Every page, until the count Zotero gave in `Total-Results` is reached or, when it gave none, a page comes back short. */
-        private fun readAll(fetch: ZoteroFetch): List<Work> {
-            val out = ArrayList<Work>()
+        private fun readAll(fetch: ZoteroFetch): ListLibrary {
+            val out = ArrayList<Any?>()
             var start = 0
             for (page in 0 until MAX_PAGES) {
                 val answer = ask(fetch, pageAddress(start))
@@ -106,19 +107,23 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
                 } catch (e: Json.Bad) {
                     throw ZoteroUnavailable(ZoteroUnavailable.Why.UNEXPECTED, "Zotero's answer could not be read (${e.message}).")
                 }
-                // a note or an attachment standing alone has neither a title nor an author: not a work to cite
-                out += CslJson.works(items).filter { it.title.isNotEmpty() || it.authors.isNotEmpty() }
+                out.addAll(items)
                 if (items.isEmpty()) break
                 start += items.size
                 val total = answer.totalResults
                 if (total != null && start >= total) break
                 if (total == null && items.size < PAGE) break
             }
-            return out
+            // a note or an attachment standing alone has neither a title nor an author: not a work to cite
+            return ListLibrary.ofCsl(out) { it.title.isNotEmpty() || it.authors.isNotEmpty() }
         }
 
-        private fun shortKeys(l: ListLibrary): Map<String, Work> =
-            l.works().filter { it.key.contains("/items/") }.associateBy { it.key.substringAfterLast('/').lowercase() }
+        /** Works by Zotero's eight-letter key, whichever way the item's id gives it ([ZoteroAddress.key]). */
+        private fun shortKeys(l: ListLibrary): Map<String, Work> {
+            val out = HashMap<String, Work>()
+            for (w in l.works()) (ZoteroAddress.key(Json.text(l.source(w)?.get("id"))) ?: ZoteroAddress.key(w.key))?.let { out[it.lowercase()] = w }
+            return out
+        }
     }
 }
 

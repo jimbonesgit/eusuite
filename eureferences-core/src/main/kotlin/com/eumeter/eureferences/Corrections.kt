@@ -29,47 +29,15 @@ object Corrections {
      */
     fun propose(text: String, library: ReferenceLibrary, style: Style, numberForm: NumberForm? = null): List<Edit> {
         val form = numberForm ?: NumberForm.SQUARE
-        val report = Matcher.check(text, library)
-        val resolver = Resolver(library)
         val edits = ArrayList<Edit>()
-
-        // each entry of the list as a work of the library, when exactly one is the same work
-        val entryWork = HashMap<Int, Work?>()
-        fun libraryWork(e: RefEntry): Work? = entryWork.getOrPut(e.index) {
-            if (e.work.doi.isNotEmpty()) library.byDoi(e.work.doi)?.let { return@getOrPut it }
-            library.works().filter { Works.same(e.work, it) }.singleOrNull()
-        }
-
-        // what the citation had wrong against the work it means: said in the reason, so that a changed year is never a surprise
-        fun slip(ref: CiteRef, w: Work): String {
-            if (ref.kind != CiteKind.AUTHOR_DATE) return ""
-            val said = ArrayList<String>()
-            if (ref.year != null && w.year != null && ref.year != w.year) said += "year ${ref.year} put right to ${w.year}"
-            for ((i, cited) in ref.authors.withIndex()) {
-                val listed = w.authors.getOrNull(i)?.family ?: break
-                if (!Names.sameFamily(cited, listed) && Names.nearFamily(cited, listed)) said += "name $cited put right to $listed"
-            }
-            return said.joinToString("; ")
-        }
-
-        // each reference in the text as a work of the library, with what had to be put right to get there
-        class Found(val work: Work, val note: String)
-        val troubled = report.issues.mapNotNull { it.ref }.toSet()
-        fun find(ref: CiteRef): Found? {
-            val direct = if (ref.kind == CiteKind.NUMBERED) Resolution.None else resolver.resolve(ref)
-            val entry = report.entryOf(ref)
-            val viaEntry = entry?.let(::libraryWork)
-            // The document's own list says what was meant, unless the citation only fitted its entry loosely and
-            // fits another work of the library exactly ("Smith 2018" beside a listed Smith 2019, with both in the library).
-            if (viaEntry != null && !(ref in troubled && direct is Resolution.One && direct.exact && direct.work != viaEntry)) return Found(viaEntry, slip(ref, viaEntry))
-            return if (direct is Resolution.One) Found(direct.work, slip(ref, direct.work)) else null
-        }
+        val meant = Meant(text, library)
+        val report = meant.report
+        val found = meant.found
+        fun libraryWork(e: RefEntry): Work? = meant.libraryWork(e)
 
         // a line break inside a citation or an entry is layout, not a difference
         fun flat(s: String) = s.replace(Regex("\\s+"), " ").trim()
 
-        val found = LinkedHashMap<CiteRef, Found>()
-        for (c in report.citations) for (r in c.refs) find(r)?.let { found[r] = it }
         val cited = found.values.map { it.work }.distinct()
 
         // Numbers: a document already cited by number keeps its numbers; otherwise order of first mention.
@@ -238,4 +206,45 @@ object Corrections {
         for (e in ordered) { sb.append(text, at, e.start).append(e.newText); at = e.end }
         return sb.append(text, at, text.length).toString()
     }
+}
+
+/** What the citations and the entries of [text] mean in [library]: the half of [Corrections.propose] that only looks. */
+internal class Meant(text: String, private val library: ReferenceLibrary) {
+    val report: DocumentReport = Matcher.check(text, library)
+    private val resolver = Resolver(library)
+
+    // each entry of the list as a work of the library, when exactly one is the same work
+    private val entryWork = HashMap<Int, Work?>()
+    fun libraryWork(e: RefEntry): Work? = entryWork.getOrPut(e.index) {
+        if (e.work.doi.isNotEmpty()) library.byDoi(e.work.doi)?.let { return@getOrPut it }
+        library.works().filter { Works.same(e.work, it) }.singleOrNull()
+    }
+
+    // what the citation had wrong against the work it means: said in the reason, so that a changed year is never a surprise
+    private fun slip(ref: CiteRef, w: Work): String {
+        if (ref.kind != CiteKind.AUTHOR_DATE) return ""
+        val said = ArrayList<String>()
+        if (ref.year != null && w.year != null && ref.year != w.year) said += "year ${ref.year} put right to ${w.year}"
+        for ((i, cited) in ref.authors.withIndex()) {
+            val listed = w.authors.getOrNull(i)?.family ?: break
+            if (!Names.sameFamily(cited, listed) && Names.nearFamily(cited, listed)) said += "name $cited put right to $listed"
+        }
+        return said.joinToString("; ")
+    }
+
+    // each reference in the text as a work of the library, with what had to be put right to get there
+    class Found(val work: Work, val note: String)
+    private val troubled = report.issues.mapNotNull { it.ref }.toSet()
+    private fun find(ref: CiteRef): Found? {
+        val direct = if (ref.kind == CiteKind.NUMBERED) Resolution.None else resolver.resolve(ref)
+        val entry = report.entryOf(ref)
+        val viaEntry = entry?.let(::libraryWork)
+        // The document's own list says what was meant, unless the citation only fitted its entry loosely and
+        // fits another work of the library exactly ("Smith 2018" beside a listed Smith 2019, with both in the library).
+        if (viaEntry != null && !(ref in troubled && direct is Resolution.One && direct.exact && direct.work != viaEntry)) return Found(viaEntry, slip(ref, viaEntry))
+        return if (direct is Resolution.One) Found(direct.work, slip(ref, direct.work)) else null
+    }
+
+    /** Every reference of the text that comes to exactly one work of the library. */
+    val found: Map<CiteRef, Found> = LinkedHashMap<CiteRef, Found>().also { for (c in report.citations) for (r in c.refs) find(r)?.let { f -> it[r] = f } }
 }

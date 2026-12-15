@@ -1,13 +1,14 @@
 # eureferences — notes
 
 Status: **the core is built and unit-tested; nothing else exists**
-(2026-12-04, second round 2026-12-06). `eureferences-core` is a plain-Kotlin
+(2026-12-04, second round 2026-12-06, Word documents 2026-12-15). `eureferences-core` is a plain-Kotlin
 module with no screen: it reads citations and reference lists by rule, matches
 them both ways, holds a library (BibTeX, CSL-JSON, RIS files, or the person's
 Zotero read live), resolves loose references, writes six styles (with their
-italics marked for a host that can set them), proposes corrections, and
-writes a library back out as CSL-JSON or BibTeX. Tested only by its own unit
-tests on invented samples and hand-written fixtures (123 tests,
+italics marked for a host that can set them), proposes corrections,
+writes a library back out as CSL-JSON or BibTeX, and reads and writes the live
+citations of a Word document in Zotero's own fields ("Word documents" below). Tested only by its own unit
+tests on invented samples and hand-written fixtures (140 tests,
 `scripts/gb :eureferences-core:test`), never against a real Zotero or a real
 manuscript. Not built: any app or screen, the euoffice integration, the
 Google Docs and Word add-ons, a library store of our own. The Crossref client
@@ -76,22 +77,26 @@ app or a phone app can each take it as it is. Rules only, no AI.
 | `Format.kt` | A work as a citation and as a list entry in APA 7, Harvard, Chicago author-date, MLA 9, Vancouver, IEEE. `entry` is plain text; `entryStyled` is the same text as a `Styled` (text + the ranges in italics). `NumberForm`: a numeric style's numbers as [1], (1) or ¹. |
 | `Corrections.kt` | `propose(text, library, style, numberForm)` → a list of edits (span, old, new, reason, and the italics of the new text); `apply(text, edits)` applies exactly the edits passed in and refuses stale or overlapping ones. Nothing is ever applied by itself. |
 | `Lookup.kt` | `WorkLookup` (by DOI; by title + author + year), `Compare` (differences → proposed field corrections, taken one by one), `CrossrefLookup` for api.crossref.org. |
+| `LiveCitations.kt` | A citation as Zotero keeps it inside a document: the field's code and JSON, a work's address, the document's settings. Mendeley's is read too; EndNote's and Citavi's are recognised and never touched. |
+| `WordFile.kt` | A .docx read and changed: its live citations, the works it carries, `linked` (typed citations made live), `restyled` (another style), `mended`. |
 | `Check.kt` | The check from a terminal (`runCheck` is the same without the terminal, for tests). |
 
 ### Running the check
 
     scripts/gb :eureferences-core:jar
     java -cp eureferences-core/build/libs/eureferences-core.jar:<kotlin-stdlib.jar> \
-      com.eumeter.eureferences.CheckKt <text file> [library.bib|.json|.ris | --zotero] \
+      com.eumeter.eureferences.CheckKt <text file or .docx> [library.bib|.json|.ris | --zotero] \
       [--style=apa|harvard|chicago|mla|vancouver|ieee] \
-      [--numbers=square|round|superscript] [--entries]
+      [--numbers=square|round|superscript] [--entries] \
+      [--live=<new .docx>] [--restyle=<new .docx>]
 
 It prints the report; with a library, also the corrections it would propose
 (it never changes the file). `--entries` lists every entry as the fields it
 was read into, to see what the rules made of it. `--numbers` says how a
 numeric style sets its numbers, [1], (1) or ¹; without it, numbers already in
 the text stay as written and new ones go in square brackets. The text file is
-plain text or Markdown: reading .docx/.odt is the host's job.
+plain text, Markdown or a Word document. `--live` and `--restyle` write a
+changed copy of a Word document, never over a file that exists.
 
 **The network.** The check opens no connection of any kind, with one
 exception that has to be asked for by name: `--zotero` takes the library
@@ -161,9 +166,44 @@ all still to be seen on the first real run (`--zotero`, on Jim's word).
 Zotero's web API with the person's key (euoffice's fallback) is not wired in
 here; it would be one more `ZoteroFetch`.
 
-Still to do on the euoffice side, not here: the corrections writing Zotero's
-own fields in the document rather than plain text, so a document stays live
-for Zotero's Word and LibreOffice plugins. One connection for both.
+### Word documents: live with people who use Zotero (2026-12-15)
+
+Jim: "ensure eureferences word processing elements are compatible with
+zoteros, so i can collaborate with zotero users still", and "not only in
+collabora/linux environment but also normal windows and mac usrs". So there
+is no field of our own. A citation is written as the field Zotero writes in
+Word (`ADDIN ZOTERO_ITEM CSL_CITATION {…}`, the list as `ADDIN ZOTERO_BIBL`,
+the settings in the document's properties), after Zotero's own sources.
+
+- **Read.** Zotero's and Mendeley's citations, in the text and in notes, each
+  with the work the document carries: a co-author's works can be read and
+  restyled without their library (`WordFile.library()`).
+- **Make live** (`linked`, `--live=`). Every typed citation that comes to
+  exactly one work of the library is put into a field and reads as it did,
+  its look kept. "Tanaka (2018)" keeps the name in the sentence; the field is
+  the bracket. The reference list becomes the live list only when every entry
+  is cited, because Zotero writes it anew from the citations and would drop
+  the rest. What is not sure is left alone and named.
+- **Change the style** (`restyled`, `--restyle=`). Citations and list together,
+  in our six styles. What a person rewrote by hand is left, as Zotero does.
+- **Mend.** LibreOffice, and euoffice until its patch is built, drops the space
+  before a field's code when it saves a .docx, and Zotero in Word searches for
+  it. Every change puts those spaces back.
+- **The rest of the file** stays byte for byte. No other program need be
+  installed to open the result: it is an ordinary Word document.
+
+Checked: unit tests; two real files of Mendeley's and EndNote's read; a
+document typed in LibreOffice made live, restyled, opened and saved again by
+LibreOffice 26.2 with its text, fields and settings intact. **Not checked:
+in Word with Zotero, on Windows or Mac.** There is none here; the rules come
+from reading the plugins' source.
+
+Not done: OpenDocument (.odt) files; documents that keep their citations as
+bookmarks (refused, with what to do in Zotero); citations in notes are read
+and never restyled; a list with works added or left out by hand is left to
+Zotero. A CSL id of the shape `13514722/V5D7Z3EL` is taken as a person's own
+library; if it was a group's, Zotero does not find the work and uses the one
+in the document.
 
 ### A library of our own: what exists, what is Jim's call
 
@@ -295,5 +335,5 @@ Raised by the build:
 - In a document, "(Brandt, 2021)" is taken as the work by Brandt alone when
   the library has one, even if it also has Brandt & Tanaka 2021; typed loosely
   ("Brandt 2021") the same case gives both as candidates.
-- The check reads plain text. Reading citations out of a .docx/.odt, and
-  writing the accepted corrections back with formatting, is the euoffice side.
+- Writing accepted corrections back into an open document, with formatting, is
+  the euoffice side. (A .docx file is read and its live citations written: above.)

@@ -108,6 +108,17 @@ object Json {
      */
     fun write(value: Any?): String = StringBuilder().also { put(it, value, 0) }.append('\n').toString()
 
+    /** The same value on one line with no spaces, as a word processor's field carries it. */
+    fun line(value: Any?): String = StringBuilder().also { flat(it, value) }.toString()
+
+    private fun flat(sb: StringBuilder, v: Any?) {
+        when (v) {
+            is Map<*, *> -> { sb.append('{'); var first = true; for ((k, x) in v) { if (!first) sb.append(','); first = false; quote(sb, k.toString()); sb.append(':'); flat(sb, x) }; sb.append('}') }
+            is List<*> -> { sb.append('['); v.forEachIndexed { i, x -> if (i > 0) sb.append(','); flat(sb, x) }; sb.append(']') }
+            else -> put(sb, v, 0)
+        }
+    }
+
     private fun put(sb: StringBuilder, v: Any?, depth: Int) {
         val pad = "  ".repeat(depth + 1)
         when (v) {

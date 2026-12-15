@@ -13,16 +13,23 @@ interface ReferenceLibrary {
     fun byDoi(doi: String): Work?
     /** Works where every word of [query] is found in a name, the year, the title or the key. */
     fun search(query: String): List<Work>
+    /**
+     * The CSL item [work] was read from, whole: a [Work] holds what matching and writing need, and a live citation
+     * (LiveCitations.kt) must carry the rest too (abstract, dates to the day, container-title-short…). Null when the
+     * library was not CSL.
+     */
+    fun source(work: Work): Map<String, Any?>? = null
 }
 
 /** A library held as a list: the "homebrew" library, and what every importer gives back. */
-class ListLibrary(works: List<Work>) : ReferenceLibrary {
+class ListLibrary(works: List<Work>, private val sources: Map<Work, Map<String, Any?>> = emptyMap()) : ReferenceLibrary {
     private val all = works.toList()
     private val keys = all.filter { it.key.isNotEmpty() }.associateBy { it.key.lowercase() }
     private val dois = all.filter { it.doi.isNotEmpty() }.associateBy { normalDoi(it.doi) }
     private val haystack = all.map { w -> " " + Names.fold((w.authors + w.editors).joinToString(" ") { it.family } + " " + (w.year ?: "") + w.yearSuffix + " " + w.title + " " + w.key) + " " }
 
     override fun works(): List<Work> = all
+    override fun source(work: Work): Map<String, Any?>? = sources[work]
     override fun byKey(key: String): Work? = keys[key.trim().lowercase()]
     override fun byDoi(doi: String): Work? = dois[normalDoi(doi)]
     override fun search(query: String): List<Work> {
@@ -39,7 +46,19 @@ class ListLibrary(works: List<Work>) : ReferenceLibrary {
 
     companion object {
         /** Reads a library file by what it holds: .bib, .json (CSL-JSON), .ris; an unknown ending is tried by its content. */
-        fun load(file: File): ListLibrary = ListLibrary(read(file.name, file.readText()))
+        fun load(file: File): ListLibrary {
+            val text = file.readText()
+            val start = text.trimStart().removePrefix("\uFEFF").trimStart()
+            val lower = file.name.lowercase()
+            val csl = lower.endsWith(".json") || (!lower.endsWith(".bib") && !lower.endsWith(".bibtex") && !lower.endsWith(".ris") && (start.startsWith("[") || start.startsWith("{")))
+            return if (csl) ofCsl(CslJson.items(text)) else ListLibrary(read(file.name, text))
+        }
+
+        /** A library of CSL items, each kept whole beside the work read from it. */
+        fun ofCsl(items: List<*>, keep: (Work) -> Boolean = { true }): ListLibrary {
+            val pairs = CslJson.sourced(items).filter { keep(it.first) }
+            return ListLibrary(pairs.map { it.first }, pairs.toMap())
+        }
 
         /** The text of a library file named [name]: BibTeX for .bib and .bibtex, CSL-JSON for everything else. */
         fun write(name: String, works: List<Work>): String {
@@ -262,11 +281,20 @@ object BibTex {
 
 /** CSL-JSON: what Zotero's "CSL JSON" export and most reference managers write. An array of items, or {"items": […]}. */
 object CslJson {
-    fun parse(text: String): List<Work> {
+    fun parse(text: String): List<Work> = works(items(text))
+
+    /** The items of a CSL-JSON text, as they are: a bare list, or one under "items". */
+    fun items(text: String): List<*> {
         val root = Json.parse(text)
-        val items = if (root is List<*>) root else Json.list(Json.obj(root)?.get("items"))
-        return works(items)
+        return if (root is List<*>) root else Json.list(Json.obj(root)?.get("items"))
     }
+
+    /** Each item as a work, with the item itself beside it. */
+    fun sourced(items: List<*>): List<Pair<Work, Map<String, Any?>>> =
+        items.mapNotNull { Json.obj(it) }.map { o -> work(o) to o.entries.associate { it.key.toString() to it.value } }
+
+    /** [w] as one CSL item (what [write] writes of it). */
+    fun item(w: Work): Map<String, Any?> = item(w, 0)
 
     /** Items already parsed (a page of an API's answer) as works. */
     fun works(items: List<*>): List<Work> = items.mapNotNull { Json.obj(it) }.map(::work)
