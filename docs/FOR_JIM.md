@@ -156,7 +156,10 @@ no real site ever registered with). Yours to say:
 collections; scan or word list by your pick where equally safe; eusync as the one plain way, the chosen folder
 kept behind More. Nothing to answer until it reports.
 
-**B16. 1Password parity: what is still missing after sharing** (pick what you want, in order):
+**B16. 1Password parity: what is still missing after sharing.** You (15 December): build the ones with the
+highest value for the effort; item 10 agreed as not for us. Order I will take after sharing: a fresh-reader
+vulnerability pass over all of eusafe, then 3 (codes brought over), 6 (travel mode), 5 (quick find), 4 (SSH),
+7 (emergency access). Item 1 (other browsers) waits for your word: it means an extension.
 1. Other browsers and systems: 1Password fills in Chrome, Safari, Edge, on Windows, macOS, iPhone. eusafe fills
    only in eubrowser and Android. The largest gap.
 2. An outside security audit. Theirs are published; ours has had none. Matters more than any feature.
