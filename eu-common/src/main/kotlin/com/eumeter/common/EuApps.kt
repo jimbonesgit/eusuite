@@ -39,7 +39,7 @@ object EuApps {
     val EUSYNC = App("eusync", "com.eumeter.eusync", "eusync", "carries eumeter's record, and the family's, between devices", motto = "know thyself, everywhere")
     /** euhome's application id is still com.eumeter.eulock (it was eulock once). */
     val EUHOME = App("euhome", "com.eumeter.eulock", null, "home-screen accesses for eumeter", motto = "know thy home")
-    val EUMAPS = App("eumaps", "com.eumeter.eumaps", null, "food and places on a map", motto = "know thy way")
+    val EUMAPS = App("eumaps", "com.eumeter.eumaps", null, "food and places on a map", motto = "know thy location")
     /** euview has its own desktop program since 2026-11-22 (euview-desktop). */
     val EUVIEW = App("euview", "com.eumeter.euview", "euview", "file viewer", motto = "know thy pages")
     /** eufiles' desktop program also opens files (the same shared viewers). */
