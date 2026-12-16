@@ -1,14 +1,58 @@
 # For Jim: start here
 
-Last updated 2026-12-15. Four short lists, then the detail for whoever wants it.
+Last updated 2026-12-16. Five short lists, then the detail for whoever wants it.
+
+## What you asked for and did not get
+
+Every request since 16 November was checked against the code: 228 of them, 38 not as you asked or not provable.
+They are worked through from the top. A row leaves this list only when the program does what you said, on every
+device it is for. "Built" means built and tested here; it is on your devices after the next install.
+
+| What you asked | Where it stands |
+|---|---|
+| euweather: places to the right, no new place or map on the left (5 times) | Built, phone and desktop |
+| eumeter's own tabs in another app's window (6 dates) | Built, being tested. euoffice, eusync and eustudio share theirs now too. eusafe does not: see the question below the table |
+| euoffice: what lies past a slide's edge: seen, scrolled to, moved (3 points) | Built on the desktop; not on the phone |
+| euoffice: the load wheel for a minute after a show | Built |
+| euoffice: deleted things still on the slide | A likely cause is mended (changes off the slide were never redrawn). Not proved: I could not make it happen |
+| eumusic (3 times) | First version for the phone built. Not yet tried against Spotify or YouTube |
+| Dates year/month/day everywhere | Built |
+| Each app's line as it opens ("know thy weather") | Built in twelve phone apps. Not in eubrowser, eumail, euoffice, eutube |
+| Tones by day and season that can be seen | Built. Not in eumaps, eumail, eubrowser, euoffice |
+| One Java for all the desktop apps (you agreed 27 November) | Half done: the shared one builds; the apps do not use it yet |
+| euoffice on the phone as good as on the desktop (twice) | The same work is laid on the phone, being built |
+| WhatsApp on the phone through its web page (twice) | Built. Only tried on a stand-in page: it needs you to link it once (eumessages › Settings) |
+| Reactions, editing, unsending, and whether a message was read | Built for Signal. Never tried with a real account: it needs you to link it. Other apps do not let another program do it |
+| Telegram as a real client | Not done |
+| Pictures in WhatsApp and Signal chats | Built for Signal, once linked. WhatsApp: what a notification carries, and its own page |
+| Phone's message history on the desktop | Only over Bluetooth, once paired |
+| eubrowser: Google Docs full screen scrolling sideways | Built |
+| eumail on the phone: sign in with Google | Waits for the Google registration (section 1, M3). An app password works meanwhile |
+| eumail: Gmail's other sending addresses brought in by themselves | Built on the desktop: the gear lists those your sent mail shows, one click adds one or all. Each address's signature is still by hand |
+| eumail: an empty area you can arrange | Not done |
+| eutube: home as a grid with the people you follow | Places can be arranged; no grid of several, none for people you follow |
+| eutube: phone and TV find each other with nothing to set up | The TV needs two switches turned on first |
+| eutube: the computer as remote | Not done |
+| euview: no editor of its own | It goes when euoffice is installed. Without euoffice it is still there |
+| euview on the desktop: mark up a PDF, play sound and video | Not done |
+| euoffice: copied slide's table grows | Not done: I could not make it happen here |
+| euoffice: undoing a crop | Cause found: a picture with round corners lost its hidden part for good on opening and saving. Mended, being built |
+| eubooks: fewest steps from Kindle | Guided, but book by book |
+| eureferences inside euoffice, Word and Google Docs | Not done |
+| eutime: the Stopwatch metrics it made by itself, removed | Built: gone at eumeter's next start on the phone. Any that hold times go to the archive instead |
+
+**Yours to decide: should eusafe's window be a tab in other apps?** I left it out. If you get used to typing your
+passphrase inside a browser window, a web page could draw the same lock and catch it. My advice is to leave it out.
+
+I cannot tell from here, without your devices: eumail leaving its tab · blurred icons on the opening screens ·
+how fast slides, eumaps, eumail and eufiles feel · words running over in Explore · euweather's swipe to the left
+being harder than to the right.
 
 ## A. Run these (nothing below is on your devices until you do)
 
-    ./install-desktop.sh eumail eubrowser eusafe   # then close and reopen them
-    ./install-desktop.sh eureferences         # new: your references in a window of their own
+    ./install-desktop.sh                      # the whole family; then close and reopen what was open
     eushell/install.sh                        # then log out and in
     ./install-phone.sh                        # the whole family, or name the apps
-    ./install-phone.sh eumessages             # if the family was installed already: the one that failed on 15 December
 
 Each script ends with one line per app. If one says NOT YET or NOT INSTALLED, send me its last lines.
 
