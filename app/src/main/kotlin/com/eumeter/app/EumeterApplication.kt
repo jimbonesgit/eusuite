@@ -35,6 +35,7 @@ class EumeterApplication : Application() {
     @Inject lateinit var generatePeriodReports: GeneratePeriodReportsUseCase
     @Inject lateinit var repairArchiveInvariant: RepairArchiveInvariantUseCase
     @Inject lateinit var looseNotes: com.eumeter.app.domain.usecase.NewLooseNoteUseCase
+    @Inject lateinit var clearForcedClockMetrics: com.eumeter.app.domain.usecase.ClearForcedClockMetricsUseCase
     @Inject lateinit var repairCabinets: com.eumeter.app.domain.usecase.RepairCabinetsUseCase
     @Inject lateinit var repairRoomSurveyResidue: RepairRoomSurveyResidueUseCase
     @Inject lateinit var repairDuplicateSessions: RepairDuplicateSessionsUseCase
@@ -123,6 +124,8 @@ class EumeterApplication : Application() {
             // panel here, so the archive invariant below never has to
             // guess a surface for it.
             runCatching { repairCabinets() }
+            // Before the repair below, which would give each of them a tile.
+            runCatching { clearForcedClockMetrics() }
             repairArchiveInvariant()
             // A title line written since names the note now, opened again or not.
             runCatching { looseNotes.settleAllNames() }

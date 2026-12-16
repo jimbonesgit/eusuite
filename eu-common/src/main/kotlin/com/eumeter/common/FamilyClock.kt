@@ -111,6 +111,10 @@ object FamilyClock {
      */
     const val QUICK_KEY = "euclockQuick"
 
+    /** Is this metric config one of those quick timers? */
+    fun isQuick(config: String): Boolean =
+        QUICK_KEY in config && runCatching { JSONObject(config).optBoolean(QUICK_KEY, false) }.getOrDefault(false)
+
     /**
      * The config key that marks an alarm, timer or reminder MADE IN EUTIME
      * (Jim, 2026-11-22: "eutime timers and stopwatches on its own grid

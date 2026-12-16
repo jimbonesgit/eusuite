@@ -359,6 +359,20 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it.remove(stringPreferencesKey("active_time_runs")) }
     }
 
+    // ── The metrics eutime once forced on the record (ClearForcedClockMetricsUseCase) ──
+    // The uids already cleared: one the person brings back is not cleared again.
+
+    private val forcedClockSweptKey = stringPreferencesKey("forced_clock_swept")
+
+    suspend fun forcedClockSwept(): Set<String> =
+        context.dataStore.data.first()[forcedClockSweptKey].orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+
+    suspend fun addForcedClockSwept(uid: String) {
+        context.dataStore.edit { p ->
+            p[forcedClockSweptKey] = (p[forcedClockSweptKey].orEmpty().split(',').filter { it.isNotBlank() }.toSet() + uid).joinToString(",")
+        }
+    }
+
     // ── Timer runs ────────────────────────────────────────────────────────
     // Every timer in flight (TimerEngine), written on each change: a run is
     // wall-clock anchored and must survive the process and a reboot.
