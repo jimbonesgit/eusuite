@@ -21,4 +21,6 @@ for a in "$@"; do [ "$a" = "--readonly" ] && EDIT=; done
 export COOL_NO_AUTOSAVE=1
 # The engine's internal warnings are not printed (each costs time; hundreds per slide).
 export SAL_LOG="${SAL_LOG:--INFO-WARN}"
+# Started by another family app only for a tab it wants (docs/SHARED_TABS.md): a word of the family's, not a file
+[ "$1" = "--wait" ] && shift
 exec "$HERE/coda-qt" ${EDIT:+"$EDIT"} "$@"

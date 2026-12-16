@@ -36,6 +36,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import layer  # noqa: E402
 import layer_undo  # noqa: E402 (2026-12-02, the save point)
+import layer_board
+import layer_crop  # 2026-12-16, a picture cut to a shape keeps its whole picture
+import layer_lend  # 2026-12-16, a tab in another family app's window
 
 BUS = "com.eumeter.euoffice"
 
@@ -107,7 +110,7 @@ def main(src):
     # ride at the end of those lists (layer_mouse.py, docs/EUOFFICE_MOUSE.md)
     t.extra = {}
     # and layer_undo.py (2026-12-02: undo back to the saved state is no change)
-    for more in (layer.layer_mouse.EDITS, layer.layer_show.EDITS, layer_undo.EDITS):  # and layer_show.py (pass 13b)
+    for more in (layer.layer_mouse.EDITS, layer.layer_show.EDITS, layer_undo.EDITS, layer_board.EDITS, layer_lend.EDITS, layer_crop.EDITS):  # and layer_show.py (pass 13b)
         for rel, edits in more.items():
             t.extra.setdefault(rel, []).extend(edits)
     if not os.path.isdir(os.path.join(t.src, "qt")):
@@ -711,7 +714,10 @@ def main(src):
     # pass 13: the files only layer_mouse.py edits (the others took theirs in t.patch above)
     layer.layer_mouse.lay(t)
     layer.layer_show.lay(t)  # pass 13b: the show, tables, defaults, animations, pictures
+    layer_board.lay(t)  # 2026-12-16: the area round the slide (docs/EUOFFICE_MOUSE.md §L)
     layer_undo.lay(t)  # 2026-12-02: undo or redo back to the saved state counts as no change (the orb goes)
+    # a file only those lists edit (2026-12-16: one was left out without a word, and a build tested without it)
+    for rel in [r for r in t.extra if r not in t.patched]: t.patch(rel, [])
     print(f"euoffice desktop layer laid ({t.changed} file(s) written).")
 
 

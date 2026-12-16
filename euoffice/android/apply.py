@@ -53,6 +53,9 @@ import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import layer  # noqa: E402
+import layer_undo  # noqa: E402
+import layer_board  # noqa: E402
+import layer_crop  # noqa: E402  (2026-12-16, a picture cut to a shape keeps its whole picture)
 
 APP = "android/app"
 MANIFEST = f"{APP}/src/main/AndroidManifest.xml"
@@ -145,6 +148,11 @@ def dictionaries(t):
 
 def main(src):
     t = layer.Tree(src)
+    # the desktop's lists too (9 below), but for the files of the Qt window, which the phone has not
+    for more in (layer.layer_mouse.EDITS, layer.layer_show.EDITS, layer_undo.EDITS, layer_board.EDITS, layer_crop.EDITS):
+        for rel, edits in more.items():
+            if not rel.startswith("qt/"):
+                t.extra.setdefault(rel, []).extend(edits)
     if not os.path.isdir(os.path.join(t.src, APP)):
         sys.exit(f"no Collabora Android app at {t.src}/{APP} (see euoffice/CLAUDE.md)")
 
@@ -237,7 +245,13 @@ def main(src):
     #     colorPrimary paints the toolbar (AppBarLayout), the new-document buttons and their labels:
     #     upstream's white/grey there had no dark values. Upstream's colour names cannot be redefined
     #     from the branding folder (it is copied into the same res set: a duplicate), hence these lines.
+    # the app's line under the mark as it opens (scripts/family_splash.py; Jim, 2026-11-26)
+    with open(os.path.join(HERE, "splash", "splash_branding.png"), "rb") as f:
+        t.write_bytes(f"{APP}/src/main/res/drawable-xxhdpi/splash_branding.png", f.read())
     t.patch(THEMES, [
+        ("the line under the mark as it opens",
+         '    <style name="LibreOfficeTheme" parent="LibreOfficeTheme.Base"/>\n',
+         '    <style name="LibreOfficeTheme" parent="LibreOfficeTheme.Base">\n        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>\n    </style> <!-- euoffice -->\n'),
         ("the family colours on the native screens",
          '    <style name="LibreOfficeTheme.Base" parent="Theme.AppCompat.DayNight.NoActionBar"/>\n',
          '    <!-- euoffice: the family colours (euoffice/branding/android/values*/eu_family.xml) -->\n'
@@ -650,6 +664,13 @@ def main(src):
     # 8 · citations stay live for people with Zotero in Word (2026-12-15; docs/EUOFFICE.md §4.3).
     layer.lay_citation_fields(t)
     layer.lay_cross_pocheck(t)
+    # 9 · the slides as on the desktop (Jim, twice on 2026-12-08): choosing, sizing and moving as PowerPoint does,
+    #     the show and its animations, tables, undo back to the saved state, the area round the slide.
+    layer.layer_mouse.lay(t)
+    layer.layer_show.lay(t)
+    layer_board.lay(t)
+    layer_undo.lay(t)
+    for rel in [r for r in t.extra if r not in t.patched]: t.patch(rel, [])
     print(f"euoffice Android layer laid ({t.changed} file(s) written).")
 
 

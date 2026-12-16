@@ -3,7 +3,7 @@ defaults, animations, the picture's transparent colour (docs/ROUND_2026-11-23.md
 
 How it is laid (as layer_mouse.py): a file another layer file already patches gets these edits appended to
 its one list (`Tree.extra`, merged by desktop/apply.py), so each upstream file still has ONE list of edits,
-applied in order from upstream's text; `lay(t)` patches the files no other list touches. Desktop only."""
+applied in order from upstream's text; `lay(t)` patches the files no other list touches. Desktop and phone (but for the Qt window's files)."""
 
 EDITS = {}
 

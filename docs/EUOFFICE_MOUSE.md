@@ -5,7 +5,7 @@ controls behaving were onto something finally." The target is PowerPoint's behav
 Collabora's own model (Jim: "blindly following libre when we based more on collabora can lead to
 these issues").
 
-The layer: `euoffice/layer_mouse.py` (desktop only; its edits of a file another list already patches
+The layer: `euoffice/layer_mouse.py` (the desktop and, since 2026-12-16, the phone; its edits of a file another list already patches
 ride at the end of that list, `Tree.extra`), `euoffice/branding/branding.js` (the ribbon's fields).
 Checks: `euoffice/tests/live/` (`mkmouse.py` the deck, `mouse/*.sh|mjs|py` the runs), driven by the
 real Mutter pointer in the private headless GNOME at Jim's two screens.
@@ -187,25 +187,46 @@ Each: what Jim saw, the cause in the code, PowerPoint's behaviour, the fix, its 
 - **Fix**: the tab shown stays while it is still there; contextual tabs appear beside it; only when
   the tab shown goes away (its object no longer chosen) does Home come back.
 
-### L. Off the slide: the pasteboard (points 11, 12) — OPEN
+### L. Off the slide: the pasteboard (points 11, 12) — DONE 2026-12-16
 
-- **Cause**: in Collabora's tile view the document *is* the slide (`SdXImpressDocument::getDocumentSize`
-  = the page). The client requests tiles only inside it and scrolls only over it; the part of the last
-  tile row and column that happens to lie past the slide edge shows what is there, the rest is the dark
-  ground ("blackout zone"), and nothing outside can be scrolled to. Upstream (#9325, #14734) fixed it
-  only for its vector view ("not worth doing for tile rendering"). A caret or a handle out there is
-  drawn on that dark ground or cut at the tile edge (point 11).
-- **PowerPoint**: a pasteboard round the slide, objects there drawn and reachable.
-- **Way forward** (not done in this pass, bigger than a patch): the engine reports the page plus a
-  margin as the document and paints tiles from a negative origin; the client offsets every twip it
-  sends and receives by that margin. Needs Jim's sign-off (upstream code size).
+- **Cause**: the client asked only for tiles inside the slide and scrolled only over it, the server refused tiles at
+  negative places, and the engine cut a change before the origin off at 0.
+- **Now** (`layer_board.py`): Collabora's own layout for its vector view (the slide in the middle of an area three pages
+  wide and two high, the document's origin still at the slide's corner) is used with tiles too, so nothing is offset and
+  no file is written differently. Tiles at negative places are let through by the client and the server, and the engine
+  tells of changes there.
+- **Minus signs**: several of the client's readers of the engine's rectangles read "-4329" as 4329; mended where found.
+- **A text box made by a double click** was thrown away when the click fell a few units before a grid point, off the
+  slide or on it: its start was snapped and its end was not (`futext.cxx`).
+- **Checked** (`tests/board/`): a box drawn left, above, right and below the slide is seen, chosen and dragged; text typed
+  left and right of it stands where it was clicked and is in the saved file.
+- Laid in the phone app too (2026-12-16, with the mouse, show and undo layers). Built, and the phone checks of text
+  documents pass; a slide has not been worked in by touch yet.
 
-### M. Deleted objects still on the editor (point 13) — NOT REPRODUCED
+### M. Deleted objects still on the editor (point 13) — NOT REPRODUCED, a likely cause mended
+
+- 2026-12-16: a change off the slide was never redrawn (§L), so an object deleted there stayed on the screen. Not
+  proved to be the one Jim saw.
 
 - Not met in our decks (no video: the test machine has no encoder to make one). The likeliest class is a
   client overlay left behind (the object's SVG/video preview element), not tiles: upstream #14967 is
   that class for a text box. If Jim meets it again: which kind of object, and whether it goes after
   a zoom (a tile) or not (an overlay).
+
+### M2. What a crop cut away comes back (point 9 again) — DONE 2026-12-16
+
+Jim: "underneath changes so not what i cropped, and uncropping and its empty deleted cant recover".
+
+- **Cause**: a plain picture keeps what was cropped. A picture in a shape (round corners, an oval, most pictures from
+  PowerPoint's own styles) is a shape filled with a picture, and the engine had no crop for those: dragging the crop
+  handle stretched the picture, the import cut the hidden part off for good and saving wrote only what was left. A turned
+  picture was also drawn over again at another size. The file's own crop and turn of such a fill were not read at all.
+- **Now** (`layer_crop.py`): the engine keeps the whole picture behind each cut one and where the cut lies
+  (`SdrWholePicture`). The crop handles show and move the cut over the picture, which stays where it is; pulled out again,
+  what was cut is back, in this session and after saving and opening; the file holds the whole picture and its crop, as
+  PowerPoint writes them. Crop is in the Shape tab for such pictures.
+- **Checked** (`tests/crop/`): plain, round-cornered, mirrored and turned pictures: cut, pulled back, taken past the
+  edge, left and entered again, undone, saved: the file has the whole 800 x 400 picture each time.
 
 ## Status (pass 13, 2026-12-01)
 
@@ -219,9 +240,9 @@ Each: what Jim saw, the cause in the code, PowerPoint's behaviour, the fix, its 
 | 6 Shift ratio | D | fixed (Shift 5x3 → 7x4.24; picture corner keeps; side stretches) |
 | 7 hit boxes | F | fixed (18 CSS px catch, drawn 8) |
 | 8 can't see selection | E, B2 | fixed for multi-select and text edit |
-| 9 crop | G2 | fixed: no post-hoc snap; outward drag restores |
+| 9 crop | G2, M2 | fixed: no post-hoc snap; outward drag restores, also for pictures in a shape (2026-12-16) |
 | 10 bottom line | C, C2 | fixed: overflow is text; no rubber band over text |
-| 11, 12 off the slide | L | open (pasteboard) |
+| 11, 12 off the slide | L | done |
 | 13 deleted still visible | M | not reproduced |
 | 14 lines stay | G | fixed |
 | 15 nudge undo | H | fixed (5 nudges, one Ctrl+Z) |

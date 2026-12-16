@@ -7,7 +7,7 @@ sit over the tiles and decide which mouse event goes where. Most of what Jim met
 
 How it is laid: a file another layer file already patches gets these edits appended to its one list
 (`Tree.extra`, set by desktop/apply.py), so each upstream file still has ONE list of edits, applied in
-order from upstream's text; `lay(t)` patches the files no other list touches. Desktop only."""
+order from upstream's text; `lay(t)` patches the files no other list touches. Desktop and phone (but for the Qt window's files)."""
 
 EDITS = {}
 
@@ -529,7 +529,12 @@ edit("browser/src/canvas/sections/ScrollSection.ts",
       "\t\t\t// a few pixels short of the edge count as the edge: a slide nearly in view must not take a notch\n"
       "\t\t\t// for them (at a zoom a little over fit every other notch scrolled 8 px instead of turning)\n"
       "\t\t\tconst near = 48 * app.dpiScale;\n"
-      "\t\t\tif (way > 0 ? y < max - near : y > near) {\n"
+      "\t\t\t// the slide's own edges, not those of the area round it (layer_board.py)\n"
+      "\t\t\tconst seen = layout.viewedRectangle;\n"
+      "\t\t\tconst room = layout.laysRoomBeforeTheDocument()\n"
+      "\t\t\t\t? (way > 0 ? seen.pY1 + seen.pHeight < app.activeDocument.fileSize.pY - near : seen.pY1 > near)\n"
+      "\t\t\t\t: (way > 0 ? y < max - near : y > near);\n"
+      "\t\t\tif (room) {\n"
       "\t\t\t\tif (w.turned) { e.preventDefault(); return true; } // the rest of a stroke that turned: nothing\n"
       "\t\t\t\tw.scrolled = true; return false; // room to scroll first\n"
       "\t\t\t}\n"
@@ -547,7 +552,10 @@ edit("browser/src/canvas/sections/ScrollSection.ts",
       "\t\tif (docLayer._preview && docLayer._preview._selectOnlyPart) docLayer._preview._selectOnlyPart(part);\n"
       "\t\telse this.map.setPart(part);\n"
       "\t\t// zoomed in: the next slide from its top, the one before from its bottom (PowerPoint)\n"
-      "\t\tif (layout.canScrollVertical(anchor)) {\n"
+      "\t\tif (layout.laysRoomBeforeTheDocument()) {\n"
+      "\t\t\tconst seen = layout.viewedRectangle, tall = app.activeDocument.fileSize.pY;\n"
+      "\t\t\tif (tall > seen.pHeight) layout.scroll(0, way > 0 ? -seen.pY1 : tall - seen.pHeight - seen.pY1, true);\n"
+      "\t\t} else if (layout.canScrollVertical(anchor)) {\n"
       "\t\t\tconst y = layout.scrollProperties.viewY;\n"
       "\t\t\tlayout.scroll(0, way > 0 ? -y : Math.max(0, layout.viewSize.pY - anchor.size[1]) - y, true);\n"
       "\t\t}\n"

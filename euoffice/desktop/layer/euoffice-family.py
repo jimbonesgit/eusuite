@@ -14,6 +14,10 @@ Collabora's C++ program and the layer does not patch a server into it.
            read from euoffice's own recent list (~/.config/euoffice/RecentDocuments.conf,
            Collabora's format); names and addresses only, never document content
   open   → {"uri": "file:///…"} opens it in euoffice (openFiles over the session bus)
+  tab    → a document's tab in another family app's window and back (docs/SHARED_TABS.md, eu-desk's
+           TabLender and TabDoor, the same words and the same rules); the window's part is the
+           editor's own (layer_lend.py): euTabs, euLend, euHome, euClose, euShow over the session bus
+  eu-changed, eu-move, eu-hosts → the editor's own words to its door, taken from the editor's process only
   anything else → {ok:false, error:"unknown"} (a caller reads that as "absent")
 
 Beside the socket, ZOTERO FOR THE EDITOR'S PAGE (2026-12-16, docs/EUOFFICE.md §4.2):
@@ -28,7 +32,7 @@ Started by the launcher beside the editor (--while-pid: it leaves when the
 editor does). When another live copy already answers on the socket it
 leaves at once; a socket nobody answers on is a dead copy's and is taken.
 """
-import glob, html, http.client, http.server, json, os, re, socket, stat, subprocess, sys, threading, time, urllib.parse
+import ast, concurrent.futures, glob, html, http.client, http.server, json, os, re, secrets, socket, stat, struct, subprocess, sys, threading, time, urllib.parse
 
 APP = "euoffice"
 VERSION = 1
@@ -128,8 +132,349 @@ def bus_call(method, *args):
         return False
 
 
-def answer(req):
+def bus_ask(method, *args):
+    """The editor's answer (a string or a yes), or None when it is not there."""
+    try:
+        r = subprocess.run(["gdbus", "call", "--session", "--dest", BUS, "--object-path", PATH, "--method", f"{IFACE}.{method}", *[json.dumps(a) for a in args]],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True, text=True).stdout.strip()
+        return {"(true,)": True, "(false,)": False}.get(r) if r in ("(true,)", "(false,)") else ast.literal_eval(r)[0]
+    except Exception:
+        return None
+
+
+FAMILY = ["eumeter", "eubrowser", "eufiles", "euview", "euweather", "eumessages", "eutime", "eubooks", "eucalendar",
+          "eustudio", "eureferences", "euhome", "eusync", "eusafe"]   # (eumail takes no other app's tab)
+KEY, TAB = re.compile(r"[A-Za-z0-9_-]{16,64}"), re.compile(r"[A-Za-z0-9._:-]{1,100}")
+LEASE, TICKET = 15.0, 60.0
+
+
+def ok(**more):
+    return {"ok": True, "app": APP, **more}
+
+
+def err(why, **more):
+    return {"ok": False, "error": why, **more}
+
+
+def line(s):
+    """One line a person can read (TabWire.title)."""
+    return "".join(" " if ord(c) < 32 or 127 <= ord(c) < 160 or "\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069" else c for c in s or "").strip()[:200]
+
+
+class Lender:
+    """Which tabs are lent, to whom, under which lease: eu-desk's TabLender, rule for rule.
+
+    A ticket exists only from the person's own drag or "Move to…" (or euhome's, eubrowser's `give`), works once and lapses
+    in a minute; every later word carries the lease of that one lending. [lock] is never held while another program is asked."""
+
+    def __init__(self, ask_host=None, editor=bus_ask, now=time.monotonic, pins=None):
+        self.ask_host = ask_host or (lambda host, say, t=3.0: ask_app(host, say, t))
+        self.editor, self.now = editor, now
+        self.lock = threading.RLock()
+        self.lent, self.tickets, self.titles = {}, {}, {}
+        self.pins_file = pins
+        self.pins = self._read_pins()           # pin → [path, host]: found again after a restart
+
+    def _read_pins(self):
+        try:
+            with open(self.pins_file, encoding="utf-8") as f:
+                return {k: v for k, v in json.load(f).items() if KEY.fullmatch(k) and isinstance(v, list) and len(v) == 2}
+        except Exception:
+            return {}
+
+    def _keep_pins(self):
+        if not self.pins_file:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.pins_file), exist_ok=True)
+            fresh = self.pins_file + ".new"
+            with os.fdopen(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                json.dump(self.pins, f)
+            os.replace(fresh, self.pins_file)
+        except OSError:
+            pass
+
+    def tabs(self):
+        """The editor's tabs now; one just started is waited for a moment."""
+        until = self.now() + 1.6
+        while True:
+            said = self.editor("euTabs")
+            if said is not None or self.now() > until:
+                break
+            time.sleep(0.3)
+        try:
+            found = json.loads(said or "[]")
+        except ValueError:
+            return []
+        out = []
+        for t in found:
+            if not TAB.fullmatch(str(t.get("tab", ""))):
+                continue
+            path, title = str(t.get("path", "")), line(str(t.get("title", "")))
+            title = title or os.path.basename(path) or "euoffice"
+            out.append({"tab": t["tab"], "title": title, "path": path, "link": doc_link(path, title)})
+        return out
+
+    def ticket(self, tab):
+        with self.lock:
+            if tab in self.lent:
+                return None
+            now = self.now()
+            self.tickets = {k: v for k, v in self.tickets.items() if v[1] >= now and v[0] != tab}
+            key = secrets.token_hex(16)
+            self.tickets[key] = (tab, now + TICKET)
+            return key
+
+    def offer_to(self, host, tab):
+        if host not in FAMILY or not any(t["tab"] == tab for t in self.tabs()):
+            return False
+        with self.lock:
+            away = self.lent.get(tab)
+        if away:
+            return False
+        key = self.ticket(tab)
+        if not key:
+            return False
+        a = self.ask_host(host, {"op": "tab", "v": 1, "act": "offer", "drag": json.dumps({"v": 1, "owner": APP, "tab": tab, "ticket": key})}, 9.0)
+        if a and a.get("ok"):
+            return True
+        with self.lock:
+            self.tickets.pop(key, None)
+        return False
+
+    def held(self, req):
+        l = self.lent.get(req.get("tab"))
+        return l if l and l["lease"] == req.get("lease") else None
+
+    def give(self, tab, host, how):
+        it = next((t for t in self.tabs() if t["tab"] == tab), None)
+        if not it:
+            return err("closed")
+        with self.lock:
+            was = self.lent.get(tab)
+            if was and was["until"] >= self.now():
+                return err("elsewhere", host=was["host"])
+            # taken before the window is asked for: two hosts at once, one gets it
+            l = self.lent[tab] = {"host": host, "lease": secrets.token_hex(16), "how": "link", "until": self.now() + LEASE, "shown": False}
+            self.titles[tab] = it["title"]
+        if isinstance(how, list) and "glued" in how and self.editor("euLend", tab, l["lease"]) == "glued":
+            l["how"] = "glued"
+        l["until"] = self.now() + LEASE
+        return ok(tab=tab, owner=APP, lease=l["lease"], link=it["link"], title=it["title"], how=l["how"], window=0)
+
+    def home(self, tab, close=False):
+        self.editor("euClose" if close else "euHome", tab)
+
+    def open_path(self, path, wait):
+        """The tab of the document at [path], opened when it is not."""
+        until, asked = self.now() + wait, False
+        while True:
+            for t in self.tabs():
+                if path and t["path"] == path:
+                    return t["tab"]
+                if not path and not t["path"]:
+                    return t["tab"]
+            if not path or self.now() > until or not os.path.isfile(path):
+                return None
+            if not asked:
+                asked = bool(open_file(path))
+            time.sleep(0.4)
+
+    def answer(self, req):
+        act, host = req.get("act"), req.get("host")
+        if req.get("v", 1) != 1:
+            return err("bad tab")
+        if act in ("take", "wake", "give", "again") and (host not in FAMILY):
+            return err("bad host")
+        if act == "offer":
+            try:
+                d = json.loads(str(req.get("drag", ""))[:1000])
+            except ValueError:
+                return err("bad drag")
+            if not isinstance(d, dict) or d.get("owner") != APP:
+                return err("hosts nothing")
+            with self.lock:
+                l = self.lent.get(d.get("tab"))
+                mine = bool(l and l["lease"] == d.get("ticket"))
+            if mine:
+                self.recall(d["tab"])
+            return ok() if mine else ok(home=False)
+        if act == "list":
+            now = self.tabs()
+            with self.lock:
+                return ok(tabs=[{"tab": t["tab"], "title": t["title"], "link": t["link"], "host": self.lent.get(t["tab"], {}).get("host")} for t in now])
+        if act == "give":
+            return ok() if self.offer_to(host, str(req.get("tab", ""))) else err("not taken")
+        if act == "again":
+            link = str(req.get("link", ""))
+            path = path_of(link)
+            tab = next((t["tab"] for t in self.tabs() if t["tab"] == req.get("tab")), None) or (self.open_path(path, 6.0) if path else None)
+            if not tab:
+                return err("closed")
+            with self.lock:
+                if tab in self.lent:
+                    return err("elsewhere", host=self.lent[tab]["host"])
+            key = self.ticket(tab)
+            return ok(drag=json.dumps({"v": 1, "owner": APP, "tab": tab, "ticket": key})) if key else err("closed")
+        if act == "take":
+            key = str(req.get("ticket", ""))
+            with self.lock:
+                t = self.tickets.pop(key, None)
+                if t and t[1] < self.now():
+                    t = None
+                # dragged on from the host it is in, which handed over its lease
+                moved = None if t else next(((k, v) for k, v in self.lent.items() if v["lease"] == key and v["until"] >= self.now() and v["host"] != host), None)
+                if moved:
+                    del self.lent[moved[0]]
+            if t:
+                return self.give(t[0], host, req.get("how"))
+            if not moved:
+                return err("no ticket")
+            tab, was = moved
+            self.ask_host(was["host"], {"op": "tab", "v": 1, "act": "recall", "tab": tab, "lease": was["lease"]})
+            if was["how"] == "glued":
+                self.home(tab)
+            return self.give(tab, host, req.get("how"))
+        if act == "wake":
+            with self.lock:
+                pin = self.pins.get(str(req.get("pin", "")))
+            if not pin or pin[1] != host:
+                return err("no pin")
+            tab = self.open_path(pin[0], 8.0)
+            return self.give(tab, host, req.get("how")) if tab else err("closed")
+        if act in ("here", "place", "pinned", "back", "clicked"):
+            shown = False
+            with self.lock:
+                l = self.held(req)
+                if not l:
+                    return err("no lease")
+                if act == "here":
+                    l["until"] = self.now() + LEASE
+                elif act == "place":
+                    shown, l["shown"] = bool(req.get("shown")) and not l["shown"] and l["how"] == "link", bool(req.get("shown"))
+                elif act == "back":
+                    del self.lent[req["tab"]]
+            if shown:
+                self.editor("euShow", req["tab"])        # lent as a link: its own window comes forward
+            if act == "back":
+                self.home(req["tab"], close=bool(req.get("close")))
+            if act == "pinned":
+                path = next((t["path"] for t in self.tabs() if t["tab"] == req["tab"]), None)
+                with self.lock:
+                    self.pins = {k: v for k, v in self.pins.items() if v != [path, l["host"]]}
+                    key = None
+                    if req.get("on") and path is not None:
+                        key = secrets.token_hex(16)
+                        self.pins[key] = [path, l["host"]]
+                    self._keep_pins()
+                if key:
+                    return ok(pin=key)
+            return ok()
+        return err("bad tab")
+
+    def recall(self, tab):
+        with self.lock:
+            l = self.lent.pop(tab, None)
+        if l:
+            self.ask_host(l["host"], {"op": "tab", "v": 1, "act": "recall", "tab": tab, "lease": l["lease"]})
+            self.home(tab)
+        return bool(l)
+
+    def changed(self):
+        """The editor's tabs changed: hosts hear a new title, and that a tab closed."""
+        with self.lock:
+            if not self.lent:
+                return
+            before = {k: v["lease"] for k, v in self.lent.items()}
+        said = self.editor("euTabs")
+        if said is None:
+            return
+        now = {t["tab"]: t["title"] for t in self.tabs()}
+        tell = []
+        with self.lock:
+            for tab, l in list(self.lent.items()):
+                if before.get(tab) != l["lease"]:
+                    continue                              # lent meanwhile
+                if tab not in now:
+                    del self.lent[tab]
+                    tell.append((l["host"], {"act": "closed", "tab": tab, "lease": l["lease"], "asleep": False}))
+                elif now[tab] != self.titles.get(tab):
+                    self.titles[tab] = now[tab]
+                    tell.append((l["host"], {"act": "said", "tab": tab, "lease": l["lease"], "title": now[tab]}))
+        for host, say in tell:
+            self.ask_host(host, {"op": "tab", "v": 1, **say})
+
+    def tick(self):
+        """A host that went without a word gives its tabs back by not saying `here`."""
+        with self.lock:
+            gone = [k for k, v in self.lent.items() if v["until"] < self.now()]
+            for k in gone:
+                del self.lent[k]
+        for k in gone:
+            self.home(k)
+
+    def ending(self):
+        """The editor has gone: a pinned tab sleeps in its host, any other closes there."""
+        with self.lock:
+            all_, self.lent = self.lent, {}
+        for tab, l in all_.items():
+            self.ask_host(l["host"], {"op": "tab", "v": 1, "act": "closed", "tab": tab, "lease": l["lease"], "asleep": True}, 1.0)
+
+
+def doc_link(path, title):
+    if not path:
+        return "eu://euoffice/page/start?label=euoffice"
+    return "eu://euoffice/doc/" + urllib.parse.quote("file://" + urllib.parse.quote(path), safe="") + "?label=" + urllib.parse.quote(title)
+
+
+def path_of(link):
+    m = re.fullmatch(r"eu://euoffice/doc/([^?#]+)(?:\?.*)?", link)
+    uri = urllib.parse.unquote(m.group(1)) if m else ""
+    return urllib.parse.unquote(urllib.parse.urlsplit(uri).path) if uri.startswith("file://") else ""
+
+
+def ask_app(app, say, timeout=3.0):
+    if app not in FAMILY:
+        return None
+    try:
+        a = json.loads(ask(os.path.join(runtime_dir(), f"{app}.sock"), say, timeout) or "null")
+        return a if isinstance(a, dict) else None
+    except ValueError:
+        return None
+
+
+def hosts():
+    """The family apps open now that take a tab."""
+    there = [a for a in FAMILY if os.path.exists(os.path.join(runtime_dir(), f"{a}.sock"))]
+    if not there:
+        return []
+    pool = concurrent.futures.ThreadPoolExecutor(len(there))
+    said = {a: pool.submit(ask_app, a, {"op": "hello"}, 0.5) for a in there}
+    pool.shutdown(wait=True)
+    return [a for a in there if "tab" in ((said[a].result() or {}).get("offers") or [])]
+
+
+def open_file(path):
+    return bus_call("openFiles", "['" + path.replace("\\", "\\\\").replace("'", "\\'") + "']")
+
+
+LENDER = Lender(pins=os.path.join(config_dir(), "lent-pins.json"))
+EDITOR = None    # the editor's process
+
+
+def answer(req, pid=None):
     op = req.get("op")
+    if op == "tab":
+        return LENDER.answer(req)
+    if op in ("eu-changed", "eu-move", "eu-hosts"):
+        if EDITOR is not None and pid != EDITOR:
+            return err("unknown")
+        if op == "eu-hosts":
+            return ok(hosts=hosts())
+        if op == "eu-move":
+            return ok() if LENDER.offer_to(str(req.get("host", "")), str(req.get("tab", ""))) else err("not taken")
+        LENDER.changed()
+        return ok()
     if op == "hello":
         return {"ok": True, "app": APP, "version": VERSION, "offers": ["recent", "open"]}
     if op == "status":
@@ -148,7 +493,7 @@ def answer(req):
         path = urllib.parse.unquote(urllib.parse.urlsplit(uri).path)
         if not os.path.isfile(path):
             return {"ok": False, "error": "no such file"}
-        return {"ok": bus_call("openFiles", "['" + path.replace("\\", "\\\\").replace("'", "\\'") + "']")}
+        return {"ok": open_file(path)}
     return {"ok": False, "error": "unknown"}
 
 
@@ -175,7 +520,8 @@ def serve(conn):
             if len(buf) > LIMIT:
                 return
             req = json.loads(buf.split(b"\n", 1)[0].decode("utf-8") or "{}")
-            reply = answer(req if isinstance(req, dict) else {})
+            peer = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
+            reply = answer(req if isinstance(req, dict) else {}, peer)
         except Exception:
             reply = {"ok": False, "error": "bad request"}
         data = (json.dumps(reply) + "\n").encode()
@@ -287,10 +633,20 @@ def zotero_door():
     threading.Thread(target=s.serve_forever, daemon=True).start()
 
 
+def ticking():
+    while True:
+        time.sleep(3)
+        try:
+            LENDER.tick()
+        except Exception:
+            pass
+
+
 def main():
+    global EDITOR
     pid = None
     if "--while-pid" in sys.argv:
-        pid = int(sys.argv[sys.argv.index("--while-pid") + 1])
+        EDITOR = pid = int(sys.argv[sys.argv.index("--while-pid") + 1])
     d = runtime_dir()
     os.makedirs(d, exist_ok=True)
     os.chmod(d, stat.S_IRWXU)
@@ -308,6 +664,7 @@ def main():
     srv.listen(8)
     srv.settimeout(2.0)
     zotero_door()
+    threading.Thread(target=ticking, daemon=True).start()
     try:
         while True:
             if pid is not None:
@@ -323,6 +680,7 @@ def main():
                 continue
             threading.Thread(target=serve, args=(c,), daemon=True).start()
     finally:
+        LENDER.ending()
         srv.close()
         try:
             os.unlink(path)
