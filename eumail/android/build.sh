@@ -33,8 +33,10 @@ export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 # upstream's snapshot libraries have aged off their server (2026-12-08: net.thunderbird.components.core:outcome
 # 0.1.0-SNAPSHOT was gone from Sonatype's snapshots; the copy in Gradle's cache still builds).
 # EUMAIL_KEPT_SNAPSHOTS: a folder of such libraries kept as a Maven folder, offered to the build as one more
-# repository (kept-snapshots.init.gradle says how and why). Unset: nothing.
+# repository (kept-snapshots.init.gradle says how and why). Unset: ~/.gradle/eumail-kept-snapshots when it is there.
 KEPT=()
+KEPT_AT="${GRADLE_USER_HOME:-$HOME/.gradle}/eumail-kept-snapshots"
+[ -z "${EUMAIL_KEPT_SNAPSHOTS+x}" ] && [ -d "$KEPT_AT" ] && export EUMAIL_KEPT_SNAPSHOTS="$KEPT_AT"
 [ -n "${EUMAIL_KEPT_SNAPSHOTS:-}" ] && KEPT=(--init-script "$HERE/kept-snapshots.init.gradle")
 # shellcheck disable=SC2086
 # Nothing stays in memory afterwards (2026-12-15: the daemon this left held 9 GB for hours beside an install).

@@ -147,6 +147,12 @@ def main(src):
         else: open(path, "w", encoding="utf-8").write(content)
 
     gradle = f"{APP}/build.gradle.kts"
+    # the app's line under the mark as it opens (scripts/family_splash.py; Jim, 2026-11-26)
+    overlay(f"{APP}/src/main/res/drawable-xxhdpi/splash_branding.png", source=os.path.join(os.path.dirname(os.path.abspath(__file__)), "layer", "splash", "splash_branding.png"))
+    edit(f"{APP}/src/main/res/values/themes.xml", "the line under the mark as it opens",
+         '    <style name="Theme.Thunderbird.Startup" parent="Theme2.Main.Startup" />\n',
+         '    <style name="Theme.Thunderbird.Startup" parent="Theme2.Main.Startup">\n'
+         '        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>\n    </style>\n')
     # 2 · identity
     edit(gradle, "app id", 'applicationId = "net.thunderbird.android"', f'applicationId = "{APP_ID}"')
     edit(gradle, "client name sent to servers", '"\\"Thunderbird for Android\\""', f'"\\"{NAME}\\""')
