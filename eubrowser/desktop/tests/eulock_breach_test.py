@@ -277,7 +277,7 @@ def main():
         named = [s["path"] for s in seen if any("eusafe" in v.lower() or "eulock" in v.lower() for v in s["headers"].values())]
         check(not named, "no header names eusafe")
         check(r.get("inHistory") is False, "nothing of it is in the browser's history")
-        extra = [p for p in r.get("prefs") or ["?"] if p not in ("breach", "fill", "token", "suggest", "forms", "paired", "formsOk", "stoodDown", "keepOwn")]
+        extra = [p for p in r.get("prefs") or ["?"] if p not in ("breach", "fill", "token", "suggest", "forms", "paired", "formsOk", "stoodDown", "keepOwn", "passkeys", "lastSeen")]   # (the filling's own, not the check's)
         check(not extra, "and it left no setting of its own behind (eubrowser.eulock.*: %s)" % r.get("prefs"))
 
         # the loop

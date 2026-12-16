@@ -217,7 +217,7 @@ class FormsTest {
         // the same number with a later expiry: that card, updated; its old expiry stays in its history
         val later = card + ("cc-exp" to "04/2034")
         assertEquals(listOf(Kinds.EXPIRES), (Forms.check(s.state, Forms.CARD, later) as Forms.Check.Update).changes)
-        assertEquals(Forms.Saved.UPDATED, Forms.save(s, Forms.CARD, later, code = true))
+        assertEquals(Forms.Saved.UPDATED, Forms.save(s, Forms.CARD, later, into = s.state.kept.single().uid, code = true))
         val e = s.state.kept.single()
         assertEquals(listOf("04/31", "04/34"), e.versions.map { it.field(Kinds.EXPIRES) })
         assertEquals("123", e.current.field("Security code")); assertTrue(e.current.fields.first { it.name == "Security code" }.hidden)
@@ -243,7 +243,7 @@ class FormsTest {
         // the same person at a new address: an update of that entry is offered, naming what differs
         val moved = home + ("address-line1" to "3 New Road") + ("postal-code" to "NW1 1AA")
         val up = Forms.check(s.state, Forms.IDENTITY, moved) as Forms.Check.Update
-        assertEquals(uid, up.entry.uid); assertEquals(listOf("Address line 1", "Postcode"), up.changes)
+        assertEquals(uid, up.entry.uid); assertEquals(listOf("Address line 1", "Postcode"), up.changes); assertTrue("as likely a second address", up.moved)
         // …and may be saved beside it instead
         assertEquals(Forms.Saved.ADDED, Forms.save(s, Forms.IDENTITY, moved, fresh = true))
         assertEquals(2, s.state.kept.size)
@@ -265,6 +265,63 @@ class FormsTest {
         s.mark(other) { it.copy(archived = true) }
         assertEquals(emptyList<EntryHistory>(), Forms.offered(s.state, Forms.IDENTITY))
         assertTrue(Forms.check(s.state, Forms.IDENTITY, moved) is Forms.Check.New)
+    }
+
+    // ---- a fresh reader's finds (docs/EUSAFE.md §14.13) ------------------------------------------
+
+    /** "Home" and "Work" under one name, brought over from the browser one after the other, are two (a save with no target used to become an update). */
+    @Test fun aSaveWithoutATargetNeverWritesIntoAnEntryThatIsThere() {
+        val s = session()
+        val home = mapOf("name" to "Anna Dyke", "address-line1" to "12 Long Lane", "postal-code" to "EX1 2MP", "address-level2" to "Exampleton")
+        val work = mapOf("name" to "Anna Dyke", "address-line1" to "1 Office Park", "postal-code" to "EX9 9ZZ", "address-level2" to "Exampleton", "organization" to "Dyke & Co")
+        assertEquals(Forms.Saved.ADDED, Forms.save(s, Forms.IDENTITY, home))
+        assertEquals(Forms.Saved.ADDED, Forms.save(s, Forms.IDENTITY, work))
+        assertEquals(Forms.Saved.KNOWN, Forms.save(s, Forms.IDENTITY, home))
+        assertEquals(setOf("12 Long Lane", "1 Office Park"), s.state.kept.map { it.current.field("Address line 1") }.toSet())
+        assertTrue(s.state.kept.all { it.versions.size == 1 })
+        val card = mapOf("cc-number" to "4111111111111111", "cc-exp" to "04/31")
+        assertEquals(Forms.Saved.ADDED, Forms.save(s, Forms.CARD, card))
+        assertEquals(Forms.Saved.ADDED, Forms.save(s, Forms.CARD, card + ("cc-exp" to "05/35")))
+    }
+
+    @Test fun aFormsOwnNumberForAnOptionIsNoStateAndNoCountry() {
+        val form = mapOf("name" to "Anna Dyke", "address-line1" to "12 Long Lane", "address-level1" to "57", "country" to "21")
+        val read = Forms.read(Forms.IDENTITY, form)!!
+        assertNull(read[Forms.STATE]); assertNull(read["Country"])
+        assertEquals("Ireland", Forms.read(Forms.IDENTITY, form + ("country" to "IE"))!!["Country"])
+        // the name beats the number, whichever box has it
+        assertEquals("Ireland", Forms.read(Forms.IDENTITY, form + ("country-name" to "Ireland"))!!["Country"])
+    }
+
+    @Test fun aFormWithOnlyALastNameIsNotTheWholeFamily() {
+        val s = session()
+        Forms.save(s, Forms.IDENTITY, mapOf("given-name" to "Anna", "family-name" to "Dyke", "address-line1" to "12 Long Lane", "postal-code" to "EX1 2MP", "email" to "anna@example.org"))
+        val other = mapOf("family-name" to "Dyke", "address-line1" to "3 New Road", "postal-code" to "NW1 1AA")
+        assertTrue(Forms.check(s.state, Forms.IDENTITY, other) is Forms.Check.New)
+        // with something that is hers it is her
+        assertTrue(Forms.check(s.state, Forms.IDENTITY, other + ("email" to "anna@example.org")) is Forms.Check.Update)
+    }
+
+    @Test fun aHouseNumberAThirdLineAndACountrysCodeInBoxesOfTheirOwn() {
+        assertEquals("12" to "Long Lane", Forms.houseNumber("12 Long Lane")); assertEquals("20a" to "Bonngasse", Forms.houseNumber("Bonngasse 20a"))
+        for (no in listOf("Flat 3, 12 Long Lane", "Rose Cottage", "5 Avenue 12", "", "12")) assertNull(no, Forms.houseNumber(no))
+        val v = Forms.values(anna, listOf("address-line1", "address-housenumber", "address-line2", "tel", "tel-country-code"))
+        assertEquals("Long Lane", v["address-line1"]!!.value); assertEquals("12", v["address-housenumber"]!!.value); assertEquals("Flat 3", v["address-line2"]!!.value)
+        // the code is in its own box: the number beside it does not say it again
+        assertEquals("+49", v["tel-country-code"]!!.value); assertEquals("01701234567", v["tel"]!!.value)
+        val said = mapOf("name" to "Anna Dyke", "address-line1" to "Bonngasse", "address-housenumber" to "20", "address-line3" to "Hof", "country" to "DE", "tel" to "0170 1234567", "tel-country-code" to "+49")
+        val read = Forms.read(Forms.IDENTITY, said)!!
+        assertEquals("Bonngasse 20", read["Address line 1"]); assertEquals("Hof", read["Address line 2"])
+        assertTrue(Forms.same("Phone", "+49 170 1234567", read["Phone"]!!))
+        assertEquals("20 Bonngasse", Forms.read(Forms.IDENTITY, said + ("country" to "IE"))!!["Address line 1"])
+        assertEquals("Bonngasse 20", Forms.read(Forms.IDENTITY, said + ("address-line1" to "Bonngasse 20"))!!["Address line 1"])
+    }
+
+    @Test fun aBirthdayInThreeBoxes() {
+        val form = mapOf("name" to "Anna Dyke", "address-line1" to "12 Long Lane", "bday-day" to "7", "bday-month" to "April", "bday-year" to "1988")
+        assertEquals("1988-04-07", Forms.read(Forms.IDENTITY, form)!!["Birthday"])
+        assertNull(Forms.read(Forms.IDENTITY, form + ("bday-day" to "31"))!!["Birthday"])
+        assertNull(Forms.read(Forms.IDENTITY, form - "bday-year")!!["Birthday"])
     }
 
     // ---- hints -------------------------------------------------------------------------------

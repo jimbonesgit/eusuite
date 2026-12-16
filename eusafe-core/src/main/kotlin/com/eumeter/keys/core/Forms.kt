@@ -36,7 +36,7 @@ object Forms {
     /** Every form field an identity can fill. */
     val IDENTITY_NAMES: List<String> = listOf(
         "name", "given-name", "additional-name", "family-name", "organization",
-        "street-address", "address-line1", "address-line2", "address-level2", "address-level1", "postal-code",
+        "street-address", "address-line1", "address-line2", "address-line3", "address-streetname", "address-housenumber", "address-level2", "address-level1", "postal-code",
         "country", "country-name", "tel", "tel-national", "tel-country-code", "email",
         "bday", "bday-day", "bday-month", "bday-year",
     )
@@ -68,7 +68,12 @@ object Forms {
      *  - with no "additional-name" box, "given-name" is all the first names;
      *    with one, the first word, and the rest go there;
      *  - with no "address-line2" box, "address-line1" (and "street-address")
-     *    carry both lines; with one, only the first.
+     *    carry both lines; with one, only the first;
+     *  - with an "address-housenumber" box the first line is split into its
+     *    number and its street, where that can be told ([houseNumber]);
+     *    otherwise the whole line goes into the street's box and none into
+     *    the number's. An "address-line3" box gets nothing: eusafe keeps two;
+     *  - with a "tel-country-code" box, "tel" is the number without it.
      */
     fun values(v: EntryVersion, asked: Collection<String>? = null): Map<String, Value> {
         val out = LinkedHashMap<String, Value>()
@@ -87,8 +92,12 @@ object Forms {
                 } else put("given-name", first)
                 put("family-name", last)
                 put("organization", v.field(COMPANY))
-                val l1 = v.field("Address line 1").trim(); val l2 = v.field("Address line 2").trim()
+                val whole = v.field("Address line 1").trim()
+                val split = if (asked != null && "address-housenumber" in asked) houseNumber(whole) else null
+                split?.let { put("address-housenumber", it.first) }
+                val l1 = split?.second ?: whole; val l2 = v.field("Address line 2").trim()
                 val both = listOf(l1, l2).filter { it.isNotEmpty() }
+                put("address-streetname", l1)
                 if (asked != null && "address-line2" in asked) {
                     put("street-address", l1); put("address-line1", l1); put("address-line2", l2)
                 } else {
@@ -104,7 +113,9 @@ object Forms {
                 put("country-name", v.field("Country"), shapes)
                 val tel = Phone.read(v.field("Phone"))
                 if (tel != null) {
-                    put("tel", tel.typed, listOf(tel.compact, tel.national))
+                    // beside a box for the country's code the number is asked for without it (the code was typed twice)
+                    if (asked != null && "tel-country-code" in asked && tel.code.isNotEmpty()) put("tel", tel.national, listOf(tel.bare))
+                    else put("tel", tel.typed, listOf(tel.compact, tel.national))
                     put("tel-national", tel.national, listOf(tel.bare))
                     if (tel.code.isNotEmpty()) put("tel-country-code", "+" + tel.code, listOf(tel.code, "00" + tel.code))
                 }
@@ -140,6 +151,20 @@ object Forms {
         }
         return out
     }
+
+    /**
+     * A street line as (house number, street), where the number is plainly at one end of it: "12 Long Lane",
+     * "Bonngasse 20", "3b High Street". Null for anything else ("Flat 3, 12 Long Lane", "Rose Cottage", "5 Avenue 12").
+     */
+    fun houseNumber(line: String): Pair<String, String>? {
+        val t = line.trim()
+        val n = "\\d{1,5}(?:\\s?[a-zA-Z])?(?:\\s?[-/]\\s?\\d{1,5}[a-zA-Z]?)?"
+        val before = Regex("($n)[,]?\\s+(\\D+)").matchEntire(t); val after = Regex("(\\D+?)[,]?\\s+($n)").matchEntire(t)
+        return before?.let { it.groupValues[1].trim() to it.groupValues[2].trim() } ?: after?.let { it.groupValues[2].trim() to it.groupValues[1].trim() }
+    }
+
+    /** Where the house number is written before the street (as far as the country is known: the English- and French-speaking ones). */
+    private val NUMBER_FIRST = setOf("US", "CA", "GB", "IE", "AU", "NZ", "ZA", "IN", "SG", "FR", "LU", "MC")
 
     /** A month as a drop-down may have it: 4, April, Apr, and the name in a few other languages. */
     private fun monthShapes(m: Int): List<String> {
@@ -194,7 +219,11 @@ object Forms {
 
     // ---- what the lists say ---------------------------------------------------------
 
-    /** The identities or cards that may be offered: kept ones (not deleted, not archived), as the vault lists them. */
+    /**
+     * The identities or cards that may be offered: kept ones (not deleted, not archived), as the vault lists them.
+     * Shared ones are among them ([EntryHistory.share]): whoever shows one says so, with whom, and nothing typed on
+     * a page goes into one unless the person says that knowingly ([check], [save]; docs/EUSAFE.md §14.13).
+     */
     fun offered(state: VaultState, kind: String): List<EntryHistory> = state.kept.filter { it.current.kind == kind }
 
     /**
@@ -293,16 +322,29 @@ object Forms {
                 put("First names", listOfNotNull(f["given-name"], f["additional-name"]).joinToString(" ").ifEmpty { split?.first.orEmpty() })
                 put("Last name", f["family-name"] ?: split?.last)
                 put(COMPANY, f["organization"])
+                // a form's own number for an option ("57", "21") is no state and no country
+                fun word(x: String?) = x?.takeIf { w -> w.any { it.isLetter() } }
+                val land = word(f["country-name"]) ?: word(f["country"])
                 val street = f["street-address"]?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-                put("Address line 1", f["address-line1"] ?: street.firstOrNull())
-                put("Address line 2", f["address-line2"] ?: street.drop(1).joinToString(", "))
+                val line1 = f["address-line1"] ?: street.firstOrNull() ?: f["address-streetname"]
+                val number = f["address-housenumber"]
+                put("Address line 1", when {
+                    number == null || line1 == null -> line1
+                    Regex("(^|\\s|,)" + Regex.escape(number) + "($|\\s|,)").containsMatchIn(line1) -> line1      // the street's box already says it
+                    Countries.code(land.orEmpty()) in NUMBER_FIRST -> "$number $line1"
+                    else -> "$line1 $number"
+                })
+                put("Address line 2", listOfNotNull(f["address-line2"] ?: street.drop(1).joinToString(", ").ifEmpty { null }, f["address-line3"]).joinToString(", "))
                 put("City", f["address-level2"])
-                put(STATE, f["address-level1"])
+                put(STATE, word(f["address-level1"]))
                 put("Postcode", f["postal-code"])
-                put("Country", (f["country-name"] ?: f["country"])?.let { c -> if (c.length <= 3 && c.all { it.isLetter() }) Countries.name(Countries.code(c)) ?: c else c })
-                put("Phone", f["tel"] ?: listOfNotNull(f["tel-country-code"], f["tel-national"]).joinToString(" "))
+                put("Country", land?.let { c -> if (c.length <= 3 && c.all { it.isLetter() }) Countries.name(Countries.code(c)) ?: c else c })
+                put("Phone", phoneOf(f["tel"] ?: f["tel-national"], f["tel-country-code"]))
                 put("Email", f["email"])
-                put("Birthday", f["bday"]?.let { Kinds.dateOf(it) }?.toString())
+                put("Birthday", (f["bday"]?.let { Kinds.dateOf(it) } ?: run {
+                    val d = f["bday-day"]?.toIntOrNull(); val m = f["bday-month"]?.let(::monthOf); val y = f["bday-year"]?.toIntOrNull()?.takeIf { it in 1850..2999 }
+                    if (d != null && m != null && y != null) runCatching { LocalDate.of(y, m, d) }.getOrNull() else null
+                })?.toString())
                 val named = out.containsKey("First names") || out.containsKey("Last name")
                 val placed = out.containsKey("Address line 1") || (out.containsKey("Postcode") && out.containsKey("City"))
                 if (!named || !placed) return null
@@ -310,6 +352,14 @@ object Forms {
             else -> return null
         }
         return out
+    }
+
+    /** A number and, from a box of its own, its country's code ("+353", "353", "0049", "Ireland (+353)"): put together only when the number does not carry one itself. */
+    private fun phoneOf(number: String?, code: String?): String? {
+        val n = number?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (n.startsWith("+") || n.startsWith("00")) return n
+        val c = code?.trim().orEmpty().let { t -> Regex("\\+\\s?(\\d{1,3})").find(t)?.groupValues?.get(1) ?: Regex("(?:00)?([1-9]\\d{0,2})").matchEntire(t)?.groupValues?.get(1) }
+        return if (c == null) n else "+$c $n"
     }
 
     /** A month as a form gives it: 4, 04, April, Apr, "04 - April" (the names in the languages of [monthShapes]). */
@@ -327,35 +377,60 @@ object Forms {
         data object Nothing : Check
         /** An entry already says all of it. */
         class Known(val entry: EntryHistory) : Check
-        /** This entry is the same card (its number) or the same person (their name), and [changes] of its fields would differ. */
-        class Update(val entry: EntryHistory, val changes: List<String>) : Check
+        /**
+         * This entry OF THE PERSON'S OWN is the same card (its number) or the same person (their name), and
+         * [changes] of its fields would differ. [moved]: the street or the postcode it holds is another one than the
+         * form's, which is as likely a second address as a change of this one: "Save as new" is then the first answer.
+         */
+        class Update(val entry: EntryHistory, val changes: List<String>, val moved: Boolean = false) : Check
+        /**
+         * Only an entry SHARED with other people is that card or that person (2026-12-15, docs/EUSAFE.md §14.13): what
+         * was typed would reach them. Said as that, with whom; "Save as my own" first; [save] wants it named in `intoShared`.
+         */
+        class Shared(val entry: EntryHistory, val changes: List<String>) : Check
         data object New : Check
     }
 
     /**
      * A card is the same card by its number. An identity is the same one when
      * it says everything the form says (then it is known); it is the one to
-     * update when it has the same name, and of several the one that agrees
-     * with the form in the most fields. A form never empties a field: only
-     * fields it has a value for are compared and written.
+     * update when it has the same name ([samePerson]), and of several the one
+     * that agrees with the form in the most fields. A form never empties a
+     * field: only fields it has a value for are compared and written.
+     *
+     * THE PERSON'S OWN ENTRY ALWAYS WINS over one that is shared, wherever the two stand in the vault; a shared
+     * one that differs is its own answer ([Check.Shared]), never an update offered like any other.
      */
     fun check(state: VaultState, kind: String, form: Map<String, String>, code: Boolean = false): Check {
         val read = read(kind, form, code) ?: return Check.Nothing
-        val all = offered(state, kind)
+        val (own, shared) = offered(state, kind).partition { it.share == null }
         fun differs(v: EntryVersion): List<String> = read.keys.filter { !same(it, v.field(it), read.getValue(it)) }
-        return when (kind) {
-            CARD -> {
-                val e = all.firstOrNull { Kinds.bare(it.current.field(Kinds.CARD_NUMBER)) == read[Kinds.CARD_NUMBER] } ?: return Check.New
-                differs(e.current).let { if (it.isEmpty()) Check.Known(e) else Check.Update(e, it) }
-            }
-            else -> {
-                all.firstOrNull { differs(it.current).isEmpty() }?.let { return Check.Known(it) }
-                val named = all.filter { e -> listOf("First names", "Last name").all { n -> read[n] == null || same(n, e.current.field(n), read.getValue(n)) } &&
-                    (read["First names"] != null || read["Last name"] != null) }
-                val best = named.minByOrNull { differs(it.current).size } ?: return Check.New
-                Check.Update(best, differs(best.current))
-            }
+        if (kind == CARD) {
+            fun that(list: List<EntryHistory>) = list.filter { Kinds.bare(it.current.field(Kinds.CARD_NUMBER)) == read[Kinds.CARD_NUMBER] }.minByOrNull { differs(it.current).size }
+            that(own)?.let { e -> return differs(e.current).let { if (it.isEmpty()) Check.Known(e) else Check.Update(e, it) } }
+            that(shared)?.let { e -> return differs(e.current).let { if (it.isEmpty()) Check.Known(e) else Check.Shared(e, it) } }
+            return Check.New
         }
+        (own + shared).firstOrNull { differs(it.current).isEmpty() }?.let { return Check.Known(it) }
+        fun best(list: List<EntryHistory>) = list.filter { samePerson(it.current, read) }.minByOrNull { differs(it.current).size }
+        best(own)?.let { e ->
+            val d = differs(e.current)
+            return Check.Update(e, d, moved = listOf("Address line 1", "Postcode").any { it in d && e.current.field(it).isNotBlank() })
+        }
+        best(shared)?.let { return Check.Shared(it, differs(it.current)) }
+        return Check.New
+    }
+
+    /**
+     * Whether the identity [v] is the person a form names. Both names, where the form says both. One name alone is a
+     * whole family (or every Anna), so then something that is one person's must agree too: the email, the phone, or
+     * the street with the postcode.
+     */
+    private fun samePerson(v: EntryVersion, read: Map<String, String>): Boolean {
+        fun says(n: String) = read[n]?.let { same(n, v.field(n), it) } == true
+        val names = listOf("First names", "Last name")
+        if (names.any { read[it] != null && !says(it) }) return false
+        return names.all { read[it] != null } || says("Email") || says("Phone") || (says("Address line 1") && says("Postcode"))
     }
 
     /** Whether two values of one field say the same: case and spacing aside; a phone by its figures, a country by which country, an expiry by its month. */
@@ -374,22 +449,23 @@ object Forms {
     enum class Saved { NOTHING, KNOWN, ADDED, UPDATED }
 
     /**
-     * The person's yes to "Save this address / card in eusafe?". With [into]
-     * (an entry's uid, which must be of [kind] and kept) that entry gets the
-     * form's values; with [fresh] a new one is made whatever is there;
-     * otherwise as [check] reads it. The security code only with [code].
+     * The person's yes to "Save this address / card in eusafe?". WITHOUT a target an entry is only ever ADDED (or
+     * known already): "save" is not "update", whatever the vault holds (until 2026-12-15 a save with no target
+     * became an update of the entry of that name, and a person's home and work addresses became one). With [into]
+     * (the uid of an entry of the person's OWN, of [kind] and kept) that entry gets the form's values. With
+     * [intoShared] (the uid of a SHARED one) that one does: the person was told with whom it is shared and said so
+     * ([Check.Shared]); a shared entry named in [into] is refused. [fresh]: a new one whatever is there. The
+     * security code only with [code].
      */
-    fun save(s: VaultSession, kind: String, form: Map<String, String>, into: String? = null, fresh: Boolean = false, code: Boolean = false): Saved {
+    fun save(s: VaultSession, kind: String, form: Map<String, String>, into: String? = null, fresh: Boolean = false, code: Boolean = false, intoShared: String? = null): Saved {
         val read = read(kind, form, code) ?: return Saved.NOTHING
         val k = Kinds.of(kind) ?: return Saved.NOTHING
         val target: EntryHistory? = when {
             fresh -> null
-            into != null -> offered(s.state, kind).firstOrNull { it.uid == into } ?: return Saved.NOTHING
-            else -> when (val c = check(s.state, kind, form, code)) {
-                is Check.Known -> return Saved.KNOWN
-                is Check.Update -> c.entry
-                else -> null
-            }
+            into != null -> offered(s.state, kind).firstOrNull { it.uid == into && it.share == null } ?: return Saved.NOTHING
+            intoShared != null -> offered(s.state, kind).firstOrNull { it.uid == intoShared && it.share != null } ?: return Saved.NOTHING
+            check(s.state, kind, form, code) is Check.Known -> return Saved.KNOWN
+            else -> null
         }
         var d = target?.let { EntryDraft.of(it.current) } ?: EntryDraft(kind = kind, title = titleOf(kind, read))
         var changed = target == null

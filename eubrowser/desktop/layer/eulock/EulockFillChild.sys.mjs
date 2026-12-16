@@ -25,10 +25,11 @@ function usable(e) {
 function textish(e) { return ["text", "email", "tel"].includes(e.type); }
 function words(e) { return (e.name || "") + " " + (e.id || "") + " " + (e.placeholder || ""); }
 function inputs(scope) { return [...scope.querySelectorAll("input")].filter(usable); }
-function passwords(scope) { return inputs(scope).filter(e => e.type === "password"); }
+/** A card's security code often sits in a box that hides what is typed: that is a card's box, never a login's (Forms.isCard, docs/EUSAFE.md §14.13). */
+function passwords(scope) { return inputs(scope).filter(e => e.type === "password" && !Forms.isCard(e)); }
 
 function looksLikeUsername(e) {
-  if (!textish(e)) return false;
+  if (!textish(e) || Forms.isCard(e)) return false;
   const ac = (e.autocomplete || "").toLowerCase();
   if (ac.includes("username") || ac === "email") return true;
   if (e.type === "email") return true;
@@ -36,13 +37,13 @@ function looksLikeUsername(e) {
 }
 
 function isOtp(e) {
-  return textish(e) && ((e.autocomplete || "").includes("one-time-code") || OTPISH.test(words(e)));
+  return textish(e) && ((e.autocomplete || "").includes("one-time-code") || OTPISH.test(words(e))) && !Forms.isCard(e);
 }
 
 /** The username box that goes with [pw]: the nearest text box before it, in its form or page. */
 function usernameFor(pw) {
   const all = inputs(pw.form || pw.ownerDocument);
-  for (let i = all.indexOf(pw) - 1; i >= 0; i--) if (textish(all[i]) && !isOtp(all[i])) return all[i];
+  for (let i = all.indexOf(pw) - 1; i >= 0; i--) if (textish(all[i]) && !isOtp(all[i]) && !Forms.isCard(all[i])) return all[i];
   return null;
 }
 
@@ -74,7 +75,7 @@ function rulesOf(e) {
 }
 
 function roleOf(e) {
-  if (!usable(e)) return null;
+  if (!usable(e) || Forms.isCard(e)) return null;
   if (e.type === "password") return "password";
   if (isOtp(e)) return "otp";
   if (looksLikeUsername(e)) return "username";
@@ -88,36 +89,55 @@ export class EulockFillChild extends JSWindowActorChild {
   #filled = null;
   /** The suggested password eusafe made and this page was given (held in eusafe already). */
   #made = null;
+  /** The person's last real press or key in this frame (ms), until one list came of it: ONE PRESS, ONE LIST. */
+  #press = 0;
+  /** eubrowser's window was told of a box here: it is told when the focus goes on to something that is none. */
+  #told = false;
+
+  /** Whether the focus moved by the person's own press or key; asking uses it up (a page that moves the focus on by script has none left). */
+  #pressed() {
+    const yes = this.#press > 0 && Date.now() - this.#press < 1500;
+    this.#press = 0;
+    return yes;
+  }
+
+  #tell(element, data) {
+    const r = element.getBoundingClientRect(), w = this.contentWindow;
+    this.#told = true;
+    this.sendAsyncMessage("EulockFill:Focused", Object.assign({ x: w.mozInnerScreenX + r.left, y: w.mozInnerScreenY + r.bottom, field: Forms.idOf(element) }, data));
+  }
 
   handleEvent(event) {
+    if (event.type === "mousedown" || event.type === "keydown") {
+      if (event.isTrusted) this.#press = Date.now();
+      return;
+    }
     const on = Services.prefs.getBoolPref(PREF_ON, false);
     // with eusafe's filling off, only a one-time code box is said (the phone's code may fill it: eusync's Nearby)
     if (!on && event.type !== "focusin") return;
     switch (event.type) {
       case "focusin": {
+        const deep = event.composedTarget || event.target;
         const role = roleOf(event.target);
-        const r = event.target.getBoundingClientRect?.();
-        const w = this.contentWindow;
+        const pressed = this.#pressed();
+        const left = () => { if (this.#told) { this.#told = false; this.sendAsyncMessage("EulockFill:Left", {}); } };
         if (!role) {
-          // An address or card field. The list comes by itself only after the person's own click or key in this
-          // page: a page that moves the focus by script does not get a list of the person's cards put under it.
-          if (!on || !formsOn() || !r || !this.document.hasValidTransientUserGestureActivation) return;
-          const form = Forms.describe(event.composedTarget || event.target);
-          if (form) this.sendAsyncMessage("EulockFill:Focused", { x: w.mozInnerScreenX + r.left, y: w.mozInnerScreenY + r.bottom, role: "form", form });
+          // An address or card field. The list comes by itself only after the person's own press or key in this
+          // page, and one press brings one list: a page that moves the focus by script gets no list of the
+          // person's cards put under it, nor the list that is open changed into another.
+          const form = on && formsOn() && pressed ? Forms.describe(deep) : null;
+          if (form) this.#tell(deep, { role: "form", form, pressed }); else left();
           return;
         }
-        if (!on && role !== "otp") return;
+        if (!on && role !== "otp") return left();
         // An email or phone box in an address form with no password box is an identity's, not a login's.
-        if (role === "username" && formsOn() && r && !passwords(event.target.form || this.document).length && this.document.hasValidTransientUserGestureActivation) {
-          const form = Forms.describe(event.composedTarget || event.target);
-          if (form && form.names[0].length > 1) {
-            this.sendAsyncMessage("EulockFill:Focused", { x: w.mozInnerScreenX + r.left, y: w.mozInnerScreenY + r.bottom, role: "form", form });
-            return;
-          }
+        if (role === "username" && formsOn() && pressed && !passwords(event.target.form || this.document).length) {
+          const form = Forms.describe(deep);
+          if (form && form.names[0].length > 1) return this.#tell(deep, { role: "form", form, pressed });
         }
-        const data = { x: w.mozInnerScreenX + r.left, y: w.mozInnerScreenY + r.bottom, role };
+        const data = { role, pressed };
         if (role === "password") { data.fresh = isFresh(event.target); data.rules = rulesOf(event.target); }
-        this.sendAsyncMessage("EulockFill:Focused", data);
+        this.#tell(deep, data);
         break;
       }
       case "input": {
@@ -178,6 +198,7 @@ export class EulockFillChild extends JSWindowActorChild {
         const focused = doc.activeElement;
         const box = roleOf(focused) === "otp" ? focused : inputs(doc).find(isOtp);
         if (!box || typeof msg.data?.code !== "string") return { filled: 0 };
+        Forms.keepOut(box);
         box.setUserInput(msg.data.code);
         return { filled: 1 };
       }
@@ -193,9 +214,10 @@ export class EulockFillChild extends JSWindowActorChild {
     const pws = passwords(focused?.form || doc);
     const pw = focusedRole === "password" ? focused : pws.find(p => (p.autocomplete || "") !== "new-password") || pws[0];
     const userBox = focusedRole === "username" ? focused : pw ? usernameFor(pw) : inputs(doc).find(looksLikeUsername);
+    const otp = focusedRole === "otp" ? focused : inputs(doc).find(isOtp);
+    for (const e of [userBox, pw, otp]) if (e) Forms.keepOut(e);
     if (userBox && user) { userBox.setUserInput(user); filled++; }
     if (pw && password) { pw.setUserInput(password); filled++; }
-    const otp = focusedRole === "otp" ? focused : inputs(doc).find(isOtp);
     if (otp && totp && !pw) { otp.setUserInput(totp); filled++; }
     if (filled) this.#filled = { user, password };
     return filled;
@@ -218,7 +240,7 @@ export class EulockFillChild extends JSWindowActorChild {
     if (target.form) for (const p of passwords(target.form)) {
       if (p !== target && isFresh(p) && (!p.value || p.value === before)) boxes.push(p);
     }
-    for (const b of boxes) b.setUserInput(password);
+    for (const b of boxes) { Forms.keepOut(b); b.setUserInput(password); }
     this.#made = password;
     const userBox = usernameFor(target);
     return { filled: boxes.length, user: userBox ? userBox.value : "" };
@@ -233,7 +255,8 @@ export class EulockFillChild extends JSWindowActorChild {
     try { found = Forms.submitted(this.document, form); } catch (e) { console.error("eusafe: couldn't read the form", e); }
     if (!found) return;
     for (const kind of ["identity", "card"]) {
-      const key = found[kind] && kind + "\n" + JSON.stringify(found[kind]);
+      // (a sign of it, never the card number itself: this is kept as long as the page is)
+      const key = found[kind] && Forms.digest(kind + "\n" + JSON.stringify(found[kind]));
       if (!key || this.#formsSent.has(key)) delete found[kind]; else this.#formsSent.add(key);
     }
     if (found.identity || found.card) this.sendAsyncMessage("EulockFill:FormSubmitted", found);

@@ -221,16 +221,47 @@ class DesktopPlatform(
 
     override fun copy(text: String, sensitive: Boolean, clearSeconds: Int) {
         val clip = Toolkit.getDefaultToolkit().systemClipboard
-        clip.setContents(StringSelection(text), null)
+        clip.setContents(if (sensitive) SecretSelection(text) else StringSelection(text), null)
+        copied = if (sensitive) text else null
         // Only a secret is cleared again: a copied username used to vanish from the clipboard too.
-        if (sensitive) clearTimer.schedule(object : TimerTask() {
-            override fun run() {
-                runCatching {
-                    val now = clip.getData(DataFlavor.stringFlavor) as? String
-                    if (now == text) clip.setContents(StringSelection(""), null)
+        if (sensitive) clearTimer.schedule(object : TimerTask() { override fun run() = clearIfHeld(text) }, clearSeconds * 1000L)
+    }
+
+    /** The last secret copied here and not yet cleared; null when there is none. */
+    @Volatile private var copied: String? = null
+
+    /** Off the clipboard, if it still holds [text]: what the person copied since, anywhere, is theirs and stays. */
+    private fun clearIfHeld(text: String) {
+        if (copied == text) copied = null
+        runCatching {
+            val clip = Toolkit.getDefaultToolkit().systemClipboard
+            if (clip.getData(DataFlavor.stringFlavor) as? String == text) clip.setContents(StringSelection(""), null)
+        }
+    }
+
+    /** eusafe locks or quits: its copied secret goes now (docs/EUSAFE.md §14.13). Off the caller's thread, with a short wait: another program holds the clipboard and may be slow to answer. */
+    override fun clearCopied() {
+        val text = copied ?: return
+        Thread({ clearIfHeld(text) }, "eusafe-clipboard-clear").apply { isDaemon = true; start(); join(700) }
+    }
+
+    /**
+     * A copied secret, marked as one: clipboard managers that keep a history (KDE's Klipper and those that follow it)
+     * leave out what carries the type "x-kde-passwordManagerHint" with the word "secret". One that does not know the
+     * mark keeps it as any other text: that is the manager's own.
+     */
+    internal class SecretSelection(text: String) : java.awt.datatransfer.Transferable {
+        private val plain = StringSelection(text)
+        override fun getTransferDataFlavors(): Array<DataFlavor> = plain.transferDataFlavors + listOfNotNull(HINT)
+        override fun isDataFlavorSupported(flavor: DataFlavor) = flavor == HINT || plain.isDataFlavorSupported(flavor)
+        override fun getTransferData(flavor: DataFlavor): Any = if (flavor == HINT) java.io.ByteArrayInputStream("secret".toByteArray()) else plain.getTransferData(flavor)
+        companion object {
+            val HINT: DataFlavor? = runCatching {
+                DataFlavor("application/x-eusafe-hint;class=java.io.InputStream", "secret").also { f ->
+                    (java.awt.datatransfer.SystemFlavorMap.getDefaultFlavorMap() as java.awt.datatransfer.SystemFlavorMap).addUnencodedNativeForFlavor(f, "x-kde-passwordManagerHint")
                 }
-            }
-        }, clearSeconds * 1000L)
+            }.getOrNull()
+        }
     }
 
     @Composable
@@ -488,7 +519,7 @@ fun main(args: Array<String>) {
                     if (b.settings.enabled) model.fail("eubrowser can't reach eusafe just now: its connection couldn't be opened (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.")
                 }
                 platform.bridge = b
-                platform.quit = { model.closeNow(); b.stop(); exitApplication() }
+                platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); exitApplication() }
             }
         }
         Window(
@@ -496,7 +527,7 @@ fun main(args: Array<String>) {
             // hides it (eusafe keeps answering "unlock first"); otherwise it quits.
             onCloseRequest = {
                 if (bridge.settings.enabled) { model.lock(); visible = false }
-                else { model.closeNow(); bridge.stop(); exitApplication() }
+                else { platform.clearCopied(); model.closeNow(); bridge.stop(); exitApplication() }
             },
             visible = visible,
             title = "eusafe",
@@ -532,7 +563,7 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
             detail = "Made here, adjusted right at the box, and kept from the moment it is filled or copied.") { on -> change { it.copy(suggest = on) } }
         SwitchRow("Fill identities and cards", s.forms,
             detail = "In an address or card field eubrowser's list offers your identities and cards by name; one is filled only when you pick it, " +
-                "a card's number and security code only on an https page. A new address or card is saved here only when you say so.") { on -> change { it.copy(forms = on) } }
+                "a card only on an https page. This window asks before a card's security code goes out, and before a second card does. A new address or card is saved here only when you say so.") { on -> change { it.copy(forms = on) } }
         SwitchRow("Make and use passkeys", s.passkeys,
             detail = "Where a site offers a passkey, eubrowser offers to keep it here and to sign in with it. A passkey is made only when you say so in this window; " +
                 "its key never leaves eusafe. A security key or another device can always be chosen instead.") { on -> change { it.copy(passkeys = on) } }

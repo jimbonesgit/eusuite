@@ -1328,6 +1328,9 @@ Jim, 2026-12-14: eusafe fills cards and identities in eubrowser, and on the
 phone through Android autofill, taking over from the browser's own address
 and card saving the way it took over passwords.
 
+*(Corrected the same day after a fresh reader went through it: §14.13. Where
+a point below was wrong it now says what is true, and points there.)*
+
 **The design, as a security design.** A form is a page asking for things. The
 page is not trusted: it may have fields nobody can see, a frame from somewhere
 else, a look copied from a shop. So:
@@ -1335,16 +1338,18 @@ else, a look copied from a shop. So:
 1. **Nothing goes into a page without the person's act in eusafe's own
    list**, which is the browser's interface and not the page's (a page cannot
    draw it, cover it, read it or click it). The list opens by itself only
-   under a field the person clicked or tabbed into (the document has a fresh
-   user gesture); a page that moves the focus by script gets no list. Its
-   rows do nothing for their first half second, so a click the page invited a
-   moment earlier cannot land on one.
+   under a field the person clicked or tabbed into, one list for one press or
+   key; a page that moves the focus by script gets no list, and closes the one
+   that is open (§14.13). Its rows, login rows too, do nothing for their first
+   half second, so a click the page invited a moment earlier cannot land on
+   one.
 2. **The list says what, into where.** A row is the entry's name and one
    telling line: an identity's city, a card as "Visa ·· 1111". Never the
    number, never the security code, never a street. Above the rows: "Fill a
    card into pay.example on shop.example" (the frame's site, and the page's
-   when they differ), and what would be filled, in words ("name, address,
-   phone and email").
+   when they differ), and what would be filled, in words ("name"), and apart
+   from that what else the form asks for ("address, phone and email"), which
+   is filled only when ticked. An entry shared with others says with whom.
 3. **Only the frame the person is in.** One pick fills the fields of the
    document that holds the focused field: never the page around a frame,
    never a frame beside it, never a frame inside it. A checkout whose card
@@ -1362,19 +1367,24 @@ else, a look copied from a shop. So:
    it), at least 8 × 8 px, opacity 0.3 or more counted through everything
    around it, not clipped away, not scrolled out of a box that hides its
    overflow, not outside the page's scrollable area, not `type=hidden`, and
-   the thing under its middle is the field itself (or its label), not a cover
-   laid over it. **eusafe is asked only for the fields that pass**: a value
+   the first thing drawn at its middle that is not clear is the field itself,
+   not a cover laid over it, whether or not the cover takes the pointer
+   (§14.13, which also says what this cannot tell). **eusafe is asked only for the fields that pass**: a value
    for a hidden box never leaves eusafe, so there is nothing for the page's
    scripts to find.
 6. **Only empty fields**, as the address filling already did (§ "Filling
    addresses and cards" in eubrowser/docs/improvements.md): what the person
-   typed or chose, and what the page had put there, stays. The same three
-   choices of how much (Everything empty · Only the address · Only this
-   field; the same remembered setting) and Undo last fill.
+   typed or chose, and what the page had put there, stays. One pick fills the
+   group the person is in (the name; phone and email; the address; a card);
+   "Also fill: …" adds the rest of the form, "Only this field" narrows it, and
+   there is Undo last fill.
 7. **Nothing is saved unasked.** A form sent with an address or a card the
    person typed shows a bar: "Save this address in eusafe?", "Save this card
    (ending 4444) in eusafe?", or "Update …" when eusafe holds that card or
-   that person with something different. A card's security code is kept only
+   that person with something different, with each change from what to what.
+   Only what the person typed, chose or had filled counts, never a value the
+   page put there. Nothing typed goes into a shared entry unless the person
+   chooses that second button. A card's security code is kept only
    if the box "Keep its security code too" in the bar is ticked; it starts
    unticked. Until the bar is answered the code is in the browser's own
    memory and nowhere else, and the question whether eusafe knows the card is
@@ -1386,12 +1396,12 @@ read them, as with anything typed. It gets nothing before the pick, nothing
 for fields out of view, no card unless everything is https, and never the
 list (names, last four figures). **What a hostile page can still do:**
 - show fields that are in view but small, pale (opacity 0.3 is in view) or
-  far down the page, and receive them with the rest. The words above the rows
-  ("name, address, phone and email") are what tells the person; a page asking
-  for a birthday beside a newsletter box is filled if they pick;
-- make the list appear: within a few seconds of any click on the page a
-  script may move the focus into a field, and the list opens there. It shows
-  names and last fours to the person, not to the page, and fills nothing;
+  far down the page, or for the moment they are looked at. It gets them only
+  where they are of the group the person is in, or the person ticked the rest,
+  which the list names;
+- make the list appear: within a second and a half of a press on the page a
+  script may move the focus into a field, and the list opens there, once. It
+  shows names and last fours to the person, not to the page, and fills nothing;
 - label a card box "promo code". The list still says "Fill a card into …";
 - be a look-alike shop on its own https address. eusafe does not know which
   shops are the person's; the site named in the list is the defence;
@@ -1444,7 +1454,8 @@ is never cut to fit, and a drop-down with no matching option is left.
   kept its state as an extra field named "State"; that is not moved.)
 
 **Saving.** `Forms.check`: a card is known by its number; an identity by
-first and last name. Same in everything the form says: nothing is asked.
+first and last name (where the form has only one of the two, by its email,
+phone, or street and postcode as well), the person's own before a shared one. Same in everything the form says: nothing is asked.
 Something different: Update, the old version in the entry's history, fields
 the form did not have kept (an update never empties a PIN or a security
 code). A card number must pass its check digit to be offered at all. A new
@@ -3031,3 +3042,170 @@ On the phone, browsers other than Chrome, Firefox and eubrowser are no
 longer believed for which page asks: there the login is picked under
 "Another login", with a line that says why. A person brought in by a file
 must be checked again.
+
+### 14.13 Cards and identities read by a fresh reader, 2026-12-15
+
+Somebody who had not written it read how eusafe fills and saves payment
+cards and identities (§14.7) as of `7ede6aaa`, as a hostile page, a person
+in a shared collection and a program holding the browser's token would. Each
+finding was confirmed by reading; the fix closes the kind of thing, not the
+one case. "fill test" below is `eubrowser/desktop/tests/eulock_fill_test.py`
+(headless, a copy of the engine, pages of its own, a stand-in eusafe). The
+requests that changed are in docs/EUSAFE_FORMAT.md §10.
+
+**1. What was typed went into a SHARED identity or card (high). Confirmed.**
+The same hole §14.12 closed for logins was open here. *Fix* (`Forms.check`,
+`Forms.save`): the person's own entry always wins; where only a shared one
+matches, the answer is `Check.Shared`, the bar and the phone's sheet say
+with whom, "Save as my own" is first and "Update the shared one" second; a
+save into a shared entry is refused unless that entry was named as shared.
+Every row of a list says "shared with …". *Tests:*
+`FreshReaderTest.whatIsTypedOnAPageNeverGoesIntoASharedCard…`,
+`…aSharedIdentityOfHerNameIsNotUpdated…`, BridgeTest, fill test.
+
+**2. The list changed under the pointer (high). Confirmed.** A page could
+move the focus by script from a name box to a card box while the list was
+open, so that a click meant for an identity picked a card; login rows took a
+click at once. *Fix:* one press or key of the person's brings one list. If
+the focus goes to another box, frame or kind without one, the list closes
+and none comes until the next press; every list, login rows included, takes
+no click for its first half second. *Test:* fill test (`/mixed`, early
+clicks).
+
+**3. Fields nobody can see were filled (high). Confirmed,** for a cover
+that lets the pointer through, a box under the form's ground, one scrolled
+away in a box of no height, an opaque label laid over, filters, masks, clear
+or ground-coloured ink, and anything below the part of the page in view.
+*Fix, two layers.* (a) `seen()` looks at everything drawn at the box's
+middle and a second point, also below the fold and through what ignores the
+pointer: the first thing that is not clear must be the box itself. (b) A
+page can always win that race (show the box, be looked at, hide it), so **a
+pick now fills only the group the person is in**: the name; phone and email;
+the address; a card. What else the form asks for is named in the list, and
+one tick ("Also fill: …") fills that too; the tick holds for that site, for
+what the form asked then, until eubrowser is closed. *What (a) still cannot
+tell:* a box 30% faded; a font that draws nothing; a box hidden the moment
+after it was looked at; words laid over a box in the manner of a floating
+label. *Test:* fill test: nine such shapes get nothing and are not asked
+for, ten ordinary shapes are all filled.
+
+**4. A CVV box that hides what is typed made a checkout a login (high).
+Confirmed on both hosts.** The card number would have been saved as a user
+name and the code as its password, and a site's password typed into the CVV
+box. *Fix:* which boxes are a card's is decided first (`Forms.isCard` in
+eubrowser, `FormRules.name` and `LoginRules.Box.other` on the phone), and
+such a box is never a user name, a password or a one-time code in any path.
+*Tests:* fill test (`/cardpw`), `ClassifierTest.aCardsCodeThatHides…`.
+
+**5. The phone gave a card over http to a browser it does not believe
+(high). Confirmed.** *Fix:* https is needed wherever a box has a web origin
+or the app is a browser by its name, believed or not, any app's web view
+included; the site such an app names is shown as its claim, with the warning
+§14.12 wrote. *Test:* `ClassifierTest.aCardWantsHttpsWherever…`.
+
+**6. Any paired program could read every card with its code (high).
+Confirmed.** *Fix, and the choice made.* Identities count with logins: 12
+different in 5 minutes, then each further one is asked about in eusafe's own
+window. A card: its **security code** is asked about in eusafe's own window,
+which names the card and the site, **once for that card on that site, good
+for ten minutes**; and **any card other than those already given since
+eusafe started** is asked about, code or no code. The first card without
+its code goes at the pick. Why this: a code that went out without a question
+is the whole card, and the question answers in one click in a checkout that
+already takes a minute; asked at each fill it would be clicked away, and
+asked only at the second card it would leave the first card, the one most
+people have, wide open. "Fill without the code" is a third answer there.
+*Left:* such a program can still have one card's number and expiry.
+*Tests:* `BridgeTest.aCardsCodeAndASecondCard…`, `…manyIdentities…`.
+
+**7. Medium, all confirmed.**
+- *Bringing eubrowser's saved addresses over wrote over identities.* A save
+  that names no entry only ever adds.
+  `FormsTest.aSaveWithoutATargetNeverWrites…`.
+- *A save said while locked became an update later, unseen.* Nothing of a
+  form is kept for later. The bar says eusafe is locked; its yes opens
+  eusafe and then says what would change, and asks, if anything would.
+- *Values the page supplied could overwrite a good entry.* Only what the
+  person could see and typed, chose or had filled counts; a value the page
+  set in view is named in the bar as not kept. "Update" says each field from
+  what to what; where the street or the postcode differs "Save as new" is
+  first.
+- *Bars took clicks at once.* Half a second, login bars too; "Not now"
+  always works.
+- *Months counted from 0 picked May for April, and were read back wrong; a
+  shop's own number for an option was kept as state "57", country "21".* A
+  drop-down is read and set by its words; its value only where the words do
+  not say otherwise.
+- *Phone: the keyboard's "phone" hint won over the page's `cc-number`.* The
+  page's `autocomplete` wins over Android's general hints. (A test pinned the
+  opposite; GeckoView sets that hint for every `type=tel` box, card numbers
+  included, so it is changed, with the reason beside it.)
+- *Phone: the sheet could name one place and fill another.* One focused
+  place for the whole screen, for logins and forms alike
+  (`ScreenRules.pick`); boxes in a frame of another site bring the same
+  question a login does.
+- *Phone: next to no look at what is visible, and the sheet did not say what
+  is filled.* A box must be shown, 8 by 8 or more, and not faded, with
+  everything around it; the sheet says in words what a pick fills.
+- *Firefox's form history kept what eusafe filled, in plain text.* Boxes
+  eusafe filled (logins and one-time codes too) are left out of it by the
+  question Firefox itself asks before it keeps a value; the person's form
+  history stays on for what they type. **Session restore is not covered**:
+  Firefox gathers it in the engine, with no place to leave one box out short
+  of switching it off for everything. It leaves out password boxes and full
+  card numbers by itself; an expiry, a phone number or a code in a plain text
+  box can be in the profile's session file until the tab is gone.
+- *Phone: two street lines glued together in a box of one line.* Joined with
+  a comma.
+
+**8. Low, done.** A save that eusafe did not make is said in a bar, with the
+reason. Shipping and billing are never mixed on save. `address-line3`, house
+number and street-name boxes are filled and read; where the house number
+cannot be told from the street the list says so. "YY" gets two figures. A
+national number goes beside a country-code box. A last name alone is not a
+match for the whole family. A birthday in three boxes. Signs (salted hashes)
+are kept in place of card numbers to know a form sent twice; the phone drops
+what waits to be saved after two minutes. Filling from an entry counts as
+using it. **Firefox's own saving comes back** if eusafe has not answered for
+seven days and is not installed, or for thirty in any case.
+
+**9. Suspected, read in GeckoView's source; a device must prove it.**
+(a) *A form without a password box does not reach an autofill service from
+eubrowser or Firefox on the phone*: GeckoView begins a session only for a
+page with a password box. If a device shows the same, cards and addresses
+are never offered there, however good the rules are. (b) *Hidden between the
+suggestion and the pick:* the sheet looks at the structure Android hands it
+at the pick again and fills only what passes both times; whether that
+structure is a new one or the first one over again is for a device to show.
+(c) *Sandboxed frames:* on a computer a frame is now known by its principal,
+not its address, and a sandboxed one gets nothing (fill test, `/boxed`). On
+the phone GeckoView says `location.origin`, which is the same for a sandboxed
+frame: eusafe cannot tell there.
+
+**10. The clipboard.** On a computer what eusafe copied is cleared when it
+locks and when it quits, if the clipboard still holds it, and is marked as a
+secret for clipboard managers that honour it (`x-kde-passwordManagerHint`).
+Locking also closes questions that stand open. In eubrowser a made password
+copied from the list is cleared after eusafe's own time, and at quit. On the
+phone it is cleared on lock as far as Android lets an app.
+
+**What a person will notice.** A pick in an address form fills one part of
+it, with a tick for the rest. A card's code is confirmed in eusafe's window.
+Bars say old and new. A list that was open closes when the page jumps to
+another box; a click there brings it back.
+
+**What ran (2026-12-16).** The unit suites of eu-common, eusafe-core,
+eusafe-desktop and the phone's `ClassifierTest`; the fill test, 137 checks,
+all pass; the same pages with the real eusafe behind them
+(`EubrowserEndToEndTest`), where the vault is then read and eusafe's window
+is asked for the card's code; the breach, passkey and autofill tests. As a
+control the new fill test was run against the layer as it was at
+`7ede6aaa`: 30 checks fail there, each of findings 2, 3 and 4 among them.
+Found by running and not by reading: the wrap that keeps values out of the
+form history did nothing in Firefox 162 (`ownerGlobal` is gone from page
+elements; it failed silently, and now says so), and a box named `cardCvc`
+was not known as a card's code.
+
+**Never seen on a screen or a device.** The dialogs, list and bars were not
+looked at. Nothing of the phone's part was run on a phone: what finding 9
+says a device must prove is unproven.

@@ -3,7 +3,7 @@
  * COPY of the engine and loads it from that copy's eubrowser.cfg. */
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
-import { openMenu, refreshStatus, bringAddresses } from "resource://eubrowser-eulock/EulockFill.sys.mjs";
+import { openMenu, refreshStatus, bringAddresses, standDown, clearCopied, Agent } from "resource://eubrowser-eulock/EulockFill.sys.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitFor(what, cond, ms = 15000) {
@@ -66,6 +66,11 @@ async function run(win, url) {
   await waitFor("menu", () => panel()?.state === "open");
   const rows = [...panel().querySelectorAll(".eulock-row")];
   out.rows = rows.map(b => b.textContent);
+  // A click in the list's first half second picks nothing, a login row too (docs/EUSAFE.md §14.13)
+  rows[0].click();
+  await sleep(300);
+  out.earlyLogin = { title: browser.contentTitle, open: panel()?.state === "open" };
+  await sleep(500);
   rows[0].click();
   await waitFor("filled", () => browser.contentTitle.startsWith("filled"));
   out.filledTitle = browser.contentTitle;
@@ -74,10 +79,12 @@ async function run(win, url) {
   const box = win.gBrowser.getNotificationBox(browser);
   const bar = await waitFor("save bar", () => box.getNotificationWithValue("eubrowser-eulock-save"), 10000);
   out.saveLabel = bar.messageText?.textContent || bar.label || String(bar.getAttribute("label") || "");
-  const buttons = [...(bar.buttonContainer?.querySelectorAll("button") || []), ...bar.querySelectorAll("button"),
-    ...(bar.shadowRoot?.querySelectorAll("button") || [])];
+  const buttons = barButtons(bar);
   out.saveButtons = buttons.map(b => b.label || b.textContent);
   const save = buttons.find(b => /save|update/i.test(b.label || b.textContent));
+  save?.click();      // at once: nothing happens yet, and the bar stays
+  await sleep(200);
+  out.earlyBar = !!box.getNotificationWithValue("eubrowser-eulock-save");
   // The bar's buttons wait out a short click-jacking delay before they work.
   await sleep(1500);
   save?.click();
@@ -111,6 +118,19 @@ async function standing(out) {
   const p = Services.prefs;
   const token = p.getStringPref("eubrowser.eulock.token", "");
   out.ownInUse = own();
+  // eusafe gone: Firefox's own comes back by itself, and stands down again the day eusafe answers
+  const ago = days => p.setStringPref("eubrowser.eulock.lastSeen", String(Math.floor(Date.now() / 1000) - days * 86400));
+  const was = Agent.installed;
+  Agent.installed = () => true;
+  ago(8); standDown(); out.goneWeekThere = own();
+  Agent.installed = () => false;
+  standDown(); out.goneWeek = own();
+  Agent.installed = () => true;
+  standDown(); out.goneBack = own();
+  ago(31); standDown(); out.goneMonth = own();
+  Agent.installed = was;
+  await refreshStatus();
+  out.goneAnswered = own();
   // "No cards or identities from eusafe": Firefox's own address and card filling comes back, its password manager stays down
   p.setBoolPref("eubrowser.eulock.forms", false);
   out.ownNoForms = own();
@@ -163,7 +183,7 @@ async function frames(win, url, out) {
     // the page changes under the open list: a login form comes into a frame
     browser.fixupAndLoadURIString(url + hash, { triggeringPrincipal: sys });
     o.framed = await waitFor("the frame", () => browser.contentTitle === "framed" && browser.browsingContext.children.length === 1, 8000).then(() => true, () => false);
-    await sleep(500);
+    await sleep(700);
     rows[0].click();
     await waitFor("the fill or its refusal", () => browser.contentTitle.startsWith("framefilled") || /Nothing was filled/.test(panel()?.textContent || ""), 5000).catch(() => {});
     await sleep(500);
@@ -173,10 +193,24 @@ async function frames(win, url, out) {
   }
 }
 
+/** What the clipboard holds as text; "" when nothing. */
+function navigatorClip() {
+  try {
+    const c = Services.clipboard, t = Cc["@mozilla.org/widget/transferable;1"].createInstance(Ci.nsITransferable);
+    t.init(null);
+    t.addDataFlavor("text/plain");
+    c.getData(t, c.kGlobalClipboard);
+    const d = {};
+    t.getTransferData("text/plain", d);
+    return d.value.QueryInterface(Ci.nsISupportsString).data;
+  } catch (e) { return ""; }
+}
+
 function barText(bar) { return bar.messageText?.textContent || bar.label || String(bar.getAttribute("label") || ""); }
+/** A bar's buttons: Firefox's own <moz-button> since 162, a <button> before. */
 function barButtons(bar) {
-  return [...new Set([...(bar.buttonContainer?.querySelectorAll("button") || []), ...bar.querySelectorAll("button"),
-    ...(bar.shadowRoot?.querySelectorAll("button") || [])])];
+  const all = root => [...(root?.querySelectorAll("button, moz-button") || [])];
+  return [...new Set([...all(bar.buttonContainer), ...all(bar)])];
 }
 
 /** A sign-up page: the suggestion under its new-password box, held when filled, adjusted, held again. */
@@ -200,6 +234,7 @@ async function suggested(win, url, out) {
   out.suggested = pw();
   out.controls = { fill: !!q("[data-act='fill']"), copy: !!q("[data-act='copy']"), another: !!q("[data-act='another']"), range: !!q(".eulock-range"),
     shorter: !!q("[data-act='shorter']"), longer: !!q("[data-act='longer']"), symbols: !!q("[data-set='symbols']"), more: !!q("[data-act='more']") };
+  await sleep(700);
   q("[data-act='more']")?.click();
   await sleep(200);
   out.moreSets = [...(panel()?.querySelectorAll("[data-set]") || [])].map(b => b.getAttribute("data-set")).filter(k => k !== "symbols");
@@ -215,6 +250,19 @@ async function suggested(win, url, out) {
   out.heldInline = await waitFor("held shown", () => panel()?.state === "open" && q("[data-act='again']"), 10000).then(() => true, () => false);
   if (!out.heldInline) return;
   out.heldHidden = pw();
+  await sleep(700);
+  // copied, and cleared again while it is still what the clipboard holds; what was copied since is left alone
+  const clip = () => navigatorClip();
+  q("[data-act='copy']").click();
+  await waitFor("copied", () => /Copied/.test(panel()?.textContent || ""));
+  out.clip = { held: clip() };
+  clearCopied();
+  out.clip.cleared = clip();
+  q("[data-act='copy']").click();
+  await waitFor("copied again", () => clip() === out.clip.held);
+  Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString("copied by the person since");
+  clearCopied();
+  out.clip.other = clip();
   q("[data-act='show']").click();
   out.heldShown = await waitFor("held revealed", () => q("[data-act='show']")?.textContent === "Hide" && pw());
 
@@ -291,9 +339,12 @@ async function forms(win, urls, out) {
   const describe = () => ({
     rows: all("[data-form]").map(b => [...b.children].map(c => c.textContent)),
     into: q("[data-into]")?.textContent || "", fills: (q("[data-fills]")?.getAttribute("data-fills") || "").split(" ").filter(Boolean),
-    fillsWords: q("[data-fills]")?.textContent || "", scopes: all("[data-scope]").map(b => b.textContent), undo: !!q("[data-act='undo']"),
+    fillsWords: q("[data-fills]")?.textContent || "", asks: (q("[data-asks]")?.getAttribute("data-asks") || "").split(" ").filter(Boolean), asksWords: q("[data-asks]")?.textContent || "",
+    also: q("[data-act='also']")?.textContent || "", only: q("[data-act='only']")?.textContent || "", undo: !!q("[data-act='undo']"),
   });
   const pick = async () => { await sleep(700); q("[data-form]").click(); await waitFor("list closed after the pick", () => !isOpen(), 8000); await sleep(300); };
+  /** "Also fill: ..." ticked in the open list. */
+  const tickAlso = async () => { await sleep(700); q("[data-act='also']").click(); await sleep(150); };
   const savePrefScope = () => Services.prefs.clearUserPref("eubrowser.autofill.scope");
   savePrefScope();
 
@@ -311,9 +362,16 @@ async function forms(win, urls, out) {
   q("[data-form]").click();
   await sleep(250);
   out.earlyClick = { open: isOpen(), values: await hand(bc, "values") };
+  // one pick: the group the person is in, the name, and nothing the list only named as asked for
+  await pick();
+  out.addrGroup = await hand(bc, "values");
+  // "Also fill: ..." ticked: the rest too
+  await listFor(bc, "#first", "identity");
+  await tickAlso();
+  out.alsoList = describe();
   await pick();
   out.addrFilled = await hand(bc, "values");
-  // back in the field: Undo last fill
+  // back in the field: Undo last fill takes back what that fill put there
   out.addrAgain = await listFor(bc, "#last", "identity");
   out.addrAgainList = describe();
   await sleep(700);
@@ -322,7 +380,8 @@ async function forms(win, urls, out) {
   out.addrUndone = await hand(bc, "values");
   // "Only this field"
   await listFor(bc, "#city", "identity");
-  q("[data-scope='2']").click();
+  await sleep(700);
+  q("[data-act='only']").click();
   await sleep(200);
   out.onlyList = describe();
   await pick();
@@ -331,6 +390,7 @@ async function forms(win, urls, out) {
   // the person types a postcode themselves, then fills everything empty: what they typed stays
   await hand(bc, "type", { sel: "#zip", text: "TYPED 1" });
   await listFor(bc, "#first", "identity");
+  await tickAlso();
   await pick();
   out.addrTyped = await hand(bc, "values");
 
@@ -424,6 +484,14 @@ async function forms(win, urls, out) {
   out.httpIdentity = await listFor(bc, "#first", "identity");
   await shut();
 
+  if (Services.env.get("EULOCK_SELFTEST_TRAPS")) {
+    const t = (out.traps = {});
+    await Agent.ask({ op: "status", mark: "traps" });      // (the stand-in's list of requests: what follows is the traps')
+    try { await traps(win, urls, t, { open, shut, listFor, describe, pick, tickAlso, typeAll, bars, barOf, press, isOpen, panel, q, all }); }
+    catch (e) { t.error = String(e) + "\n" + (e.stack || ""); }
+    await Agent.ask({ op: "status", mark: "traps over" });
+  }
+
   // ── eubrowser's own saved addresses, brought into eusafe ──
   try {
     const { formAutofillStorage } = ChromeUtils.importESModule("resource://autofill/FormAutofillStorage.sys.mjs");
@@ -442,4 +510,126 @@ async function forms(win, urls, out) {
     await bringAddresses(win, urls.plain + "/address", text => { said = text; }, (title, text) => { asked = title + " | " + text; return true; });
     out.bring = { asked, said, left: (await formAutofillStorage.addresses.getAll()).length };
   } catch (e) { out.bringError = String(e) + "\n" + (e.stack || ""); }
+}
+
+/**
+ * What the fresh reader of 2026-12-15 found (docs/EUSAFE.md §14.13), each as a page that tries it. With the stand-in
+ * eusafe only: it answers what a shared, a locked and a refusing one would.
+ */
+async function traps(win, urls, out, h) {
+  const { open, shut, listFor, describe, pick, tickAlso, typeAll, bars, barOf, press, isOpen, panel, q, all } = h;
+  const note = msg => { out.at = msg; };
+  let browser, bc;
+  const go = async path => { browser = await open(urls.shop + path); bc = browser.browsingContext; note(path); };
+
+  // the same nine fields in ordinary shapes: all of them filled (a floating label, a scrolling box, far down the page…)
+  await go("/shapes");
+  out.shapesClick = await listFor(bc, "#first", "identity");
+  if (out.shapesClick.shown) {
+    if (q("[data-act='also']")) await tickAlso();
+    out.shapesList = describe();
+    await pick();
+    out.shapes = await hand(bc, "values");
+  }
+  // …and in shapes nobody can see: none of them filled, named or asked for
+  await go("/traps");
+  out.trapsClick = await listFor(bc, "#first", "identity");
+  if (out.trapsClick.shown) {
+    out.trapsList = describe();
+    if (q("[data-act='also']")) await tickAlso();
+    await pick();
+    out.traps = await hand(bc, "values");
+  }
+
+  // the list open for a name, the page moves the focus to a card box: the list goes and none comes
+  await go("/mixed");
+  out.mixClick = await listFor(bc, "#first", "identity");
+  await hand(bc, "focus", { sel: "#ccnum" });
+  await sleep(2500);
+  out.mixMoved = { open: isOpen(), card: isOpen() && !!q("[data-form='card']") };
+  await hand(bc, "focus", { sel: "#first" });
+  await sleep(1500);
+  out.mixMovedBack = { open: isOpen() };
+  out.mixAgain = await listFor(bc, "#ccnum", "card");       // the person's own press: the card's list
+
+  // a card's code in a box that hides what is typed: a card's, never a login's
+  await go("/cardpw");
+  out.pwClick = await listFor(bc, "#code", "card");
+  out.pwList = { forms: all("[data-form]").length, logins: all(".eulock-row").filter(b => /Test site/.test(b.textContent)).length, made: !!q(".eulock-made") };
+  if (out.pwClick.shown) { await pick(); out.pwFilled = await hand(bc, "values"); }
+  await go("/cardpw");
+  await typeAll(bc, [["#num", "6011 1111 1111 1117"], ["#exp", "09/30"], ["#code", "246"]]);
+  await hand(bc, "submit", { sel: "#f" });
+  await barOf(browser, "card").catch(() => {});
+  await sleep(1000);
+  out.pwSent = { card: !!bars(browser).getNotificationWithValue("eubrowser-eulock-form-card"), login: !!bars(browser).getNotificationWithValue("eubrowser-eulock-save") };
+
+  // months whose values count from 0, a state and a country that are the shop's own numbers, a year in two figures
+  await go("/numbers");
+  await listFor(bc, "#num", "card");
+  await pick();
+  await listFor(bc, "#first", "identity");
+  await tickAlso();
+  await pick();
+  out.numbers = await hand(bc, "values");
+  await go("/numbers");
+  await typeAll(bc, [["#first", "Nora"], ["#last", "Barnacle"], ["#street", "8 Bowling Green"], ["#city", "Galway"], ["#zip", "H91"], ["#state", "57"], ["#country", "21"],
+    ["#num", "6011 0000 0000 0004"], ["#month", "8"], ["#year", "30"]]);
+  await hand(bc, "submit", { sel: "#f" });
+  try {
+    const bar = await barOf(browser, "identity");
+    out.numbersBar = barText(bar);
+    await press(await barOf(browser, "card"), /^save$/i);
+    await press(bar, /^save$/i);
+  } catch (e) { out.numbersBar = String(e); }
+
+  // shipping and billing: the one typed, never a mixture
+  await go("/two");
+  await typeAll(bc, [["#s_name", "Sean Ship"], ["#s_street", "1 Ship Street"], ["#s_city", "Shiptown"], ["#s_zip", "S1"], ["#b_zip", "B9"]]);
+  await hand(bc, "submit", { sel: "#f" });
+  try { await press(await barOf(browser, "identity"), /^save$/i); } catch (e) { out.twoError = String(e); }
+
+  // the bars, by what eusafe answers
+  const one = async (first, email) => {
+    await go("/address");
+    await typeAll(bc, [["#first", first], ["#last", "Bar"], ["#street", "9 Bar Road"], ["#zip", "BAR"], ["#email", email]]);
+    await hand(bc, "submit", { sel: "#f" });
+    const bar = await barOf(browser, "identity");
+    return { bar, label: barText(bar), buttons: barButtons(bar).map(b => b.label || b.textContent) };
+  };
+  const plain = x => ({ label: x.label, buttons: x.buttons });
+  try {
+    let b = await one("Shay", "shared@example.org");
+    out.sharedBar = plain(b);
+    await press(b.bar, /^save as my own$/i);
+    b = await one("Mona", "moved@example.org");
+    out.movedBar = plain(b);
+    b.bar && bars(browser).removeNotification(b.bar);
+    b = await one("Fay", "fail@example.org");
+    await press(b.bar, /^save$/i);
+    out.failed = await waitFor("not saved", () => bars(browser).getNotificationWithValue("eubrowser-eulock-not-saved"), 5000).then(barText, () => "");
+    b = await one("Lorcan", "locked@example.org");
+    out.lockedBar = plain(b);
+    await press(b.bar, /^unlock and save$/i);
+    await sleep(1500);
+  } catch (e) { out.barsError = String(e) + "\n" + (e.stack || ""); }
+
+  // what eusafe filled stays out of Firefox's form history; what the person typed beside it is kept as always
+  await go("/pay");
+  await listFor(bc, "#exp", "card");
+  await pick();
+  out.pay = await hand(bc, "values");
+  await hand(bc, "type", { sel: "#voucher", text: "typed by hand" });
+  await hand(bc, "submit", { sel: "#f" });
+  const { FormHistory } = ChromeUtils.importESModule("resource://gre/modules/FormHistory.sys.mjs");
+  const kept = async () => (await FormHistory.search(["fieldname", "value"], {})).map(x => x.fieldname + "=" + x.value);
+  await waitFor("form history", async () => (await kept()).some(x => x.startsWith("voucher=")), 6000).catch(() => {});
+  out.history = await kept();
+
+  // a frame that is sandboxed shows this site's address and is not of this site: nothing
+  await go("/boxed");
+  const frame = await waitFor("the sandboxed frame", () => bc.children[0]?.currentWindowGlobal?.documentURI?.spec.endsWith("/card") && bc.children[0]);
+  await sleep(500);
+  out.boxed = await listFor(frame, "#ccnum", "card", 2500);
+  await shut();
 }

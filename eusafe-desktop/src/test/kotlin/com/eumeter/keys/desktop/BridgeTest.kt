@@ -352,6 +352,7 @@ class BridgeTest {
 
         // the card: its number and code for an https frame in an https page
         val all = org.json.JSONArray(com.eumeter.keys.core.Forms.CARD_NAMES)
+        Thread { waitFor("eusafe's own question") { model.fillAsk != null }; model.fillAsk!!.answer.complete(true) }.start()
         val paid = ask(req("form", "https://pay.example.net/frame", shop).put("id", card.getString("id")).put("fields", all)).getJSONObject("values")
         assertEquals("4111111111111111", paid.getJSONObject("cc-number").getString("v")); assertEquals("737", paid.getJSONObject("cc-csc").getString("v"))
         assertEquals("04/31", paid.getJSONObject("cc-exp").getString("v")); assertEquals("04", paid.getJSONObject("cc-exp-month").getString("v"))
@@ -418,16 +419,115 @@ class BridgeTest {
         assertEquals("nothing-to-save", ask(req("formSave", "card", mapOf("cc-number" to "1234"))).getString("error"))
         assertEquals("no-kind", ask(req("formSave", "login", home)).getString("error"))
 
-        // locked: the check says only that; a save waits for the unlock, as a login's does
+        // locked: the check says only that; and so does a save: nothing is kept for later (what it would change could not be said)
         model.lock()
         waitFor("locked") { model.screen == LockModel.Screen.Locked }
         assertTrue(ask(req("formCheck", "card", card)).getBoolean("locked"))
         assertTrue(ask(req("forms", "card", card)).getBoolean("locked"))
         val other = card + ("cc-number" to "4111111111111111")
-        assertTrue(ask(req("formSave", "card", other)).getBoolean("queued"))
+        val said = ask(req("formSave", "card", other)); assertTrue(said.getBoolean("locked")); assertFalse(said.has("queued"))
         assertTrue(model.attention!!.contains("save the card"))
         model.unlockQuick("computer pass".toCharArray())
-        waitFor("saved after unlock") { model.vault.kept.any { it.current.field("Card number") == "4111111111111111" } }
+        waitFor("open again") { model.openState() != null && model.vault.kept.size == 5 }
+        Thread.sleep(300)
+        assertTrue("nothing was written behind the person's back", model.vault.kept.none { it.current.field("Card number") == "4111111111111111" })
+        // the browser asks again, and says yes again
+        assertTrue(ask(req("formCheck", "card", other)).getBoolean("new"))
+        assertEquals("added", ask(req("formSave", "card", other)).getString("saved"))
+    }
+
+    // ---- a fresh reader's finds (docs/EUSAFE.md §14.13) ------------------------------------
+
+    private fun card(title: String, number: String, code: String) = EntryDraft(kind = "card", title = title, fields = listOf(field("Cardholder", "Anna Dyke"), field("Card number", number, true),
+        field("Expires", "04/31"), field("Security code", code, true)))
+
+    /** A paired program that names every card in turn used to get every number and code without a sound. */
+    @Test fun aCardsCodeAndASecondCardGoOutOnlyOnAYesInEusafesOwnWindow() {
+        val token = setUp()
+        bridge.fillMs = 400
+        val shop = "https://shop.example.com/checkout"
+        fun form(id: String, fields: List<String>, url: String = shop, top: String = shop) =
+            ask(JSONObject().put("op", "form").put("token", token).put("url", url).put("top", top).put("id", id).put("fields", org.json.JSONArray(fields)))
+        fun answering(f: (LockModel.FillAsk) -> Unit) = Thread { waitFor("eusafe's own question") { model.fillAsk != null }; f(model.fillAsk!!) }.also { it.start() }
+        model.save(null, card("Everyday", "4111111111111111", "737")) {}
+        model.save(null, card("Work", "5555555555554444", "986")) {}
+        waitFor("saved") { model.vault.kept.size == 4 }
+        val (a, b) = listOf("Everyday", "Work").map { t -> model.vault.kept.first { it.current.title == t }.uid }
+        // nobody answers: no code, and nothing else of the card either
+        val no = form(a, listOf("cc-number", "cc-csc"))
+        assertEquals("declined", no.getString("error")); assertFalse(no.toString().contains("4111") || no.toString().contains("737"))
+        // the first card without its code: the pick in the browser's list is enough
+        assertEquals("4111111111111111", form(a, listOf("cc-number", "cc-exp")).getJSONObject("values").getJSONObject("cc-number").getString("v"))
+        // its code: asked once, naming the card, the page and where the boxes really come from
+        var q: LockModel.FillAsk? = null
+        answering { q = it; it.answer.complete(true) }.let { t -> assertEquals("737", form(a, listOf("cc-csc"), url = "https://pay.example.net/f").getJSONObject("values").getJSONObject("cc-csc").getString("v")); t.join() }
+        assertEquals("Everyday", q!!.title); assertEquals("https://shop.example.com", q!!.site); assertEquals("https://pay.example.net", q!!.card!!.inside)
+        assertEquals("Visa ·· 1111", q!!.card!!.line); assertTrue(q!!.card!!.code); assertFalse(q!!.card!!.another)
+        // the same checkout again: not asked again. Another site: asked
+        assertEquals("737", form(a, listOf("cc-csc"), url = "https://pay.example.net/f").getJSONObject("values").getJSONObject("cc-csc").getString("v"))
+        assertEquals("declined", form(a, listOf("cc-csc"), "https://evil.example.org/", "https://evil.example.org/").getString("error"))
+        // another card: asked, even for its number alone
+        assertEquals("declined", form(b, listOf("cc-number")).getString("error"))
+        answering { assertTrue(it.card!!.another); it.withoutCode = true; it.answer.complete(true) }.let { t ->
+            val v = form(b, listOf("cc-number", "cc-csc")).getJSONObject("values"); t.join()
+            assertEquals("5555555555554444", v.getJSONObject("cc-number").getString("v")); assertFalse("filled without the code", v.has("cc-csc"))
+        }
+        assertTrue("a filled card is a used one", model.record!!.recent.contains(b) || run { waitFor("used") { model.record!!.recent.contains(b) }; true })
+        // a lock answers every open question with a no, at once
+        bridge.fillMs = 20_000
+        val t = System.nanoTime()
+        answering { model.lock() }.let { th -> assertEquals("declined", form(b, listOf("cc-csc")).getString("error")); th.join() }
+        assertTrue((System.nanoTime() - t) / 1_000_000 < 10_000); assertEquals(null, model.fillAsk)
+    }
+
+    @Test fun manyIdentitiesInAShortTimeAreAskedAboutLikeLogins() {
+        val token = setUp()
+        bridge.fillMs = 150
+        val n = Bridge.MAX_RELEASED + 2
+        for (i in 1..n) { model.save(null, EntryDraft(kind = "identity", title = "P$i", fields = listOf(field("First names", "Anna$i"), field("Last name", "Dyke")))) {}; waitFor("saved $i") { model.vault.kept.size == 2 + i } }
+        val given = model.vault.kept.filter { it.current.kind == "identity" }.count {
+            ask(JSONObject().put("op", "form").put("token", token).put("url", "https://shop.example.com").put("id", it.uid).put("fields", org.json.JSONArray().put("name"))).has("values")
+        }
+        assertEquals(Bridge.MAX_RELEASED, given)
+    }
+
+    @Test fun theBarCanSayWhatAnUpdateWouldChangeAndASharedEntryIsSaidAsThat() {
+        val token = setUp()
+        fun req(op: String, kind: String, values: Map<String, String>) = JSONObject().put("op", op).put("token", token).put("url", "https://shop.example.com/checkout").put("top", "https://shop.example.com/checkout")
+            .put("kind", kind).put("values", JSONObject(values))
+        val home = mapOf("name" to "Anna Dyke", "address-line1" to "12 Long Lane", "postal-code" to "EX1 2MP", "tel" to "+353 1 555 0100")
+        assertEquals("added", ask(req("formSave", "identity", home)).getString("saved"))
+        val c = ask(req("formCheck", "identity", home + ("address-line1" to "3 New Road")))
+        assertEquals("12 Long Lane", c.getJSONObject("was").getString("Address line 1")); assertTrue(c.getBoolean("moved")); assertEquals(1, c.getJSONObject("was").length())
+        assertFalse(ask(req("formCheck", "identity", home + ("tel" to "+353 1 555 0199"))).getBoolean("moved"))
+        // a card's number and code are in no answer, whatever changed
+        assertEquals("added", ask(req("formSave", "card", mapOf("cc-number" to "4111111111111111", "cc-exp" to "04/31", "cc-csc" to "737")).put("code", true)).getString("saved"))
+        val k = ask(req("formCheck", "card", mapOf("cc-number" to "4111111111111111", "cc-exp" to "05/34", "cc-csc" to "999")))
+        assertEquals("04/31", k.getJSONObject("was").getString("Expires")); for (s in listOf("737", "4111111111111111")) assertFalse(k.toString().contains(s))
+
+        // shared: said so in the list and at the check, and written to only when it is named as that
+        val own = model.vault.kept.first { it.current.kind == "identity" }.uid
+        val uid = runBlocking { model.changeNow { s -> s.moveToShare(own, s.createShare("Household")) } }!!
+        waitFor("shared") { model.vault.entry(uid)?.share != null }
+        val row = ask(req("forms", "identity", emptyMap())).getJSONArray("items").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.first { it.getString("id") == uid }
+        assertTrue(row.has("shared"))
+        val other = home + ("tel" to "+353 86 000 0000")
+        val s = ask(req("formCheck", "identity", other))
+        assertEquals("Anna Dyke", s.getString("shared")); assertFalse(s.has("update")); assertEquals(uid, s.getString("id"))
+        assertEquals("nothing", ask(req("formSave", "identity", other).put("into", uid)).getString("saved"))
+        assertEquals("+353 1 555 0100", model.vault.entry(uid)!!.current.field("Phone"))
+        assertEquals("updated", ask(req("formSave", "identity", other).put("shared", uid)).getString("saved"))
+        assertEquals("+353 86 000 0000", model.vault.entry(uid)!!.current.field("Phone"))
+    }
+
+    @Test fun aCopiedSecretIsMarkedAsOne() {
+        val t = DesktopPlatform.SecretSelection("s3cret")
+        assertEquals("s3cret", t.getTransferData(java.awt.datatransfer.DataFlavor.stringFlavor))
+        val hint = DesktopPlatform.SecretSelection.HINT!!
+        assertTrue(hint in t.transferDataFlavors)
+        assertEquals("secret", (t.getTransferData(hint) as java.io.InputStream).readBytes().decodeToString())
+        val map = java.awt.datatransfer.SystemFlavorMap.getDefaultFlavorMap() as java.awt.datatransfer.SystemFlavorMap
+        assertTrue("x-kde-passwordManagerHint" in map.getNativesForFlavor(hint))
     }
 
     @Test fun aRemovedBrowserIsRefused() {

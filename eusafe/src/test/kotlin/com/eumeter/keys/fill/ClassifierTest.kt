@@ -71,7 +71,13 @@ class ClassifierTest {
         assertEquals("postal-code", FormRules.name(listOf("postalCode"), null))
         assertEquals("cc-csc", FormRules.name(emptyList(), "cc-csc"))
         assertEquals("address-level2", FormRules.name(emptyList(), "section-a shipping address-level2"))
-        assertEquals("the hint before the page's word", "cc-number", FormRules.name(listOf("creditCardNumber"), "name"))
+        // (until 2026-12-15 the hint came before the page's word. A browser's hint is made from the box's TYPE where it has
+        // nothing better: GeckoView calls every type="tel" box a phone's, so a card number's box got the phone number)
+        assertEquals("the page's word before the hint", "cc-number", FormRules.name(listOf("phone"), "cc-number"))
+        assertEquals("name", FormRules.name(listOf("creditCardNumber"), "name"))
+        assertEquals("a code from a phone is not a phone number", null, FormRules.name(listOf("phone"), "one-time-code"))
+        assertEquals("tel", FormRules.name(listOf("phone"), "off")); assertEquals("tel", FormRules.name(listOf("phone"), null, "Mobile number"))
+        assertEquals("a type is no word for what the box takes", null, FormRules.name(listOf("phone"), null, "cardNumber"))
         for (nothing in listOf("off", "on", "", "current-password", "username", "one-time-code")) assertEquals(nothing, null, FormRules.name(emptyList(), nothing))
         assertEquals(null, FormRules.name(listOf("password"), null))
         assertEquals(null, FormRules.name(emptyList(), null))
@@ -112,6 +118,71 @@ class ClassifierTest {
         assertEquals("no focus to tell which: neither", emptyList<Int>(), FormRules.pick(boxes.map { FormRules.Box(it.name, it.origin, it.https, false, it.seen) }, true).card)
         // the focus in a box that is not in view tells nothing
         assertEquals(emptyList<Int>(), FormRules.pick(boxes.map { FormRules.Box(it.name, it.origin, it.https, it.focused, seen = !it.focused) }, true).card)
+    }
+
+    // ── a screen as a whole (docs/EUSAFE.md §14.13) ──
+
+    private val shop = "https://shop.example"
+    private fun raw(ac: String? = null, type: String? = "text", words: String = "", hints: List<String> = emptyList(), origin: String? = shop, top: String? = origin, https: Boolean = origin?.startsWith("https") == true,
+                    focused: Boolean = false, seen: Boolean = true, input: Int = 0x01, text: Boolean = true) =
+        ScreenRules.Raw(hints, ac, type, input, words, text, origin, top, https, focused, seen)
+
+    @Test fun aCardsCodeThatHidesWhatIsTypedIsNeverAPassword() {
+        // a checkout: the code's box is type=password; before, this was a "login" of card number and code
+        for (code in listOf(raw("cc-csc", "password"), raw(null, "password", "cvv"), raw(null, "password", "Security code"), raw("off", "password", "cardCvc"))) {
+            val p = ScreenRules.pick(listOf(raw("cc-number", focused = true), raw("cc-exp"), code), browser = true, named = true)
+            assertEquals(emptyList<Int>(), p.login.passwords); assertEquals(emptyList<Int>(), p.login.usernames); assertEquals(listOf(0, 1, 2), p.forms.card)
+            assertEquals("cc-csc", p.names[2])
+        }
+        // "security code" with no card about, and a password that says it is one, stay what they were
+        assertEquals(listOf(1), ScreenRules.pick(listOf(raw("username"), raw(null, "password", "security code")), true, true).login.passwords)
+        assertEquals(listOf(1), ScreenRules.pick(listOf(raw("username"), raw("current-password", "password", "cvv")), true, true).login.passwords)
+        // a library card and its PIN: a login
+        assertEquals(listOf(1), ScreenRules.pick(listOf(raw(null, words = "Card number user"), raw(null, "password", "pin")), true, true).login.passwords)
+        // a checkout that also offers an account: the card where the person is in it, the login where they are in that
+        val both = listOf(raw("email"), raw("new-password", "password"), raw("cc-number"), raw("cc-csc", "password"))
+        fun at(i: Int) = ScreenRules.pick(both.mapIndexed { n, b -> raw(b.autocomplete, b.htmlType, focused = n == i) }, true, true)
+        assertEquals(listOf(2, 3), at(2).forms.card); assertEquals(emptyList<Int>(), at(2).login.passwords)
+        assertEquals(listOf(1), at(0).login.passwords); assertEquals(true, at(0).forms.isEmpty)
+        // a card number just before a password box is not its username
+        assertEquals(emptyList<Int>(), ScreenRules.pick(listOf(raw("cc-number"), raw("new-password", "password", focused = true)), true, true).login.usernames)
+    }
+
+    @Test fun aCardWantsHttpsWhereverThereIsAPage() {
+        val http = listOf(raw("cc-number", origin = "http://shop.example", focused = true), raw("cc-csc", origin = "http://shop.example"))
+        for ((browser, named) in listOf(true to true, false to true, false to false)) assertEquals("$browser $named", emptyList<Int>(), ScreenRules.pick(http, browser, named).forms.card)
+        // an app named as a browser that names no page: not https
+        assertEquals(emptyList<Int>(), ScreenRules.pick(listOf(raw("cc-number", origin = null)), browser = false, named = true).forms.card)
+        assertEquals(listOf(0), ScreenRules.pick(listOf(raw("cc-number", origin = null)), browser = false, named = false).forms.card)
+        // the page a browser eusafe does not know claims is handed on, to be shown as its claim
+        assertEquals(shop, ScreenRules.pick(listOf(raw("cc-number", focused = true)), browser = false, named = true).forms.place)
+    }
+
+    @Test fun onePlaceForTheWholeScreenAndAFrameIsSaidToBeOne() {
+        val pay = "https://pay.example.net"
+        // the person is in a search box of the page; a frame has card boxes: nothing there is filled, whatever the sheet would be named after
+        val p = ScreenRules.pick(listOf(raw(null, words = "search", focused = true), raw("cc-number", origin = pay, top = shop)), true, true)
+        assertEquals(true, p.forms.isEmpty); assertEquals(shop, p.login.site)
+        // in the frame: the frame is named, and the page around it
+        val f = ScreenRules.pick(listOf(raw("email"), raw("cc-number", origin = pay, top = shop, focused = true)), true, true)
+        assertEquals(listOf(1), f.forms.card); assertEquals(pay, f.forms.place); assertEquals(pay, f.login.site); assertEquals("shop.example", f.forms.inside)
+        // a frame of the same site is the page's own
+        assertEquals(null, ScreenRules.pick(listOf(raw("cc-number", origin = "https://pay.shop.example", top = shop, focused = true)), true, true).forms.inside)
+    }
+
+    @Test fun twoStreetLinesInABoxOfOneLineAreJoinedNotGlued() {
+        val v = com.eumeter.keys.core.Forms.Value("12 Long Lane\nFlat 3", listOf("12 Long Lane, Flat 3"))
+        assertEquals("12 Long Lane, Flat 3", FormRules.text(v, null)); assertEquals("12 Long Lane\nFlat 3", FormRules.text(v, null, lines = true))
+        assertEquals("12 Long Lane, Flat 3", FormRules.text(com.eumeter.keys.core.Forms.Value("12 Long Lane\nFlat 3"), null))
+        assertEquals(null, FormRules.text(v, 12))
+    }
+
+    @Test fun whatWaitsToBeSavedIsKeptTwoMinutesAtMost() {
+        val t = SaveStash.put(SaveStash.Pending("https://shop.example", "app", "", "", SaveStash.Typed("card", mapOf("cc-csc" to "737"))))
+        SaveStash.purge(System.currentTimeMillis() + SaveStash.KEPT_MS + 1)
+        assertEquals(null, SaveStash.take(t))
+        val u = SaveStash.put(SaveStash.Pending(null, "app", "me", "pw"))
+        assertEquals("me", SaveStash.take(u)?.user); assertEquals("once", null, SaveStash.take(u))
     }
 
     @Test fun aValueGoesInOnlyInAShapeTheBoxTakes() {

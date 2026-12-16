@@ -414,15 +414,17 @@ Identities and cards (2026-12-15; docs/EUSAFE.md §14.7). All four need the
 token and eusafe's setting "Fill identities and cards" (`forms` in
 `bridge.json`, on by default; `status` answers `"forms":true`, which an
 older eusafe does not, and the browser then leaves its own filling alone).
+To a paired browser `status` also says `clipSeconds`, after how long eusafe
+clears a copied secret, so that the browser clears its own the same way.
 Field names are the web's `autocomplete` tokens; a name eusafe does not know
 is dropped, at most 40 are read, a value is cut to 400 characters.
 
 | Request | Answer |
 |---|---|
-| `forms` `{url, top, kinds?: ["identity","card"]}` | `items: [{id, kind, title, line}]`: `line` is an identity's city or a card as "Visa ·· 1111"; never a value. Cards only when `url` and `top` both begin `https://` (`top` must be there as text); else none, and `"cards":"not-https"`. |
-| `form` `{url, top, id, fields: [names], present?: [names]}` | `kind`, `values: {name: {v, alt: [other shapes]}}` for the names in `fields` only. `present` names boxes the form has but that are not to be filled; they shape the answer (one street line or two) and get no value. A card: `not-https` unless both addresses are https. An id that is not a kept identity or card: `no-such-entry`. |
-| `formCheck` `{url, kind, values: {name: text}}` | One of `nothing` (too little, or a card number that fails its check digit), `known`, `new`, or `update` (the entry's title) with `id` and `changes` (field names). Never a value. |
-| `formSave` `{url, kind, values, into?, fresh?, code?}` | `saved`: `added`, `updated`, `known` or `nothing`; `queued` when locked (saved at the next unlock). `cc-csc` is kept only with `"code":true`. `into` names the entry to update; `fresh` makes a new identity where one of that name exists. |
+| `forms` `{url, top, kinds?: ["identity","card"]}` | `items: [{id, kind, title, line, shared?}]` (`shared` as for `logins`): `line` is an identity's city or a card as "Visa ·· 1111"; never a value. Cards only when `url` and `top` both begin `https://` (`top` must be there as text); else none, and `"cards":"not-https"`. |
+| `form` `{url, top, id, fields: [names], present?: [names]}` | `kind`, `values: {name: {v, alt: [other shapes]}}` for the names in `fields` only. `present` names boxes the form has but that are not to be filled; they shape the answer (one street line or two) and get no value. A card: `not-https` unless both addresses are https. An id that is not a kept identity or card: `no-such-entry`. Asked about in eusafe's own window first (answer after the yes, `declined` on no or after 120 s, `busy` while another question is open): a card whose `cc-csc` is asked for, once per card, page and frame, good for 10 minutes (the person may also answer "without the code": then the rest comes without it); any card other than those already given since eusafe started; and an identity past the 12 different entries in 5 minutes it shares with `secret`. |
+| `formCheck` `{url, kind, values: {name: text}}` | One of `nothing` (too little, or a card number that fails its check digit), `known`, `new`, `update` (the title of an entry of the person's own) with `id`, `changes` (field names) and `moved` (the street or postcode differs), or `shared` (a title) with `with`, `id` and `changes`: only an entry shared with other people matches. `was` and `now` say, by field name, what the entry holds and what the form says, never a card's number, a code or any hidden field; `was` is left out past the bound on different entries. At most 60 a minute, then `slow-down`. |
+| `formSave` `{url, kind, values, into?, shared?, fresh?, code?}` | `saved`: `added`, `updated`, `known` or `nothing`. Locked: `locked`, and nothing is kept for later (until 2026-12-15 it was saved at the next unlock). `cc-csc` is kept only with `"code":true`. Without `into` or `shared` nothing that exists is ever changed. `into` names the entry of the person's own to update, `shared` the shared one; each refuses the other's (`nothing`). `fresh` makes a new identity where one of that name exists. |
 
 The known-breach check (2026-12-15; §16; docs/EUSAFE.md §14.9). Both need
 the token. `status` answers `"breach"` (true while the check is on) to an allowed
@@ -754,11 +756,11 @@ has since been done.
     (§10; docs/EUSAFE.md §14.7). "This frame and its page are https", "these
     are the boxes in view" and "the person picked this entry" are the
     browser's word; eusafe checks only the two addresses it is given. A
-    program holding the browser's token while eusafe is open can ask for any
-    card by id, as it can for a password. A page gets what is in view and
-    picked, and a field can be in view and still not noticed (small, pale,
-    far down). Change, if wanted: eusafe's own window confirms a card's first
-    fill on a site; the security code only ever copied, never filled.
+    program holding the browser's token while eusafe is open can have ONE
+    card's number and expiry and up to 12 different identities in 5 minutes
+    unasked; a security code and every other card only after a yes in
+    eusafe's own window (docs/EUSAFE.md §14.13). A page gets what is in view,
+    of the group the person is in, and picked.
 
 13. **The known-breach check (2026-12-15): an answer is believed** (§16;
     docs/EUSAFE.md §14.9). A range answer carries no signature, so the

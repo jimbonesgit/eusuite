@@ -137,6 +137,8 @@ interface LockPlatform {
      * cleared again after [clearSeconds] if the clipboard still holds it.
      */
     fun copy(text: String, sensitive: Boolean, clearSeconds: Int)
+    /** eusafe locks: a secret it copied is taken off the clipboard now, where it is still there and the app may look (docs/EUSAFE.md §14.13). */
+    fun clearCopied() {}
 
     /**
      * A button that lets the person choose a folder, opening at [startAt] (a
@@ -1315,7 +1317,15 @@ class LockModel(
         screen = Screen.Welcome
     }
 
+    /** The questions another program waits on: with eusafe locked or going nobody can answer them here, so each is a no, at once. */
+    private fun closeAsks() {
+        pairAsk?.answer?.complete(false); passkeyAsk?.answer?.complete(false); fillAsk?.answer?.complete(false)
+        pairAsk = null; passkeyAsk = null; fillAsk = null
+    }
+
     fun lock() {
+        closeAsks()
+        runCatching { platform.clearCopied() }
         // An editor with unsaved changes is sealed first, while the keys are still here.
         park()
         // At once, so nothing of the vault is drawn again; the keys are wiped
@@ -1354,12 +1364,22 @@ class LockModel(
      * within a short time ([many]). Asked in eusafe's own window, which no page and no browser can draw or answer.
      * [title] and [user] name the entry; [site] is the asking page's scheme and host; [savedFor] the hosts it is
      * saved for; [shared]: with whom it is shared, null when it is the person's own. [remember] is the person's
-     * tick "offer it there from now on" (only offered where [mayRemember]).
+     * tick "offer it there from now on" (only offered where [mayRemember]). [what] is the kind of entry in words.
+     * For a payment card [card] says the rest (§14.13).
      */
     class FillAsk(val from: String, val title: String, val user: String, val site: String, val savedFor: List<String>, val elsewhere: Boolean, val plain: Boolean,
-        val many: Boolean, val mayRemember: Boolean, val shared: String?, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>) {
+        val many: Boolean, val mayRemember: Boolean, val shared: String?, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>,
+        val what: String = "login", val card: CardAsk? = null) {
         @Volatile var remember: Boolean = false
+        /** A card, filled without its security code: the person's other yes. */
+        @Volatile var withoutCode: Boolean = false
     }
+    /**
+     * A card asked for (§14.13). [line]: its network and last four figures. [code]: its security code is asked for
+     * too. [inside]: where the boxes come from when that is not the page's own site (a payment firm's frame).
+     * [another]: another card was already filled since eusafe started.
+     */
+    class CardAsk(val line: String, val code: Boolean, val inside: String?, val another: Boolean)
     var fillAsk by mutableStateOf<FillAsk?>(null)
 
     /**
@@ -1501,6 +1521,7 @@ class LockModel(
 
     /** The app is closing: wipe the keys now, without waiting for running work. */
     fun closeNow() {
+        closeAsks()
         park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; filesHere = emptyMap(); filesOpened = false
         // at once and on this thread: the process may be gone before another thread runs
         if (openedAny) runCatching { platform.clearOpened(); openedAny = false }

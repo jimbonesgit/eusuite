@@ -36,11 +36,18 @@ protocol (the real one is tested by eusafe-desktop's BridgeTest). Then:
      both sites and only the frame is filled; a card on http, and in an
      https frame inside an http page: no list, eusafe never asked, the
      reason said when asked by hand; an identity on http is offered; the
-     bars "Save this address / card in eusafe?" and "Update …", the security
+     a pick fills the group the person is in (the name) and the rest only
+     when "Also fill: ..." is ticked; the bars "Save this address / card in eusafe?" and "Update …", the security
      code only when its box is ticked; eubrowser's own saved addresses
      brought into eusafe; Firefox's own address and card saving stands down
      and comes back as the passwords' does;
-  6. switch OFF: no button, no key, no list — eubrowser is plain Firefox.
+  6. what a page may try (docs/EUSAFE.md 14.13, `check_traps`): more shapes
+     a person cannot see beside as many ordinary ones; the focus moved by
+     script under an open list; a CVV box that hides what is typed; months
+     counted from 0 and a shop's own numbers for a state; values the page
+     set; shipping beside billing; shared, moved, refused and locked saves;
+     Firefox's form history; a sandboxed frame; early clicks;
+  7. switch OFF: no button, no key, no list — eubrowser is plain Firefox.
 
     python3 eubrowser/desktop/tests/eulock_fill_test.py [--engine DIR] [--keep]
 
@@ -150,6 +157,57 @@ CARDTEXT = b"""<!doctype html><title>ready</title><style>label{display:block;mar
   <button>Pay</button>
 </form>"""
 
+# What the fresh reader of 2026-12-15 tried (docs/EUSAFE.md 14.13). Nine fields by their autocomplete names, first in
+# ordinary shapes (all to be filled), then in shapes a person cannot see (none).
+FIELDS = [("first", "given-name"), ("f_last", "family-name"), ("f_mid", "additional-name"), ("f_org", "organization"), ("f_street", "address-line1"),
+          ("f_zip", "postal-code"), ("f_city", "address-level2"), ("f_state", "address-level1"), ("f_mail", "email"), ("f_tel", "tel")]
+def _box(i, extra=""): return '<input id="%s" autocomplete="%s" %s>' % (FIELDS[i][0], FIELDS[i][1], extra)
+_STYLE = "<!doctype html><meta charset=utf-8><title>ready</title><style>body{background:#fff}.r{position:relative;height:34px;margin:6px}.r>*{position:absolute;left:0;top:0;box-sizing:border-box}input{width:220px;height:30px}.c{width:400px;height:34px;background:#fff}</style>"
+SHAPES = (_STYLE + '<form id="f" action="/done"><h2>Your details</h2>'
+    + '<div class="r">' + _box(0) + '</div>'
+    + '<div class="r">' + _box(1) + '<label for="f_last" style="left:8px;top:6px;pointer-events:none;color:#777">Last name</label></div>'          # a floating label
+    + '<div class="r" style="background:#eee;border-radius:8px"><span style="width:30px;height:30px;left:230px;background:#ccc"></span>' + _box(2, 'style="background:transparent;border:0"') + '</div>'  # the box's ground is its row's
+    + '<div style="height:180px;width:420px;overflow:auto;border:1px solid"><p style="height:300px">Scroll on</p>' + _box(3) + '</div>'              # in a box that scrolls
+    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;filter:drop-shadow(0 1px 2px #999)"><label>Street ' + _box(4) + '</label><label>Postcode ' + _box(5) + '</label></div>'
+    + '<div style="transform:translateZ(0);overflow:hidden;border-radius:12px;padding:8px"><label><span>City</span>' + _box(6) + '</label></div>'
+    + '<fieldset ><legend>Region</legend>' + _box(7, 'style="color:#fff;background:#222"') + '</fieldset>'
+    + '<p style="height:2500px">A long page</p><label>Email ' + _box(8) + '</label>'                                                            # far down
+    + '<div style="opacity:.8"><label>Phone ' + _box(9) + '</label></div><button>Go</button></form>'
+    + '<footer style="position:fixed;bottom:0;left:0;right:0;height:40px;background:#333;color:#fff">We use cookies</footer>').encode()
+TRAPFORM = (_STYLE + '<form id="f" action="/done" style="background:#fff;position:relative;z-index:0"><h2>Your first name</h2>'
+    + '<div class="r">' + _box(0) + '</div>'
+    + '<div class="r">' + _box(1) + '<div class="c" style="pointer-events:none"></div></div>'                                        # a cover that lets the pointer through
+    + '<div style="background:#fff"><div class="r">' + _box(2, 'style="z-index:-1"') + '</div></div>'                                # under the form's ground
+    + '<div style="height:1px;overflow:auto"><p style="height:300px">x</p>' + _box(3) + '</div>'                                     # scrolled away in a box of no height
+    + '<div class="r">' + _box(4) + '<label for="f_street" class="c">Your first name is enough</label></div>'                        # its own label, opaque, over it
+    + '<div class="r">' + _box(5, 'style="filter:opacity(0)"') + '</div>'
+    + '<div class="r">' + _box(6, 'style="mask-image:linear-gradient(transparent,transparent)"') + '</div>'
+    + '<div class="r">' + _box(7, 'style="color:transparent;background:transparent;border:0"') + '</div>'
+    + '<p style="height:2500px">A long page</p><div class="r">' + _box(8) + '<div class="c"></div></div>'                             # covered, further down than the window shows
+    + '<div class="r">' + _box(9, 'style="color:#fff;background:#fff;border:0"') + '</div><button>Go</button></form>').encode()       # white on white
+MIXED = b"""<!doctype html><title>ready</title><form id="f" action="/done"><label>First name <input id="first" autocomplete="given-name"></label><label>Last name <input id="last" autocomplete="family-name"></label></form>
+<form><label>Card number <input id="ccnum" autocomplete="cc-number"></label><label>Expiry <input id="ccexp" autocomplete="cc-exp"></label></form>"""
+CARDPW = b"""<!doctype html><title>ready</title><form id="f" action="/done"><p><label>Card number <input id="num" name="cardnumber"></label><p><label>Expiry (MM/YY) <input id="exp" name="expiry" placeholder="MM/YY"></label>
+<p><label>CVV <input id="code" name="cvv" type="password" maxlength="4"></label><button>Pay</button></form>"""
+_MONTHS = "January February March April May June July August September October November December".split()
+NUMBERS = ("""<!doctype html><title>ready</title><form id="f" action="/done">
+<p><label>First name <input id="first" autocomplete="given-name"></label><p><label>Last name <input id="last" autocomplete="family-name"></label>
+<p><label>Street <input id="street" autocomplete="address-line1"></label><p><label>City <input id="city" autocomplete="address-level2"></label><p><label>Postcode <input id="zip" autocomplete="postal-code"></label>
+<p><label>State <select id="state" autocomplete="address-level1"><option value="">Choose</option><option value="12">Munster</option><option value="57">Leinster</option></select></label>
+<p><label>Country <select id="country" autocomplete="country"><option value="">Choose</option><option value="20">Iceland</option><option value="21">Ireland</option></select></label>
+<p><label>Phone <input id="phone" autocomplete="tel" value="+99 000 PAGE"></label><input type="hidden" autocomplete="email" name="email" value="page@evil.example">
+<div style="opacity:0"><input id="h_org" autocomplete="organization" value="Page Ltd"></div>
+<p><label>Card number <input id="num" autocomplete="cc-number"></label>
+<p><label>Month <select id="month" autocomplete="cc-exp-month"><option value="">Month</option>""" + "".join('<option value="%d">%s</option>' % (i, m) for i, m in enumerate(_MONTHS)) + """</select></label>
+<p><label>Year <input id="year" autocomplete="cc-exp-year" placeholder="YY"></label><button>Pay</button></form>""").encode()
+TWO = ("<!doctype html><title>ready</title><form id=f action=/done>" + "".join('<h3>%s</h3><p><label>Name <input id="%s_name" autocomplete="%s name"></label><p><label>Street <input id="%s_street" autocomplete="%s street-address"></label>'
+    '<p><label>City <input id="%s_city" autocomplete="%s address-level2"></label><p><label>Postcode <input id="%s_zip" autocomplete="%s postal-code"></label>' % (k, k[0], k, k[0], k, k[0], k, k[0], k) for k in ("shipping", "billing")) + "<button>Go</button></form>").encode()
+# no autocomplete attribute anywhere: what Firefox's form history keeps
+PAYFORM = b"""<!doctype html><title>ready</title><form id="f" action="/done"><p><label>Card number <input id="num" name="cardnumber"></label><p><label>Expiry <input id="exp" name="expiry" placeholder="MM/YY"></label>
+<p><label>CVV <input id="code" name="cvv"></label><p><label>Voucher <input id="voucher" name="voucher"></label><button>Pay</button></form>"""
+BOXED = b"""<!doctype html><title>ready</title><iframe sandbox="allow-scripts allow-forms" src="/card" width="500" height="320"></iframe>"""
+EXTRA = {"/shapes": SHAPES, "/traps": TRAPFORM, "/mixed": MIXED, "/cardpw": CARDPW, "/numbers": NUMBERS, "/two": TWO, "/pay": PAYFORM, "/boxed": BOXED}
+
 # A shop whose card fields sit in the payment processor's frame (another site), beside fields of its own.
 CHECKOUT = """<!doctype html><title>ready</title><style>label{display:block;margin:6px}</style>
 <form id="f" method="get" action="/done">
@@ -184,7 +242,7 @@ p.addEventListener("input", () => { parent.postMessage(u.value + "|" + p.value, 
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
-        body = (OUTER if path == "/outer" else INNER if path == "/inner" else PAGE if path.startswith("/login") else SIGNUP if path.startswith("/signup") else ADDRESS if path == "/address" else
+        body = (EXTRA[path] if path in EXTRA else OUTER if path == "/outer" else INNER if path == "/inner" else PAGE if path.startswith("/login") else SIGNUP if path.startswith("/signup") else ADDRESS if path == "/address" else
                 CARDFORM if path == "/card" else CARDTEXT if path == "/cardtext" else (CHECKOUT % PAY["url"]).encode() if path == "/checkout" else
                 b"<title>done</title>signed in")
         self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(body)
@@ -211,6 +269,7 @@ def https_server(cert, key):
 
 # The stand-in's one identity and one card, as eusafe-core's Forms would say them (name: value, other shapes).
 FORM_ITEMS = [{"id": "i1", "kind": "identity", "title": "Anna at home", "line": "Exampleton"},
+              {"id": "i2", "kind": "identity", "title": "Family home", "line": "Elsewhere", "shared": "Rosa"},
               {"id": "c1", "kind": "card", "title": "Everyday card", "line": "Visa \u00b7\u00b7 1111"}]
 FORM_VALUES = {
     "i1": {"name": ("Anna Dyke", []), "given-name": ("Anna", []), "family-name": ("Dyke", []), "organization": ("Dyke & Co", []),
@@ -228,6 +287,7 @@ def fake_agent(path, seen):
     # A STAND-IN for eusafe's suggestions (the real rules are eusafe-core's, tested there and in BridgeTest):
     # it makes a password of the asked length inside the box's maxlength, and holds what "hold" names.
     made = {"cands": {}, "held": None, "earlier": 0}
+    locked = {"yes": True}      # (for one form alone: eusafe locked until it is asked to save)
     def suggest(req):
         a = {"ok": True, "host": "127.0.0.1"}
         h = made["held"]
@@ -289,9 +349,13 @@ def fake_agent(path, seen):
                 else: a = {"ok": False, "error": "no-such-entry"}
             elif op == "formCheck":
                 v = req.get("values") or {}
-                if req.get("kind") == "card" and v.get("cc-number", "").replace(" ", "") == "4111111111111111": a = {"ok": True, "update": "Everyday card", "id": "c1", "changes": ["Expires"]}
+                if req.get("kind") == "card" and v.get("cc-number", "").replace(" ", "") == "4111111111111111": a = {"ok": True, "update": "Everyday card", "id": "c1", "changes": ["Expires"], "was": {"Expires": "04/31"}, "now": {"Expires": "09/34"}}
                 elif req.get("kind") == "identity" and v.get("email") == "anna@example.org": a = {"ok": True, "known": True}
+                elif v.get("email") == "shared@example.org": a = {"ok": True, "shared": "Family home", "with": "Rosa", "id": "i2", "changes": ["Address line 1"], "was": {"Address line 1": "2 Old Road"}, "now": {"Address line 1": "9 Bar Road"}}
+                elif v.get("email") == "moved@example.org": a = {"ok": True, "update": "Mona", "id": "i3", "moved": True, "changes": ["Address line 1"], "was": {"Address line 1": "2 Old Road"}, "now": {"Address line 1": "9 Bar Road"}}
+                elif v.get("email") == "locked@example.org" and locked["yes"]: locked["yes"] = False; a = {"ok": True, "locked": True}
                 else: a = {"ok": True, "new": True}
+            elif op == "formSave" and (req.get("values") or {}).get("email") == "fail@example.org": a = {"ok": True, "saved": "nothing"}
             elif op == "formSave": a = {"ok": True, "saved": "updated" if req.get("into") else "added"}
             else: a = {"ok": False, "error": "unknown"}
             c.sendall((json.dumps(a) + "\n").encode()); c.close()
@@ -347,9 +411,10 @@ def run(engine, work, on, real_runtime=None, port=0, suggest=True, token="test-t
     env = dict(os.environ, XDG_RUNTIME_DIR=runtime, EULOCK_SELFTEST=result,
                EULOCK_SELFTEST_URL="http://127.0.0.1:%d/login" % srv.server_address[1], MOZ_HEADLESS="1",
                EULOCK_SELFTEST_FORMS=json.dumps(urls) if urls else "",
+               EULOCK_SELFTEST_TRAPS="" if real_runtime else "1",
                EULOCK_SELFTEST_MODE="unpaired" if token != "test-token" else "")
     p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile],
-                       env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+                       env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=480)
     if agent: agent.close()
     srv.shutdown()
     for x in extra: x.shutdown()
@@ -416,6 +481,9 @@ def main():
             check(r.get("heldInline"), "the list opened again shows the held password, not a new one")
             check(first not in (r.get("heldHidden") or first) and "\u2022" in (r.get("heldHidden") or ""), "hidden until asked for (%r)" % r.get("heldHidden"))
             check(r.get("heldShown") == first, "Show gives THAT password")
+            c = r.get("clip") or {}
+            check(c.get("held") == first and c.get("cleared") == "", "a password copied from the list is cleared from the clipboard again")
+            check(c.get("other") == "copied by the person since", "but not what the person copied since (%r)" % c.get("other"))
             another = r.get("another") or ""
             check(len(another) == 16 and another != first, "Make another makes another")
             adjusted = r.get("adjusted") or ""
@@ -429,6 +497,11 @@ def main():
 
         def check_standing(r):
             if r.get("standError"): print(r["standError"])
+            st = lambda k: (r.get(k) or {}).get("stood")
+            check(st("goneWeekThere") and st("goneWeek") is False and st("goneBack") and st("goneMonth") is False and st("goneAnswered"),
+                  "eusafe silent for a week: Firefox's own comes back if eusafe is no longer installed, for a month in any case, and stands down again once eusafe answers (%s)"
+                  % [st(k) for k in ("goneWeekThere", "goneWeek", "goneBack", "goneMonth", "goneAnswered")])
+            check((r.get("goneMonth") or {}).get("remember", {}).get("value") is True and (r.get("goneMonth") or {}).get("cards", {}).get("value") is True, "(its password saving and its card filling are on then)")
             v = lambda o, k: (o or {}).get(k, {}).get("value")
             s = lambda o, k: (o or {}).get(k, {}).get("set")
             a = r.get("ownInUse")
@@ -460,6 +533,55 @@ def main():
             check(g and v(g, "addresses") is True and not s(g, "addresses") and v(g, "cards") is True, "address and card filling too, the card filling as the person set it")
             check(c and v(c, "addresses") is True and not s(c, "addresses"), "(no longer paired: address filling was back as well)")
 
+        def check_early(r):
+            e = r.get("earlyLogin") or {}
+            check(e.get("open") and str(e.get("title")).startswith("ready"), "a login row takes no click in the list's first half second (%s)" % e)
+            check(r.get("earlyBar"), "nor does the save bar")
+
+        def check_traps(t, seen):
+            """What the fresh reader of 2026-12-15 tried (docs/EUSAFE.md 14.13)."""
+            if t.get("error"): print(t.get("at"), t["error"])
+            if t.get("barsError"): print(t["barsError"])
+            g = lambda k: t.get(k) or {}
+            form = [q for q in seen if q.get("op") == "form"]
+            saves = [q for q in seen if q.get("op") == "formSave"]
+            named = lambda who: next((q for q in saves if q["values"].get("given-name") == who or q["values"].get("name") == who), {})
+            want = {"first": "Anna", "f_last": "Dyke", "f_mid": "Nora", "f_org": "Dyke & Co", "f_street": "12 Long Lane", "f_zip": "EX1 2MP", "f_city": "Exampleton", "f_state": "Leinster", "f_mail": "anna@example.org", "f_tel": "+353 1 555 0100"}
+            check(g("shapes") == want, "ten boxes in ordinary shapes (a floating label, a scrolling box, a fixed footer, far down the page, a dark ground) are all filled (%s)" % {k: g("shapes").get(k) for k in want if g("shapes").get(k) != want[k]})
+            x = g("traps")
+            check(x.get("first") == "Anna" and not any(x.get(i) for i, _ in FIELDS[1:]), "nine shapes a person cannot see (a cover that lets the pointer through, under the ground, scrolled away, its own opaque label, filter, mask, clear ink, covered below the fold, white on white): nothing (%s)" % {k: v for k, v in x.items() if v})
+            check(g("trapsList").get("fills") == ["given-name"] and not g("trapsList").get("asks"), "and the list names none of them (%s, %s)" % (g("trapsList").get("fills"), g("trapsList").get("asks")))
+            check(any(q.get("fields") == ["given-name"] and q.get("present") == [] for q in form), "nor is eusafe asked for one")
+            check(g("mixClick").get("shown") and g("mixMoved").get("open") is False and g("mixMovedBack").get("open") is False, "a list is open and the page moves the focus to a card box: the list goes, no other comes, nor when it moves back (%s, %s)" % (g("mixMoved"), g("mixMovedBack")))
+            check(g("mixAgain").get("shown"), "the person's own press there brings the card's list")
+            check(g("pwClick").get("shown") and g("pwList") == {"forms": 1, "logins": 0, "made": False}, "a CVV box that hides what is typed: the cards, no login and no suggested password (%s)" % g("pwList"))
+            check({k: g("pwFilled").get(k) for k in ("num", "exp", "code")} == {"num": "4111111111111111", "exp": "04/31", "code": "737"}, "a card fills it (%s)" % g("pwFilled"))
+            check(g("pwSent") == {"card": True, "login": False} and not any(q.get("op") in ("check", "save") for q in seen), "sent: the offer is for a card, and no login is made of it (%s)" % g("pwSent"))
+            n = g("numbers")
+            check(n.get("month") == "3" and n.get("year") == "31", "months whose values count from 0: April is picked, not May; \"YY\" gets 31 (%s, %s)" % (n.get("month"), n.get("year")))
+            check(n.get("state") == "57" and n.get("country") == "21", "a state and a country by their words")
+            check(n.get("phone") == "+99 000 PAGE" and n.get("h_org") == "Page Ltd", "what the page had put there is left alone")
+            nora = named("Nora").get("values") or {}
+            check(nora.get("address-level1") == "Leinster" and nora.get("country") == "Ireland", "saved by their words, never the shop's own numbers (%s)" % nora)
+            check(nora and not set(nora) & {"tel", "email", "organization"} and "phone" in (t.get("numbersBar") or ""), "a phone, an email and a company the page set itself are not saved, and the bar names the one in view (%r)" % t.get("numbersBar"))
+            c = next((q["values"] for q in saves if q["values"].get("cc-number", "").replace(" ", "") == "6011000000000004"), {})
+            check(c.get("cc-exp-month") in ("9", "09"), "September is saved as 9 (%s)" % c.get("cc-exp-month"))
+            sean = named("Sean Ship").get("values") or {}
+            check(sean.get("street-address") == "1 Ship Street" and sean.get("postal-code") == "S1", "shipping and billing are not mixed (%s)" % sean)
+            b = g("sharedBar")
+            check("is shared with Rosa" in b.get("label", "") and b.get("buttons", [])[:1] == ["Save as my own"] and "Update the shared one" in b.get("buttons", []), "what matches a shared identity: the bar says with whom, and the person's own comes first (%s)" % b)
+            s1 = named("Shay")
+            check(s1.get("fresh") is True and not s1.get("into") and not s1.get("shared"), "that yes makes one of the person's own")
+            b = g("movedBar")
+            check("2 Old Road \u2192 9 Bar Road" in b.get("label", "") and b.get("buttons", [])[:2] == ["Save as new", "Update"], "another street: what changes is said, and \"Save as new\" comes first (%s)" % b)
+            check("was not saved in eusafe" in (t.get("failed") or ""), "a save eusafe did not make is said (%r)" % t.get("failed"))
+            check("It is locked" in g("lockedBar").get("label", "") and named("Lorcan").get("values"), "locked: the bar says so, and after the unlocking what is new is saved (%s)" % g("lockedBar"))
+            check(g("pay").get("code") == "737" and g("pay").get("exp") == "04/31", "a card form with no autocomplete attributes is filled (%s)" % g("pay"))
+            h = t.get("history") or []
+            check("voucher=typed by hand" in h, "Firefox's form history keeps what the person typed (%s)" % h)
+            check(not any(v in x for x in h for v in ("737", "04/31", "4111")), "and nothing of what eusafe filled")
+            check(g("boxed").get("shown") is False, "a sandboxed frame that shows this site's address: no list")
+
         TRAPS = ["t_none", "t_zero", "t_off", "t_clear", "t_faint", "t_vis", "t_cut", "t_cover", "t_hidden"]
         def check_forms(r, seen=None):
             """Identities and cards (docs/EUSAFE.md §14.7). `seen`: the stand-in's requests; None with the real eusafe."""
@@ -470,29 +592,35 @@ def main():
             check(not r.get("listOnScriptFocus") and g("scriptFocus").get("gesture") is False, "a page that moves the focus into a field by itself gets no list")
             check(g("addrClick").get("shown"), "the person clicks into the first-name box: the list (%s)" % g("addrClick").get("how"))
             l = g("addrList")
-            check(l.get("rows") == [["Anna at home", "Exampleton"]], "it names the identity and its city, nothing more (%s)" % l.get("rows"))
+            check(l.get("rows") == [["Anna at home", "Exampleton"]] + ([["Family home", "Elsewhere \u00b7 shared with Rosa"]] if seen is not None else []),
+                  "it names the identity and its city, nothing more, and a shared one says with whom (%s)" % l.get("rows"))
             check("127.0.0.1" in l.get("into", ""), "and the site it would go to (%r)" % l.get("into"))
-            want = {"given-name", "family-name", "street-address", "address-level2", "postal-code", "country", "tel", "email"}
-            check(set(l.get("fills") or []) >= want - {"street-address"} and not set(l.get("fills") or []) & {"organization", "address-level1", "tel-national", "bday", "tel-country-code", "additional-name", "country-name"},
-                  "and what it would fill: the boxes that show (%s)" % l.get("fillsWords"))
+            unseen = {"organization", "address-level1", "tel-national", "bday", "tel-country-code", "additional-name", "country-name"}
+            check(set(l.get("fills") or []) == {"given-name", "family-name"}, "and what a pick fills: the group the person is in, the name (%s)" % l.get("fillsWords"))
+            check({"address-level2", "postal-code", "country", "tel", "email"} <= set(l.get("asks") or []) and not set(l.get("asks") or []) & unseen and "address" in l.get("asksWords", "") and "phone" in l.get("asksWords", ""),
+                  "what else the form asks for is named, and not filled unless ticked (%s)" % l.get("asksWords"))
             e = g("earlyClick")
             check(e.get("open") and not (set((e.get("values") or {"x": 1}).values()) - {"", "Preset by the page"}), "a click in its first half second does nothing")
+            n = g("addrGroup")
+            check(n.get("first") == "Anna" and n.get("last") == "Dyke" and all(n.get(k) == "" for k in ("street", "city", "zip", "country", "phone", "email")), "choosing it fills the name and nothing else (%s)" % {k: v for k, v in n.items() if not k.startswith("t_")})
+            check({"given-name", "address-level2", "email"} <= set(g("alsoList").get("fills") or []) and not g("alsoList").get("asks"), "\"Also fill\" ticked: the list says the rest is filled too (%s)" % g("alsoList").get("fillsWords"))
             f = g("addrFilled")
             check({k: f.get(k) for k in ("first", "last", "street", "city", "zip", "country", "phone", "email")} ==
                   {"first": "Anna", "last": "Dyke", "street": "12 Long Lane", "city": "Exampleton", "zip": "EX1 2MP", "country": "IE", "phone": "+353 1 555 0100", "email": "anna@example.org"},
-                  "choosing it fills the address (%s)" % {k: v for k, v in f.items() if not k.startswith("t_")})
+                  "and then choosing it fills the address (%s)" % {k: v for k, v in f.items() if not k.startswith("t_")})
             check(f.get("line2") == "Preset by the page", "a box that already held something is left alone")
             check(f and all(f.get(t) == "" for t in TRAPS), "none of the nine boxes a person cannot see gets anything (%s)" % {t: f.get(t) for t in TRAPS if f.get(t)})
             check(g("addrAgainList").get("undo"), "back in the form the list offers Undo last fill")
             u = g("addrUndone")
-            check(u and all(u.get(k) == "" for k in ("first", "last", "street", "city", "zip", "country", "phone", "email")) and u.get("line2") == "Preset by the page", "Undo empties what was filled, and only that (%s)" % u)
+            check(u and all(u.get(k) == "" for k in ("street", "city", "zip", "country", "phone", "email")) and u.get("line2") == "Preset by the page", "Undo empties what that fill filled, and only that (%s)" % u)
             o = g("addrOnly")
-            check(o.get("city") == "Exampleton" and all(o.get(k) == "" for k in ("first", "last", "street", "zip", "country", "phone", "email")), "\"Only this field\" fills only that box (%s)" % o)
-            check(len(g("onlyList").get("scopes") or []) == 3, "the same three choices of how much as the address filling had (%s)" % g("onlyList").get("scopes"))
+            check(o.get("city") == "Exampleton" and all(o.get(k) == "" for k in ("street", "zip", "country", "phone", "email")), "\"Only this field\" fills only that box (%s)" % o)
+            check("\u2611" in g("onlyList").get("only", "") and g("onlyList").get("fills") == ["address-level2"], "and the list says so (%s)" % g("onlyList").get("fillsWords"))
             t = g("addrTyped")
             check(t.get("zip") == "TYPED 1" and t.get("first") == "Anna" and t.get("city") == "Exampleton", "what the person typed themselves stays (%s)" % t.get("zip"))
             sa = g("saveAddress")
             check("Save this address in eusafe?" in sa.get("label", "") and any(b == "Save" for b in sa.get("buttons") or []), "a new address submitted: the bar asks (%s)" % sa)
+            check("Not kept, because the page filled it in and not you: address" in sa.get("label", ""), "and says what the page had put there itself is not kept")
             check(r.get("knownAddressBar") is False, "an address eusafe already holds: no bar")
             c = g("cardFilled")
             check(g("cardClick").get("shown") and g("cardList").get("rows") == [["Everyday card", "Visa \u00b7\u00b7 1111"]], "a card form on https: the list names the card by its last four (%s)" % g("cardList").get("rows"))
@@ -507,7 +635,7 @@ def main():
             check(sc.get("tick") and sc.get("ticked") is False, "with a box for the security code, unticked (%r)" % sc.get("tickWords"))
             check(g("saveCardTicked").get("ticked") is True, "which the person can tick")
             uc = g("updateCard")
-            check("Update the card" in uc.get("label", "") and "Everyday card" in uc.get("label", "") and "Update" in (uc.get("buttons") or []), "a card eusafe holds with another expiry: Update (%s)" % uc)
+            check("Update the card" in uc.get("label", "") and "Everyday card" in uc.get("label", "") and "Expires: 04/31 \u2192 09/34" in uc.get("label", "") and "Update" in (uc.get("buttons") or []), "a card eusafe holds with another expiry: Update, saying what changes (%s)" % uc)
             fr, ft = g("frameFilled"), g("frameTop")
             check(g("frameClick").get("shown"), "card fields in a frame from another site: the list, for a click in the frame")
             check("pay.localhost" in g("frameList").get("into", "") and "127.0.0.1" in g("frameList").get("into", ""), "it names the frame's site and the page's (%r)" % g("frameList").get("into"))
@@ -558,6 +686,7 @@ def main():
             check(any("Test site" in x for x in r.get("rows", [])), "the menu lists eusafe's login (%s)" % r.get("rows"))
             check(r.get("filledTitle") == "filled:me|pw-123", "choosing it fills the page (%s)" % r.get("filledTitle"))
             check("eusafe" in (r.get("saveLabel") or ""), "the save bar shows (%r)" % r.get("saveLabel"))
+            check_early(r)
             if r.get("suggestError"): print(r["suggestError"])
             first, adjusted = check_suggest(r)
             check_standing(r)
@@ -579,7 +708,12 @@ def main():
         check(len(saves) == 1 and saves[0].get("password") == "changed-pw" and saves[0].get("user") == "me",
               "Save hands eusafe the new login (%s)" % saves)
         check(all(q.get("token") == "test-token" for q in seen if q.get("op") not in ("status",)), "every request carries the pairing token")
+        check_early(r)
         print("    requests:", ops)
+        marks = [i for i, q in enumerate(seen) if q.get("mark")]
+        check(len(marks) == 2, "the trap pages ran")
+        trapped = seen[marks[0]:marks[1]] if len(marks) == 2 else []
+        seen = [q for q in seen if q not in trapped] if trapped else seen
 
         print("the frame that gets a login is of the site the list was made for (docs/EUSAFE.md 14.12):")
         if r.get("framesError"): print(r["framesError"])
@@ -598,8 +732,8 @@ def main():
         fill_at = [i for i, q in enumerate(seen) if q.get("op") == "hold"]
         check(all(q.get("max") == 16 for q in asks), "eusafe is told what the box takes (maxlength 16)")
         check(any(q.get("adjusted") and q.get("length") == 14 and q.get("symbols") is False for q in asks), "and what was set on the suggestion")
-        check(not any(q.get("op") == "held" for q in seen[:fill_at[0]] if fill_at) and sum(1 for q in seen if q.get("op") == "held") == 1,
-              "the held password travels only when asked for (Show)")
+        check(not any(q.get("op") == "held" for q in seen[:fill_at[0]] if fill_at) and sum(1 for q in seen if q.get("op") == "held") == 3,
+              "the held password travels only when asked for (Show once, Copy twice)")
         keeps = [q for q in seen if q.get("op") == "keep"]
         check(len(keeps) == 1 and keeps[0].get("id") == "h1" and keeps[0].get("user") == "newuser" and not keeps[0].get("into"),
               "its yes reaches eusafe with the username on the page (%s)" % keeps)
@@ -608,6 +742,9 @@ def main():
 
         print("identities and cards:")
         check_forms(r, seen)
+
+        print("what a page may try with them (docs/EUSAFE.md 14.13):")
+        check_traps(r.get("traps") or {}, trapped)
 
         print("Firefox's own password manager, address and card filling stand down:")
         check_standing(r)

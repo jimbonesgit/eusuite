@@ -303,6 +303,7 @@ class BridgeHostileTest {
             val l = raw((req("forms", url, top).toString() + "\n").toByteArray())!!
             assertFalse("frame $url in page $top lists no card", l.contains("\"card\"") || l.contains("1111"))
         }
+        Thread { waitFor("eusafe's own question") { model.fillAsk != null }; model.fillAsk!!.answer.complete(true) }.start()
         assertEquals("…and for https in https it does", "4111111111111111", ask(req("form").put("id", card).put("fields", allNames)).getJSONObject("values").getJSONObject("cc-number").getString("v"))
         // the PIN is no form field: it never leaves by this door, and neither does anything of another kind
         for (id in listOf(card, anna)) {
@@ -322,10 +323,11 @@ class BridgeHostileTest {
         }
         assertEquals("none of that wrote anything", before, tree(sync) to tree(data))
 
-        // a check answers with a title and field names, never a value; what is no form is nothing
+        // a check answers with a title, field names and (§14.13) what the entry holds in those that differ, never a hidden one; what is no form is nothing
         val check = raw((req("formCheck").put("kind", "card").put("values", JSONObject().put("cc-number", "4111111111111111").put("cc-exp", "05/33")).toString() + "\n").toByteArray())!!
         assertEquals("Card", JSONObject(check.trim()).getString("update"))
-        for (s in cardSecrets + listOf("04/31")) assertFalse(check.contains(s))
+        for (s in cardSecrets) assertFalse(check.contains(s))
+        assertEquals(setOf("Expires"), JSONObject(check.trim()).getJSONObject("was").keySet())
         val r = Random(20261215)
         val odd = listOf<Any?>(null, "", "x", 7, true, JSONObject.NULL, JSONArray(), JSONArray().put("4111111111111111"), JSONObject(), JSONObject().put("cc-number", 4111111111111111L),
             JSONObject().put("cc-number", JSONObject().put("v", "4111111111111111")), JSONObject().put("cc-number", JSONArray().put("4111111111111111")),

@@ -155,6 +155,7 @@ function ask(actor, id, place, build) {
     };
     const note = text => { box.replaceChildren(Parts.el(doc, "p", "eulock-note", text)); };
     try { panel.hidePopup(); } catch (e) {}
+    Parts.take(win);
     box.replaceChildren(...build(doc, finish, armed, note));
     open.set(win, q);
     panel.addEventListener("popuphidden", hidden);
