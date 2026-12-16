@@ -213,7 +213,26 @@
         var popup = function () { return doc.getElementById("eumail-compose-menu"); };
         p.moreMenu(); await wait(win, 300);
         fr.menu = [...popup().children].map(function (m) { return m.getAttribute("label"); });
+        // the addresses the sent mail shows (EumailAddresses.sys.mjs): listed there and under the gear, one click adds one
+        var found = function (pp) { return [...pp.querySelectorAll(".eumail-found-address:not([disabled])")]; };
+        var says = function (pp) { return found(pp).map(function (m) { return m.getAttribute("label"); }); };
+        await until(win, function () { return found(popup()).length; }, 20);
+        fr.found = says(popup());
         popup().hidePopup();
+        var gear = doc.getElementById("eumail-gear"), gp;
+        gear.click(); await wait(win, 600);
+        gp = doc.querySelector("menu.eumail-addresses");
+        if (gp) { gp.openMenu ? gp.openMenu(true) : (gp.open = true); await until(win, function () { return found(gp).length; }, 20); fr.gear = says(gp); for (var q = gp; q; q = q.parentNode) if (q.hidePopup) q.hidePopup(); }
+        var defId = MailServices.accounts.defaultAccount.defaultIdentity;
+        defId.htmlSigText = "Robin, account signature";
+        p.moreMenu(); await until(win, function () { return found(popup()).length; }, 20);
+        found(popup())[0].doCommand(); await wait(win, 300);
+        var nid = p.identity; fr.added = [nid.email, nid.fullName, nid.htmlSigText, !p.fromRow.hidden];
+        popup().hidePopup(); p.moreMenu(); await until(win, function () { return found(popup()).length; }, 20);
+        fr.left = says(popup()); popup().hidePopup();
+        defId.htmlSigText = "";
+        MailServices.accounts.defaultAccount.removeIdentity(nid); p.freshIdentities(); await wait(win, 200);
+        p.moreMenu(); await wait(win, 300); popup().hidePopup();   // with one address again
         // "Send from another address…": Thunderbird's account settings, its identities list opened there
         var item = [...popup().children].find(function (m) { return /another address/.test(m.getAttribute("label")); });
         if (item) item.doCommand();

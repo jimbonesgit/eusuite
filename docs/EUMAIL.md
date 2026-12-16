@@ -656,20 +656,15 @@ Gmail's settings; IMAP does not carry them. The Gmail API's
 nor eumail is granted (mail.google.com covers IMAP/SMTP, not the API's
 settings).
 
-Built (no new scope): the gear's "Your other addresses (send as)…" opens
-the account's settings where Thunderbird's "Manage Identities…" adds each
-address and name; Thunderbird then picks the right one when replying to
-mail sent to it.
+Built 2026-12-16, for any mail service and with no permission from Google (`layer/ui/EumailAddresses.sys.mjs`): every
+mail sent from such an address lies in Sent with its name and address on it, so they are read from there. The gear's
+"Your other addresses (send as)" and ⋯ in a mail being written list them, the most used first, with the name last used
+and how many mails; a click sets one up (same server, same Sent, no signature or reply-to taken over from the other
+address), "All of them" the lot, and From offers it. Thunderbird then answers from the address a mail came to. "Another
+address…" is still Thunderbird's own page. Not carried over: Gmail's signature per address. An address never yet sent
+from is not found. Checked in `tests/compose_test.py`.
 
-The full import, designed: after a Gmail account is added, our extension
-asks once "Bring over your other Gmail addresses?" → a Google sign-in for
-`gmail.settings.basic` alone (eumail's own Google client, §10.1; desktop:
-the extension's `identity.launchWebAuthFlow`) → `sendAs.list` → one
-Thunderbird identity per address (`accounts.identities` API in a
-MailExtension: create with name, address, reply-to, signature), the default
-one first. It needs eumail's own Google client (Thunderbird's is not ours
-to ask for more) and a second restricted-ish scope on the consent screen.
-Phone: same steps through the seam later.
+The phone: Thunderbird's own "Export for Mobile" on the computer (a code the phone reads) takes the addresses with it.
 
 ### 10.12 How often mail is checked (MAIL-12)
 
@@ -1400,7 +1395,7 @@ button and four arrows after it did nothing; after it, the caret went where each
 lent into eubrowser's tab; the suggestion list under To with real typing.
 
 Not done: a real Gmail account's index (suggestions are as good as Thunderbird's index of that mailbox); Gmail's
-"send as" addresses are still added by hand (§10.11's import is still a design).
+"send as" addresses were still added by hand then (§10.11 since 2026-12-16: found in the sent mail).
 
 ## 14. Round 2026-12-07: a mail in another language is translated (desktop)
 

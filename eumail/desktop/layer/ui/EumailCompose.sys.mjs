@@ -19,6 +19,7 @@
  */
 
 import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
+import * as Addresses from "resource://eumail-ui/EumailAddresses.sys.mjs";
 
 const P = {
   pane: "eumail.compose.pane",
@@ -77,7 +78,7 @@ export function attach(win) {
   };
   win.addEventListener("resize", place);
   win.setTimeout(place, 0);
-  win.eumailCompose = { dock, place, open: what => openPane(win, what), panes: () => [...panes].filter(p => p.win == win) };
+  win.eumailCompose = { dock, place, open: what => openPane(win, what), panes: () => [...panes].filter(p => p.win == win), say: text => say(win, text, 7) };
   route(win);
   tabKind(win);
   // closing the main window with a mail being written: save it first
@@ -813,7 +814,16 @@ class Pane {
     items.push(["Save as a template", () => this.saveTemplate().catch(() => {})]);
     // Gmail's "Send mail as": another address is added in Thunderbird's own identities of the account
     items.push([this.identities().length < 2 ? "Send from another address…" : "Add an address to send from…", () => this.addAddress()]);
-    menu(this.doc, items).openPopup(this.moreBtn, "before_end", 0, 0, false, false);
+    const popup = menu(this.doc, items);
+    popup.openPopup(this.moreBtn, "before_end", 0, 0, false, false);
+    // …and those the person's own sent mail shows (EumailAddresses.sys.mjs), one click each, chosen for this mail
+    const account = this.identity && lazy().MailServices.accounts.accounts.find(a => a.identities.includes(this.identity));
+    if (account) Addresses.offer(this.doc, popup, popup.lastElementChild, account, ids => {
+      this.freshIdentities();
+      if (ids.length != 1) return;
+      this.fromSel.value = ids[0].key;
+      this.fromSel.dispatchEvent(new this.win.Event("change"));
+    }).catch(e => H.report("addresses", e));
   }
 
   /** A saved template's text (and files) put in at the end of the text, above the signature; its subject when there is none. */

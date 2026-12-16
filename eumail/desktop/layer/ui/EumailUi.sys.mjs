@@ -49,6 +49,7 @@ import * as Threads from "resource://eumail-ui/EumailThreads.sys.mjs";
 import * as Search from "resource://eumail-ui/EumailSearch.sys.mjs";
 import * as Panes from "resource://eumail-ui/EumailPanes.sys.mjs";
 import * as Translate from "resource://eumail-ui/EumailTranslate.sys.mjs";
+import * as Addresses from "resource://eumail-ui/EumailAddresses.sys.mjs";
 
 const MESSENGER = "chrome://messenger/content/messenger.xhtml";
 const P = {
@@ -449,11 +450,33 @@ function fillGear(win, popup) {
       popup.appendChild(menu);
     }
     sep();
-    item("Your other addresses (send as)…", () => win.MsgAccountManager("am-main.xhtml", servers[0].server));
+    for (const s of servers) addressMenu(win, popup, s, servers.length > 1);
   }
   sep();
   item("Account settings", () => win.MsgAccountManager(null));
   item("Open settings", () => win.openTab("preferencesTab", {}));
+}
+
+/** One account's other addresses: those found in its sent mail, a click each, and Thunderbird's own page for any other. */
+function addressMenu(win, popup, s, named) {
+  const doc = win.document;
+  const menu = el(doc, "menu", { label: "Your other addresses (send as)" + (named ? ": " + s.name : ""), class: "eumail-addresses" }, true);
+  const sub = el(doc, "menupopup", {}, true);
+  const other = el(doc, "menuitem", { label: "Another address…" }, true);
+  other.addEventListener("command", () => { try { win.MsgAccountManager("am-main.xhtml", s.server); } catch (e) { report("addresses", e); } });
+  sub.appendChild(other);
+  menu.appendChild(sub);
+  popup.appendChild(menu);
+  let asked = false;
+  sub.addEventListener("popupshowing", ev => {
+    if (ev.target != sub || asked) return;
+    asked = true;
+    const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+    const account = MailServices.accounts.findAccountForServer(s.server);
+    Addresses.offer(doc, sub, other, account, (ids, who) => {
+      if (ids.length) win.eumailCompose?.say?.(`Added: ${who.map(w => w.email).join(", ")}. Choose it under From when you write.`);
+    }).catch(e => report("addresses", e));
+  });
 }
 
 /** One account's choices: push (IMAP only), the timed check (off or every N minutes), and its full server page. */

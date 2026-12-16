@@ -21,6 +21,10 @@ INBOX = ([("Sarah Chen <sarah.chen@north.invalid>", ME, f"Plans {i}", i * 3) for
          + [("Dana Moor <dana@old-job.invalid>", ME, f"Old {i}", 1100 + i * 5) for i in range(40)]
          + [("Dana Moor <dana@now.invalid>", ME, f"New {i}", 2 + i) for i in range(2)])
 SENT = [(ME, "Tom Reed <tom@reed.invalid>", f"To Tom {i}", 2 + i) for i in range(4)]
+# sent from other addresses of the person's own: one with two names over time, one used less, one with no name
+SENT += [("R. Hale <office@hale.invalid>", "a@b.invalid", f"Office old {i}", 400 + i) for i in range(3)]
+SENT += [('"Hale, Robin (Office)" <Office@hale.invalid>', "a@b.invalid", f"Office {i}", 5 + i) for i in range(3)]
+SENT += [("club@hale.invalid", "a@b.invalid", f"Club {i}", 30 + i) for i in range(2)]
 
 
 def mbox(path, mails, tag):
@@ -124,6 +128,11 @@ def main():
     fr = r.get("from") or {}
     check("From: one address, no row", fr.get("oneHidden") is True, fr)
     check("From: ⋯ offers another address to send from", "Send from another address…" in (fr.get("menu") or []), fr.get("menu"))
+    check("From: ⋯ lists the addresses the sent mail shows, the most used first, with the name last used", (fr.get("found") or [])[:3] == [
+        "Hale, Robin (Office) <Office@hale.invalid> (6 sent)", "club@hale.invalid (2 sent)", "All 2 of them"], fr.get("found"))
+    check("From: the gear lists them too", fr.get("gear") == fr.get("found"), fr.get("gear"))
+    check("From: one click sets it up and writes from it, its name on it, the account's signature not", fr.get("added") == ["Office@hale.invalid", "Hale, Robin (Office)", "", True], fr.get("added"))
+    check("From: what is set up is no longer offered", fr.get("left") == ["club@hale.invalid (2 sent)"], fr.get("left"))
     check("From: that opens Thunderbird's identities of the account", fr.get("settingsTab") and fr.get("identitiesList"), fr)
     check("From: a second address → the row in the open pane and in a new one", fr.get("twoShown") and fr.get("newPaneShown") and len(fr.get("options") or []) == 2, fr)
     check("From: choosing it sends from it", fr.get("chosen") == "robin.alias@hale.invalid", fr.get("chosen"))
