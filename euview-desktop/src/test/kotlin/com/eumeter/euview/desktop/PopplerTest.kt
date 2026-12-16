@@ -15,13 +15,13 @@ import java.io.File
 import java.nio.file.Files
 
 /** A small real PDF, written out by hand: one US-Letter page per string, its words in Helvetica 24 near the top. No fixture file. */
-fun tinyPdf(vararg pages: String): ByteArray {
+fun tinyPdf(vararg pages: String, box: String = "/MediaBox [0 0 612 792]"): ByteArray {
     val objs = ArrayList<String>()
     objs += "<< /Type /Catalog /Pages 2 0 R >>"
     objs += "<< /Type /Pages /Kids [${pages.indices.joinToString(" ") { "${3 + 2 * it} 0 R" }}] /Count ${pages.size} >>"
     pages.forEachIndexed { i, words ->
         val draw = "BT /F1 24 Tf 72 700 Td ($words) Tj ET"
-        objs += "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${4 + 2 * i} 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>"
+        objs += "<< /Type /Page /Parent 2 0 R $box /Contents ${4 + 2 * i} 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>"
         objs += "<< /Length ${draw.length} >>\nstream\n$draw\nendstream"
     }
     val out = StringBuilder("%PDF-1.4\n")

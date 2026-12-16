@@ -24,10 +24,24 @@ class ScreensHarnessTest {
     private val tmp: File = Files.createTempDirectory("euview-screens").toFile()
     private val shots = File("build/shots").apply { mkdirs() }
 
+    private var on: ImageComposeScene? = null
+    /** The mouse, pressed at the first of [at], taken along the others and let go, as a hand does: a frame between each. */
+    private fun mouse(frames: (Long) -> Unit, at: List<androidx.compose.ui.geometry.Offset>) {
+        fun send(t: androidx.compose.ui.input.pointer.PointerEventType, o: androidx.compose.ui.geometry.Offset, down: Boolean) {
+            java.awt.EventQueue.invokeAndWait { on!!.sendPointerEvent(t, o, buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = down), button = androidx.compose.ui.input.pointer.PointerButton.Primary) }
+            frames(30)
+        }
+        send(androidx.compose.ui.input.pointer.PointerEventType.Move, at.first(), false)
+        send(androidx.compose.ui.input.pointer.PointerEventType.Press, at.first(), true)
+        at.drop(1).forEach { send(androidx.compose.ui.input.pointer.PointerEventType.Move, it, true) }
+        send(androidx.compose.ui.input.pointer.PointerEventType.Release, at.last(), false)
+    }
+
     private fun drive(win: Win, shot: String, act: (frames: (Long) -> Unit) -> Unit = {}) {
         val scene = ImageComposeScene(width = 1000, height = 700, density = Density(1f)) {
             com.eumeter.look.EuFamily(dark = true) { WinContent(win) }
         }
+        on = scene
         val t0 = System.currentTimeMillis()
         // Each frame is drawn on the UI thread, as in the running program: what a window does by itself there (Session.ui:
         // a PDF scrolled to a page, a folder's pictures arriving) must never touch the scene while another thread draws it.
@@ -211,9 +225,9 @@ class ScreensHarnessTest {
             pdf.step(forward = true); pdf.step(forward = true); until(frames, "round to the first") { pdf.page == 1 }
             pdf.find("zebra"); until(frames, "not found is said") { pdf.findLabel == "Not found" }
             assertTrue(win.backs.back()); frames(100); assertFalse(pdf.findOpen)                         // Esc closes find
-            // the ⋮ offers what the bar does, in words; nothing about annotating
+            // the ⋮ offers what the bar does, in words
             val more = win.moreFor(win.source!!, com.eumeter.ui.files.FileKind.PDF).map { it.first }
-            assertTrue(more.any { it.startsWith("Go to page…") } && more.contains("Info") && more.none { it.contains("Annot") } && more.none { it.contains("Larger text") })
+            assertTrue(more.any { it.startsWith("Go to page…") } && more.contains("Info") && more.any { it.startsWith("Annotate") } && more.none { it.contains("Larger text") })
             pdf.showInfo(); assertTrue(win.info!!.second.any { it.first == "Pages" && it.second == "4" }); win.info = null
             pdf.goAsk = true; assertTrue(win.modal); frames(200); pdf.goAsk = false
             pdf.toPage(2); until(frames, "page 3 for the shot") { pdf.page == 2 }
@@ -222,6 +236,127 @@ class ScreensHarnessTest {
         // the page left on is remembered for the next time
         Thread.sleep(300)
         assertEquals(2L, Session.resume.load(win.source!!, "pdf-page"))
+    }
+
+    @Test fun aPdfIsAnnotatedWithTheMouseSavedInItselfAndTakenBack() {
+        org.junit.Assume.assumeTrue("poppler-utils isn't installed on this machine", PopplerRun.has(PopplerCmd.INFO) && PopplerRun.has(PopplerCmd.RENDER) && PopplerRun.has(PopplerCmd.TEXT))
+        val before = tinyPdf("First page of it", "Second page")
+        val f = File(tmp, "marked.pdf").apply { writeBytes(before) }
+        val win = Win(107)
+        assertTrue(win.show(f))
+        fun until(frames: (Long) -> Unit, what: String, ok: () -> Boolean) { var n = 0; while (!ok() && n++ < 100) frames(100); assertTrue(what, ok()) }
+        fun at(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x, y)
+        drive(win, "pdf-annotate") { frames ->
+            until(frames, "the PDF opened") { win.pdf?.ready == true }
+            val pdf = win.pdf!!; val a = pdf.annotations
+            frames(1200)
+            assertFalse(win.unsaved); assertFalse(win.commands.has(FileCommands.SAVE))
+            a.toggle(); a.take(PdfAnnotations.Tool.HIGHLIGHT); frames(600)
+            // where the page stands in the window: as wide as it, under the header; the words are at 72,~690..715 points from the foot
+            val k = pdf.shownPercent / 100f * 96f / 72f
+            val left = (1000 - 612 * k) / 2
+            val words = kotlinx.coroutines.runBlocking { pdf.doc!!.words(0) }
+            fun y(points: Float): Float { var top = 0f; java.awt.EventQueue.invokeAndWait { top = pdf.pageTop }; return top + points * k }
+            val mid = (words[0].y0 + words[0].y1) / 2
+            mouse(frames, listOf(at(left + (words[0].x0 + 4) * k, y(mid)), at(left + 200 * k, y(mid)), at(left + (words[1].x0 + 8) * k, y(mid))))
+            val h = a.changes.marks.single() as PdfMark.Highlight
+            assertEquals(words[0].x0, h.lines.single().x0, 0.1f); assertEquals(words[1].x1, h.lines.single().x1, 0.1f)      // whole words, one box for the line
+            assertTrue(win.unsaved); assertTrue(win.commands.has(FileCommands.SAVE))
+            a.take(PdfAnnotations.Tool.DRAW); frames(100)
+            val was = pdf.list.firstVisibleItemScrollOffset
+            mouse(frames, listOf(at(left + 100 * k, y(200f)), at(left + 150 * k, y(260f)), at(left + 200 * k, y(200f)), at(left + 250 * k, y(260f))))
+            assertTrue(a.changes.marks.last() is PdfMark.Ink); assertEquals("a tool in hand doesn't drag the page", was, pdf.list.firstVisibleItemScrollOffset)
+            win.commands.run(FileCommands.UNDO); assertEquals(1, a.changes.marks.size)
+            win.commands.run(FileCommands.REDO); assertEquals(2, a.changes.marks.size)
+            // words: typed, and Esc puts them down
+            a.take(PdfAnnotations.Tool.TEXT); frames(100)
+            mouse(frames, listOf(at(left + 300 * k, y(230f))))
+            assertTrue(a.typing != null); a.typing!!.text = "A note\nこんにちは"; frames(200)
+            assertTrue(win.backs.back()); frames(100); assertEquals(3, a.changes.marks.size)
+            // a picture, moved by hand
+            val pic = png("stamp.png", 200, 100).readBytes()
+            kotlinx.coroutines.runBlocking { a.putPicture(pdf.doc!!, 0, "stamp.png", pic) }
+            a.take(PdfAnnotations.Tool.HIGHLIGHT); a.take(PdfAnnotations.Tool.HIGHLIGHT); assertNull(a.tool); frames(1200)
+            // parked while unsaved: the file opened elsewhere would find them
+            assertTrue(Session.drafts.load(win.source!!, "pdfmarks") != null)
+            File(shots, "pdf-annotate-before.png").writeBytes(on!!.render(System.nanoTime()).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            win.commands.run(FileCommands.SAVE)
+            until(frames, "saved, and the file opened again") { !a.saving && !win.unsaved && pdf.ready && a.changes.isEmpty && f.length() > before.size }
+            assertTrue(win.chips.notes.any { it.text.contains("are in marked.pdf itself") })
+            frames(1200)
+            assertNull(Session.drafts.load(win.source!!, "pdfmarks"))
+            assertTrue("the file as it was, with the annotations after it", f.readBytes().copyOf(before.size).contentEquals(before))
+            val held = PdfMarkWriter.held(f, pdf.doc!!.info, null)
+            assertEquals(listOf("FreeText", "Highlight", "Ink", "Stamp"), held.map { it.kind }.sorted())
+            // one the file holds is taken off, and the rest stay
+            a.take(PdfAnnotations.Tool.REMOVE); until(frames, "what the file holds is read") { a.held?.size == 4 }
+            a.removeAt(0, held.first { it.kind == "Ink" }.box.let { (it.x0 + it.x1) / 2 }, 230f)
+            assertEquals(1, a.changes.removed.size)
+            a.save(); until(frames, "saved again") { !a.saving && !win.unsaved && pdf.ready && a.changes.isEmpty }
+            assertEquals(listOf("FreeText", "Highlight", "Stamp"), PdfMarkWriter.held(f, pdf.doc!!.info, null).map { it.kind }.sorted())
+            frames(1200)
+        }
+    }
+
+    /** A short film made here by the system's GStreamer (blue, 160 x 120, pixels twice as wide as high); null where it can't. */
+    private fun film(name: String, seconds: Int): File? {
+        val f = File(tmp, name)
+        val ok = runCatching { ProcessBuilder("gst-launch-1.0", "-q", "videotestsrc", "num-buffers=${seconds * 10}", "pattern=blue", "!", "video/x-raw,width=160,height=120,framerate=10/1,pixel-aspect-ratio=2/1", "!", "vp8enc", "!", "webmmux", "!", "filesink", "location=${f.path}")
+            .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0 }.getOrDefault(false)
+        return f.takeIf { ok && it.length() > 1000 }
+    }
+
+    private fun silence(name: String, seconds: Int) = File(tmp, name).also { f ->
+        val n = 8000 * seconds
+        javax.sound.sampled.AudioSystem.write(javax.sound.sampled.AudioInputStream(java.io.ByteArrayInputStream(ByteArray(n) { -128 }), javax.sound.sampled.AudioFormat(8000f, 8, 1, false, false), n.toLong()), javax.sound.sampled.AudioFileFormat.Type.WAVE, f)
+    }
+
+    @Test fun aFilmPlaysIsSkippedAndGoesOnToTheNext() {
+        org.junit.Assume.assumeTrue("VLC's engine isn't installed on this machine", Vlc.engine() != null)
+        val a = film("part 2.webm", 4); val b = film("part 10.webm", 4)
+        org.junit.Assume.assumeTrue("no GStreamer here to make a film with", a != null && b != null)
+        val win = Win(108)
+        assertTrue(win.show(a!!))
+        fun until(frames: (Long) -> Unit, what: String, ok: () -> Boolean) { var n = 0; while (!ok() && n++ < 100) frames(100); assertTrue(what, ok()) }
+        drive(win, "film") { frames ->
+            until(frames, "it plays as it opens") { win.play?.state == Vlc.State.PLAYING && win.play?.picture != null && win.play!!.length > 3000 }
+            val p = win.play!!
+            assertEquals(160, p.picture!!.width); until(frames, "its wide pixels are known") { p.player!!.pixel == 2f }
+            frames(300)
+            val px = org.jetbrains.skia.Bitmap.makeFromImage(on!!.render(System.nanoTime()))
+            assertEquals("the picture is blue", 0x0000FF, px.getColor(500, 300) and 0xFFFFFF)
+            assertEquals("as wide as its pixels make it", 0x0000FF, px.getColor(40, 300) and 0xFFFFFF)
+            p.toggle(); until(frames, "paused") { p.state == Vlc.State.PAUSED }
+            val was = p.at; frames(500); assertEquals(was, p.at)
+            p.to(1000); until(frames, "put at a second") { kotlin.math.abs(p.at - 1000) < 150 }
+            assertEquals(listOf("part 2.webm", "part 10.webm"), win.album!!.map { it.name })                     // as people number them
+            p.atTheEnd(com.eumeter.ui.files.PlayerLogic.WhenEnded.NEXT); p.pace(2f); p.toggle()
+            until(frames, "played out, on to the next") { win.source!!.name == "part 10.webm" }
+            until(frames, "which plays") { win.play !== p && win.play?.state == Vlc.State.PLAYING && win.play?.picture != null }
+            assertNull(p.player)
+            val q = win.play!!
+            q.atTheEnd(com.eumeter.ui.files.PlayerLogic.WhenEnded.STOP); q.to(q.length); until(frames, "the last one stops") { q.state == Vlc.State.ENDED && !q.playing }
+            q.toggle(); until(frames, "and plays again from its start") { q.state == Vlc.State.PLAYING && q.at < 2000 }
+            frames(200)
+        }
+    }
+
+    @Test fun aSoundGoesOnFromWhereItWasLeftAndABrokenOneIsSaid() {
+        org.junit.Assume.assumeTrue("VLC's engine isn't installed on this machine", Vlc.engine() != null)
+        val f = silence("long.wav", 90)
+        fun until(frames: (Long) -> Unit, what: String, ok: () -> Boolean) { var n = 0; while (!ok() && n++ < 100) frames(100); assertTrue(what, ok()) }
+        val win = Win(109); assertTrue(win.show(f))
+        drive(win, "sound") { frames ->
+            until(frames, "it plays") { win.play?.state == Vlc.State.PLAYING && win.play!!.length in 89_000L..91_000L }
+            win.play!!.to(40_000); until(frames, "at 40 s") { win.play!!.at in 40_000L..42_000L }
+        }
+        Thread.sleep(1500)                                                                                       // (the window's thread ends the player, and keeps its place)
+        assertTrue((Session.resume.load(win.source!!, "media-ms") ?: 0L) in 40_000L..44_000L)
+        val again = Win(110); assertTrue(again.show(f))
+        drive(again, "sound-again") { frames -> until(frames, "goes on from there") { (again.play?.at ?: 0L) in 39_000L..60_000L && again.play?.resumed != null } }
+        val bad = File(tmp, "bad.mp3").apply { writeText("not a sound at all") }
+        val third = Win(111); assertTrue(third.show(bad))
+        drive(third, "sound-bad") { frames -> frames(2500) }                                                     // (what it says is in the picture: nothing hangs, nothing throws)
     }
 
     @Test fun aFileThatIsGoneIsSaidAndTheWindowStays() {

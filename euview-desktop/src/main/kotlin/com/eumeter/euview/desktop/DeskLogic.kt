@@ -159,8 +159,15 @@ object FolderWalk {
     fun <T> order(found: List<Triple<T, Long, String>>): List<T> =
         found.sortedWith(compareByDescending<Triple<T, Long, String>> { it.second }.thenBy { it.third.lowercase() }).map { it.first }
 
-    /** The pictures lying beside [file], [file] among them; null when the folder can't be read or holds this one only. */
+    fun isPlayed(name: String): Boolean = FileKinds.of(name, null).let { it == FileKind.AUDIO || it == FileKind.VIDEO }
+
+    /**
+     * The pictures lying beside [file], [file] among them; null when the folder can't be read or holds this one only.
+     * Beside a sound or a video: what plays, in the order of the names as people number them (the phone's: an album, a series).
+     */
     fun siblings(file: File): List<File>? {
+        if (isPlayed(file.name)) return file.absoluteFile.parentFile?.listFiles()?.filter { it.isFile && isPlayed(it.name) }
+            ?.sortedWith { a, b -> com.eumeter.ui.files.FolderRules.compareNatural(a.name, b.name) }?.takeIf { l -> l.size > 1 && l.any { it.absolutePath == file.absolutePath } }
         val all = file.absoluteFile.parentFile?.listFiles()?.filter { it.isFile && isPicture(it.name) } ?: return null
         val list = order(all.map { Triple(it, it.lastModified(), it.name) })
         return list.takeIf { it.size > 1 && it.any { f -> f.absolutePath == file.absolutePath } }

@@ -1,6 +1,5 @@
-package com.eumeter.euview
+package com.eumeter.ui.files
 
-import com.eumeter.ui.files.ZoomMath
 import java.util.Locale
 
 /**

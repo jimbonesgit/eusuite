@@ -315,6 +315,22 @@ internal object Keys {
             }
             return false
         }
+        // sound and video: the keys every player has
+        win.play?.let { p ->
+            when (e.key) {
+                Key.Spacebar, Key.K -> p.toggle()
+                Key.DirectionLeft -> p.skip(-com.eumeter.ui.files.PlayerLogic.SKIP_MS)
+                Key.DirectionRight -> p.skip(com.eumeter.ui.files.PlayerLogic.SKIP_MS)
+                Key.DirectionUp -> p.loud(p.volume + 5)
+                Key.DirectionDown -> p.loud(p.volume - 5)
+                Key.PageUp -> win.step(false)
+                Key.PageDown -> win.step(true)
+                Key.MoveHome -> p.to(0)
+                Key.F -> win.toggleFull()
+                else -> return false
+            }
+            return true
+        }
         // A PDF has no caret either (its find field takes its own keys first: these are what it left)
         win.pdf?.takeIf { it.ready }?.let { pdf ->
             when (e.key) {

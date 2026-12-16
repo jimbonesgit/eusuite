@@ -70,34 +70,8 @@ fun deskBodyFor(win: Win, source: FileSource, kind: FileKind): (@Composable (Mod
     DeskImages.isSvg(source) -> null
     kind == FileKind.IMAGE -> { m -> DeskPicture(win, source, m) }
     kind == FileKind.PDF -> { m -> DeskPdf(win, source, m) }
-    kind == FileKind.AUDIO || kind == FileKind.VIDEO -> { m -> Unsupported(win, source, "euview on this computer doesn't play sound or video yet.", m) }
+    kind == FileKind.AUDIO || kind == FileKind.VIDEO -> { m -> DeskPlayer(win, source, kind == FileKind.VIDEO, m) }
     else -> null
-}
-
-/**
- * A KIND EUVIEW CAN'T SHOW HERE: a plain sentence, and the ways on — the
- * system's choice of app ("Open with…": whatever the person has, family
- * apps listed among the rest and never put first), and its folder.
- *
- * What it would take (not built: a new engine to bundle, a decision for
- * Jim):
- *  - sound and video: a player behind FilePlatform.media — libVLC/GStreamer
- *    bindings (native), or JavaFX media.
- */
-@Composable
-private fun Unsupported(win: Win, source: FileSource, sentence: String, modifier: Modifier) {
-    Column(modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        SelectionContainer {
-            Text(
-                if (source is PathSource) "$sentence Open with… hands this one to the app you choose." else "$sentence It lies inside another file: its ⋮ › Save a copy… puts it in a folder, to open from there.",
-                style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 520.dp),
-            )
-        }
-        if (source is PathSource) Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { win.askOpenWith(source) }) { EuLabel("Open with…") }
-            TextButton(onClick = { win.showInFolder(source) }) { EuLabel("Show in folder") }
-        }
-    }
 }
 
 /**

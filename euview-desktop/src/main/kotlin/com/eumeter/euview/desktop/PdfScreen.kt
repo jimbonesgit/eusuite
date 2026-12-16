@@ -79,6 +79,8 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -114,7 +116,20 @@ class PdfCtl(private val win: Win, val source: FileSource) {
 
     val count: Int get() = doc?.pageCount ?: 0
 
-    fun opened(d: PopplerDoc, startPage: Int) { list = LazyListState(startPage.coerceIn(0, (d.pageCount - 1).coerceAtLeast(0))); doc = d }
+    fun opened(d: PopplerDoc, startPage: Int) {
+        // (after a save the same PDF is opened again: at the very spot it was at)
+        val (at, into) = back ?: (startPage to 0); back = null
+        list = LazyListState(at.coerceIn(0, (d.pageCount - 1).coerceAtLeast(0)), into); doc = d
+    }
+    private var back: Pair<Int, Int>? = null
+
+    /** Where the first page begins, in the window (told as it is laid out; the tests' mouse asks). */
+    internal var pageTop = 0f
+
+    /** Writing on it (PdfAnnotate.kt). [reread] is the screen's: the file is opened again, as it now is. */
+    var reread: () -> Unit = {}
+    val annotations = PdfAnnotations(win, source, { doc }, { page }) { back = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset; reread() }
+
     fun closed(d: PopplerDoc) { if (doc === d) { scan?.cancel(); reveal?.cancel(); doc = null } }
 
     /** The page being read: the one lying across the upper third of the window (0-based). */
@@ -311,8 +326,8 @@ class PdfCtl(private val win: Win, val source: FileSource) {
  * each page off the UI thread, a spinner on it meanwhile, and stopped if it
  * scrolls away first. Under the pages one line of worded buttons, each with
  * its key in a tooltip: previous / next page, Go to page…, the sizes, Find,
- * Copy page text. Reading only: writing on a PDF (the phone's Annotate) is
- * not offered here, because nothing here can do it yet.
+ * Copy page text, and Annotate, which opens the writing tools' own row
+ * (PdfAnnotate.kt).
  *
  * What can go wrong is said where the pages would be, with the ways on: the
  * tools missing (which package), a password wanted (asked for), a damaged
@@ -345,6 +360,8 @@ fun DeskPdf(win: Win, source: FileSource, modifier: Modifier = Modifier) {
         val off = win.commands.on(FileCommands.FIND) { ctl.openFind() }
         onDispose { off() }
     }
+    ctl.reread = { attempt++ }
+    AnnotationsKept(win, ctl.annotations, ctl.doc)
     win.backs.Handler(ctl.findOpen) { ctl.closeFind() }
 
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -471,7 +488,7 @@ private fun ColumnScope.PdfReader(win: Win, ctl: PdfCtl, doc: PopplerDoc) {
         if (rowW > vw) HorizontalScrollbar(rememberScrollbarAdapter(ctl.sideways), Modifier.align(Alignment.BottomCenter).fillMaxWidth())
     }
     // (in full screen the pages are alone, as a picture is: the keys still work, and Esc or F11 brings the bar back)
-    if (!win.full) { HorizontalDivider(); PdfBar(ctl) }
+    if (!win.full) { HorizontalDivider(); if (ctl.annotations.on) AnnotateBar(ctl.annotations); PdfBar(ctl) }
 
     if (ctl.goAsk) GoToPage(ctl.count, ctl.page, onDismiss = { ctl.goAsk = false }) { ctl.goAsk = false; ctl.toPage(it) }
     ctl.textAsk?.let { i -> PageText(win, doc, i, onDismiss = { ctl.textAsk = null }) }
@@ -499,7 +516,7 @@ private fun PdfPage(doc: PopplerDoc, ctl: PdfCtl, cache: PdfPageCache<ImageBitma
         value = if (!holds) emptyList() else try { PdfFind.boxes(doc.words(i), query) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
     }
     val currentHere = ctl.hits.at(ctl.current)?.takeIf { it.page == i }?.nth
-    Box(modifier.background(Color.White), contentAlignment = Alignment.Center) {
+    Box(modifier.onGloballyPositioned { if (i == 0) ctl.pageTop = it.positionInRoot().y }.background(Color.White), contentAlignment = Alignment.Center) {
         shot.bitmap?.let {
             Image(it, contentDescription = "Page ${i + 1}", contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
         }
@@ -513,6 +530,7 @@ private fun PdfPage(doc: PopplerDoc, ctl: PdfCtl, cache: PdfPageCache<ImageBitma
                 }
             }
         }
+        AnnotationsLayer(ctl.annotations, doc, i, s)
         val e = shot.error
         when {
             e != null -> Column(
@@ -585,6 +603,8 @@ private fun PdfBar(ctl: PdfCtl) {
         Text("${Math.round(ctl.shownPercent)}%", style = MaterialTheme.typography.labelMedium, color = muted, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 52.dp))
         Tool("Larger", "Zoom in (Ctrl++, or Ctrl and the wheel)", enabled = ctl.shownPercent < PdfZoom.MAX - 0.5f) { ctl.zoomIn() }
         Box(Modifier.padding(horizontal = 8.dp))
+        val writing = ctl.annotations
+        Tool(if (writing.on) "Stop annotating" else "Annotate", if (writing.on) "Put the tools away; what isn't saved stays (Esc)" else "Highlight, write, draw and put pictures on the pages, saved in the PDF itself", enabled = !writing.saving) { writing.toggle() }
         Tool("Find", "Find words in this PDF (Ctrl+F)") { ctl.openFind() }
         Tool("Copy page text", "Copy the words of page ${page + 1} (Ctrl+Shift+C). To pick out some of them: ⋮ › Show this page's text…") { ctl.copyPageText() }
     }

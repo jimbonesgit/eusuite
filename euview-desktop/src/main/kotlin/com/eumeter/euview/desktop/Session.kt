@@ -45,6 +45,7 @@ object Session {
     private val prefsFile: File get() = File(testDir?.let { File(it, "config") } ?: File(XdgPaths.config, "euview"), "euview.properties")
     /** Tests that drive the real screens must never write into the folders of whoever runs them (build.gradle.kts sets this for tests only). */
     private val testDir: File? = System.getProperty("euview.testDir")?.let(::File)
+    val testing: Boolean get() = testDir != null
 
     val drafts = DeskDrafts(DeskDraftStore(File(dataDir, "drafts")))
     private val recentStore = RecentStore(File(dataDir, "recents.json"))
@@ -77,6 +78,7 @@ object Session {
     fun load() {
         val p = SafeFile.readProperties(prefsFile)
         keepRecents = p.getProperty("keepRecents") != "false"
+        choices = p.stringPropertyNames().filter { it.startsWith(CHOICE) }.associate { it.removePrefix(CHOICE) to p.getProperty(it) }
         textScale = p.getProperty("textScale")?.toFloatOrNull()?.coerceIn(TEXT_MIN, TEXT_MAX) ?: 1f
         recents = if (keepRecents) recentStore.load() else emptyList()
         drafts.onFailure = { text -> ui.launch { front()?.chips?.say(text) } }
@@ -84,7 +86,7 @@ object Session {
     }
 
     private fun savePrefs() {
-        val p = java.util.Properties().apply { setProperty("keepRecents", keepRecents.toString()); setProperty("textScale", textScale.toString()) }
+        val p = java.util.Properties().apply { setProperty("keepRecents", keepRecents.toString()); setProperty("textScale", textScale.toString()); choices.forEach { (k, v) -> setProperty(CHOICE + k, v) } }
         runCatching { prefsFile.parentFile.mkdirs(); SafeFile.writeProperties(prefsFile, p, "euview desktop") }.onFailure { storeFailed(prefsFile) }
     }
 
@@ -116,6 +118,18 @@ object Session {
         if (!on) { recents = emptyList(); saveRecents(); ui.launch(Dispatchers.IO) { resume.clear() } }
         savePrefs()
     }
+
+    /** Small choices made where they are used and kept: each annotating tool's colour and size, the player's volume and what it does at the end. */
+    @Volatile var choices: Map<String, String> = emptyMap()
+        private set
+    fun keepChoice(key: String, value: String) {
+        if (choices[key] == value) return
+        choices = choices + (key to value)
+        // (a slider says many in a row: written once it rests)
+        choiceWrite?.cancel(); choiceWrite = ui.launch { kotlinx.coroutines.delay(400); savePrefs() }
+    }
+    private var choiceWrite: kotlinx.coroutines.Job? = null
+    private const val CHOICE = "choice."
 
     fun changeTextScale(to: Float) { textScale = to.coerceIn(TEXT_MIN, TEXT_MAX); savePrefs() }
 
@@ -279,6 +293,8 @@ class Win(val id: Int) {
     val picture = PictureCtl()
     /** The PDF on screen (PdfScreen.kt puts its controls here while it is shown): what the PDF keys move. */
     var pdf by mutableStateOf<PdfCtl?>(null)
+    /** The sound or video on screen (PlayerScreen.kt), likewise. */
+    var play by mutableStateOf<PlayCtl?>(null)
     var awt: java.awt.Window? = null
 
     // ── lent to another family app (docs/SHARED_TABS.md, Lending.kt) ──────────
@@ -322,6 +338,8 @@ class Win(val id: Int) {
     }
 
     val isPicture: Boolean get() = source?.let { FolderWalk.isPicture(it.name) } == true
+    /** Sound or video: it has a folder to go on in, as a picture has. */
+    val isPlayed: Boolean get() = source?.let { FolderWalk.isPlayed(it.name) } == true
 
     /**
      * Shows [file] in this window. A file that can't be opened is SAID, with
@@ -350,12 +368,12 @@ class Win(val id: Int) {
             Session.remember(src)
             // A PICTURE OPENED ALONE walks to the folder's other pictures: looked up off the UI thread, and only
             // taken if that picture is still the one open.
-            if (isPicture) ui.launch {
+            if (isPicture || isPlayed) ui.launch {
                 val list = withContext(Dispatchers.IO) { runCatching { FolderWalk.siblings(src.file) }.getOrNull() }
                 if (source === src && list != null) album = list
             }
         }
-        if (!isPicture) full = false
+        if (!isPicture && !(walking && isPlayed)) full = false
         return true
     }
 
@@ -380,9 +398,9 @@ class Win(val id: Int) {
     fun step(forward: Boolean) {
         val cur = source ?: return
         val list = album
-        if (list == null) { chips.say("${cur.name} is the only picture in its folder."); return }
+        if (list == null) { chips.say("${cur.name} is the only ${if (isPlayed) "file that plays" else "picture"} in its folder."); return }
         val next = FolderWalk.step(list, cur.file, forward)
-        if (next == null) chips.say(if (forward) "That was the last picture in this folder." else "This is the first picture in this folder.")
+        if (next == null) { val what = if (isPlayed) "" else " picture"; chips.say(if (forward) "That was the last$what in this folder." else "This is the first$what in this folder.") }
         else if (!show(next, walking = true)) album = list.filter { it != next }      // gone since the folder was read: said by show, and stepped over next time
     }
 
@@ -528,10 +546,10 @@ class Win(val id: Int) {
                 if (src.file.parentFile?.canWrite() == true) add("Delete…" to { askDelete = src })
             }
             // AN OPEN PDF: what its bar offers, in words here too, and the two things the bar has no room for.
-            // (No "Annotate": writing on a PDF is the phone's, through an engine the desktop doesn't have — not offered, rather than offered dead.)
             val pdf = pdf?.takeIf { kind == FileKind.PDF && it.ready && it.source === src }
             if (pdf != null) {
                 add("Info" to { pdf.showInfo() })
+                add((if (pdf.annotations.on) "Stop annotating" else "Annotate (highlight, write, draw)") to { pdf.annotations.toggle() })
                 add("Go to page…   Ctrl+G" to { pdf.goAsk = true })
                 add("Find…   Ctrl+F" to { pdf.openFind() })
                 add("Copy this page's text   Ctrl+Shift+C" to { pdf.copyPageText() })
@@ -604,10 +622,4 @@ class Win(val id: Int) {
     )
 
     companion object { const val TEXT_STEP = 1.1f }
-}
-
-/** Whether [name]'s kind is one euview draws on this computer; the start screen and the .desktop file's MimeType say the same. */
-fun shownHere(name: String, mime: String? = null): Boolean = when (FileKinds.of(name, mime)) {
-    FileKind.AUDIO, FileKind.VIDEO -> false
-    else -> true
 }

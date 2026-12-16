@@ -438,7 +438,7 @@ object PopplerRun {
  * It is ui-core's [PdfDoc] (so the shared PdfView can page it), and for the
  * desktop's own screen the same calls as coroutines that can be cancelled.
  */
-class PopplerDoc(val file: File, val info: PdfInfo, private val password: String?, private val ownCopy: Boolean) : PdfDoc {
+class PopplerDoc(val file: File, val info: PdfInfo, internal val password: String?, private val ownCopy: Boolean) : PdfDoc {
     override val pageCount: Int get() = info.pages
     override fun aspect(index: Int): Float = info.size(index).aspect
 

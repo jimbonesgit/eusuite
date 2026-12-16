@@ -1,5 +1,7 @@
 package com.eumeter.euview
 
+import com.eumeter.ui.files.PlayerLogic
+import com.eumeter.ui.files.ResumeBook
 import com.eumeter.ui.files.ZoomMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

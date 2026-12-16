@@ -672,8 +672,22 @@ Built since this list was written: picture rotate and crop (see "Pictures");
 editor, a picture view for a mouse, PDF pages through the system's poppler
 tools, a file per tab; animated GIF and WebP play since 2026-12-06,
 `Animation.kt`, with Pause / Play on the bar and P, at rest while its tab is
-not shown or the window is minimised). Still absent on the desktop: sound and
-video, HEIC / AVIF, books (foliate-js is not wired there).
+not shown or the window is minimised).
+
+On the desktop since 2026-12-16 (Jim, 2026-11-21: annotate any PDF):
+- **Writing on a PDF** (Annotate on the bar; `PdfAnnotate.kt`, `PdfMarks.kt`):
+  highlight words, type text, draw, add a picture, remove. poppler draws the
+  page, our marks lie over it, and Save adds them to the file as ordinary PDF
+  annotations (Apache PDFBox, added at the file's end: nothing already in it
+  is rewritten), so any other program shows and edits them. Unsaved marks are
+  kept if the window closes.
+- **Sound and video** (`Vlc.kt`, `PlayerScreen.kt`): played by the system's VLC
+  engine (libvlc5 and vlc-plugin-base, which install-desktop.sh puts on), with
+  the phone's own rules: where you left off, what comes next in the folder,
+  speed, subtitles and sound tracks. Space or K plays and pauses, the arrows
+  step, F fills the screen.
+
+Still absent on the desktop: HEIC / AVIF, books (foliate-js is not wired there).
 
 ## Decisions still open for Jim
 

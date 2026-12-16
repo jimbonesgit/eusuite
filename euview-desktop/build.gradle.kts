@@ -8,8 +8,9 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 // like the phone app. What it shows is what the shared viewers draw without a
 // phone-only engine, plus PDF pages drawn by the system's poppler tools
 // (Poppler.kt: pdftoppm, pdfinfo, pdftotext — nothing bundled, the package
-// poppler-utils recommended by the .deb). No sound or video here yet (see
-// Unsupported in Pictures.kt for what it would take).
+// poppler-utils recommended by the .deb). Annotations are written into a PDF
+// by Apache PDFBox (PdfMarks.kt), which only writes: poppler draws. Sound and video are
+// played by the system's VLC engine (Vlc.kt: libvlc5 and vlc-plugin-base, recommended the same way).
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
@@ -33,6 +34,8 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.coroutines.swing)
+    implementation(libs.pdfbox)
+    implementation(libs.jna)                 // Vlc.kt speaks to the system's libvlc
     testImplementation(libs.junit)
 }
 
@@ -53,7 +56,7 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             ?: error("packageDeb produced no .deb in $debDir")
         // EXACTLY the kinds that open here (F6: the desktop can hand them over; and never a kind that would only
         // meet "can't be shown"): text and data, tables, pictures Skia or Java decode, the documents, sheets,
-        // decks, books, archives, mails and cards the shared readers read, and PDF. No sound or video.
+        // decks, books, archives, mails and cards the shared readers read, PDF, and the usual sound and video.
         val mimes = listOf(
             "text/plain", "text/markdown", "text/x-markdown", "text/csv", "text/tab-separated-values", "text/x-log",
             "application/json", "application/xml", "text/xml", "application/yaml", "application/x-yaml", "application/toml",
@@ -65,6 +68,8 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.oasis.opendocument.presentation",
             "application/zip", "application/x-tar", "application/x-compressed-tar", "application/gzip",
             "message/rfc822", "text/calendar", "text/vcard", "text/x-vcard",
+            "audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/ogg", "audio/x-vorbis+ogg", "audio/x-opus+ogg", "audio/flac", "audio/x-wav", "audio/vnd.wave", "audio/webm", "audio/AMR",
+            "video/mp4", "video/x-matroska", "video/webm", "video/quicktime", "video/x-msvideo", "video/vnd.avi", "video/x-ms-wmv", "video/mpeg", "video/3gpp", "video/ogg",
         ).joinToString(";") + ";"
         val script = """
             set -e
@@ -94,16 +99,16 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             # What it is and does, so the desktop's app search finds it by that (U77); set afresh on every run.
             sed -i -e '/^GenericName=/d' -e '/^Comment=/d' -e '/^Keywords=/d' "${'$'}f"
             echo 'GenericName=File viewer' >> "${'$'}f"
-            echo 'Comment=Open text, pictures, PDFs, documents, tables and archives, and edit text' >> "${'$'}f"
-            echo 'Keywords=pdf;image;photo;text;markdown;viewer;editor;document;' >> "${'$'}f"
+            echo 'Comment=Open text, pictures, PDFs, documents, tables and archives, play sound and video, write on PDFs and edit text' >> "${'$'}f"
+            echo 'Keywords=pdf;annotate;image;photo;text;markdown;viewer;editor;document;music;audio;video;player;' >> "${'$'}f"
             # PDF pages are drawn by the system's poppler tools (pdftoppm, pdfinfo, pdftotext). RECOMMENDED, not required:
             # apt brings poppler-utils along, while a bare 'dpkg -i' still installs euview whole — which then says, on a
-            # PDF, exactly what to install. Idempotent; a control file it can't be written into fails the build, loudly.
+            # PDF, exactly what to install. The same for VLC's engine (libvlc5, vlc-plugin-base), which plays sound and video. Idempotent; a control file it can't be written into fails the build, loudly.
             c=patch-work/DEBIAN/control
             if grep -q '^Recommends:' "${'$'}c"; then
-                grep -q '^Recommends:.*poppler-utils' "${'$'}c" || sed -i 's/^Recommends:\(.*\)${'$'}/Recommends:\1, poppler-utils/' "${'$'}c"
+                grep -q '^Recommends:.*poppler-utils' "${'$'}c" || sed -i 's/^Recommends:\(.*\)${'$'}/Recommends:\1, poppler-utils, libvlc5, vlc-plugin-base/' "${'$'}c"
             else
-                sed -i '0,/^Description:/ s/^Description:/Recommends: poppler-utils\nDescription:/' "${'$'}c"
+                sed -i '0,/^Description:/ s/^Description:/Recommends: poppler-utils, libvlc5, vlc-plugin-base\nDescription:/' "${'$'}c"
             fi
             grep -q '^Recommends:.*poppler-utils' "${'$'}c" || { echo "DEBIAN/control took no Recommends: poppler-utils"; exit 1; }
             for s in postinst prerm; do
