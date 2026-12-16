@@ -8,12 +8,10 @@ Zotero read live), resolves loose references, writes six styles (with their
 italics marked for a host that can set them), proposes corrections,
 writes a library back out as CSL-JSON or BibTeX, and reads and writes the live
 citations of a Word document in Zotero's own fields ("Word documents" below). Tested only by its own unit
-tests on invented samples and hand-written fixtures (140 tests,
-`scripts/gb :eureferences-core:test`), never against a real Zotero or a real
-manuscript. Not built: any app or screen, the euoffice integration, the
-Google Docs and Word add-ons, a library store of our own. The Crossref client
-and the Zotero library are written but have never spoken to Crossref or to
-Zotero (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
+tests (`scripts/gb :eureferences-core:test`) and, once, on Jim's own Zotero
+library ("The real library" below); never on a real manuscript. Not built: any app or screen, the euoffice integration, the
+Google Docs and Word add-ons. The Crossref client is written but has never
+spoken to Crossref (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
 growing dots ("i like r14, is clever"), chosen from round 2
 (`docs/marks/eureferences-candidates-2.png`; he took none of round 1, R1 to
 R8: "always some icon element, some dots playing a role"). Its source is
@@ -157,14 +155,45 @@ Zotero" is on. Nothing leaves the computer and nothing is written to Zotero.
   any address that is not `http://localhost:23119/api/…`, and the only thing
   that ever calls it is the check with `--zotero` (or a host that chooses to).
 
-**Honest note.** This was written from Zotero's documentation and from what
-euoffice's notes say of the same API, and tested on invented fixtures only.
-It has never spoken to a real Zotero: that Zotero answers `format=csljson`
-on the local API as `{"items": […]}`, that it sends `Total-Results` there,
-that a closed switch is a 403, and what exactly an item's `id` looks like are
-all still to be seen on the first real run (`--zotero`, on Jim's word).
-Zotero's web API with the person's key (euoffice's fallback) is not wired in
-here; it would be one more `ZoteroFetch`.
+**What a real Zotero answers** (Zotero 10, 2026-12-16). The library is asked
+for with `format=json&include=csljson`: each item comes in an envelope with its
+key and its library, and its CSL inside as TEXT holding a list of one (the web
+API gives an object there). `format=csljson` alone is not enough: an item with
+a citation key then has that key for an id and its address is nowhere, and a
+live citation cannot be written without the address. `Total-Results` is sent.
+
+### The real library (2026-12-16)
+
+Jim's Zotero, 4,829 works, read once with his word, read-only; the copy was
+deleted afterwards and nothing of it is in the repo. `RealLibraryTest` runs
+only when `EUREF_LIBRARY` names a CSL-JSON file, and writes what went wrong
+beside that file, never to the screen. What it measures:
+
+- Each work cited in APA, Harvard and Chicago, alone, against all 4,829:
+  **none tied to a wrong work**. 4,219 of 4,732 found in APA; the rest share first author and year
+  with another work, and are left for the person to choose.
+- 600 entries written and read back in each of six styles: 598 to 600 found,
+  none wrong.
+- A manuscript of 300 citations made live, through every style and back to
+  the same text.
+- Found and fixed by it: surnames that are also months ("Nowak & May"), grown
+  particles ("deMenocal"), typographic hyphens and hard spaces in names, "et
+  al." beside a two-author namesake, old Wiley DOIs with `<…>` in them, and speed
+  (186 s to 9 s for the whole library).
+- Our entries were held against the ones Zotero writes. Taken over: the
+  letters of a DOI as published, capitals in Chicago and MLA titles and APA
+  journals, shortened page ranges, months in IEEE and MLA, Chicago's 18th
+  edition (three names then "et al."), "no date" and "et al." in Harvard.
+  Kept different on purpose: no PubMed numbers, archive names or access
+  dates; British quotation marks in Harvard; species names keep their small
+  second word.
+
+### The library of our own (`Shelf`)
+
+`library.json` in one folder: CSL-JSON, each item whole as it came, our own
+marks (added, edited) under `custom.eureferences`. `removed.json` beside it
+holds what was deleted, so bringing the same library in again does not bring
+those back unless asked. A file that cannot be read is never written over.
 
 ### Word documents: live with people who use Zotero (2026-12-15)
 
@@ -266,8 +295,7 @@ library) says so. `InText.read(text)` alone reads none of these;
 
 ### Known limits (honest list)
 
-- Heuristics, tested on invented samples and hand-written fixtures only,
-  never against a real Zotero or a real manuscript. Real lists will show
+- Heuristics, never yet run on a real manuscript. Real lists will show
   shapes the rules misread; `--entries` is there to find them.
 - Footnote styles (Chicago notes, OSCOLA) are neither read nor written, on
   purpose. In plain text a footnote is a mark and a note somewhere else, a
@@ -279,9 +307,10 @@ library) says so. `InText.read(text)` alone reads none of these;
   read with the list to go by": a round-bracket number where an enumeration
   would stand, and an MLA citation of a work missing from the list, are not
   seen. A one-digit page alone, "(5)", is not read either.
-- MLA: titles are written as the library has them (MLA's capitals for every
-  main word are not put on by rule), page ranges are written in full, and a
-  second work by the same author keeps the name rather than "---". When
+- Capitals are put on English titles only, told by the item's language or,
+  without one, by its words. A document written in Chicago or MLA and turned
+  into APA keeps those capitals for works the library does not know.
+- MLA: a second work by the same author keeps the name rather than "---". When
   another style is turned into MLA the list's heading is left as it is.
 - A superscript number cannot carry a page: asked for superscripts, a
   citation with a page is written "(2, p. 14)".
@@ -330,8 +359,6 @@ Raised by the build:
 - Numbered styles are written `[1]` unless asked otherwise (`NumberForm`,
   `--numbers=`): `(1)` and superscripts are there for Vancouver. Which is
   the default for Vancouver on screen is open.
-- The first real run against Zotero (`--zotero`) is Jim's to make or to
-  order; until then the live library is fixtures only.
 - In a document, "(Brandt, 2021)" is taken as the work by Brandt alone when
   the library has one, even if it also has Brandt & Tanaka 2021; typed loosely
   ("Brandt 2021") the same case gives both as candidates.

@@ -41,12 +41,12 @@ class ZoteroUnavailable(val why: Why, message: String) : Exception(message) {
  * this computer to communicate with Zotero". Nothing leaves the computer, and nothing is ever written to Zotero.
  *
  * The library is read once, a page at a time, when it is opened, and held; [refresh] reads it again. Items come
- * as CSL-JSON (`format=csljson`), which [CslJson] reads. A work's [Work.key] is what Zotero gave as the item's
- * id (the item's own address in Zotero, which a host needs to write a live Zotero field), or its citation key
- * when the item has one; [byKey] also finds an item by the last part of that address ("ABCD2345").
+ * as CSL-JSON inside an envelope that names their library and key (`format=json&include=csljson`). The bare
+ * `format=csljson` is not enough: there an item with a citation key has that key for an id, and its address in
+ * Zotero, which a live citation needs, is nowhere to be found. A work's [Work.key] is the item's address, or its
+ * citation key when it has one; [byKey] also finds an item by the last part of the address ("ABCD2345").
  *
- * Written from Zotero's documentation and tested on hand-written fixtures in its shape only: it has never
- * spoken to a real Zotero.
+ * Met a real Zotero 10 with a library of 4,829 works on 2026-12-16; the tests keep the shapes it answered in.
  */
 class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private var held: ListLibrary) : ReferenceLibrary {
     private var short: Map<String, Work> = shortKeys(held)
@@ -74,7 +74,7 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
         fun probeAddress(): String = BASE + "users/0/items/top?limit=1&v=3"
 
         /** One page of the person's top-level items as CSL-JSON, oldest first so that a page never shifts while it is read. */
-        fun pageAddress(start: Int, limit: Int = PAGE): String = BASE + "users/0/items/top?format=csljson&sort=dateAdded&direction=asc&limit=$limit&start=$start&v=3"
+        fun pageAddress(start: Int, limit: Int = PAGE): String = BASE + "users/0/items/top?format=json&include=csljson&sort=dateAdded&direction=asc&limit=$limit&start=$start&v=3"
 
         /** Opens the person's Zotero and reads the library. Throws [ZoteroUnavailable] with a plain message when it cannot. */
         fun open(fetch: ZoteroFetch = ZoteroLocal): ZoteroLibrary = ZoteroLibrary(fetch, readAll(fetch))
@@ -107,7 +107,7 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
                 } catch (e: Json.Bad) {
                     throw ZoteroUnavailable(ZoteroUnavailable.Why.UNEXPECTED, "Zotero's answer could not be read (${e.message}).")
                 }
-                out.addAll(items)
+                items.mapNotNullTo(out, ::cslOf)
                 if (items.isEmpty()) break
                 start += items.size
                 val total = answer.totalResults
@@ -116,6 +116,26 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
             }
             // a note or an attachment standing alone has neither a title nor an author: not a work to cite
             return ListLibrary.ofCsl(out) { it.title.isNotEmpty() || it.authors.isNotEmpty() }
+        }
+
+        /**
+         * The CSL item inside one answer. Zotero's local API gives it as TEXT holding a list of one; the web API as an
+         * object. An item given bare is taken as it is. The address is made whole from the envelope where the id lacks it.
+         */
+        internal fun cslOf(answer: Any?): Map<String, Any?>? {
+            val o = Json.obj(answer) ?: return null
+            fun named(m: Map<*, *>) = m.entries.associateTo(LinkedHashMap<String, Any?>()) { it.key.toString() to it.value }
+            if (!o.containsKey("csljson")) return named(o)
+            val held = o["csljson"].let { if (it is String) Json.parse(it) else it }
+            val item = named(Json.obj(if (held is List<*>) held.firstOrNull() else held) ?: return null)
+            val id = Json.text(item["id"]); val key = Json.text(o["key"])
+            val library = Json.obj(o["library"]); val number = Json.text(library?.get("id"))
+            // library 0 is "whoever is asking": no address anyone else could follow
+            if (ZoteroAddress.key(id) == null && key.isNotEmpty() && number.any { it in '1'..'9' }) {
+                if (id.isNotEmpty() && Json.text(item["citation-key"]).isEmpty()) item["citation-key"] = id
+                item["id"] = "http://zotero.org/${if (Json.text(library?.get("type")) == "group") "groups" else "users"}/$number/items/$key"
+            }
+            return item
         }
 
         /** Works by Zotero's eight-letter key, whichever way the item's id gives it ([ZoteroAddress.key]). */

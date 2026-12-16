@@ -17,7 +17,7 @@ sealed class Resolution {
  * words of the title) against the library: to the one work, or to the candidates when it is not sure.
  */
 class Resolver(private val library: ReferenceLibrary) {
-    private val doi = Regex("""10\.\d{4,9}/[^\s"<>]+""")
+    private val doi = Regex(DOI)
 
     fun resolve(loose: String): Resolution {
         var t = loose.trim()
@@ -68,7 +68,11 @@ class Resolver(private val library: ReferenceLibrary) {
         val sameYear = named.filter { it.first.year == ref.year && letterOk(it.first) }
         if (sameYear.size == 1) return Resolution.One(sameYear[0].first)
         if (sameYear.size > 1) {
-            val whole = sameYear.filter { it.second == Matcher.Fit.FULL }
+            var whole = sameYear.filter { it.second == Matcher.Fit.FULL }
+            // No style writes "et al." for one name: "Sun et al. 2020" is the work of three or more, not the one by Sun and Yu.
+            if (whole.size > 1 && ref.etAl) whole.filter { it.first.etAl || it.first.authors.size > ref.authors.size + 1 }.let { if (it.isNotEmpty()) whole = it }
+            // "Waal" beside "de Waal": the one spelled just as it was cited
+            if (whole.size > 1) whole.filter { (w, _) -> ref.authors.withIndex().all { (i, n) -> w.authors.getOrNull(i)?.let { Names.exactFamily(n, it.family) } == true } }.let { if (it.isNotEmpty()) whole = it }
             // names beyond the first, or "et al.", were written on purpose: they choose even in a loose reference
             return if ((strict || ref.authors.size > 1 || ref.etAl) && whole.size == 1) Resolution.One(whole[0].first) else Resolution.Several(sameYear.map { it.first })
         }

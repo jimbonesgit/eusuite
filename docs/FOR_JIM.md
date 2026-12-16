@@ -586,10 +586,10 @@ you did so i can correct small things") the ordinary ones are built on my best r
 
 | # | Question | If you say nothing |
 |---|---|---|
-| R1 | May the first real `--zotero` run be made on your Zotero (read-only, your own computer)? | I never run it; you can. |
+| R1 | ~~Your Zotero, read once?~~ Yes, 16 December. | **Done:** 4,829 works, none tied to a wrong one. `docs/EUREFERENCES.md`, "The real library". |
 | R2 | Which public sources to check works against, and does Crossref get a contact address (theirs is faster with one)? | None contacted; no address sent. |
 | R3 | Styles written by hand (six now), or read from CSL style files as Zotero does? | By hand. |
-| R4 | Our own library: a new store, or the family's list of works shared with eubooks? | Not built; libraries are files (BibTeX, CSL-JSON, RIS) or Zotero. |
+| R4 | ~~Our own library?~~ | A plain file of its own (CSL-JSON, which Zotero also reads). |
 | R5 | Where it shows first: euoffice, or a small window of its own? | Nowhere yet. |
 
 ### euhome and routines (`docs/ROUTINES.md` §11.1a)

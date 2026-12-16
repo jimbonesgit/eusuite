@@ -206,6 +206,9 @@ object BibTex {
             if (raw == "others") { cut = true; continue }
             if (raw.startsWith("{") && raw.endsWith("}") && raw.count { it == '{' } == 1) { out += Person(plain(raw), literal = true); continue }
             val p = plain(raw)
+            // a comma inside braces belongs to the name: "{Northern Rivers, Ltd}, A."
+            val held = Regex("""^\{([^{}]*)\}\s*,\s*(.*)$""").find(raw)
+            if (held != null) { out += Person(plain(held.groupValues[1]), plain(held.groupValues[2])); continue }
             val commas = p.split(',').map { it.trim() }
             out += when {
                 commas.size >= 3 -> Person(commas[0], commas[2])          // Last, Jr, First
@@ -232,7 +235,7 @@ object BibTex {
             if (!used.add(key.lowercase())) { var n = 2; while (!used.add("$key-$n".lowercase())) n++; key = "$key-$n" }
             sb.append('@').append(type).append('{').append(key)
             fun field(name: String, value: String) { if (value.isNotEmpty()) sb.append(",\n  ").append(name.padEnd(9)).append(" = {").append(value).append('}') }
-            fun people(l: List<Person>, cut: Boolean) = (l.map { p -> if (p.literal) "{" + tex(p.family) + "}" else if (p.given.isBlank()) tex(p.family) else tex(p.family) + ", " + tex(p.given) } + (if (cut) listOf("others") else emptyList())).joinToString(" and ")
+            fun people(l: List<Person>, cut: Boolean) = (l.map { p -> if (p.literal) "{" + tex(p.family) + "}" else if (p.given.isBlank()) tex(p.family) else (if (',' in p.family || " and " in p.family) "{" + tex(p.family) + "}" else tex(p.family)) + ", " + tex(p.given) } + (if (cut) listOf("others") else emptyList())).joinToString(" and ")
             field("author", people(w.authors, w.etAl))
             field("editor", people(w.editors, false))
             field("title", tex(w.title))
@@ -240,7 +243,7 @@ object BibTex {
             field("year", (w.year?.toString() ?: "") + (if (w.year != null) w.yearSuffix else ""))
             field("volume", tex(w.volume)); field("number", tex(w.issue)); field("pages", tex(w.pages).replace("–", "--"))
             field(when (type) { "phdthesis" -> "school"; "techreport" -> "institution"; else -> "publisher" }, tex(w.publisher))
-            field("address", tex(w.place)); field("edition", tex(w.edition)); field("doi", w.doi)
+            field("address", tex(w.place)); field("edition", tex(w.edition)); field("month", w.month?.toString() ?: ""); field("language", tex(w.language)); field("doi", w.doi)
             // a link is written as it is: its % and _ are its own
             field("url", w.url.replace("{", "%7B").replace("}", "%7D"))
             sb.append("\n}\n\n")
@@ -249,8 +252,12 @@ object BibTex {
     }
 
     /** Plain text as a .bib value: the characters TeX would act on are escaped, braces that would unbalance the entry go. */
-    private fun tex(s: String): String = s.replace("{", "").replace("}", "").replace("\\", "")
+    // (a title already holding LaTeX, "\textit{Pan troglodytes}", gives up its commands, not only its backslash)
+    private fun tex(s: String): String = (if ('\\' in s) plain(s) else s).replace("{", "").replace("}", "").replace("\\", "")
         .replace("&", "\\&").replace("%", "\\%").replace("$", "\\$").replace("#", "\\#").replace("_", "\\_")
+
+    private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+    private fun month(s: String): Int? = s.trim().lowercase().let { m -> m.toIntOrNull()?.takeIf { it in 1..12 } ?: (months.indexOf(m.take(3)) + 1).takeIf { it > 0 } }
 
     private fun work(type: String, key: String, f: Map<String, String>): Work {
         fun v(vararg names: String): String = names.firstNotNullOfOrNull { f[it]?.takeIf { x -> x.isNotBlank() } }?.let(::plain) ?: ""
@@ -273,8 +280,9 @@ object BibTex {
             title = v("title") + (v("subtitle").let { if (it.isEmpty()) "" else ": $it" }),
             container = v("journal", "journaltitle", "booktitle"),
             volume = v("volume"), issue = v("number", "issue"), pages = v("pages").replace(Regex("""\s*[-–—]+\s*"""), "–"),
-            doi = normalDoi(v("doi")), url = f["url"]?.trim() ?: "", publisher = v("publisher", "school", "institution", "organization"),
+            doi = bareDoi(v("doi")), url = f["url"]?.trim() ?: "", publisher = v("publisher", "school", "institution", "organization"),
             place = v("address", "location"), edition = v("edition"),
+            month = month(v("month")) ?: Regex("""^\d{4}-(\d\d)""").find(v("date"))?.groupValues?.get(1)?.let(::month), language = v("language", "langid"),
         )
     }
 }
@@ -295,6 +303,20 @@ object CslJson {
 
     /** [w] as one CSL item (what [write] writes of it). */
     fun item(w: Work): Map<String, Any?> = item(w, 0)
+
+    /**
+     * [old] with what differs in [now] from the work it was read as. Only a field that was changed is written, so a date
+     * to the day, a particle kept apart or a field no [Work] has is never lost by a correction to the title.
+     */
+    fun changed(old: Map<String, Any?>, now: Work): Map<String, Any?> {
+        val before = item(work(old)); val after = item(now)
+        val out = LinkedHashMap(old)
+        for (k in before.keys + after.keys) {
+            if (k == "id" || k == "citation-key" || k == "custom" || before[k] == after[k]) continue
+            if (after[k] == null) out.remove(k) else out[k] = after[k]
+        }
+        return out
+    }
 
     /** Items already parsed (a page of an API's answer) as works. */
     fun works(items: List<*>): List<Work> = items.mapNotNull { Json.obj(it) }.map(::work)
@@ -317,11 +339,11 @@ object CslJson {
         o["type"] = when (w.type) { "article" -> "article-journal"; "book" -> "book"; "chapter" -> "chapter"; "thesis" -> "thesis"; "report" -> "report"; "web" -> "webpage"; else -> "document" }
         if (w.authors.isNotEmpty()) o["author"] = people(w.authors)
         if (w.editors.isNotEmpty()) o["editor"] = people(w.editors)
-        if (w.year != null) o["issued"] = mapOf("date-parts" to listOf(listOf(w.year)))
+        if (w.year != null) o["issued"] = mapOf("date-parts" to listOf(listOfNotNull(w.year, w.month)))
         if (w.year != null) put("year-suffix", w.yearSuffix)
         put("title", w.title); put("container-title", w.container); put("volume", w.volume); put("issue", w.issue)
         put("page", w.pages.replace("–", "-")); put("DOI", w.doi); put("URL", w.url); put("publisher", w.publisher)
-        put("publisher-place", w.place); put("edition", w.edition)
+        put("publisher-place", w.place); put("edition", w.edition); put("language", w.language)
         if (w.etAl) o["custom"] = mapOf("authors-cut-short" to true)
         return o
     }
@@ -367,8 +389,10 @@ object CslJson {
             editors = people(o["editor"]), year = year, yearSuffix = suffix,
             title = Json.text(o["title"]), container = Json.text(o["container-title"]),
             volume = Json.text(o["volume"]), issue = Json.text(o["issue"]), pages = Json.text(o["page"]).replace(Regex("""\s*[-–—]+\s*"""), "–"),
-            doi = normalDoi(Json.text(o["DOI"])), url = Json.text(o["URL"]), publisher = Json.text(o["publisher"]),
+            doi = bareDoi(Json.text(o["DOI"])), url = Json.text(o["URL"]), publisher = Json.text(o["publisher"]),
             place = Json.text(o["publisher-place"]), edition = Json.text(o["edition"]),
+            month = if (year == null) null else Json.text(Json.list(Json.list(Json.obj(o["issued"])?.get("date-parts")).firstOrNull()).getOrNull(1)).toIntOrNull()?.takeIf { it in 1..12 },
+            language = Json.text(o["language"]),
         )
     }
 }
@@ -406,7 +430,8 @@ object Ris {
             title = v("TI", "T1"), container = v("JO", "JF", "T2", "BT", "JA"),
             volume = v("VL"), issue = v("IS"),
             pages = if (start.isNotEmpty() && end.isNotEmpty()) "$start–$end" else start.replace(Regex("""\s*[-–—]+\s*"""), "–"),
-            doi = normalDoi(v("DO")), url = v("UR"), publisher = v("PB"), place = v("CY"), edition = v("ET"),
+            doi = bareDoi(v("DO")), url = v("UR"), publisher = v("PB"), place = v("CY"), edition = v("ET"),
+            month = Regex("""^\d{4}/(\d\d?)""").find(v("DA", "PY", "Y1"))?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..12 }, language = v("LA"),
         )
     }
 }

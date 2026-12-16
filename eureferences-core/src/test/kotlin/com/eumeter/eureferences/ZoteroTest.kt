@@ -45,7 +45,7 @@ class ZoteroTest {
     @Test fun `a library is read from the local API and answers like any other`() {
         val zotero = Pretend(listOf(okafor, tanaka, note))
         val lib = ZoteroLibrary.open(zotero)
-        assertEquals(listOf("http://localhost:23119/api/users/0/items/top?format=csljson&sort=dateAdded&direction=asc&limit=100&start=0&v=3"), zotero.asked)
+        assertEquals(listOf("http://localhost:23119/api/users/0/items/top?format=json&include=csljson&sort=dateAdded&direction=asc&limit=100&start=0&v=3"), zotero.asked)
         assertEquals(2, lib.works().size)
         assertEquals("Okafor", lib.byKey("okafor2019")!!.authors[0].family)
         assertEquals(2019, lib.byDoi("https://doi.org/10.5555/JCS.2019.0345")!!.year)
@@ -59,6 +59,21 @@ class ZoteroTest {
         val out = Corrections.apply(text, Corrections.propose(text, lib, Style.APA7))
         assertTrue(out, out.startsWith("Sediment remembers (Okafor et al., 2019), says Tanaka (2018).\n"))
         assertTrue(out, out.contains("Tanaka, H. (2018). The slow archive: Notes on keeping (2nd ed.). Harbour Lane Press."))
+    }
+
+    @Test fun `the shapes a real Zotero answers in`() {
+        // Zotero 10's local API: the CSL is text holding a list of one, and an item with a citation key has lost its address
+        fun envelope(key: String, csl: String, type: String = "user") = """{"key": "$key", "version": 3, "library": {"type": "$type", "id": 123}, "csljson": $csl}"""
+        val text = Json.write(tanaka.replace("http://zotero.org/users/local/aB3dE9fG/items/ABCD2345", "tanakaArchive").let { "[$it]" })
+        val body = "[" + listOf(envelope("ABCD2345", text), envelope("QRST2345", okafor.replace("users/local/aB3dE9fG", "users/123")), envelope("GRPX2345", text.replace("slow archive", "group archive"), "group"), envelope("EMPT2345", "null")).joinToString(",") + "]"
+        val lib = ZoteroLibrary.open { ZoteroAnswer(200, body, 4) }
+        assertEquals(3, lib.works().size)
+        val w = lib.works()[0]
+        assertEquals("tanakaArchive", w.key)
+        assertEquals("http://zotero.org/users/123/items/ABCD2345", ZoteroAddress.of(w, lib.source(w)))
+        assertEquals("http://zotero.org/users/123/items/QRST2345", Json.text(lib.source(lib.byKey("okafor2019")!!)!!["id"]))
+        assertEquals("Tanaka", lib.byKey("GRPX2345")!!.authors[0].family)
+        assertTrue(lib.works().any { Json.text(lib.source(it)!!["id"]) == "http://zotero.org/groups/123/items/GRPX2345" })
     }
 
     @Test fun `a long library is read page by page, to the count Zotero gives`() {

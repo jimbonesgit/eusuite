@@ -43,16 +43,28 @@ object Names {
         return (if (core.isEmpty()) words else core).joinToString("")
     }
 
+    // One citation is held against every work of a library, and a library has thousands: what a name folds to is
+    // worked out once. Forgotten whole when it has grown past any library's names, so it never becomes a leak.
+    private class Folded(val full: String, val core: String, val german: String)
+    private val folded = java.util.concurrent.ConcurrentHashMap<String, Folded>()
+    private fun folded(family: String): Folded = folded[family] ?: run {
+        if (folded.size > 60_000) folded.clear()
+        Folded(familyFull(family), familyCore(family), foldGerman(family).replace(" ", "")).also { folded[family] = it }
+    }
+
+    /** The same name letter for letter once case and accents are put aside, particles included: "Waal" is not "de Waal". */
+    fun exactFamily(a: String, b: String): Boolean = folded(a).full.let { it.isNotEmpty() && it == folded(b).full }
+
     fun sameFamily(a: String, b: String): Boolean {
-        if (a.isBlank() || b.isBlank()) return false
-        val fa = familyFull(a); val fb = familyFull(b)
+        val na = folded(a); val nb = folded(b)
+        val fa = na.full; val fb = nb.full
         if (fa.isEmpty() || fb.isEmpty()) return false
         if (fa == fb) return true
-        val ca = familyCore(a); val cb = familyCore(b)
+        val ca = na.core; val cb = nb.core
         if (ca == cb || ca == fb || fa == cb) return true
         // a Japanese or Chinese citation gives the family name, the list the whole name with no space between
         if (fa[0].code > 0x2E7F && fb[0].code > 0x2E7F && minOf(fa.length, fb.length) >= 2 && (fa.startsWith(fb) || fb.startsWith(fa))) return true
-        val ga = foldGerman(a).replace(" ", ""); val gb = foldGerman(b).replace(" ", "")
+        val ga = na.german; val gb = nb.german
         return ga == gb || ga == fb || fa == gb
     }
 
@@ -63,8 +75,10 @@ object Names {
      */
     fun nearFamily(a: String, b: String): Boolean {
         if (a.isBlank() || b.isBlank() || sameFamily(a, b)) return false
-        val ca = familyCore(a); val cb = familyCore(b)
+        val ca = folded(a).core; val cb = folded(b).core
         val shortest = minOf(ca.length, cb.length)
+        // names too short to be near, or further apart in length than any slip allowed, need no measuring
+        if (shortest < 4 || kotlin.math.abs(ca.length - cb.length) > (if (shortest >= 8) 2 else 1)) return false
         val d = distance(ca, cb)
         return (shortest >= 4 && d <= 1) || (shortest >= 8 && d <= 2)
     }

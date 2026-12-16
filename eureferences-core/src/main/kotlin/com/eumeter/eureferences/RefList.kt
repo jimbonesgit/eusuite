@@ -119,12 +119,12 @@ object RefList {
 
     private const val YEAR = """(?:1[5-9]\d\d|20\d\d)"""
     private const val PAGES = """[A-Za-z]?\d+[A-Za-z]?(?:\s*[-–—]+\s*[A-Za-z]?\d+[A-Za-z]?)?"""
-    private val doiRe = Regex("""(?:https?://(?:dx\.)?doi\.org/|\b[Dd][Oo][Ii]:?\s*)?(10\.\d{4,9}/[^\s"<>]+)""")
+    private val doiRe = Regex("""(?:https?://(?:dx\.)?doi\.org/|\b[Dd][Oo][Ii]:?\s*)?($DOI)""")
     private val urlRe = Regex("""https?://[^\s<>"]+""")
     private val urlDress = Regex("""(?i)\s*(?:\[online\]\.?|\[internet\]|\[cited [^\]]*\]|available (?:at|from):?|retrieved (?:[\w ,]+ )?from:?|abgerufen von|disponible sur|accessed:? [\w ,.]+$|\((?:last )?accessed:? [^)]*\)|\[accessed:? [^\]]*\])""")
     private val vancouver = Regex("""(?<![\w])($YEAR)([a-z])?(?:\s+\p{L}{3,9}\.?(?:\s+\d{1,2})?)?\s*;\s*(\d+[A-Za-z]?)\s*(?:\(([^)]{1,14})\))?\s*:\s*($PAGES)""")
     private val yearAny = Regex("""(?<![\w/.\-])($YEAR)([a-z])?(?![\w/\-])""")
-    private val earlyYear = Regex("""\(\s*(?:($YEAR)([a-z])?|n\.\s?d\.|in press|forthcoming)(?:[,/][^)]*)?\)|(?<![\w/\-])(?:($YEAR)([a-z])?|n\.\s?d\.)(?=[.,:]?\s|[.,:]?$)""")
+    private val earlyYear = Regex("""\(\s*(?:($YEAR)([a-z])?|n\.\s?d\.|no date|in press|forthcoming)(?:[,/][^)]*)?\)|(?<![\w/\-])(?:($YEAR)([a-z])?|n\.\s?d\.)(?=[.,:]?\s|[.,:]?$)""")
     private val authorWords = (Names.PARTICLES + setOf("and", "und", "et", "al", "y", "eds", "ed", "hrsg", "others", "of", "for", "the", "on", "in", "für")).toSet()
     private val edition = Regex("""[(,]?\s*\b(\d+)(?:st|nd|rd|th|\.)? (?:ed|edn|edition|Aufl|éd)\b\.?\)?""")
     private val quoteOpen = "“\"«‘'「『"
@@ -140,7 +140,7 @@ object RefList {
         // The DOI and the link are found first and taken out: their dots and digits confuse every rule after them.
         var doi = ""
         doiRe.find(s)?.let { m ->
-            doi = normalDoi(m.groupValues[1].trimEnd('.', ',', ';', ')', ']'))
+            doi = bareDoi(m.groupValues[1].trimEnd('.', ',', ';', ')', ']'))
             s = s.removeRange(m.range)
         }
         var url = ""

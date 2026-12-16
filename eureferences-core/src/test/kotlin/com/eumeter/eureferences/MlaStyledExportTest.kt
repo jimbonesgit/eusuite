@@ -18,21 +18,21 @@ class MlaStyledExportTest {
     // ---- MLA ----
 
     @Test fun `MLA entries`() {
-        assertEquals("Okafor, Jane A., et al. “Tidal memory in estuarine sediments.” Journal of Coastal Studies, vol. 12, no. 3, 2019, pp. 45–67. https://doi.org/10.5555/jcs.2019.0345.", Formatter.entry(article, Style.MLA))
-        assertEquals("Tanaka, Hiro. The slow archive: Notes on keeping. 2nd ed., Harbour Lane Press, 2018.", Formatter.entry(book, Style.MLA))
-        assertEquals("Brandt, Eva, and Hiro Tanaka. “Why do archives forget?” Memory Quarterly, vol. 8, no. 1, 2021, pp. 3–19.", Formatter.entry(two, Style.MLA))
-        assertEquals("Ferreira, Luís M., and Petra Novák. “Counting what counts.” Measures of a life, edited by Rotimi Adeyemi and Sigrid Holm, Tern Street Books, 2020, pp. 101–128.", Formatter.entry(chapter, Style.MLA))
-        assertEquals("van der Berg, Hanneke, et al. “Salt, silt and the long count.” Annals of Shoreline Science, vol. 31, 2020, p. e1042.", Formatter.entry(four, Style.MLA))
+        assertEquals("Okafor, Jane A., et al. “Tidal Memory in Estuarine Sediments.” Journal of Coastal Studies, vol. 12, no. 3, 2019, pp. 45–67, https://doi.org/10.5555/jcs.2019.0345.", Formatter.entry(article, Style.MLA))
+        assertEquals("Tanaka, Hiro. The Slow Archive: Notes on Keeping. 2nd ed., Harbour Lane Press, 2018.", Formatter.entry(book, Style.MLA))
+        assertEquals("Brandt, Eva, and Hiro Tanaka. “Why Do Archives Forget?” Memory Quarterly, vol. 8, no. 1, 2021, pp. 3–19.", Formatter.entry(two, Style.MLA))
+        assertEquals("Ferreira, Luís M., and Petra Novák. “Counting What Counts.” Measures of a Life, edited by Rotimi Adeyemi and Sigrid Holm, Tern Street Books, 2020, pp. 101–28.", Formatter.entry(chapter, Style.MLA))
+        assertEquals("van der Berg, Hanneke, et al. “Salt, Silt and the Long Count.” Annals of Shoreline Science, vol. 31, 2020, p. e1042.", Formatter.entry(four, Style.MLA))
         // a body that publishes its own report is named once
-        assertEquals("Northern Rivers Health Organization. Annual water report. 2020. https://example.org/water-2020.", Formatter.entry(body, Style.MLA))
+        assertEquals("Northern Rivers Health Organization. Annual Water Report. 2020, https://example.org/water-2020.", Formatter.entry(body, Style.MLA))
     }
 
     @Test fun `MLA in the text`() {
         assertEquals("Okafor et al. 45", Formatter.inText(article, Style.MLA, locator = "p. 45"))
         assertEquals("Brandt and Tanaka 3–5", Formatter.inText(two, Style.MLA, locator = "pp. 3–5"))
         assertEquals("Tanaka", Formatter.inText(book, Style.MLA))
-        assertEquals("Tanaka, The slow archive 14", Formatter.inText(book, Style.MLA, locator = "14", withTitle = true))
-        assertEquals("Brandt and Tanaka, “Why do archives forget” 3", Formatter.inText(two, Style.MLA, locator = "3", withTitle = true))
+        assertEquals("Tanaka, The Slow Archive 14", Formatter.inText(book, Style.MLA, locator = "14", withTitle = true))
+        assertEquals("Brandt and Tanaka, “Why Do Archives Forget” 3", Formatter.inText(two, Style.MLA, locator = "3", withTitle = true))
         assertEquals("Tanaka (14)", Formatter.narrative(book, Style.MLA, locator = "p. 14"))
         assertEquals("Tanaka", Formatter.narrative(book, Style.MLA))
         assertEquals("(Tanaka 14; Okafor et al.)", Formatter.bracket(listOf(Formatter.inText(book, Style.MLA, locator = "14"), Formatter.inText(article, Style.MLA)), Style.MLA))
@@ -44,7 +44,7 @@ class MlaStyledExportTest {
         val mla = Corrections.apply(Samples.CLEAN, Corrections.propose(Samples.CLEAN, lib, Style.MLA))
         assertTrue(mla, mla.contains("Sediment keeps a record of the tides (Okafor et al.). Tanaka (14) calls this a slow archive,\nand others agree (Brandt and Tanaka; Ferreira and Novák)."))
         assertTrue(mla, mla.contains("(van der Berg et al.; see also Northern Rivers Health Organization)"))
-        assertTrue(mla, mla.contains("\nTanaka, Hiro. The slow archive: Notes on keeping. 2nd ed., Harbour Lane Press, 2018.\n"))
+        assertTrue(mla, mla.contains("\nTanaka, Hiro. The Slow Archive: Notes on Keeping. 2nd ed., Harbour Lane Press, 2018.\n"))
         // what was written is read: every citation finds its entry, and there is nothing more to propose
         val report = Matcher.check(mla, lib)
         assertEquals(report.toText(), emptyList<Issue>(), report.issues)
@@ -58,14 +58,14 @@ class MlaStyledExportTest {
     @Test fun `loose references written as MLA get a Works Cited, and a short title where two works share a name`() {
         val text = "Archives forget [@brandt2021ledger, p. 201], or do they [@tanaka2018]? Brandt 2021 is not a citation.\n"
         val out = Corrections.apply(text, Corrections.propose(text, lib, Style.MLA))
-        assertTrue(out, out.startsWith("Archives forget (Brandt 201), or do they (Tanaka)? Brandt 2021 is not a citation.\n\nWorks Cited\n\nBrandt, Eva. “The ledger and the tide.”"))
+        assertTrue(out, out.startsWith("Archives forget (Brandt 201), or do they (Tanaka)? Brandt 2021 is not a citation.\n\nWorks Cited\n\nBrandt, Eva. “The Ledger and the Tide.”"))
         val same = "One [@brandt2021ledger, p. 201], two [@brandt2021ledger; @tanaka2018], and a namesake [@nrho2020].\n"
-        assertTrue(Corrections.propose(same, lib, Style.MLA).none { it.newText.contains("“The ledger") && it.start < 20 })
+        assertTrue(Corrections.propose(same, lib, Style.MLA).none { it.newText.contains("“The Ledger") && it.start < 20 })
         // two works that would both read "(Brandt 3)": the library has only one by Brandt alone, so invent a second
         val twin = ListLibrary(lib.works() + Work(key = "brandt2022", type = "book", authors = listOf(Person("Brandt", "Eva")), year = 2022, title = "Tides of paper: A history", publisher = "Tern Street Books"))
         val both = "One [@brandt2021ledger, p. 201], two [@brandt2022, p. 9].\n"
         val written = Corrections.apply(both, Corrections.propose(both, twin, Style.MLA))
-        assertTrue(written, written.startsWith("One (Brandt, “The ledger and the” 201), two (Brandt, Tides of paper 9).\n"))
+        assertTrue(written, written.startsWith("One (Brandt, “The Ledger and the” 201), two (Brandt, Tides of Paper 9).\n"))
         val back = Matcher.check(written, twin)
         assertEquals(back.toText(), emptyList<Issue>(), back.issues)
         assertEquals(emptyList<Edit>(), Corrections.propose(written, twin, Style.MLA))
@@ -87,11 +87,11 @@ class MlaStyledExportTest {
         assertEquals("Ferreira, L. M., & Novák, P. (2020). Counting what counts. In R. Adeyemi & S. Holm (Eds.), <i>Measures of a life</i> (pp. 101–128). Tern Street Books.", marked(Formatter.entryStyled(chapter, Style.APA7)))
         assertEquals("Northern Rivers Health Organization. (2020). <i>Annual water report</i>. https://example.org/water-2020", marked(Formatter.entryStyled(body, Style.APA7)))
         assertEquals("Brandt, E. and Tanaka, H. (2021) ‘Why do archives forget?’, <i>Memory Quarterly</i>, 8(1), pp. 3–19.", marked(Formatter.entryStyled(two, Style.HARVARD)))
-        assertEquals("Tanaka, Hiro. 2018. <i>The slow archive: Notes on keeping</i>. 2nd ed. Leeds: Harbour Lane Press.", marked(Formatter.entryStyled(book, Style.CHICAGO)))
+        assertEquals("Tanaka, Hiro. 2018. <i>The Slow Archive: Notes on Keeping</i>. 2nd ed. Harbour Lane Press.", marked(Formatter.entryStyled(book, Style.CHICAGO)))
         assertEquals("[1] J. A. Okafor, B. Lindqvist, and C. Marchetti, “Tidal memory in estuarine sediments,” <i>Journal of Coastal Studies</i>, vol. 12, no. 3, pp. 45–67, 2019, doi: 10.5555/jcs.2019.0345.", marked(Formatter.entryStyled(article, Style.IEEE, 1)))
         assertEquals("[2] H. Tanaka, <i>The slow archive: Notes on keeping</i>, 2nd ed. Leeds: Harbour Lane Press, 2018.", marked(Formatter.entryStyled(book, Style.IEEE, 2)))
-        assertEquals("Brandt, Eva, and Hiro Tanaka. “Why do archives forget?” <i>Memory Quarterly</i>, vol. 8, no. 1, 2021, pp. 3–19.", marked(Formatter.entryStyled(two, Style.MLA)))
-        assertEquals("Tanaka, Hiro. <i>The slow archive: Notes on keeping</i>. 2nd ed., Harbour Lane Press, 2018.", marked(Formatter.entryStyled(book, Style.MLA)))
+        assertEquals("Brandt, Eva, and Hiro Tanaka. “Why Do Archives Forget?” <i>Memory Quarterly</i>, vol. 8, no. 1, 2021, pp. 3–19.", marked(Formatter.entryStyled(two, Style.MLA)))
+        assertEquals("Tanaka, Hiro. <i>The Slow Archive: Notes on Keeping</i>. 2nd ed., Harbour Lane Press, 2018.", marked(Formatter.entryStyled(book, Style.MLA)))
         // Vancouver sets nothing in italics
         for (w in lib.works()) assertEquals(emptyList<IntRange>(), Formatter.entryStyled(w, Style.VANCOUVER, 1).italics)
         // a title that ends in a question mark takes no full stop, in italics or out of them

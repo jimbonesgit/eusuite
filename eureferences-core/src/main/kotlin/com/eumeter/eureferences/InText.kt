@@ -81,7 +81,10 @@ object InText {
 
     // One family name as a citation writes it: optional particles, then a capitalised word (hyphens and
     // apostrophes inside), or a run of CJK characters.
-    private val word = """[\p{Lu}][\p{L}\p{M}'’\-]*"""
+    // Hyphens as printers set them count too ("Langland‐Hassan", "Ashton–Jim"), and a particle grown onto its name
+    // ("vonHoldt", "deMenocal", "d'Errico").
+    private const val HYPHEN = "\\-\u2010\u2011\u2013"
+    private val word = """(?:(?:van|von|der|de|del|della|di|da|du|la|le|ter|[dlDLO]['’])(?=\p{Lu}))?\p{Lu}[\p{L}\p{M}'’$HYPHEN]*"""
     private val surname = """(?:$particle\s+)*(?:$word|[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]{1,8})"""
     // In a sentence "do" is far more often the English verb than the Portuguese particle ("so do Ferreira and Novak (2020)").
     private val proseParticle = "(?i:" + (Names.PARTICLES - "do").joinToString("|") { Regex.escape(it) } + ")"
@@ -90,10 +93,12 @@ object InText {
     // Inside a bracket a name may run to several words ("García Márquez", "World Health Organization").
     private val longName = Regex("""^(?:\p{Lu}\.\s*)*(?:$particle\s+)*(?:$word(?:\s+(?:(?:of|for|the|on|de|du|des|für|der|$particle)\s+)*$word){0,5}|[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]{1,12})$""")
 
-    private val yearToken = Regex("""(?<![\w.])(?:($YEAR)([a-z])?|n\.\s?d\.|in press|forthcoming|o\.\s?J\.|s\.\s?d\.)(?![\w])""")
+    private val yearToken = Regex("""(?<![\w.])(?:($YEAR)([a-z])?|n\.\s?d\.|no date|in press|forthcoming|o\.\s?J\.|s\.\s?d\.)(?![\w])""")
     private val leadIn = Regex("""^(?:(?:see also|see|cf\.?|e\.g\.,?|i\.e\.,?|also|vgl\.?|siehe auch|siehe|voir aussi|voir|z\.\s?B\.|but see|compare|as cited in|quoted in|cited in)\s+)+""", RegexOption.IGNORE_CASE)
     private val etAl = Regex("""(?:,?\s*\bet\.?\s+al\b\.?|,?\s+and others|,?\s+and colleagues|,?\s+u\.\s?a\.|\s*(?:ほか|他|ら))\s*,?\s*$""")
     private val joiner = Regex("""\s*(?:,\s*(?:&|and\b|und\b|et\b|y\b)?|&|\band\b|\bund\b|\bet\b|\by\b|・|、)\s*""")
+
+    private val joinedLast = Regex("""(?:&|\b(?:and|und|et|y))\s*[^\s,]+$""")
 
     // Words that open a bracket or a sentence and are never somebody's name.
     private val notNames = setOf(
@@ -282,17 +287,19 @@ object InText {
 
     /** The names before a year, as family names. Null when the words are not names at all. */
     private fun citeAuthors(text: String, loose: Boolean): Pair<List<String>, Boolean>? {
-        var t = text.trim()
+        var t = text.replace('\u00a0', ' ').replace('\u202f', ' ').trim()
         var cut = false
         etAl.find(t)?.let { cut = true; t = t.substring(0, it.range.first).trim() }
         // typed loosely, "smith et al 2019" has no capitals to go by
         val pieces = joiner.split(t).map { it.trim().removeSuffix("'s").removeSuffix("’s") }.filter { it.isNotEmpty() }
         if (pieces.isEmpty()) return null
         val names = ArrayList<String>()
-        for (p in pieces) {
+        for ((i, p) in pieces.withIndex()) {
+            // "May" and "March" are months alone, and people beside a colleague: "Nowak & May 1992", "May et al. 1973"
+            val person = i == pieces.lastIndex && !p.contains(' ') && (cut || (i > 0 && joinedLast.containsMatchIn(t)))
             val name = if (loose && p.none { it.isUpperCase() }) p.split(' ').joinToString(" ") { w -> if (w in Names.PARTICLES) w else w.replaceFirstChar { it.uppercase() } } else p
             if (!longName.matches(name)) return null
-            if (name.lowercase() in notNames || name.split(' ').first().lowercase().let { it in notNames && it != "the" && it !in Names.PARTICLES }) return null
+            if (!person && (name.lowercase() in notNames || name.split(' ').first().lowercase().let { it in notNames && it != "the" && it !in Names.PARTICLES })) return null
             names += name.replace(Regex("""^(?:\p{Lu}\.\s*)+"""), "")
         }
         return names to cut
@@ -301,7 +308,7 @@ object InText {
     /** The names that lead up to a bracket holding only a year: where they start, who, and whether "et al.". */
     private fun narrativeAuthors(text: String, bracketAt: Int, families: Set<String> = emptySet()): Triple<Int, List<String>, Boolean>? {
         val from = maxOf(0, bracketAt - 160)
-        val before = text.substring(from, bracketAt)
+        val before = text.substring(from, bracketAt).replace('\u00a0', ' ').replace('\u202f', ' ')
         // A family name of several words ("García Márquez", "Northern Rivers Health Organization") is only read whole
         // when the list or the library has that very name; any other run of capitalised words is a sentence.
         val whole = if (families.isEmpty()) emptyList() else knownRuns(before, families)

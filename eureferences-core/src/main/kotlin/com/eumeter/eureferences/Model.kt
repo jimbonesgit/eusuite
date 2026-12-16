@@ -54,6 +54,10 @@ data class Work(
     val publisher: String = "",
     val place: String = "",
     val edition: String = "",
+    /** 1 to 12, where the source gave one: IEEE and MLA print it for an article. */
+    val month: Int? = null,
+    /** The language of the work as the source names it ("en-US", "de"); empty when nobody said. Only English titles take capitals by rule. */
+    val language: String = "",
 ) {
     /** What the formatter needs to know when [type] was never given: told from which fields are filled. */
     fun kind(): String = when {
@@ -76,7 +80,16 @@ data class Work(
     }
 }
 
+/**
+ * A DOI in running text. "<" and ">" end one, except in the old Wiley kind, which has them inside:
+ * "10.1002/1521-3803(20010801)45:4<251::aid-food251>3.0.co;2-v".
+ */
+internal const val DOI = """10\.\d{4,9}/[^\s"<>]+(?:<[^\s"<>]{1,40}>[^\s"<>]+)?"""
+
 /** DOIs are compared without their resolver prefix and without case, which is how they are defined. */
-fun normalDoi(doi: String): String =
-    doi.trim().lowercase().removePrefix("https://doi.org/").removePrefix("http://doi.org/")
-        .removePrefix("https://dx.doi.org/").removePrefix("http://dx.doi.org/").removePrefix("doi:").trim().trimEnd('.', ',', ';')
+fun normalDoi(doi: String): String = bareDoi(doi).lowercase()
+
+private val doiPrefix = Regex("(?i)^(?:https?://(?:dx\\.)?doi\\.org/|doi:)\\s*")
+
+/** A DOI without its resolver prefix, in the letters its publisher gave it: "10.7554/eLife.52014" is printed so. */
+fun bareDoi(doi: String): String = doi.trim().replace(doiPrefix, "").trim().trimEnd('.', ',', ';')

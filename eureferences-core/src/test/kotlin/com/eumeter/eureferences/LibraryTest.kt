@@ -56,7 +56,7 @@ class LibraryTest {
         assertEquals(4, works.size)
         val o = works[0]
         assertEquals("okafor2019", o.key); assertEquals("article", o.type); assertEquals(2019, o.year); assertEquals("3", o.issue)
-        assertEquals("45–67", o.pages); assertEquals("10.5555/jcs.2019.0345", o.doi); assertEquals(3, o.authors.size)
+        assertEquals("45–67", o.pages); assertEquals("10.5555/JCS.2019.0345", o.doi); assertEquals(3, o.authors.size)
         assertEquals("Leeds", works[1].place); assertEquals(2018, works[1].year); assertEquals("tanaka2018", works[1].key)
         assertEquals("7", works[2].key); assertTrue(works[2].authors[0].literal); assertEquals(2020, works[2].year); assertEquals("Annual water report — 2020", works[2].title)
         assertEquals("van der Berg", works[3].authors[0].family); assertEquals("a", works[3].yearSuffix)

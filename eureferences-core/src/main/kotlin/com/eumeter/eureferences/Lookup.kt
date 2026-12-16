@@ -64,7 +64,7 @@ object Compare {
         plain("issue", mine.issue, record.issue, "issue")
         plain("pages", dash(mine.pages), dash(record.pages), "pages")
         if (record.doi.isNotEmpty() && normalDoi(mine.doi) != normalDoi(record.doi)) {
-            out += FieldCorrection("doi", mine.doi, normalDoi(record.doi), if (mine.doi.isEmpty()) "DOI missing" else "DOI differs")
+            out += FieldCorrection("doi", mine.doi, bareDoi(record.doi), if (mine.doi.isEmpty()) "DOI missing" else "DOI differs")
         }
         if (record.publisher.isNotEmpty() && mine.publisher.isEmpty() && mine.kind() != "article") out += FieldCorrection("publisher", "", record.publisher, "publisher missing")
         return out
@@ -95,7 +95,7 @@ object Compare {
             "volume" -> w.copy(volume = record.volume)
             "issue" -> w.copy(issue = record.issue)
             "pages" -> w.copy(pages = dash(record.pages))
-            "doi" -> w.copy(doi = normalDoi(record.doi))
+            "doi" -> w.copy(doi = bareDoi(record.doi))
             "publisher" -> w.copy(publisher = record.publisher)
             else -> w
         }
@@ -161,7 +161,7 @@ class CrossrefLookup(private val fetch: (String) -> String? = ::get) : WorkLooku
                 authors = CslJson.people(m["author"]), editors = CslJson.people(m["editor"]), year = date,
                 title = t("title") + (if (subtitle.isEmpty() || t("title").contains(subtitle)) "" else ": $subtitle"),
                 container = t("container-title"), volume = t("volume"), issue = t("issue"), pages = t("page").replace(Regex("""\s*[-–—]+\s*"""), "–"),
-                doi = normalDoi(Json.text(m["DOI"])), url = Json.text(m["URL"]), publisher = t("publisher"), place = t("publisher-location"),
+                doi = bareDoi(Json.text(m["DOI"])), url = Json.text(m["URL"]), publisher = t("publisher"), place = t("publisher-location"),
             )
         }
 

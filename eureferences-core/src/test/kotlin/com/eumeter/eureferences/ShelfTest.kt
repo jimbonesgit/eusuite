@@ -1,0 +1,84 @@
+package com.eumeter.eureferences
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/** The library of our own, on made-up works. */
+class ShelfTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private fun shelf() = Shelf(tmp.root) { f, t -> f.writeText(t) }
+    private val now = "2026-12-15T10:00:00Z"
+    private fun zotero(key: String, title: String, year: Int = 2019, more: Map<String, Any?> = emptyMap()) = mapOf<String, Any?>("id" to "http://zotero.org/users/5/items/$key", "type" to "article-journal", "title" to title,
+        "author" to listOf(mapOf("family" to "Berg", "given" to "Ada", "non-dropping-particle" to "van den")), "issued" to mapOf("date-parts" to listOf(listOf(year.toDouble(), 3.0, 4.0))), "abstract" to "Kept.") + more
+
+    @Test fun whatComesInIsKeptWholeAndReadBack() {
+        val b = shelf().bringIn(listOf(zotero("AAAA1111", "Salt"), zotero("BBBB2222", "Tides"), mapOf("id" to "n", "type" to "document")), now)
+        assertEquals(2, b.added); assertEquals(1, b.notWorks)
+        val s = shelf()
+        assertEquals(listOf("Tides", "Salt"), s.all().map { it.work.title })
+        assertEquals("Kept.", s.all()[0].csl["abstract"]); assertEquals(now, s.all()[0].added)
+        // the file is plain CSL-JSON
+        assertEquals(2, CslJson.parse(File(tmp.root, "library.json").readText()).size)
+    }
+
+    @Test fun bringingInAgainUpdatesAndNeverDoubles() {
+        val s = shelf(); s.bringIn(listOf(zotero("AAAA1111", "Salt")), now)
+        assertEquals(1, s.bringIn(listOf(zotero("AAAA1111", "Salt")), "later").same)
+        assertEquals(1, s.bringIn(listOf(zotero("AAAA1111", "Salt and water")), "later").updated)
+        assertEquals("Salt and water", s.all().single().work.title); assertEquals(now, s.all().single().added)
+        // the same work under another id (a file exported elsewhere)
+        assertEquals(1, s.bringIn(listOf(zotero("CCCC3333", "Salt and Water")), now).alreadyHere)
+        // two volumes of one title in different years are two works
+        assertEquals(1, s.bringIn(listOf(zotero("DDDD4444", "Salt and water", 2021)), now).added)
+    }
+
+    @Test fun whatThePersonChangedIsTheirs() {
+        val s = shelf(); s.bringIn(listOf(zotero("AAAA1111", "Salt")), now)
+        val i = s.all().single()
+        s.keep(i.id, i.work.copy(title = "Salt, corrected"), now)
+        val c = s.all().single()
+        assertEquals("Salt, corrected", c.csl["title"]); assertEquals("Kept.", c.csl["abstract"])
+        // only the title was touched: the day and the particle are still there
+        assertEquals(i.csl["issued"], c.csl["issued"]); assertEquals(i.csl["author"], c.csl["author"])
+        assertEquals(1, s.bringIn(listOf(zotero("AAAA1111", "Salt")), now).keptYours)
+        assertEquals("Salt, corrected", shelf().all().single().work.title)
+    }
+
+    @Test fun whatWasDeletedStaysDeletedUntilAsked() {
+        val s = shelf(); val both = listOf(zotero("AAAA1111", "Salt"), zotero("BBBB2222", "Tides")); s.bringIn(both, now)
+        val before = s.remove(listOf(both[0]["id"] as String))
+        assertEquals(1, shelf().size); assertEquals(1, shelf().bringIn(both, now).removedBefore)
+        s.putBack(before); assertEquals(listOf("Tides", "Salt"), shelf().all().map { it.work.title }); assertEquals(0, shelf().bringIn(both, now).removedBefore)
+        s.remove(listOf(both[0]["id"] as String)); assertEquals(1, s.bringIn(both, now, again = true).added)
+    }
+
+    @Test fun aTypedWorkGetsAnIdOfOursAndTwoAlikeAreTwo() {
+        val s = shelf(); val w = Work(type = "book", authors = listOf(Person("Tanaka", "Hiro")), year = 2018, title = "The slow archive")
+        val a = s.keep(null, w, now); val b = s.keep(null, w, now)
+        assertTrue(a.id.startsWith("eureferences/")); assertFalse(a.id == b.id); assertEquals(2, shelf().size); assertFalse(a.edited)
+        assertEquals(w.title, s.library().source(s.library().works()[0])!!["title"])
+    }
+
+    @Test fun aDamagedLibraryIsNeverWrittenOver() {
+        File(tmp.root, "library.json").writeText("[{\"id\":\"a\",")
+        try { shelf(); fail() } catch (e: Shelf.Damaged) { }
+        File(tmp.root, "library.json").writeText("[{\"id\":\"a\",\"title\":\"x\"},{\"id\":\"a\",\"title\":\"y\"}]")
+        try { shelf(); fail() } catch (e: Shelf.Damaged) { }
+        assertEquals("[{\"id\":\"a\",\"title\":\"x\"},{\"id\":\"a\",\"title\":\"y\"}]", File(tmp.root, "library.json").readText())
+    }
+
+    @Test fun exportsAreReadByOthers() {
+        val s = shelf(); s.bringIn(listOf(zotero("AAAA1111", "Salt", more = mapOf("custom" to mapOf("x" to 1.0)))), now)
+        val json = CslJson.items(s.export("a.json")).single() as Map<*, *>
+        assertEquals(mapOf("x" to 1.0), json["custom"]); assertEquals("Kept.", json["abstract"])
+        val bib = BibTex.parse(s.export("a.bib")).single(); assertEquals("Salt", bib.title); assertFalse("zotero.org" in bib.key)
+        assertNull(s.item("nothing"))
+    }
+}
