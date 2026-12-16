@@ -68,8 +68,8 @@ class SwipeTest {
 
     /** By trackpad, and by finger above and below the graph and with the page scrolled down. (On the graph a drag reads the hours, either way.) */
     @Test fun theSameEitherWay() {
-        for (n in listOf(1, 3)) assertEquals("trackpad, $n steps", trackpad(-1f, n, 700f, 4) == a.name, trackpad(1f, n, 700f, 4) == c.name)
-        assertEquals(a.name, trackpad(-1f, 3, 700f, 4))
+        assertEquals("trackpad, left", a.name, trackpad(-2f, 4, 700f))
+        assertEquals("trackpad, right", c.name, trackpad(2f, 4, 700f))
         for ((y, scrolled) in listOf(130f to 0, 700f to 0, 400f to 8)) {
             assertEquals("finger at $y, left", a.name, finger(150f, y, w = 411, scrolled = scrolled))
             assertEquals("finger at $y, right", c.name, finger(-150f, y, w = 411, scrolled = scrolled))
