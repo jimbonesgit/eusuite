@@ -81,4 +81,15 @@ class ShelfTest {
         val bib = BibTex.parse(s.export("a.bib")).single(); assertEquals("Salt", bib.title); assertFalse("zotero.org" in bib.key)
         assertNull(s.item("nothing"))
     }
+
+    @Test fun `a file or pasted text of any kind gives items`() {
+        assertEquals(7, Shelf.itemsOf("mine.bib", Samples.BIB).size)
+        assertEquals("okafor2019", Json.text(Shelf.itemsOf("", Samples.BIB)[0]["id"]))
+        assertEquals(1, Shelf.itemsOf("", "[{\"id\": \"x\", \"type\": \"book\", \"title\": \"T\", \"abstract\": \"kept\"}]").also { assertEquals("kept", it[0]["abstract"]) }.size)
+        assertEquals("Ris title", Json.text(Shelf.itemsOf("", "TY  - BOOK\nTI  - Ris title\nAU  - Abe, Bo\nER  - \n")[0]["title"]))
+        val typed = Shelf.itemsOf("", "[1] Okafor, J. A. (2019). Tidal memory in estuarine sediments. Journal of Coastal Studies, 12(3), 45–67.\n\nTanaka, H. (2018). The slow archive: Notes on keeping (2nd ed.). Harbour Lane Press.\n")
+        assertEquals(listOf("Tidal memory in estuarine sediments", "The slow archive: Notes on keeping"), typed.map { Json.text(it["title"]) })
+        assertEquals(null, typed[0]["id"])
+        assertEquals(0, Shelf.itemsOf("", "hello there, nothing to see in this line").size)
+    }
 }

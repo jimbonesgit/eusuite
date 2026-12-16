@@ -146,5 +146,27 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         return Json.write(some.map { i -> (Json.obj(i.csl["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()).let { c -> if (c.isEmpty()) i.csl - "custom" else i.csl + ("custom" to c) } })
     }
 
-    private companion object { const val OURS = "eureferences" }
+    companion object {
+        private const val OURS = "eureferences"
+
+        /**
+         * What a file, or text the person pasted, holds, as items for [bringIn]: CSL-JSON whole as it is, BibTeX, RIS, and
+         * else each line read as one entry of a reference list ("Okafor, J. A. (2019). Tidal memory…").
+         * [name] may be empty. Throws [Json.Bad] for JSON that is broken; an empty list when nothing was found.
+         */
+        fun itemsOf(name: String, text: String): List<Map<String, Any?>> {
+            val start = text.removePrefix("\uFEFF").trimStart()
+            val lower = name.lowercase()
+            if (lower.endsWith(".json") || (start.startsWith("[") && start.endsWithJson()) || start.startsWith("{")) return CslJson.items(text).mapNotNull { Json.obj(it) }.map { LiveField.strings(it) }
+            val works = when {
+                lower.endsWith(".bib") || lower.endsWith(".bibtex") || Regex("""(?m)^\s*@\w+\s*[{(]""").containsMatchIn(text) -> BibTex.parse(text)
+                lower.endsWith(".ris") || Regex("""(?m)^TY\s\s?-""").containsMatchIn(text) -> Ris.parse(text)
+                else -> start.lines().map { it.trim() }.filter { it.length > 20 }.map { RefList.parse(it).work }.filter { it.title.isNotEmpty() && (it.authors.isNotEmpty() || it.year != null) }
+            }
+            // a work that came without a key gets its name from what it is, never from its place in the file
+            return works.map { w -> CslJson.item(w).let { if (w.key.isEmpty()) it - "id" else it } }
+        }
+        // "[1] Okafor, …" is a numbered list, not JSON
+        private fun String.endsWithJson() = trimEnd().endsWith("]") && '{' in this
+    }
 }

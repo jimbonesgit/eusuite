@@ -49,6 +49,9 @@ class ZoteroUnavailable(val why: Why, message: String) : Exception(message) {
  * Met a real Zotero 10 with a library of 4,829 works on 2026-12-16; the tests keep the shapes it answered in.
  */
 class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private var held: ListLibrary) : ReferenceLibrary {
+    /** Every item as Zotero gave it, with its whole address: what our own library takes in ([Shelf.bringIn]). */
+    fun items(): List<Map<String, Any?>> = held.works().mapNotNull { held.source(it) }
+
     private var short: Map<String, Work> = shortKeys(held)
 
     override fun works(): List<Work> = held.works()

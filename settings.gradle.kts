@@ -79,3 +79,5 @@ include(":eustudio")
 include(":eucalendar")
 // eucalendar desktop: the phone's core/ and shared/ (every screen, the files) compiled as source.
 include(":eucalendar-desktop")
+// eureferences desktop (docs/EUREFERENCES.md): the library, bringing in from Zotero, Word documents.
+include(":eureferences-desktop")

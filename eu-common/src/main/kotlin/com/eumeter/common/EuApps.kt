@@ -84,7 +84,10 @@ object EuApps {
     /** eustudio (docs/EUSTUDIO.md): making music from nothing. Desktop since 2026-12-04, phone since 2026-12-09 (one studio, compiled by both). */
     val EUSTUDIO = App("eustudio", "com.eumeter.eustudio", "eustudio", "making music from nothing: tap a beat, hum a tune, draw a sound", motto = "know thy sounds")
 
-    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO)
+    /** eureferences (docs/EUREFERENCES.md, window since 2026-12-16): references put right by rule, and a library of them. Desktop only. */
+    val EUREFERENCES = App("eureferences", null, "eureferences", "your references in one place, cited and listed in any style", motto = "know thy sources")
+
+    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO, EUREFERENCES)
 
     /**
      * NAMES APPS HAD BEFORE A RENAME → the name now (Jim, 2026-11-22: eulock → eusafe, euclock → eutime).

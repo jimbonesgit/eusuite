@@ -1,7 +1,7 @@
 # eureferences — notes
 
-Status: **the core is built and unit-tested; nothing else exists**
-(2026-12-04, second round 2026-12-06, Word documents 2026-12-15). `eureferences-core` is a plain-Kotlin
+Status: **the core and a desktop window are built and tested; nothing is in euoffice, Word or Google Docs yet**
+(2026-12-04, second round 2026-12-06, Word documents 2026-12-15, the window 2026-12-16). `eureferences-core` is a plain-Kotlin
 module with no screen: it reads citations and reference lists by rule, matches
 them both ways, holds a library (BibTeX, CSL-JSON, RIS files, or the person's
 Zotero read live), resolves loose references, writes six styles (with their
@@ -9,15 +9,15 @@ italics marked for a host that can set them), proposes corrections,
 writes a library back out as CSL-JSON or BibTeX, and reads and writes the live
 citations of a Word document in Zotero's own fields ("Word documents" below). Tested only by its own unit
 tests (`scripts/gb :eureferences-core:test`) and, once, on Jim's own Zotero
-library ("The real library" below); never on a real manuscript. Not built: any app or screen, the euoffice integration, the
+library ("The real library" below); never on a real manuscript. Not built: a phone app, the euoffice integration, the
 Google Docs and Word add-ons. The Crossref client is written but has never
 spoken to Crossref (fixtures only, by rule). **Mark: R14 (Jim, 2026-12-04)**: the mortarboard, its tassel three
 growing dots ("i like r14, is clever"), chosen from round 2
 (`docs/marks/eureferences-candidates-2.png`; he took none of round 1, R1 to
 R8: "always some icon element, some dots playing a role"). Its source is
 `docs/marks/eureferences/mark-R14.xml` (drawn by
-`docs/marks/eureferences-candidates-2.py`). There is no app to carry it yet,
-so it is wired in nowhere.
+`docs/marks/eureferences-candidates-2.py`). The window carries it
+since 2026-12-16, unchanged.
 
 ## What it is (Jim, 2026-12-04)
 
@@ -195,6 +195,25 @@ marks (added, edited) under `custom.eureferences`. `removed.json` beside it
 holds what was deleted, so bringing the same library in again does not bring
 those back unless asked. A file that cannot be read is never written over.
 
+### The window (`eureferences-desktop`, 2026-12-16)
+
+Jim: "eureferences things you said built next good". Three places:
+
+- **The library**: search, a work's page (its fields, its entry in each style,
+  all copyable), edit, delete and bring back.
+- **Bring in**: the person's Zotero (open on the same computer, read and never
+  changed, as often as wanted: only what is new or different comes in), a file
+  (.bib, .json, .ris; also dropped on the window), or pasted text.
+- **A document** (.docx): its citations matched to the library, made live or
+  put into another style, always written to a new file.
+
+Data: `~/.local/share/eureferences/` (the `Shelf` above, and `settings.json`).
+No internet; the one address it speaks to is Zotero on this computer. Checked:
+its own tests; the packaged program started once in a private headless GNOME,
+a second start handing its file to the first. Not checked: the button against
+a real Zotero from the installed program (the same reader was run on Jim's
+library from the tests).
+
 ### Word documents: live with people who use Zotero (2026-12-15)
 
 Jim: "ensure eureferences word processing elements are compatible with
@@ -236,9 +255,9 @@ in the document.
 
 ### A library of our own: what exists, what is Jim's call
 
-No store is built: whether the "homebrew" library is a new store or the
-family's list of works shared with eubooks is not settled (below). What
-exists whatever he decides is the way in and out: `ListLibrary.load(file)`
+The store is built (`Shelf` above), a plain file of its own. Whether it is also
+to be the family's list of works, shared with eubooks, is not settled (below).
+The way in and out: `ListLibrary.load(file)`
 and `ListLibrary.save(file)` (`.bib` as BibTeX, anything else as CSL-JSON),
 on `CslJson.write` and `BibTex.write`. A library written to CSL-JSON and
 read back is the same works, field for field (the year letter goes in CSL's

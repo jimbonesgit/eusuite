@@ -5,8 +5,10 @@ Last updated 2026-12-15. Four short lists, then the detail for whoever wants it.
 ## A. Run these (nothing below is on your devices until you do)
 
     ./install-desktop.sh eumail eubrowser eusafe   # then close and reopen them
+    ./install-desktop.sh eureferences         # new: your references in a window of their own
     eushell/install.sh                        # then log out and in
     ./install-phone.sh                        # the whole family, or name the apps
+    ./install-phone.sh eumessages             # if the family was installed already: the one that failed on 15 December
 
 Each script ends with one line per app. If one says NOT YET or NOT INSTALLED, send me its last lines.
 
@@ -40,15 +42,17 @@ count or a field looks wrong, undo it and tell me which kind of entry.
    only, and are placed the day a copy arrives.
 Kindle cuts highlights short in the app's export once a book's limit is reached; the e-reader's file has no limit.
 
-**3. Zotero → eureferences: not yet, keep using Zotero.** eureferences has no window and no library of its own
-yet, so there is nothing to move into. What is ready is the part that had to be right first: it reads and writes
-Zotero's own citations in Word documents, so after you switch, co-authors with Zotero on Windows, Mac or Linux
-should go on as before. To help it along now:
-1. Open Word with Zotero somewhere (yours or a colleague's), and open `docs/samples/eureferences-live-citations.docx`
-   (invented works). Zotero › Refresh should find three citations and the list, and Document Preferences should
-   change their style. It is the one check I cannot do here.
-2. Answer R1 (may I read your Zotero once, on this computer, read-only) and R4/R5 under §1. If you say nothing on
-   R4/R5, I will build a small window of its own with a library in a plain file, and "bring in from Zotero".
+**3. Zotero → eureferences.** Ready for a first try; keep Zotero installed, nothing in it is changed.
+1. `./install-desktop.sh eureferences`, then open it from the menu.
+2. With Zotero open: **Read my Zotero library**. Your whole library (4,829 works when I read it) should come in.
+   Press it again any time; only what is new or different is taken.
+3. A paper you are writing: open its .docx there. Typed citations that match one work for certain can be made
+   live, or the whole paper put into another style. It writes a new file and leaves yours as it was.
+4. The one check I cannot do: in Word with Zotero (yours or a colleague's) open
+   `docs/samples/eureferences-live-citations.docx` (invented works). Zotero › Refresh should find three citations
+   and the list, and Document Preferences should change their style. **Until that has passed, keep writing
+   shared papers with Zotero.**
+Not there yet: citing while you type. In euoffice that is still Zotero's own button.
 
 ## B. Answer these (a word each is enough)
 
@@ -590,7 +594,7 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | R2 | Which public sources to check works against, and does Crossref get a contact address (theirs is faster with one)? | None contacted; no address sent. |
 | R3 | Styles written by hand (six now), or read from CSL style files as Zotero does? | By hand. |
 | R4 | ~~Our own library?~~ | A plain file of its own (CSL-JSON, which Zotero also reads). |
-| R5 | Where it shows first: euoffice, or a small window of its own? | Nowhere yet. |
+| R5 | ~~Where it shows first?~~ | A small window of its own, built 16 December; euoffice next. |
 
 ### euhome and routines (`docs/ROUTINES.md` §11.1a)
 

@@ -1,0 +1,195 @@
+package com.eumeter.eureferences.desktop
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.eumeter.common.EuApps
+import com.eumeter.desk.FamilyOpen
+import com.eumeter.desk.FamilySocket
+import com.eumeter.look.EuFamily
+import com.eumeter.look.EuTheme
+import com.eumeter.look.euDark
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+
+/** Back on the desktop: Escape, given to the newest Back that is enabled (as euweather's and eubooks' DeskBack). */
+class DeskBack {
+    private class Holder(var enabled: Boolean, var onBack: () -> Unit)
+    private val holders = ArrayList<Holder>()
+
+    @Composable
+    fun Register(enabled: Boolean, onBack: () -> Unit) {
+        val h = remember { Holder(enabled, onBack) }
+        h.enabled = enabled; h.onBack = onBack
+        DisposableEffect(h) {
+            synchronized(holders) { holders.add(h) }
+            onDispose { synchronized(holders) { holders.remove(h) } }
+        }
+    }
+
+    fun back(): Boolean {
+        val h = synchronized(holders) { holders.lastOrNull { it.enabled } } ?: return false
+        h.onBack(); return true
+    }
+}
+
+/** Plain text, and the same with its italics for a program that takes them (Word, LibreOffice, euoffice). */
+private class Rich(private val plain: String, private val html: String) : Transferable {
+    private val rich = DataFlavor("text/html;class=java.lang.String")
+    override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(rich, DataFlavor.stringFlavor)
+    override fun isDataFlavorSupported(f: DataFlavor) = f == rich || f == DataFlavor.stringFlavor
+    override fun getTransferData(f: DataFlavor): Any = when (f) { rich -> html; DataFlavor.stringFlavor -> plain; else -> throw java.awt.datatransfer.UnsupportedFlavorException(f) }
+}
+
+private val onWindow = Executor { javax.swing.SwingUtilities.invokeLater(it) }
+private fun aside(body: () -> Unit) { Thread { body() }.apply { isDaemon = true }.start() }
+
+private object DeskSide : Side {
+    // the system's own dialogs block, so they are asked off the window's thread
+    override fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit) = aside { val l = Native.pickFiles(title, several, Store.home()); onWindow.execute { done(l) } }
+    override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) = aside { val f = Native.saveFile(title, suggested); onWindow.execute { done(f) } }
+    override fun copy(plain: String, html: String?) { runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(if (html == null) StringSelection(plain) else Rich(plain, html), null) } }
+    override fun open(address: String) = aside { runCatching { ProcessBuilder("xdg-open", address).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() } }
+}
+
+/** Its one page as a tab other family apps can take, and their tabs over it (docs/SHARED_TABS.md §14). */
+private val pageTabs = com.eumeter.look.desk.OnePageTabs("eureferences", closedThere = { quitNow() })
+@Volatile private var quitNow: () -> Unit = {}
+@Volatile private var shown: Store? = null
+
+/** The family socket: `show`, `status`, `open {path}` (a library file or a Word document), and `tab` (shared tabs). */
+private val door = FamilySocket("eureferences", offers = listOf("open", com.eumeter.desk.TabWire.OP)) { op, req ->
+    when (op) {
+        com.eumeter.desk.TabWire.OP -> pageTabs.answer(req)
+        "show" -> { com.eumeter.desk.SelfWindow.raise(); FamilySocket.ok() }
+        "status" -> FamilySocket.ok()
+        "open" -> {
+            val paths = req.optJSONArray("paths")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: listOfNotNull(req.optString("path").ifBlank { null })
+            onWindow.execute { shown?.handed(paths.map(::File)) }
+            com.eumeter.desk.SelfWindow.raise(); FamilySocket.ok()
+        }
+        else -> null
+    }
+}
+
+fun main(args: Array<String>) {
+    // one eureferences: a second start hands its files to the window already open
+    if (!door.start() && !com.eumeter.desk.SelfWindow.secondCopyAllowed) { FamilyOpen.handOver(EuApps.EUREFERENCES.name, args); return }
+    com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eureferences") { com.eumeter.look.EuTide.enabled = it }
+    com.eumeter.desk.DeskClock.follow()
+    EuTheme.keptIn(com.eumeter.desk.ThemePref.get("eureferences")) { com.eumeter.desk.ThemePref.set("eureferences", it) }
+    // (-Deureferences.data points it elsewhere: tests never touch the person's)
+    val dir = System.getProperty("eureferences.data")?.let(::File) ?: File(com.eumeter.desk.XdgPaths.data, "eureferences")
+    // one thread for the library's file; not a daemon, so a write begun before the window closes is finished
+    val work = Executors.newSingleThreadExecutor { Thread(it, "library") }
+    val store = Store(dir, DeskSide, work, onWindow)
+    shown = store
+    val backs = DeskBack()
+    FamilyOpen.pathArgs(args).map(::File).takeIf { it.isNotEmpty() }?.let { onWindow.execute { store.handed(it) } }
+    application {
+        // WM_CLASS "eureferences", so the dock matches the program (the family's fix)
+        remember {
+            runCatching {
+                val tk = java.awt.Toolkit.getDefaultToolkit()
+                tk.javaClass.getDeclaredField("awtAppClassName").apply { isAccessible = true }.set(tk, "eureferences")
+            }
+        }
+        val quit = { pageTabs.quit { work.shutdown(); exitApplication() } }
+        quitNow = { onWindow.execute { quit() } }
+        val page: @Composable () -> Unit = {
+            EuFamily(euDark()) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { ReferencesApp(store, backs) }
+                }
+            }
+        }
+        // its page lent to another family app: drawn there, in a window of its own (eu-look/desktop OnePageTabs)
+        com.eumeter.look.desk.OnePageLent(pageTabs, androidx.compose.ui.res.painterResource("eureferences-icon.png")) { page() }
+        Window(
+            onCloseRequest = { quit() },
+            visible = !pageTabs.away || pageTabs.extras.guests.isNotEmpty(),
+            title = "eureferences",
+            icon = androidx.compose.ui.res.painterResource("eureferences-icon.png"),
+            // made where it was left, so its first frame is there (eu-desk WindowMemory.opening)
+            state = run {
+                val o = remember { com.eumeter.desk.WindowMemory.opening("eureferences", 1080, 760, decorated = true) }
+                rememberWindowState(
+                    placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating,
+                    position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp, (o.y ?: 0).dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault,
+                    size = DpSize(o.width.dp, o.height.dp),
+                )
+            },
+            onPreviewKeyEvent = { e -> e.type == KeyEventType.KeyDown && e.key == Key.Escape && backs.back() },
+        ) {
+            DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eureferences"); onDispose { m.close() } }
+            DisposableEffect(window) {
+                window.dropTarget = object : java.awt.dnd.DropTarget() {
+                    override fun drop(e: java.awt.dnd.DropTargetDropEvent) {
+                        runCatching {
+                            e.acceptDrop(java.awt.dnd.DnDConstants.ACTION_COPY)
+                            @Suppress("UNCHECKED_CAST") val files = e.transferable.getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor) as List<File>
+                            e.dropComplete(true); store.handed(files)
+                        }.onFailure { runCatching { e.dropComplete(false) } }
+                    }
+                }
+                onDispose { window.dropTarget = null }
+            }
+            com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { quit() }) { page() }
+        }
+    }
+}
+
+/**
+ * THE SYSTEM'S OWN FILE DIALOGS (native chrome stays native, the family's rule): zenity on GNOME,
+ * kdialog on KDE, Swing's chooser only where neither exists, as eucalendar desktop's. All blocking.
+ */
+object Native {
+    private fun dialog(candidates: List<List<String>>): List<String>? {
+        for (cmd in candidates) {
+            try {
+                val p = ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                val out = p.inputStream.bufferedReader().readText().trim()
+                val code = p.waitFor()
+                if (code == 0 && out.isNotBlank()) return out.lines().map { it.trim() }.filter { it.isNotBlank() }
+                if (code == 1) return emptyList()
+            } catch (_: Exception) { /* not installed: the next one */ }
+        }
+        return null
+    }
+
+    fun pickFiles(title: String, several: Boolean, start: File): List<File> {
+        dialog(listOf(
+            listOf("zenity", "--file-selection") + (if (several) listOf("--multiple", "--separator=\n") else emptyList()) + listOf("--title=$title", "--filename=${start.absolutePath}/"),
+            listOf("kdialog", "--getopenfilename", start.absolutePath) + (if (several) listOf("--multiple", "--separate-output") else emptyList()) + listOf("--title", title),
+        ))?.let { return it.map(::File) }
+        val ch = javax.swing.JFileChooser(start).apply { dialogTitle = title; isMultiSelectionEnabled = several }
+        return if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) (if (several) ch.selectedFiles.toList() else listOf(ch.selectedFile)) else emptyList()
+    }
+
+    /** Where to save, asked of the person (the dialog itself asks before writing over a file); null when they backed out. */
+    fun saveFile(title: String, suggested: File): File? {
+        dialog(listOf(
+            listOf("zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=$title", "--filename=${suggested.absolutePath}"),
+            listOf("kdialog", "--getsavefilename", suggested.absolutePath, "--title", title),
+        ))?.let { return it.firstOrNull()?.let(::File) }
+        val ch = javax.swing.JFileChooser(suggested.parentFile).apply { dialogTitle = title; selectedFile = suggested }
+        return if (ch.showSaveDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
+    }
+}
