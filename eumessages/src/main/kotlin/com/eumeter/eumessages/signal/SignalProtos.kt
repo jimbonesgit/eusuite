@@ -8,10 +8,10 @@ import java.util.UUID
  *
  * Field numbers follow Signal's published protocol definitions
  * (SignalService.proto, Provisioning.proto, WebSocketResources.proto in
- * Signal-Android). They were written from those definitions as known, NOT
- * copied from the files; before the first real link they must be checked
- * against the current Signal-Android source (docs/EUMESSAGES_CLIENTS.md §S,
- * "check before first run").
+ * Signal-Android), CHECKED against its main branch on 2026-12-16. That
+ * check found that Signal's own apps now name people in 16 bytes
+ * ("…AciBinary", "…ServiceIdBinary") and no longer in text: both are read
+ * ([who]), and both are written.
  */
 object SignalProtos {
 
@@ -45,24 +45,27 @@ object SignalProtos {
     fun envelope(b: ByteArray): Envelope {
         val f = ProtoReader.read(b)
         return Envelope(
-            type = (f.long(1) ?: 0).toInt(), sourceServiceId = f.str(11), sourceDevice = (f.long(7) ?: 0).toInt(), timestamp = f.long(5) ?: 0,
-            content = f.bytes(8), serverGuid = f.str(9), serverTimestamp = f.long(10) ?: 0, destinationServiceId = f.str(13),
+            type = (f.long(1) ?: 0).toInt(), sourceServiceId = f.who(11, 19), sourceDevice = (f.long(7) ?: 0).toInt(), timestamp = f.long(5) ?: 0,
+            content = f.bytes(8), serverGuid = f.str(9), serverTimestamp = f.long(10) ?: 0, destinationServiceId = f.who(13, 20),
         )
     }
 
     // ── what a message carries ──────────────────────────────────────────────
     data class Quote(val id: Long, val authorAci: String?, val text: String?)
     data class Reaction(val emoji: String, val remove: Boolean, val targetAuthorAci: String?, val targetSentTimestamp: Long)
-    data class Attachment(val contentType: String?, val fileName: String?, val size: Long, val cdnKey: String?, val key: ByteArray?, val digest: ByteArray?)
+    data class Attachment(val contentType: String?, val fileName: String?, val size: Long, val cdnKey: String?, val key: ByteArray?, val digest: ByteArray?, val cdnNumber: Int = 0, val cdnId: Long = 0)
 
     data class DataMessage(
         val body: String?, val timestamp: Long, val quote: Quote?, val reaction: Reaction?, val attachments: List<Attachment>,
         val groupMasterKey: ByteArray?, val profileKey: ByteArray?, val deleteTargetTimestamp: Long?,
+        /** A group's admin took someone's message away: whose, and when it was sent. */
+        val adminDelete: Pair<String?, Long>? = null,
     )
 
     object ReceiptType { const val DELIVERY = 0; const val READ = 1; const val VIEWED = 2 }
     data class Receipt(val type: Int, val timestamps: List<Long>)
-    data class SentTranscript(val destinationServiceId: String?, val timestamp: Long, val message: DataMessage?)
+    /** [edit] = it was an edit of an earlier message of the person's own: that message's sent time, and the new words. */
+    data class SentTranscript(val destinationServiceId: String?, val timestamp: Long, val message: DataMessage?, val edit: Pair<Long, DataMessage>? = null)
     data class ReadMark(val senderAci: String?, val timestamp: Long)
     data class Sync(val sent: SentTranscript?, val read: List<ReadMark>)
 
@@ -79,52 +82,69 @@ object SignalProtos {
             sync = f.bytes(2)?.let { s ->
                 val g = ProtoReader.read(s)
                 Sync(
-                    sent = g.bytes(1)?.let { t -> val h = ProtoReader.read(t); SentTranscript(h.str(7), h.long(2) ?: 0, h.bytes(3)?.let(::dataMessage)) },
-                    read = g.all(5).map { r -> val h = ProtoReader.read(r); ReadMark(h.str(3), h.long(2) ?: 0) },
+                    sent = g.bytes(1)?.let { t -> val h = ProtoReader.read(t); SentTranscript(h.who(7, 12), h.long(2) ?: 0, h.bytes(3)?.let(::dataMessage), h.bytes(10)?.let(::editOf)) },
+                    read = g.all(5).map { r -> val h = ProtoReader.read(r); ReadMark(h.who(3, 4), h.long(2) ?: 0) },
                 )
             },
             receipt = f.bytes(5)?.let { r -> val g = ProtoReader.read(r); Receipt((g.long(1) ?: 0).toInt(), g.longs(2)) },
             // an edit: the message it replaces (by its sent time) and the new message
-            edit = f.bytes(11)?.let { e -> val g = ProtoReader.read(e); val d = g.bytes(2)?.let(::dataMessage); if (d == null) null else (g.long(1) ?: 0) to d },
+            edit = f.bytes(11)?.let(::editOf),
             senderKeyDistribution = f.bytes(7),
         )
+    }
+
+    private fun editOf(b: ByteArray): Pair<Long, DataMessage>? {
+        val g = ProtoReader.read(b)
+        return g.bytes(2)?.let(::dataMessage)?.let { (g.long(1) ?: 0) to it }
     }
 
     fun dataMessage(b: ByteArray): DataMessage {
         val f = ProtoReader.read(b)
         return DataMessage(
             body = f.str(1), timestamp = f.long(7) ?: 0,
-            quote = f.bytes(8)?.let { q -> val g = ProtoReader.read(q); Quote(g.long(1) ?: 0, g.str(2), g.str(3)) },
-            reaction = f.bytes(16)?.let { r -> val g = ProtoReader.read(r); Reaction(g.str(1).orEmpty(), g.bool(2), g.str(4), g.long(5) ?: 0) },
+            quote = f.bytes(8)?.let { q -> val g = ProtoReader.read(q); Quote(g.long(1) ?: 0, g.who(5, 8), g.str(3)) },
+            reaction = f.bytes(16)?.let { r -> val g = ProtoReader.read(r); Reaction(g.str(1).orEmpty(), g.bool(2), g.who(4, 6), g.long(5) ?: 0) },
             attachments = f.all(2).map { a ->
                 val g = ProtoReader.read(a)
-                Attachment(g.str(2), g.str(7), g.long(9) ?: 0, g.str(15), g.bytes(3), g.bytes(6))
+                Attachment(g.str(2), g.str(7), g.long(4) ?: 0, g.str(15), g.bytes(3), g.bytes(6), (g.long(14) ?: 0).toInt(), g.long(1) ?: 0)
             },
             groupMasterKey = f.bytes(15)?.let { g -> ProtoReader.read(g).bytes(1) },
             profileKey = f.bytes(6),
             deleteTargetTimestamp = f.bytes(17)?.let { d -> ProtoReader.read(d).long(1) },
+            adminDelete = f.bytes(29)?.let { d -> val g = ProtoReader.read(d); g.who(0, 1) to (g.long(2) ?: 0) },
         )
     }
 
     // ── what eumessages sends ───────────────────────────────────────────────
     fun dataMessageBytes(
         body: String?, timestamp: Long, quote: Quote? = null, reaction: Reaction? = null, groupMasterKey: ByteArray? = null, profileKey: ByteArray? = null,
+        /** The message taken back, by its sent time. */
+        unsend: Long? = null,
     ): ByteArray = ProtoWriter()
         .str(1, body)
         .bytes(6, profileKey)
         .long(7, timestamp)
-        .msg(8, quote?.let { ProtoWriter().long(1, it.id).str(2, it.authorAci).str(3, it.text) })
+        .msg(8, quote?.let { ProtoWriter().long(1, it.id).str(5, it.authorAci).str(3, it.text).bytes(8, idBytes(it.authorAci)) })
+        // "a client that knows reactions": what Signal's apps ask of the reader of one
+        .long(12, if (reaction != null) 4 else null)
         .msg(15, groupMasterKey?.let { ProtoWriter().bytes(1, it) })
-        .msg(16, reaction?.let { ProtoWriter().str(1, it.emoji).bool(2, it.remove).str(4, it.targetAuthorAci).long(5, it.targetSentTimestamp) })
+        .msg(16, reaction?.let { ProtoWriter().str(1, it.emoji).bool(2, it.remove).str(4, it.targetAuthorAci).long(5, it.targetSentTimestamp).bytes(6, idBytes(it.targetAuthorAci)) })
+        .msg(17, unsend?.let { ProtoWriter().long(1, it) })
         .toBytes()
 
     fun contentWithData(data: ByteArray): ByteArray = ProtoWriter().bytes(1, data).toBytes()
     fun contentWithReceipt(type: Int, timestamps: List<Long>): ByteArray =
         ProtoWriter().msg(5, ProtoWriter().long(1, type.toLong()).also { w -> timestamps.forEach { w.long(2, it) } }).toBytes()
     fun contentWithSentTranscript(destination: String, timestamp: Long, data: ByteArray): ByteArray =
-        ProtoWriter().msg(2, ProtoWriter().msg(1, ProtoWriter().long(2, timestamp).bytes(3, data).str(7, destination))).toBytes()
+        ProtoWriter().msg(2, ProtoWriter().msg(1, ProtoWriter().long(2, timestamp).bytes(3, data).str(7, destination).bytes(12, idBytes(destination)))).toBytes()
+
+    private fun editMsg(target: Long, data: ByteArray) = ProtoWriter().long(1, target).bytes(2, data)
+    /** New words for the message sent at [target]. */
+    fun contentWithEdit(target: Long, data: ByteArray): ByteArray = ProtoWriter().msg(11, editMsg(target, data)).toBytes()
+    fun contentWithSentEdit(destination: String, timestamp: Long, target: Long, data: ByteArray): ByteArray =
+        ProtoWriter().msg(2, ProtoWriter().msg(1, ProtoWriter().long(2, timestamp).str(7, destination).msg(10, editMsg(target, data)).bytes(12, idBytes(destination)))).toBytes()
     fun contentWithReadSync(marks: List<ReadMark>): ByteArray =
-        ProtoWriter().msg(2, ProtoWriter().also { w -> marks.forEach { m -> w.msg(5, ProtoWriter().long(2, m.timestamp).str(3, m.senderAci)) } }).toBytes()
+        ProtoWriter().msg(2, ProtoWriter().also { w -> marks.forEach { m -> w.msg(5, ProtoWriter().long(2, m.timestamp).str(3, m.senderAci).bytes(4, idBytes(m.senderAci))) } }).toBytes()
 
     // ── padding: Signal pads every message to a multiple of 160 bytes, ended by 0x80 ──
     fun pad(content: ByteArray): ByteArray {
@@ -139,6 +159,15 @@ object SignalProtos {
         if (i < 0 || padded[i] != 0x80.toByte()) return padded       // not padded as expected: taken as it is
         return padded.copyOfRange(0, i)
     }
+
+    /** A person, as a message names them: in text (field [text]) or in bytes ([binary]; 16 = the account, a leading 1 = by their number). */
+    private fun Map<Int, List<Any>>.who(text: Int, binary: Int): String? = str(text)?.takeIf { it.isNotEmpty() } ?: bytes(binary)?.let { b ->
+        when (b.size) { 16 -> uuidOf(b)?.toString(); 17 -> uuidOf(b.copyOfRange(1, 17))?.let { (if (b[0] == 1.toByte()) "PNI:" else "") + it }; else -> null }
+    }
+
+    /** The bytes of a person's id; null for what is not a plain account id. */
+    fun idBytes(aci: String?): ByteArray? = aci?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        ?.let { ByteBuffer.allocate(16).putLong(it.mostSignificantBits).putLong(it.leastSignificantBits).array() }
 
     fun uuidOf(b: ByteArray): UUID? = if (b.size != 16) null else ByteBuffer.wrap(b).let { UUID(it.long, it.long) }
 }

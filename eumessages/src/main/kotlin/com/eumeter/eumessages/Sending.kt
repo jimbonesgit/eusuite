@@ -12,7 +12,8 @@ import android.content.Context
  *  - [SENT]: the route said so. For a reply through another app's
  *    notification that is the app taking the words (its reply door reports
  *    nothing more, ever); for a text, the phone's own report; for a linked
- *    Signal, the server's answer.
+ *    Signal, the server's answer; through WhatsApp's own page, the page's
+ *    box emptying as it does when a message goes.
  *  - [SENDING]: handed to eumessages' own route, no word back yet.
  *  - [FAILED]: the route said no. The bubble says "Not sent" and offers
  *    Retry; the words are never dropped.
@@ -45,14 +46,23 @@ object Sending {
             if (!OwnRoutes.send(context, conv.pkg, conv.key, text, row)) store.sendResult(row, false)
             return true
         }
-        if (!InboxService.reply(context, conv.pkg, conv.key, text)) return false
-        store.addOutgoing(conv.id, text, now)
+        if (InboxService.reply(context, conv.pkg, conv.key, text)) { store.addOutgoing(conv.id, text, now); return true }
+        // no notification to answer: through WhatsApp's own page, where the person linked it (web/WaWeb)
+        if (!com.eumeter.eumessages.web.WaWeb.canSend(conv.pkg)) return false
+        val row = store.addOutgoing(conv.id, text, now, SENDING)
+        if (!com.eumeter.eumessages.web.WaWeb.send(context, row)) store.sendResult(row, false)
         return true
     }
 
     /** A message that did not go, tried again by the same route, in the same row. False = that route is closed now. */
     fun retry(context: Context, store: Store, conv: Conv, m: Msg): Boolean {
-        if (!OwnRoutes.owns(conv.pkg, conv.key) || !OwnRoutes.canSend(conv.pkg, conv.key)) return false
+        if (!OwnRoutes.owns(conv.pkg, conv.key)) {
+            if (!com.eumeter.eumessages.web.WaWeb.canSend(conv.pkg)) return false
+            store.setSendState(m.id, SENDING)
+            if (!com.eumeter.eumessages.web.WaWeb.send(context, m.id)) store.sendResult(m.id, false)
+            return true
+        }
+        if (!OwnRoutes.canSend(conv.pkg, conv.key)) return false
         store.setSendState(m.id, SENDING)
         if (!OwnRoutes.send(context, conv.pkg, conv.key, m.text, m.id)) store.sendResult(m.id, false)
         return true

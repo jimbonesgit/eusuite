@@ -104,7 +104,10 @@ object SignalCore {
             .put("registrationId", registrationId)
             .put("pniRegistrationId", pniRegistrationId)
             .put("name", encryptedName)
-            .put("capabilities", JSONObject()))
+            // The server turns away a new device that lacks usernameChangeSyncMessage (409), and an ability that
+            // EVERY device must have is lost to the whole account by one that doesn't say it: the last two are
+            // what a message here may bring and is read (a quote from elsewhere, a group admin's delete).
+            .put("capabilities", JSONObject().put("usernameChangeSyncMessage", true).put("spqr", true).put("replyPrivately", true).put("adminRemoveAndDelete", true)))
         .put("aciSignedPreKey", signedJson(aci.signed))
         .put("pniSignedPreKey", signedJson(pni.signed))
         .put("aciPqLastResortPreKey", kyberJson(aci.lastResort))
@@ -239,10 +242,9 @@ object SignalCore {
     }
 
     /**
-     * The production trust root for sealed-sender certificates (from Signal's
-     * own client configuration, as published). CHECK against Signal-Android's
-     * build file before the first real run (docs/EUMESSAGES_CLIENTS.md §S).
+     * The production trust roots for sealed-sender certificates: both of
+     * them, as in Signal-Android's own build file (checked 2026-12-16).
      */
-    const val TRUST_ROOT = "BXu6QIKVz5MA8gstzfOgRQGqyLqOwNKHL6INkv3IHWMF"
-    fun trust(): CertificateValidator = CertificateValidator(ECPublicKey(dec(TRUST_ROOT)))
+    private val TRUST_ROOTS = listOf("BXu6QIKVz5MA8gstzfOgRQGqyLqOwNKHL6INkv3IHWMF", "BUkY0I+9+oPgDCn4+Ac6Iu813yvqkDr/ga8DzLxFxuk6")
+    fun trust(): CertificateValidator = CertificateValidator(TRUST_ROOTS.map { ECPublicKey(dec(it)) })
 }

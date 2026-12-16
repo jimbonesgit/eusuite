@@ -75,16 +75,10 @@ class SignalWordsTest {
     private fun text(t: String, time: Long, out: Boolean = false) = Incoming(if (out) "" else "Ada", t, time, out)
     private fun parsed(group: Boolean, vararg m: Incoming) = Parsed("shortcut-7", if (group) "Climbing" else "Ada", group = group, styled = true, messages = m.toList())
 
-    @Test fun oneToOneTextIsTheLinksSoItsNotificationIsPassedOver() {
+    @Test fun oneToOneIsTheLinksSoItsNotificationIsPassedOver() {
         assertNull(SignalRule.fromNotification(parsed(false, text("hello", 1), text("you there?", 2), text("yes", 3, out = true))))
-    }
-
-    @Test fun aPictureIsTakenFromTheNotificationAndOnlyThePicture() {
-        val pic = Incoming("Ada", "look", 2, false, media = "content://x/1")
-        val voice = text("[audio]", 3)
-        val got = SignalRule.fromNotification(parsed(false, text("hello", 1), pic, voice, Incoming("", "[picture]", 4, true)))!!
-        assertEquals(listOf(pic, voice), got.messages)
-        assertEquals("shortcut-7", got.key); assertEquals("Ada", got.title)
+        // pictures too, now that the link carries them itself: taken from both, each showed twice
+        assertNull(SignalRule.fromNotification(parsed(false, Incoming("Ada", "look", 2, false, media = "content://x/1"), text("[audio]", 3))))
     }
 
     @Test fun aGroupIsTakenWholeFromTheNotification() {

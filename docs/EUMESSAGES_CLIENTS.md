@@ -33,7 +33,7 @@ Settings › Mail, both off (§2).
 | **Signal** | eumessages as a **linked Signal device** (libsignal) | **S1 built, never run against Signal** |
 | Telegram | TDLib (official) | plan, needs Jim (§T) |
 | Matrix | matrix-rust-sdk | plan (§M) |
-| WhatsApp | notifications; **the person's own nightly backup, read with their 64-digit key** (opt-in, §WB); WhatsApp Web inside eumessages possibly later | notifications built; **backup WB1 built, never run against a real backup**; Web = feasibility notes (§W) |
+| WhatsApp | notifications; **the person's own nightly backup, read with their 64-digit key** (opt-in, §WB); **its own web page inside eumessages** (opt-in, §W) | notifications built; **backup WB1 built, never run against a real backup**; **Web page built 2026-12-16, not yet linked to a real account** |
 
 ## 2. Mail in eumessages (built; off by default since 2026-11-22)
 
@@ -252,13 +252,19 @@ apps are unaffected (they don't contain libsignal).
   with an Android Keystore key, never logged (`SignalStore`, `Sealer`).
 - Receive: libsignal's authenticated chat connection; sealed-sender and
   session messages opened with libsignal; text, quotes (shown as "↩ “…”"
-  lines), reactions (as the inbox's reaction lines → chips), attachments
-  (as "[attachment: name]" lines), group messages (in a "Signal group"
+  lines), reactions (as the inbox's reaction lines → chips, on exactly the
+  message they name), edits (new words shown, the first ones kept behind
+  "Edited"), messages taken back (kept, marked), pictures (fetched from
+  Signal's server, checked, opened: `SignalPictures`), other files (as
+  "[attachment: name]" lines), group messages (in a "Signal group"
   thread), messages sent from the person's other devices, read syncs.
   Acknowledged to the server only once written down.
 - Send: one-to-one text (sessions from the server's key bundles, device
   list corrected on 409/410), plus a sent transcript to the person's own
-  other devices; read receipts + read sync.
+  other devices; read receipts + read sync. On a tapped message: React,
+  Answer (a quoted reply), Edit and Take back (one's own, for a day, as
+  Signal allows). One's own messages say "Arrived" and "Read" when the
+  other side's Signal tells.
 - Names: profile names opened with the profile key messages carry.
 - Background: connected while eumessages is open; otherwise a
   WorkManager fetch every 15 minutes with a network (no standing
@@ -266,10 +272,8 @@ apps are unaffected (they don't contain libsignal).
   existing "eumessages delivers the notifications" switch.
 
 **Not yet (S2):** sending to groups (sender keys), group names (groups v2
-fetch with zkgroup credentials), sending a reaction or a quote from the
-thread (the protocol side is written: `SignalProtos.dataMessageBytes`),
-attachments' contents (CDN download + decrypt), edits and remote deletes
-(kept as they arrived), contacts sync, stories (ignored).
+fetch with zkgroup credentials), sending pictures and files, showing
+voice messages and videos, contacts sync, stories (ignored).
 
 **Tests (offline):** `SignalCoreTest` runs libsignal itself on the JVM
 (its Linux library) with two devices in one process: a first message from
@@ -279,16 +283,20 @@ linking message sealed with libsignal's `Provisioning` and opened with ours;
 the link request's fields; profile names; the server's device corrections.
 `SignalProtosTest`: the wire format, padding.
 
-**Check before the first real link** (none could be checked here — no
-Signal server is ever contacted from the development machine):
-1. Protobuf field numbers in `SignalProtos` against Signal-Android's
-   current `SignalService.proto` / `Provisioning.proto`.
-2. The link request's path, auth and JSON fields (`SignalCore.linkRequestJson`),
-   the device-name scheme, `/v2/keys` and `/v1/messages` shapes.
-3. The sealed-sender trust root (`SignalCore.TRUST_ROOT`) against
-   Signal-Android's build configuration.
-4. The account login's username form (`aci.deviceId`).
-5. Whether Signal accepts a linked device on a phone that is also the
+**Checked against Signal's published sources on 2026-12-16** (read on
+GitHub; no Signal server is ever contacted from the development machine).
+What that changed, each of which would have broken a real link:
+1. Signal's apps name people in 16 bytes and no longer in text: both are
+   read and written. As it was, what the person sent from their phone,
+   reactions and read marks would have been lost.
+2. The server refuses a new device that does not declare
+   `usernameChangeSyncMessage`: declared.
+3. There are two sealed-sender trust roots now: both held.
+4. A quote's author and a file's size stood under the wrong numbers.
+The link request's and the messages' JSON match Signal-Desktop's and the
+server's own. **Still to be seen only with a real link:**
+1. The account login's username form (`aci.deviceId`).
+2. Whether Signal accepts a linked device on a phone that is also the
    primary (it does for desktop; a second Android client is unusual).
 Risk to Jim's account: a linked device is Signal's own mechanism (as
 Signal Desktop); the account cannot be banned for it, but a client that
@@ -313,16 +321,33 @@ Login with homeserver + password or OIDC; sliding sync; E2EE built in.
 Keys `mx:<room id>`. No account restrictions; lowest-risk client of all.
 Not started; order after Signal S2 unless Jim wants it sooner.
 
-## W — WhatsApp (notifications; Web later, maybe)
+## W — WhatsApp (notifications; its own web page, built 2026-12-16)
 
-Stays notification-based (no unofficial clients: account-ban risk).
-Feasibility of "WhatsApp Web inside eumessages": a WebView on
-web.whatsapp.com needs a desktop user agent (the mobile site sends you to
-the app), works as a linked device (~14 days without the phone online →
-signed out), and reading/sending would mean scripting the page — the
-desktop route Jim ruled "to be avoided but not fully off the table".
-On a phone that has WhatsApp itself, the gain over notification replies is
-small. **Not planned unless Jim asks.**
+Jim asked on 11-20 and 11-23 whether the phone could do as the desktop
+does: run WhatsApp's own web page and work it. It can, and now does. No
+unofficial client: the page is WhatsApp's, linked as a computer is.
+
+- Settings › WhatsApp's own page › Link WhatsApp. The page opens in
+  eumessages; on the same phone the link is made with "Log in with phone
+  number" (a code typed into WhatsApp), since a phone cannot scan its own
+  screen. Off until linked; Unlink wipes what the page kept.
+- **Sending.** A chat with a notification up is still answered through it.
+  Without one, a message used to have to be handed to WhatsApp; linked, it
+  goes through the page (`web/WaWeb.kt`, `assets/waweb.js`, the twin of the
+  desktop's page actor, same refusals: never the wrong chat, never twice).
+  The bubble says Sending, then nothing or "Not sent · Retry", and the
+  reason comes as a note. A message for later goes the same way.
+- **Seeing the whole chat.** ⋮ in a conversation › See the whole chat: the
+  page at that chat, fitted to the phone (list or chat, never both), with
+  its pictures, reactions, ticks, edits, and sending a picture.
+- **Receiving** stays with the notifications. Nothing is read out of the
+  page into eumessages.
+- One page, held only while wanted, gone five minutes after the last use.
+- Tested against a stand-in page (`eumessages/tests/waweb/run.sh`), NOT
+  against WhatsApp's: that takes a linked account. If WhatsApp changes its
+  page, the place to mend is `P` at the top of `waweb.js` (and the desktop's
+  twin). WhatsApp signs a linked page out when the phone's own WhatsApp has
+  not been online for about two weeks.
 
 ## WB — WhatsApp's own backup, read with the person's key (MSG-3, built 2026-11-23, never run against a real backup)
 

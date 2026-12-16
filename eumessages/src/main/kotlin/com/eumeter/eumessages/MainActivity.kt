@@ -6,6 +6,9 @@ import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuSection
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSwitchRow
+import com.eumeter.eumessages.signal.SignalLink
+import com.eumeter.eumessages.signal.SignalWords
+import com.eumeter.eumessages.web.WaWeb
 import com.eumeter.look.EuTopBar
 import android.content.Context
 import android.content.Intent
@@ -61,6 +64,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -336,6 +343,8 @@ private sealed interface Scr {
     data object Settings : Scr
     data object Compose : Scr
     data object Mirror : Scr
+    /** WhatsApp's own web page (web/WaWebScreen), at conversation [id]; -1 = at its list. */
+    data class WaPage(val id: Long) : Scr
     data object Home : Scr
 }
 
@@ -353,11 +362,14 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
     var settingsAt by rememberSaveable { mutableStateOf(0) }
     var composing by rememberSaveable { mutableStateOf(false) }
     var mirror by rememberSaveable { mutableStateOf(false) }
+    /** WhatsApp's page over whatever is open: -2 = not shown, -1 = its list, else the conversation it is at. */
+    var waPage by rememberSaveable { mutableStateOf(-2L) }
     /** On the Email side (when mail shows as two sides); New there writes a mail. */
     var emailSide by rememberSaveable { mutableStateOf(false) }
     var newMail by rememberSaveable { mutableStateOf(false) }
     var showUnread by remember { mutableStateOf(0) }
     LaunchedEffect(goTo) {
+        if (goTo != -1L) waPage = -2
         if (goTo >= 0) { settings = false; composing = false; openThread(goTo); wentThere() }
         else if (goTo == ROUND) { settings = false; composing = false; threadId = -1; showUnread++; wentThere() }      // a round's notification: what is unread
     }
@@ -386,15 +398,16 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
             shared is Shared.Reading -> Scr.Reading
             shared is Shared.Export -> Scr.Import(shared)
             shared is Shared.Text || shared is Shared.Files -> Scr.Pick(shared)
+            waPage >= -1 -> Scr.WaPage(waPage)
             thread >= 0 -> Scr.Thread(thread)
             mirror -> Scr.Mirror
             settings -> Scr.Settings
             composing -> Scr.Compose
             else -> Scr.Home
         }
-        val body: @Composable (Scr) -> Unit = { s ->
+        val body: @Composable (Scr) -> Unit = { s -> androidx.compose.runtime.CompositionLocalProvider(com.eumeter.eumessages.web.LocalWaPage provides { waPage = it }) {
             // what a screen remembers (its filters, where it was scrolled) is kept while the person is elsewhere
-            holder.SaveableStateProvider(when (s) { is Scr.Thread -> "thread${s.id}"; is Scr.Import -> "import"; is Scr.Pick -> "pick"; else -> s.toString() }) {
+            holder.SaveableStateProvider(when (s) { is Scr.Thread -> "thread${s.id}"; is Scr.Import -> "import"; is Scr.Pick -> "pick"; is Scr.WaPage -> "wapage"; else -> s.toString() }) {
                 when (s) {
                     Scr.Reading -> Quiet("Reading what was shared…", waiting = true)
                     is Scr.Import -> ImportScreen(store, s.shared) { id -> setShared(null); if (id != null) { settings = false; openThread(id) } }
@@ -422,6 +435,10 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                         pickNote = if (s.shared is Shared.Files) "Pick a conversation: its own app opens with ${(s.shared as Shared.Files).files.let { f -> if (f.size == 1) "“${f[0].name}”" else "the ${f.size} files" }} attached, and you send it there." else null)
                     is Scr.Thread -> Thread(store, s.id, threadFind, threadOpening, { openThread(it) }) { threadId = -1 }
                     Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }, at = settingsAt) { settings = false; settingsAt = 0 }
+                    is Scr.WaPage -> {
+                        val c by produceState<Conv?>(null, s.id) { value = withContext(Dispatchers.IO) { store.conv(s.id) } }
+                        if (s.id < 0 || c != null) com.eumeter.eumessages.web.WaPage(c) { waPage = -2 }
+                    }
                     Scr.Mirror -> Mirror(store, open = { openThread(it) }) { mirror = false }
                     Scr.Compose -> NewMessage(store, { composing = false; openThread(it) }, startWithMail = newMail) { composing = false }
                     Scr.Home -> Inbox(
@@ -437,7 +454,7 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                     )
                 }
             }
-        }
+        } }
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (look.motion) AnimatedContent(
                 scr, label = "screen",
@@ -934,7 +951,17 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
     val muteLine by produceState("", expanded, c.id, c.notify) {
         if (expanded) value = withContext(Dispatchers.IO) { muteWords(c.quiet, app, own = OwnRoutes.owns(c.pkg, c.key) && OwnRoutes.canSend(c.pkg, c.key), takenDown = store.deliver && store.takeOver) }
     }
+    val toWaPage = com.eumeter.eumessages.web.LocalWaPage.current
     DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
+        if (person && WaWeb.canSend(c.pkg)) DropdownMenuItem(
+            {
+                Column {
+                    Text("See the whole chat")
+                    Text("WhatsApp's own page, here", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            { dismiss(); toWaPage(c.id) },
+        )
         DropdownMenuItem({ Text(if (c.pinned) "Unpin" else "Pin to top") }, { io { store.setPinned(c.id, !c.pinned) } })
         // WHERE IT GOES, said under it (ReadReach): "Also in Signal" / "Here only · WhatsApp stays unread there"
         val reachLine by produceState("", expanded, c.id, c.unread) {
@@ -1228,7 +1255,10 @@ private sealed interface Line {
  * not the same"). Replying to one particular message isn't possible either: the reply door answers the
  * conversation as a whole — also said.
  */
-private class ReactDoors(val app: String, val canReply: Boolean, val own: List<String>, val pressOwn: (String) -> Unit)
+private class ReactDoors(val app: String, val canReply: Boolean, val own: List<String>, val pressOwn: (String) -> Unit, val linked: LinkedDoors? = null)
+
+/** What a linked Signal adds for one message (signal/SignalLink.About): all of it goes as Signal's own. */
+private class LinkedDoors(val react: (Msg, String, Boolean) -> Unit, val answer: (Msg) -> Unit, val edit: (Msg) -> Unit, val unsend: (Msg) -> Unit)
 
 private val linkPattern = Regex("""(https?://\S+|www\.\S+)""")
 
@@ -1301,6 +1331,10 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
     }
     val app = remember(conv.pkg) { appLabel(context, conv.pkg) }
     val canReply = remember(version, conv.key) { InboxService.canReply(conv.pkg, conv.key) }
+    // a message from here would go through WhatsApp's page: it starts opening now, so Send does not wait for it
+    val byPage = remember(version, conv.key) { WaWeb.canSend(conv.pkg) && !InboxService.canAnswer(conv.pkg, conv.key) }
+    LaunchedEffect(byPage, inFront) { if (byPage && inFront) WaWeb.wake(context) }
+    val toWaPage = com.eumeter.eumessages.web.LocalWaPage.current
     val unreadThere = remember(version, conv.key) { InboxService.canMarkReadThere(conv.pkg, conv.key) }
     val suggestions = remember(version, conv.key) { InboxService.suggestions(conv.pkg, conv.key) }
     val ownReacts = remember(version, conv.key) { InboxService.reactButtons(conv.pkg, conv.key) }
@@ -1414,12 +1448,38 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
     val current = matches.getOrNull(findAt.coerceIn(0, (matches.size - 1).coerceAtLeast(0)))
     LaunchedEffect(current, finding) { if (finding && current != null) listState.scrollToItem(current) }
     BackHandler(finding) { finding = false; find = "" }
+    // ANSWERING OR EDITING ONE MESSAGE (a linked Signal): which one, and whether its words are being changed. What was
+    // being written when an edit began is put back when it ends.
+    var aboutId by rememberSaveable(id) { mutableStateOf(-1L) }
+    var aboutEdit by rememberSaveable(id) { mutableStateOf(false) }
+    var aside by rememberSaveable(id) { mutableStateOf("") }
+    val about = remember(aboutId, lines) { lines.firstNotNullOfOrNull { (it as? Line.Bubble)?.m?.takeIf { m -> m.id == aboutId } } }
+    fun stopAbout() { if (aboutId >= 0 && aboutEdit) draft = aside; aboutId = -1; aboutEdit = false; aside = "" }
+    fun sayAbout(m: Msg, what: SignalLink.About, failed: String, went: () -> Unit = {}) =
+        SignalLink.say(context, conv, m, what) { ok -> scope.launch { if (ok) went() else chips.say(failed) } }
+    BackHandler(aboutId >= 0) { stopAbout() }
+    /** Send, whatever is being written: a message, an answer to one, or new words for one. */
+    fun sendBox() {
+        val text = draft.trim(); val m = about
+        when {
+            m == null -> send(text)
+            !aboutEdit -> { aboutId = -1; draft = SignalLink.answering(m, text); send(draft) }
+            text == m.text -> stopAbout()
+            else -> { going = true; sayAbout(m, SignalLink.About.Edit(text), "The edit didn't go: Signal couldn't be reached. Your words are still here.") { stopAbout() }; scope.launch { delay(400); going = false } }
+        }
+    }
     val doors = ReactDoors(
         app, canReply, ownReacts,
         pressOwn = { label ->
             if (!InboxService.pressReaction(context, conv.pkg, conv.key, label))
                 chips.say("That button went with $app's notification.")
         },
+        linked = if (!com.eumeter.eumessages.signal.SignalLink.owns(conv.pkg, conv.key) || !canReply) null else LinkedDoors(
+            react = { m, emoji, remove -> sayAbout(m, SignalLink.About.React(emoji, remove), if (remove) "The reaction wasn't taken back: Signal couldn't be reached." else "The reaction didn't go: Signal couldn't be reached.") },
+            answer = { m -> stopAbout(); aboutId = m.id; aboutEdit = false },
+            edit = { m -> stopAbout(); aside = draft; draft = m.text; aboutId = m.id; aboutEdit = true },
+            unsend = { m -> sayAbout(m, SignalLink.About.Unsend, "It wasn't taken back: Signal couldn't be reached.") },
+        ),
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -1433,7 +1493,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
                 Text(listOf(app, conv.context).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = { finding = !finding; if (!finding) find = "" }) { Icon(Icons.Outlined.Search, "Search in this conversation") }
-            if (!OwnRoutes.owns(conv.pkg, conv.key)) IconButton(onClick = { if (!InboxService.open(context, conv.pkg, conv.key)) chips.say("$app didn't open.") }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in $app") }
+            if (!OwnRoutes.owns(conv.pkg, conv.key)) IconButton(onClick = { if (!InboxService.open(context, conv.pkg, conv.key)) { if (WaWeb.canSend(conv.pkg)) toWaPage(id) else chips.say("$app didn't open.") } }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in $app") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                 ConvMenu(store, conv, menu, { menu = false }, onGone = back, person = true)
@@ -1541,6 +1601,13 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) { for (s in suggestions) Chip(s, null, false) { draft = s } }
+        if (about != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                EuLabel(if (aboutEdit) "Editing your message" else "Answering", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(SignalLink.quoteOf(about), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = { stopAbout() }) { Icon(Icons.Outlined.Close, if (aboutEdit) "Stop editing" else "Don't answer this one") }
+        }
         // Writing is always possible. With the notification's reply path live the words go straight out;
         // without it they are handed to the app's own composer for this chat, ready to send there.
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.Bottom) {
@@ -1558,7 +1625,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
             val c = MaterialTheme.colorScheme
             // SEND LATER, in plain sight: the clock beside Send (ghosted until there is something to send).
             Box {
-                IconButton(onClick = { sendMenu = true }, enabled = ready, modifier = Modifier.padding(bottom = 4.dp)) {
+                IconButton(onClick = { sendMenu = true }, enabled = ready && about == null, modifier = Modifier.padding(bottom = 4.dp)) {
                     Icon(Icons.Outlined.Schedule, "Send later", tint = if (ready) c.onSurfaceVariant else c.onSurfaceVariant.copy(alpha = 0.38f))
                 }
                 DropdownMenu(expanded = sendMenu, onDismissRequest = { sendMenu = false }) {
@@ -1576,8 +1643,8 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
                     .background(if (ready) c.primary.copy(alpha = 0.20f) else c.surfaceVariant)
                     .combinedClickable(
                         enabled = (ready || !canReply) && !going,
-                        onClick = { if (canReply) send(draft.trim()) else handOver(draft.trim()) },
-                        onLongClick = { if (ready) sendMenu = true },      // held: the same choice of when it goes
+                        onClick = { if (canReply) sendBox() else handOver(draft.trim()) },
+                        onLongClick = { if (ready && about == null) sendMenu = true },      // held: the same choice of when it goes
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1709,7 +1776,8 @@ private fun BubbleRow(
             // under EVERY message: when it came, and what became of it — small and muted
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
-                val marks = listOfNotNull(stateLine, "Deleted by sender".takeIf { m.gone }, "Edited".takeIf { m.was != null }, clock(context, m.time).takeIf { !com.eumeter.look.EuClock.hidden })
+                val reached = if (!m.out || unsent || m.gone) null else if (m.seen > 0) "Read" + (if (picked) com.eumeter.look.EuClock.phrase(" " + clock(context, m.seen)) else "") else if (m.got > 0) "Arrived" else null
+                val marks = listOfNotNull(stateLine, reached, (if (m.out) "Taken back" else "Deleted by sender").takeIf { m.gone }, "Edited".takeIf { m.was != null }, clock(context, m.time).takeIf { !com.eumeter.look.EuClock.hidden })
                 Text(
                     marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = if (m.out && m.state == Sending.FAILED) c.error else c.onSurfaceVariant.copy(alpha = 0.8f), maxLines = 1,
                     modifier = if (m.was != null) Modifier.clickable { showWas = !showWas } else Modifier,
@@ -1731,7 +1799,13 @@ private fun BubbleRow(
         // a tapped message offers what can be done with it — each with its word (they were four bare icons)
         if (picked) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             val tint = c.onSurfaceVariant
-            ReactButton(doors, tint, pick)
+            val linked = doors.linked?.takeIf { !m.gone && m.state == Sending.SENT }
+            if (linked != null) {
+                LinkedReact(linked, m, l.reactions, tint, pick)
+                BubbleAct(Icons.AutoMirrored.Outlined.Reply, "Answer", tint) { pick(); linked.answer(m) }
+                if (SignalLink.canReword(m)) BubbleAct(Icons.Outlined.Edit, "Edit", tint) { pick(); linked.edit(m) }
+                if (SignalLink.canChange(m)) BubbleAct(Icons.AutoMirrored.Outlined.Undo, "Take back", tint) { pick(); linked.unsend(m) }
+            } else if (doors.linked == null) ReactButton(doors, tint, pick)
             BubbleAct(if (m.star) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, if (m.star) "Unkeep" else "Keep", if (m.star) c.primary else tint) {
                 pick(); scope.launch(Dispatchers.IO) { store.setStar(m.id, !m.star) }
             }
@@ -1786,6 +1860,33 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean) {
             Text(
                 (if (r.out) "You" else r.sender) + ": " + r.text + com.eumeter.look.EuClock.phrase(" · " + clock(context, r.time)),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** "React" where Signal is linked: the usual ones, or any emoji typed; the person's own reaction, given again, is taken back. */
+@Composable
+private fun LinkedReact(doors: LinkedDoors, m: Msg, reactions: List<Msg>, tint: Color, pick: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    // the last line of the person's own says what stands now (a "Removed …" line = nothing)
+    val mine = remember(reactions) { reactions.lastOrNull { it.out }?.let { Reactions.given(it.text, it.sender, true, it.time, it.id, it.react) }?.takeIf { !it.removed }?.emoji }
+    fun give(e: String) { open = false; pick(); doors.react(m, e, e == mine) }
+    Box {
+        BubbleAct(Icons.Outlined.AddReaction, "React", tint) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                for (e in (listOf("👍", "❤️", "😂", "😮", "😢", "🙏") + listOfNotNull(mine)).distinct()) Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(if (e == mine) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else Color.Transparent)
+                        .clickable { give(e) }.semantics { contentDescription = if (e == mine) "Take back $e" else "React with $e" },
+                    contentAlignment = Alignment.Center,
+                ) { Text(e, fontSize = 20.sp) }
+            }
+            OutlinedTextField(
+                value = typed, onValueChange = { typed = it }, singleLine = true, shape = RoundedCornerShape(12.dp), placeholder = { Text("Another emoji") },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).width(220.dp),
+                trailingIcon = { if (SignalWords.emoji(typed) != null) IconButton(onClick = { SignalWords.emoji(typed)?.let(::give) }) { Icon(Icons.Outlined.Check, "React with it") } },
             )
         }
     }
@@ -1893,6 +1994,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
             // WHERE MESSAGES COME FROM, together: notifications (above), then the SMS app and Signal, then each app
             EuSettingAnchor("Text messages") { SmsSettings(store) }
             EuSettingAnchor("Signal") { com.eumeter.eumessages.signal.SignalSettings(store) }
+            EuSettingAnchor("WhatsApp's own page", "Link WhatsApp") { com.eumeter.eumessages.web.WaWebSettings(store) }
             // the person's own WhatsApp backup, read with their own key (MSG-3; opt-in)
             EuSettingAnchor("WhatsApp backup") { com.eumeter.eumessages.wabackup.WaBackupSettings(store) }
             if (sources.isNotEmpty()) EuSettingAnchor("Apps") {
@@ -2079,8 +2181,8 @@ private const val CAN_AND_CANNOT =
     "· Which of two things happened when a chat's only shown message vanishes with its notification: it was read elsewhere, or deleted. It is taken as read, and the message is kept.\n" +
     "· Which community a group belongs to, unless its title says so (“Community: Group”).\n\n" +
     "IT CANNOT DO\n" +
-    "· React to a message, edit one, or unsend one. A notification's reply door carries text only. Only an app that puts its own reaction button on its notification can be reacted through; otherwise React says it isn't possible. eumessages never sends an emoji in a reaction's place. Replying to one particular message (quoting it) isn't possible either: a reply goes to the conversation as a whole.\n" +
-    "· Send the first message of a new chat by itself: it hands your words to the app.\n\n" +
+    "· React to a message, edit one, or unsend one, except in a one-to-one Signal conversation while Signal is linked (Settings › Signal), where all three work, and it shows when your message was read. A notification's reply door carries text only. Only an app that puts its own reaction button on its notification can be reacted through; otherwise React says it isn't possible. eumessages never sends an emoji in a reaction's place. Replying to one particular message (quoting it) isn't possible either: a reply goes to the conversation as a whole.\n" +
+    "· Send the first message of a new chat by itself: it hands your words to the app. For WhatsApp, linking its own page (Settings › WhatsApp's own page) lifts this: any chat can be written to at any time, and the whole chat, with its reactions and ticks, can be seen and answered there.\n\n" +
     "With “Take the apps' own notifications down” on, the app's notification is gone after a few seconds, and with it the signs of read elsewhere, deleted and edited."
 
 // ── small parts ─────────────────────────────────────────────────────────────

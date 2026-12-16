@@ -65,7 +65,14 @@ data class Msg(
     val ref: String? = null,
     /** A CALL, not a message (shared/Calls.kt): the call as last seen, decoded from the row's `call` column. Null = a message. */
     val call: Calls.Call? = null,
-)
+    /** When a message of the person's own reached the other side's phone, and when it was read there (0 = not known). */
+    val got: Long = 0, val seen: Long = 0,
+    /** The sent times its later wordings carry, oldest first: an edited message is named by its newest. */
+    val revs: List<Long> = emptyList(),
+) {
+    /** The time this message is named by when something is said about it (a reaction, an edit). */
+    val stamp: Long get() = revs.lastOrNull() ?: time
+}
 
 /** A notification from an app eumessages takes messages from that it did not take as one: why, and how the notification described itself (no message text). */
 data class Skipped(val time: Long, val pkg: String, val why: String, val what: String)
@@ -101,7 +108,7 @@ data class Landed(val conv: Long, val fresh: Int)
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 13) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 14) {
 
     /** Pictures that arrived with messages. */
     val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
@@ -265,6 +272,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         v10(db)
         v12(db)
         v13(db)
+        v14(db)
         db.execSQL("CREATE TABLE source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0)")
     }
 
@@ -272,6 +280,13 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     private fun v12(db: SQLiteDatabase) { db.execSQL("ALTER TABLE msg ADD COLUMN ref TEXT") }
     /** v13: a row that is a CALL carries it (shared/Calls.kt, encoded): one row per call, updated as the call goes on. */
     private fun v13(db: SQLiteDatabase) { db.execSQL("ALTER TABLE msg ADD COLUMN call TEXT") }
+
+    /** v14: what became of a message that went through a linked Signal (arrived, read), and the sent times of its edits. */
+    private fun v14(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE msg ADD COLUMN got INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE msg ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE msg ADD COLUMN revs TEXT")
+    }
 
     private fun v7(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE skipped(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, pkg TEXT NOT NULL, why TEXT NOT NULL, what TEXT NOT NULL)")
@@ -354,6 +369,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         if (oldVersion < 11) db.execSQL("ALTER TABLE msg ADD COLUMN state INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 12) v12(db)
         if (oldVersion < 13) v13(db)
+        if (oldVersion < 14) v14(db)
     }
 
     /** Every conversation's reaction lines, read and placed (the v8 upgrade). */
@@ -377,6 +393,58 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             "SELECT id, text, out, time, media FROM msg WHERE conv=? AND react IS NULL AND id!=? ORDER BY time DESC, id DESC LIMIT 400", arrayOf(conv.toString(), row.toString()),
         ).use { c -> buildList { while (c.moveToNext()) add(Reactions.Row(c.getLong(0), c.getString(1), c.getInt(2) != 0, c.getLong(3), !c.isNull(4))) } }.asReversed()
         db.execSQL("UPDATE msg SET react=?, react_to=? WHERE id=?", arrayOf(r.emoji, Reactions.target(r, m.out, m.time, earlier), row))
+    }
+
+    // ── what is said about one message, by its sent time (a linked Signal) ──
+
+    /** The row sent at [stamp] (its own time, or an edit's), by the person ([out]) or the other side. */
+    private fun rowAt(db: SQLiteDatabase, conv: Long, stamp: Long, out: Boolean): Long? = db.rawQuery(
+        "SELECT id FROM msg WHERE conv=? AND out=? AND react IS NULL AND (time=? OR (',' || revs || ',') LIKE ?) ORDER BY id LIMIT 1",
+        arrayOf(conv.toString(), if (out) "1" else "0", stamp.toString(), "%,$stamp,%"),
+    ).use { if (it.moveToFirst()) it.getLong(0) else null }
+
+    /** The other side's word on the person's own messages: they arrived, or ([read]) were read, at [at]. */
+    @Synchronized
+    fun receipt(pkg: String, key: String, stamps: List<Long>, read: Boolean, at: Long) {
+        val conv = convByKey(pkg, key)?.id ?: return
+        val db = writableDatabase
+        val column = if (read) "seen" else "got"
+        var any = false
+        for (s in stamps) rowAt(db, conv, s, out = true)?.let { db.execSQL("UPDATE msg SET $column=? WHERE id=? AND $column=0", arrayOf(at, it)); any = true }
+        if (any) { touched(conv); bump() }
+    }
+
+    /** New words for the message sent at [stamp]; the earliest ones are kept (Msg.was). [rev] = the sent time the new words carry. */
+    @Synchronized
+    fun reword(conv: Long, stamp: Long, out: Boolean, text: String, rev: Long): Boolean {
+        val db = writableDatabase
+        val row = rowAt(db, conv, stamp, out) ?: return false
+        val old = db.rawQuery("SELECT text FROM msg WHERE id=?", arrayOf(row.toString())).use { it.moveToFirst(); it.getString(0) }
+        db.execSQL("UPDATE msg SET text=?, was=COALESCE(was, text), revs=CASE WHEN revs IS NULL THEN ? ELSE revs || ',' || ? END WHERE id=?", arrayOf(text, rev.toString(), rev.toString(), row))
+        db.execSQL("UPDATE conv SET last_text=? WHERE id=? AND last_text=? AND last_time=(SELECT time FROM msg WHERE id=?)", arrayOf(text, conv, old, row))
+        touched(conv); bump()
+        return true
+    }
+
+    /** The message sent at [stamp] was taken back: kept as it was, and marked. */
+    @Synchronized
+    fun takenBack(conv: Long, stamp: Long, out: Boolean): Boolean {
+        val row = rowAt(writableDatabase, conv, stamp, out) ?: return false
+        writableDatabase.execSQL("UPDATE msg SET gone=1 WHERE id=?", arrayOf(row))
+        touched(conv); bump()
+        return true
+    }
+
+    /** The message sent at [stamp], for the words a reaction's line quotes. */
+    fun messageAt(conv: Long, stamp: Long, out: Boolean): Msg? = rowAt(readableDatabase, conv, stamp, out)?.let { r ->
+        readableDatabase.rawQuery("SELECT $msgCols FROM msg WHERE id=?", arrayOf(r.toString())).use { if (it.moveToFirst()) msg(it) else null }
+    }
+
+    /** A reaction whose message is known for certain: its line placed on [target], not on whichever message its words fit. */
+    @Synchronized
+    fun placeOn(conv: Long, time: Long, line: String, emoji: String, target: Long) {
+        writableDatabase.execSQL("UPDATE msg SET react=?, react_to=? WHERE conv=? AND time=? AND text=? AND id!=?", arrayOf(emoji, target, conv, time, line, target))
+        touched(conv); bump()
     }
 
     // ── writing ─────────────────────────────────────────────────────────────
@@ -717,6 +785,17 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         else writableDatabase.execSQL("UPDATE msg SET state=${Sending.FAILED} WHERE id=?", arrayOf(msg))
         touchedMsg(msg)
         bump()
+    }
+
+    /** The time row [msg] carries; null = no such row. */
+    fun timeOf(msg: Long): Long? = readableDatabase.rawQuery("SELECT time FROM msg WHERE id=?", arrayOf(msg.toString())).use { if (it.moveToFirst()) it.getLong(0) else null }
+
+    /** A message still on its way out, by its row: where it goes and its words. Null = it is no longer waiting to go. */
+    fun outgoing(msg: Long): Pair<Conv, String>? {
+        val (id, text) = readableDatabase.rawQuery("SELECT conv,text FROM msg WHERE id=? AND state=${Sending.SENDING}", arrayOf(msg.toString())).use { c ->
+            if (c.moveToFirst()) c.getLong(0) to c.getString(1) else return null
+        }
+        return conv(id)?.let { it to text }
     }
 
     /**
@@ -1224,10 +1303,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         readableDatabase.rawQuery("SELECT $msgCols FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
             buildList { while (c.moveToNext()) add(msg(c)) }
         }
-    private val msgCols = "id, sender, text, time, out, media, star, gone, was, react, react_to, state, ref, call"
+    private val msgCols = "id, sender, text, time, out, media, star, gone, was, react, react_to, state, ref, call, got, seen, revs"
     private fun msg(c: Cursor) = Msg(
         c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0, c.getInt(7) != 0, c.getString(8),
         c.getString(9), if (c.isNull(10)) null else c.getLong(10), c.getInt(11), c.getString(12), Calls.decode(c.getString(13)),
+        c.getLong(14), c.getLong(15), c.getString(16)?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty(),
     )
 
     /**

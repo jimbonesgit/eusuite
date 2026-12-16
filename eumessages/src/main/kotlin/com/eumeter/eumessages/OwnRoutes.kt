@@ -25,7 +25,7 @@ object OwnRoutes {
     fun owns(pkg: String, key: String): Boolean = pkg == Sms.PKG || com.eumeter.eumessages.signal.SignalLink.owns(pkg, key)
 
     @Volatile private var app: Context? = null
-    fun attach(context: Context) { if (app == null) app = context.applicationContext }
+    fun attach(context: Context) { if (app == null) app = context.applicationContext; com.eumeter.eumessages.web.WaWeb.attach(context.applicationContext) }
 
     fun canSend(pkg: String, key: String): Boolean {
         val c = app ?: return false

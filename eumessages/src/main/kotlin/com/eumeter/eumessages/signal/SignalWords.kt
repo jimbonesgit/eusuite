@@ -11,6 +11,15 @@ import com.eumeter.eumessages.Parsed
  * so a libsignal update that moves one cannot break the build): SignalWordsTest.
  */
 object SignalWords {
+    /** One emoji, as a reaction takes it: what was typed, if it is that and nothing else. */
+    fun emoji(typed: String): String? {
+        val t = typed.trim()
+        if (t.isEmpty() || t.length > 24 || t.any { it.isLetterOrDigit() && it !in "0123456789" } || t.codePoints().noneMatch { it > 0x203B }) return null
+        val it = java.text.BreakIterator.getCharacterInstance().apply { setText(t) }
+        it.first()
+        return t.takeIf { _ -> it.next() == t.length }
+    }
+
 
     /** Signal's server answered a request with something other than "done". */
     class Refused(val status: Int) : Exception("the server answered $status")
@@ -74,6 +83,13 @@ object SignalWords {
         else -> "Signal refused."
     }
 
+    /** What stands for something sent that is not shown here: a sound, a film, a file by its name. */
+    fun attached(name: String?, type: String?): String = when {
+        type?.startsWith("audio/") == true -> "[audio]"
+        type?.startsWith("video/") == true -> "[video]"
+        else -> "[attachment: ${name ?: type ?: "file"}]"
+    }
+
     /** The raw failure for the "Details" line: class and message, never more than a few lines. */
     fun detail(e: Throwable): String = root(e).let { c -> (c.javaClass.name + (c.message?.let { ": $it" } ?: "")).take(300) }
 }
@@ -88,11 +104,10 @@ object SignalWords {
  * safe rule is therefore by KIND, each kind through the one route that
  * carries it whole:
  *
- * - one-to-one TEXT: the link (it can be answered at any time). Its
- *   notification is passed over, or it would show twice.
- * - a one-to-one PICTURE, voice message or file: the link can only say one
- *   arrived ("[attachment: name]"); the notification may carry the picture
- *   itself, so those messages (only those) are taken from it.
+ * - ONE-TO-ONE, everything: the link. It carries the text, the pictures
+ *   themselves (SignalPictures), and what is said of a message later
+ *   (edits, taking back, reactions), and it can be answered at any time.
+ *   Its notification is passed over, or each would show twice.
  * - GROUPS: the notification (it has the group's real name and a Reply
  *   while it is up; the link has neither a name nor a way to write to a
  *   group). So the link does not ALSO land group messages — unless Signal's
@@ -101,15 +116,8 @@ object SignalWords {
  */
 object SignalRule {
 
-    /** How the notification route writes a message that is not text (InboxService.parse). */
-    private val NOT_TEXT = setOf("[picture]", "[audio]", "[video]", "[attachment]")
-
-    fun notText(m: Incoming): Boolean = m.media != null || m.text in NOT_TEXT
-
     /** What of a Signal notification is taken in while linked; null = nothing (the link carries all of it). */
-    fun fromNotification(p: Parsed): Parsed? =
-        if (p.group) p
-        else p.messages.filter { !it.out && notText(it) }.takeIf { it.isNotEmpty() }?.let { p.copy(messages = it) }
+    fun fromNotification(p: Parsed): Parsed? = p.takeIf { it.group }
 
     /**
      * Does the link land a group message? Only when the notification route

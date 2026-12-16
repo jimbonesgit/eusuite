@@ -101,7 +101,7 @@ fun SignalSettings(store: Store) {
     EuSection("Signal", null)
     SelectionContainer {
         Text(
-            if (linked) "Linked: eumessages is one of your Signal devices. One-to-one messages arrive here and go from here directly. Groups and pictures still come from Signal's notifications."
+            if (linked) "Linked: eumessages is one of your Signal devices. One-to-one messages arrive here and go from here directly. Groups still come from Signal's notifications."
             else "Signal's messages reach eumessages through its notifications. Linked as one of your Signal devices (as Signal Desktop is), one-to-one messages arrive and go from here directly, at any time. Not everything comes through the link:",
             style = MaterialTheme.typography.bodySmall, color = muted,
         )
@@ -200,16 +200,16 @@ private fun SignalCarries(notificationAccess: Boolean) {
             line("One-to-one messages in words, both ways. They arrive here and you can answer here at any time, not only while a notification is up.")
             line("What you write in Signal on your other devices shows here too.")
             line("Read: reading a one-to-one conversation here marks it read on your other Signal devices and, if your Signal sends read receipts, tells the sender. Reading there marks it read here.")
-            line("Reactions and quoted replies from the other side, shown as lines.")
+            line("Reactions, quoted answers, edits and messages taken back, both ways: tap a message for React, Answer, Edit and Take back (your own, for a day after sending, as in Signal). What someone edits or takes back stays readable here and is marked.")
+            line("Pictures you are sent, and those you send from Signal itself.")
+            line("Whether your message arrived and was read, when the other side's Signal tells.")
             line("People's Signal profile names.")
             head("Not through the link")
             line(
                 if (notificationAccess) "Groups. They keep coming from Signal's notifications, under their own names, and can be answered here only while that notification is up."
                 else "Groups. With notification access they come from Signal's notifications, under their own names. Without it, the link lands them as “${SignalLink.GROUP_UNNAMED}”, and they can't be answered here.",
             )
-            line("Pictures, voice messages and files. The linked conversation says that one arrived, and its name. The picture itself shows only if Signal's notification carries it, and then in a second conversation with that person, beside the linked one. None can be sent from here.")
-            line("Sending a reaction or a quoted reply.")
-            line("Edits and deletions: a message its sender edits or takes back stays here as it first arrived.")
+            line("Voice messages, videos and files: the conversation says that one arrived, and its name. None can be sent from here, nor can a picture.")
             line("Disappearing messages do not disappear here. eumessages keeps them.")
             line("Calls, stories, and everything from before the link. A person you already have here from notifications gets a second, linked conversation; the old one stays as it is.")
             line("A warning when someone's safety number changes. Signal shows it; eumessages doesn't.")

@@ -47,4 +47,62 @@ class SignalProtosTest {
         assertEquals(SignalProtos.EnvelopeType.UNIDENTIFIED_SENDER, e.type); assertEquals("src", e.sourceServiceId); assertEquals(2, e.sourceDevice)
         assertEquals(101, e.serverTimestamp); assertArrayEquals(byteArrayOf(9), e.content)
     }
+
+    private val ann = "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"
+    private val annBytes = byteArrayOf(0x0a, 0x1b, 0x2c, 0x3d, 0x4e, 0x5f, 0x60, 0x71, 0x82.toByte(), 0x93.toByte(), 0xa4.toByte(), 0xb5.toByte(), 0xc6.toByte(), 0xd7.toByte(), 0xe8.toByte(), 0xf9.toByte())
+
+    /** Signal's own apps name people in bytes only (2026-12): built here field by field as their definitions number them. */
+    @Test fun peopleNamedInBytesAreRead() {
+        assertArrayEquals(annBytes, SignalProtos.idBytes(ann))
+        assertEquals(ann, SignalProtos.envelope(ProtoWriter().long(1, 3).bytes(19, annBytes).toBytes()).sourceServiceId)
+        assertEquals("PNI:$ann", SignalProtos.envelope(ProtoWriter().bytes(19, byteArrayOf(1) + annBytes).toBytes()).sourceServiceId)
+        val data = ProtoWriter().str(1, "x").long(7, 9)
+        val sent = SignalProtos.content(ProtoWriter().msg(2, ProtoWriter().msg(1, ProtoWriter().long(2, 9).msg(3, data).bytes(12, annBytes))).toBytes()).sync!!.sent!!
+        assertEquals(ann, sent.destinationServiceId); assertEquals("x", sent.message!!.body)
+        val read = SignalProtos.content(ProtoWriter().msg(2, ProtoWriter().msg(5, ProtoWriter().long(2, 4).bytes(4, annBytes))).toBytes()).sync!!.read
+        assertEquals(ann, read.single().senderAci)
+        val d = SignalProtos.dataMessage(ProtoWriter().long(7, 9)
+            .msg(8, ProtoWriter().long(1, 3).str(3, "earlier").bytes(8, annBytes))
+            .msg(16, ProtoWriter().str(1, "👍").long(5, 3).bytes(6, annBytes)).toBytes())
+        assertEquals(ann, d.quote!!.authorAci); assertEquals(ann, d.reaction!!.targetAuthorAci)
+    }
+
+    @Test fun whatIsSentNamesPeopleInBytesToo() {
+        val d = ProtoReader.read(SignalProtos.dataMessageBytes(null, 5, reaction = SignalProtos.Reaction("👍", false, ann, 77)))
+        assertArrayEquals(annBytes, ProtoReader.read(d.bytes(16)!!).bytes(6)); assertEquals(4L, d.long(12))
+        val t = ProtoReader.read(ProtoReader.read(ProtoReader.read(SignalProtos.contentWithSentTranscript(ann, 9, ByteArray(0))).bytes(2)!!).bytes(1)!!)
+        assertArrayEquals(annBytes, t.bytes(12))
+    }
+
+    @Test fun editsAndMessagesTakenBack() {
+        val data = SignalProtos.dataMessageBytes("new words", 20)
+        val e = SignalProtos.content(SignalProtos.contentWithEdit(9, data)).edit!!
+        assertEquals(9L, e.first); assertEquals("new words", e.second.body); assertEquals(20, e.second.timestamp)
+        val mine = SignalProtos.content(SignalProtos.contentWithSentEdit(ann, 20, 9, data)).sync!!.sent!!
+        assertEquals(9L, mine.edit!!.first); assertEquals("new words", mine.edit!!.second.body); assertEquals(ann, mine.destinationServiceId); assertNull(mine.message)
+        assertEquals(9L, SignalProtos.dataMessage(SignalProtos.dataMessageBytes(null, 21, unsend = 9)).deleteTargetTimestamp)
+    }
+
+    @Test fun anAttachmentsSizeIsItsSizeNotItsWidth() {
+        val d = SignalProtos.dataMessage(ProtoWriter().msg(2, ProtoWriter().str(2, "image/jpeg").long(4, 5000).long(9, 800)).toBytes())
+        assertEquals(5000, d.attachments.single().size)
+    }
+
+    @Test fun oneEmojiIsAReactionAndWordsAreNot() {
+        for (ok in listOf("👍", "❤️", " 🙏 ", "👩‍🚀", "🇨🇭")) assertEquals(ok.trim(), SignalWords.emoji(ok))
+        for (no in listOf("", "ok", "a👍", "5")) assertNull(SignalWords.emoji(no))
+    }
+
+    @Test fun aPictureOpensOnlyWithItsKeyAndUnharmed() {
+        val key = ByteArray(64) { (it * 3).toByte() }; val iv = ByteArray(16) { 7 }
+        val file = ByteArray(1000) { (it % 251).toByte() }
+        val c = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(1, javax.crypto.spec.SecretKeySpec(key, 0, 32, "AES"), javax.crypto.spec.IvParameterSpec(iv)) }
+        val body = iv + c.doFinal(file + ByteArray(200))      // padded, as Signal hides a file's size
+        val sealed = body + javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key, 32, 32, "HmacSHA256")) }.doFinal(body)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(sealed)
+        assertArrayEquals(file, SignalPictures.open(sealed, key, digest, 1000))
+        val harmed = sealed.copyOf().also { it[40] = (it[40] + 1).toByte() }
+        assertTrue(runCatching { SignalPictures.open(harmed, key, digest, 1000) }.isFailure)
+        assertTrue(runCatching { SignalPictures.open(harmed, key, java.security.MessageDigest.getInstance("SHA-256").digest(harmed), 1000) }.isFailure)
+    }
 }

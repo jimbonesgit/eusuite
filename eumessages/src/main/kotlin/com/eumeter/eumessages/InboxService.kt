@@ -136,8 +136,8 @@ class InboxService : NotificationListenerService() {
         // down, never delivered again by eumessages (the app rings for itself).
         if (takeCall(sbn, store)) return
         // the dedupe rule: an app whose conversations eumessages now carries itself (OwnRoutes.supersedes)
-        // …except a linked Signal's: its notifications are still read, for what the link cannot carry whole (groups,
-        // pictures), while one-to-one text is left to the link — one message, one route (signal/SignalRule, U22).
+        // …except a linked Signal's: its notifications are still read, for what the link cannot carry whole (groups),
+        // while one-to-one is left to the link — one message, one route (signal/SignalRule, U22).
         // And a notification from Signal means something is waiting on the link too: fetched now, not in 15 minutes.
         val linkedSignal = sbn.packageName == SIGNAL && com.eumeter.eumessages.signal.SignalLink.linked(this)
         if (!linkedSignal && OwnRoutes.supersedes(this, sbn.packageName)) return
@@ -463,7 +463,10 @@ class InboxService : NotificationListenerService() {
         }
 
         fun canReply(pkg: String, key: String): Boolean =
-            if (OwnRoutes.owns(pkg, key)) OwnRoutes.canSend(pkg, key) else live[liveKey(pkg, key)]?.reply != null
+            if (OwnRoutes.owns(pkg, key)) OwnRoutes.canSend(pkg, key) else canAnswer(pkg, key) || com.eumeter.eumessages.web.WaWeb.canSend(pkg)
+
+        /** Whether the conversation has a notification up that takes an answer. */
+        fun canAnswer(pkg: String, key: String): Boolean = live[liveKey(pkg, key)]?.reply != null
 
         fun suggestions(pkg: String, key: String): List<String> = live[liveKey(pkg, key)]?.suggestions.orEmpty()
 

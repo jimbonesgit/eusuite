@@ -1,0 +1,79 @@
+<!doctype html><meta charset="utf-8"><title>log:</title>
+<!-- A STAND-IN for WhatsApp's web page, in the shape waweb.js looks for. Not proof that the real page has this shape. -->
+<style>body{margin:0}#app{display:flex;min-width:900px;height:100vh}.rail{width:60px;flex:none}.l{width:40%}.r{width:60%}</style>
+<div id="app"></div>
+<script>
+const chats = ["Ann", "Bob Stone", "Twin", "Twin", "News"], hidden = ["Cara ‎Lee"];
+function chat(n) {
+  document.querySelector(".r")?.remove();
+  const r = document.createElement("div"); r.className = "r";
+  r.innerHTML = `<div><div id="main"><header><span title="${n}">${n}</span></header><div id="msgs"></div>` + (n === "News" ? "<footer>only admins</footer>" :
+    `<footer><div contenteditable="true" id="box"></div><button aria-label="Senden"><span data-icon="wds-ic-send-filled"></span></button></footer>`) + "</div></div>";
+  document.getElementById("app").append(r);
+  const box = r.querySelector("#box"); if (!box) return;
+  if (n === "Ann" && window.half) { box.textContent = "half"; }
+  box.addEventListener("beforeinput", e => {
+    e.preventDefault();
+    if (e.inputType === "insertText") box.textContent += e.data;
+    else if (e.inputType === "insertLineBreak") box.textContent += "\n";
+    else if (e.inputType.startsWith("delete")) box.textContent = "";
+  });
+  if (!window.nopaste) box.addEventListener("paste", e => { e.preventDefault(); box.innerText += e.clipboardData.getData("text/plain"); });
+  r.querySelector("button").addEventListener("click", () => { if (box.textContent) { document.title += "[" + n.replace("‎", "") + "<" + box.innerText.trim().replace(/\n/g, "/") + "]"; box.textContent = ""; } });
+}
+function signIn() {
+  document.getElementById("app").innerHTML = `<div class="rail"></div><div class="l"><div><div id="side"><input type="text" id="q"><div id="pane-side"></div></div></div></div>`;
+  const pane = document.getElementById("pane-side"), q = document.getElementById("q");
+  // as a framework does it: a setter of its own laid over the input, so that only real typing is noticed
+  let seen = ""; const real = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  Object.defineProperty(q, "value", { get() { return real.get.call(q); }, set(v) { seen = v; real.set.call(q, v); } });
+  function list() {
+    const f = real.get.call(q).trim().toLowerCase();
+    pane.replaceChildren(...chats.concat(f ? hidden : []).filter(n => !f || n.replace("‎", "").toLowerCase().includes(f)).map(n => {
+      const row = document.createElement("div"); row.setAttribute("role", "listitem");
+      const s = document.createElement("span"); s.title = n; s.textContent = n; row.append(s);
+      row.addEventListener("click", () => chat(n)); return row; }));
+  }
+  q.addEventListener("input", () => { if (real.get.call(q) !== seen) { seen = real.get.call(q); list(); } });
+  list();
+}
+</script>
+<script src="../../src/main/assets/waweb.js"></script>
+<pre id="result"></pre>
+<script>
+const out = []; let bad = 0;
+const ok = (what, v) => { out.push((v ? "ok   " : "FAIL ") + what); if (!v) bad++; };
+let n = 0;
+async function ask(op, job) { const id = "j" + ++n; __eu[op](id, job); for (;;) { const r = __eu.told(id); if (r) return r; await new Promise(r => setTimeout(r, 50)); } }
+const shown = s => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; };
+(async () => {
+  ok("not signed in is said", __eu.state() === "out");
+  ok("the linking page is shown whole", document.querySelector("meta[name=viewport]").content === "width=820");
+  const early = ask("send", { title: "Bob Stone", phone: "", text: "first line\nsecond" });
+  setTimeout(signIn, 600);
+  ok("a message asked for while the page is still opening goes once it has", await early === "ok" && document.title.includes("[Bob Stone<first line/second]"));
+  await new Promise(r => setTimeout(r, 300));
+  ok("signed in, chat open", __eu.state() === "in chat");
+  ok("the chat alone is in view", shown("#main") && !shown("#side"));
+  ok("it fills the phone's width (" + [document.querySelector("#main").getBoundingClientRect().width, innerWidth, document.querySelector(".r").getAttribute("style")] + ")", document.querySelector("#main").getBoundingClientRect().width > innerWidth - 80);
+  ok("the page is fitted to the phone", document.querySelector("meta[name=viewport]").content.startsWith("width=device-width"));
+  ok("back shows the list alone", __eu.back() === true && !shown("#main") && shown("#side"));
+  ok("back at the list is not the page's to take", __eu.back() === false);
+  document.querySelector("#pane-side [role=listitem] span[title='Bob Stone']").click(); await new Promise(r => setTimeout(r, 400));
+  ok("the same chat tapped again shows it", shown("#main") && !shown("#side"));
+  ok("a name the page does not know is refused", await ask("send", { title: "Nobody Here", phone: "", text: "must not go" }) === "no-chat");
+  ok("one only search finds goes", await ask("send", { title: "Cara Lee", phone: "", text: "found by search" }) === "ok");
+  ok("a name listed twice is refused", await ask("send", { title: "Twin", phone: "", text: "must not go" }) === "two-chats");
+  ok("a chat only admins write in is said", await ask("send", { title: "News", phone: "", text: "must not go" }) === "no-box");
+  window.half = true;
+  ok("words half-written on the page are left", await ask("send", { title: "Ann", phone: "", text: "must not go" }) === "half-written" && document.querySelector("#box").textContent === "half");
+  ok("a chat opens by name", await ask("open", { title: "Bob Stone", phone: "" }) === "ok" && shown("#main"));
+  const two = await Promise.all([ask("send", { title: "Bob Stone", phone: "", text: "one" }), ask("send", { title: "Cara Lee", phone: "", text: "two" })]);
+  ok("two at once go one after the other", two.join() === "ok,ok" && document.title.endsWith("[Bob Stone<one][Cara Lee<two]"));
+  document.querySelector(".r").remove(); await new Promise(r => setTimeout(r, 300));
+  ok("a chat closed on the page leaves the list in view", shown("#side"));
+  window.nopaste = true;
+  ok("an editor that takes no paste gets the lines typed", await ask("send", { title: "Ann", phone: "", text: "x" }) === "half-written" && (window.half = false, await ask("open", { title: "Cara Lee", phone: "" }), await ask("send", { title: "Ann", phone: "", text: "a\nb" })) === "ok" && document.title.endsWith("[Ann<a/b]"));
+  ok("nothing that must not go went", !document.title.includes("must not"));
+})().catch(e => ok("threw " + e, false)).finally(() => { document.getElementById("result").textContent = out.join("\n") + "\n" + (bad ? "FAIL" : "PASS"); });
+</script>

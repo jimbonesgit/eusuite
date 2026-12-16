@@ -62,7 +62,7 @@ import java.util.concurrent.TimeUnit
  * reaction or a quote, attachments' contents, group names, edits.
  *
  * What the link cannot carry whole keeps coming from Signal's own
- * notifications (groups, pictures): [SignalRule] says which route each kind
+ * notifications (groups): [SignalRule] says which route each kind
  * of message takes, so nothing shows twice. The settings page lists all of
  * this for the person BEFORE they link (SignalSettings, U22) — when this
  * list changes, that one changes with it.
@@ -310,6 +310,11 @@ object SignalLink {
     private fun receive(context: Context, env: SignalProtos.Envelope) {
         val sstore = SignalStore.get(context)
         val acct = sstore.account() ?: return
+        // the server's own word that a message of the person's reached the other phone: named by that message's time
+        if (env.type == SignalProtos.EnvelopeType.RECEIPT) {
+            env.sourceServiceId?.let { Store.get(context).receipt(SIGNAL, ACI + it, listOf(env.timestamp), read = false, at = env.serverTimestamp) }
+            return
+        }
         val opened = try { SignalCore.open(sstore, acct.aci, acct.number, acct.deviceId, SignalCore.trust(), env) ?: return } catch (e: Exception) {
             // libsignal says this message can never be opened (no session for it, damaged, sent twice): asking the
             // server for it again changes nothing, and unacknowledged it would come back at every connection for
@@ -330,12 +335,33 @@ object SignalLink {
             land(context, store, sstore, opened.senderAci, d, out = false)
         }
         c.sync?.sent?.let { s -> s.message?.let { d -> land(context, store, sstore, s.destinationServiceId ?: return@let, d, out = true) } }
+        c.edit?.let { (target, d) -> reworded(store, opened.senderAci, target, d, out = false) }
+        c.sync?.sent?.let { s -> s.edit?.let { (target, d) -> reworded(store, s.destinationServiceId ?: return@let, target, d, out = true) } }
+        c.receipt?.let { r -> store.receipt(SIGNAL, ACI + opened.senderAci, r.timestamps, read = r.type != SignalProtos.ReceiptType.DELIVERY, at = env.serverTimestamp) }
         // read on another of the person's devices: read here too
         c.sync?.read?.mapNotNull { it.senderAci }?.distinct()?.forEach { aci -> store.markRead(SIGNAL, ACI + aci) }
     }
 
     private fun groupKey(master: ByteArray): String =
         GROUP + SignalCore.enc(GroupSecretParams.deriveFromMasterKey(GroupMasterKey(master)).publicParams.groupIdentifier.serialize())
+
+    /** Words changed by their sender after they arrived: the message takes them and keeps the ones it came with. (A group's edits come by its notification.) */
+    private fun reworded(store: Store, other: String, target: Long, d: SignalProtos.DataMessage, out: Boolean) {
+        if (d.groupMasterKey != null) return
+        val conv = store.convByKey(SIGNAL, ACI + other)?.id ?: return
+        val words = words(d)
+        // an edit of a message that never came here (it was sent before the link): the new words are all there is to show
+        if (words.isNotBlank()) store.reword(conv, target, out, words, d.timestamp)
+    }
+
+    private fun words(d: SignalProtos.DataMessage): String = listOfNotNull(
+        d.quote?.text?.let { "↩ “$it”" },
+        d.body?.takeIf { it.isNotBlank() },
+        // a picture is fetched and shown as one (land); a file's line names it
+        d.attachments.filterNot(SignalPictures::isPicture).takeIf { it.isNotEmpty() }?.joinToString(" ") { SignalWords.attached(it.fileName, it.contentType) },
+    ).joinToString("\n")
+
+    private fun reactLine(emoji: String, remove: Boolean, to: String) = if (remove) "Removed $emoji from “$to”" else "Reacted $emoji to “$to”"
 
     /** One message, written down as it came (raw), in its conversation. */
     private fun land(context: Context, store: Store, sstore: SignalStore, other: String, d: SignalProtos.DataMessage, out: Boolean) {
@@ -348,22 +374,27 @@ object SignalLink {
         // a group's name is not in its messages (only the group's key; the name sits sealed on Signal's server, a
         // fetch S1 does not make): the placeholder says so rather than pass for a name
         val title = if (group) store.convByKey(SIGNAL, key)?.title ?: GROUP_UNNAMED else name.ifBlank { "Signal contact" }
+        d.adminDelete?.let { (author, at) -> store.convByKey(SIGNAL, key)?.let { store.takenBack(it.id, at, out = author == sstore.account()?.aci) }; return }
+        // the message a reaction is about, named by its author and sent time: no guessing by its words
+        val about = d.reaction?.let { r -> if (group) null else store.convByKey(SIGNAL, key)?.let { store.messageAt(it.id, r.targetSentTimestamp, out = r.targetAuthorAci != other) } }
         val text = when {
             d.reaction != null -> {
                 // a reaction, as a line the inbox already knows how to place (a chip under the message it is about)
-                val target = store.convByKey(SIGNAL, key)?.let { cv -> store.messages(cv.id).lastOrNull { it.time == d.reaction.targetSentTimestamp }?.text }
-                if (d.reaction.remove) "Removed ${d.reaction.emoji} from “${target.orEmpty()}”" else "Reacted ${d.reaction.emoji} to “${target.orEmpty()}”"
+                reactLine(d.reaction.emoji, d.reaction.remove, about?.text.orEmpty())
             }
-            d.deleteTargetTimestamp != null -> return     // a remote delete: S1 keeps what arrived (marking it is S2)
-            else -> listOfNotNull(
-                d.quote?.text?.let { "↩ “$it”" },
-                d.body?.takeIf { it.isNotBlank() },
-                d.attachments.takeIf { it.isNotEmpty() }?.joinToString(" ") { "[attachment: ${it.fileName ?: it.contentType ?: "file"}]" },
-            ).joinToString("\n")
+            // taken back by its sender: what arrived is kept, and marked
+            d.deleteTargetTimestamp != null -> { store.convByKey(SIGNAL, key)?.let { store.takenBack(it.id, d.deleteTargetTimestamp, out) }; return }
+            else -> words(d)
         }
-        if (text.isBlank()) return
+        val pictures = d.attachments.filter(SignalPictures::isPicture)
+        if (text.isBlank() && pictures.isEmpty()) return
         val sender = if (out) "" else if (group) sstore.person(other).second.ifBlank { "Signal contact" } else title
-        val landed = store.ingest(SIGNAL, Parsed(key, title, group = group, styled = true, messages = listOf(Incoming(sender, text, d.timestamp, out)), own = true))
+        fun parsed(vararg m: Incoming) = Parsed(key, title, group = group, styled = true, messages = m.toList(), own = true)
+        // the first picture sits with the words, under the message's own time; any others follow, a moment apart
+        val rows = List(pictures.size.coerceAtLeast(1)) { i -> Incoming(sender, if (i == 0) text.ifBlank { SignalPictures.WAITING } else SignalPictures.WAITING, d.timestamp + i, out) }
+        val landed = store.ingest(SIGNAL, parsed(*rows.toTypedArray()))
+        pictures.forEachIndexed { i, a -> SignalPictures.fetch(context.applicationContext, store, parsed(rows[i]), a) }
+        if (about != null) store.placeOn(landed.conv, d.timestamp, text, d.reaction!!.emoji, about.id)
         // Linking IS the consent to be told (no stacked opt-ins, U22): a message the link brings raises eumessages'
         // notification whether or not "eumessages delivers the notifications" is on for the other apps. (Without
         // Android's own permission nothing can show: the settings page says so, with the button that asks.)
@@ -396,7 +427,8 @@ object SignalLink {
         if (!canSend(context, key) || text.isBlank()) return false
         val app = context.applicationContext
         io.execute {
-            val ok = sendNow(app, key, text)
+            // the message's own time is the time it is sent under: receipts, reactions and edits name it by that
+            val ok = sendNow(app, key, text, runCatching { Store.get(app).timeOf(row) }.getOrNull() ?: System.currentTimeMillis())
             runCatching {
                 val store = Store.get(app)
                 // on the message's own row first (its bubble: sent, or "Not sent · Retry" — Sending); the
@@ -408,16 +440,79 @@ object SignalLink {
         return true
     }
 
-    private fun sendNow(context: Context, key: String, text: String): Boolean {
+    /**
+     * What can be said about one message ([m]) of a one-to-one conversation: a reaction to it (or its removal), new
+     * words for one's own, or taking one's own back. [done] is told on eumessages' own thread whether it went; only
+     * then is it written down here.
+     */
+    sealed interface About {
+        class React(val emoji: String, val remove: Boolean) : About
+        class Edit(val text: String) : About
+        data object Unsend : About
+    }
+
+    /** Signal's apps take an edit or an unsend for a day after the message, and at most ten edits of one. */
+    fun canChange(m: com.eumeter.eumessages.Msg): Boolean =
+        m.out && !m.gone && m.state == com.eumeter.eumessages.Sending.SENT && System.currentTimeMillis() - m.time < 24 * 3_600_000L
+    fun canReword(m: com.eumeter.eumessages.Msg): Boolean = canChange(m) && m.revs.size < 10
+
+    fun say(context: Context, conv: Conv, m: com.eumeter.eumessages.Msg, what: About, done: (Boolean) -> Unit) {
+        val app = context.applicationContext
+        io.execute {
+            val ok = canSend(app, conv.key) && runCatching { sayNow(app, conv, m, what) }.getOrDefault(false)
+            done(ok)
+        }
+    }
+
+    private fun sayNow(context: Context, conv: Conv, m: com.eumeter.eumessages.Msg, what: About): Boolean {
+        val to = conv.key.removePrefix(ACI)
+        val acct = SignalStore.get(context).account() ?: return false
+        val store = Store.get(context)
+        val now = System.currentTimeMillis()
+        // what the other side gets, and the same told to the person's own other devices
+        val (theirs, mine) = when (what) {
+            is About.React -> SignalProtos.dataMessageBytes(null, now, profileKey = acct.profileKey,
+                reaction = SignalProtos.Reaction(what.emoji, what.remove, if (m.out) acct.aci else to, m.stamp))
+                .let { SignalProtos.contentWithData(it) to SignalProtos.contentWithSentTranscript(to, now, it) }
+            About.Unsend -> SignalProtos.dataMessageBytes(null, now, profileKey = acct.profileKey, unsend = m.stamp)
+                .let { SignalProtos.contentWithData(it) to SignalProtos.contentWithSentTranscript(to, now, it) }
+            is About.Edit -> SignalProtos.dataMessageBytes(what.text, now, profileKey = acct.profileKey)
+                .let { SignalProtos.contentWithEdit(m.stamp, it) to SignalProtos.contentWithSentEdit(to, now, m.stamp, it) }
+        }
+        if (!deliver(context, to, theirs, now)) return false
+        runCatching { deliver(context, acct.aci, mine, now, excludeSelf = true) }
+        when (what) {
+            is About.React -> {
+                val line = reactLine(what.emoji, what.remove, m.text)
+                store.ingest(SIGNAL, Parsed(conv.key, conv.title, group = false, styled = true, messages = listOf(Incoming("", line, now, true)), own = true))
+                store.placeOn(conv.id, now, line, what.emoji, m.id)
+            }
+            About.Unsend -> store.takenBack(conv.id, m.time, out = true)
+            is About.Edit -> store.reword(conv.id, m.stamp, out = true, text = what.text, rev = now)
+        }
+        return true
+    }
+
+    private val QUOTED = Regex("^↩ “(.*?)”\\n(.+)$", RegexOption.DOT_MATCHES_ALL)
+
+    private fun sendNow(context: Context, key: String, text: String, now: Long): Boolean {
         val to = key.removePrefix(ACI)
         val acct = SignalStore.get(context).account() ?: return false
-        val now = System.currentTimeMillis()
-        val data = SignalProtos.dataMessageBytes(text, now, profileKey = acct.profileKey)
+        // an answer to one message (kept as "↩ “its words”", then the answer): sent as Signal's own quoted reply
+        val quoted = QUOTED.matchEntire(text)
+        val about = quoted?.let { q -> Store.get(context).let { st -> st.convByKey(SIGNAL, key)?.let { c -> st.page(c.id, 400).msgs.lastOrNull { !it.gone && quoteOf(it) == q.groupValues[1] } } } }
+        val data = if (about != null) SignalProtos.dataMessageBytes(quoted.groupValues[2], now, profileKey = acct.profileKey,
+            quote = SignalProtos.Quote(about.stamp, if (about.out) acct.aci else to, about.text))
+        else SignalProtos.dataMessageBytes(text, now, profileKey = acct.profileKey)
         val ok = runCatching { deliver(context, to, SignalProtos.contentWithData(data), now) }.getOrDefault(false)
         // the person's own other devices get the transcript, so the message shows there too
         if (ok) runCatching { deliver(context, acct.aci, SignalProtos.contentWithSentTranscript(to, now, data), now, excludeSelf = true) }
         return ok
     }
+
+    /** The words an answer shows of the message it answers: its own, without what it quoted itself, on one line. */
+    fun quoteOf(m: com.eumeter.eumessages.Msg): String = (QUOTED.matchEntire(m.text)?.groupValues?.get(2) ?: m.text).replace(Regex("\\s+"), " ").replace("”", "\"").trim().let { if (it.length > 120) it.take(119).trimEnd() + "…" else it }
+    fun answering(m: com.eumeter.eumessages.Msg, text: String) = "↩ “${quoteOf(m)}”\n$text"
 
     /** Seals [content] for each device of [to] and hands it to the server, starting sessions and correcting the device list as the server says. */
     private fun deliver(context: Context, to: String, content: ByteArray, timestamp: Long, excludeSelf: Boolean = false): Boolean {
