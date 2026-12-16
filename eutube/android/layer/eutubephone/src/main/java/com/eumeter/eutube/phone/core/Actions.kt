@@ -18,7 +18,7 @@ object Links {
     fun channelFeed(channelId: String): String = "https://www.youtube.com/feeds/videos.xml?channel_id=$channelId"
 
     /** What is shared or copied for a card: a source's entry by its page (or what plays), YouTube's by its watch address. */
-    fun of(card: Card): String? = if (card.fromSource) card.link ?: card.mediaUrl else card.videoId.takeIf { it.isNotEmpty() }?.let(::watch)
+    fun of(card: Card): String? = if (card.isChannel) card.channelId?.let(::channel) else if (card.fromSource) card.link ?: card.mediaUrl else card.videoId.takeIf { it.isNotEmpty() }?.let(::watch)
 }
 
 enum class CardAction { PLAY_NEXT, ADD_TO_QUEUE, PLAY_ON_TV, QUEUE_ON_TV, SHARE, COPY_LINK, OPEN_CHANNEL, OPEN_IN_BROWSER, HIDE, REMOVE_FROM_WATCHED }
@@ -38,6 +38,7 @@ object CardActions {
     )
 
     fun of(card: Card, around: Around): List<CardAction> {
+        if (card.isChannel) return listOf(CardAction.OPEN_CHANNEL, CardAction.SHARE, CardAction.COPY_LINK)
         val out = ArrayList<CardAction>()
         if (!card.fromSource && around.queueExists && card.videoId != around.playingId) { out += CardAction.PLAY_NEXT; out += CardAction.ADD_TO_QUEUE }
         if (around.tvOffers) { out += CardAction.PLAY_ON_TV; if (around.tvPlaying) out += CardAction.QUEUE_ON_TV }
@@ -55,6 +56,14 @@ object CardActions {
  * anything when following: the feed is fetched when the source is opened, as every source is.
  */
 object Follow {
+    private val FEED = Regex("[?&]channel_id=([A-Za-z0-9_-]+)")
+
+    /** The channel a source follows; null when it is any other source. */
+    fun channel(source: Source): String? = if (source.kind != SourceKind.FEED) null else FEED.find(source.address)?.groupValues?.get(1)?.takeIf { Links.isChannel(it) }
+
+    /** The channels followed in eutube, as the person named them, in their order. */
+    fun channels(sources: List<Source>): List<Card> = newCards(emptyList(), sources.mapNotNull { s -> channel(s)?.let { Card(videoId = it, title = s.name, channelId = it, author = s.name, isChannel = true) } })
+
     /** The source that follows [channelId], whatever the person named it since. */
     fun find(sources: List<Source>, channelId: String): Source? =
         if (!Links.isChannel(channelId)) null else sources.firstOrNull { it.kind == SourceKind.FEED && Regex("[?&]channel_id=" + Regex.escape(channelId) + "(&|$)").containsMatchIn(it.address) }

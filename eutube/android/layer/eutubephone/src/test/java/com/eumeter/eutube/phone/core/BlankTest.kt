@@ -46,6 +46,19 @@ class BlankTest {
         assertEquals(Blank(Why.NOTHING_CAME, listOf(Step.TRY_AGAIN, Step.SIGN_IN)), blank)
     }
 
+    @Test fun `following nobody and an account's history are said as what they are`() {
+        model.open(Section.CREATORS)
+        data.asks[0].onDone()
+        assertEquals(Blank(Why.FOLLOWS_NOBODY, listOf(Step.SIGN_IN)), blank)
+        data.following = true                      // followed in eutube, and the feeds gave nothing: not "nobody"
+        model.open(Section.FOLLOWING)
+        data.asks[1].onDone()
+        assertEquals(Why.NOTHING_CAME, blank.why)
+        model.open(Section.HISTORY)
+        data.asks[2].onDone()
+        assertEquals(Why.HISTORY_SIGNED_OUT, blank.why)
+    }
+
     @Test fun `no connection is said before anything else`() {
         data.connected = false
         model.open(Section.HOME)

@@ -596,7 +596,24 @@ the mark; beta or stable either way.
     asks SponsorBlock's server about each YouTube video opened. Both are
     one tap in the player's sheet. Keep SmartTube's defaults on the phone,
     or start a phone with either off?
-15. **eutube on a TV in the cast list by default?** (remote.md §19.)
+15. ~~eutube on a TV in the cast list by default?~~ Yes, since 2026-12-16
+    (below).
+
+## Built 2026-12-16: home, finding the TV, the computer as remote
+
+- **The phone's home is a page of tiles** (Recommended, New from people you
+  follow, the people, History, your sources), three sizes, arranged on the
+  same board; **the TV's home is rows the person chooses** ("What Home
+  shows": hold Home in the side list, or Settings, User interface).
+  `eutube/docs/home-grid.md`, the last two sections.
+- **A TV with eutube is found with nothing set up on it**: its place in the
+  cast list is on from the first start, once (`remote.md` §17, §19).
+  Android asks the TV's person for "display over other apps" before a video
+  sent from a phone may open eutube when another app is in front.
+- **The computer is a remote too**, in eubrowser (`remote.md` §5).
+- **The opening shows its line** like the other apps ("know thy screen").
+
+Built and tested on the JVM and against stand-ins; never run on a TV.
 
 ## Still to settle
 

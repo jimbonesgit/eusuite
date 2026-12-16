@@ -3,31 +3,42 @@ package com.eumeter.eutube.phone.core
 /** How one place on home shows what it holds: as today (rows when there are several shelves, a grid for one), always rows, or always one grid. */
 enum class Shape { AUTO, ROWS, GRID }
 
-/** One place on home: one of YouTube's sections or one of the person's sources. [key] is "y:HOME" or "s:<source id>". */
-data class Place(val key: String, val section: Section? = null, val source: Source? = null, val hidden: Boolean = false, val shape: Shape = Shape.AUTO)
+/**
+ * One place on home: one of YouTube's sections, one of the person's sources, or home itself with
+ * all of them as tiles on one page (core/Together.kt). [key] is "y:HOME", "s:<source id>" or "all".
+ * [size] is the tile it has on that page.
+ */
+data class Place(val key: String, val section: Section? = null, val source: Source? = null, val hidden: Boolean = false, val shape: Shape = Shape.AUTO, val size: TileSize = Together.suggested(section)) {
+    val together: Boolean get() = key == Arrangement.ALL
+}
 
 /**
  * Home as the person arranged it (docs/GRID_PRINCIPLE.md): YouTube's sections and the person's
  * sources are equal places that can be put in any order, hidden, shown again, and each shown as
- * rows or as a grid. Untouched, it is the suggested arrangement, which is exactly home as it was
- * before there was arranging: YouTube's sections in their order, then the sources in theirs. A
- * place that appears later (a source just added) joins at the end; one that is gone is dropped.
+ * rows or as a grid. Untouched, it is the suggested arrangement: home with everything on it as
+ * tiles, then YouTube's sections in their order, then the sources in theirs. A source added later
+ * joins at the end, a section added later beside its neighbour; one that is gone is dropped.
  * Nothing here ever changes by itself.
  */
 class Arrangement(private val store: TextStore) {
     /** The places in the person's order, hidden ones included. */
     fun places(sources: List<Source>): List<Place> {
         val all = LinkedHashMap<String, Place>()
+        all[ALL] = Place(ALL)
         for (section in Section.values()) all[key(section)] = Place(key(section), section = section)
         for (source in sources) all[key(source)] = Place(key(source), source = source)
         val out = ArrayList<Place>()
         for (row in Rows.decode(store.read(KEY))) {
             val place = all.remove(row.getOrNull(0) ?: continue) ?: continue
-            out += place.copy(hidden = row.getOrNull(1) == "hidden", shape = Shape.values().firstOrNull { it.name == row.getOrNull(2) } ?: Shape.AUTO)
+            out += place.copy(hidden = row.getOrNull(1) == "hidden", shape = Shape.values().firstOrNull { it.name == row.getOrNull(2) } ?: Shape.AUTO, size = TileSize.values().firstOrNull { it.name == row.getOrNull(3) } ?: place.size)
         }
-        // What the arrangement has not met yet: YouTube's sections before the first source placed after them would
-        // need a guess, so they simply follow, in the suggested order.
-        return out + all.values
+        // What the arrangement has not met yet: home itself is first; a section goes right after the one before it in the
+        // suggested order when the person has that one; anything else simply follows.
+        for (place in all.values) {
+            val before = place.section?.let { s -> Section.values().getOrNull(s.ordinal - 1) }?.let { b -> out.indexOfFirst { it.section == b } } ?: -1
+            when { place.together -> out.add(0, place); before >= 0 -> out.add(before + 1, place); else -> out += place }
+        }
+        return out
     }
 
     /** What home shows: the places not hidden. */
@@ -57,6 +68,7 @@ class Arrangement(private val store: TextStore) {
 
     fun hide(sources: List<Source>, key: String, hidden: Boolean) = change(sources, key) { it.copy(hidden = hidden) }
     fun shape(sources: List<Source>, key: String, shape: Shape) = change(sources, key) { it.copy(shape = shape) }
+    fun size(sources: List<Source>, key: String, size: TileSize) = change(sources, key) { it.copy(size = size) }
 
     private fun change(sources: List<Source>, key: String, how: (Place) -> Place) {
         val list = places(sources)
@@ -68,10 +80,12 @@ class Arrangement(private val store: TextStore) {
     fun reset(): String { val was = store.read(KEY).orEmpty(); store.write(KEY, ""); return was }
     fun restore(was: String) = store.write(KEY, was)
 
-    private fun save(list: List<Place>) = store.write(KEY, Rows.encode(list.map { listOf(it.key, if (it.hidden) "hidden" else "shown", it.shape.name) }))
+    private fun save(list: List<Place>) = store.write(KEY, Rows.encode(list.map { listOf(it.key, if (it.hidden) "hidden" else "shown", it.shape.name, it.size.name) }))
 
     companion object {
         const val KEY = "home.arrangement"
+        /** Home itself: every place as a tile on one page. */
+        const val ALL = "all"
         fun key(section: Section) = "y:" + section.name
         fun key(source: Source) = "s:" + source.id
 

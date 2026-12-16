@@ -22,6 +22,7 @@ import com.eumeter.eutube.phone.core.Place
 import com.eumeter.eutube.phone.core.Shape
 import com.eumeter.eutube.phone.core.Source
 import com.eumeter.eutube.phone.core.TileDrag
+import com.eumeter.eutube.phone.core.TileSize
 import com.eumeter.eutube.phone.core.TileGrid
 import com.eumeter.eutube.phone.ui.Look.show
 import kotlin.math.abs
@@ -120,14 +121,27 @@ class ArrangeBoard(context: Context, private val arrangement: Arrangement, priva
         if (at > 0) acts.addView(small(context.getString(R.string.eutubephone_put_first)) { act { arrangement.first(src, place.key) } }, beside())
         acts.addView(small(context.getString(if (place.hidden) R.string.eutubephone_show else R.string.eutubephone_hide)) { act { arrangement.hide(src, place.key, !place.hidden) } }, beside())
         box.addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(acts) })
-        // How it is drawn: one chip that says it and goes to the next way when tapped.
+        if (place.together) return held(box, place)
+        val how = LinearLayout(context).apply { orientation = HORIZONTAL }
+        // Its size on home, then how it is drawn when opened: each a chip that says it and goes to the next when tapped.
+        val (sized, larger) = when (place.size) {
+            TileSize.SMALL -> R.string.eutubephone_size_small to TileSize.WIDE
+            TileSize.WIDE -> R.string.eutubephone_size_wide to TileSize.LARGE
+            TileSize.LARGE -> R.string.eutubephone_size_large to TileSize.SMALL
+        }
+        how.addView(small(context.getString(sized)) { act { arrangement.size(src, place.key, larger) } }, beside())
         val (label, next) = when (place.shape) {
             Shape.AUTO -> R.string.eutubephone_shape_auto to Shape.ROWS
             Shape.ROWS -> R.string.eutubephone_shape_rows to Shape.GRID
             Shape.GRID -> R.string.eutubephone_shape_grid to Shape.AUTO
         }
-        box.addView(small(context.getString(label), place.shape != Shape.AUTO) { act { arrangement.shape(src, place.key, next) } }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        how.addView(small(context.getString(label), place.shape != Shape.AUTO) { act { arrangement.shape(src, place.key, next) } }, beside())
+        box.addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(how) }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        return held(box, place)
+    }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun held(box: LinearLayout, place: Place): View {
         // Held, the tile is picked up; moved first, the board scrolls as any list does.
         val slop = ViewConfiguration.get(context).scaledTouchSlop
         var downX = 0f; var downY = 0f

@@ -18,6 +18,8 @@ interface PhoneData {
     fun channel(channelId: String, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel
     /** Whether an account is signed in. Asked when a place came back empty, to say why (core/Blank.kt). */
     fun signedIn(): Boolean = false
+    /** Whether any channel is followed in eutube itself (core/Actions.kt, Follow), which needs no account. */
+    fun follows(): Boolean = false
     /** False only when the phone is known to have no connection. */
     fun online(): Boolean = true
 }
@@ -30,8 +32,12 @@ fun interface Cancel {
     }
 }
 
-/** The sections of SmartTube that need no account. Signed-in ones come with sign-in (docs/phone.md). */
-enum class Section { HOME, TRENDING, MUSIC, NEWS, GAMING, LIVE, SPORTS }
+/**
+ * YouTube's sections, in the suggested order. HOME is its recommendations; FOLLOWING the newest
+ * videos of the channels the person follows and CREATORS those channels themselves, whether they
+ * are followed with the account or in eutube; HISTORY what the account watched.
+ */
+enum class Section { HOME, FOLLOWING, CREATORS, HISTORY, TRENDING, MUSIC, NEWS, GAMING, LIVE, SPORTS }
 
 /** One thing that can be played. */
 data class Card(
@@ -58,6 +64,10 @@ data class Card(
     val channelId: String? = null,
     /** The channel's name alone, when known ([subtitle] is the whole line of detail). */
     val author: String? = null,
+    /** A channel and not a video: [title] is its name, [channelId] its id ([videoId] repeats it, as an identity only). */
+    val isChannel: Boolean = false,
+    /** A channel that has something new since the person last looked. */
+    val hasNew: Boolean = false,
 )
 
 /** A titled run of cards: one row of home, one group of a search. */

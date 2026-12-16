@@ -12,13 +12,14 @@ class ArrangementTest {
     private val site = Source("s2", "Site", "https://b.example/", SourceKind.PAGE)
     private val both = listOf(talks, site)
     private fun keys(sources: List<Source> = both) = a.shown(sources).map { it.key }
-    private val today = Section.values().map { "y:" + it.name } + listOf("s:s1", "s:s2")
+    private val today = listOf("all") + Section.values().map { "y:" + it.name } + listOf("s:s1", "s:s2")
 
     @Test fun untouchedItIsHomeAsItWas() {
         assertEquals(today, keys())
         assertTrue(a.suggested)
         assertTrue(a.places(both).all { !it.hidden && it.shape == Shape.AUTO })
-        assertEquals(Section.HOME, a.shown(both).first().section)
+        assertTrue(a.shown(both).first().together)
+        assertEquals(Section.HOME, a.shown(both)[1].section)
     }
 
     @Test fun aSourceCanBePutBeforeYouTubesSections() {
@@ -30,10 +31,10 @@ class ArrangementTest {
     }
 
     @Test fun movingStopsAtTheEnds() {
-        a.move(both, "y:HOME", -1)
+        a.move(both, "all", -1)
         assertEquals(today, keys())
         a.move(both, "y:HOME", 1)
-        assertEquals(listOf("y:TRENDING", "y:HOME"), keys().take(2))
+        assertEquals(listOf("all", "y:FOLLOWING", "y:HOME"), keys().take(3))
         a.move(both, "s:s2", 5)
         assertEquals("s:s2", keys().last())
     }
@@ -41,14 +42,14 @@ class ArrangementTest {
     @Test fun hiddenPlacesLeaveHomeAndCanBeShownAgainWhereTheyWere() {
         a.hide(both, "y:TRENDING", true)
         assertFalse("y:TRENDING" in keys())
-        assertEquals(1, a.places(both).indexOfFirst { it.key == "y:TRENDING" })
+        assertEquals(today.indexOf("y:TRENDING"), a.places(both).indexOfFirst { it.key == "y:TRENDING" })
         a.hide(both, "y:TRENDING", false)
         assertEquals(today, keys())
     }
 
     @Test fun everySectionOfYouTubesCanBeHiddenByThePersonsHand() {
         for (s in Section.values()) a.hide(both, Arrangement.key(s), true)
-        assertEquals(listOf("s:s1", "s:s2"), keys())
+        assertEquals(listOf("all", "s:s1", "s:s2"), keys())
     }
 
     @Test fun aSourceAddedLaterJoinsAtTheEndAndOneRemovedIsDropped() {
@@ -70,6 +71,22 @@ class ArrangementTest {
         assertFalse(Arrangement.asGrid(Shape.AUTO, 3, false))
     }
 
+    @Test fun anArrangementMadeBeforeThereWereTilesGetsThemBesideTheirNeighbours() {
+        store.write(Arrangement.KEY, "y:MUSIC\tshown\tGRID\ny:HOME\tshown\tAUTO\ny:TRENDING\thidden\tAUTO\ny:NEWS\tshown\tAUTO\ny:GAMING\tshown\tAUTO\ny:LIVE\tshown\tAUTO\ny:SPORTS\tshown\tAUTO")
+        assertEquals(listOf("all", "y:MUSIC", "y:HOME", "y:FOLLOWING", "y:CREATORS", "y:HISTORY", "y:NEWS"), keys().take(7))
+        assertEquals(TileSize.LARGE, a.places(both).first { it.key == "y:HOME" }.size)
+        assertEquals(Shape.GRID, a.places(both).first { it.key == "y:MUSIC" }.shape)
+    }
+
+    @Test fun sizeIsPerPlaceAndIsKept() {
+        a.size(both, "y:MUSIC", TileSize.LARGE); a.size(both, "s:s1", TileSize.WIDE)
+        val places = Arrangement(store).places(both)
+        assertEquals(TileSize.LARGE, places.first { it.key == "y:MUSIC" }.size)
+        assertEquals(TileSize.WIDE, places.first { it.key == "s:s1" }.size)
+        assertEquals(TileSize.WIDE, places.first { it.key == "y:FOLLOWING" }.size)
+        assertEquals(TileSize.SMALL, places.first { it.key == "s:s2" }.size)
+    }
+
     @Test fun backToTheSuggestionAndBackAgain() {
         a.first(both, "s:s2"); a.hide(both, "y:NEWS", true)
         val mine = keys()
@@ -82,8 +99,8 @@ class ArrangementTest {
     @Test fun unknownAndDamagedRowsAreIgnored() {
         store.write(Arrangement.KEY, "y:GONE\tshown\tAUTO\ns:s2\thidden\tWHAT\n\ny:MUSIC")
         val places = a.places(both)
-        assertEquals(listOf("s:s2", "y:MUSIC"), places.take(2).map { it.key })
-        assertTrue(places[0].hidden); assertEquals(Shape.AUTO, places[0].shape)
+        assertEquals(listOf("all", "s:s2", "y:MUSIC", "y:NEWS"), places.take(4).map { it.key })
+        assertTrue(places[1].hidden); assertEquals(Shape.AUTO, places[1].shape)
         assertEquals(today.size, places.size)
     }
 

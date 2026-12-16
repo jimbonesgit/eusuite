@@ -286,13 +286,15 @@ def main(src):
             rel = os.path.relpath(os.path.join(root, f), layer); dst = os.path.join(src, rel)
             if not PHONE and rel.split(os.sep)[0] == PHONE_MODULE: continue
             if os.path.exists(dst): stop(f"layer file {rel} would overwrite a SmartTube file. SmartTube changed here.")
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if f.endswith(".png"): shutil.copyfile(os.path.join(root, f), dst); laid += 1; continue
             body = open(os.path.join(root, f), encoding="utf-8").read()
             if f.endswith(".xml"):   # tones are asked for in resources only
                 def tone(m):
                     if m.group(1) not in tones: stop(f"{rel} asks for the tone {m.group(1)}, which eu-look's EuPalette.kt no longer has.")
                     return tones[m.group(1)]
                 body = re.sub(r"\{\{(\w+)\}\}", tone, body)
-            os.makedirs(os.path.dirname(dst), exist_ok=True); open(dst, "w", encoding="utf-8").write(body); laid += 1
+            open(dst, "w", encoding="utf-8").write(body); laid += 1
     print(f"  · {laid} layer files laid (tones from eu-look: ground {tones['BackgroundDeep']}, amber {tones['AmberGlow']})")
 
     # ── NO SMARTTUBE LOGO; THE MARK ───────────────────────────────────────────────────────────
@@ -452,6 +454,44 @@ def main(src):
         must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/PlaybackPresenter.java", "the player is opened by id as the carrier does", "public void openVideo(String videoId, boolean finishOnEnded, long timeMs, boolean incognito)")
         must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/VideoLoaderController.java", "next is still loadNext", "public void loadNext()")
         print("  · the phone interface is in")
+
+    # ── A TV IS FOUND WITH NOTHING SET UP ON IT ───────────────────────────────────────────────
+    # Jim, 2026-12-08: YouTube on the phone and eutube on the TV "detect one another no set up
+    # needed". SmartTube answers a phone's search only once its DIAL switch is on, and it starts
+    # off. On a TV ours turns it on once (layer/common/.../tv/TvInCastList.java); the switch is
+    # theirs and stays the person's. docs/remote.md 17.
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/RemoteControlData.java", "a TV is in the cast list from the first start",
+         "        mDialUdn = Helpers.parseStr(split, 9);\n",
+         "        mDialUdn = Helpers.parseStr(split, 9);\n"
+         "        if (com.eumeter.eutube.tv.TvInCastList.turnOnNow(mContext, mAppPrefs)) { mIsDialEnabled = true; persistState(); } // eutube\n")
+
+    # ── THE TV'S HOME AS ROWS THE PERSON CHOOSES ──────────────────────────────────────────────
+    # Jim, 2026-12-04: "a customizable home grid for like recommended, followed creators, so on".
+    # Ours load the rows and hold the choice (layer/common/.../tv/HomeRows.kt, TvHome.kt); of
+    # SmartTube's: where Home's rows come from, the names over ours, and the two ways to the choice.
+    browse = "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/BrowsePresenter.java"
+    edit(browse, "TV home: its rows are the person's",
+         "        mRowMapping.put(MediaGroup.TYPE_HOME, getContentService().getHomeObserve());\n",
+         "        mRowMapping.put(MediaGroup.TYPE_HOME, com.eumeter.eutube.tv.TvHome.observe(getContext(), getContentService())); // eutube\n")
+    edit(browse, "TV home: the names over its rows",
+         "                                if (TextUtils.isEmpty(videoGroup.getTitle())) {\n                                    videoGroup.setTitle(getContext().getString(R.string.suggestions));\n",
+         "                                String eutubeTitle = isHomeSection() ? com.eumeter.eutube.tv.TvHome.title(getContext(), mediaGroup) : null; // eutube\n"
+         "                                if (eutubeTitle != null) videoGroup.setTitle(eutubeTitle);\n"
+         "                                if (TextUtils.isEmpty(videoGroup.getTitle())) {\n                                    videoGroup.setTitle(getContext().getString(R.string.suggestions));\n")
+    edit(browse, "TV home: shown again when its rows change",
+         "    private void filterHomeIfNeeded(List<MediaGroup> mediaGroups) {\n",
+         "    /** eutube: the person changed what Home shows. Another section on screen is left alone. */\n"
+         "    public void homeRowsChanged() {\n        if (getView() != null && isHomeSection()) refresh();\n    }\n\n"
+         "    private void filterHomeIfNeeded(List<MediaGroup> mediaGroups) {\n")
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/dialogs/menu/SectionMenuPresenter.java", "TV home: 'What Home shows', held on Home",
+         "        appendReturnToBackgroundVideoButton();\n        appendRefreshButton();\n        appendUnpinVideoFromSidebarButton();\n        appendUnpinSectionFromSidebarButton();\n        appendMarkAllChannelsWatchedButton();\n",
+         "        appendReturnToBackgroundVideoButton();\n        appendRefreshButton();\n"
+         "        if (mSection != null && mSection.getId() == MediaGroup.TYPE_HOME) com.eumeter.eutube.tv.TvHome.appendButton(getContext(), mDialogPresenter); // eutube\n"
+         "        appendUnpinVideoFromSidebarButton();\n        appendUnpinSectionFromSidebarButton();\n        appendMarkAllChannelsWatchedButton();\n")
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/MainUISettingsPresenter.java", "TV home: 'What Home shows' in the settings",
+         "        appendTopButtonsCategory(settingsPresenter);\n        appendColorScheme(settingsPresenter);\n",
+         "        com.eumeter.eutube.tv.TvHome.appendButton(getContext(), settingsPresenter); // eutube\n"
+         "        appendTopButtonsCategory(settingsPresenter);\n        appendColorScheme(settingsPresenter);\n")
 
     # ── THE BUTTON THAT MOVES THE SUBTITLES ───────────────────────────────────────────────────
     # Jim, 2026-12-14: subtitles standing over a video's own captions. In the TV player's row,

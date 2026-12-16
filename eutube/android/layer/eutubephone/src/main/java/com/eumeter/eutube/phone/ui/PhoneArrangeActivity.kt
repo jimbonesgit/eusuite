@@ -14,6 +14,7 @@ import com.eumeter.eutube.phone.core.Arrangement
 import com.eumeter.eutube.phone.core.Place
 import com.eumeter.eutube.phone.core.Shape
 import com.eumeter.eutube.phone.core.Sources
+import com.eumeter.eutube.phone.core.TileSize
 import com.eumeter.eutube.phone.data.PhoneStore
 import com.eumeter.eutube.phone.ui.Look.show
 
@@ -81,7 +82,7 @@ class PhoneArrangeActivity : Activity() {
             background = Look.rounded(Look.color(context, R.color.eutubephone_raised), dp(12).toFloat())
             setPadding(dp(14), dp(10), dp(14), dp(8))
         }
-        val name = place.source?.name ?: getString(PhoneHomeActivity.sectionName(place.section!!))
+        val name = place.source?.name ?: getString(if (place.together) R.string.eutubephone_together else PhoneHomeActivity.sectionName(place.section!!))
         box.addView(Look.text(this, 16f, if (place.hidden) R.color.eutubephone_text_muted else R.color.eutubephone_text).apply { text = if (place.hidden) getString(R.string.eutubephone_hidden_name, name) else name })
         val acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         if (at > 0) {
@@ -91,10 +92,17 @@ class PhoneArrangeActivity : Activity() {
         if (at < last) acts.addView(Look.button(this, "↓") { act { arrangement.move(sources, place.key, 1) } }.apply { contentDescription = getString(R.string.eutubephone_move_later) }, beside())
         acts.addView(Look.button(this, getString(if (place.hidden) R.string.eutubephone_show else R.string.eutubephone_hide)) { act { arrangement.hide(sources, place.key, !place.hidden) } }, beside())
         box.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(acts) }, below(6))
+        if (place.together) return box
+        val sizes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((size, label) in listOf(TileSize.SMALL to R.string.eutubephone_size_small, TileSize.WIDE to R.string.eutubephone_size_wide, TileSize.LARGE to R.string.eutubephone_size_large))
+            sizes.addView(Look.chip(this, getString(label), place.size == size) { act { arrangement.size(sources, place.key, size) } }, beside())
+        box.addView(Look.text(this, 13f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_on_home) }, below(8))
+        box.addView(sizes, below(4))
+        box.addView(Look.text(this, 13f, R.color.eutubephone_text_muted).apply { setText(R.string.eutubephone_when_opened) }, below(8))
         val shapes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((shape, label) in listOf(Shape.AUTO to R.string.eutubephone_shape_auto, Shape.ROWS to R.string.eutubephone_shape_rows, Shape.GRID to R.string.eutubephone_shape_grid))
             shapes.addView(Look.chip(this, getString(label), place.shape == shape) { act { arrangement.shape(sources, place.key, shape) } }, beside())
-        box.addView(shapes, below(8))
+        box.addView(shapes, below(4))
         return box
     }
 }

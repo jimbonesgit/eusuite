@@ -34,13 +34,16 @@ import com.eumeter.eutube.phone.core.SourceKind
 import com.eumeter.eutube.phone.core.SourceModel
 import com.eumeter.eutube.phone.core.SourceState
 import com.eumeter.eutube.phone.core.Sources
+import com.eumeter.eutube.phone.core.Together
+import com.eumeter.eutube.phone.core.TogetherModel
 import com.eumeter.eutube.phone.data.PhoneStore
 import com.eumeter.eutube.phone.data.SmartTubeData
 import com.eumeter.eutube.phone.data.WebFetch
 import com.eumeter.eutube.phone.ui.Look.show
 
 /**
- * eutube on a phone: home. A bar (the name, refresh, search), the sections as chips, and the
+ * eutube on a phone: home. A bar (the name, refresh, search), the places as chips, the first of
+ * them home itself with every place as a tile (core/Together.kt, ui/TogetherView), and the
  * open section's shelves from SmartTube's data layer: rows that scroll sideways, or one grid when
  * the section is a single run of videos. Every rule is core/HomeModel; this only draws its state.
  * After YouTube's sections come the person's own sources (core/Sources.kt, core/SourceModel), each
@@ -74,10 +77,17 @@ class PhoneHomeActivity : Activity() {
     /** How the open place draws its shelves (core/Arrangement.kt); the person's choice per place. */
     private var shape = Shape.AUTO
     private var nothingShown = false
+    /** Home itself is open: every place as a tile. */
+    private var together = false
+    /** The open place was opened from its tile: Back goes to the tiles and not out of eutube. */
+    private var fromTiles = false
+    private lateinit var tiles: TogetherModel
+    private lateinit var tileAdapter: TogetherAdapter
     private var arrangedAs: String? = null
     private val shelves = ShelfAdapter(::play) { model.reachedEnd(it) }
     private lateinit var grid: CardAdapter
     private var showingGrid = false
+    private var showingFaces = false
     private var hiddenSeen = 0
 
     override fun onCreate(saved: Bundle?) {
@@ -98,21 +108,50 @@ class PhoneHomeActivity : Activity() {
         arrangement = Arrangement(store)
         arrangedAs = store.read(Arrangement.KEY)
         sourceModel = SourceModel(fetchOverride ?: WebFetch, ::drawSource)
+        tiles = TogetherModel(data, fetchOverride ?: WebFetch) { key -> list.post { tileAdapter.changed(key) } }      // posted: a tile may answer while the list is being laid out
+        tileAdapter = TogetherAdapter(tiles, TileActs(open = { openPlace(it, visit = true); fromTiles = true }, play = ::play, again = { tiles.again(it) }, arrange = { arrange() }, signIn = { PhoneSignInActivity.open(this) }, say = ::say, nameOf = ::nameOf))
         val shown = arrangement.shown(sources.list)
-        val savedKey = saved?.getString(KEY_SOURCE)?.let { "s:$it" } ?: saved?.getString(KEY_SECTION)?.let { "y:$it" }
+        val savedKey = if (saved?.getBoolean(KEY_TOGETHER) == true) Arrangement.ALL else saved?.getString(KEY_SOURCE)?.let { "s:$it" } ?: saved?.getString(KEY_SECTION)?.let { "y:$it" }
         openPlace(shown.firstOrNull { it.key == savedKey } ?: shown.firstOrNull())
-        startedHere = saved == null && openSource == null && !nothingShown   // a fresh start only, never a screen coming back
+        fromTiles = saved?.getBoolean(KEY_FROM_TILES) == true
+        startedHere = saved == null && openSource == null && !nothingShown && !together   // a fresh start only, never a screen coming back
     }
 
     /** A place of home as the person arranged it; null when they hid every one. */
     private fun openPlace(place: Place?, visit: Boolean = false) {
         nothingShown = place == null
+        together = place?.together == true
+        fromTiles = false
         shape = place?.shape ?: Shape.AUTO
         when {
+            together -> { model.close(); sourceModel.close(); openSource = null; drawChips(); drawTogether() }
             place?.source != null -> { open(place.source); if (visit) visit(place.source) }
             place?.section != null -> open(place.section)
             else -> { model.close(); sourceModel.close(); openSource = null; drawChips(); drawNothing() }
         }
+    }
+
+    private fun nameOf(place: Place): String = place.source?.name ?: getString(if (place.together) R.string.eutubephone_together else SECTION_NAMES.getValue(place.section!!))
+
+    /** Home as tiles: what they are now; each asks for its own contents as it comes on screen. */
+    private fun drawTogether() {
+        spinner.show(false); message.show(false); again.show(false); signIn.show(false); outside.show(false); inside.show(false); list.show(true)
+        val shown = arrangement.shown(sources.list)
+        val signed = data.signedIn(); val follows = data.follows()
+        tileAdapter.show(Together.tiles(shown, signed, follows), Together.asksToSignIn(shown, signed, follows))
+        if (list.adapter === tileAdapter) return
+        showingGrid = false
+        val columns = Together.columns(resources.configuration.screenWidthDp)
+        list.setPadding(Look.dp(this, 7), 0, Look.dp(this, 7), Look.dp(this, 24))
+        list.layoutManager = GridLayoutManager(this, columns).apply { spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = tileAdapter.span(position, spanCount) } }
+        list.adapter = tileAdapter
+    }
+
+    /** What a tile with nothing in it says. */
+    private fun say(place: Place, state: com.eumeter.eutube.phone.core.TileState): String = when (state) {
+        is com.eumeter.eutube.phone.core.TileState.Empty -> state.blank?.let { PhoneSignInActivity.say(this, it, nameOf(place)) } ?: getString(R.string.eutubephone_nothing_here)
+        is com.eumeter.eutube.phone.core.TileState.Failed -> if (state.offline) getString(R.string.eutubephone_blank_offline) else getString(R.string.eutubephone_failed_said, nameOf(place), state.message)
+        else -> place.source?.address.orEmpty()
     }
 
     private fun drawNothing() {
@@ -157,20 +196,23 @@ class PhoneHomeActivity : Activity() {
         if (!::sources.isInitialized) return
         // Back from signing in or out: what YouTube gives this place is another thing now.
         val signed = data.signedIn()
-        if (signed != wasSignedIn) { wasSignedIn = signed; if (openSource == null && !nothingShown) model.refresh() }
+        if (signed != wasSignedIn) { wasSignedIn = signed; tiles.refresh(); if (together) drawTogether() else if (openSource == null && !nothingShown) model.refresh() }
         val before = sources.list
         sources = Sources(store)
         board?.fill()                                 // back from the list screen: the tiles as they now are
         // Back from settings: videos shown again there are back in the lists.
-        if (hiddenSeen != com.eumeter.eutube.phone.data.PhoneHub.hidden(this).list.size) { hiddenSeen = com.eumeter.eutube.phone.data.PhoneHub.hidden(this).list.size; grid.changed(); shelves.notifyDataSetChanged() }
+        if (hiddenSeen != com.eumeter.eutube.phone.data.PhoneHub.hidden(this).list.size) { hiddenSeen = com.eumeter.eutube.phone.data.PhoneHub.hidden(this).list.size; grid.changed(); shelves.notifyDataSetChanged(); tileAdapter.notifyDataSetChanged() }
         val arranged = store.read(Arrangement.KEY)
         if (sources.list == before && arranged == arrangedAs) return
         arrangedAs = arranged
+        // Whom the person follows may have changed with the sources: those tiles are asked again.
+        if (sources.list != before) tiles.refresh()
         // What is open stays open if it is still shown, as it now is; otherwise the first place shown.
         val shown = arrangement.shown(sources.list)
-        val key = openSource?.let { Arrangement.key(it) } ?: Arrangement.key(section)
+        val key = if (together) Arrangement.ALL else openSource?.let { Arrangement.key(it) } ?: Arrangement.key(section)
         val still = shown.firstOrNull { it.key == key }?.takeIf { !nothingShown }
-        if (still != null && still.source == openSource && still.shape == shape) drawChips() else openPlace(still ?: shown.firstOrNull())
+        if (still != null && still.together) { drawChips(); drawTogether() }
+        else if (still != null && still.source == openSource && still.shape == shape) drawChips() else openPlace(still ?: shown.firstOrNull())
     }
 
     // ── arranging home, on home ──
@@ -179,7 +221,7 @@ class PhoneHomeActivity : Activity() {
     /** Home becomes a board of tiles, one per place, until Done (ui/ArrangeBoard). */
     private fun arrange() {
         if (board != null) return
-        val made = ArrangeBoard(this, arrangement, { sources.list }, { place -> place.source?.name ?: getString(SECTION_NAMES.getValue(place.section!!)) }) { arranged() }
+        val made = ArrangeBoard(this, arrangement, { sources.list }, ::nameOf) { arranged() }
         board = made
         addContentView(made, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         made.post { made.fill() }
@@ -193,9 +235,13 @@ class PhoneHomeActivity : Activity() {
     }
 
     @Suppress("OVERRIDE_DEPRECATION")
-    override fun onBackPressed() { val made = board; if (made != null) made.back() else super.onBackPressed() }
+    override fun onBackPressed() { val made = board; when {
+        made != null -> made.back()
+        fromTiles && !together -> openPlace(arrangement.shown(sources.list).firstOrNull { it.together } ?: arrangement.shown(sources.list).firstOrNull())
+        else -> super.onBackPressed()
+    } }
 
-    private fun refresh() { if (openSource != null) sourceModel.refresh() else model.refresh() }
+    private fun refresh() { if (together) { tiles.refresh(); drawTogether() } else if (openSource != null) sourceModel.refresh() else model.refresh() }
 
     private fun build(): View {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
@@ -251,8 +297,8 @@ class PhoneHomeActivity : Activity() {
         fun add(chip: View) = chips.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Look.dp(this@PhoneHomeActivity, 8); topMargin = Look.dp(this@PhoneHomeActivity, 6); bottomMargin = Look.dp(this@PhoneHomeActivity, 6) })
         val arrange = { arrange() }
         for (place in arrangement.shown(sources.list)) {
-            val on = !nothingShown && (if (place.source != null) openSource?.id == place.source.id else openSource == null && place.section == section)
-            val label = place.source?.name ?: getString(SECTION_NAMES.getValue(place.section!!))
+            val on = !nothingShown && (if (place.together) together else if (together) false else if (place.source != null) openSource?.id == place.source.id else openSource == null && place.section == section)
+            val label = nameOf(place)
             // A tap opens the place (a page source again opens its page); holding any chip arranges home.
             add(Look.chip(this, label, on) { if (!on || place.source?.kind == SourceKind.PAGE) openPlace(place, visit = true) }.apply { setOnLongClickListener { arrange(); true } })
         }
@@ -261,7 +307,7 @@ class PhoneHomeActivity : Activity() {
     }
 
     private fun draw(state: HomeState) {
-        if (openSource != null || nothingShown) return
+        if (openSource != null || nothingShown || together) return
         if (state !is HomeState.Loading && startedHere) {
             startedHere = false
             val instead = (state as? HomeState.Empty)?.let { com.eumeter.eutube.phone.core.Blanks.startInstead(section, it.blank, tapped = false) }
@@ -277,7 +323,7 @@ class PhoneHomeActivity : Activity() {
         signIn.show(com.eumeter.eutube.phone.core.Step.SIGN_IN in steps)
         list.show(state is HomeState.Shown)
         when (state) {
-            is HomeState.Shown -> if (Arrangement.asGrid(shape, state.shelves.size, state.arriving)) drawGrid(if (state.shelves.size == 1) state.shelves[0].cards else com.eumeter.eutube.phone.core.newCards(emptyList(), state.shelves.flatMap { it.cards })) else drawRows(state)
+            is HomeState.Shown -> if (section == Section.CREATORS || Arrangement.asGrid(shape, state.shelves.size, state.arriving)) drawGrid(if (state.shelves.size == 1) state.shelves[0].cards else com.eumeter.eutube.phone.core.newCards(emptyList(), state.shelves.flatMap { it.cards })) else drawRows(state)
             is HomeState.Empty -> message.text = PhoneSignInActivity.say(this, state.blank, getString(SECTION_NAMES.getValue(section)))
             is HomeState.Failed -> message.text = if (state.offline) getString(R.string.eutubephone_blank_offline) + "\n\n" + state.message else getString(R.string.eutubephone_failed_said, getString(SECTION_NAMES.getValue(section)), state.message)
             HomeState.Loading -> Unit
@@ -307,6 +353,7 @@ class PhoneHomeActivity : Activity() {
     private fun drawRows(state: HomeState.Shown) {
         if (showingGrid || list.adapter !== shelves) {
             showingGrid = false
+            list.setPadding(0, 0, 0, Look.dp(this, 24))
             list.layoutManager = LinearLayoutManager(this)
             list.adapter = shelves
         }
@@ -314,8 +361,10 @@ class PhoneHomeActivity : Activity() {
     }
 
     private fun drawGrid(cards: List<Card>) {
-        if (!showingGrid || list.adapter !== grid) {
-            showingGrid = true
+        val faces = cards.firstOrNull()?.isChannel == true
+        if (!showingGrid || list.adapter !== grid || faces != showingFaces) {
+            showingGrid = true; showingFaces = faces
+            list.setPadding(0, 0, 0, Look.dp(this, 24))
             list.layoutManager = GridLayoutManager(this, columns())
             list.adapter = grid
         }
@@ -323,33 +372,36 @@ class PhoneHomeActivity : Activity() {
     }
 
     /** As many columns as fit at a card's comfortable width: one on a phone held upright, more turned or on a tablet. */
-    private fun columns(): Int = (resources.configuration.screenWidthDp / 300).coerceAtLeast(1)
+    private fun columns(): Int = (resources.configuration.screenWidthDp / (if (showingFaces) 104 else 300)).coerceAtLeast(1)
 
     override fun onConfigurationChanged(config: Configuration) {
         super.onConfigurationChanged(config)
-        (list.layoutManager as? GridLayoutManager)?.spanCount = columns()
+        (list.layoutManager as? GridLayoutManager)?.let { it.spanCount = if (together) Together.columns(resources.configuration.screenWidthDp) else columns(); it.spanSizeLookup.invalidateSpanIndexCache() }
     }
 
-    private fun play(card: Card) = PhonePlayerActivity.open(this, card)
+    private fun play(card: Card) = if (card.isChannel) PhoneChannelActivity.open(this, card.channelId!!, card.title) else PhonePlayerActivity.open(this, card)
 
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
-        if (::model.isInitialized) { out.putString(KEY_SECTION, section.name); openSource?.let { out.putString(KEY_SOURCE, it.id) } }
+        if (::model.isInitialized) { out.putString(KEY_SECTION, section.name); out.putBoolean(KEY_TOGETHER, together); out.putBoolean(KEY_FROM_TILES, fromTiles); openSource?.let { out.putString(KEY_SOURCE, it.id) } }
     }
 
     override fun onDestroy() {
-        if (::model.isInitialized) { model.close(); sourceModel.close() }
+        if (::model.isInitialized) { model.close(); sourceModel.close(); tiles.close() }
         super.onDestroy()
     }
 
     companion object {
         private const val KEY_SECTION = "section"
         private const val KEY_SOURCE = "source"
+        private const val KEY_TOGETHER = "together"
+        private const val KEY_FROM_TILES = "fromTiles"
         /** SmartTube's own start, by name: this module is below theirs and cannot name the class. */
         const val TV_ENTRY = "com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
 
         private val SECTION_NAMES = mapOf(
-            Section.HOME to R.string.eutubephone_section_home, Section.TRENDING to R.string.eutubephone_section_trending,
+            Section.HOME to R.string.eutubephone_section_home, Section.FOLLOWING to R.string.eutubephone_section_following,
+            Section.CREATORS to R.string.eutubephone_section_creators, Section.HISTORY to R.string.eutubephone_section_history, Section.TRENDING to R.string.eutubephone_section_trending,
             Section.MUSIC to R.string.eutubephone_section_music, Section.NEWS to R.string.eutubephone_section_news,
             Section.GAMING to R.string.eutubephone_section_gaming, Section.LIVE to R.string.eutubephone_section_live,
             Section.SPORTS to R.string.eutubephone_section_sports)

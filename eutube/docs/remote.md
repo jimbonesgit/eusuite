@@ -178,26 +178,23 @@ A fourth carrier is missing and is the one stage 3 needs:
   on, paired by a code shown on the TV), so it is new code on both ends
   and a new open port on a TV: Jim's sign-off before it is built.
 
-## 5. The computer as a remote
+## 5. The computer as a remote (built 2026-12-16; never run against a real TV)
 
-There is no desktop eutube, and none is planned here. What a computer can
-do, in order of cost:
+There is no desktop eutube. **eubrowser is the computer's remote**: on a
+YouTube video a small TV stands in its address bar (also Tools and the app
+menu, "TV remote…", and "Play on the TV" in a YouTube link's menu). It finds
+the TVs on this network the way the phone does (§17), or takes a code; sends
+the tab's video on from where it stands and pauses it there; then queue,
+play/pause, ten seconds either way, next, previous, volume and stop. Nothing
+is searched or asked before it is opened, and no account goes along.
 
-1. **Nothing new**: any browser's YouTube page can already cast to a TV
-   with Remote control on (the cast button, or "Link with TV code" in
-   YouTube's settings there). That is YouTube's own sender.
-2. **eubrowser** is Firefox, which has no cast button. A small page of
-   eubrowser's own layer ("Play on TV": paste or take the current video,
-   link by code, transport controls) would be the lounge sender again;
-   `LoungeWire` is pure Kotlin with no Android in it and would move to a
-   shared place as it is. Whether that belongs in eubrowser or in a small
-   desktop tile of euhome is a question (§7).
-3. **Through the phone**: with the device link's `open` channel the
-   computer says "play this on the TV" to the phone, whose eutube is the
-   one already linked. No lounge code on the computer at all, but it needs
-   the phone in reach.
-4. **eumusic on the desktop** shows what plays on the computer itself
-   (MPRIS). It would not show the TV.
+The words are the phone's (`core/Dial.kt`, `core/LoungeWire.kt`) said again in
+JavaScript, `eubrowser/desktop/layer/tabs/eu-tv-wire.mjs`: change one, change
+the other. The rest is `EubrowserTv.sys.mjs`. Tested against a stand-in TV and
+a stand-in lounge on this computer (`eubrowser/desktop/tests/tv_test.py`).
+
+A firewall on the computer may drop the TVs' answers to the search; the code
+works all the same.
 
 ## 6. Stages
 
@@ -760,12 +757,17 @@ DIAL as YouTube's own app speaks it, and the lounge's own limit from §1:
 way**. eutube's own carrier (§8) remains the link that needs the person at
 both screens.
 
-**What the TV must have on.** SmartTube answers the search only while its
-**Settings › Remote control › "Show in YouTube cast list (DIAL)"** is on;
-both that and its remote control are **off by default** in SmartTube and so
-in eutube on a TV. A TV running YouTube's own app answers by itself. The
-"none found" words on the phone say exactly this. Turning it on by default
-in eutube on a TV would be a TV listening unasked: not done (§19).
+**What the TV must have on: nothing** (Jim, 2026-12-08: "detect one another
+no set up needed"). eutube on a TV turns on SmartTube's "Show in YouTube cast
+list (DIAL)" by itself, once, at its first start
+(`common/…/com/eumeter/eutube/tv/TvInCastList.java`, one edit in
+`RemoteControlData`); it listens from then on, also after the TV restarts.
+Turned off by the person it stays off. Never on a phone. What it means: anyone
+on that Wi-Fi can send a video to the TV, as with any TV that has YouTube's
+own app. **SmartTube itself** still needs that switch (Settings › Remote
+control). A cast that arrives while eutube is not on screen can open the
+player only with Android's "display over other apps" leave, which eutube does
+not ask for by itself; with eutube on screen nothing is needed.
 
 **Not verified, by name.** Whether YouTube's lounge still answers
 `get_screen` for a code registered through a launch (the same unverified
@@ -830,13 +832,7 @@ asked), `FoundTvTest` 13 (the rules above). `data/DialFind.kt`,
 
 ## 19. Decisions for Jim (round 6)
 
-1. **eutube on a TV, shown in the cast list by default?** Today, as in
-   SmartTube, the TV answers the search only after the person turns on
-   Remote control and "Show in YouTube cast list (DIAL)". On by default
-   would make eutube ↔ eutube work with nothing touched on the TV, and
-   would also mean every eutube TV listens on the network (ports 1900 and
-   8090) from first start, and that anyone on that Wi-Fi can cast to it. A
-   middle way: ask once on the TV's first start.
+1. eutube on a TV, shown in the cast list by default: **yes** (Jim, 2026-12-08; built 2026-12-16, §17).
 2. **One TV found and a video waiting links by itself.** Wanted, or always
    a tap?
 3. **A look each time the screen opens**, plus Look again. Or only on a

@@ -36,7 +36,10 @@ class SmartTubeData(context: Context) : PhoneData {
     private val content: ContentService get() = YouTubeServiceManager.instance().contentService
 
     override fun shelves(section: Section, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel {
+        if (section == Section.FOLLOWING || section == Section.CREATORS) return following(section, onBatch, onError, onDone)
         val source: Observable<List<MediaGroup>> = when (section) {
+            Section.HISTORY -> if (signedIn()) content.historyObserve.map { listOf(it) } else Observable.empty()
+            Section.FOLLOWING, Section.CREATORS -> Observable.empty()      // above
             Section.HOME -> content.homeObserve
             Section.TRENDING -> content.trendingObserve
             Section.MUSIC -> content.musicObserve
@@ -47,6 +50,32 @@ class SmartTubeData(context: Context) : PhoneData {
         }
         return groups(source, onBatch, onError, onDone)
     }
+
+    /**
+     * The channels the person follows, with the account and in eutube alike (the second need none:
+     * their public feeds, which SmartTube's own service reads and puts newest first).
+     */
+    private fun following(section: Section, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel {
+        val mine = followed()
+        val signed = signedIn()
+        if (section == Section.CREATORS) {
+            if (!signed) { if (mine.isNotEmpty()) onBatch(listOf(Shelf(null, mine))); onDone(); return Cancel.NONE }
+            // the account's channels, those with something new first; then any followed only here
+            val theirs = HashSet<String>()
+            return ask(content.subscribedChannelsByNewContentObserve,
+                { group -> group?.let { g -> shelf(g, null, channels = true).also { s -> s.cards.mapTo(theirs) { it.videoId } } }?.let { onBatch(listOf(it)) } },
+                { error -> if (mine.isNotEmpty()) onBatch(listOf(Shelf(null, mine))); onError(say(error)) },
+                { val more = mine.filter { it.videoId !in theirs }; if (more.isNotEmpty()) onBatch(listOf(Shelf(null, more))); onDone() })
+        }
+        val parts = ArrayList<Observable<List<MediaGroup>>>()
+        if (signed) parts += content.subscriptionsObserve.map { listOf(it) }
+        if (mine.isNotEmpty()) parts += content.getRssFeedObserve(*mine.map { it.videoId }.toTypedArray()).map { listOf(it) }
+        if (parts.isEmpty()) { onDone(); return Cancel.NONE }
+        return groups(Observable.concatDelayError(parts), onBatch, onError, onDone)
+    }
+
+    private fun followed(): List<Card> = com.eumeter.eutube.phone.core.Follow.channels(com.eumeter.eutube.phone.core.Sources(PhoneStore(app)).list)
+    override fun follows(): Boolean = followed().isNotEmpty()
 
     override fun search(query: String, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel =
         groups(content.getSearchObserve(query), onBatch, onError, onDone)
@@ -62,7 +91,7 @@ class SmartTubeData(context: Context) : PhoneData {
         var answered = false
         return ask(
             content.continueGroupObserve(group),
-            { next -> answered = true; onResult(next?.let { shelf(it, shelf.title) }) },
+            { next -> answered = true; onResult(next?.let { shelf(it, shelf.title, channels = shelf.cards.firstOrNull()?.isChannel == true) }) },
             { error -> answered = true; onError(say(error)) },
             { if (!answered) onResult(null) })
     }
@@ -70,9 +99,9 @@ class SmartTubeData(context: Context) : PhoneData {
     private fun groups(source: Observable<List<MediaGroup>>, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel =
         ask(source, { groups -> onBatch(groups.orEmpty().filterNotNull().map { shelf(it, it.title) }) }, { error -> onError(say(error)) }, onDone)
 
-    private fun shelf(group: MediaGroup, title: String?): Shelf {
+    private fun shelf(group: MediaGroup, title: String?, channels: Boolean = false): Shelf {
         val items = group.mediaItems.orEmpty().filterNotNull()
-        val cards = items.mapNotNull(::card)
+        val cards = if (channels) items.mapNotNull(::creator) else items.mapNotNull(::card)
         // What came and is not a video is counted, so an empty place can say so instead of saying nothing.
         return Shelf(title = title, cards = cards, hasMore = !group.nextPageKey.isNullOrEmpty(), handle = group, leftOut = items.size - cards.size)
     }
@@ -84,6 +113,12 @@ class SmartTubeData(context: Context) : PhoneData {
         @Suppress("DEPRECATION")
         (app.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager)?.activeNetworkInfo?.isConnected ?: true
     } catch (e: Exception) { true }
+
+    private fun creator(item: MediaItem): Card? {
+        val id = item.channelId?.takeIf { com.eumeter.eutube.phone.core.Links.isChannel(it) } ?: return null
+        val name = item.title?.takeIf { it.isNotBlank() } ?: item.author?.takeIf { it.isNotBlank() } ?: return null
+        return Card(videoId = id, title = name, thumbnail = item.cardImageUrl, channelId = id, author = name, isChannel = true, hasNew = item.hasNewContent())
+    }
 
     /** Stage 1 plays videos. Channels and playlists have no video id and are left out until their screens exist. */
     private fun card(item: MediaItem?): Card? {

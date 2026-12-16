@@ -16,6 +16,8 @@ class FakeData : PhoneData {
     var connected = true
     override fun signedIn() = signed
     override fun online() = connected
+    var following = false
+    override fun follows() = following
 
     override fun shelves(section: Section, onBatch: (List<Shelf>) -> Unit, onError: (String) -> Unit, onDone: () -> Unit): Cancel =
         Ask("section:$section", onBatch, onError, onDone).let { asks += it; Cancel { it.cancelled = true } }

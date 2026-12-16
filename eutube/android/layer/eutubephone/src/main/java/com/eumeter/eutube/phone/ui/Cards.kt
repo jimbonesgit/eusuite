@@ -22,7 +22,8 @@ import com.eumeter.eutube.phone.core.Shelf
 import com.eumeter.eutube.phone.ui.Look.show
 
 /** One video as a card: its picture at 16:9 with SmartTube's badge and the watched bar, its title, its line of detail. */
-internal class CardView(context: Context, private val wide: Boolean) : LinearLayout(context) {
+/** [steady]: every card takes the same height whatever its words, for tiles that turn through them. */
+internal class CardView(context: Context, private val wide: Boolean, private val steady: Boolean = false) : LinearLayout(context) {
     private val picture = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Look.color(context, R.color.eutubephone_raised)) }
     private val badge = Look.text(context, 12f).apply {
         setPadding(Look.dp(context, 4), Look.dp(context, 1), Look.dp(context, 4), Look.dp(context, 1))
@@ -43,6 +44,7 @@ internal class CardView(context: Context, private val wide: Boolean) : LinearLay
 
     init {
         orientation = VERTICAL
+        if (steady) title.setLines(2)
         val pad = Look.dp(context, 8)
         setPadding(pad, pad, pad, pad)
         background = RippleDrawable(ColorStateList.valueOf(Look.color(context, R.color.eutubephone_overlay)), null, ColorDrawable(Color.WHITE))
@@ -64,7 +66,7 @@ internal class CardView(context: Context, private val wide: Boolean) : LinearLay
     fun bind(card: Card, onOpen: (Card) -> Unit, list: CardAdapter? = null) {
         title.text = card.title
         subtitle.text = card.subtitle
-        subtitle.show(card.subtitle.isNotBlank())
+        subtitle.visibility = if (card.subtitle.isNotBlank()) View.VISIBLE else if (steady) View.INVISIBLE else View.GONE
         badge.text = card.badge
         badge.show(!card.badge.isNullOrBlank())
         watched.show(card.watchedPercent > 0)
@@ -78,10 +80,13 @@ internal class CardView(context: Context, private val wide: Boolean) : LinearLay
     }
 }
 
-internal class CardHolder(val card: CardView) : RecyclerView.ViewHolder(card)
+/** A card: a video, or a channel the person follows ([FaceView]). */
+internal class CardHolder(view: View) : RecyclerView.ViewHolder(view)
 
 /** A run of cards: sideways inside a shelf, or the cells of the grid. */
-internal class CardAdapter(private val wide: Boolean, private val cardWidth: Int, private val onOpen: (Card) -> Unit) : RecyclerView.Adapter<CardHolder>() {
+internal class CardAdapter(private val wide: Boolean, private val cardWidth: Int, private val steady: Boolean = false, private val onOpen: (Card) -> Unit) : RecyclerView.Adapter<CardHolder>() {
+    /** No more than this many are shown (a large tile holds four). */
+    var most = Int.MAX_VALUE
     private var cards: List<Card> = emptyList()
     private var all: List<Card> = emptyList()
     /** Videos taken out of "watched" from this list: their bar goes without the list being fetched again. */
@@ -91,7 +96,7 @@ internal class CardAdapter(private val wide: Boolean, private val cardWidth: Int
     fun show(given: List<Card>) {
         all = given
         val old = cards
-        cards = (com.eumeter.eutube.phone.data.PhoneHub.hiddenOrNull()?.visible(given) ?: given).let { shown -> if (unwatched.isEmpty()) shown else shown.map { if (it.videoId in unwatched) it.copy(watchedPercent = 0) else it } }
+        cards = (com.eumeter.eutube.phone.data.PhoneHub.hiddenOrNull()?.visible(given) ?: given).let { shown -> if (unwatched.isEmpty()) shown else shown.map { if (it.videoId in unwatched) it.copy(watchedPercent = 0) else it } }.take(most)
         val next = cards
         // Shelves only grow at the end while they are on screen: say so, and the row keeps its place.
         if (next.size >= old.size && next.subList(0, old.size) == old) notifyItemRangeInserted(old.size, next.size - old.size)
@@ -102,9 +107,10 @@ internal class CardAdapter(private val wide: Boolean, private val cardWidth: Int
     fun changed(unwatchedId: String? = null) { if (unwatchedId != null) unwatched += unwatchedId; show(all) }
 
     override fun getItemCount() = cards.size
+    override fun getItemViewType(position: Int) = if (cards[position].isChannel) 1 else 0
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        CardHolder(CardView(parent.context, wide).apply { layoutParams = RecyclerView.LayoutParams(cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT) })
-    override fun onBindViewHolder(holder: CardHolder, position: Int) = holder.card.bind(cards[position], onOpen, this)
+        CardHolder((if (viewType == 1) FaceView(parent.context) else CardView(parent.context, wide, steady)).apply { layoutParams = RecyclerView.LayoutParams(cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT) })
+    override fun onBindViewHolder(holder: CardHolder, position: Int) = when (val view = holder.itemView) { is FaceView -> view.bind(cards[position], onOpen, this); is CardView -> view.bind(cards[position], onOpen, this); else -> Unit }
 }
 
 /** A shelf of home: its title over a row of cards that scrolls sideways. */

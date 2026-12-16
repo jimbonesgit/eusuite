@@ -17,4 +17,14 @@
     <string name="eutube_subtitle_place_yours">Subtitles: where you set them</string>
     <string name="eutube_subtitle_place_top">Subtitles: top</string>
     <string name="eutube_subtitle_place_bottom">Subtitles: bottom</string>
+
+    <!-- THE TV'S HOME AS ROWS THE PERSON CHOOSES. -->
+    <string name="eutube_home_choose">What Home shows</string>
+    <string name="eutube_home_recommended">Recommended</string>
+    <string name="eutube_home_following">New from people you follow</string>
+    <string name="eutube_home_creators">People you follow</string>
+    <string name="eutube_home_more">More from YouTube</string>
+    <string name="eutube_home_place">Row %1$d</string>
+    <string name="eutube_home_off">Not on Home</string>
+    <string name="eutube_home_suggested">Back to the suggested rows</string>
 </resources>

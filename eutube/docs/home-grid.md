@@ -1,4 +1,4 @@
-# eutube: the home grid (the TV plan; the phone's first stage is built, see the end)
+# eutube: the home grid (built on the phone as tiles, on the TV as rows; see the end)
 
 Jim, 2026-12-04: "using a customizable home grid for like recommended,
 followed creators, so on so forth would be awesome to bring into theme.
@@ -139,3 +139,28 @@ compiled only: **the feel of the drag has never been seen**.
 Still not this: the tiles are home's *places*. The parts inside a place
 (its shelves, its cards) are not tiles yet, and nothing is resized. The
 TV face is untouched.
+
+## Built 2026-12-16: the phone's home as tiles of content
+
+The phone's home opens on **Home**: Recommended, the newest from people you
+follow, the people themselves (faces, those with something new first), History
+and the person's own sources, all on one screen as tiles at three sizes (small,
+wide, large). Each tile shows the first of what its place holds and opens the
+place; Back returns to the tiles. Arranging (hold a tile, or the Arrange chip)
+moves them, changes their size, hides them and puts them back, on the same board
+as before. Rules: `core/Together.kt` (`TogetherTest`), view:
+`ui/TogetherView.kt`; sizes are kept with the arrangement (`core/Arrangement.kt`).
+YouTube's own home is the place called Recommended. Signed out, what only an
+account fills is not drawn empty: one line says so once and offers to sign in.
+
+## Built 2026-12-16: the TV's home as rows the person chooses
+
+SmartTube's Home is rows moved through with the arrows, so the parts are rows:
+Recommended, New from people you follow, People you follow, History, Playlists
+(off at first) and More from YouTube. **What Home shows** (hold Home in the side
+list, or Settings, User interface) puts each first, second and so on, or takes it
+off; "Back to the suggested rows" returns to the beginning. Every row is the same
+group its section shows, so playing, holding and going on work as there. Signed
+out, Home is SmartTube's as it was. Rules: `layer/common/.../tv/HomeRows.kt`
+(`HomeRowsTest`); loading and the choice: `TvHome.kt`. Rows have no size of their
+own on the TV; SmartTube's card size (User interface) changes them all.

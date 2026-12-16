@@ -69,7 +69,7 @@ class HomeModel(private val data: PhoneData, private val onChange: (HomeState) -
             if (mine == asked) set(if (shelves.isEmpty()) HomeState.Failed(message, offline = !data.online()) else HomeState.Shown(shelves.toList(), arriving = false))
         }
         val onDone: () -> Unit = {
-            if (mine == asked) set(if (shelves.isEmpty()) HomeState.Empty(Blanks.of(if (channel != null) null else section, data.signedIn(), data.online(), leftOut)) else HomeState.Shown(shelves.toList(), arriving = false))
+            if (mine == asked) set(if (shelves.isEmpty()) HomeState.Empty(Blanks.of(if (channel != null) null else section, data.signedIn(), data.online(), leftOut, data.follows())) else HomeState.Shown(shelves.toList(), arriving = false))
         }
         loading = if (channel != null) data.channel(channel, onBatch, onError, onDone) else data.shelves(section, onBatch, onError, onDone)
     }

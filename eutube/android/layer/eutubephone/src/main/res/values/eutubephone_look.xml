@@ -16,6 +16,8 @@
     <color name="eutubephone_scrim">#99000000</color>
 
     <style name="Eutube.Phone" parent="android:Theme.Material.NoActionBar">
+        <!-- the app's line under the mark as it opens (scripts/family_splash.py) -->
+        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>
         <item name="android:windowBackground">@color/eutubephone_ground</item>
         <item name="android:colorBackground">@color/eutubephone_ground</item>
         <item name="android:colorPrimary">@color/eutubephone_surface</item>
@@ -56,7 +58,22 @@
     <string name="eutubephone_nothing_here">Nothing here</string>
     <string name="eutubephone_no_results">No results for “%1$s”</string>
     <string name="eutubephone_cannot_play">This video cannot be played</string>
-    <string name="eutubephone_section_home">Home</string>
+    <string name="eutubephone_together">Home</string>
+    <string name="eutubephone_section_home">Recommended</string>
+    <string name="eutubephone_section_following">Following</string>
+    <string name="eutubephone_section_creators">People you follow</string>
+    <string name="eutubephone_section_history">Watched</string>
+    <string name="eutubephone_together_sign_in">Signed in, your recommendations, the people you follow and what you watched are here too.</string>
+    <string name="eutubephone_open_place">Open %1$s</string>
+    <string name="eutubephone_open_page">Open</string>
+    <string name="eutubephone_has_new">%1$s, something new</string>
+    <string name="eutubephone_on_home">On home</string>
+    <string name="eutubephone_when_opened">When opened</string>
+    <string name="eutubephone_size_small">Small</string>
+    <string name="eutubephone_size_wide">Wide</string>
+    <string name="eutubephone_size_large">Large</string>
+    <string name="eutubephone_blank_follows_nobody">You follow nobody yet. Follow a channel from its page or under a video, or sign in to have the ones your account follows.</string>
+    <string name="eutubephone_blank_history_signed_out">What you watched is kept with your account, and nobody is signed in.</string>
     <string name="eutubephone_section_trending">Trending</string>
     <string name="eutubephone_section_music">Music</string>
     <string name="eutubephone_section_news">News</string>
@@ -257,8 +274,8 @@
     <string name="eutubephone_removed_watched">Removed from watched</string>
     <string name="eutubephone_follow">Follow</string>
     <string name="eutubephone_following">Following</string>
-    <string name="eutubephone_follow_note">Follow keeps this channel\'s public feed in Your sources, so its newest videos are a place on home. No account is used, and the feed is fetched only when you open it.</string>
-    <string name="eutubephone_following_note">In Your sources as “%1$s”: its newest videos are a place on home, fetched only when you open it.</string>
+    <string name="eutubephone_follow_note">Follow keeps this channel\'s public feed in Your sources, so its newest videos are on home. No account is used, and the feed is fetched only when you look at it.</string>
+    <string name="eutubephone_following_note">In Your sources as “%1$s”: its newest videos are on home, fetched only when you look at them.</string>
     <string name="eutubephone_followed_said">Following “%1$s”. It is in Your sources and on home.</string>
     <string name="eutubephone_unfollow">Stop following</string>
     <string name="eutubephone_unfollow_ask">Stop following “%1$s”? It is removed from your sources.</string>
@@ -301,7 +318,7 @@
     <string name="eutubephone_set_tvs_note">Link, connect, rename and forget TVs; the link stays with a notification while eutube is away.</string>
     <string name="eutubephone_set_notifications_note">The system\'s own switches for eutube\'s notifications: the linked TV, and playing in the background.</string>
     <string name="eutubephone_set_sources_note">Add, change, order and remove them; save these settings to a file or read them back.</string>
-    <string name="eutubephone_set_arrange_note">The order of home\'s places, which show, rows or grid.</string>
+    <string name="eutubephone_set_arrange_note">The order of home\'s tiles, their size, which show.</string>
     <string name="eutubephone_set_watched">Watched videos</string>
     <string name="eutubephone_set_watched_note">Videos this phone saw to the end: the bar on their cards. Tap to clear.</string>
     <string name="eutubephone_set_watched_ask">Forget the %1$d videos watched to the end? Their cards lose the bar.</string>
@@ -322,7 +339,7 @@
 
     <!-- An empty or failed place says why and what can be done (core/Blank.kt); signing in (ui/PhoneSignInActivity) -->
     <string name="eutubephone_blank_offline">This phone is offline. Nothing can be fetched until it has a connection.</string>
-    <string name="eutubephone_blank_home_signed_out">YouTube makes Home from an account, and nobody is signed in, so it sent nothing. Sign in to get yours, or open another section above.</string>
+    <string name="eutubephone_blank_home_signed_out">YouTube makes recommendations from an account, and nobody is signed in, so it sent nothing. Sign in to get yours, or open another place above.</string>
     <plurals name="eutubephone_blank_not_videos">
         <item quantity="one">YouTube sent %1$d thing here and it is a playlist or a channel. eutube on a phone opens only videos so far.</item>
         <item quantity="other">YouTube sent %1$d things here, all playlists or channels. eutube on a phone opens only videos so far.</item>
@@ -332,9 +349,9 @@
     <string name="eutubephone_failed_said">%1$s could not be fetched. %2$s</string>
     <string name="eutubephone_sign_in">Sign in</string>
     <string name="eutubephone_sign_out">Sign out</string>
-    <string name="eutubephone_sign_out_ask">Sign out of YouTube in eutube? Home and your recommendations go until you sign in again. What this phone keeps of its own stays.</string>
+    <string name="eutubephone_sign_out_ask">Sign out of YouTube in eutube? Your recommendations go until you sign in again. What this phone keeps of its own stays.</string>
     <string name="eutubephone_account">Account</string>
-    <string name="eutubephone_set_account_note">Your YouTube account in eutube, for your Home and recommendations. The same on a TV.</string>
+    <string name="eutubephone_set_account_note">Your YouTube account in eutube, for your recommendations and the people you follow. The same on a TV.</string>
     <string name="eutubephone_signed_out">Signed out</string>
     <string name="eutubephone_signed_in">Signed in</string>
     <string name="eutubephone_signed_in_as">Signed in as %1$s</string>
@@ -352,7 +369,7 @@
     <string name="eutubephone_look_again">Look again</string>
     <string name="eutubephone_less">Less</string>
     <string name="eutubephone_no_wifi">This phone is not on Wi-Fi, so TVs nearby cannot be found. A TV linked before can still be reached.</string>
-    <string name="eutubephone_none_found">No TV answered on this Wi-Fi. Put the phone and the TV on the same Wi-Fi. On the TV, in eutube or SmartTube: Settings › Remote control, and turn on “Show in YouTube cast list (DIAL)”. Then Look again. A TV elsewhere links with a TV code, under More.</string>
+    <string name="eutubephone_none_found">No TV answered on this Wi-Fi. Put the phone and the TV on the same Wi-Fi. The TV has to be on, with eutube opened on it once. SmartTube, or an eutube where it was turned off, needs Settings › Remote control › “Show in YouTube cast list (DIAL)”. Then Look again. A TV elsewhere links with a TV code, under More.</string>
     <string name="eutubephone_none_found_short">No TV answered on this Wi-Fi just now.</string>
     <string name="eutubephone_found_no_answer">the TV did not answer. Is it still on, and on this Wi-Fi?</string>
     <string name="eutubephone_found_not_youtube">that device has no YouTube app to link to.</string>

@@ -121,6 +121,8 @@ class PhoneSignInActivity : Activity() {
         fun say(context: Context, blank: com.eumeter.eutube.phone.core.Blank, place: String): String = when (blank.why) {
             com.eumeter.eutube.phone.core.Why.OFFLINE -> context.getString(R.string.eutubephone_blank_offline)
             com.eumeter.eutube.phone.core.Why.HOME_SIGNED_OUT -> context.getString(R.string.eutubephone_blank_home_signed_out)
+            com.eumeter.eutube.phone.core.Why.FOLLOWS_NOBODY -> context.getString(R.string.eutubephone_blank_follows_nobody)
+            com.eumeter.eutube.phone.core.Why.HISTORY_SIGNED_OUT -> context.getString(R.string.eutubephone_blank_history_signed_out)
             com.eumeter.eutube.phone.core.Why.NOT_VIDEOS -> context.resources.getQuantityString(R.plurals.eutubephone_blank_not_videos, blank.leftOut, blank.leftOut)
             com.eumeter.eutube.phone.core.Why.NOTHING_CAME ->
                 context.getString(if (com.eumeter.eutube.phone.core.Step.SIGN_IN in blank.steps) R.string.eutubephone_blank_nothing_signed_out else R.string.eutubephone_blank_nothing, place)

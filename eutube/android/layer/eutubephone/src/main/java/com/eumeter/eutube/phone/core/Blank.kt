@@ -6,6 +6,10 @@ enum class Why {
     OFFLINE,
     /** Nobody is signed in, and YouTube makes Home from an account: a visitor who has watched nothing is sent none. */
     HOME_SIGNED_OUT,
+    /** Nobody is signed in and no channel is followed in eutube: there is nobody whose videos could be here. */
+    FOLLOWS_NOBODY,
+    /** What was watched is kept with an account, and nobody is signed in. */
+    HISTORY_SIGNED_OUT,
     /** Things came, none of them a video (playlists, channels, mixes): the phone interface opens only videos so far. */
     NOT_VIDEOS,
     /**
@@ -30,10 +34,12 @@ object Blanks {
      * signed-out first run on another section for that reason, and answers an empty section with
      * its sign-in prompt).
      */
-    fun of(section: Section?, signedIn: Boolean, online: Boolean, leftOut: Int): Blank = when {
+    fun of(section: Section?, signedIn: Boolean, online: Boolean, leftOut: Int, follows: Boolean = false): Blank = when {
         !online -> Blank(Why.OFFLINE, listOf(Step.TRY_AGAIN))
         leftOut > 0 -> Blank(Why.NOT_VIDEOS, listOf(Step.TRY_AGAIN), leftOut)
         section == Section.HOME && !signedIn -> Blank(Why.HOME_SIGNED_OUT, listOf(Step.SIGN_IN, Step.TRY_AGAIN))
+        section == Section.HISTORY && !signedIn -> Blank(Why.HISTORY_SIGNED_OUT, listOf(Step.SIGN_IN))
+        (section == Section.FOLLOWING || section == Section.CREATORS) && !signedIn && !follows -> Blank(Why.FOLLOWS_NOBODY, listOf(Step.SIGN_IN))
         section != null && !signedIn -> Blank(Why.NOTHING_CAME, listOf(Step.TRY_AGAIN, Step.SIGN_IN))
         else -> Blank(Why.NOTHING_CAME, listOf(Step.TRY_AGAIN))
     }
