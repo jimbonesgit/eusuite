@@ -811,6 +811,7 @@ internal fun counted(n: Int, one: String, many: String): String = "$n ${if (n ==
  */
 @Composable
 internal fun FillAskDialog(model: LockModel, ask: LockModel.FillAsk) {
+    ask.card?.let { return CardAskDialog(model, ask, it) }
     fun answer(yes: Boolean) { if (model.fillAsk === ask) model.fillAsk = null; ask.answer.complete(yes) }
     var remember by remember(ask) { mutableStateOf(false) }
     val who = if (ask.user.isNotBlank()) " (${ask.user})" else ""
@@ -826,12 +827,12 @@ internal fun FillAskDialog(model: LockModel, ask: LockModel.FillAsk) {
                         ask.elsewhere -> "${ask.from} asks for your login \"${ask.title}\"$who to fill it on ${ask.site}. It is saved for " +
                             "${ask.savedFor.joinToString().ifBlank { "no site" }}, not for that site. If you did not pick it yourself just now, or did not expect to sign in to ${ask.site}, " +
                             "stop: a look-alike page is how passwords get stolen."
-                        else -> "${ask.from} asks for your login \"${ask.title}\"$who on ${ask.site}."
+                        else -> "${ask.from} asks for your ${ask.what} \"${ask.title}\"$who on ${ask.site}."
                     })
                 }
-                if (ask.many) Text("${ask.from} has asked for many different logins in a short time. If that was not you, answer Don't fill and remove it in Settings › ${model.platform.fillName ?: "Filling in"}.",
+                if (ask.many) Text("${ask.from} has asked for many different entries in a short time. If that was not you, answer Don't fill and remove it in Settings › ${model.platform.fillName ?: "Filling in"}.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (ask.shared != null) Text("This login is shared" + (if (ask.shared.isNotEmpty()) " with ${ask.shared}" else "") + ".", style = MaterialTheme.typography.bodySmall,
+                if (ask.shared != null) Text("This ${ask.what} is shared" + (if (ask.shared.isNotEmpty()) " with ${ask.shared}" else "") + ".", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (ask.mayRemember) Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(remember, { remember = it; ask.remember = it })
@@ -841,5 +842,45 @@ internal fun FillAskDialog(model: LockModel, ask: LockModel.FillAsk) {
         },
         confirmButton = { FilledTonalButton(onClick = { answer(false) }) { Label("Don't fill") } },
         dismissButton = { TextButton(onClick = { ask.remember = remember && ask.mayRemember; answer(true) }) { Label("Fill") } },
+    )
+}
+
+/**
+ * A PAYMENT CARD ASKED FOR (docs/EUSAFE.md §14.13): its security code, or a second card. A card belongs to no site,
+ * so only the person can say that it goes there; what a browser says about the page is named here as eusafe was told it.
+ */
+@Composable
+private fun CardAskDialog(model: LockModel, ask: LockModel.FillAsk, card: LockModel.CardAsk) {
+    fun answer(yes: Boolean, withoutCode: Boolean = false) { ask.withoutCode = withoutCode; if (model.fillAsk === ask) model.fillAsk = null; ask.answer.complete(yes) }
+    // an ordinary checkout: Fill is the likely answer. Another card than before: the safe answer is the prominent one.
+    val likely = !card.another
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(if (card.code) "Fill this card with its security code?" else "Fill this card?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(ask.title + (if (card.line.isNotBlank() && card.line != ask.title) " (${card.line})" else ""), style = MaterialTheme.typography.titleMedium)
+                        Text("${ask.from} asks for it on ${ask.site}." + (card.inside?.let { " The boxes are in a part of that page that comes from $it." }.orEmpty()))
+                    }
+                }
+                if (card.another) Text("Another card was already filled since eusafe started. If you did not pick this one just now, answer Don't fill.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (ask.shared != null) Text("This card is shared" + (if (ask.shared.isNotEmpty()) " with ${ask.shared}" else "") + ".", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            if (likely) FilledTonalButton(onClick = { answer(true) }) { Label("Fill") }
+            else FilledTonalButton(onClick = { answer(false) }) { Label("Don't fill") }
+        },
+        dismissButton = {
+            Row {
+                if (card.code) TextButton(onClick = { answer(true, withoutCode = true) }) { Label("Fill without the code") }
+                if (likely) TextButton(onClick = { answer(false) }) { Label("Don't fill") }
+                else TextButton(onClick = { answer(true) }) { Label("Fill") }
+            }
+        },
     )
 }

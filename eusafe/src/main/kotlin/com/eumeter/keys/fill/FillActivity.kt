@@ -118,7 +118,20 @@ class FillActivity : ComponentActivity() {
         val structure = runCatching { intent.getParcelableExtra<android.app.assist.AssistStructure>(AutofillManager.EXTRA_ASSIST_STRUCTURE) }.getOrNull()
         val typedUser = runCatching { structure?.let { st -> users.firstNotNullOfOrNull { FormParser.valueOf(st, it) } } }.getOrNull().orEmpty()
         // The boxes of a card and of an identity on that screen (FormParser; none beside a password box).
-        val cardBoxes = form?.card.orEmpty(); val identityBoxes = form?.identity.orEmpty()
+        // LOOKED AT AGAIN at the pick (docs/EUSAFE.md §14.13): Android hands the screen's structure over with the tap; a box
+        // that is no longer there, in view and what it said it was gets nothing. (Where Android hands over the earlier
+        // look, this changes nothing.)
+        val again = structure?.let { st -> runCatching { FormParser.parse(st) { Browsers.isBrowser(this, it) } }.getOrNull() }
+        fun still(boxes: List<FormBox>, now: Form?) = when {
+            now == null -> boxes
+            // (the tap on the suggestion may have taken the focus away: then the boxes are looked at one by one)
+            !now.focused -> boxes.filter { now.inView[it.id] == it.name }
+            now.formPlace != form?.formPlace -> emptyList()
+            else -> (now.card + now.identity).let { there -> boxes.filter { b -> there.any { it.id == b.id && it.name == b.name } } }
+        }
+        val cardBoxes = still(form?.card.orEmpty(), again); val identityBoxes = still(form?.identity.orEmpty(), again)
+        val formsGone = form != null && form.hasForms && cardBoxes.isEmpty() && identityBoxes.isEmpty() && passwords.isEmpty() && users.isEmpty()
+        if (formsGone) { android.widget.Toast.makeText(this, "That screen changed. Tap the box again to fill.", android.widget.Toast.LENGTH_LONG).show(); finish(); return }
 
         // eusafe's theme choice (dark unless chosen otherwise), as in the app itself
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
@@ -140,7 +153,7 @@ class FillActivity : ComponentActivity() {
                                 if (save?.typed != null) FormSaveScreen(model, save, save.typed, onDone = ::finish)
                                 else if (save != null) SaveScreen(model, save, saveEdits, onDone = ::finish)
                                 else if (passwords.isEmpty() && (cardBoxes.isNotEmpty() || identityBoxes.isNotEmpty()))
-                                    FormPickScreen(model, domain, pkg, cards = cardBoxes.isNotEmpty(), identities = identityBoxes.isNotEmpty(),
+                                    FormPickScreen(model, domain, pkg, cardBoxes, identityBoxes, form?.formPlace, form?.formInside, unproven,
                                         onFill = { e -> fillForm(e, if (e.kind == Forms.CARD) cardBoxes else identityBoxes, structure) }, onCancel = ::finish)
                                 else {
                                     val into = fresh.ifEmpty { passwords }
@@ -201,7 +214,7 @@ class FillActivity : ComponentActivity() {
             val value = if (box.list) {
                 val options = structure?.let { FormParser.optionsOf(it, box.id) }.orEmpty()
                 FormRules.option(v, options)?.let { AutofillValue.forList(it) }
-            } else FormRules.text(v, box.max.takeIf { it > 0 })?.let { AutofillValue.forText(it) }
+            } else FormRules.text(v, box.max.takeIf { it > 0 }, box.lines)?.let { AutofillValue.forText(it) }
             if (value != null) { @Suppress("DEPRECATION") b.setValue(box.id, value, shown); any = true }
         }
         if (any) setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build()))
@@ -392,32 +405,56 @@ private fun words(names: Collection<String>): String {
     return if (l.size <= 1) l.joinToString() else l.dropLast(1).joinToString(", ") + " and " + l.last()
 }
 
+/** One card or identity in a list: its title, one telling line (a card: its kind and last four figures; an identity: its city) and, where it is shared, with whom. */
+@Composable
+private fun FormRow(h: EntryHistory, vault: com.eumeter.keys.core.VaultState, onClick: () -> Unit) {
+    val shared = if (h.share != null) "shared" + vault.sharedWithWords(h).let { if (it.isNotEmpty()) " with $it" else "" } else null
+    val line = listOfNotNull(Forms.line(h.current).takeIf { it.isNotBlank() }, shared).joinToString(" · ")
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+        .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Text(h.current.title.ifBlank { "(untitled)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /**
- * Pick a card or an identity for the screen that asked. Each is named by its
- * title and one telling line (a card: its kind and last four figures; an
- * identity: its city); nothing more of it is shown here.
+ * Pick a card or an identity for the screen that asked. WHAT WOULD BE FILLED
+ * is said before the pick, and WHERE: the page or frame the boxes are of, as
+ * the app says it ([place]; a claim where eusafe does not know the browser,
+ * or the app is none), and the page around it where that is another site
+ * ([inside]), which is asked about before anything goes in (docs/EUSAFE.md §14.13).
  */
 @Composable
-private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, cards: Boolean, identities: Boolean, onFill: (EntryVersion) -> Unit, onCancel: () -> Unit) {
-    val where = Matching.label(domain, pkg)
+private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, cards: List<FormBox>, identities: List<FormBox>, place: String?, inside: String?, unproven: Boolean,
+                           onFill: (EntryVersion) -> Unit, onCancel: () -> Unit) {
+    val claimed = place?.let { com.eumeter.keys.core.Import.hostOf(it) }
+    // a page is named as the place only from a browser eusafe believes; otherwise the app is, and the page is its claim
+    val where = if (domain != null && claimed != null) claimed else Matching.label(null, pkg)
+    var framed by remember { mutableStateOf<EntryVersion?>(null) }
     Page("Fill $where", onBack = onCancel) {
-        for ((kind, wanted, none) in listOf(Triple(Forms.CARD, cards, "No payment card in eusafe yet."), Triple(Forms.IDENTITY, identities, "No identity in eusafe yet."))) {
-            if (!wanted) continue
+        if (inside != null) Warning("These boxes are in a part of the page that ${if (domain != null) "belongs to" else "says it belongs to"} ${claimed ?: where}. The page around it is $inside.")
+        if (domain == null && claimed != null) Hint((if (unproven) "eusafe does not know this browser by its signature, so it cannot be sure which page asks. " else "") + "This app says the page is $claimed.")
+        else if (unproven) Hint("eusafe does not know this browser by its signature, and it does not say which page asks.")
+        for ((kind, boxes, none) in listOf(Triple(Forms.CARD, cards, "No payment card in eusafe yet."), Triple(Forms.IDENTITY, identities, "No identity in eusafe yet."))) {
+            if (boxes.isEmpty()) continue
             val list = remember(model.vault, kind) { model.byUse(Forms.offered(model.vault, kind)) }
             Section(if (kind == Forms.CARD) "Payment cards" else "Identities")
+            Text("Fills the ${words(boxes.map { it.name })}.", style = MaterialTheme.typography.bodyMedium)
             if (list.isEmpty()) Hint("$none Add one in eusafe, or fill the form by hand: Android then offers to save it here.")
-            list.forEach { h ->
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
-                    .clickable { onFill(h.current) }.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Text(h.current.title.ifBlank { "(untitled)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Forms.line(h.current).takeIf { it.isNotBlank() }?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+            list.forEach { h -> FormRow(h, model.vault) { if (inside != null) framed = h.current else onFill(h.current) } }
         }
         Hint("Only the boxes in view on that screen are filled. If you didn't expect $where to ask for this, stop.")
         TextButton(onClick = onCancel) { Label("Cancel") }
+    }
+    framed?.let { e ->
+        AlertDialog(
+            onDismissRequest = { framed = null },
+            title = { Text("Fill into this part of the page?") },
+            text = { Text("The boxes belong to ${claimed ?: where}, shown inside a page of $inside. Shops often take payment this way, through a payment firm's own form; a page can also dress up its own. " +
+                "If you did not expect ${claimed ?: where} here, stop.") },
+            confirmButton = { FilledTonalButton(onClick = { framed = null }) { Label("Don't fill") } },
+            dismissButton = { TextButton(onClick = { framed = null; onFill(e) }) { Label("Fill") } },
+        )
     }
 }
 
@@ -425,7 +462,9 @@ private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, cards
  * Android's "Save to eusafe?" for a card or an address typed into a form:
  * what would be kept, said in words; a card's security code only if the box
  * here is ticked (it starts unticked). Update where eusafe holds that card,
- * or that person, with something different.
+ * or that person, with something different: each change is shown, from what to
+ * what. An entry SHARED with other people is said as that, and the first
+ * answer keeps what was typed the person's own (docs/EUSAFE.md §14.13).
  */
 @Composable
 private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.Typed, onDone: () -> Unit) {
@@ -436,9 +475,14 @@ private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.
     val plain = remember(t) { t.values - "cc-csc" }
     val check = remember(model.vault) { Forms.check(model.vault, t.kind, plain) }
     val update = check as? Forms.Check.Update
-    val send = { into: String?, fresh: Boolean ->
+    val shared = check as? Forms.Check.Shared
+    val read = remember(t) { Forms.read(t.kind, plain).orEmpty() }
+    val send = { into: String?, intoShared: String?, fresh: Boolean ->
         val withCode = card && keepCode && code.isNotEmpty()
-        model.change(then = onDone) { s -> Forms.save(s, t.kind, if (withCode) t.values else plain, into, fresh, withCode) }
+        model.change(then = onDone) { s ->
+            // (an entry that went, or was shared, since this sheet was drawn takes nothing: said, never passed over)
+            if (Forms.save(s, t.kind, if (withCode) t.values else plain, into, fresh, withCode, intoShared) == Forms.Saved.NOTHING) error("that entry changed meanwhile")
+        }
     }
     Page(when {
         update != null && card -> "Update the card?"
@@ -450,13 +494,23 @@ private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.
             is Forms.Check.Known -> Hint("eusafe already holds this: \"${check.entry.current.title.ifBlank { "(untitled)" }}\".")
             Forms.Check.Nothing -> Hint("There is too little here to keep.")
             else -> {
-                Hint(if (update != null) "\"${update.entry.current.title.ifBlank { "(untitled)" }}\" would change: ${update.changes.joinToString()}. What it held stays in its history."
+                Hint(if (update != null) "\"${update.entry.current.title.ifBlank { "(untitled)" }}\" would change as below. What it held stays in its history."
                     else "Typed into $where.")
+                if (shared != null) {
+                    val whom = model.vault.sharedWithWords(shared.entry)
+                    Warning("\"${shared.entry.current.title.ifBlank { "(untitled)" }}\" in eusafe is ${if (card) "this card" else "this person"}, and it is shared" + (if (whom.isNotEmpty()) " with $whom" else "") +
+                        ". Saved as your own, what you typed stays yours. Updating the shared one gives it to " + whom.ifEmpty { "everyone it is shared with" } + ".")
+                }
                 // what the person typed, theirs to read and copy (the sheet is kept out of screenshots)
                 androidx.compose.foundation.text.selection.SelectionContainer {
                     Column {
                         if (card) Text(Forms.cardLine(plain["cc-number"].orEmpty()), style = MaterialTheme.typography.titleMedium)
-                        for ((name, value) in plain) if (name != "cc-number") Text(value, style = MaterialTheme.typography.bodyMedium)
+                        val changes = update?.changes ?: shared?.changes
+                        val held = (update?.entry ?: shared?.entry)?.current
+                        if (changes != null && held != null) for (n in changes) {
+                            val was = held.field(n)
+                            Text("$n: " + (if (was.isNotBlank()) "$was → " else "") + read[n].orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                        } else for ((name, value) in plain) if (name != "cc-number") Text(value, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 Hint("Kept: ${words(plain.keys)}.")
@@ -464,10 +518,21 @@ private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.
                     Checkbox(keepCode, { keepCode = it }); Text("Keep its security code too")
                 }
                 if (model.readOnly) Warning("This vault was written by a newer eusafe; update eusafe to save here.")
-                if (update != null) {
-                    FilledTonalButton(onClick = { send(update.entry.uid, false) }, enabled = !model.busy && !model.readOnly, modifier = Modifier.fillMaxWidth()) { Label("Update") }
-                    if (!card) FilledTonalButton(onClick = { send(null, true) }, enabled = !model.busy && !model.readOnly, modifier = Modifier.fillMaxWidth()) { Label("Save as new") }
-                } else FilledTonalButton(onClick = { send(null, false) }, enabled = !model.busy && !model.readOnly, modifier = Modifier.fillMaxWidth()) { Label("Save") }
+                val can = !model.busy && !model.readOnly
+                val fresh: @Composable (String) -> Unit = { words -> FilledTonalButton(onClick = { send(null, null, true) }, enabled = can, modifier = Modifier.fillMaxWidth()) { Label(words) } }
+                when {
+                    shared != null -> {
+                        fresh("Save as my own")
+                        TextButton(onClick = { send(null, shared.entry.uid, false) }, enabled = can) { Label("Update the shared one") }
+                    }
+                    update != null -> {
+                        // another street or postcode is as likely a second address: then "Save as new" comes first
+                        if (!card && update.moved) fresh("Save as new")
+                        FilledTonalButton(onClick = { send(update.entry.uid, null, false) }, enabled = can, modifier = Modifier.fillMaxWidth()) { Label("Update") }
+                        if (!card && !update.moved) fresh("Save as new")
+                    }
+                    else -> FilledTonalButton(onClick = { send(null, null, false) }, enabled = can, modifier = Modifier.fillMaxWidth()) { Label("Save") }
+                }
             }
         }
         TextButton(onClick = onDone) { Label(if (check is Forms.Check.Known || check == Forms.Check.Nothing) "Close" else "Not now") }

@@ -268,6 +268,45 @@ class FreshReaderTest {
         assertEquals("Ada's own name for herself is hers", "Ada", a.s.myName)
     }
 
+    // ---- cards and identities (§14.13) ---------------------------------------------------------------
+
+    private fun card(n: String, exp: String, code: String = "") = EntryDraft(kind = Kinds.CARD, title = "Card", fields = listOf(
+        EntryVersion.Field(Forms.HOLDER, "Ada Dyke", false), EntryVersion.Field(Kinds.CARD_NUMBER, n, true), EntryVersion.Field(Kinds.EXPIRES, exp, false), EntryVersion.Field(Forms.CSC, code, true)))
+
+    @Test fun whatIsTypedOnAPageNeverGoesIntoASharedCardOrIdentityUnlessThatIsSaid() {
+        val t = Two(); val s = t.a.s
+        val typed = mapOf("cc-number" to "4111111111111111", "cc-exp" to "04/34", "cc-name" to "Ada Dyke", "cc-csc" to "123")
+        // only a card she shares with Ben has this number: that is said, it is not "update" like any other
+        val shared = s.moveToShare(s.save(null, card("4111 1111 1111 1111", "04/31")), t.cid); t.a.sync()
+        val c = Forms.check(s.state, Forms.CARD, typed) as Forms.Check.Shared
+        assertEquals(shared, c.entry.uid); assertEquals(listOf(Kinds.EXPIRES), c.changes)
+        assertTrue(s.state.sharedWithWords(c.entry), "Ben" in s.state.sharedWithWords(c.entry))
+        // naming it the ordinary way is refused, and so is naming an own one the shared way
+        assertEquals(Forms.Saved.NOTHING, Forms.save(s, Forms.CARD, typed, into = shared, code = true))
+        assertEquals("", s.state.entry(shared)!!.current.field(Forms.CSC))
+        // "save" makes one of her own
+        assertEquals(Forms.Saved.ADDED, Forms.save(s, Forms.CARD, typed, code = true))
+        val own = s.state.kept.single { it.current.kind == Kinds.CARD && it.share == null }
+        assertEquals("04/34", own.current.field(Kinds.EXPIRES)); assertEquals("04/31", s.state.entry(shared)!!.current.field(Kinds.EXPIRES))
+        assertEquals(Forms.Saved.NOTHING, Forms.save(s, Forms.CARD, typed + ("cc-exp" to "05/35"), intoShared = own.uid))
+        // her own wins from now on, whatever the shared one says
+        assertEquals(own.uid, (Forms.check(s.state, Forms.CARD, typed + ("cc-exp" to "05/35")) as Forms.Check.Update).entry.uid)
+        assertEquals(own.uid, (Forms.check(s.state, Forms.CARD, typed + ("cc-exp" to "04/31")) as Forms.Check.Update).entry.uid)
+        // said knowingly, it goes there
+        assertEquals(Forms.Saved.UPDATED, Forms.save(s, Forms.CARD, typed, intoShared = shared))
+        assertEquals("04/34", s.state.entry(shared)!!.current.field(Kinds.EXPIRES)); assertEquals("", s.state.entry(shared)!!.current.field(Forms.CSC))
+    }
+
+    @Test fun aSharedIdentityOfHerNameIsNotUpdatedWithHerPhone() {
+        val t = Two(); val s = t.a.s
+        val uid = s.moveToShare(s.save(null, EntryDraft(kind = Kinds.IDENTITY, title = "Us", fields = listOf(EntryVersion.Field("First names", "Ada", false), EntryVersion.Field("Last name", "Dyke", false), EntryVersion.Field("Address line 1", "12 Long Lane", false)))), t.cid); t.a.sync()
+        val typed = mapOf("name" to "Ada Dyke", "address-line1" to "12 Long Lane", "tel" to "+353 86 000 0000")
+        assertTrue(Forms.check(s.state, Forms.IDENTITY, typed) is Forms.Check.Shared)
+        assertEquals(Forms.Saved.ADDED, Forms.save(s, Forms.IDENTITY, typed))
+        assertEquals("", s.state.entry(uid)!!.current.field("Phone"))
+        assertTrue(Forms.check(s.state, Forms.IDENTITY, typed + ("tel" to "+353 86 111 1111")).let { it is Forms.Check.Update && it.entry.share == null })
+    }
+
     @Test fun herOwnExportBroughtBackIntoHerOwnVaultChangesNothingOfWhoIsChecked() {
         val a = Dev(ADA); a.s.setMyName("Ada")
         val ben = person(BEN, "Ben")

@@ -402,6 +402,17 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
         }
     }
 
+    /**
+     * eusafe locked: its own copied secret goes now, where Android lets it see that the clipboard still holds it (its
+     * window in front). Locked from the background nothing is known, and the person may be pasting: the timer does it.
+     */
+    override fun clearCopied() {
+        runCatching {
+            val cm = ctx.getSystemService(ClipboardManager::class.java)
+            if (cm.primaryClipDescription?.label == CLIP_LABEL) { cm.clearPrimaryClip(); handler.removeCallbacks(clearClip) }
+        }
+    }
+
     override fun copy(text: String, sensitive: Boolean, clearSeconds: Int) {
         val cm = ctx.getSystemService(ClipboardManager::class.java)
         val clip = ClipData.newPlainText(if (sensitive) CLIP_LABEL else "text", text)

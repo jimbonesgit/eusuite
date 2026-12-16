@@ -28,7 +28,7 @@ import com.eumeter.keys.core.Forms
  *
  * Identities and cards (2026-12-15, docs/EUSAFE.md §14.7) go the same way: a
  * screen with boxes that SAY they are an address's or a card's (and no
- * password box) gets the same one suggestion; the pick is behind the unlock;
+ * password box, but for a person who is in a card's box) gets the same one suggestion; the pick is behind the unlock;
  * a typed card or address is offered through Android's own save question.
  */
 class FillService : AutofillService() {
@@ -61,7 +61,7 @@ class FillService : AutofillService() {
             // Android asks "Save to eusafe?" only when the box named here was filled in by the person: the card's number,
             // or the address's first line (its postcode where there is no such box). Everything else comes along if typed.
             val number = form.card.filter { it.name == "cc-number" }.map { it.id }
-            val street = listOf("street-address", "address-line1", "postal-code").firstNotNullOfOrNull { n -> form.identity.firstOrNull { it.name == n }?.id }
+            val street = listOf("street-address", "address-line1", "address-streetname", "postal-code").firstNotNullOfOrNull { n -> form.identity.firstOrNull { it.name == n }?.id }
             val (type, needed) = when {
                 number.isNotEmpty() -> SaveInfo.SAVE_DATA_TYPE_CREDIT_CARD to listOf(number.first())
                 street != null -> SaveInfo.SAVE_DATA_TYPE_ADDRESS to listOf(street)
@@ -95,6 +95,7 @@ class FillService : AutofillService() {
         if (password.isEmpty() && typed == null) return callback.onFailure(null)
         // Kept in memory in this process only — never put in an intent the system holds.
         val token = SaveStash.put(SaveStash.Pending(form.webDomain, form.packageName, user, password, typed))
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ SaveStash.purge() }, SaveStash.KEPT_MS + 1_000)
         val intent = Intent(this, FillActivity::class.java)
             .putExtra(FillActivity.EXTRA_MODE, FillActivity.MODE_SAVE)
             .putExtra(FillActivity.EXTRA_SAVE_TOKEN, token)
@@ -130,8 +131,9 @@ object FillStash {
     @Synchronized fun get(token: Int): Form? = kept[token]?.takeIf { System.currentTimeMillis() - it.at <= 10 * 60_000 }?.form
 }
 
-/** A login waiting to be saved until the person unlocks; lives only in memory, briefly. */
+/** A login, a card or an address waiting to be saved until the sheet opens, which is at once: kept two minutes at the most, in memory only. */
 object SaveStash {
+    const val KEPT_MS = 2 * 60_000L
     /** A card or an address typed into a form, by field name ([Forms]); a card's security code among them until the person says whether to keep it. */
     class Typed(val kind: String, val values: Map<String, String>)
 
@@ -143,11 +145,14 @@ object SaveStash {
     private var next = 1
 
     @Synchronized fun put(p: Pending): Int {
-        pending.entries.removeAll { System.currentTimeMillis() - it.value.at > 10 * 60_000 }
+        purge()
         val token = next++
         pending[token] = p
         return token
     }
 
-    @Synchronized fun take(token: Int): Pending? = pending.remove(token)
+    /** What is past its time goes, also when nothing new comes (a timer of the service's calls this). */
+    @Synchronized fun purge(now: Long = System.currentTimeMillis()) { pending.entries.removeAll { now - it.value.at >= KEPT_MS } }
+
+    @Synchronized fun take(token: Int): Pending? { purge(); return pending.remove(token) }
 }

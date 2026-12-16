@@ -63,14 +63,21 @@ class EubrowserEndToEndTest {
         bridge.update { it.copy(enabled = true, clients = listOf(BridgeSettings.Client("eubrowser", hash, 0))) }
         bridge.start()
 
+        // The person at eusafe's own window: a card's security code is asked about there, and only there (docs/EUSAFE.md §14.13).
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val person = kotlin.concurrent.thread(isDaemon = true) {
+            try { while (true) { model.fillAsk?.let { asked += it.what; it.answer.complete(true) }; Thread.sleep(50) } } catch (_: InterruptedException) {}
+        }
         val port = ServerSocket(0).use { it.localPort }
         val proc = ProcessBuilder("python3", "-I", harness.path, "--runtime", runtime.path, "--port", port.toString())
             .redirectErrorStream(true).start()
         val out = proc.inputStream.bufferedReader().readText()
         val code = proc.waitFor()
         println(out)
+        person.interrupt()
         bridge.stop()
         assertEquals(out, 0, code)
+        assertEquals("only the card's code was asked about, and it was", setOf("card"), asked.toSet())
         // The save bar's Save reached the real vault: the password changed, the old one is history.
         waitFor("updated") { model.vault.live.first { it.current.title == "Test site" }.current.password == "changed-pw" }
         assertEquals(listOf("pw-123", "changed-pw"), model.vault.live.first { it.current.title == "Test site" }.versions.map { it.password })

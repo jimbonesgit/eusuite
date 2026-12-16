@@ -79,26 +79,51 @@ object Classifier {
  * A box is one only if the app or the page SAYS so: an Android autofill hint
  * ("postalAddress", "creditCardNumber", …) or a web autocomplete token
  * ("street-address", "cc-number", …), read by eusafe-core's [Forms.nameOf].
- * Nothing is guessed from a label here.
+ * Nothing is guessed from a label here but ONE thing (2026-12-15, §14.13): a
+ * box that hides what is typed and whose words mean a card's security code is
+ * that ([codeByWords]). Taken for a password it turned a checkout into a
+ * sign-in: the code was saved as a password, and a site's password went into it.
  */
 object FormRules {
     /**
      * One box. [origin]: the web page or frame it sits in, as the browser
      * says it (null in an app's own screen). [https]: that frame and every
      * frame around it are https. [seen]: Android calls it visible and it has
-     * a size. [login]: the login rules already took it as a username.
+     * a size. [login]: the login rules already took it as a username. [name]: null for any other box of the screen,
+     * which is here because the person may be IN it: where they are decides the place, whatever box that is.
+     * [top]: the page that frame sits in (the outermost).
      */
-    class Box(val name: String, val origin: String?, val https: Boolean, val focused: Boolean, val seen: Boolean, val login: Boolean = false)
+    class Box(val name: String?, val origin: String?, val https: Boolean, val focused: Boolean, val seen: Boolean, val login: Boolean = false, val top: String? = origin)
 
-    /** Positions in the list given to [pick]. */
-    class Picked(val identity: List<Int>, val card: List<Int>) {
+    /**
+     * Positions in the list given to [pick]. [place]: the page or frame they are of, as the app says it (scheme and
+     * host; null in an app's own screen). [inside]: the host of the page around it, when that is another site.
+     */
+    class Picked(val identity: List<Int>, val card: List<Int>, val place: String? = null, val inside: String? = null) {
         val isEmpty get() = identity.isEmpty() && card.isEmpty()
     }
 
-    fun name(hints: List<String>, autocomplete: String?): String? =
-        hints.firstNotNullOfOrNull { Forms.nameOf(it) } ?: autocomplete?.takeIf { it.isNotBlank() }?.let { Forms.nameOf(it) }
+    /**
+     * What a box says it is. THE PAGE'S OWN autocomplete COMES FIRST (2026-12-15, docs/EUSAFE.md §14.13): the browsers'
+     * hints are made from it or, where it says nothing they know, from the box's type, and a type is no word for what
+     * the box takes: GeckoView calls every type="tel" box a phone's, card numbers among them. So a page that says
+     * cc-number is believed over the hint "phone", and one that says one-time-code or username is not an identity's
+     * box at all. Without a word of the page's, a "phone" hint on a box whose words speak of a card says nothing.
+     */
+    fun name(hints: List<String>, autocomplete: String?, words: String = ""): String? {
+        val said = autocomplete?.trim()?.lowercase()?.split(Regex("\\s+"))?.lastOrNull()?.takeIf { it.isNotEmpty() && it != "on" && it != "off" }
+        if (said != null) return Forms.nameOf(autocomplete)
+        val hinted = hints.firstNotNullOfOrNull { Forms.nameOf(it) }
+        return if (hinted == "tel" && Regex("card|cc.?(num|no)|cvv|cvc|csc|expir|\\bpin\\b|code").containsMatchIn(words.lowercase())) null else hinted
+    }
 
-    private val ADDRESS = setOf("street-address", "address-line1", "address-line2", "address-level2", "address-level1", "postal-code")
+    private val CODE = Regex("(^|[^a-z]|card|credit|cc)(cvv2?|cvc2?|cvn|csc)([^a-z]|$)|card.?(verification|security)")
+    private val CODE_BESIDE = Regex("security.?(code|number)|verification.?(code|number|value)|pr(ü|ue?)f(nummer|ziffer)|kartenpr|cryptogram")
+
+    /** A box that hides what is typed, by its words: a card's security code. [beside]: the same page or frame has boxes for a card's number and its expiry, so weaker words are enough. */
+    fun codeByWords(words: String, beside: Boolean): Boolean = words.lowercase().let { CODE.containsMatchIn(it) || (beside && CODE_BESIDE.containsMatchIn(it)) }
+
+    private val ADDRESS = setOf("street-address", "address-line1", "address-line2", "address-line3", "address-streetname", "address-housenumber", "address-level2", "address-level1", "postal-code")
 
     /**
      * Which boxes eusafe would fill.
@@ -106,30 +131,45 @@ object FormRules {
      *  - only the page or frame the person is in: the one holding the focused
      *    box. With no focused box among them and more than one page or frame,
      *    none (which frame is meant cannot be told);
-     *  - a card, in a browser, only where the frame and all around it are
-     *    https; a browser that does not say is taken as not https;
+     *  - a card only where the frame and all around it are https, WHEREVER
+     *    there is a page: in a browser, in what calls itself one ([named]:
+     *    eusafe need not believe it to see that the page is not https), and in
+     *    any app that shows a page inside itself. One that does not say is
+     *    taken as not https;
      *  - an identity only where the screen asks for more than an email: two
      *    different things of an identity, or a part of an address. A lone
      *    email box stays what it was, a login's username.
      */
-    fun pick(boxes: List<Box>, browser: Boolean): Picked {
+    fun pick(boxes: List<Box>, browser: Boolean, named: Boolean = false): Picked {
         var at = boxes.indices.filter { boxes[it].seen }
         val focus = at.firstOrNull { boxes[it].focused }
-        val origins = at.map { boxes[it].origin }.distinct()
+        // (the person is in a box that is not in view: which place is meant cannot be told)
+        if (focus == null && boxes.any { it.focused }) return Picked(emptyList(), emptyList())
+        val origins = at.filter { boxes[it].name != null }.map { boxes[it].origin }.distinct()
         at = when {
             focus != null -> at.filter { boxes[it].origin == boxes[focus].origin }
             origins.size > 1 -> emptyList()
             else -> at
         }
-        val card = at.filter { Forms.kindOf(boxes[it].name) == Forms.CARD && (!browser || boxes[it].https) }
-        val ident = at.filter { Forms.kindOf(boxes[it].name) == Forms.IDENTITY }
+        fun kind(i: Int) = boxes[i].name?.let { Forms.kindOf(it) }
+        val card = at.filter { kind(it) == Forms.CARD && (if (browser || named || boxes[it].origin != null) boxes[it].https else true) }
+        val ident = at.filter { kind(it) == Forms.IDENTITY }
         val telling = ident.filter { !boxes[it].login && boxes[it].name != "email" }.map { boxes[it].name }.distinct()
         val identity = if (telling.size >= 2 || telling.any { it in ADDRESS }) ident else emptyList()
-        return Picked(identity, card)
+        val place = (card + identity).firstOrNull()?.let { boxes[it] }
+        return Picked(identity, card, place?.origin, LoginRules.around(place?.origin, place?.top))
     }
 
-    /** The shape of [v] a text box of at most [max] characters takes (null = any length): the first that fits, never a cut one. */
-    fun text(v: Forms.Value, max: Int?): String? = (listOf(v.value) + v.forms).firstOrNull { it.isNotEmpty() && (max == null || max <= 0 || it.length <= max) }
+    /**
+     * The shape of [v] a text box of at most [max] characters takes (null = any length): the first that fits, never a
+     * cut one. A box of one line ([lines] false) gets no line break: two street lines go in as one, with a comma
+     * between (they used to run together).
+     */
+    fun text(v: Forms.Value, max: Int?, lines: Boolean = false): String? {
+        val all = listOf(v.value) + v.forms
+        val fit = if (lines) all else all.filter { '\n' !in it }.ifEmpty { all.map { it.replace(Regex("\\s*\\n\\s*"), ", ") } }
+        return fit.firstOrNull { it.isNotEmpty() && (max == null || max <= 0 || it.length <= max) }
+    }
 
     /** Which of a list's [options] says [v] (a month as "04" or "April", a country by code or name), or null: nothing is chosen by guess. */
     fun option(v: Forms.Value, options: List<String>): Int? {
@@ -159,8 +199,9 @@ object LoginRules {
     /**
      * One text box, in the order of the view tree. [origin]: the page or frame it sits in, scheme and host, as
      * the browser says it (null in an app's own screen). [top]: the page that frame is in (the outermost).
+     * [other]: a card's box, or a list: it says where the person is and is never a login's (docs/EUSAFE.md §14.13).
      */
-    class Box(val role: Classifier.Role?, val origin: String?, val top: String?, val focused: Boolean, val pw: Classifier.Pw = Classifier.Pw(null, ""))
+    class Box(val role: Classifier.Role?, val origin: String?, val top: String?, val focused: Boolean, val pw: Classifier.Pw = Classifier.Pw(null, ""), val other: Boolean = false)
 
     /** Positions in the list given to [pick]. [site]: the page or frame the boxes are of; [inside]: the host of the page around it, when that is another site. */
     class Picked(val usernames: List<Int>, val passwords: List<Int>, val fresh: List<Int>, val site: String?, val inside: String?)
@@ -179,11 +220,13 @@ object LoginRules {
         val fresh = Classifier.fresh(pws.map { boxes[it].pw }).map { pws[it] }
         var usernames = here.filter { boxes[it].role == Classifier.Role.USERNAME }
         // A password box with no recognised username: the text box just before it, in the same place, is the username.
-        if (usernames.isEmpty() && pws.isNotEmpty()) here.lastOrNull { it < pws.first() && boxes[it].role == null }?.let { usernames = listOf(it) }
+        if (usernames.isEmpty() && pws.isNotEmpty()) here.lastOrNull { it < pws.first() && boxes[it].role == null && !boxes[it].other }?.let { usernames = listOf(it) }
         val top = if (browser) here.firstNotNullOfOrNull { boxes[it].top } else null
-        val inside = if (at != null && top != null && top != at && !oneSite(at, top)) com.eumeter.keys.core.Import.hostOf(top) else null
-        return Picked(usernames, pws, fresh, at, inside)
+        return Picked(usernames, pws, fresh, at, around(at, top))
     }
+
+    /** The host of the page [top] around the frame [at], when that is another site; null when it is the same one, or there is none. */
+    fun around(at: String?, top: String?): String? = if (at != null && top != null && top != at && !oneSite(at, top)) com.eumeter.keys.core.Import.hostOf(top) else null
 
     /** Two addresses of one registrable domain (login.bank.com in a page of bank.com), by the list eusafe carries. */
     private fun oneSite(a: String, b: String): Boolean {
@@ -194,8 +237,60 @@ object LoginRules {
     }
 }
 
-/** A box of an identity or a card that eusafe may fill: its field name ([Forms]), how much text it takes, whether it is a list. */
-class FormBox(val id: AutofillId, val name: String, val max: Int, val list: Boolean)
+/**
+ * WHAT A SCREEN IS, decided once over ALL its boxes, on plain values (2026-12-15, docs/EUSAFE.md §14.13). Two rules used
+ * to look each at its own boxes, so the sheet could name the page one of them meant and fill the frame the other did.
+ *  - A CARD'S BOX FIRST: one that says cc-…, or hides what is typed and has a security code's words
+ *    ([FormRules.codeByWords]), is never a username's nor a password's.
+ *  - ONE PLACE: the page or frame of the box the person is in, whatever box that is, for logins and forms alike.
+ *  - In that place a login's boxes come first where there is a password box (a sign-in, a sign-up), but for a person
+ *    who is in a card's box: a checkout that also offers an account is a checkout there.
+ */
+object ScreenRules {
+    /** One box as Android gives it. [text]: it takes text (else it is a list). [seen]: as [FormRules.Box]. */
+    class Raw(val hints: List<String>, val autocomplete: String?, val htmlType: String?, val inputType: Int, val words: String, val text: Boolean,
+        val origin: String?, val top: String?, val https: Boolean, val focused: Boolean, val seen: Boolean, val visible: Boolean = true)
+
+    class Picked(val login: LoginRules.Picked, val forms: FormRules.Picked, val names: List<String?>)
+
+    /** The box hides what is typed, as a password's does: by the page's type, or Android's (a text's or a number's password variation). */
+    private fun hides(r: Raw): Boolean {
+        val kind = r.inputType and 0x0f; val variation = r.inputType and 0xff0
+        return r.htmlType.equals("password", true) || (kind == 0x01 && variation in setOf(0x80, 0x90, 0xe0)) || (kind == 0x02 && variation == 0x10)
+    }
+
+    fun names(boxes: List<Raw>): List<String?> {
+        val said = boxes.map { FormRules.name(it.hints, it.autocomplete, it.words) }
+        return boxes.mapIndexed { i, b ->
+            // (a box that says it is a password, new or current, is one whatever its words)
+            val password = Classifier.saysNew(b.hints, b.autocomplete) != null
+            if (said[i] != null || !b.text || !hides(b) || password) return@mapIndexed said[i]
+            val near = boxes.indices.filter { boxes[it].origin == b.origin }.mapNotNull { said[it] }
+            if (FormRules.codeByWords(b.words, beside = "cc-number" in near && near.any { it.startsWith("cc-exp") })) "cc-csc" else null
+        }
+    }
+
+    fun pick(boxes: List<Raw>, browser: Boolean, named: Boolean): Picked {
+        val names = names(boxes)
+        fun card(i: Int) = names[i]?.startsWith("cc-") == true
+        val forms = FormRules.pick(boxes.mapIndexed { i, b -> FormRules.Box(names[i], b.origin, b.https, b.focused, b.seen, top = b.top) }, browser, named)
+        val login = LoginRules.pick(boxes.mapIndexed { i, b ->
+            val other = !b.text || !b.visible || card(i)
+            LoginRules.Box(if (other) null else Classifier.classify(b.hints, b.inputType, b.words, b.htmlType, b.autocomplete), b.origin, b.top, b.focused,
+                Classifier.Pw(Classifier.saysNew(b.hints, b.autocomplete), b.words), other)
+        }, browser)
+        val inCard = boxes.indices.any { boxes[it].focused && card(it) } && forms.card.isNotEmpty()
+        val none = FormRules.Picked(emptyList(), emptyList())
+        return when {
+            login.passwords.isEmpty() -> Picked(login, forms, names)
+            inCard -> Picked(LoginRules.Picked(emptyList(), emptyList(), emptyList(), login.site, login.inside), FormRules.Picked(emptyList(), forms.card, forms.place, forms.inside), names)
+            else -> Picked(login, none, names)
+        }
+    }
+}
+
+/** A box of an identity or a card that eusafe may fill: its field name ([Forms]), how much text it takes, whether it is a list, whether it takes several lines. */
+class FormBox(val id: AutofillId, val name: String, val max: Int, val list: Boolean, val lines: Boolean = false)
 
 class Form(
     val usernames: List<AutofillId>,
@@ -213,6 +308,12 @@ class Form(
     val inside: String? = null,
     /** The app is a browser by its name, but not one eusafe knows by its signing certificate ([Browsers]): the page it names is not believed. */
     val unproven: Boolean = false,
+    /** The identity's and card's boxes are of THIS page or frame, as the app says it (scheme and host), and the page around it is [formInside]'s when that is another site. Believed only where [webDomain] is. */
+    val formPlace: String? = null,
+    val formInside: String? = null,
+    /** Every box in view that says what it takes, and whether the person is in any box: for the second look at the pick ([FillActivity]). */
+    val inView: Map<AutofillId, String> = emptyMap(),
+    val focused: Boolean = true,
 ) {
     val hasForms get() = identity.isNotEmpty() || card.isNotEmpty()
     val isEmpty get() = usernames.isEmpty() && passwords.isEmpty() && !hasForms
@@ -220,56 +321,44 @@ class Form(
 }
 
 object FormParser {
-    private class Text(val id: AutofillId, val role: Classifier.Role?, val pw: Classifier.Pw, val rules: com.eumeter.keys.core.SiteRules,
-        val origin: String?, val top: String?, val focused: Boolean)
+    private class Found(val id: AutofillId, val raw: ScreenRules.Raw, val rules: com.eumeter.keys.core.SiteRules, val max: Int, val lines: Boolean)
 
-    private class Found(val box: FormBox, val rule: FormRules.Box)
+    /** The smallest side a box in view has (pixels): a person cannot see or tap less. */
+    private const val MIN_SIDE = 8
 
     /**
      * [isBrowser]: whether the app of that package is a browser eusafe believes ([Browsers.isBrowser]: by name AND
      * signing certificate). Only such an app's word for which page a box is in counts.
      */
     fun parse(structure: AssistStructure, isBrowser: (String) -> Boolean): Form {
-        val texts = ArrayList<Text>()
         val found = ArrayList<Found>()
         val pkg = structure.activityComponent?.packageName.orEmpty()
-        val browser = isBrowser(pkg)
-        for (i in 0 until structure.windowNodeCount) walkIn(structure.getWindowNodeAt(i).rootViewNode, null, null, true) { node, origin, top, https ->
+        val browser = isBrowser(pkg); val named = Browsers.named(pkg)
+        for (i in 0 until structure.windowNodeCount) walkIn(structure.getWindowNodeAt(i).rootViewNode, null, null, true, true) { node, origin, top, https, shown ->
             val id = node.autofillId ?: return@walkIn
+            val type = node.autofillType
+            if (type != View.AUTOFILL_TYPE_TEXT && type != View.AUTOFILL_TYPE_LIST) return@walkIn
             val html = node.htmlInfo
             val attr = { name: String -> html?.attributes?.firstOrNull { it.first.equals(name, true) }?.second }
-            // a box of an identity or a card: only one that says so (a hint, or the page's autocomplete)
-            val type = node.autofillType
-            if (type == View.AUTOFILL_TYPE_TEXT || type == View.AUTOFILL_TYPE_LIST) {
-                FormRules.name(node.autofillHints?.toList().orEmpty(), attr("autocomplete"))?.let { name ->
-                    val seen = node.visibility == View.VISIBLE && node.width > 0 && node.height > 0 && node.alpha > 0f
-                    val max = listOfNotNull(node.maxTextLength.takeIf { it > 0 }, attr("maxlength")?.trim()?.toIntOrNull()?.takeIf { it > 0 }).minOrNull() ?: 0
-                    found += Found(FormBox(id, name, max, type == View.AUTOFILL_TYPE_LIST), FormRules.Box(name, origin, https, node.isFocused, seen))
-                }
-            }
-            if (node.autofillType != View.AUTOFILL_TYPE_TEXT || node.visibility != View.VISIBLE) return@walkIn
-            val words = listOfNotNull(node.idEntry, node.hint, attr("name"), attr("id"), attr("placeholder"), node.contentDescription?.toString())
+            val words = listOfNotNull(node.idEntry, node.hint, attr("name"), attr("id"), attr("placeholder"), attr("label"), node.contentDescription?.toString())
                 .joinToString(" ")
-            val hints = node.autofillHints?.toList().orEmpty()
             val max = listOfNotNull(node.maxTextLength.takeIf { it > 0 }, attr("maxlength")?.trim()?.toIntOrNull()?.takeIf { it > 0 }).minOrNull()
-            texts += Text(id, Classifier.classify(hints, node.inputType, words, attr("type"), attr("autocomplete")),
-                Classifier.Pw(Classifier.saysNew(hints, attr("autocomplete")), words),
-                com.eumeter.keys.core.SiteRules(max, attr("minlength")?.trim()?.toIntOrNull(), attr("passwordrules")?.take(500)),
-                origin, top, node.isFocused)
+            val visible = node.visibility == View.VISIBLE
+            found += Found(id, ScreenRules.Raw(node.autofillHints?.toList().orEmpty(), attr("autocomplete"), attr("type"), node.inputType, words, type == View.AUTOFILL_TYPE_TEXT,
+                origin, top, https, node.isFocused, seen = shown && visible && node.width >= MIN_SIDE && node.height >= MIN_SIDE && node.alpha >= 0.3f, visible = visible),
+                com.eumeter.keys.core.SiteRules(max, attr("minlength")?.trim()?.toIntOrNull(), attr("passwordrules")?.take(500)), max ?: 0,
+                lines = html?.tag.equals("textarea", true) || (html == null && node.inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0))
         }
-        // Which boxes, of which page or frame, for which site: [LoginRules] (one place, never every frame's boxes together).
+        // Which boxes, of which page or frame, for which site: [ScreenRules] (one place, never every frame's boxes together).
         // A page's address is believed only from a browser: any app can CLAIM a web domain in its view tree, and a
         // bank's login must never be offered to an app pretending to be the bank's page. Others are matched by their app id.
-        val login = LoginRules.pick(texts.map { LoginRules.Box(it.role, it.origin, it.top, it.focused, it.pw) }, browser)
-        val passwords = login.passwords.map { texts[it].id }
-        val fresh = login.fresh.map { texts[it] }
-        // Identities and cards: never beside a password box (that screen is a login's or a sign-up's, and stays so).
-        val picked = if (passwords.isNotEmpty()) FormRules.Picked(emptyList(), emptyList())
-            else FormRules.pick(found.map { f -> FormRules.Box(f.rule.name, f.rule.origin, f.rule.https, f.rule.focused, f.rule.seen, login = false) }, browser)
-        return Form(login.usernames.map { texts[it].id }, passwords, if (browser) login.site else null, pkg,
-            fresh.map { it.id }, fresh.firstOrNull()?.rules ?: com.eumeter.keys.core.SiteRules(),
-            picked.identity.map { found[it].box }, picked.card.map { found[it].box },
-            inside = if (browser) login.inside else null, unproven = !browser && Browsers.named(pkg))
+        val p = ScreenRules.pick(found.map { it.raw }, browser, named)
+        val fresh = p.login.fresh.map { found[it] }
+        fun boxes(at: List<Int>) = at.map { i -> FormBox(found[i].id, p.names[i]!!, found[i].max, !found[i].raw.text, found[i].lines) }
+        return Form(p.login.usernames.map { found[it].id }, p.login.passwords.map { found[it].id }, if (browser) p.login.site else null, pkg,
+            fresh.map { it.id }, fresh.firstOrNull()?.rules ?: com.eumeter.keys.core.SiteRules(), boxes(p.forms.identity), boxes(p.forms.card),
+            inside = if (browser) p.login.inside else null, unproven = !browser && named, formPlace = p.forms.place, formInside = p.forms.inside,
+            inView = found.indices.filter { found[it].raw.seen && p.names[it] != null }.associate { found[it].id to p.names[it]!! }, focused = found.any { it.raw.focused })
     }
 
     /** What a list box offers, in its order (for choosing a month, a year, a country). */
@@ -310,17 +399,19 @@ object FormParser {
     /**
      * As [walk], with where each node sits: the nearest page or frame around
      * it (scheme and host, as the browser says them; a frame inside a page
-     * says its own), and whether that and every one around it is https.
+     * says its own), whether that and every one around it is https, and
+     * whether everything it is in is in view ([shown]).
      */
-    private fun walkIn(node: AssistStructure.ViewNode, origin: String?, top: String?, https: Boolean, visit: (AssistStructure.ViewNode, String?, String?, Boolean) -> Unit) {
+    private fun walkIn(node: AssistStructure.ViewNode, origin: String?, top: String?, https: Boolean, shown: Boolean, visit: (AssistStructure.ViewNode, String?, String?, Boolean, Boolean) -> Unit) {
         val host = node.webDomain?.takeIf { it.isNotBlank() }
         val here = if (host != null) "${node.webScheme.orEmpty().lowercase()}://${host.lowercase()}" else origin
         // the page all of it sits in: the first one met on the way down (the outermost)
         val outer = top ?: here
         val secure = if (host != null && here != origin) https && node.webScheme.equals("https", true) else https
         // (an app's own screen has no page around it: "https" says nothing there and is never asked)
-        visit(node, here, outer, secure && here != null)
-        for (i in 0 until node.childCount) walkIn(node.getChildAt(i), here, outer, secure, visit)
+        visit(node, here, outer, secure && here != null, shown)
+        val within = shown && node.visibility == View.VISIBLE && node.alpha >= 0.3f
+        for (i in 0 until node.childCount) walkIn(node.getChildAt(i), here, outer, secure, within, visit)
     }
 
     private fun walk(node: AssistStructure.ViewNode, visit: (AssistStructure.ViewNode) -> Unit) {

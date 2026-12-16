@@ -6,6 +6,7 @@ import com.eumeter.keys.core.EntryVersion
 import com.eumeter.keys.core.Choice
 import com.eumeter.keys.core.Forms
 import com.eumeter.keys.core.Import
+import com.eumeter.keys.core.Kinds
 import com.eumeter.keys.core.Limits
 import com.eumeter.keys.core.Made
 import com.eumeter.keys.core.Matching
@@ -106,6 +107,17 @@ data class BridgeSettings(
  *    when the frame being filled AND the page it is in are both https; and
  *    nothing is saved ("formSave") but on the person's yes in the browser's
  *    bar, the security code only when they asked for that too.
+ *    "The browser says" was all that stood between a paired program and every
+ *    card (until 2026-12-15, §14.13). Now EUSAFE'S OWN WINDOW ASKS, naming
+ *    the card and the asking site, before a card's SECURITY CODE goes out
+ *    (once for that card on that site, good for [CODE_YES_MS], so a checkout
+ *    asks once) and before a SECOND card goes out since eusafe started.
+ *    Identities count among the [MAX_RELEASED] different entries. A shared
+ *    entry is marked as that in the list, and "formCheck" answers "shared"
+ *    for one: "formSave" must name it back in "shared" to write into it.
+ *    A save while eusafe is locked is NOT kept for later: it answers
+ *    "locked", and the browser asks again once eusafe is open, when it can
+ *    say what the save would change.
  *  - THE KNOWN-BREACH CHECK (2026-12-15, docs/EUSAFE.md §14.9) turns the
  *    direction round without opening anything new: eusafe has no internet and
  *    never connects to anything, so an allowed browser ASKS FOR WORK
@@ -268,7 +280,9 @@ class Bridge(
             .put("paired", s.enabled && known(req)).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest).put("forms", s.forms)
             // (whether the known-breach check is on is said only to a browser the person allowed: to anyone else the word is not there at all)
             // (and so with passkeys)
-            .also { if (s.enabled && known(req)) it.put("breach", model.breach.on).put("passkeys", s.passkeys) }
+            .also { if (s.enabled && known(req)) it.put("breach", model.breach.on).put("passkeys", s.passkeys)
+                // (how long a secret eusafe copied stays on the clipboard: the browser clears what it copied after the same time)
+                .put("clipSeconds", model.record?.clipSeconds ?: com.eumeter.keys.ui.LockPlatform.CLEAR_SECONDS) }
         if (!s.enabled) return err("off")
         if (op == "pair") return pair(req, peer)
         if (!known(req)) return err("not-allowed")
@@ -412,8 +426,9 @@ class Bridge(
         }
     }
     private val searches = Paced(MAX_SEARCHES, 60_000)
+    private val formChecks = Paced(MAX_SEARCHES, 60_000)
 
-    /** The different logins whose passwords went to a browser lately: past [MAX_RELEASED] of them within [RELEASED_MS], eusafe asks. */
+    /** The different logins, cards and identities that went to a browser lately: past [MAX_RELEASED] of them within [RELEASED_MS], eusafe asks. */
     private class Released {
         private val at = LinkedHashMap<String, Long>()
         private fun trim(now: Long) { at.entries.removeAll { now - it.value > RELEASED_MS } }
@@ -583,14 +598,16 @@ class Bridge(
             if (kind !in wanted) continue
             if (kind == Forms.CARD && !secure(req, url)) { out.put("cards", "not-https"); continue }
             for (h in model.byUse(Forms.offered(state, kind)).take(MAX_FORM_ROWS))
-                items.put(JSONObject().put("id", h.uid).put("kind", kind).put("title", h.current.title.ifBlank { "(untitled)" }).put("line", Forms.line(h.current)))
+                items.put(JSONObject().put("id", h.uid).put("kind", kind).put("title", h.current.title.ifBlank { "(untitled)" }).put("line", Forms.line(h.current))
+                    .also { if (h.share != null) it.put("shared", state.sharedWithWords(h)) })
         }
         return out.put("items", items)
     }
 
     /**
      * What ONE identity or card puts into the form fields the browser names, each with the other shapes a box may
-     * want it in. The browser asks only after the person picked the entry in its list. A card: https only.
+     * want it in. The browser asks only after the person picked the entry in its list. A card: https only; its
+     * security code, and any other card than the first, only on the person's yes in eusafe's window ([mayCard]).
      */
     private fun form(req: JSONObject, url: String): JSONObject {
         if (!settings.forms) return err("forms-off")
@@ -598,28 +615,101 @@ class Bridge(
         val h = state.entry(req.optString("id"))?.takeIf { !it.deleted && !it.current.archived && (it.current.kind == Forms.IDENTITY || it.current.kind == Forms.CARD) }
             ?: return err("no-such-entry")
         if (h.current.kind == Forms.CARD && !secure(req, url)) return err("not-https")
+        val site = siteOf((req.opt("top") as? String).orEmpty()) ?: siteOf(url) ?: return err("no-site")
+        val inside = siteOf(url)?.takeIf { it != site }
+        val shared = if (h.share != null) state.sharedWithWords(h) else null
+        var withoutCode = false
+        if (h.current.kind == Forms.CARD) when (mayCard(req, h, site, inside, shared)) {
+            null -> return err("busy")
+            CardYes.NO -> return err("declined")
+            CardYes.WITHOUT_CODE -> withoutCode = true
+            CardYes.YES -> Unit
+        } else if (!released.has(h.uid) && released.full()) {
+            val yes = fillAsk { answer -> LockModel.FillAsk(clientName(req), h.current.title.ifBlank { "(untitled)" }, "", site, emptyList(), elsewhere = false, plain = false, many = true,
+                mayRemember = false, shared = shared, answer = answer, what = "identity") } ?: return err("busy")
+            if (!yes) return err("declined")
+        }
+        // (the vault may have locked, and the entry gone, while the window asked)
+        if (model.openState()?.entry(h.uid)?.takeIf { !it.deleted && !it.current.archived } == null) return err("declined")
+        released.note(h.uid)
+        model.used(h.uid)
         val values = JSONObject()
         // "present": boxes the form has but that are not to be filled (one that already holds something). They shape
         // what is asked for (a street stays one line when the form has a second line of its own) and get no value.
         val asked = names(req)
-        for ((name, v) in Forms.values(h.current, (asked + names(req, "present")).distinct())) if (name in asked) values.put(name, JSONObject().put("v", v.value).put("alt", JSONArray(v.forms)))
+        for ((name, v) in Forms.values(h.current, (asked + names(req, "present")).distinct())) if (name in asked && !(withoutCode && name == "cc-csc"))
+            values.put(name, JSONObject().put("v", v.value).put("alt", JSONArray(v.forms)))
         return ok().put("kind", h.current.kind).put("values", values)
     }
 
-    /** A form was sent with an address or a card in it: is that known here, an update of an entry, or new? Never a value in the answer. */
+    private fun siteOf(u: String): String? = Import.hostOf(u)?.let { (Matching.schemeOf(u) ?: "https") + "://" + it }
+
+    private enum class CardYes { YES, WITHOUT_CODE, NO }
+    /** The cards that went to a browser since eusafe started, and when the person said yes to a card's code for a site. Memory only. */
+    private val cardsOut = HashSet<String>()
+    private val codeYes = HashMap<String, Long>()
+
+    /**
+     * May this card go out? THE FIRST card since eusafe started, without its code: yes, the pick in the browser's
+     * list is enough (its number is on every receipt of a shop she buys at). ITS CODE, or ANOTHER CARD than those
+     * already given: the person says so in eusafe's own window. A yes to the code holds for that card on that site
+     * for [CODE_YES_MS]: one checkout, with a second try and a payment firm's frame, asks once. Null: another
+     * question is open.
+     */
+    private fun mayCard(req: JSONObject, h: EntryHistory, site: String, inside: String?, shared: String?): CardYes? {
+        val key = h.uid + "|" + site + "|" + inside.orEmpty()
+        val now = System.currentTimeMillis()
+        val (another, code) = synchronized(cardsOut) {
+            codeYes.entries.removeAll { now - it.value !in 0..CODE_YES_MS }
+            (cardsOut.isNotEmpty() && h.uid !in cardsOut) to ("cc-csc" in names(req) && h.current.field(Forms.CSC).isNotBlank() && key !in codeYes)
+        }
+        var asked: LockModel.FillAsk? = null
+        if (another || code) {
+            val yes = fillAsk { answer -> LockModel.FillAsk(clientName(req), h.current.title.ifBlank { "(untitled)" }, "", site, emptyList(), elsewhere = false, plain = false, many = false,
+                mayRemember = false, shared = shared, answer = answer, what = "card", card = LockModel.CardAsk(Forms.line(h.current), code, inside, another)).also { asked = it } } ?: return null
+            if (!yes) return CardYes.NO
+        }
+        val without = code && asked?.withoutCode == true
+        synchronized(cardsOut) {
+            cardsOut += h.uid
+            if (code && !without) codeYes[key] = System.currentTimeMillis()
+        }
+        return if (without) CardYes.WITHOUT_CODE else CardYes.YES
+    }
+
+    /**
+     * A form was sent with an address or a card in it: is that known here, an update of an entry of the person's own,
+     * one of a SHARED entry ("shared": its name, "with": whom), or new? "changes" names the fields that would differ,
+     * "was" what the entry holds in them and "now" what the form says, so that the bar can say old and new. Never a card's number or a code, and
+     * "was" only within the bound on different entries ([released]): it is a value going out.
+     */
     private fun formCheck(req: JSONObject): JSONObject {
         if (!settings.forms) return err("forms-off")
         val kind = kindOf(req) ?: return err("no-kind")
         val state = model.openState() ?: return locked(null)
-        return when (val c = Forms.check(state, kind, said(req, kind))) {
+        if (!formChecks.allow()) return err("slow-down")
+        fun was(e: EntryHistory, changes: List<String>): JSONObject {
+            val o = JSONObject()
+            if (!released.has(e.uid) && released.full()) return o
+            for (n in changes) if (n != Kinds.CARD_NUMBER && n != Forms.CSC && e.current.fields.none { it.name == n && it.hidden }) o.put(n, e.current.field(n))
+            if (changes.isNotEmpty() && kind == Forms.IDENTITY) released.note(e.uid)
+            return o
+        }
+        val form = said(req, kind)
+        val read = Forms.read(kind, form).orEmpty()
+        // the form's own values as eusafe would keep them: what the browser itself just said, under eusafe's field names
+        fun now(changes: List<String>) = JSONObject().also { o -> for (n in changes) if (n != Kinds.CARD_NUMBER && n != Forms.CSC) o.put(n, read[n]) }
+        return when (val c = Forms.check(state, kind, form)) {
             Forms.Check.Nothing -> ok().put("nothing", true)
             is Forms.Check.Known -> ok().put("known", true)
-            is Forms.Check.Update -> ok().put("update", c.entry.current.title.ifBlank { "(untitled)" }).put("id", c.entry.uid).put("changes", JSONArray(c.changes))
+            is Forms.Check.Update -> ok().put("update", c.entry.current.title.ifBlank { "(untitled)" }).put("id", c.entry.uid).put("changes", JSONArray(c.changes)).put("was", was(c.entry, c.changes)).put("now", now(c.changes)).put("moved", c.moved)
+            is Forms.Check.Shared -> ok().put("shared", c.entry.current.title.ifBlank { "(untitled)" }).put("with", state.sharedWithWords(c.entry)).put("id", c.entry.uid)
+                .put("changes", JSONArray(c.changes)).put("was", was(c.entry, c.changes)).put("now", now(c.changes))
             Forms.Check.New -> ok().put("new", true)
         }
     }
 
-    /** The person's yes to "Save this address / card in eusafe?" (or "Update …"). The security code only with "code". Waits for an unlock, as a login does. */
+    /** The person's yes to "Save this address / card in eusafe?" (or "Update …"). The security code only with "code". Locked: eusafe comes forward to be unlocked and NOTHING is kept; see the class's words. */
     private fun formSave(req: JSONObject): JSONObject {
         if (!settings.forms) return err("forms-off")
         val kind = kindOf(req) ?: return err("no-kind")
@@ -627,19 +717,16 @@ class Bridge(
         val form = said(req, kind)
         if (Forms.read(kind, form, code) == null) return err("nothing-to-save")
         val into = req.optString("into").takeIf { it.isNotEmpty() }
+        val intoShared = (req.opt("shared") as? String)?.takeIf { it.isNotEmpty() }
         val fresh = req.optBoolean("fresh")
-        fun doSave(): String = when (runBlocking { model.changeNow { s -> Forms.save(s, kind, form, into, fresh, code) } }) {
+        fun doSave(): String = when (runBlocking { model.changeNow { s -> Forms.save(s, kind, form, into, fresh, code, intoShared) } }) {
             null -> "locked"
             Forms.Saved.NOTHING -> "nothing"
             Forms.Saved.KNOWN -> "known"
             Forms.Saved.UPDATED -> "updated"
             Forms.Saved.ADDED -> "added"
         }
-        if (model.openState() == null) {
-            model.onNextOpen { runCatching { doSave() } }
-            locked(if (kind == Forms.CARD) "Unlock eusafe to save the card." else "Unlock eusafe to save the address.")
-            return ok().put("queued", true)
-        }
+        if (model.openState() == null) return locked(if (kind == Forms.CARD) "Unlock eusafe to save the card." else "Unlock eusafe to save the address.")
         return try { ok().put("saved", doSave()) } catch (e: IllegalStateException) { err("read-only") }
     }
 
@@ -864,6 +951,8 @@ class Bridge(
         /** The most different logins whose passwords go to a browser within [RELEASED_MS] before eusafe's window asks about each further one. */
         const val MAX_RELEASED = 12
         const val RELEASED_MS = 5 * 60_000L
+        /** How long a yes to a card's security code on one site holds. */
+        const val CODE_YES_MS = 10 * 60_000L
         const val MAX_CANDIDATES = 32
         const val CANDIDATE_MS = 30 * 60_000L
         /** The most identities or cards one list carries. */
