@@ -242,53 +242,52 @@ communicate with Zotero"** is on.
   notice stays quiet for documents made with Zotero's own Word/LibreOffice
   plugin from the same unsynced library; a synced library's documents
   (`users/<number>/…`) may show that notice once — harmless.
-- Not covered yet: citation **styles** still come from www.zotero.org (the
-  plugin's style list); without network, the style already set in a
-  document keeps working. If Zotero starts after the document opened, the
-  Zotero menu appears on the next document.
-- **Unverified until built:** that Zotero's local API supports every
-  request the plugin makes (`groups`, `collections`, `include=citation,bib`
-  and `format=bib` with a `style`; Zotero's documentation says the local
-  API formats with the styles installed in Zotero), and that Zotero
-  accepts requests from the editor's page (next).
+- If Zotero starts after the document opened, its menu appears on the next
+  document. Styles, and how the page is let in: §4.2.
 
-### 4.2 How to check that Zotero accepts the page's requests (CORS / origin)
+### 4.2 The page may not ask Zotero itself: the door does (2026-12-16)
 
-The editor page is loaded from `file://`, so its requests carry
-`Origin: null`. Zotero's local server guards against web pages; whether it
-answers such a request, and with which CORS headers, decides everything.
+Settled by reading Zotero 10's own server (`server.js`, `_processEndpoint`) and
+by running the built editor against a stand-in with the same gate:
 
-1. Zotero 7 running, the setting above on.
-2. From a terminal, as the page would ask:
+- Zotero drops every request that looks like a browser's (a `Mozilla/` user
+  agent, or an `Origin`) unless it says `Zotero-Allowed-Request`.
+- With that header the browser engine first asks Zotero whether the page may
+  (a preflight), Zotero's answer carries no cross-site headers, and the engine
+  refuses. So as laid until now, local Zotero **could never have worked**.
 
-       curl -si -H 'Origin: null' \
-         'http://localhost:23119/api/users/0/items/top?limit=1&v=3' | head -20
+`euoffice-family.py`, the small program beside the editor, now answers
+`http://localhost:23129/api/…` by asking Zotero and handing the answer on.
+GET only, `/api/` only, and only to a request whose `Origin` is `file://` and
+whose `Host` is its own name: a website sends its own address or `null`, and
+cannot choose. Anything else gets 403 and no word of the library. It lives as
+long as the editor. Another program on the computer could ask it, as it could
+ask Zotero itself.
 
-   Good: `HTTP/1.1 200` **and** `Access-Control-Allow-Origin: *` (or
-   `null`). A 200 without that header means the page's `fetch` is refused
-   by the browser engine even though Zotero answered. A 403 means Zotero
-   refuses page-like requests outright.
-3. In euoffice itself: start it with `QTWEBENGINE_REMOTE_DEBUGGING=3311
-   euoffice`, open `http://localhost:3311` in a browser, pick the document
-   page, and in its console:
+A second fault, seen on Jim's library: Zotero on the computer gives
+`csljson` as **text** holding a list of one, the web API an object. The plugin
+would have shown no titles and written a text where Word's Zotero wants the
+work. `branding.js` turns it into the object.
 
-       fetch('http://localhost:23119/api/users/0/items/top?limit=1&v=3').then(r => r.status)
+Two more, found by citing in the built program as a person would (2026-12-16):
 
-   `200` = local Zotero works as built. A CORS or network error = use the
-   fallback.
+- upstream starts the plugin when the document's saved settings arrive, and the
+  desktop app has none until something is saved in Options. `branding.js`
+  starts it once Zotero has answered and the document is there.
+- a citation needs its style's layout, which came from www.zotero.org alone:
+  without the internet, OK did nothing and said nothing. The door hands over
+  the styles Zotero keeps on this computer (`/styles/<name>`, its `styles` and
+  `styles/hidden` folders, read only); zotero.org is asked for one it has not.
+  The list of styles is zotero.org's, else what Zotero has here.
 
-### 4.3 The fallback if Zotero refuses the page: through the family door
+Known: in a paper that also holds a colleague's citations, the plugin says when
+it opens that some are not in this library, and it does not refresh the paper's
+citations (nothing is changed or lost; a new citation is written as it should).
 
-`euoffice-family.py` (the desktop door, already running beside the
-editor) would also open a loopback-only HTTP port (127.0.0.1, a fixed
-euoffice port such as 23129) that forwards `GET /api/…` to Zotero
-**without** the page's `Origin` and answers the page with
-`Access-Control-Allow-Origin: null`. Only `GET`, only `/api/`, only to
-`localhost:23119`, nothing written — a reader, not a general proxy.
-`branding.js` would then try `LOCAL` = the door's port first, Zotero's
-port second (one constant), and the CSP line would admit that port too.
-About 40 lines in our own files; no further upstream change. Not built
-until the check in §4.2 says it is needed.
+Checks: `euoffice/tests/zotero/` — `local.test.mjs` (the page's side),
+`door.test.sh` (who is answered), `run.sh` with `roundtrip.mjs` (the built
+program: a paper with Zotero's citations opened, cited into, saved, its fields
+read again), all in a network of their own with invented works.
 
 ### 4.4 Later: Zotero with no Zotero running (phone, or desktop offline)
 
@@ -304,7 +303,7 @@ No request was ever made to Zotero's web API while building this.
 ### 4.3 Documents that go to and from Word with Zotero (2026-12-15)
 
 Two faults found by reading and by a round trip, patched in the layer
-(`layer.lay_citation_fields`, both trees), **not yet built**:
+(`layer.lay_citation_fields`, both trees); built on the desktop:
 
 1. **The space before the code.** The engine trims a field's code when it reads
    a .docx and writes it back trimmed (seen with LibreOffice 26.2 too). Zotero's
@@ -581,7 +580,7 @@ sign-off. The rest stay proposals.
 | **E0e** | Jim's 2026-11-21 decisions: track changes shown/hidden while recording (§14.1, phone toggle), no sidebar by default (§14.2), the light-touch look (§3), fonts preferred-then-closest (§5.3), phone view-first kept (§6.1), Zotero's own sync (§4) | **laid 2026-11-21**, clean on both trees (second run writes nothing); the .xcd keys checked against officecfg; the font aliases checked with fc-match; branding.js's new part run under gjs. **Never built** |
 | **E0f** | Jim's 2026-11-21 answers: the "Simple Markup" engine patch (§14.1: hidden view keeps its change bars, deletions placed on the line they were in, not in print/PDF); intro documents stay ODF (§6.3, §10) | **laid 2026-11-21**, clean on both trees (second run writes nothing). The C++ never compiled. **Never built** |
 | E1 | First builds (desktop .deb, phone APK), see it; mend the colours by eye; check §4.2; the remaining "Collabora Online" texts (§8) | waits on Jim running the builds |
-| E2 | The family-door fallback for Zotero (§4.3), only if §4.2 says so | waits on E1 |
+| E2 | Zotero through the family door (§4.2) | built 2026-12-16 |
 | E3 | Whatever Jim picks from §6 | waits on Jim |
 | E4 | Zotero offline from a picked data folder (phone and desktop), shared with euview's reading; bundled styles | proposed |
 | E5 | Family: euview's "Edit fully" hand-off, recent documents in eumeter / eufiles, eusync carrying documents | open |
@@ -664,8 +663,7 @@ sign-off. The rest stay proposals.
 ## 10. Open questions for Jim
 
 1. Which of §6's remaining proposals to take (ranked there), after a first try (§12).
-2. Whether to build the Zotero fallback (§4.3) — decided by the check in
-   §4.2 after the first desktop build, not by preference.
+2. ~~Whether to build the Zotero fallback~~: needed, and built (§4.2).
 3. ~~The intro documents~~ — decided 2026-11-21: they stay ODF, translated,
    as upstream ships them ("intro docs and Office files not so important,
    keep it simple"; §6.3).
@@ -695,7 +693,7 @@ is there and our layer does not break it.
 | **Share / export as PDF** | File › Export as › PDF → Android's save dialog (starts in Documents); sharing then from the Files app (§6.4). The start screen's long-press › Share sends the document itself. Print → Android's print, "Save as PDF" there too. | File › Export as › PDF → the system's save dialog. |
 | **Track changes and comments in a Word file** | Menu › Track changes: record, show, accept/reject all, next/previous; comments in the side list; **the show/hide toggle also in the top bar** while editing (§14.1) — hidden, edits are still recorded. Author = Settings › User Name, **asked once before the first document** (§6.2, laid); "Guest User" only if skipped. | Review tab, as Word: Record, and **View Changes › Inline / Side by Side / Hidden** (≈ Word's All Markup / Original beside Final / Simple Markup — Hidden keeps change bars, euoffice's patch; §14.1). Author = the account's real name (passwd), no prompt. |
 | **Excel formulas** | Formula bar; Excel A1 references (`Sheet1!A1`); an Excel file is recalculated on load (§6.7). XLOOKUP, XMATCH, LET, LAMBDA, FILTER, SORT, UNIQUE, TEXTSPLIT, VSTACK, TAKE … are in the engine. Function names follow the interface language, as Excel does (§6.13). | Same engine, same settings. |
-| **Zotero citation** | **Not on phones** (upstream starts the plugin only on larger screens). Existing Zotero citations in a Word file stay as they are (fields), and stay live for Word/LibreOffice + Zotero later. No dead menu entries: they hide while there is no plugin. | Your own Zotero 7, local API on, no key (§4.1): References tab › Add Citation / Bibliography. Styles list from zotero.org (network); the document's style works offline. Without local Zotero and without a key: no Zotero, nothing asked. |
+| **Zotero citation** | **Not on phones** (upstream starts the plugin only on larger screens). Existing Zotero citations in a Word file stay as they are (fields), and stay live for Word/LibreOffice + Zotero later. No dead menu entries: they hide while there is no plugin. | Your own Zotero 7, local API on, no key (§4.1): References tab › Add Citation / Bibliography. The styles Zotero has here work with no internet (§4.2); the full list is zotero.org's. Without local Zotero and without a key: no Zotero, nothing asked. |
 | **Interface language** | Android 13+: Settings › Apps › euoffice › Language (en/fr/ja/de) — added; else the phone's language. | The session's locale (§9); no in-app setting (§6.5). |
 | **Dark mode, family colours** | Follows the system (Settings › Theme: system/light/dark). The editor gets upstream's dark greys with the family's amber accent (`branding.css`, a light touch: §3); the native start screen gets the family surface, accent and ground, toolbar and buttons included (§6.10, laid). | Follows the desktop's preference (portal), or View › Dark mode (remembered). Upstream's greys, amber accent, the start screen in the family's warm ground. The page itself stays the document's colours. |
 | **Offered, never default** | Listed in "Open with" for Office/ODF/CSV/PDF; Android asks "Just once / Always" — never chosen for the person. | The menu entry lists the office types (now with macro-enabled .docm/.xlsm/.pptm and .ppsx), so it is in "Open with"; it never writes mimeapps.list (but see §13: a type with no default at all may fall to it). |
@@ -756,7 +754,7 @@ is there and our layer does not break it.
    Spreadsheet" still makes an .ods, in your language (§6.3, by design).
 9. Dark: View › Dark mode — upstream's dark greys, amber accent; then the
    system setting.
-10. Zotero: §4.2 first (the curl line), then References › Add Citation.
+10. Zotero open, with its "Allow other applications…" setting on: References › Add Citation.
 11. Language: `LC_ALL=fr_FR.UTF-8 euoffice` from a terminal (if the fr
     locale is generated) — menus and dialogs in French.
 12. A second launch with a file opens it as a tab in the running window
@@ -867,8 +865,7 @@ Send me what differs; the colours are mended by eye at this point (E1).
 - The engine's configuration layer (`euoffice.xcd`) has never been read by
   the engine; the read-order fix is from reading configmgr's source. If
   Save As still offers ODF first, that is where to look (§12 desktop 5).
-- Zotero's local API and the page's origin (§4.2) — still the one open
-  technical question on the desktop.
+- Zotero's local API and the page's origin: answered 2026-12-16 (§4.2).
 - **Sidebar closed by default (§14.2)** rides on upstream's own preference;
   if the engine pushes the sidebar's contents on load anyway, the editor
   opens it and records "open" (upstream's path for a person who closed it is

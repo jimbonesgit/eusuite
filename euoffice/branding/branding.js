@@ -80,47 +80,92 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
  *  - The plugin is started without a key only when local Zotero answered:
  *    that is the one PATCH (euoffice/desktop/apply.py, "local Zotero":
  *    ServerConnectionService asks euofficeZoteroLocalKey(), and the page's
- *    Content-Security-Policy admits localhost:23119).
+ *    Content-Security-Policy admits the door, localhost:23129).
  *
- * Citation styles still come from www.zotero.org (the plugin's list); with
- * no network, the style already chosen for a document keeps working from
- * the document. Unverified until built: whether Zotero's local server
- * accepts the page's requests (docs/EUOFFICE.md §4 says how to check, and
- * the fallback through the family door).
+ * Citation styles come from Zotero's own folder on this computer, so citing works with no internet; one it has not
+ * from www.zotero.org. Zotero refuses a page's requests (seen 2026-12-16), so they go through
+ * euoffice's door, which asks Zotero and hands the answer on: docs/EUOFFICE.md §4.2.
  */
 (function () {
 	var WEB = 'https://api.zotero.org/';
-	var LOCAL = 'http://localhost:23119/api/';
+	var ZOTERO = 'http://localhost:23119/api/';  // Zotero itself: the addresses in its answers; this page may not read it
+	var LOCAL = 'http://localhost:23129/api/';   // the same answers through euoffice's own door (euoffice-family.py)
+	var DOOR = 'http://localhost:23129/';
+	var STYLES = 'https://www.zotero.org/styles/', STYLE_LIST = 'https://www.zotero.org/styles-files/styles.json';
 	var SENTINEL = 'euoffice-local';        // the "key" the plugin carries while local; never sent anywhere
 	var local = false;
 	var owner = 'local';                    // whose library it is: its number once it is synced, as its works' addresses say it
 	var realFetch = window.fetch.bind(window);
 
 	function toLocal(url) {
-		var u = new URL(url);
+		var u = new URL(url.indexOf(ZOTERO) === 0 ? WEB + url.slice(ZOTERO.length) : url);
 		var path = u.pathname.replace(/^\/users\/[^/]+\//, '/users/0/');
 		u.searchParams.delete('key');
 		var q = u.searchParams.toString();
 		return LOCAL + path.replace(/^\//, '') + (q ? '?' + q : '');
 	}
 
+	/* The web API gives a work's CSL form ("csljson") as an object; Zotero on the computer gives it as TEXT
+	   holding a list of one (seen in Zotero 10, 2026-12-16). The plugin reads the object and writes it into
+	   the document, so a text there would leave every title empty and citations no one else could read. */
+	function asTheWebSaysIt(r) {
+		if (!r.ok) return r;
+		return r.clone().json().then(function (answer) {
+			(Array.isArray(answer) ? answer : [answer]).forEach(function (item) {
+				if (!item || typeof item.csljson !== 'string') return;
+				var held = JSON.parse(item.csljson);
+				item.csljson = (Array.isArray(held) ? held[0] : held) || {};
+			});
+			return new Response(JSON.stringify(answer), { status: r.status, statusText: r.statusText, headers: r.headers });
+		}).catch(function () { return r; });
+	}
+
 	window.fetch = function (input, init) {
 		var url = typeof input === 'string' ? input : (input && input.url) || '';
-		if (local && url.indexOf(WEB) === 0) {
+		if (local && (url.indexOf(WEB) === 0 || url.indexOf(ZOTERO) === 0)) {
 			if (url.indexOf(WEB + 'keys/') === 0) {
 				// "whose key is this?" — the local library ("local" as Zotero's own unsynced URIs say it), so that
 				// the plugin does not call the person's own citations unreachable
 				return Promise.resolve(new Response(JSON.stringify({ userID: owner, username: 'local', access: { user: { library: true } } }),
 					{ status: 200, headers: { 'Content-Type': 'application/json' } }));
 			}
-			// no custom headers: a plain GET needs no CORS preflight (the API version rides in v=3)
-			return realFetch(toLocal(url));
+			return realFetch(toLocal(url)).then(url.indexOf('csljson') < 0 ? function (r) { return r; } : asTheWebSaysIt);
+		}
+		/* A style's layout, without which no citation can be written: the one Zotero has on this computer first, so
+		   that citing needs no internet; zotero.org for one it has not. The list of styles: zotero.org's, which is
+		   longer, and what Zotero has here when that does not answer. */
+		if (local && url.indexOf(STYLES) === 0) {
+			return realFetch(DOOR + 'styles/' + url.slice(STYLES.length))
+				.then(function (r) { return r.ok ? r : realFetch(input, init); }, function () { return realFetch(input, init); });
+		}
+		if (local && url === STYLE_LIST) {
+			var ours = function () { return realFetch(DOOR + 'styles-files/styles.json'); };
+			return realFetch(input, init).then(function (r) { return r.ok ? r : ours(); }, ours);
 		}
 		return realFetch(input, init);
 	};
 
 	/* Read by the patched ServerConnectionService: a key to start the plugin with when the person set none. */
 	window.euofficeZoteroLocalKey = function () { return local ? SENTINEL : ''; };
+
+	/* The plugin is started by upstream when the document's saved settings arrive, and the desktop app sends those
+	   only once something was saved in Options: without that, citations stayed away though Zotero had answered
+	   (seen 2026-12-16, euoffice/tests/zotero/roundtrip.mjs). Started here then, once, as upstream starts it
+	   (ServerConnectionService.onViewSetting), and its buttons shown as upstream shows them (onVisualsReady). */
+	var BUTTONS = ['zoteroaddeditbibliography', 'zoterocontaineradd', 'zoterocontainerrefresh', 'zoteroSetDocPrefs', 'references-zoterosetdocprefs-break'];
+	function startWhenReady(tries) {
+		var map = window.app && window.app.map, bar = map && map.uiManager && map.uiManager.notebookbar;
+		if (!map || !map._docLayer || !map._docLoaded || !bar) {
+			if (tries < 240) setTimeout(function () { startWhenReady(tries + 1); }, 500);
+			return;
+		}
+		if (map.zotero || !window.zoteroEnabled || window.mode.isSmallScreenDevice()) return;
+		map.zotero = window.L.control.zotero(map);
+		map.zotero.apiKey = SENTINEL;
+		map.addControl(map.zotero);
+		map.zotero.updateUserID();
+		if (map._docLayer.isWriter()) BUTTONS.forEach(function (id) { bar.showItem(id); });
+	}
 
 	/* Asked at once, while the page is still loading: the answer is in long before the
 	   document's settings arrive and the plugin is (or is not) started. The desktop app
@@ -135,7 +180,8 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
 					if (library && library.type === 'user' && library.id) owner = String(library.id);
 				}).catch(function () { /* no number to be had: 'local' stays */ });
 			})
-			.catch(function () { local = false; });
+			.catch(function () { local = false; })
+			.then(function () { if (local) startWhenReady(0); });
 	}
 })();
 

@@ -686,9 +686,9 @@ def main(src):
          "\t\tconst zoteroAPIKey = viewSetting.zoteroAPIKey || (window as any).euofficeZoteroLocalKey?.() || '';\n"),
     ])
     t.patch("browser/html/cool.html.m4", [
-        ("local Zotero: the page may reach Zotero 7's local API",
+        ("local Zotero: the page may reach Zotero through euoffice's door (euoffice-family.py)",
          "connect-src 'self' file: cool: https: wss:;",
-         "connect-src 'self' file: cool: https: wss: http://localhost:23119;"),
+         "connect-src 'self' file: cool: https: wss: http://localhost:23129;"),
     ])
     # PATCH "tab strip colours" (Jim 2026-11-23: "eu theme not collabora"): the window's tab strip
     # is a page of its own that loads upstream's palette but not branding.css, so its grounds and

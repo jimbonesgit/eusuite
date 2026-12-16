@@ -16,11 +16,19 @@ Collabora's C++ program and the layer does not patch a server into it.
   open   → {"uri": "file:///…"} opens it in euoffice (openFiles over the session bus)
   anything else → {ok:false, error:"unknown"} (a caller reads that as "absent")
 
+Beside the socket, ZOTERO FOR THE EDITOR'S PAGE (2026-12-16, docs/EUOFFICE.md §4.2):
+http://localhost:23129/api/… asks the person's own Zotero (localhost:23119) the
+same thing and hands its answer on. The page cannot ask Zotero itself: Zotero
+drops requests that look like a browser's and sends no cross-site headers. It is
+a reader for that one page and nothing else: GET only, /api/ only, and only a
+request whose Origin is file:// (a website's is its own address or "null", and
+no page can choose it), asked for by this name (no rebound host names).
+
 Started by the launcher beside the editor (--while-pid: it leaves when the
 editor does). When another live copy already answers on the socket it
 leaves at once; a socket nobody answers on is a dead copy's and is taken.
 """
-import json, os, re, socket, stat, subprocess, sys, threading, time, urllib.parse
+import glob, html, http.client, http.server, json, os, re, socket, stat, subprocess, sys, threading, time, urllib.parse
 
 APP = "euoffice"
 VERSION = 1
@@ -178,6 +186,107 @@ def serve(conn):
                 pass
 
 
+ZOTERO, DOOR = 23119, 23129
+
+
+def zotero_styles():
+    """Zotero's own folders of citation styles: where it says its data is, else ~/Zotero. Only ever read."""
+    home = os.path.expanduser("~")
+    places = []
+    for prefs in sorted(glob.glob(os.path.join(home, ".zotero/zotero/*/prefs.js"))):
+        try:
+            with open(prefs, encoding="utf-8", errors="replace") as f:
+                said = dict(re.findall(r'^user_pref\("extensions\.zotero\.(useDataDir|dataDir)", (.*)\);', f.read(), re.M))
+            if said.get("useDataDir") == "true":
+                places.append(json.loads(said["dataDir"]))
+        except (OSError, ValueError, KeyError):
+            pass
+    places.append(os.path.join(home, "Zotero"))
+    return [os.path.join(p, "styles", sub) for p in places for sub in ("", "hidden")]
+
+
+def zotero_style(name):
+    """One style as its file says it, or None. Zotero keeps the parent of a style it has in "hidden"."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,200}", name):
+        return None
+    for folder in zotero_styles():
+        try:
+            with open(os.path.join(folder, name + ".csl"), "rb") as f:
+                return f.read(4_000_000)
+        except OSError:
+            pass
+    return None
+
+
+def zotero_style_list():
+    """The styles Zotero has here, in the shape of zotero.org's own list."""
+    out = {}
+    for folder in zotero_styles():
+        if os.path.basename(folder) == "hidden":
+            continue
+        for path in glob.glob(os.path.join(folder, "*.csl")):
+            name = os.path.basename(path)[:-4]
+            text = (zotero_style(name) or b"").decode("utf-8", "replace")
+            title = re.search(r"<title[^>]*>([^<]+)</title>", text)
+            fmt = re.search(r'citation-format="([a-z-]+)"', text)
+            if title and name not in out:
+                out[name] = {"name": name, "title": html.unescape(title.group(1)).strip(),
+                             "dependent": int('rel="independent-parent"' in text),
+                             "categories": {"format": fmt.group(1) if fmt else "", "fields": []}}
+    return sorted(out.values(), key=lambda s: s["title"].lower())
+
+
+class ZoteroDoor(http.server.BaseHTTPRequestHandler):
+    timeout = 10
+
+    def do_GET(self):
+        if (self.headers.get("Origin") != "file://" or self.headers.get("Host") != f"localhost:{DOOR}"
+                or not self.path.startswith(("/api/", "/styles/", "/styles-files/"))):
+            return self.give(403, "text/plain", b"", {})
+        # the styles Zotero has on this computer: a citation needs its style's layout, and not the internet
+        if self.path == "/styles-files/styles.json":
+            return self.give(200, "application/json", json.dumps(zotero_style_list()).encode(), {})
+        if not self.path.startswith("/api/"):
+            csl = zotero_style(self.path[len("/styles/"):]) if self.path.startswith("/styles/") else None
+            return self.give(200 if csl else 404, "application/vnd.citationstyles.style+xml", csl or b"", {})
+        try:
+            z = http.client.HTTPConnection("127.0.0.1", ZOTERO, timeout=60)
+            z.request("GET", self.path, headers={"Host": f"localhost:{ZOTERO}", "User-Agent": APP, "Zotero-Allowed-Request": "1"})
+            r = z.getresponse()
+            body = r.read()
+            z.close()
+        except (OSError, http.client.HTTPException):
+            return self.give(502, "text/plain", b"Zotero does not answer", {})
+        kept = {h: r.headers[h] for h in ("Total-Results", "Last-Modified-Version", "Link") if r.headers[h]}
+        self.give(r.status, r.headers.get("Content-Type", "text/plain"), body, kept)
+
+    def give(self, status, kind_, body, more):
+        self.send_response(status)
+        self.send_header("Content-Type", kind_)
+        self.send_header("Content-Length", str(len(body)))
+        if status != 403:
+            self.send_header("Access-Control-Allow-Origin", "file://")
+            self.send_header("Access-Control-Expose-Headers", "Total-Results, Last-Modified-Version, Link")
+        self.send_header("Vary", "Origin")
+        for k, v in more.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+def zotero_door():
+    """Open while the editor runs. Taken by another program: no local Zotero in the editor, all else as ever."""
+    try:
+        s = http.server.ThreadingHTTPServer(("127.0.0.1", DOOR), ZoteroDoor)
+    except OSError:
+        return
+    s.daemon_threads = True
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+
+
 def main():
     pid = None
     if "--while-pid" in sys.argv:
@@ -198,6 +307,7 @@ def main():
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
     srv.listen(8)
     srv.settimeout(2.0)
+    zotero_door()
     try:
         while True:
             if pid is not None:

@@ -20,7 +20,8 @@ every-N-days alarms · eutube opening on Music when signed out.
 
 ## Your transfers (yours to do, in your own time; each can be stopped and taken up again)
 
-**1. 1Password → eusafe.** Logins can go now. Wait with filling real cards until the fixes named in B17 are in.
+**1. 1Password → eusafe.** Logins and cards. Install eusafe and eubrowser anew first (B17): the faults in
+card filling are fixed only in the new ones.
 1. 1Password on the computer: File › Export › your account › **1PUX**. Save it on this computer's own disk, not
    in a synced folder.
 2. eusafe: Settings › Bring in passwords › choose the file. It shows what would come in before anything is
@@ -223,11 +224,15 @@ is a program will not Open.
 Your answers (15 December): no other phone browsers, the desktop bounds stay, the clipboard as I judge (it will be
 cleared when eusafe locks or quits, and after a made password copied in eubrowser), a paired program's reach and
 the synced folder's risk stay as documented.
-**Cards and identities read closely, 15 December: nothing critical, six serious faults, fixes being built.** Your
-private details could land in an identity or card shared with someone; a list redrawn under the pointer could give
-the wrong card; fields you cannot see could pass as seen; a security-code box of the password kind was taken for a
-login; the phone could give a card on a page that is not https; any paired program could read every card with its
-security code. **Until I say they are in, do not fill real cards from eusafe.** Logins are not affected.
+**Cards and identities, 16 December: all six serious faults and the eleven lesser ones are fixed (aae4bbdd)**, but for
+one: Firefox's own "restore my tabs" may still remember a filled box, and there is no way to leave one out. Real
+cards can go in once `./install-desktop.sh eusafe eubrowser` (and `./install-phone.sh eusafe`) has run. Nobody has
+looked at the new windows with their own eyes, and nothing was tried on a phone. What you will notice: picking an
+address fills the part of the form you are in, with one tick for the rest; a card's security code is confirmed in
+eusafe's own window, once per shop for ten minutes; the save bar says old and new; a list closes if the page moves
+you to another box. What stays possible: a paired program can ask for one card's number without a question, never
+its code and never a second card. On the phone, forms without a password box may never offer a card in eubrowser or
+Firefox: that is for your phone to show. Detail: docs/EUSAFE.md §14.13.
 
 **B16. 1Password parity: what is still missing after sharing.** You (15 December): build the ones with the
 highest value for the effort; item 10 agreed as not for us. Order I will take after sharing: a fresh-reader
@@ -931,8 +936,8 @@ your library stays in Zotero, synced by Zotero's own sync and apps.
 Settings › Advanced › tick "Allow other applications on this computer to
 communicate with Zotero". Start euoffice, open a text document: a Zotero
 menu should appear in the References tab, showing your library, with no
-API key set. If it doesn't, run the check in `docs/EUOFFICE.md` §4.2 and
-send me what it prints.
+API key set. (In every euoffice before 16 December this could not work; it
+needs the new one.) Choosing a citation style still needs the internet.
 
 ---
 
