@@ -7,7 +7,8 @@ beside eumeter, which says know thyself, it can playfully say things like know t
 
 The words are EuApps' `motto`, the one list. Drawn as eumeter's own (thin, spaced, quiet white) into Android's slot
 for it (windowSplashScreenBrandingImage, 200 x 80 dp, Android 12 on). The marks are not touched. eumeter's is its own
-file. The layer apps (eubrowser, eumail, euoffice, eutube) have their upstreams' opening screens: not here.
+file. The layer apps (eubrowser, eumail, euoffice, eutube) keep theirs in their layer folder; their apply.py lays it and
+names it in the upstream's opening theme.
 """
 import re, sys
 from pathlib import Path
@@ -17,6 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 MODULES = {"eusync": "eusync", "euhome": "euhome", "eumaps": "eumaps/android", "euview": "euview", "eufiles": "eufiles",
            "euweather": "euweather", "eumessages": "eumessages", "eusafe": "eusafe", "eutime": "eutime", "eubooks": "eubooks",
            "eucalendar": "eucalendar", "eustudio": "eustudio", "eumusic": "eumusic"}
+LAYERS = {"eubrowser": "eubrowser/android/layer/splash", "eumail": "eumail/android/layer/splash",
+          "euoffice": "euoffice/android/splash", "eutube": "eutube/android/layer/eutubephone/src/main/res/drawable-xxhdpi"}
 W, H, INK = 600, 240, (255, 255, 255, 120)
 
 def mottos():
@@ -33,7 +36,13 @@ def drawn(words):
     for c in words: d.text((x, 40), c, font=font, fill=INK); x += font.getlength(c) + gap
     return im
 
-said, bad = mottos(), 0
+said, bad = {"eutube": "know thy screen"} | mottos(), 0   # eutube is not in EuApps (it has no seam)
+for app, folder in LAYERS.items():
+    out = ROOT / folder / "splash_branding.png"; im = drawn(said[app])
+    if "--check" in sys.argv:
+        ok = out.exists() and Image.open(out).convert("RGBA").tobytes() == im.tobytes()
+        bad += not ok; print(f"{'ok  ' if ok else 'MISSING'} {app}: {said[app]}")
+    else: out.parent.mkdir(parents=True, exist_ok=True); im.save(out, optimize=True)
 for app, module in MODULES.items():
     res = ROOT / module / "src/main/res"; out = res / "drawable-xxhdpi/splash_branding.png"; im = drawn(said[app])
     if "--check" in sys.argv:

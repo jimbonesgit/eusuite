@@ -122,6 +122,13 @@ def main(src):
     edit("src/release/res/values/colors.xml", "icon ground",
          '<color name="ic_launcher_background">@color/photonInk80</color>', f'<color name="ic_launcher_background">{GROUND}</color>')
 
+    # the app's line under the mark as it opens (scripts/family_splash.py; Jim, 2026-11-26)
+    splash = os.path.join(app, "src/main/res/drawable-xxhdpi"); os.makedirs(splash, exist_ok=True)
+    shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "layer", "splash", "splash_branding.png"), os.path.join(splash, "splash_branding.png"))
+    edit("src/main/res/values/styles.xml", "the line under the mark as it opens",
+         '        <item name="postSplashScreenTheme">@style/NormalTheme</item>\n',
+         '        <item name="postSplashScreenTheme">@style/NormalTheme</item>\n        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>\n')
+
     # THE HOME PAGE'S GROUND IN THE DARK (first run on a phone, 2026-11-16: "the
     # home page's blue ground" still looked like Firefox). Firefox's home with
     # no wallpaper chosen is a navy gradient; here it is the family's warm dark
