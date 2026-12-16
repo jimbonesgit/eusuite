@@ -86,6 +86,18 @@ internal val EumeterColors = darkColorScheme(
     // The off switch's track and the slider's resting track: the palette's
     // top step, as on the phone (left unset it was Material's cold #36343B).
     surfaceContainerHighest = SurfaceOverlay,
+    // and every other role Material draws on, as on the phone; the ones that follow the theme colour are
+    // filled in by accentRoles (left unset, every quiet button and menu chip here was Material's stock violet)
+    surfaceDim = BackgroundDeep,
+    surfaceBright = SurfaceOverlay,
+    surfaceContainerLowest = BackgroundDeep,
+    surfaceContainerLow = SurfaceDark,
+    inverseSurface = OnSurfaceWarm,
+    inverseOnSurface = BackgroundDeep,
+    errorContainer = Color(0xFF3A1A14),
+    onErrorContainer = Color(0xFFF2B8AA),
+    primaryContainer = AmberGlowDim,
+    onPrimaryContainer = GoldBright,
     error = WarmError,
     onError = OnSurfaceWarm,
     outline = OutlineSubtle,
@@ -101,28 +113,16 @@ internal val EumeterColors = darkColorScheme(
  * place a key event can be observed globally.
  */
 private object EscapeDismissHandler : DismissHandler {
-    /** Innermost-first: the newest overlay owns Escape. */
-    private val stack = ArrayDeque<() -> Unit>()
-
-    /** True when something consumed the key. Called from the window handler. */
-    fun dismissTopmost(): Boolean {
-        val top = stack.lastOrNull() ?: return false
-        top()
-        return true
-    }
-
+    /** Innermost-first: the newest overlay of the window owns its Escape ([WindowKeys.onKey]). */
     @Composable
     override fun Register(enabled: Boolean, onDismiss: () -> Unit) {
+        val stack = LocalWindowKeys.current.escapes
         DisposableEffect(enabled, onDismiss) {
             if (enabled) stack.addLast(onDismiss)
             onDispose { if (enabled) stack.remove(onDismiss) }
         }
     }
 }
-
-/** Route an Escape key press to the innermost dismissible surface.
- *  Returns true when something handled it. */
-fun dispatchEscape(): Boolean = EscapeDismissHandler.dismissTopmost()
 
 // MOBILE'S TYPE SCALE AND SHAPES, verbatim (app/ui/theme/Type.kt and
 // Shape.kt) — mobile is the refined reference, and the desktop was silently
@@ -289,7 +289,7 @@ fun EumeterTheme(content: @Composable () -> Unit) {
         // rule with the phone (ui-core withAccent).
         // The grounds follow the day and the seasons (eu-look EuTide;
         // Settings › Appearance, on by default); accent and text never do.
-        colorScheme = com.eumeter.ui.theme.withAccent(com.eumeter.look.EuTide.follow(EumeterColors, true), ThemeAccent.hex),
+        colorScheme = com.eumeter.ui.theme.accentRoles(com.eumeter.ui.theme.withAccent(com.eumeter.look.EuTide.follow(EumeterColors, true), ThemeAccent.hex), dark = true),
         typography = EumeterTypography,
         shapes = EumeterShapes,
     ) {
