@@ -77,6 +77,8 @@ include(":eustudio-desktop")
 include(":eustudio")
 // eucalendar (docs/EUCALENDAR.md): the family's calendar. Its own events, calendar files (.ics) and the phone's calendars in one space.
 include(":eucalendar")
+// eumusic (docs/EUMUSIC.md): every player on the phone in one place, and the gate between them.
+include(":eumusic")
 // eucalendar desktop: the phone's core/ and shared/ (every screen, the files) compiled as source.
 include(":eucalendar-desktop")
 // eureferences desktop (docs/EUREFERENCES.md): the library, bringing in from Zotero, Word documents.

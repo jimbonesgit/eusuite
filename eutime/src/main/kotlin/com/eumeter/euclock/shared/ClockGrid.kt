@@ -32,17 +32,17 @@ private const val ROWS = 3
  * (never arranged) at the first free cell of page 0 at the usual tile size —
  * written back, so a tile, once shown, keeps its place as on eumeter's home.
  */
-internal fun placeAll(keys: List<String>, arranged: Map<String, FolderLayout.Cell>): Map<String, FolderLayout.Cell> {
+internal fun placeAll(keys: List<String>, arranged: Map<String, FolderLayout.Cell>, span: Int = SPAN, rows: Int = ROWS): Map<String, FolderLayout.Cell> {
     val known = arranged.filterKeys { it in keys.toHashSet() }
     val out = LinkedHashMap(known)
     val occupied = HashSet<Pair<Int, Int>>()
     known.values.filter { it.page == 0 }.forEach { c -> for (dr in 0 until c.rowSpan) for (dc in 0 until c.colSpan) occupied += (c.col + dc) to (c.row + dr) }
     for (k in keys) {
         if (k in out) continue
-        val (col, row) = GridEdit.firstFreeCell(SPAN.coerceAtMost(GRID_COLUMNS), ROWS, occupied)
-        val c = FolderLayout.Cell(col, row, SPAN, ROWS, 0)
+        val (col, row) = GridEdit.firstFreeCell(span.coerceAtMost(GRID_COLUMNS), rows, occupied)
+        val c = FolderLayout.Cell(col, row, span, rows, 0)
         out[k] = c
-        for (dr in 0 until ROWS) for (dc in 0 until SPAN) occupied += (col + dc) to (row + dr)
+        for (dr in 0 until rows) for (dc in 0 until span) occupied += (col + dc) to (row + dr)
     }
     return FolderLayout.place(keys, out)
 }
@@ -86,6 +86,9 @@ fun <T> ClockGrid(
     onRemove: ((T) -> Unit)? = null,
     /** A tile that isn't part of the arrangement: its place is forgotten once it has gone. */
     fleeting: (T) -> Boolean = { false },
+    /** A tile's size until resized, in the grid's columns and rows (eumusic's players are wide). */
+    span: Int = SPAN,
+    rows: Int = ROWS,
     face: @Composable (T, FolderLayout.Cell) -> Unit,
 ) {
     val keys = remember(items) { items.map(keyOf) }
@@ -94,7 +97,7 @@ fun <T> ClockGrid(
     val forget = remember { HashSet<String>() }
     items.forEach { if (fleeting(it)) forget += keyOf(it) }
     var stored by remember { mutableStateOf(FolderLayout.decode(layout)) }
-    val placed = remember(keys, stored) { placeAll(keys, stored) }
+    val placed = remember(keys, stored) { placeAll(keys, stored, span, rows) }
     fun written(after: Map<String, FolderLayout.Cell>) = keptWith(stored, shown, after, forget)
     // a new tile's place is written the first time it is shown (a fleeting one's is not: it is worked out each time, and
     // only moving it by hand writes it — so a one-off that ends while this grid isn't on screen leaves nothing behind)

@@ -112,7 +112,7 @@ class EuCommonTest {
         assertFalse(EuApps.isFamily("org.mozilla.firefox"))
         assertEquals(EuApps.EUHOME, EuApps.byPackage("com.eumeter.eulock"))
         assertEquals(EuApps.EUSAFE, EuApps.byPackage("com.eumeter.keys"))
-        assertEquals(17, EuApps.ALL.map { it.name }.toSet().size)
+        assertEquals(18, EuApps.ALL.map { it.name }.toSet().size)
     }
 
     /** eulock → eusafe, euclock → eutime (2026-11-22): what was written under the old names still means the app. */

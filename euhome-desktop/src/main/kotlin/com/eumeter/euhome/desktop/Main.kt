@@ -143,7 +143,7 @@ private data class Member(val app: EuApps.App, val installed: Boolean, val runni
 private data class Tab(val id: String, val title: String, val host: String?)
 
 /** The family apps with a window on a computer, in the family's own order. */
-private val MEMBERS = EuApps.ALL.filter { it.name != "euhome" && it.name != "eumaps" }
+private val MEMBERS = EuApps.ALL.filter { it.desktopProgram != null }
 
 private fun look(): List<Member> {
     val windows = EuShell.windows()

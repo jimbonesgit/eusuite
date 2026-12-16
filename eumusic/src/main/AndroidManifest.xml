@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumusic asks Android for no permission, and has no INTERNET.
+     It needs one ACCESS, given by the person in Android's own settings:
+     notification access. Android lets an app see and steer the other apps'
+     players only while it holds that. Every kind of notification is filtered
+     out below (Android 12 and later send it none), and none is ever read. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- the apps on this phone that have a front and may play: their names, and their play buttons -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent><action android:name="android.intent.action.MEDIA_BUTTON" /></intent>
+        <intent><action android:name="android.media.browse.MediaBrowserService" /></intent>
+        <intent><action android:name="androidx.media3.session.MediaSessionService" /></intent>
+        <intent><action android:name="androidx.media3.session.MediaLibraryService" /></intent>
+    </queries>
+
+    <application
+        android:name=".MusicApplication"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.Eumusic">
+
+        <!-- what eumusic offers the family over its door (eu-seam): Family.kt -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".AccessService"
+            android:exported="true"
+            android:label="@string/access_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="ongoing|conversations|alerting|silent" />
+        </service>
+
+        <!-- the widget's buttons; only eumusic's own widgets can press them -->
+        <receiver android:name=".ButtonReceiver" android:exported="false" />
+
+        <receiver
+            android:name=".PlayersWidget"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+    </application>
+</manifest>

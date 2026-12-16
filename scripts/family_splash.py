@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 MODULES = {"eusync": "eusync", "euhome": "euhome", "eumaps": "eumaps/android", "euview": "euview", "eufiles": "eufiles",
            "euweather": "euweather", "eumessages": "eumessages", "eusafe": "eusafe", "eutime": "eutime", "eubooks": "eubooks",
-           "eucalendar": "eucalendar", "eustudio": "eustudio"}
+           "eucalendar": "eucalendar", "eustudio": "eustudio", "eumusic": "eumusic"}
 W, H, INK = 600, 240, (255, 255, 255, 120)
 
 def mottos():

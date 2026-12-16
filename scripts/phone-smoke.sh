@@ -27,7 +27,7 @@
 set -u
 cd "$(dirname "$0")/.."
 ADB=${ADB:-/home/jim/Android/Sdk/platform-tools/adb}
-ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eubrowser eumail euoffice eutube)
+ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubooks eucalendar eustudio eumusic eubrowser eumail euoffice eutube)
 WAIT=${EU_SMOKE_WAIT:-8}
 
 APPS=()

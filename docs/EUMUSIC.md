@@ -1,7 +1,30 @@
 # eumusic — plan
 
-Status: **decided in outline, nothing built** (2026-11-22). No module, no mark
-yet. The terms research behind this is in
+Status: **first version for the phone built 2026-12-16** (module `eumusic`),
+asked for three times on 2026-11-22 and left as this plan until then. Core
+tests pass; it has not yet been tried against Spotify, YouTube or any real
+player (see "To test", all still open). Not built: the desktop.
+
+What stands:
+
+- **A tile per app that plays**, on eumeter's grid, full width until resized:
+  what is on, its picture, where it stands, previous / play / next. A tap
+  opens it large: moving along it, its queue where the app gives one, "Open
+  Spotify". An app that goes away keeps its tile.
+- **The gate**: starting one here pauses the others first. "One at a time" is
+  a switch (gear and Settings). It acts only on a press made in eumusic or
+  its widget.
+- **Waking one that is closed**: play presses that app's own play button; if
+  nothing sounds after a few seconds eumusic says so and offers to open it.
+- **The widget** "Players": a line per player with its buttons, as many as
+  the height holds; on one cell, play or pause. A real app widget, so
+  eumeter's home takes it as a tile.
+- **Access**: no permission and no internet. Notification access is asked on
+  its first page, with why; every kind of notification is filtered out in
+  the manifest. Nothing played is written down, only which apps have a tile.
+- **Mark**: U1 stands in. The candidates are `docs/marks/eumusic-candidates.png`.
+
+The terms research behind this is in
 `docs/research/reports/eumusic Spotify YouTube terms.md`.
 
 ## What it is (Jim, 2026-11-22)

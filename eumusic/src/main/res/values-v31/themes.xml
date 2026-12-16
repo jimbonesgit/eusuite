@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 on: the opening screen. The mark from its vector, at the size it is shown (left alone, Android
+         enlarges the launcher icon's bitmap and its edges go soft; Jim, 2026-11-23), and the app's line under it
+         (scripts/family_splash.py; the words: EuApps motto). The rest is values/themes.xml's, item for item. -->
+    <style name="Theme.Eumusic" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>
+    </style>
+</resources>
