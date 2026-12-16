@@ -97,38 +97,37 @@ class DeskAppPreview {
     /** The page the window opens on, at its first size. */
     @Test fun opens() { shot("opens", 600, 800, "ok", null) }
 
-    /** Explore's radar in the window's first size and maximised on a large screen: the picture and its words in view. */
+    /** The radar's own screen in the window's first size and maximised on a large screen: the picture and its words in view. */
     @Test fun radar() {
-        val (_, asked) = shot("radar", 600, 800, "ok", EXPLORE_PAGE)
+        val (_, asked) = shot("radar", 600, 800, "ok", MAP_PAGE)
         assertTrue("the frame list was asked for", asked.any { "weather-maps.json" in it })
         assertTrue("tiles were asked for", asked.any { "tilecache" in it })
-        shot("radar-wide", 1920, 1040, "ok", EXPLORE_PAGE)
+        shot("radar-wide", 1920, 1040, "ok", MAP_PAGE)
     }
 
-    /** A page asked for while another is shown is turned to: Explore from the place the window opened on (its radar is then asked for). */
+    /** Explore, turned to from the place the window opened on: the past of places, and no radar is asked for (Jim, 2026-12-16: "the radar is NOT the same as explore"). */
     @Test fun turnsToExplore() {
         val (_, asked) = shot("turned", 600, 800, "ok", null, later = EXPLORE_PAGE)
-        assertTrue("Explore was turned to, and its radar asked for", asked.any { "weather-maps.json" in it })
+        assertTrue("Explore asks the archive", asked.any { "archive" in it })
+        assertTrue("and never the radar", asked.none { "weather-maps.json" in it || "tilecache" in it })
     }
 
     /** The radar service out of reach, and its pictures refused: said in the picture's own place, at both sizes. */
     @Test fun radarFails() {
-        shot("radar-down", 600, 800, "down", EXPLORE_PAGE)
-        shot("radar-down-wide", 1920, 1040, "down", EXPLORE_PAGE)
-        shot("radar-no-tiles", 600, 800, "tiles", EXPLORE_PAGE)
+        shot("radar-down", 600, 800, "down", MAP_PAGE)
+        shot("radar-down-wide", 1920, 1040, "down", MAP_PAGE)
+        shot("radar-no-tiles", 600, 800, "tiles", MAP_PAGE)
     }
 
-    /**
-     * The pages in order (Jim, 2026-12-04: "explore to the left, saved places to the right"): where there can be
-     * no "Here" (the desktop) Explore is the page right before the places and the search page comes after them; on
-     * a phone the search page holds Here's place until there is a Here.
-     */
+    /** The pages in order, on every device: Explore, the places, and only then the ways to a new one (Jim, 2026-11-18, 12-04, 12-16). */
     @Test fun pagesInOrder() {
-        assertEquals(listOf(EXPLORE_PAGE, berlin.page, lyon.page, "find", "add"), pageIds(listOf(berlin, lyon), canLocate = false))
-        assertEquals(listOf(EXPLORE_PAGE, "find", berlin.page, lyon.page, "add"), pageIds(listOf(berlin, lyon), canLocate = true))
+        assertEquals(listOf(EXPLORE_PAGE, berlin.page, lyon.page, "find", "add"), pageIds(listOf(berlin, lyon)))
         val here = Place("Here", "", 48.1, 11.5, here = true)
-        assertEquals(listOf(EXPLORE_PAGE, "here", berlin.page, "add"), pageIds(listOf(here, berlin), canLocate = true))
-        // what the desktop's own host says of itself
-        assertEquals(false, DeskHost(DeskBack()).canLocate)
+        assertEquals(listOf(EXPLORE_PAGE, "here", berlin.page, "add"), pageIds(listOf(here, berlin)))
+        for (places in listOf(listOf(berlin), listOf(here), listOf(here, berlin, lyon))) {
+            val ids = pageIds(places)
+            assertTrue("nothing that looks for a new place stands left of one", minOf(ids.indexOf("find").let { if (it < 0) 99 else it }, ids.indexOf("add")) > places.maxOf { ids.indexOf(it.page) })
+            assertTrue("the map is no page", MAP_PAGE !in ids)
+        }
     }
 }

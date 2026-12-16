@@ -222,7 +222,7 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
         if (host.canLocate && store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the phone: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
         // Why the location or the search gave nothing — with the way on, and in the colour of something that went wrong.
         note?.let { SelectionContainer { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error) } }
-        if (host.hasMap) Note("A spot without a name can be held on the map (the page at the far left) and saved from there.")
+        if (host.hasMap) Note("A spot without a name can be held on the map (Map, in Explore's bar or a place's Radar) and saved from there.")
         Spacer(Modifier.height(24.dp))
     }
 }

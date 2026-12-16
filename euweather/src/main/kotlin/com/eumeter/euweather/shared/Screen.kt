@@ -133,46 +133,36 @@ private const val MANNERS_MS = 60_000L
 /** The phone's position is read again on coming back only after this long: weather does not move with a street. */
 private const val LOCATE_MS = 10 * 60_000L
 
-private enum class Overlay { NONE, PLACES, MORE, PAST, SOURCE, ACCURACY, EXPLORE, SEARCH }
+private enum class Overlay { NONE, PLACES, MORE, PAST, SOURCE, ACCURACY, EXPLORE, SEARCH, MAP }
 
 /** Asked for as a page (the desktop tray's "Settings"): the gear's page, More, opens. */
 const val SETTINGS_PAGE = "settings"
 
-/** The Explore page's name among the pages (the places go by [Place.page]); "map" from when it was the Map page. */
-private const val MAP = "map"
-/** The Explore page as a page asked for from outside (a look at it in a test; the desktop's `wanted`). */
-internal const val EXPLORE_PAGE = MAP
+/** The Explore page, also as a page asked for from outside (a look at it in a test; the desktop's `wanted`). */
+internal const val EXPLORE_PAGE = "explore"
+/** Asked for as a page: the map (the desktop: the radar) opens, a screen of its own over the pages. */
+internal const val MAP_PAGE = "map"
 
 /** The page after the last place: add one. */
 private const val ADD = "add"
 
-/**
- * Quick search as a page, a place looked at without saving it — while there is no "Here". On a phone it stands
- * where "Here" would be (it offers "Use my location" there, and Here takes its place once allowed); on a device
- * that can never say where it is (the desktop) it stands after the places, beside Add a place.
- */
+/** Quick search as a page, a place looked at without saving it, while there is no "Here": at the right, beside Add a place. */
 private const val FIND = "find"
 
 /**
- * THE PAGES IN ORDER (Jim, 2026-11-26: "first page should be current location before the saved places"):
- * Explore at the far left (Jim, 2026-12-03: "swipe to the left should be the explore window, which can start
- * on the map"), then where you are — "Here" when there is one, else [FIND] in its place — then the saved places
- * in the person's order, then Add a place. A place's page goes by [Place.page]. The bar's magnifier (2026-12-03:
- * "an icon top row bar like how eumeter has the search") is a quick look-up beside these, never instead of them.
+ * THE PAGES IN ORDER, THE SAME ON EVERY DEVICE: Explore at the left; where you are, when there is a "Here"; the
+ * saved places in the person's order; then, at the RIGHT, the ways to a new place ([FIND], [ADD]).
  *
- * WHERE THERE CAN BE NO "HERE" ([canLocate] false: the desktop) Explore is the page right before the places and
- * [FIND] comes after them, before Add a place (Jim, 2026-12-04: "euweather desktop doesnt have the pages in the
- * order i requested? like explore to the left, saved places to the right"). The order above was made with the
- * phone in mind, where Here is the page beside Explore; on the desktop the search page stood in Here's place for
- * good, so one page left of the places was "Find a place" and Explore one further. Nothing is taken away: the
- * search page is still a page, at the right with the other way of finding a place.
+ * NOTHING THAT LOOKS FOR A NEW PLACE STANDS LEFT OF THE PLACES, AND THE MAP IS NOT EXPLORE. Jim asked for both
+ * again and again: "after the last place added, should be an add place option screen" (2026-11-18), "the map and
+ * around here are not explore" (2026-11-21), "explore to the left, saved places to the right" (2026-12-04, mended
+ * on the desktop only), and 2026-12-16: "i asked so many times to not have the new location on the left side and
+ * map … distinguishing the radar is NOT the same as explore". Do not put either back, on any device.
  */
-internal fun pageIds(places: List<Place>, canLocate: Boolean = true): List<String> = buildList {
-    add(MAP)
-    val find = places.none { it.here }
-    if (find && canLocate) add(FIND)
+internal fun pageIds(places: List<Place>): List<String> = buildList {
+    add(EXPLORE_PAGE)
     places.forEach { add(it.page) }
-    if (find && !canLocate) add(FIND)
+    if (places.none { it.here }) add(FIND)
     add(ADD)
 }
 
@@ -397,7 +387,7 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
 }
 
 /**
- * THE APP: pages side by side. The MAP (radar for any place) is the leftmost; then
+ * THE APP: pages side by side. EXPLORE (the past of any places, asked any way) is the leftmost; then
  * HERE — the phone's own position, the page the app opens on once location
  * has been allowed; then the saved places, in the person's order. The bar
  * across the top names the page, shows where it stands among the others
@@ -416,12 +406,10 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
     // Back from a view: to where it was opened from (Explore, Settings) or the forecast; never round in a loop.
     fun goBack() { overlay = back; back = Overlay.NONE }
     var climateDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
-    // The Explore page's view (the map, where it opens, or the past), kept as left while euweather is open.
-    var exploreView by rememberSaveable { mutableStateOf(ExploreView.MAP) }
     val host = LocalHost.current
     val h24 = host.is24Hour
     val states = remember { HashMap<String, PlaceState>() }
-    /** A page to bring into view: a place's [Place.page], or [MAP]. */
+    /** A page to bring into view: a place's [Place.page], or [EXPLORE_PAGE]. */
     var goTo by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     // A PLACE LOOKED AT (quick search, shared/QuickSearch.kt): shown over the pages, never saved unless Save is pressed.
@@ -449,7 +437,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
     LaunchedEffect(wanted) {
         if (wanted == null) return@LaunchedEffect
         // the desktop tray's "Settings" opens the gear's page; anything else is a page to go to
-        if (wanted == SETTINGS_PAGE) open(Overlay.MORE) else { leavePeek(); goTo = wanted; overlay = Overlay.NONE }
+        if (wanted == SETTINGS_PAGE) open(Overlay.MORE) else if (wanted == MAP_PAGE) open(Overlay.MAP) else { leavePeek(); goTo = wanted; overlay = Overlay.NONE }
         onWantedTaken()
     }
     // THE PAGE BEING ARRANGED (shared/Arrange.kt): the place pages show their tiles on eumeter's edit grid, the
@@ -546,7 +534,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp)) { gear() }
         } else {
             val scope = rememberCoroutineScope()
-            val ids = pageIds(places, host.canLocate)
+            val ids = pageIds(places)
             fun placeAt(n: Int): Place? = ids.getOrNull(n)?.let { id -> places.firstOrNull { it.page == id } }
             // Opens on HERE when location is allowed and there is one; else on the place last shown. Opened FOR a page
             // (a family link, the desktop started with one): on that page from the first frame, not slid to from another.
@@ -556,7 +544,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     val start = if (here != null && host.locationAllowed()) here else store.selected ?: places.first()
                     wanted?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: max(1, ids.indexOf(start.page))
                 },
-            ) { pageIds(store.places, host.canLocate).size }
+            ) { pageIds(store.places).size }
             // The page settled on is the place "shown" (what the widget and the telling are about).
             LaunchedEffect(pager.settledPage, places) {
                 placeAt(pager.settledPage)?.let { if (it != store.selected) store.select(it) }
@@ -587,8 +575,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             Column(Modifier.fillMaxSize()) {
                 val f = st?.forecast
                 val status = when {
-                    page == 0 && exploreView == ExploreView.PAST -> "The past of any places, asked any way"
-                    page == 0 -> if (host.hasMap) "Radar anywhere · the next hour · satellite" else "Radar round any place"
+                    page == 0 -> "The past of any places, asked any way"
                     adding -> if (host.canLocate) "Search by name, or use the phone's location" else "Search by name"
                     finding -> "Look up any place; nothing is saved"
                     st == null -> ""
@@ -610,7 +597,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     onSearch = if (!adding && !finding) ({ open(Overlay.SEARCH) }) else null, placePage = shown != null,
                     onPlaces = { overlay = Overlay.PLACES },
                     onRefresh = if (st != null && !st.busy) ({ st.force = true; st.asked++ }) else null,
-                    onExplore = { open(Overlay.EXPLORE) },
+                    // on Explore itself the button is the map's: each has its own screen
+                    onExplore = if (page == 0) null else ({ open(Overlay.EXPLORE) }), onMap = { open(Overlay.MAP) }, hasMap = host.hasMap,
                     gear = gear,
                     onPage = if (host.pointer) ({ i -> scope.launch { pager.animateScrollToPage(i) } }) else null,
                     onDone = if (arranging) ({ arranging = false }) else null,
@@ -623,17 +611,15 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                 ) { n ->
                     if (n == 0) {
                         val about = store.selected ?: places.firstOrNull()
-                        // The map itself is made only once the page is settled on: a peek mid-swipe must not start a map (or its requests).
+                        // Begun only once the page is settled on: a peek mid-swipe must not ask the archive for thirty years.
                         if (about != null) ExplorePage(
-                            store, about, forecastOf = { stateOf(it).forecast }, live = pager.settledPage == 0,
-                            view = exploreView, onView = { exploreView = it }, onOpen = { goTo = it.page },
+                            store, about, zone = stateOf(about).forecast?.zone, live = pager.settledPage == 0,
                             onClimate = { climateDate = null; open(Overlay.PAST) }, onModels = { open(Overlay.ACCURACY) },
-                            onExplore = { open(Overlay.EXPLORE) },
                         )
                     } else if (ids.getOrNull(n) == ADD) {
                         AddPlacePage(store, onAdded = { goTo = it.page })
                     } else if (ids.getOrNull(n) == FIND) {
-                        // Where "Here" would be: search plainly; "Use my location" only while never decided.
+                        // Search plainly; "Use my location" only while never decided.
                         QuickSearch(store, find, onPick = ::look, offerLocation = store.locationUndecided, onLocated = { goTo = it.page })
                     } else {
                         val place = placeAt(n) ?: return@HorizontalPager
@@ -655,7 +641,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                             onClimate = { d -> climateDate = d; open(Overlay.PAST) },
                             onAccuracy = { open(Overlay.ACCURACY) },
                             onExplore = { open(Overlay.EXPLORE) },
-                            onMap = { exploreView = ExploreView.MAP; goTo = MAP },
+                            onMap = { open(Overlay.MAP) },
                             onArrange = { arranging = true },
                             elsewhere = elsewhere,
                         )
@@ -695,8 +681,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                         onClimate = { d -> climateDate = d; open(Overlay.PAST) },
                         onAccuracy = { open(Overlay.ACCURACY) },
                         onExplore = { open(Overlay.EXPLORE) },
-                        // the radar round this place is a fold of its page; the Map page is about the saved places
-                        onMap = { leavePeek(); exploreView = ExploreView.MAP; goTo = MAP },
+                        onMap = { open(Overlay.MAP) },
                         onArrange = {},
                         elsewhere = elsewhere,
                     )
@@ -724,6 +709,15 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     onClimate = { climateDate = null; open(Overlay.PAST, from = Overlay.EXPLORE) },
                     onModels = { open(Overlay.ACCURACY, from = Overlay.EXPLORE) },
                 )
+                // THE MAP: radar for any place, opened from a place's Radar, or the bar. Back is back to where it was opened.
+                Overlay.MAP -> if (place != null) Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { Header(if (host.hasMap) "Map" else "Radar", done) }
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        MapPage(store, place, forecastOf = { if (it.page == peek?.page) peekState.forecast else stateOf(it).forecast },
+                            onOpen = { leavePeek(); goTo = it.page; overlay = Overlay.NONE; back = Overlay.NONE },
+                            onExplore = { overlay = Overlay.EXPLORE; back = Overlay.NONE })
+                    }
+                }
                 else -> MoreScreen(store, onDone = { overlay = Overlay.NONE })
             }
         }
@@ -780,7 +774,7 @@ private fun PlaceBody(
 @Composable
 private fun TopBar(
     title: String, here: Boolean, status: String, pages: Int, page: Int, herePage: Int,
-    onPlaces: () -> Unit, onRefresh: (() -> Unit)?, onExplore: () -> Unit, gear: @Composable () -> Unit,
+    onPlaces: () -> Unit, onRefresh: (() -> Unit)?, onExplore: (() -> Unit)?, gear: @Composable () -> Unit,
     onPage: ((Int) -> Unit)? = null,
     /** Where quick search is, as a page (when there is no "Here"); -1 = none. */
     findPage: Int = -1,
@@ -788,6 +782,8 @@ private fun TopBar(
     onSearch: (() -> Unit)? = null,
     /** A place's page: the bar has its update. */
     placePage: Boolean = onSearch != null,
+    /** The map, where Explore's own button is not needed ([onExplore] null: the Explore page). */
+    onMap: () -> Unit = {}, hasMap: Boolean = true,
     /** While the page is being arranged: the icons give way to eumeter's Done (ui-core's EditDoneButton). */
     onDone: (() -> Unit)? = null,
 ) {
@@ -808,14 +804,14 @@ private fun TopBar(
                 GlyphIcon(Glyph.DOWN, scheme.onSurfaceVariant, Modifier.padding(start = 4.dp).size(18.dp))
             }
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The pages, as marks: the map, here, a dot a place, and the add page's plus. The one shown is in the accent —
+                // The pages, as marks: Explore's chart, here, a dot a place, and the add page's plus. The one shown is in the accent —
                 // and large enough to be read as "there are more pages, swipe" (they were 6–11 dp: 2026-11-22).
                 for (i in 0 until pages) {
                     val tint = if (i == page) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f)
                     // With a mouse (the desktop) a mark is clicked to turn to its page: no swipe there.
                     val turn = if (onPage == null) Modifier else Modifier.clip(CircleShape).clickable(role = Role.Tab) { onPage(i) }.padding(3.dp)
                     when (i) {
-                        0 -> GlyphIcon(Glyph.MAP, tint, turn.padding(end = 6.dp).size(15.dp))
+                        0 -> GlyphIcon(Glyph.CHART, tint, turn.padding(end = 6.dp).size(15.dp))
                         pages - 1 -> GlyphIcon(Glyph.ADD, tint, turn.padding(end = 6.dp).size(15.dp))
                         herePage -> GlyphIcon(Glyph.HERE, tint, turn.padding(end = 6.dp).size(13.dp))
                         findPage -> GlyphIcon(Glyph.SEARCH, tint, turn.padding(end = 6.dp).size(14.dp))
@@ -832,8 +828,9 @@ private fun TopBar(
         if (placePage) IconBtn(Glyph.REFRESH, "Update the forecast", onClick = { onRefresh?.invoke() }, enabled = onRefresh != null)
         // Quick search (Jim, 2026-11-26 and 2026-12-03, as eumeter's bar has its search): look up any place without saving it; Back comes back here.
         if (onSearch != null) IconBtn(Glyph.BAR_SEARCH, "Find a place without saving it", onClick = onSearch)
-        // Explore: the past of any places, asked any way (the map is the page at the far left).
-        IconBtn(Glyph.CHART, "Explore the past", onClick = onExplore)
+        // Explore: the past of any places, asked any way. On Explore itself, the map stands here: a screen of its own.
+        if (onExplore != null) IconBtn(Glyph.CHART, "Explore the past", onClick = onExplore)
+        else IconBtn(Glyph.MAP, if (hasMap) "Map" else "Radar", onClick = onMap)
         // The gear is the LAST action: a tap drops the quick settings down, "Open settings" under them.
         gear()
         }
