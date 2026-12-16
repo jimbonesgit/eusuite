@@ -77,13 +77,14 @@ class EuTideTest {
         }
     }
 
+    // (the floor is Jim's: until 2026-12-16 it moved by 3/255 and could not be seen)
     @Test fun `it is felt but subtle, and a warm ground stays warm`() {
         val (dark, _) = schemes.first()
         val noon = EuTide.scheme(dark, EuTide.at(13.0, 172), true).background
         val night = EuTide.scheme(dark, EuTide.at(1.0, 355), true).background
         val spread = maxOf(abs(noon.red - night.red), abs(noon.green - night.green), abs(noon.blue - night.blue))
-        assertTrue("spread $spread", spread > 2f / 255f && spread < 10f / 255f)
-        for (c in listOf(noon, night)) assertTrue("never blue-grey: $c", c.red > c.blue)
+        assertTrue("spread $spread", spread > 7f / 255f && spread < 18f / 255f)
+        for (c in listOf(noon, night)) assertTrue("never blue-grey, never green: $c", c.red > c.blue && c.red >= c.green)
         // Night is warmer than midday.
         assertTrue((night.red - night.blue) > (noon.red - noon.blue))
     }

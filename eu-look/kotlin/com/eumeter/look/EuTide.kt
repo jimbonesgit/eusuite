@@ -87,19 +87,24 @@ object EuTide {
 
     /**
      * One ground moved by the tide. [amount] scales it (0 = as it is).
-     * Channel shifts in sRGB, small: at most about 3/255 of light and 2/255
-     * of warmth either way.
+     *
+     * Enough to be seen side by side, never enough to notice it moving (until 2026-12-16 it was 3/255, which nobody
+     * could see). The family's palette is where a dark ground stands at night and a light one at midday, so
+     * neither is ever pushed past it into black or white: a dark ground lifts by up to 8/255 towards midday, a
+     * light one dims by up to 14/255 towards the night; the season adds 2/255. Night and summer are warmer by up
+     * to 6/255, midday and winter cooler by as much.
      */
     fun shade(c: Color, t: Tide, dark: Boolean, amount: Float = 1f): Color {
         if (amount <= 0f) return c
-        val lift = (if (dark) 0.012f * t.day + 0.004f * t.season else 0.010f * t.day + 0.004f * t.season) * amount
+        val lift = ((if (dark) 0.032f * (1f + t.day) / 2f else -0.055f * (1f - t.day) / 2f) + 0.008f * t.season * (if (dark) (1f + t.day) / 2f else 1f)) * amount
         // Night and summer warmer; midday and winter cooler.
-        val warmth = (0.6f * -t.day + 0.4f * t.season) * 0.008f * amount
+        val warmth = (0.7f * -t.day + 0.3f * t.season) * 0.024f * amount
         var r = c.red + lift + warmth
-        val g = c.green + lift + warmth * 0.25f
+        var g = c.green + lift + warmth * 0.25f
         var b = c.blue + lift - warmth
-        // A warm ground stays warm: cooling never brings blue up to red.
+        // A warm ground stays warm: cooling never brings blue, or green, up to red.
         if (c.red > c.blue) b = min(b, r - (c.red - c.blue) * 0.5f)
+        if (c.red > c.green) g = min(g, r - (c.red - c.green) * 0.5f)
         r = r.coerceIn(0f, 1f)
         return Color(r, g.coerceIn(0f, 1f), b.coerceIn(0f, 1f), c.alpha)
     }
