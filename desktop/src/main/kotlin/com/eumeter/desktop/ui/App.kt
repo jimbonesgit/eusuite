@@ -394,19 +394,31 @@ fun FolderPicker(onPicked: (String) -> Unit) {
 class OpenRoomHandle(val name: String, val store: DesktopStore)
 
 @Composable
-fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
-    var tab by remember { mutableStateOf(Tab.HOME) }
+fun MainScaffold(
+    store: DesktopStore,
+    onRelink: () -> Unit,
+    /** What all of eumeter's windows share (Shell.kt). */
+    shell: Shell = remember(store) { Shell(store) },
+    /** The one tab this window is for: it stands in another family app's strip (docs/SHARED_TABS.md §31). Null: the window with the strip. */
+    lent: Int? = null,
+) {
+    val keys = LocalWindowKeys.current
+    val page = remember { EuPage(lent, keys) }
+    var tab by remember { mutableStateOf(lent?.let { shell.wsTabs[it] } ?: Tab.HOME) }
     // Every tab keeps its remembered-saveable state across switches (editor
     // text + caret, compound positions, scrolls) — keyed per surface so a
     // room's Home and the main Home never share state.
-    val tabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    // (one for every window: a tab that goes to another app takes its state along, Shell.kt)
+    val ownStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    if (lent == null) remember(ownStates) { shell.tabStates = ownStates; ownStates }
+    val tabStateHolder = shell.tabStates ?: ownStates
     val scope = rememberCoroutineScope()
     // Where we have BEEN. The rules live in BackTrail (and are tested
     // there); this only feeds it and acts on what it says.
-    var trail by remember { mutableStateOf(BackTrail()) }
+    var trail by remember { mutableStateOf(lent?.let { shell.wsTrails[it] } ?: BackTrail()) }
     // Re-read after every navigation so the back button appears and hides
     // with the trail — a plain class holds no snapshot state of its own.
-    var trailDepth by remember { mutableStateOf(0) }
+    var trailDepth by remember { mutableStateOf(trail.size) }
     // Rooms are addressed by FOLDER PATH in the trail: the handle is a new
     // object on every entry, so identity would make "the same room" look
     // like a different place each time.
@@ -414,15 +426,24 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // One store per room folder, kept for the session, plus the name each
     // was entered under — walking back INTO a room has to name it again,
     // and the folder name is not always what the room is called.
-    val roomStores = remember { mutableMapOf<String, DesktopStore>() }
-    val roomNames = remember { mutableMapOf<String, String>() }
+    val roomStores = shell.roomStores
+    val roomNames = shell.roomNames
     val rev by store.revision.collectAsState()
-    var openRoom by remember { mutableStateOf<OpenRoomHandle?>(null) }
+    var openRoom by remember {
+        mutableStateOf(lent?.let { shell.wsRoomKeys[it] }?.let { k -> roomStores[k]?.let { OpenRoomHandle(roomNames[k] ?: "room", it) } })
+    }
+    // Which of eumeter's windows the person used last: where they are, for everything that asks it once for the program.
+    androidx.compose.runtime.SideEffect { page.room = openRoom }
+    androidx.compose.runtime.DisposableEffect(page) {
+        shell.pages += page
+        onDispose { shell.pages -= page; if (shell.front === page) shell.front = shell.pages.firstOrNull { it.lent == null } }
+    }
+    val roomNow = (shell.front ?: page).let { if (it === page) openRoom else it.room }
     // WHERE THE PERSON IS, told to the family (FamilyDoor, stage 6): the open
     // room's uid, name, session and house rules — never its content.
-    run {
-        val roomRev = openRoom?.store?.revision?.collectAsState()?.value
-        val enteredAt = remember(openRoom) { System.currentTimeMillis() }
+    if (lent == null) run {
+        val roomRev = roomNow?.store?.revision?.collectAsState()?.value
+        val enteredAt = remember(roomNow) { System.currentTimeMillis() }
         // Joining (or starting) moves what this computer follows; a session
         // followed here holds its room's rules even with no room open — the
         // phone's "hold until session ends" (docs/SESSIONS_ACROSS_DEVICES.md).
@@ -438,8 +459,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             }
             while (true) { kotlinx.coroutines.delay(20_000L); sessionsTick++ }
         }
-        androidx.compose.runtime.LaunchedEffect(openRoom, roomRev, followRev, sessionsTick) {
-            val h = openRoom
+        androidx.compose.runtime.LaunchedEffect(roomNow, roomRev, followRev, sessionsTick) {
+            val h = roomNow
             if (h == null) {
                 // No room open: a session this computer follows still speaks for it.
                 val held = withContext(Dispatchers.IO) {
@@ -482,10 +503,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // The drawer whose surface the home grid is showing (null = the grid
     // itself). Travels with the trail so back walks out of a drawer the
     // way it went in.
-    var openDrawer by remember { mutableStateOf<String?>(null) }
+    var openDrawer by remember { mutableStateOf(lent?.let { shell.wsDrawers[it] }) }
     // Set when a home panel asks for a specific standing note, so the
     // editor opens on THAT note rather than whatever was last selected.
-    var openStandingUid by remember { mutableStateOf<String?>(null) }
+    var openStandingUid by remember { mutableStateOf(lent?.takeIf { tab == Tab.STANDING }?.let { shell.wsNotes[it] }) }
     // A survey panel on the home grid opens that survey to be TAKEN.
     var openSurveyId by remember { mutableStateOf<Long?>(null) }
     /** "+ New survey" from Home or Metrics: the Surveys tab opens its builder. */
@@ -503,40 +524,39 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // owns its place (screen + room), its own back trail, and — through
     // the workspace-prefixed saveable key below — its own screen state,
     // editor caret included. Switching stashes one and restores the other.
-    val workspaces = remember { mutableStateListOf(1) }
+    val workspaces = remember { mutableStateListOf(lent ?: 1) }
     /** What the window adds to the strip (other apps' tabs, docs/SHARED_TABS.md §13), and the tabs closed in it. */
     val guestExtras = remember { com.eumeter.look.StripExtras() }
-    var activeWs by remember { mutableStateOf(1) }
-    val nextWsId = remember { mutableStateOf(2) }
-    val wsTabs = remember { mutableMapOf<Int, Tab>() }
+    var activeWs by remember { mutableStateOf(lent ?: 1) }
+    val wsTabs = shell.wsTabs
     // What each workspace's tab should CALL itself when the screen it holds
     // has something more specific to say than its own name — the open
     // standing note, today. Snapshot-backed so the strip repaints when the
     // note changes; a plain map would not.
-    val wsTitles = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
-    val wsRoomKeys = remember { mutableMapOf<Int, String?>() }
-    val wsTrails = remember { mutableMapOf<Int, BackTrail>() }
-    val wsDrawers = remember { mutableMapOf<Int, String?>() }
+    val wsTitles = shell.wsTitles
+    val wsRoomKeys = shell.wsRoomKeys
+    val wsTrails = shell.wsTrails
+    val wsDrawers = shell.wsDrawers
     /** The standing note open in each workspace, so a restart reopens it. */
-    val wsNotes = remember { mutableMapOf<Int, String>() }
+    val wsNotes = shell.wsNotes
     /** WHICH SCREEN each title belongs to. A title is shown only while its
      *  workspace is on that screen — it is never cleared by a screen being
      *  torn down, which happens on every workspace switch and used to erase
      *  the name of the tab just left (Jim, 2026-09-24: tabs said
      *  "Standing notes" instead of the note). */
-    val wsTitleTabs = remember { androidx.compose.runtime.mutableStateMapOf<Int, Tab>() }
+    val wsTitleTabs = shell.wsTitleTabs
     /** What is OPEN inside each workspace's screen beyond the screen itself
      *  — a metric's history, an editor, a reminder manager, a survey — as
      *  (screen, token), so a restart reopens it and not just the tab. */
-    val wsDeep = remember { mutableMapOf<Int, Pair<Tab, String>>() }
+    val wsDeep = shell.wsDeep
     /** WHERE EACH WORKSPACE'S SCREENS STOOD (TabKeep: list scrolls, the home's page), so a restart reopens them
      *  there and not at the top (Jim, 2026-11-27). Positions only. */
-    val wsKeeps = remember { mutableMapOf<Int, MutableMap<String, String>>() }
+    val wsKeeps = shell.wsKeeps
     var keepMoved by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     /** Set once the saved strip has been read back at start. */
-    var wsRestored by remember { mutableStateOf(false) }
+    var wsRestored by remember { mutableStateOf(lent != null) }
     /** The token the active screen should reopen once (restart/switch). */
-    var pendingDeep by remember { mutableStateOf<String?>(null) }
+    var pendingDeep by remember { mutableStateOf(lent?.let { shell.wsDeep[it] }?.takeIf { it.first == tab }?.second) }
     fun setTitle(ws: Int, onTab: Tab, name: String?) {
         if (name == null) { if (wsTitleTabs[ws] == onTab) { wsTitles.remove(ws); wsTitleTabs.remove(ws) } }
         else { wsTitles[ws] = name; wsTitleTabs[ws] = onTab }
@@ -564,15 +584,20 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             .put("deep", wsDeep[id]?.second ?: "")
             .put("keep", org.json.JSONObject((wsKeeps[id] ?: emptyMap<String, String>()) as Map<*, *>))
             .put("active", active)
+            .put("uid", shell.uidOf(id))
     }
     fun persistWorkspaces() {
         // NOTHING IS WRITTEN BEFORE THE RESTORE has read the saved strip:
         // a screen reporting its state in the first frames would otherwise
         // overwrite every saved tab with the single default one.
         if (!wsRestored) return
+        if (lent != null) { shell.persist(); return }
         runCatching {
             val arr = org.json.JSONArray()
-            workspaces.forEach { id -> arr.put(workspaceJson(id)) }
+            // a tab standing in another app is still one of eumeter's: a restart finds it where it stood in the strip
+            val ids = workspaces.filter { it != shell.standIn || com.eumeter.desktop.FamilyDoor.windowWanted.value }.toMutableList()
+            shell.lent.forEach { id -> ids.add((shell.stoodAt[id] ?: ids.size).coerceIn(0, ids.size), id) }
+            ids.forEach { id -> arr.put(workspaceJson(id)) }
             Prefs.setWorkspacesJson(arr.toString())
         }
     }
@@ -673,7 +698,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // One list for the whole window: the capture strip writes into it, the
     // home grid shows it. Two instances would mean captures acknowledged
     // nowhere.
-    val recent = remember { com.eumeter.desktop.store.RecentActions() }
+    val recent = shell.recent
     fun doSync() {
         if (syncing) return
         syncing = true
@@ -735,162 +760,22 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // TIMERS. One keeper for the whole app: a run belongs to this machine,
     // not to whichever screen started it. It looks for a run's timer in the
     // room on screen first, then the main record.
+    // (and for every window of it: a tab standing in another app uses the strip's window's, Shell.kt)
     val openRoomStoreNow = androidx.compose.runtime.rememberUpdatedState(openRoom?.store)
     val timers = remember(store) {
-        com.eumeter.desktop.store.DesktopTimers(
-            stores = { listOfNotNull(openRoomStoreNow.value, store) },
+        shell.timers?.takeIf { lent != null } ?: com.eumeter.desktop.store.DesktopTimers(
+            stores = { (listOfNotNull(shell.front?.room?.store, openRoomStoreNow.value) + shell.pages.mapNotNull { it.room?.store } + store).distinct() },
             scope = scope,
-        )
+        ).also { shell.timers = it }
     }
-    androidx.compose.runtime.DisposableEffect(timers) {
-        timers.restore()
-        onDispose { timers.close() }
-    }
-    // EUTIME'S WAY IN (docs/EUTIME.md C5): its list and edits of eumeter's
-    // alarms, timers and reminders, answered from the main record on the UI
-    // thread (as every other door ask). Nothing rings from here: the
-    // ticker below and the timers above stay the one engine.
-    androidx.compose.runtime.DisposableEffect(store, timers) {
-        val clock = com.eumeter.desktop.store.ClockDesk(store, timers)
-        val handler: (String, String?) -> String? = { op, arg ->
-            kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withTimeoutOrNull(3_000) { withContext(Dispatchers.Main) { clock.answer(op, arg) } }
-            }
-        }
-        com.eumeter.desktop.FamilyDoor.onClock = handler
-        onDispose { if (com.eumeter.desktop.FamilyDoor.onClock === handler) com.eumeter.desktop.FamilyDoor.onClock = null }
-    }
-    // eutime's clock-use rows on this computer (its Data › "Let eumeter record these"), sealed into
-    // the main record as the phone seals them (DesktopFamilyUse; FamilyUseFiles reads them)
-    androidx.compose.runtime.LaunchedEffect(store) { com.eumeter.desktop.store.DesktopFamilyUse.loop(store) }
-    // ROUTINES (docs/ROUTINES.md; DESKTOP_PARITY #1): time slots looked at
-    // every 30 s on the main record; family apps' firings come through the
-    // door. The same derived uids as the phone, so a slot both fire is one row.
-    val routineEngine = remember(store) { com.eumeter.desktop.store.DesktopRoutineEngine(store) }
-    // another family app's `capture` writes into the main record, after the person's say (DesktopCapture)
-    androidx.compose.runtime.DisposableEffect(store) {
-        com.eumeter.desktop.FamilyDoor.captureStore = store
-        onDispose { if (com.eumeter.desktop.FamilyDoor.captureStore === store) com.eumeter.desktop.FamilyDoor.captureStore = null }
-    }
-    // A ROUTINE'S HOME TILE (WidgetKind.ROUTINE): runs through this engine, says when it last ran,
-    // and its gear opens the routine (Settings › Routines).
-    if (!store.roomMode) androidx.compose.runtime.DisposableEffect(routineEngine) {
-        val runs = java.io.File(com.eumeter.desktop.store.Prefs.dir, "routine-runs.json")
-        com.eumeter.ui.routine.RoutineRuns.load(runCatching { runs.readText() }.getOrNull())
-        com.eumeter.ui.routine.RoutineRuns.save = { json -> runCatching { com.eumeter.common.SafeFile.writeText(runs, json) } }
-        com.eumeter.ui.routine.RoutineTiles.exists = { uid -> !store.roomMode && com.eumeter.desktop.store.DesktopRoutines.get(store, uid)?.isGeneral == true }
-        com.eumeter.ui.routine.RoutineTiles.run = { uid ->
-            val r = if (store.roomMode) null else com.eumeter.desktop.store.DesktopRoutines.get(store, uid)?.takeIf { it.isGeneral }
-            if (r != null) kotlin.concurrent.thread(isDaemon = true, name = "routine-tile") { runCatching { routineEngine.runNow(r) } }
-            r != null
-        }
-        com.eumeter.ui.routine.RoutineTiles.edit = { uid -> DesktopRoutineOpen.uid = uid; goTo(Tab.SETTINGS) }
-        // "Not run today: condition not met" on the tile (docs/ROUTINES.md §11.2): judged when asked, never stored
-        com.eumeter.ui.routine.RoutineTiles.note = { uid ->
-            withContext(Dispatchers.IO) {
-                com.eumeter.desktop.store.DesktopRoutines.get(store, uid)?.takeIf { it.onlyIf != null }?.let { routineEngine.notRunNote(it) }
-            }
-        }
-        onDispose {
-            com.eumeter.ui.routine.RoutineTiles.note = null
-            com.eumeter.ui.routine.RoutineTiles.run = null
-            com.eumeter.ui.routine.RoutineTiles.exists = null
-            com.eumeter.ui.routine.RoutineTiles.edit = null
-        }
-    }
-    androidx.compose.runtime.DisposableEffect(routineEngine) {
-        com.eumeter.desktop.FamilyDoor.routines = routineEngine
-        onDispose { if (com.eumeter.desktop.FamilyDoor.routines === routineEngine) com.eumeter.desktop.FamilyDoor.routines = null }
-    }
-    // EUMETER'S OWN EVENTS start routines (docs/ROUTINES.md §11.1, R3): a timer ending, a reminder
-    // marked done, an entry recorded here. Asked at once whether anything wants it (most entries start
-    // nothing), then run off the thread that told, as a routine's tile runs.
-    if (!store.roomMode) androidx.compose.runtime.DisposableEffect(routineEngine) {
-        val listener: (com.eumeter.desktop.store.DesktopRoutineEvents.Event) -> Unit = { e ->
-            if (routineEngine.wanted(e)) kotlin.concurrent.thread(isDaemon = true, name = "routine-event") { runCatching { routineEngine.onEvent(e) } }
-        }
-        com.eumeter.desktop.store.DesktopRoutineEvents.listener = listener
-        onDispose { if (com.eumeter.desktop.store.DesktopRoutineEvents.listener === listener) com.eumeter.desktop.store.DesktopRoutineEvents.listener = null }
-    }
-    // A ROOM ENTERED OR LEFT starts routines (H7): the room open in this window, as it changes.
-    // The first telling (the room the window opened in) starts nothing.
-    val roomUidNow = openRoom?.store?.roomUid?.takeIf { it.isNotBlank() }
-    if (!store.roomMode) LaunchedEffect(routineEngine, roomUidNow) {
-        runCatching { withContext(Dispatchers.IO) { routineEngine.onRoom(roomUidNow) } }
-    }
-    LaunchedEffect(routineEngine) {
-        while (true) {
-            runCatching { withContext(Dispatchers.IO) { routineEngine.tick() } }
-            // A ROOM CALLS A ROUTINE (docs/ROUTINES.md §11.3): the room folders are looked at
-            // only while some room names a routine for its session's start or end.
-            if (!store.roomMode) runCatching {
-                withContext(Dispatchers.IO) {
-                    val rulesOf = { uid: String -> com.eumeter.common.HouseRules.of(store.row(com.eumeter.desktop.model.T.ROOMS, uid)?.optString("config")) }
-                    val anyCalls = store.rows(com.eumeter.desktop.model.T.ROOMS).any { r ->
-                        r.isLive && com.eumeter.common.HouseRules.of(r.optString("config")).let { it.startRoutine != null || it.endRoutine != null }
-                    }
-                    if (anyCalls) routineEngine.onSessions(
-                        com.eumeter.desktop.store.SessionsHere.runningByRoom(store)
-                            .filter { com.eumeter.desktop.store.SessionsHere.follows(it.value, store.writerId) }
-                            .map { com.eumeter.ui.routine.RoomCalls.Live(it.value.optString("uid"), it.key, it.value.optLong("startedAt")) },
-                        rulesOf,
-                    )
-                }
-            }
-            kotlinx.coroutines.delay(30_000L)
-        }
-    }
-    // Reminders fire natively (DesktopNotifs) while the app runs; the phone
-    // covers every other hour. Firings converge by derived uid, so both
-    // devices notifying is one row, never two.
-    val reminderTicker = remember(store) { com.eumeter.desktop.store.ReminderTicker(store) }
-    LaunchedEffect(reminderTicker) {
-        var lastCheck = System.currentTimeMillis()
-        while (true) {
-            kotlinx.coroutines.delay(30_000L)
-            val now = System.currentTimeMillis()
-            runCatching { reminderTicker.tick(lastCheck, now) }
-            // Alarms: one quiet notification each; the phone does the ringing.
-            runCatching { reminderTicker.tickAlarms(lastCheck, now) }
-            // Reminder dots an hour old go out, notification or not.
-            com.eumeter.desktop.store.DesktopNotifs.expire(now)
-            // Answered on the phone (or done in the manager): the notification
-            // here is withdrawn and its dot goes with it.
-            runCatching {
-                reminderTicker.answeredElsewhere(com.eumeter.desktop.store.DesktopNotifs.shown.mapValues { it.value.fireUid })
-                    .forEach(com.eumeter.desktop.store.DesktopNotifs::answered)
-            }
-            // The same for an alarm: turned off on the phone and synced in, its note here comes down.
-            runCatching {
-                reminderTicker.alarmsAnsweredElsewhere(com.eumeter.desktop.store.DesktopNotifs.alarmsShown())
-                    .forEach(com.eumeter.desktop.store.DesktopNotifs::alarmAnswered)
-            }
-            lastCheck = now
-        }
-    }
-    // PERIOD RESETS, generated HERE too. The desktop used to receive its
-    // reset boundaries only from the phone, so a desktop left running past
-    // a boundary showed the old period until the phone happened to sync
-    // ("desktop showing stale stuff even after reset period" — Jim).
-    // Same derived identity as the phone (SyncStamp.resetUid from the local
-    // calendar date), so both devices minting the same boundary converge on
-    // one row. Once a minute, like the phone; rooms included.
-    val resetTicker = remember(store) { com.eumeter.desktop.store.ResetTicker(store) }
-    LaunchedEffect(resetTicker) {
-        while (true) {
-            runCatching { withContext(Dispatchers.IO) { resetTicker.tick() } }
-            roomStores.values.toList().forEach { rs ->
-                runCatching { withContext(Dispatchers.IO) { com.eumeter.desktop.store.ResetTicker(rs).tick() } }
-            }
-            kotlinx.coroutines.delay(60_000L)
-        }
-    }
+    if (lent == null) OneEngine(store, shell, timers, roomNow) { uid -> DesktopRoutineOpen.uid = uid; com.eumeter.desktop.FamilyDoor.comeForward(); goTo(Tab.SETTINGS) }
     // COMING BACK TO THE WINDOW re-reads the folder if it moved — the
     // watcher usually catches this, but a machine back from suspend, or a
     // watch that missed an event, must not sit on stale rows.
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(windowFocused) {
         if (!windowFocused) return@LaunchedEffect
+        shell.front = page
         withContext(Dispatchers.IO) {
             runCatching { store.reloadIfChanged() }
             roomStores.values.toList().forEach { runCatching { it.reloadIfChanged() } }
@@ -950,7 +835,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 val shared = com.eumeter.desktop.store.RoomOps.looksShared(store, r.uid) || EusyncCall.carryOf(name) != null
                 words.roomAsk(r.uid, 0L, name.ifBlank { r.label }, sharedWithYou = shared) to {
                     com.eumeter.desktop.store.RoomOps.deleteRoom(store, r.uid, doorStore)
-                    if (openRoom?.store?.roomUid == r.uid) leaveRoom()
+                    shell.pages.toList().forEach { it.leaveIf(r.uid) }
                 }
             }
             com.eumeter.ui.files.core.FamilyDeleteAsk.Kind.CABINET -> {
@@ -969,7 +854,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             }
         }
     }
-    androidx.compose.runtime.DisposableEffect(store) {
+    if (lent == null) androidx.compose.runtime.DisposableEffect(store) {
         val handler: (com.eumeter.ui.files.core.FamilyDeleteAsk.Request) -> String? = { r ->
             kotlinx.coroutines.runBlocking {
                 kotlinx.coroutines.withTimeoutOrNull(2_500) {
@@ -1000,7 +885,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // docs/EUFILES_RECORD_OPS.md §5): planned against eumeter's own rows,
     // worded by eumeter, and done only on the person's yes (FamilyRecordDesk).
     var recordAsk by remember { mutableStateOf<com.eumeter.desktop.store.FamilyRecordDesk.Plan?>(null) }
-    androidx.compose.runtime.DisposableEffect(store) {
+    if (lent == null) androidx.compose.runtime.DisposableEffect(store) {
         val handler: (com.eumeter.ui.files.core.RecordAsk.Request) -> String? = { r ->
             kotlinx.coroutines.runBlocking {
                 kotlinx.coroutines.withTimeoutOrNull(2_500) {
@@ -1012,7 +897,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 recordOf = { roomUid -> if (roomUid.isNullOrBlank()) store else roomFolderFor(store, roomUid)?.let { acquireRoomStore(it, "") } ?: store },
                                 shared = { uid, name -> com.eumeter.desktop.store.RoomOps.looksShared(store, uid) || EusyncCall.carryOf(name) != null },
                                 doorStoreOf = { row -> row.optString("parentRoomUid").ifBlank { null }?.let { roomFolderFor(store, it) }?.let { acquireRoomStore(it, "") } ?: store },
-                                afterRoomGone = { uid -> if (openRoom?.store?.roomUid == uid) leaveRoom() },
+                                afterRoomGone = { uid -> shell.pages.toList().forEach { it.leaveIf(uid) } },
                             )
                         }.getOrNull()?.let { recordAsk = it; null } ?: "not-found"
                     }
@@ -1054,6 +939,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         wsTrails[activeWs] = trail
         wsDrawers[activeWs] = openDrawer
     }
+    // a lent tab's window keeps what is known of its tab current: the strip's window reads it when the tab comes home
+    if (lent != null) androidx.compose.runtime.SideEffect { if (lent in shell.lent) stashActiveWorkspace() }
     fun restoreWorkspace(id: Int) {
         activeWs = id
         tab = wsTabs[id] ?: Tab.HOME
@@ -1080,7 +967,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     }
     fun newWorkspace() {
         stashActiveWorkspace()
-        val id = nextWsId.value++
+        val id = shell.nextWsId++
         workspaces.add(id)
         wsTabs[id] = Tab.HOME
         wsRoomKeys[id] = null
@@ -1095,11 +982,13 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
      * handles (a restart's tabs come back the same way), so clicking it
      * later lands on the note.
      */
-    fun openAside(noteUid: String?, drawerUid: String?, title: String) {
-        val id = nextWsId.value++
+    fun openAside(noteUid: String?, drawerUid: String?, title: String, roomKey: String? = roomKeyOf(openRoom)) {
+        // (from a tab standing in another app: a new tab of eumeter's strip)
+        if (lent != null) { shell.openAside(noteUid, drawerUid, title, roomKey); return }
+        val id = shell.nextWsId++
         workspaces.add(id)
         wsTabs[id] = if (noteUid != null) Tab.STANDING else Tab.HOME
-        wsRoomKeys[id] = roomKeyOf(openRoom)
+        wsRoomKeys[id] = roomKey
         wsTrails[id] = BackTrail()
         wsDrawers[id] = drawerUid
         if (noteUid != null) wsNotes[id] = noteUid
@@ -1107,22 +996,26 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         wsTitleTabs[id] = wsTabs[id] ?: Tab.HOME
         persistWorkspaces()
     }
-    fun closeWorkspace(id: Int) {
-        if (workspaces.size <= 1) return
-        val idx = workspaces.indexOf(id)
-        if (idx < 0) return
-        // remembered as it stands, for Ctrl+Shift+T (before anything of it is forgotten)
-        guestExtras.closed.push(com.eumeter.look.ClosedTabs.Own(idx, workspaceJson(id).toString()))
-        workspaces.remove(id)
+    /** Remembers a closing tab as it stands, for Ctrl+Shift+T ([at]: its place in the strip), then forgets it. */
+    fun rememberAndForget(id: Int, at: Int) {
+        guestExtras.closed.push(com.eumeter.look.ClosedTabs.Own(at, workspaceJson(id).toString()))
         val closedNote = wsNotes[id]
         val closedInMain = wsRoomKeys[id] == null
         wsTabs.remove(id); wsRoomKeys.remove(id); wsTrails.remove(id); wsTitles.remove(id)
-        wsNotes.remove(id); wsTitleTabs.remove(id); wsDeep.remove(id); wsKeeps.remove(id)
+        wsNotes.remove(id); wsTitleTabs.remove(id); wsDeep.remove(id); wsKeeps.remove(id); wsDrawers.remove(id)
+        shell.wsUids.remove(id)?.let { com.eumeter.desktop.FamilyDoor.gone(it) }
         // Closing the tab is leaving its note: an empty untitled one goes, unless
         // another tab holds it. Main record only (a room's note settles in its room).
         if (closedNote != null && closedInMain && closedNote !in wsNotes.values) {
             runCatching { com.eumeter.desktop.store.CabinetOps.finishUntitled(store, closedNote) }
         }
+    }
+    fun closeWorkspace(id: Int) {
+        if (workspaces.size <= 1) return
+        val idx = workspaces.indexOf(id)
+        if (idx < 0) return
+        workspaces.remove(id)
+        rememberAndForget(id, idx)
         if (id == activeWs) restoreWorkspace(workspaces[(idx - 1).coerceAtLeast(0)])
         else persistWorkspaces()
     }
@@ -1136,6 +1029,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     }
     /** A workspace never composed takes what [workspaceJson] wrote of it (a restart; a closed tab brought back). */
     fun readWorkspace(id: Int, o: org.json.JSONObject) {
+        o.optString("uid").takeIf { com.eumeter.desk.TabWire.isTab(it) && shell.wsOf(it) == null }?.let { shell.wsUids[id] = it }
         wsTabs[id] = runCatching { Tab.valueOf(o.optString("tab")) }.getOrDefault(Tab.HOME)
         wsTrails[id] = BackTrail()
         // EACH TAB ON ITS OWN. A room folder that fails to open, or
@@ -1194,7 +1088,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         if (note != null && o.optString("room").isBlank() &&
             store.rows(com.eumeter.desktop.model.T.METRICS).none { it.optString("uid") == note }) return false
         stashActiveWorkspace()
-        val id = nextWsId.value++
+        val id = shell.nextWsId++
         workspaces.add(e.at.coerceIn(0, workspaces.size), id)
         readWorkspace(id, o)
         restoreWorkspace(id)
@@ -1228,9 +1122,81 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         kotlinx.coroutines.delay(700)
         persistWorkspaces()
     }
+    // ── A TAB STANDING IN ANOTHER FAMILY APP (docs/SHARED_TABS.md §31) ── The strip's window hands it over and takes it
+    // back; the tab's own window (a MainScaffold with `lent`) draws it meanwhile.
+    fun takeOut(id: Int): Boolean {
+        val idx = workspaces.indexOf(id)
+        if (idx < 0) return false
+        if (id == activeWs) stashActiveWorkspace()
+        val last = workspaces.size == 1
+        shell.stoodAt[id] = idx
+        shell.lent += id
+        if (last) {
+            // eumeter has nothing of its own left to show: its window goes out of sight, its engines stay
+            newWorkspace(); shell.standIn = activeWs
+            com.eumeter.desktop.FamilyDoor.windowWanted.value = false
+        }
+        workspaces.remove(id)
+        if (id == activeWs) restoreWorkspace(workspaces[(idx - 1).coerceAtLeast(0)]) else persistWorkspaces()
+        return true
+    }
+    fun putBack(id: Int) {
+        if (!shell.lent.remove(id)) return
+        stashActiveWorkspace()
+        val unused = shell.standIn?.takeIf { it in workspaces && wsTabs[it] == Tab.HOME && wsRoomKeys[it] == null && wsDrawers[it] == null && (wsTrails[it]?.size ?: 0) == 0 }
+        shell.standIn = null
+        workspaces.add((shell.stoodAt.remove(id) ?: workspaces.size).coerceIn(0, workspaces.size), id)
+        unused?.let { workspaces.remove(it); wsTabs.remove(it); wsTrails.remove(it); shell.wsUids.remove(it) }
+        restoreWorkspace(id)
+        com.eumeter.desktop.FamilyDoor.comeForward()
+    }
+    fun openFor(link: com.eumeter.common.EuLink): Int? {
+        val roomUid = link.params[Shell.ROOM]
+        val roomKey = roomUid?.let { uid ->
+            val dir = roomFolderFor(store, uid) ?: return null
+            val name = store.row(com.eumeter.desktop.model.T.ROOMS, uid)?.optString("name").orEmpty().ifBlank { "room" }
+            acquireRoomStore(dir, name); roomNames.getOrPut(dir.absolutePath) { name }
+            dir.absolutePath
+        }
+        val rows = roomKey?.let { roomStores[it] } ?: store
+        val note = link.id.takeIf { link.kind == "note" }
+        val drawer = link.id.takeIf { link.kind == Shell.KIND_CABINET }
+        val screen = when {
+            note != null -> Tab.STANDING.takeIf { rows.rows(com.eumeter.desktop.model.T.METRICS).any { it.optString("uid") == note && it.isLive } }
+            drawer != null -> Tab.HOME.takeIf { com.eumeter.desktop.store.CabinetOps.drawersLive(rows).any { it.optString("uid") == drawer } }
+            link.kind == Shell.KIND_SCREEN -> Tab.entries.firstOrNull { it.name.equals(link.id, ignoreCase = true) }
+            else -> null
+        } ?: return null
+        val id = shell.nextWsId++
+        workspaces.add(id)
+        wsTabs[id] = screen; wsRoomKeys[id] = roomKey; wsTrails[id] = BackTrail(); wsDrawers[id] = drawer
+        if (note != null) wsNotes[id] = note
+        persistWorkspaces()
+        return id
+    }
+    if (lent == null) androidx.compose.runtime.SideEffect {
+        shell.takeOut = ::takeOut; shell.putBack = ::putBack; shell.openFor = ::openFor; shell.turnTo = ::switchWorkspace; shell.persist = ::persistWorkspaces
+        shell.closedAway = { id -> if (shell.lent.remove(id)) { rememberAndForget(id, shell.stoodAt.remove(id) ?: workspaces.size); persistWorkspaces() } }
+        shell.openAside = { n, d, t, r -> openAside(n, d, t, r) }
+        shell.all = { if (wsRestored) workspaces.toList() + shell.lent else emptyList() }
+    }
+    androidx.compose.runtime.SideEffect {
+        page.goTo = { goTo(it) }
+        page.leaveIf = { uid -> if (openRoom?.store?.roomUid == uid) leaveRoom() }
+    }
+    // what the tab in front is, for its name and its link (titleOf, linkOf), in either kind of window
+    if (wsRestored) { wsTabs[activeWs] = tab; wsRoomKeys[activeWs] = roomKeyOf(openRoom); wsDrawers[activeWs] = openDrawer }
+    if (lent == null) androidx.compose.runtime.DisposableEffect(shell) {
+        com.eumeter.desktop.FamilyDoor.shell.value = shell
+        onDispose { if (com.eumeter.desktop.FamilyDoor.shell.value === shell) com.eumeter.desktop.FamilyDoor.shell.value = null }
+    }
+    // the family knows each tab by its name and link, and the app a tab stands in shows the name as it changes
+    val known = if (!wsRestored) emptyList() else (if (lent != null) listOf(lent) else workspaces.toList()).map { Triple(shell.uidOf(it), shell.linkOf(it), shell.titleOf(it)) }
+    androidx.compose.runtime.LaunchedEffect(known) { withContext(Dispatchers.IO) { known.forEach { (id, link, title) -> com.eumeter.desktop.FamilyDoor.known(id, link, title) } } }
+
     // RESTORE ONCE, at start. Rooms come back through the same store cache
     // a click would have used; a room whose folder is gone lands on Home.
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    if (lent == null) androidx.compose.runtime.LaunchedEffect(Unit) {
         // the tabs closed in the last run can still come back
         guestExtras.closed.set(com.eumeter.look.desk.HostTabs.readClosed(Prefs.closedTabsJson()) { it })
         val json = Prefs.workspacesJson() ?: run { wsRestored = true; return@LaunchedEffect }
@@ -1240,7 +1206,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             var activeId = 1
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                val id = if (i == 0) 1 else nextWsId.value++
+                val id = if (i == 0) 1 else shell.nextWsId++
                 if (i > 0) workspaces.add(id)
                 readWorkspace(id, o)
                 if (o.optBoolean("active")) activeId = id
@@ -1252,9 +1218,14 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // tab"): another family app, a second launch, the desktop's eu:// handler. The new tab lands on the home, whose
     // grid takes the link (FamilyDoor.handed) and opens it as its own links open. Only once the saved tabs are back,
     // so the restore can't overwrite it.
-    androidx.compose.runtime.DisposableEffect(wsRestored) {
+    if (lent == null) androidx.compose.runtime.DisposableEffect(wsRestored) {
         if (!wsRestored) return@DisposableEffect onDispose { }
-        val open: (com.eumeter.common.EuLink) -> Unit = { link -> newWorkspace(); com.eumeter.desktop.FamilyDoor.handed.value = link }
+        val open: (com.eumeter.common.EuLink) -> Unit = { link ->
+            // one of our own tabs' links (Shell.linkOf) names a screen, a cabinet or a place in a room: that, in a tab
+            val ours = link.kind == Shell.KIND_SCREEN || link.kind == Shell.KIND_CABINET || Shell.ROOM in link.params
+            val made = if (ours) shell.openFor(link) else null
+            if (made != null) switchWorkspace(made) else { newWorkspace(); com.eumeter.desktop.FamilyDoor.handed.value = link }
+        }
         com.eumeter.desktop.FamilyDoor.newTab = open
         onDispose { if (com.eumeter.desktop.FamilyDoor.newTab === open) com.eumeter.desktop.FamilyDoor.newTab = null }
     }
@@ -1297,7 +1268,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         fun refresh() {
             scope.launch { withContext(Dispatchers.IO) { store.load() } }
         }
-        Hotkeys.handler = handler@{ e ->
+        keys.handler = handler@{ e ->
             if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@handler false
             if (e.key == androidx.compose.ui.input.key.Key.F5) {
                 refresh(); return@handler true
@@ -1310,15 +1281,18 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 goBack(); return@handler true
             }
             // An open find, from wherever the focus is (FindTargets).
-            if (e.key == androidx.compose.ui.input.key.Key.F3) return@handler FindTargets.step(!e.isShiftPressed)
-            if (e.key == androidx.compose.ui.input.key.Key.Escape) return@handler FindTargets.close()
+            if (e.key == androidx.compose.ui.input.key.Key.F3) return@handler keys.finds.step(!e.isShiftPressed)
+            if (e.key == androidx.compose.ui.input.key.Key.Escape) return@handler keys.finds.close()
             if (!e.isCtrlPressed) return@handler false
             val digit = digitKeys.indexOf(e.key)
             when {
                 digit in Tab.entries.indices -> { goTo(Tab.entries[digit]); true }
                 e.key == androidx.compose.ui.input.key.Key.R -> { refresh(); true }
-                e.key == androidx.compose.ui.input.key.Key.F && !e.isAltPressed && !e.isShiftPressed -> FindTargets.open()
+                e.key == androidx.compose.ui.input.key.Key.F && !e.isAltPressed && !e.isShiftPressed -> keys.finds.open()
                 e.key == androidx.compose.ui.input.key.Key.N -> { newLooseNote(); true }
+                // a tab standing in another app: Ctrl+W closes it there too; making, reopening and cycling tabs is the strip's
+                lent != null && e.key == androidx.compose.ui.input.key.Key.W -> { com.eumeter.desktop.FamilyDoor.closeLent(lent); true }
+                lent != null && (e.key == androidx.compose.ui.input.key.Key.T || e.key == androidx.compose.ui.input.key.Key.Tab) -> false
                 // Ctrl+Shift+T: the tab closed last comes back, where it was and as it was
                 e.key == androidx.compose.ui.input.key.Key.T -> { if (e.isShiftPressed) guestExtras.reopenClosed() else newWorkspace(); true }
                 e.key == androidx.compose.ui.input.key.Key.W -> { closeWorkspace(activeWs); true }
@@ -1337,7 +1311,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 else -> false
             }
         }
-        onDispose { Hotkeys.handler = null }
+        onDispose { keys.handler = null }
     }
     // THE PLACE'S PICTURE BEHIND THE WHOLE COLUMN (Jim, 2026-11-08): the
     // home grid reports its backdrop while it stands (LayoutGridScreen's
@@ -1749,6 +1723,8 @@ IconButton(
                     }
                     }
                 }
+                // (a tab standing in another app has that app's strip over it)
+                if (lent == null) {
                 // REAL TABS (Jim): each one its own workspace. "+"
                 // opens a fresh tab at Home; open a note there and switch
                 // away — coming back lands exactly where it stood, caret
@@ -1827,6 +1803,10 @@ IconButton(
                 // OTHER FAMILY APPS' TABS IN THIS STRIP (docs/SHARED_TABS.md §13): a browser page, a folder, a file,
                 // laid over eumeter's page by eushell while its tab is the one open. Nothing of them comes into eumeter:
                 // each stays its own program. The guests kept pinned are a file of eumeter's own settings, never the record.
+                var moveFailed by remember { mutableStateOf<String?>(null) }
+                moveFailed?.let { h ->
+                    com.eumeter.look.EuConfirm(title = "The tab stays here", text = "$h didn't take it. It may be closed, or busy with a question of its own.", confirm = "OK", onConfirm = { moveFailed = null }, onDismiss = { moveFailed = null })
+                }
                 val guestHost = remember {
                     val f = java.io.File(com.eumeter.desk.XdgPaths.config, "eumeter/guests.json")
                     com.eumeter.look.desk.HostTabs("eumeter", guestExtras, runCatching { f.readText() }.getOrNull(),
@@ -1834,6 +1814,22 @@ IconButton(
                 }
                 androidx.compose.runtime.DisposableEffect(guestHost) {
                     com.eumeter.desktop.FamilyDoor.tabs = guestHost
+                    // eumeter's own tabs go to other family apps too: dragged out of the strip, or "Move to …" (docs/SHARED_TABS.md §31)
+                    guestExtras.ownLink = { i -> workspaces.getOrNull(i)?.let { shell.linkOf(it) to shell.titleOf(it) } }
+                    guestExtras.ownDrag = { i ->
+                        with(com.eumeter.look.desk.TabDragHelp) {
+                            tabDragOutOwn("own${workspaces.getOrNull(i)}", "eumeter", guestExtras) {
+                                workspaces.getOrNull(i)?.let { com.eumeter.desktop.FamilyDoor.owner.drag(shell.uidOf(it), shell.linkOf(it), shell.titleOf(it)) }
+                            }
+                        }
+                    }
+                    guestExtras.ownMenu = { i ->
+                        val id = workspaces.getOrNull(i)
+                        if (id == null) emptyList()
+                        else com.eumeter.desktop.FamilyDoor.owner.hosts.map { h ->
+                            "Move to $h" to { com.eumeter.desktop.FamilyDoor.owner.moveTo(shell.uidOf(id), shell.linkOf(id), shell.titleOf(id), h) { moveFailed = h } }
+                        }
+                    }
                     guestExtras.guestDrag = { id -> Modifier.then(with(com.eumeter.look.desk.TabDragHelp) { tabDragOutFor(guestHost, guestExtras, id) }) }
                     onDispose { if (com.eumeter.desktop.FamilyDoor.tabs === guestHost) com.eumeter.desktop.FamilyDoor.tabs = null; guestHost.closing(); guestHost.stop() }
                 }
@@ -1880,6 +1876,7 @@ IconButton(
                             }
                         },
                 )
+                }
                 }
                 // A GENTLE NUDGE when the carrier is closed. eusync does
                 // all the carrying, and it being shut is the one quiet state
@@ -2017,6 +2014,14 @@ IconButton(
                         (openRoom?.store?.folder?.absolutePath ?: "main") + ":" + tab.name + ":") { keepMoved++ }
                 }
                 // rev is read so every store change recomposes the content.
+                // a tab on its way between two windows is drawn by the second once the first has let go of it
+                if (shell.drawnBy[activeWs].let { it == null || it === page }) androidx.compose.runtime.key(activeWs) {
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    val ws = activeWs
+                    shell.drawnBy[ws] = page
+                    onDispose { if (shell.drawnBy[ws] === page) shell.drawnBy.remove(ws) }
+                }
+                androidx.compose.runtime.CompositionLocalProvider(LocalEuPage provides page) {
                 tabStateHolder.SaveableStateProvider(
                     "$activeWs:" +
                         (openRoom?.store?.folder?.absolutePath ?: "main") + ":" + tab.name,
@@ -2245,6 +2250,7 @@ IconButton(
                     }
                 } }
                 }
+                } }
                 }
                 // The capture strip lives BELOW the tab content and outside
                 // the tab switch, so pulse/hue/word/note are reachable from
@@ -2252,9 +2258,11 @@ IconButton(
                 // a desktop window wants. It records into contentStore, so a
                 // capture made inside a room lands in that room.
                 // Another family app asking to add (DesktopCapture): the main record's.
-                CaptureAskHost(store)
+                // (in the strip's window, or, while that is out of sight, in the tab the person is using)
+                val asksHere = if (com.eumeter.desktop.FamilyDoor.windowWanted.value) lent == null else lent != null && (shell.front ?: shell.pages.firstOrNull { it.lent != null }) === page
+                if (asksHere) CaptureAskHost(store)
                 // A routine's Ask waiting here (DesktopRoutineEngine): the main record's, never a room's.
-                RoutineAskHost(
+                if (asksHere) RoutineAskHost(
                     store,
                     onTakeSurvey = { id -> openSurveyId = id; goTo(Tab.SURVEYS, room = null) },
                     onOpenNote = { uid -> openStandingUid = uid; goTo(Tab.STANDING, room = null) },

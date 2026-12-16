@@ -1,10 +1,6 @@
 package com.eumeter.desktop
 
 import androidx.compose.runtime.remember
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -49,6 +45,7 @@ fun main(args: Array<String>) {
     // ONE EUMETER PER PERSON (the family socket, eu-desk): a second launch
     // brings the running one forward and leaves, instead of a second eumeter
     // writing the same folder under the same writer id.
+    if (com.eumeter.look.desk.HostTabs.WAIT in args) FamilyDoor.windowWanted.value = false
     if (!FamilyDoor.start()) return
 
     // Companion launch: bring the eusync tray up with eumeter (setting, not
@@ -123,33 +120,53 @@ fun main(args: Array<String>) {
         // The phone saves on ON_PAUSE; closing the window is the
         // desktop's pause. Flush every open editor BEFORE exiting —
         // exitApplication() does not promise the composition a dispose.
-        val closeWindow = {
+        val end = {
             com.eumeter.desktop.ui.EditorFlush.all()
+            FamilyDoor.shell.value?.let { runCatching { it.persist() } }
             // Preferences are written a beat after they change (off the
             // UI thread); closing must not lose that beat.
             com.eumeter.desktop.store.Prefs.flush()
             exitApplication()
         }
+        val owner = FamilyDoor.owner
+        // A TAB OF EUMETER'S STANDS IN ANOTHER APP: closing this window closes what is in this window (docs/SHARED_TABS.md
+        // §25), and that tab is not. The window goes; eumeter goes on until that tab is closed or comes home.
+        val closeWindow: () -> Unit = {
+            if (owner.lent.isEmpty()) end()
+            else {
+                com.eumeter.desktop.ui.EditorFlush.all()
+                val away = { FamilyDoor.windowWanted.value = false }
+                FamilyDoor.tabs?.closeThen(away) ?: away()
+            }
+        }
+        // started only for a tab pinned elsewhere, or closed while one stood there: done when none does any more
+        val wanted = FamilyDoor.windowWanted.value
+        androidx.compose.runtime.LaunchedEffect(owner.lent.isEmpty(), wanted) {
+            if (wanted || owner.lent.isNotEmpty()) return@LaunchedEffect
+            kotlinx.coroutines.delay(if (FamilyDoor.everLent) 1_500 else 60_000)
+            if (owner.lent.isEmpty() && !FamilyDoor.windowWanted.value) end()
+        }
+        // a lent tab's page, over the page of the app it stands in
+        com.eumeter.look.desk.OwnerPages(owner, painterResource("eumeter-tile.png"), onKey = { item, e -> FamilyDoor.keysOf(item.id).onKey(e) }) { item ->
+            FamilyDoor.shell.value?.let { sh -> sh.wsOf(item.id)?.let { ws -> com.eumeter.desktop.ui.LentPage(sh, ws, FamilyDoor.keysOf(item.id)) } }
+        }
         // the last tab's ✕ is this same close (docs/SHARED_TABS.md §16)
         com.eumeter.desktop.FamilyDoor.closeWindow = closeWindow
         Window(
             onCloseRequest = closeWindow,
+            visible = wanted,
             title = "eumeter",
             // the window's and the launcher's icon is the mark on the family's rounded dark tile, as every
             // family app's is (2026-11-23); the mark alone (eumeter-icon.png) is what the app draws inside itself
             icon = painterResource("eumeter-tile.png"),
             state = windowState,
-            onPreviewKeyEvent = { event ->
-                // Escape first: it belongs to whatever overlay is open, and
-                // only reaches the app's own hotkeys when nothing claims it.
-                val escaped = event.type == KeyEventType.KeyDown &&
-                    event.key == Key.Escape &&
-                    com.eumeter.desktop.ui.dispatchEscape()
-                escaped || com.eumeter.desktop.ui.Hotkeys.handler?.invoke(event) ?: false
-            },
+            // (Escape first, to whatever overlay is open; then the app's own shortcuts: WindowKeys)
+            onPreviewKeyEvent = { event -> com.eumeter.desktop.ui.Hotkeys.onKey(event) },
         ) {
             val awt = window
             com.eumeter.desktop.FamilyDoor.window = awt
+            // shown again (a tab came home, eumeter was asked for): in front, once it is there
+            androidx.compose.runtime.LaunchedEffect(wanted) { if (wanted && FamilyDoor.everLent) { kotlinx.coroutines.delay(120); com.eumeter.desk.SelfWindow.raise() } }
             // the family's dark ground until Compose paints, never Swing's pale grey (eu-desk WindowGround)
             androidx.compose.runtime.remember(awt) { com.eumeter.desk.WindowGround.lay(awt) }
             androidx.compose.runtime.DisposableEffect(awt) {

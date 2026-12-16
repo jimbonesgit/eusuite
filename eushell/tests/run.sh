@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Family apps as built, with eushell, on an invisible desktop of their own: do tabs really go from one program's window
+# into another's? (docs/SHARED_TABS.md)
+#   scripts/gb :desktop:packageDeb :euhome-desktop:packageDeb :eustudio-desktop:packageDeb :eusync-desktop:packageDeb
+#   eushell/tests/run.sh [pictures' folder]
+# The home folder in there is EMPTY and in memory (nothing of the person's is seen, eumeter's record least of all), there
+# is no network, and it all ends with the command.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+if [ -z "${EU_JOB:-}" ]; then exec "$REPO/scripts/eu-run" --mem 7G --hours 1 eushell-tabs -- "$0" "$@"; fi
+if [ -z "${EUT_IN:-}" ]; then
+  OUT="$(realpath -m "${1:-$(mktemp -d)}")"; mkdir -p "$OUT"
+  # (the packages themselves, unpacked: what is installed is what is tested)
+  IN="$(mktemp -d)"; trap 'rm -rf "$IN"' EXIT
+  apps=(); for a in eumeter:desktop euhome:euhome-desktop eustudio:eustudio-desktop eusync:eusync-desktop; do
+    n="${a%%:*}"; deb="$(ls -t "$REPO/${a#*:}/build/compose/binaries/main/deb/${n}"_*.deb 2>/dev/null | head -1)"
+    [ -n "$deb" ] || { echo "$n is not built: see the top of this file" >&2; exit 1; }
+    dpkg-deb -x "$deb" "$IN"
+    apps+=(--ro-bind "$IN/opt/$n" "/opt/$n"); done
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} USER="$USER" HOME="$HOME" \
+    unshare --user --map-current-user --keep-caps --net \
+    sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" \
+      --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out "${apps[@]}" --ro-bind "$REPO/euoffice/desktop/out/stage/opt/euoffice" /opt/euoffice \
+      --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --chdir / dbus-run-session -- "$HERE/run.sh"; exit
+fi
+chmod 700 "$XDG_RUNTIME_DIR"
+ext="$HOME/.local/share/gnome-shell/extensions/eushell@eumeter.com"; mkdir -p "$ext" "$HOME/.config/glib-2.0/settings"
+cp "$REPO/eushell/eushell@eumeter.com/"* "$ext/"
+printf "[org/gnome/shell]\nenabled-extensions=['eushell@eumeter.com']\ndisable-user-extensions=false\nwelcome-dialog-last-shown-version='99'\n" > "$HOME/.config/glib-2.0/settings/keyfile"
+export GSETTINGS_BACKEND=keyfile XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME
+gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1600x1000 --wayland-display eu-t > /tmp/out/shell.log 2>&1 &
+sleep 7
+export WAYLAND_DISPLAY=eu-t DISPLAY="$(sed -n 's/.*public X11 display \(:[0-9]*\).*/\1/p' /tmp/out/shell.log | head -1)"
+export XAUTHORITY="$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* | head -1)"
+python3 -I "$HERE/tabs.py"

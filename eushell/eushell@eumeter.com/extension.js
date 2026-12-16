@@ -97,7 +97,7 @@ const RESIZE_OPS = new Set([
 
 // The family's programs, by the path they run from (install-desktop.sh, eubrowser/ and eumail/desktop/install.sh).
 // Those under /opt belong to root; the two Mozilla ones are in the person's own home.
-const IN_OPT = ['eumeter', 'eusync', 'eufiles', 'euview', 'euweather', 'eumessages', 'eutime', 'eusafe', 'eubooks', 'euhome'].map(n => `/opt/${n}/bin/${n}`);
+const IN_OPT = ['eumeter', 'eusync', 'eufiles', 'euview', 'euweather', 'eumessages', 'eutime', 'eusafe', 'eubooks', 'euhome', 'eucalendar', 'eustudio', 'eureferences'].map(n => `/opt/${n}/bin/${n}`);
 const HOME = GLib.get_home_dir();
 const PROGRAMS = new Set([
     ...IN_OPT,

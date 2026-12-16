@@ -25,6 +25,8 @@ kotlin {
     jvmToolchain(17)
     // the family's look, compiled as source (as every family app takes it)
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // its window as a tab of another family app, and theirs in it (docs/SHARED_TABS.md §14)
+    sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
     // THE STUDIO ITSELF (the open project and everything done to it) is shared with the phone: one file set, compiled by both
     sourceSets["main"].kotlin.srcDir("../eustudio/src/main/kotlin/com/eumeter/eustudio/studio")
 }
@@ -37,6 +39,7 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.coroutines.swing)
+    implementation(libs.org.json)   // the family socket and the shared tab strip
     testImplementation(libs.junit)
 }
 

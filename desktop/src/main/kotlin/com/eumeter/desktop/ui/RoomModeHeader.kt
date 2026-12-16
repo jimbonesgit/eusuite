@@ -68,8 +68,8 @@ fun RoomModeHeader(
     // THE ROOM IN VIEW, for another family app's `capture`: during the person's own session here,
     // an entry into one of this room's metrics goes into this room's record (DesktopCapture, the phone's rule)
     androidx.compose.runtime.DisposableEffect(store) {
-        com.eumeter.desktop.FamilyDoor.captureRoom = store
-        onDispose { if (com.eumeter.desktop.FamilyDoor.captureRoom === store) com.eumeter.desktop.FamilyDoor.captureRoom = null }
+        com.eumeter.desktop.FamilyDoor.roomsInView.add(store)
+        onDispose { com.eumeter.desktop.FamilyDoor.roomsInView.remove(store) }
     }
     val revision by store.revision.collectAsState()
     val room = remember(revision) {

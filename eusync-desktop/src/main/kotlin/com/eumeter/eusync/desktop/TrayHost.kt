@@ -66,11 +66,14 @@ object TrayHost {
     /**
      * Poll until a host is registered or [maxMs] has passed. Returns true
      * when a host was seen, false when the wait ran out, and true at once
-     * when there is no way to ask (nothing to wait for).
+     * when there is no way to ask (nothing to wait for). [wanted]: somebody is
+     * asking to see eusync meanwhile (its window, or its page in another app's
+     * strip); no icon is worth keeping them waiting, so the wait ends.
      */
-    fun await(maxMs: Long, pollMs: Long = 500L): Boolean {
+    fun await(maxMs: Long, pollMs: Long = 500L, wanted: () -> Boolean = { false }): Boolean {
         val deadline = System.currentTimeMillis() + maxMs
         while (true) {
+            if (wanted()) return false
             when (hostRegistered()) {
                 true -> return true
                 null -> return true

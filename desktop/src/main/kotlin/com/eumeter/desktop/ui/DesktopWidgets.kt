@@ -68,7 +68,11 @@ import com.eumeter.ui.widget.normalisedUrl
  * should open on this computer. A web address chosen on the phone works
  * here too.
  */
-class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
+class DesktopWidgetHost(
+    private val store: DesktopStore,
+    /** Opens one of eumeter's own links in the tab the tile is in. */
+    private val openHere: () -> ((com.eumeter.common.EuLink) -> Boolean)? = { com.eumeter.desktop.FamilyDoor.onOpen },
+) : WidgetHost {
     /** A website tile can count visits here: this computer reads eubrowser's rows (BrowserUseFiles). */
     override val browserCounts: Boolean get() = com.eumeter.desktop.store.BrowserUseFiles.available()
     var settings by mutableStateOf<Triple<String, String, WidgetSpec>?>(null)
@@ -237,7 +241,7 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
         if (spec.kind == WidgetKind.LINK) {
             val link = spec.link ?: return
             if (link.app == com.eumeter.common.EuApps.EUMETER.name) {
-                com.eumeter.desktop.FamilyDoor.onOpen?.invoke(link)
+                openHere()?.invoke(link)
                 return
             }
             // (the family's one way, eu-desk FamilyOpen: a new tab in that app's open window, never a new window)

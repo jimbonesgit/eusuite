@@ -47,6 +47,8 @@ class OwnerTabs(
     private val home: (Item, TabLender.Why) -> Unit,
     /** Closed in the host. */
     private val closed: (Item) -> Unit = {},
+    /** Where this app keeps which of its tabs are pinned in other apps, so that they find them again after a restart. Null: not kept. */
+    private val pinsFile: java.io.File? = null,
 ) {
     class Item(val id: String, val link: String, title: String) {
         var title by mutableStateOf(title)
@@ -100,8 +102,27 @@ class OwnerTabs(
     /** That thing was seen here: the host takes its notification down. */
     fun unnotify(id: String, tag: String) { if (TabWire.isTab(tag)) lane.execute { lender.unnotify(id, tag) } }
 
+    private var keptPins: Map<String, Pair<String, String>> = emptyMap()
+    private fun readPins() {
+        val f = pinsFile?.takeIf { it.isFile } ?: return
+        runCatching {
+            val a = org.json.JSONArray(f.readText())
+            lender.pinned = (0 until a.length()).map { a.getJSONObject(it) }.associate { it.getString("pin") to (it.getString("tab") to it.getString("host")) }
+            keptPins = lender.pinned
+        }
+    }
+    private fun keepPins() {
+        val f = pinsFile ?: return
+        val now = lender.pinned
+        if (now == keptPins) return
+        keptPins = now
+        val a = org.json.JSONArray(now.map { (k, v) -> org.json.JSONObject().put("pin", k).put("tab", v.first).put("host", v.second) })
+        runCatching { com.eumeter.common.SafeFile.writeText(f, a.toString(), ownerOnly = true) }
+    }
+
     init {
-        lane.scheduleWithFixedDelay({ runCatching { lender.hows = hows(); lender.tick() } }, 0, TabWire.HERE_MS, TimeUnit.MILLISECONDS)
+        readPins()
+        lane.scheduleWithFixedDelay({ runCatching { lender.hows = hows(); lender.tick(); keepPins() } }, 0, TabWire.HERE_MS, TimeUnit.MILLISECONDS)
         Runtime.getRuntime().addShutdownHook(Thread({ runCatching { lender.ending() } }, "eu-$app-ending"))
     }
 
@@ -140,6 +161,17 @@ class OwnerTabs(
     /** Its page's own window was closed (or the person wants it here): it comes home. */
     fun bringHome(it: Item) { lane.execute { lender.recall(it.id) } }
 
+    /** The person closes lent tab [id] from inside its page: the host's tab goes, and here it is [closed]. */
+    fun closeHere(id: String) {
+        val it = lent.firstOrNull { it.id == id } ?: return
+        lent -= it
+        lane.execute { lender.close(id) }
+        closed(it)
+    }
+
+    /** Tab [id] is closed for good in this app: no host asks for it again. */
+    fun forget(id: String) { synchronized(offered) { offered.remove(id) }; lane.execute { lender.close(id) } }
+
     fun lease(it: Item): String? = lender.leaseOf(it.id)
 
     fun hostGone(it: Item) = bringHome(it)
@@ -150,12 +182,17 @@ class OwnerTabs(
 
 /** Every lent page of [owner], each in a window without a frame over its host's page. */
 @Composable
-fun OwnerPages(owner: OwnerTabs, icon: Painter, content: @Composable (OwnerTabs.Item) -> Unit) {
-    for (it in owner.lent.toList()) if (it.how != How.LINK) androidx.compose.runtime.key(it.id) { LentPageWindow(owner, it, icon, content) }
+fun OwnerPages(
+    owner: OwnerTabs, icon: Painter,
+    /** A key pressed in a lent page, before the page itself sees it (an app's shortcuts): true, it was taken. */
+    onKey: (OwnerTabs.Item, androidx.compose.ui.input.key.KeyEvent) -> Boolean = { _, _ -> false },
+    content: @Composable (OwnerTabs.Item) -> Unit,
+) {
+    for (it in owner.lent.toList()) if (it.how != How.LINK) androidx.compose.runtime.key(it.id) { LentPageWindow(owner, it, icon, onKey, content) }
 }
 
 @Composable
-private fun LentPageWindow(owner: OwnerTabs, item: OwnerTabs.Item, icon: Painter, content: @Composable (OwnerTabs.Item) -> Unit) {
+private fun LentPageWindow(owner: OwnerTabs, item: OwnerTabs.Item, icon: Painter, onKey: (OwnerTabs.Item, androidx.compose.ui.input.key.KeyEvent) -> Boolean, content: @Composable (OwnerTabs.Item) -> Unit) {
     val p = item.place
     val state = rememberWindowState(size = DpSize(800.dp, 600.dp))
     // over its host's page BEFORE it is shown (the window is shown on the next tick, at what the state says): it was
@@ -166,7 +203,7 @@ private fun LentPageWindow(owner: OwnerTabs, item: OwnerTabs.Item, icon: Painter
             state.size = DpSize(r.width.dp, r.height.dp)
         }
     }
-    Window(onCloseRequest = { owner.bringHome(item) }, visible = p?.shown == true, title = "${item.title} — ${owner.app}", icon = icon, undecorated = true, state = state) {
+    Window(onCloseRequest = { owner.bringHome(item) }, visible = p?.shown == true, title = "${item.title} — ${owner.app}", icon = icon, undecorated = true, state = state, onPreviewKeyEvent = { onKey(item, it) }) {
         DisposableEffect(window) { com.eumeter.desk.WindowGround.lay(window); onDispose {} }
         val follow = remember { arrayOfNulls<WindowFollow>(1) }
         LaunchedEffect(p, item.how) {

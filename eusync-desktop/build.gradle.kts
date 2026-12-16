@@ -25,6 +25,8 @@ kotlin {
     // (the family's Compose code is shared as source: JetBrains and AndroidX
     // Compose jars collide). Plain Compose + Material, nothing else of eumeter's.
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // its window as a tab of another family app, and theirs in it (docs/SHARED_TABS.md §14)
+    sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
 }
 
 

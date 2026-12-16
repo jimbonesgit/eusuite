@@ -774,6 +774,7 @@ fun LayoutGridScreen(
     // the surface being looked at. And eumeter's own links (eu://eumeter/…)
     // open here: a note in its editor, anything else in its history.
     var pinAsk by remember { mutableStateOf<com.eumeter.common.EuLink?>(null) }
+    val euPage = LocalEuPage.current
     androidx.compose.runtime.DisposableEffect(contentStore) {
         val pin: (com.eumeter.common.EuLink) -> Boolean = { pinAsk = it; true }
         val open: (com.eumeter.common.EuLink) -> Boolean = { link ->
@@ -797,9 +798,13 @@ fun LayoutGridScreen(
                 else -> { onViewMetric(link.id); true }
             }
         }
+        euPage?.openLink = open
+        // a tab lent to another app answers only its own link tiles: the family's asks are the strip's window's
+        if (euPage?.lent != null) return@DisposableEffect onDispose { if (euPage.openLink === open) euPage.openLink = null }
         com.eumeter.desktop.FamilyDoor.onPin = pin
         com.eumeter.desktop.FamilyDoor.onOpen = open
         onDispose {
+            if (euPage?.openLink === open) euPage.openLink = null
             if (com.eumeter.desktop.FamilyDoor.onPin === pin) com.eumeter.desktop.FamilyDoor.onPin = null
             if (com.eumeter.desktop.FamilyDoor.onOpen === open) com.eumeter.desktop.FamilyDoor.onOpen = null
         }
@@ -809,6 +814,7 @@ fun LayoutGridScreen(
     val handedLink = com.eumeter.desktop.FamilyDoor.handed.value
     androidx.compose.runtime.LaunchedEffect(handedLink, contentStore) {
         val link = handedLink ?: return@LaunchedEffect
+        if (euPage?.lent != null) return@LaunchedEffect
         com.eumeter.desktop.FamilyDoor.handed.value = null
         com.eumeter.desktop.FamilyDoor.onOpen?.invoke(link)
     }
@@ -987,9 +993,10 @@ fun LayoutGridScreen(
     // CTRL+F: this surface's own search (a cabinet's, or everything). Not
     // while a line is being typed over the grid; an open search takes the keyboard back.
     var searchFocusAsks by remember { mutableStateOf(0) }
+    val windowKeys = LocalWindowKeys.current
     FindTarget {
         if (cabinetSearch) searchFocusAsks++
-        else if (!Hotkeys.textInputActive) cabinetSearch = true
+        else if (!windowKeys.textInputActive) cabinetSearch = true
     }
     // The strip's + and gear act on THIS screen. Raised there, handled here.
     androidx.compose.runtime.LaunchedEffect(openSearch) {
@@ -1152,7 +1159,7 @@ fun LayoutGridScreen(
     // Injected here rather than threaded through PanelCard's variants: the
     // panels are shared with the phone, which has no middle button.
     // WIDGETS: phone-only ones ghosted here until linked (DesktopWidgets.kt).
-    val widgetHost = remember(contentStore) { DesktopWidgetHost(contentStore) }
+    val widgetHost = remember(contentStore) { DesktopWidgetHost(contentStore, openHere = { euPage?.openLink ?: com.eumeter.desktop.FamilyDoor.onOpen }) }
     // The shade switches' lit state follows the computer: every few seconds,
     // and at once when eumeter's window comes back to the front.
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
@@ -2275,7 +2282,7 @@ fun LayoutGridScreen(
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         // A text field with the keyboard keeps Home/End and the arrows.
-                        if (Hotkeys.textInputActive) return@onPreviewKeyEvent false
+                        if (windowKeys.textInputActive) return@onPreviewKeyEvent false
                         val step = 120f
                         val page = 600f
                         val by = when (e.key) {
@@ -3690,7 +3697,7 @@ internal fun timeAwareGreeting(dayChangeTime: String = "04:00"): String {
 }
 
 internal fun todayDateString(): String =
-    java.text.SimpleDateFormat("EEEE d MMMM", java.util.Locale.getDefault())
+    java.text.SimpleDateFormat("EEEE yyyy/MM/dd", java.util.Locale.getDefault())
         .format(java.util.Date())
 
 /**

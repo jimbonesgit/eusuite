@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
-import com.eumeter.desktop.ui.FindTargets
+import com.eumeter.desktop.ui.Hotkeys
 import com.eumeter.desktop.ui.StandingNotesScreen
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertEquals
@@ -78,7 +78,7 @@ class NoteFindHarnessTest {
         }
         fun versions() = s.entriesOf(uid).filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
         fun head() = versions().maxByOrNull { it.optLong("timestamp") }!!.optString("valueText")
-        fun ctrlF() { assertTrue(FindTargets.open()); frames(200) }
+        fun ctrlF() { assertTrue(Hotkeys.finds.open()); frames(200) }
     }
 
     @Test fun `finding writes nothing, however long it stands`() = inNote {
@@ -96,7 +96,7 @@ class NoteFindHarnessTest {
     private fun typedAt(keys: Harness.() -> Unit): String {
         var out = ""
         inNote {
-            ctrlF(); type("cafe"); keys(); press(VK_ESCAPE); assertFalse("the bar is gone", FindTargets.close())
+            ctrlF(); type("cafe"); keys(); press(VK_ESCAPE); assertFalse("the bar is gone", Hotkeys.finds.close())
             type("#"); Thread.sleep(2600); frames(200)
             out = head()
         }
@@ -120,7 +120,7 @@ class NoteFindHarnessTest {
     }
 
     @Test fun `the screen's answer goes with the screen`() {
-        inNote { assertTrue(FindTargets.open()) }
-        assertFalse(FindTargets.open())
+        inNote { assertTrue(Hotkeys.finds.open()) }
+        assertFalse(Hotkeys.finds.open())
     }
 }

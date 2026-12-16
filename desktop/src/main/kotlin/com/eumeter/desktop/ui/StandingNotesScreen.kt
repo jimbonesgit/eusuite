@@ -506,6 +506,7 @@ IconButton(
             // escape hatch into the full markdown editor. Remembered per
             // note, so switching lists does not carry the choice over.
             var asText by remember(metric.rowUid) { mutableStateOf(false) }
+            WrittenOnce(store.folder.absolutePath + "|" + metric.rowUid) {
             if (metric.optString("inputType") == "TODO" && !asText) {
                 TodoEditorPane(store, metric, onEditAsText = { asText = true })
             } else {
@@ -527,6 +528,7 @@ IconButton(
                     refocusKey = focusTick,
                     mainStore = mainStore ?: store,
                 )
+            }
             }
         } }
         if (selected == null) {

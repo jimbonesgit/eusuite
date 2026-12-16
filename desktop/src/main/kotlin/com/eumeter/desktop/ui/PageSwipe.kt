@@ -299,12 +299,13 @@ internal object SwipeProbeLog {
 @Composable
 fun PageArrowKeys(enabled: Boolean, onFlip: (Int) -> Unit) {
     val flip by rememberUpdatedState(onFlip)
+    val keys = LocalWindowKeys.current
     DisposableEffect(enabled) {
         if (!enabled) return@DisposableEffect onDispose { }
-        val previous = Hotkeys.handler
-        Hotkeys.handler = handler@{ e ->
+        val previous = keys.handler
+        keys.handler = handler@{ e ->
             // A text field with the keyboard keeps its arrows (Hotkeys.textInputActive).
-            val handled = e.type == KeyEventType.KeyDown && !Hotkeys.textInputActive &&
+            val handled = e.type == KeyEventType.KeyDown && !keys.textInputActive &&
                 !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed &&
                 when (e.key) {
                     Key.DirectionLeft -> { flip(-1); true }
@@ -314,7 +315,7 @@ fun PageArrowKeys(enabled: Boolean, onFlip: (Int) -> Unit) {
             // Anything we don't claim still reaches the app's own shortcuts.
             handled || previous?.invoke(e) ?: false
         }
-        onDispose { Hotkeys.handler = previous }
+        onDispose { keys.handler = previous }
     }
 }
 

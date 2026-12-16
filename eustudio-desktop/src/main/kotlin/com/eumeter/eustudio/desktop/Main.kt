@@ -21,9 +21,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
 
+/** Its window as one tab another family app can take, and their tabs in it (docs/SHARED_TABS.md §14). */
+private val pageTabs = com.eumeter.look.desk.OnePageTabs("eustudio", closedThere = { quitNow() })
+@Volatile private var quitNow: () -> Unit = {}
+
+/** eustudio's family socket: `show`, `status`, `tab`. A second eustudio may run (another project): the first one answers. */
+private val door = com.eumeter.desk.FamilySocket("eustudio", offers = listOf(com.eumeter.desk.TabWire.OP)) { op, req ->
+    when (op) {
+        com.eumeter.desk.TabWire.OP -> pageTabs.answer(req)
+        "show", "open" -> { javax.swing.SwingUtilities.invokeLater { pageTabs.needed(); com.eumeter.desk.SelfWindow.raise() }; com.eumeter.desk.FamilySocket.ok() }
+        "status" -> com.eumeter.desk.FamilySocket.ok()
+        else -> null
+    }
+}
+
 fun main(args: Array<String>) {
+    pageTabs.started(args)
+    door.start()
     // a folder given on the command line is opened (or made, when it holds no project yet)
-    val given = args.firstOrNull()?.let(::File)
+    val given = args.firstOrNull { !it.startsWith("--") }?.let(::File)
     application {
         // MADE HERE, NOT IN main() (Jim, 2026-12-07: "sizing is wack text is tiny on startup"): Dispatchers.Main
         // wakes the AWT toolkit, and a toolkit woken before application{} has set the screen's scale
@@ -38,9 +54,20 @@ fun main(args: Array<String>) {
             }
             if (given != null) studio.create(given, given.absoluteFile.name)
         }
+        val quit = { pageTabs.quit { studio.audio.stop(); studio.midi.close(); exitApplication() } }
+        quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
+        val page: @androidx.compose.runtime.Composable () -> Unit = {
+            EuFamily(euDark()) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StudioScreen(studio) }
+            }
+        }
+        val name = studio.project?.name?.ifEmpty { null }?.let { "$it · eustudio" } ?: "eustudio"
+        pageTabs.page(com.eumeter.common.EuLink("eustudio", "page", label = "eustudio").format(), name)
+        com.eumeter.look.desk.OnePageLent(pageTabs, androidx.compose.ui.res.painterResource("eustudio-icon.png"), onKey = { studioKeys(studio, it) }) { page() }
         Window(
-            onCloseRequest = { studio.audio.stop(); studio.midi.close(); exitApplication() },
-            title = studio.project?.name?.ifEmpty { null }?.let { "$it · eustudio" } ?: "eustudio",
+            onCloseRequest = { quit() },
+            visible = !pageTabs.aside,
+            title = name,
             // the mark, S6 (Jim, 2026-12-04): the family's tile, drawn by scripts/family_icons.py lay eustudio
             icon = androidx.compose.ui.res.painterResource("eustudio-icon.png"),
             // made where it was left, so its first frame is there (eu-desk WindowMemory)
@@ -56,9 +83,7 @@ fun main(args: Array<String>) {
             onPreviewKeyEvent = { e -> studioKeys(studio, e) },
         ) {
             DisposableEffect(window) { val m = WindowMemory.follow(window, "eustudio"); onDispose { m.close() } }
-            EuFamily(euDark()) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StudioScreen(studio) }
-            }
+            com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { quit() }) { page() }
         }
     }
 }

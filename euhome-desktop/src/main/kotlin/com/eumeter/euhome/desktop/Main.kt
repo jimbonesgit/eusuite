@@ -160,7 +160,7 @@ private fun look(): List<Member> {
 
 /** [tab] of [owner] brought into euhome's strip (the owner hands it over, as its own "Move to euhome"). */
 private fun bringHere(owner: String, tab: String): Boolean =
-    FamilySocket.ask(TabDoor.socket(owner), JSONObject().put("op", TabWire.OP).put("v", TabWire.VERSION).put("act", "give").put("tab", tab).put("host", "euhome"), 4_000)?.optBoolean("ok") == true
+    FamilySocket.ask(TabDoor.socket(owner), JSONObject().put("op", TabWire.OP).put("v", TabWire.VERSION).put("act", "give").put("tab", tab).put("host", "euhome"), 9_000)?.optBoolean("ok") == true
 
 @Composable
 private fun Family(tabs: HostTabs) {

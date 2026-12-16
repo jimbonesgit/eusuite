@@ -105,6 +105,11 @@ fun Modifier.tabDropTarget(take: (TabWire.Drag) -> Unit): Modifier {
 
 /** The drag of a guest's tab out of a host's strip (on to a third app, or back home), the same in every host. */
 object TabDragHelp {
+    /** One of the app's own tabs dragged out of its strip, to another family app ([me]: this one's name). */
+    @Composable
+    fun tabDragOutOwn(key: Any, me: String, extras: com.eumeter.look.StripExtras, carry: () -> TabWire.Drag?): Modifier =
+        Modifier.tabDragOut(key, carry, begun = { extras.dragging = true }, me = me) { extras.dragging = false; extras.dragsEnded++ }
+
     @Composable
     fun tabDragOutFor(host: HostTabs, extras: com.eumeter.look.StripExtras, id: String): Modifier =
         Modifier.tabDragOut(id, { host.dragOf(id) }, { extras.dragging = true }, me = host.app, outside = { host.giveBack(id) }) { extras.dragging = false; extras.dragsEnded++ }

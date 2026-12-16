@@ -1426,7 +1426,7 @@ fun main(args: Array<String>) {
     // EusyncCall keeps the port for now (docs/INTEGRATION_BUILD.md stage 3).
     runCatching {
         com.eumeter.desk.FamilySocket(
-            "eusync", offers = com.eumeter.desk.DeskSwitches.OPS + "open",
+            "eusync", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + com.eumeter.desk.TabWire.OP,
             // the device link's offers come and go with its switches (docs/DEVICE_LINK.md)
             liveOffers = { com.eumeter.eusync.desktop.nearby.Nearby.desk.liveOffers() },
         ) { op, req ->
@@ -1434,9 +1434,15 @@ fun main(args: Array<String>) {
             com.eumeter.desk.DeskSwitches.answer(op, req, DeskSwitchOffers.offers())?.let { return@FamilySocket it }
             // Nearby, the device link eusync owns: linkStatus / linkSend / linkFile / linkCode / linkClipboard
             com.eumeter.eusync.desktop.nearby.Nearby.desk.answer(op, req)?.let { return@FamilySocket it }
-            // `open {link}` (an eu://eusync/… link, eu-desk FamilyOpen): eusync has one window and no tabs, so a
+            // `open {link}` (an eu://eusync/… link, eu-desk FamilyOpen): eusync is one page, so a
             // link only brings that window forward, never a second one
-            if (op == "show" || op == "open") { showWindowRequests.value += 1; com.eumeter.desk.FamilySocket.ok() } else null
+            if (op == com.eumeter.desk.TabWire.OP) {
+                // Its page is asked for while it still waits for the tray (started quietly): the wait ends, and the answer
+                // is given once there is something to draw it. (Nothing may touch a window before application{} does.)
+                if (req.optString("act") in setOf("give", "take", "offer", "again")) { pageAsked = true; drawing.await(4, java.util.concurrent.TimeUnit.SECONDS) }
+                return@FamilySocket pageTabs.answer(req)
+            }
+            if (op == "show" || op == "open") { javax.swing.SwingUtilities.invokeLater { pageTabs.needed() }; showWindowRequests.value += 1; com.eumeter.desk.FamilySocket.ok() } else null
         }.start()
     }
     // NEARBY: the device link with the person's phone, when they turned it on (nearby/NearbyDesk.kt)
@@ -1459,7 +1465,7 @@ fun main(args: Array<String>) {
     // with no tray host at all proceeds as it always did.
     if ("--hidden" in args) {
         val t0 = System.currentTimeMillis()
-        val ready = TrayHost.await(maxMs = 90_000L)
+        val ready = TrayHost.await(maxMs = 90_000L, wanted = { showWindowRequests.value > 0 || pageAsked })
         val waited = System.currentTimeMillis() - t0
         if (!ready) Forensics.note("no StatusNotifier host after ${waited}ms — creating the tray anyway")
         else if (waited > 1_000L) Forensics.note("waited ${waited}ms for the StatusNotifier host")
@@ -1551,7 +1557,16 @@ private fun cabinetSignature(dir: File): Long {
     return sig
 }
 
+/** Its window as one tab another family app can take, and their tabs in it (docs/SHARED_TABS.md §14). Closed there = closed here: to the tray. */
+private val pageTabs = com.eumeter.look.desk.OnePageTabs("eusync", closedThere = { closedThere() }, cameHome = { showWindowRequests.value += 1 })
+@Volatile private var closedThere: () -> Unit = {}
+/** Another app wants eusync's page: no waiting for the tray then. */
+@Volatile private var pageAsked = false
+/** Open once eusync can draw: its first composition is through the tray. */
+private val drawing = java.util.concurrent.CountDownLatch(1)
+
 private fun runApp(args: Array<String>) = application {
+    remember { pageTabs.started(args) }
     // X11 WM_CLASS: pin to "eusync" so the dock matches the desktop entry —
     // same reflection fix as eumeter desktop, and for the same reason it
     // MUST run inside application{} (early AWT init freezes display-scale
@@ -1907,13 +1922,13 @@ private fun runApp(args: Array<String>) = application {
             t.menu.add(dorkbox.systemTray.MenuItem("Full check") { doFullCheck() })
             t.menu.add(
                 dorkbox.systemTray.MenuItem("Show / hide window") {
-                    windowVisible = !windowVisible
+                    if (pageTabs.away) { windowVisible = true; pageTabs.needed() } else windowVisible = !windowVisible
                 },
             )
             t.menu.add(
                 dorkbox.systemTray.MenuItem("Quit") {
                     runCatching { t.shutdown() }
-                    javax.swing.SwingUtilities.invokeLater { exitApplication() }
+                    javax.swing.SwingUtilities.invokeLater { pageTabs.quit { exitApplication() } }
                 },
             )
             t to statusItem
@@ -2099,8 +2114,8 @@ private fun runApp(args: Array<String>) = application {
             windowVisible = windowVisible,
             onQuickSync = { doQuickSync() },
             onFullCheck = { doFullCheck() },
-            onToggleWindow = { windowVisible = !windowVisible },
-            onQuit = { exitApplication() },
+            onToggleWindow = { if (pageTabs.away) { windowVisible = true; pageTabs.needed() } else windowVisible = !windowVisible },
+            onQuit = { pageTabs.quit { exitApplication() } },
             nearby = com.eumeter.eusync.desktop.nearby.Nearby.desk.version.collectAsState().value.let { com.eumeter.eusync.desktop.nearby.Nearby.desk.home.on },
             onSendClipboard = { com.eumeter.eusync.desktop.nearby.NearbyActions.sendClipboard() },
             onSendFile = { com.eumeter.eusync.desktop.nearby.NearbyActions.chooseAndSendFiles() },
@@ -2108,11 +2123,32 @@ private fun runApp(args: Array<String>) = application {
         )
     }
 
+    remember { drawing.countDown() }
+    val closeWindow = { if (noTrayAtAll) windowState.isMinimized = true else pageTabs.windowClosing { windowVisible = false } }
+    closedThere = { javax.swing.SwingUtilities.invokeLater { closeWindow() } }
+    val page: @Composable () -> Unit = {
+        // The family's theme (docs/FAMILY_UI.md), shared from ui-core.
+        EuFamily(dark = true) {
+            // NO SNAP ON CLICK. A clickable row takes the focus, and the
+            // scrollable then "brings it into view" — the list jumped the
+            // moment a selection drag began (Jim). The rows are all on
+            // screen when they are clicked; nothing needs bringing.
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoAutoScroll,
+            ) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
+                    com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EusyncWindow(manager) }
+                }
+            }
+        }
+    }
+    com.eumeter.look.desk.OnePageLent(pageTabs, painterResource("eusync-tile.png")) { page() }
     Window(
         // close = to tray, not quit. With no tray icon at all there is nowhere
         // to go to: the window is minimised instead, so eusync stays reachable.
-        onCloseRequest = { if (noTrayAtAll) windowState.isMinimized = true else windowVisible = false },
-        visible = windowVisible,
+        onCloseRequest = { closeWindow() },
+        visible = windowVisible && !pageTabs.aside,
         state = windowState,
         title = "eusync",
         // the mark on the family's rounded dark tile, as every family app's window and launcher icon (2026-11-23)
@@ -2140,21 +2176,7 @@ private fun runApp(args: Array<String>) = application {
                 window.requestFocus()
             }
         }
-        // The family's theme (docs/FAMILY_UI.md), shared from ui-core.
-        EuFamily(dark = true) {
-            // NO SNAP ON CLICK. A clickable row takes the focus, and the
-            // scrollable then "brings it into view" — the list jumped the
-            // moment a selection drag began (Jim). The rows are all on
-            // screen when they are clicked; nothing needs bringing.
-            androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoAutoScroll,
-            ) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
-                    com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EusyncWindow(manager) }
-                }
-            }
-        }
+        com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { page() }
     }
 }
 

@@ -43,6 +43,21 @@ class OnePageTabs(val app: String, private val closedThere: () -> Unit, private 
     var away by mutableStateOf(false)
         private set
 
+    /**
+     * Started only to give its page to another app ([HostTabs.WAIT]): no window of its own until it is asked for, it comes
+     * home, or nobody has taken the page after half a minute (so it never runs on with nothing to see).
+     */
+    var waiting by mutableStateOf(false)
+        private set
+    fun started(args: Array<String>) {
+        if (HostTabs.WAIT !in args) return
+        waiting = true
+        Thread({ Thread.sleep(30_000); waiting = false }, "eu-$app-wait").apply { isDaemon = true }.start()
+    }
+
+    /** Its own window has nothing to show now: the page is elsewhere or about to be, and no other app's tab is in it. */
+    val aside: Boolean get() = (away || waiting) && extras.guests.isEmpty()
+
     @Volatile private var page: Pair<String, String> = EuLink(app, "page", label = app).format() to app
 
     /** What its page is now: [link] opens it again, [title] names its tab. */
@@ -50,8 +65,8 @@ class OnePageTabs(val app: String, private val closedThere: () -> Unit, private 
     fun pageNow(): Pair<String, String> = page
 
     val owner = OwnerTabs(app,
-        lentOut = { away = true; routeNotifications(true) },
-        home = { _, _ -> away = false; routeNotifications(false); cameHome(); com.eumeter.desk.SelfWindow.raise() },
+        lentOut = { away = true; waiting = false; routeNotifications(true) },
+        home = { _, _ -> away = false; waiting = false; routeNotifications(false); cameHome(); com.eumeter.desk.SelfWindow.raise() },
         closed = { away = false; routeNotifications(false); closedThere() })
 
     /**
@@ -77,6 +92,17 @@ class OnePageTabs(val app: String, private val closedThere: () -> Unit, private 
     fun answer(req: JSONObject): JSONObject? = host.answer(req, owner, listed = { listOfNotNull(own()) })
 
     fun moveTo(h: String, failed: () -> Unit = {}) { val (link, title) = page; owner.moveTo(owner.idOf(link), link, title, h, failed) }
+
+    /**
+     * Its page is asked for now (the app's own icon, or the tray). Lent and
+     * the tab in front, it comes forward where it is; lent behind another of the host's tabs it comes home to its own window.
+     */
+    fun needed() {
+        waiting = false
+        val (inView, behind) = owner.lent.toList().partition { it.place?.shown == true }
+        behind.forEach { owner.bringHome(it) }
+        if (inView.isNotEmpty()) com.eumeter.desk.SelfWindow.raise()
+    }
 
     private val news = com.eumeter.desk.TabNews()
 
@@ -128,7 +154,7 @@ fun OnePageStrip(t: OnePageTabs, window: Frame, close: (() -> Unit)? = null, con
 
 /** Its page while it is lent: a window of its own over the host's page; lent only as a link, its own window comes forward when the host shows it. */
 @Composable
-fun OnePageLent(t: OnePageTabs, icon: Painter, content: @Composable () -> Unit) {
-    OwnerPages(t.owner, icon) { content() }
+fun OnePageLent(t: OnePageTabs, icon: Painter, onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { false }, content: @Composable () -> Unit) {
+    OwnerPages(t.owner, icon, onKey = { _, e -> onKey(e) }) { content() }
     for (it in t.owner.lent.toList()) if (it.how == How.LINK) LaunchedEffect(it.id, it.place?.shown) { if (it.place?.shown == true) com.eumeter.desk.SelfWindow.raise() }
 }

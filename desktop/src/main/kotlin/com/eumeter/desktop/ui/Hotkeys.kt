@@ -9,7 +9,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalTextInputService
 import androidx.compose.ui.text.input.TextInputService
 
@@ -19,7 +24,7 @@ import androidx.compose.ui.text.input.TextInputService
  * screen. Global by design — shortcuts must work wherever focus happens to
  * be, which is what makes a desktop app feel like one.
  */
-object Hotkeys {
+class WindowKeys {
     @Volatile
     var handler: ((KeyEvent) -> Boolean)? = null
 
@@ -33,7 +38,24 @@ object Hotkeys {
      */
     @Volatile
     var textInputActive = false
+
+    /** What answers Ctrl+F in this window ([FindTargets]), and what Escape puts away in it (Theme.kt), newest last. */
+    val finds = FindTargets()
+    internal val escapes = ArrayDeque<() -> Unit>()
+
+    /** Every key of the window comes here first (Main.kt; a lent tab's window the same). */
+    fun onKey(e: KeyEvent): Boolean {
+        // Escape belongs to whatever overlay is open, and only reaches the shortcuts when nothing claims it
+        if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) escapes.lastOrNull()?.let { it(); return true }
+        return handler?.invoke(e) ?: false
+    }
 }
+
+/** The keys of the window with the strip. */
+val Hotkeys = WindowKeys()
+
+/** The keys of the window this is drawn in: eumeter's own, or a lent tab's (docs/SHARED_TABS.md §31). */
+val LocalWindowKeys = staticCompositionLocalOf { Hotkeys }
 
 /**
  * CTRL+F, IN WHATEVER IS OPEN (Jim, 2026-11-24). Each screen that can be
@@ -41,7 +63,7 @@ object Hotkeys {
  * dialog over a list) answers. F3 and Escape reach an open find the same
  * way, wherever the focus is.
  */
-object FindTargets {
+class FindTargets {
     class Target(
         val open: () -> Unit,
         /** The next or previous match; false when no find is up here. */
@@ -68,11 +90,12 @@ fun FindTarget(
     val doOpen by rememberUpdatedState(open)
     val doStep by rememberUpdatedState(step)
     val doClose by rememberUpdatedState(close)
+    val finds = LocalWindowKeys.current.finds
     DisposableEffect(enabled) {
         if (!enabled) return@DisposableEffect onDispose { }
         val t = FindTargets.Target({ doOpen() }, { doStep(it) }, { doClose() })
-        FindTargets.add(t)
-        onDispose { FindTargets.remove(t) }
+        finds.add(t)
+        onDispose { finds.remove(t) }
     }
 }
 
@@ -105,6 +128,7 @@ fun NoteFindTarget(find: com.eumeter.ui.note.NoteFindSession, enabled: Boolean =
 @Composable
 fun TextFocusTracker(content: @Composable () -> Unit) {
     val real = LocalTextInputService.current
+    val keys = LocalWindowKeys.current
     val tracked = remember(real) {
         if (real == null) null else TextInputService(
             object : androidx.compose.ui.text.input.PlatformTextInputService {
@@ -115,11 +139,11 @@ fun TextFocusTracker(content: @Composable () -> Unit) {
                     onEditCommand: (List<androidx.compose.ui.text.input.EditCommand>) -> Unit,
                     onImeActionPerformed: (androidx.compose.ui.text.input.ImeAction) -> Unit,
                 ) {
-                    Hotkeys.textInputActive = true
+                    keys.textInputActive = true
                     session = real.startInput(value, imeOptions, onEditCommand, onImeActionPerformed)
                 }
                 override fun stopInput() {
-                    Hotkeys.textInputActive = false
+                    keys.textInputActive = false
                     session?.let { real.stopInput(it) }
                     session = null
                 }

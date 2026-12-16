@@ -502,21 +502,7 @@ Firefox's own ending stands (reordering tabs unchanged).
 
 ### euoffice
 
-Not lent as a laid-over page yet; a document goes as its `eu://euoffice/doc/…` link. What it
-would take, read from euoffice/CLAUDE.md and docs/EUOFFICE.md:
-
-- euoffice's desktop is one Qt window whose documents are tabs inside it (`qt/TabManager.cpp`).
-  A document as a real laid-over page needs that tab's view moved into a frameless window of its
-  own and back: a small named PATCH in `desktop/apply.py` and a Qt-app rebuild (minutes; the
-  engine is not rebuilt), then the family's tab words spoken by its door.
-- Its door is `euoffice-family.py` (python): eushell only lets the family's own program files
-  lend, so either the patched Qt app speaks to eushell itself, or eushell learns to accept that
-  root-owned script. The first is the honest one.
-- The slideshow: eushell no longer lays a lent page that is full screen (a slideshow, a video),
-  so a presentation started from a lent document fills the screen as it should. This guard
-  exists now and is tested only for not breaking ordinary laying.
-- Not tried live: euoffice is not installed in the private desktop (465 MB package, Qt
-  WebEngine) and its windows have never been driven there.
+Not lent when this was written; since 2026-12-16 it is: §33.
 
 ### Tested live in the private desktop (second stage)
 
@@ -652,7 +638,8 @@ for the same thing); nothing left takes it down. The host never shows it while t
 | eumessages | a message come in to a conversation left unread (the inbox's unread state, `Store.newestUnread`; quiet conversations and eumail's mail, which eumail badges itself, never count) | chosen, or everything read |
 | eutime | an alarm of its own rang or a countdown ended (the notification it already posts) | chosen |
 | euweather | a rain, frost or conditions notice told (DeskTelling, the person's own choice of notices) | chosen |
-| eumeter, euhome | none: they host tabs and lend none, so there is no lent tab to wear it | — |
+| eumeter | none: what it tells is its own bell and its alarms, which ring from its window or the tray wherever a tab stands (it lends its tabs since 2026-12-16, §31) | — |
+| euhome | none: it hosts tabs and lends none, so there is no lent tab to wear it | — |
 | eufiles, euview, eubooks | none: no signal of something new (euview's unsaved mark is not news) | — |
 
 The app's own strip in its own window has no orb for its own tabs (FamilyTabs' own tabs carry none; not added).
@@ -812,8 +799,8 @@ Jim: "to open apps in tabs, should be able to just type app name in address bar 
   that app comes into THIS tab, as its tab; the page that was there stays in the tab's history, so Back returns to it.
   eumail becomes `about:eumail` in the tab (eumail's one window, so an eumail tab already open comes forward instead); a
   Java app is started without a window of its own when it isn't running and gives its tab here (EubrowserFamily
-  `openApp`: `list`, then `give`, the guest page loaded into the tab it was typed in). An app that lends no tab (eumeter,
-  euhome, eusync, eusafe; euoffice for now) or has none to give comes forward in its own window. While typing, the family
+  `openApp`: `list`, then `give`, the guest page loaded into the tab it was typed in). An app that lends no tab (euhome;
+  eusafe; eumeter, eusync, eustudio and euoffice lend since 2026-12-16, §31 to §33) or has none to give comes forward in its own window. While typing, the family
   apps whose names begin with what is typed are rows under the search, each with its icon ("eufiles · open in this tab").
   A family name is never an ordinary search word, so it takes Enter.
 - **A program's name** (its menu entry's Name, or its program file, case not minded): a row "Open <Name> · program on this
@@ -833,7 +820,7 @@ Run 2026-12-02, same private desktop (rows read from the address bar's own view;
 
 | Typed | Rows | Enter |
 |---|---|---|
-| `eum` | the search first, then eumeter · open in its own window, eumail · open in this tab, eumessages · open in this tab, with their icons (A0-rows-eum) | — |
+| `eum` | the search first, then eumeter · open in its own window (in this tab since §31), eumail · open in this tab, eumessages · open in this tab, with their icons (A0-rows-eum) | — |
 | `eufiles` | one row, eufiles · open in this tab | eufiles started (not running before), its home folder came into the web tab it was typed in, laid by eushell (`glued`), the bar saying "eufiles"; Back: the page before (A2) |
 | `euclock` | eutime · open in this tab | eutime came into the tab (A6) |
 | `gnome-text-editor` | Open Text Editor · program on this computer (one word, not in the word list) | Text Editor opened in its own window, the tab unchanged (A4) |
@@ -1393,3 +1380,52 @@ Closing itself does what it did before.
 Not seen on a real screen: all of it ran in harnesses and headless. Not run live: a Java host asking a real second
 app (two processes, eushell laying the page); the window-wide key listener (the tests press the key through
 Compose).
+
+## 31. eumeter's own tabs in any family app (2026-12-16)
+
+Jim asked for any app's tab in any app's window on six days from 2026-11-23; eumeter could take others' tabs and lend
+none. It lends now, the way the other Java apps do (`OwnerTabs`, `OwnerPages`): drag a tab of eumeter's out onto another
+app's strip, or "Move to <app>" in the tab's menu; type "eumeter" in eubrowser's address bar; pick it in euhome.
+
+- **One eumeter.** The lent tab is a second window of the same program over the host's page. The record is open once, and
+  everything a tab knows about itself (its screen, its way back, its scroll, its caret, a form half filled) is kept by tab
+  and not by window (`ui/Shell.kt`), so it goes and comes back as it was. Timers, reminders, resets and routines run once,
+  in the window with the strip (`ui/OneEngine.kt`), whether that window shows or not.
+- **A note is open for writing once.** Two tabs may name one note. The second, in another window, says "This note is open
+  in another of your tabs" and offers to go there or bring it back (`WrittenOnce`), so two editors never save over each other.
+- **The strip remembers a lent tab** where it stood. Brought home it stands there again; closed in the other app it is
+  closed here too, and Ctrl+Shift+T has it.
+- **The last tab out** takes eumeter's window out of sight; eumeter goes on until that tab is closed or comes home. The
+  window's own ✕ likewise closes only what is in the window (§25).
+- **Keys are each window's own** (`WindowKeys`): Ctrl+F, Escape and the number keys act in the tab they are pressed in;
+  Ctrl+T and Ctrl+Tab belong to the strip the tab stands in.
+
+Tests: `desktop/src/test/…/LentTabHarnessTest.kt`, both windows drawn over one record.
+
+## 32. eusync and eustudio share tabs (2026-12-16)
+
+Each is an app of one page (`OnePageTabs`, §14): it can be a tab in any family app, and takes others' tabs over its own page.
+
+- **Closed in the other app is closed at home.** eusync goes to the tray and keeps syncing; eustudio stops its sound and ends.
+- **Asked for while lent** (its icon, the tray): the page comes forward where it is if its tab is the one in front, and
+  comes home if it is behind another (`OnePageTabs.needed`).
+- **Started only for its tab** (`--wait`) neither shows a window of its own first; after half a minute with no taker it does.
+- **eustudio has a family socket now** (`show`, `open`, `status`, `tab`). A second eustudio, for another project, still
+  opens; only the first one is reachable from the other apps.
+- **eusafe still shares none.** A vault's lock drawn inside a browser's window teaches a person to type the passphrase
+  where a web page could draw the same thing. Jim's to decide (docs/FOR_JIM.md).
+
+## 33. euoffice's documents in any family app (2026-12-16)
+
+- **The document's view moves** into a window of euoffice's without a frame or a strip (`euoffice/layer_lend.py`), the way
+  Collabora moves a tab dragged out: same process, same undo, caret and unsaved typing. euoffice asks eushell to lay that
+  window, because eushell listens only to the family's own programs. The rules (tickets, leases, pins) are its door's
+  (`euoffice-family.py`, `Lender`: eu-desk's `TabLender`, rule for rule; `tests/lend/door.py`).
+- **How**: drag a document's tab out and let go over another family app; "Move to <app>" in the tab's menu; type
+  "euoffice" in eubrowser's address bar; pick it in euhome.
+- **Closed in the other app**: closed here. With unsaved changes it comes home first and asks in its own window.
+- **What the start screen opens** takes the start screen's place in the same tab. A document opened from a lent document
+  opens in euoffice's own window.
+- **A pinned document** is found again after a restart, by its file.
+- **Without eushell** the tab is a link, and choosing it brings euoffice's own window forward.
+- **euoffice takes no other app's tab into its own strip yet.**

@@ -86,7 +86,56 @@ object FamilyDoor {
     /** The main record, for another family app's `capture` (DesktopCapture); null until it is open. */
     @Volatile var captureStore: com.eumeter.desktop.store.DesktopStore? = null
     /** The room in view (its own store), null on the home: a capture during its session goes into it (DesktopCapture.sessionRoom). */
-    @Volatile var captureRoom: com.eumeter.desktop.store.DesktopStore? = null
+    val captureRoom: com.eumeter.desktop.store.DesktopStore? get() = shell.value?.let { it.front ?: it.pages.firstOrNull() }?.room?.store ?: roomsInView.lastOrNull()
+    /** The rooms whose banner is on screen, newest last (RoomModeHeader): two, when one of them stands in another app. */
+    val roomsInView = java.util.concurrent.CopyOnWriteArrayList<com.eumeter.desktop.store.DesktopStore>()
+
+    // ── EUMETER'S OWN TABS IN OTHER FAMILY APPS (docs/SHARED_TABS.md §31) ──
+    /** What eumeter's windows share, while the record is open. */
+    val shell = androidx.compose.runtime.mutableStateOf<com.eumeter.desktop.ui.Shell?>(null)
+    /** eumeter's own window is to be seen. Not while its only tabs stand in other apps, nor when it was started for one of them (`--wait`). */
+    val windowWanted = androidx.compose.runtime.mutableStateOf(true)
+    val owner: com.eumeter.look.desk.OwnerTabs by lazy {
+        com.eumeter.look.desk.OwnerTabs(EuApps.EUMETER.name,
+            lentOut = { item -> everLent = true; shell.value?.let { sh -> sh.wsOf(item.id)?.let(sh.takeOut) } },
+            home = { item, _ -> shell.value?.let { sh -> sh.wsOf(item.id)?.let(sh.putBack) } },
+            closed = { item -> shell.value?.let { sh -> sh.wsOf(item.id)?.let(sh.closedAway) } },
+            pinsFile = java.io.File(com.eumeter.desk.XdgPaths.config, "eumeter/lent-pins.json"))
+    }
+    /** The owner, once the family's door is open: a test's lone shell has no other app to talk to. */
+    private val ownerUp: com.eumeter.look.desk.OwnerTabs? get() = owner.takeIf { opened }
+    @Volatile private var opened = false
+    /** A tab of eumeter's has stood in another app in this run. */
+    @Volatile var everLent = false
+        private set
+    private val lentKeys = java.util.concurrent.ConcurrentHashMap<String, com.eumeter.desktop.ui.WindowKeys>()
+    /** The keys of a lent tab's window. */
+    fun keysOf(id: String): com.eumeter.desktop.ui.WindowKeys = lentKeys.getOrPut(id) { com.eumeter.desktop.ui.WindowKeys() }
+
+    /** eumeter's window, shown and in front. */
+    fun comeForward() {
+        java.awt.EventQueue.invokeLater { windowWanted.value = true }
+        SelfWindow.raise()
+    }
+    fun bringHome(ws: Int) { val o = ownerUp ?: return; val id = shell.value?.uidOf(ws) ?: return; o.lent.firstOrNull { it.id == id }?.let(o::bringHome) }
+    /** Ctrl+W in a tab that stands in another app: closed there and here. */
+    fun closeLent(ws: Int) { val id = shell.value?.uidOf(ws) ?: return; ownerUp?.closeHere(id) }
+    fun known(id: String, link: String, title: String) { ownerUp?.offer(id, link, title) }
+    fun gone(id: String) { ownerUp?.forget(id) }
+
+    private fun <T> onWindow(none: T, f: (com.eumeter.desktop.ui.Shell) -> T): T {
+        val got = java.util.concurrent.CompletableFuture<T>()
+        java.awt.EventQueue.invokeLater { got.complete(runCatching { shell.value?.let(f) }.getOrNull() ?: none) }
+        return runCatching { got.get(3, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(none)
+    }
+    /** The tabs open now, each one that may be handed over (euhome's list, eubrowser's address bar). */
+    private fun ownTabs(): List<com.eumeter.desk.TabLender.Tab> =
+        onWindow(emptyList()) { sh -> sh.all().filter { it != sh.standIn || windowWanted.value }.map { com.eumeter.desk.TabLender.Tab(sh.uidOf(it), sh.linkOf(it), sh.titleOf(it)) } }
+            .filter { owner.offer(it.id, it.link, it.title) }
+    /** A tab closed in another app and wanted back there: opened again from its link. */
+    private fun again(link: String, title: String): String? =
+        onWindow(null) { sh -> EuLink.parse(link)?.let(sh.openFor)?.let { Triple(sh.uidOf(it), sh.linkOf(it), sh.titleOf(it)) } }
+            ?.let { (id, l, t) -> id.takeIf { owner.offer(id, l, t) } }
     /** Set by the UI once it is up: asks the person, then places the link. */
     @Volatile var onPin: ((EuLink) -> Boolean)? = null
     /** Other family apps' tabs in eumeter's strip (docs/SHARED_TABS.md §13): the window's host, once it is up. */
@@ -150,10 +199,10 @@ object FamilyDoor {
         ),
     ) { op, req ->
         when (op) {
-            "show" -> { SelfWindow.raise(); FamilySocket.ok() }
+            "show" -> { comeForward(); FamilySocket.ok() }
             "status" -> FamilySocket.ok()
-            // another family app's tab let go over eumeter, and the words that keep it here (eumeter hosts; it lends nothing yet)
-            com.eumeter.desk.TabWire.OP -> tabs?.answer(req) ?: FamilySocket.err("not now")
+            // another family app's tab let go over eumeter, and the words that keep it here (eumeter hosts), and the words about its own (it lends them, docs/SHARED_TABS.md §31)
+            com.eumeter.desk.TabWire.OP -> tabs?.answer(req, owner, listed = ::ownTabs, again = ::again) ?: FamilySocket.err("not now")
             // where the person is: room uid and name, session, house rules — nothing else of the record
             "context" -> FamilySocket.ok().put("context", context.toJson())
             // "Show the clock" pressed in another desktop family app (eu-desk DeskClock): the same act as the gear's
@@ -161,7 +210,7 @@ object FamilyDoor {
             "open" -> {
                 val link = EuLink.parse(req.optString("link"))?.takeIf { it.app == EuApps.EUMETER.name }
                     ?: return@FamilySocket FamilySocket.err("not-a-link")
-                SelfWindow.raise()
+                comeForward()
                 // a new tab in this window, never the tab in use (FAM-9)
                 openInNewTab(link)
                 FamilySocket.ok()
@@ -169,7 +218,7 @@ object FamilyDoor {
             "pin" -> {
                 val link = EuLink.parse(req.optString("link")) ?: return@FamilySocket FamilySocket.err("not-a-link")
                 val labelled = req.optString("label").takeIf { it.isNotBlank() }?.let { link.copy(label = it) } ?: link
-                SelfWindow.raise()
+                comeForward()
                 if (onPin?.invoke(labelled) == true) FamilySocket.ok() else FamilySocket.err("not-ready")
             }
             com.eumeter.ui.files.core.EumeterAsks.DELETE_NOTE,
@@ -179,7 +228,7 @@ object FamilyDoor {
                     ?: return@FamilySocket FamilySocket.err("not-found")
                 val h = onDelete ?: return@FamilySocket FamilySocket.err("busy")
                 val error = runCatching { h(asked) }.getOrElse { "busy" }
-                if (error == null) { SelfWindow.raise(); FamilySocket.ok() } else FamilySocket.err(error)
+                if (error == null) { comeForward(); FamilySocket.ok() } else FamilySocket.err(error)
             }
             // eufiles' record navigator (docs/EUFILES_RECORD_OPS.md §5): eumeter confirms in its own window first
             in com.eumeter.ui.files.core.RecordAsk.OPS -> {
@@ -187,7 +236,7 @@ object FamilyDoor {
                     ?: return@FamilySocket FamilySocket.err("not-found")
                 val h = onRecordAsk ?: return@FamilySocket FamilySocket.err("busy")
                 val error = runCatching { h(asked) }.getOrElse { "busy" }
-                if (error == null) { SelfWindow.raise(); FamilySocket.ok() } else FamilySocket.err(error)
+                if (error == null) { comeForward(); FamilySocket.ok() } else FamilySocket.err(error)
             }
             // the record folder for eusafe, as a tar written into eusafe's work folder (DeskBackup)
             com.eumeter.desk.DeskBackup.BACKUP -> {
@@ -237,7 +286,7 @@ object FamilyDoor {
      * been asked to come forward, and this copy should leave.
      */
     fun start(): Boolean {
-        if (socket.start()) return true
+        if (socket.start()) { opened = true; owner; return true }
         if (SelfWindow.secondCopyAllowed) return true
         val link = startLink
         if (link != null) {
