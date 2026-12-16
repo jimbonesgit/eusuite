@@ -179,7 +179,7 @@ class ReminderEngine @Inject constructor(
                     // a late one (missed, fired now) says its day too
                     timeLabel  = if (com.eumeter.ui.time.localIsoDate(occurrence) == com.eumeter.ui.time.localIsoDate(now))
                         fmt.format(java.util.Date(occurrence))
-                    else java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.US).format(java.util.Date(occurrence)),
+                    else java.text.SimpleDateFormat("EEE yyyy/MM/dd HH:mm", java.util.Locale.US).format(java.util.Date(occurrence)),
                     link       = item.link,
                 )
             }

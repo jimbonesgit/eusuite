@@ -937,7 +937,7 @@ Settings › Advanced › tick "Allow other applications on this computer to
 communicate with Zotero". Start euoffice, open a text document: a Zotero
 menu should appear in the References tab, showing your library, with no
 API key set. (In every euoffice before 16 December this could not work; it
-needs the new one.) Choosing a citation style still needs the internet.
+needs the new one.) The styles Zotero has on this computer work with no internet; the full list of styles needs it.
 
 ---
 

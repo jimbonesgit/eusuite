@@ -137,11 +137,13 @@ function people(list) {
   const names = all.map(m => (own.has((m.email || "").toLowerCase()) ? "me" : (m.name || m.email).split(" ")[0]));
   return names.length > 4 ? names.slice(0, 3).join(", ") + ` and ${names.length - 3} more` : names.join(", ");
 }
+// A date as the whole family shows it (eu-common EuDate; Jim, 2026-11-23): 2026/12/16.
+const ymd = d => d.getFullYear() + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getDate()).padStart(2, "0");
 function when(hdr, long) {
   const d = new Date(hdr.date / 1000), now = new Date();
-  if (long) return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  if (long) return ymd(d) + " " + d.toLocaleTimeString(undefined, { timeStyle: "short" });
   if (d.toDateString() == now.toDateString()) return d.toLocaleTimeString(undefined, { timeStyle: "short" });
-  return d.toLocaleDateString(undefined, d.getFullYear() == now.getFullYear() ? { day: "numeric", month: "short" } : { dateStyle: "medium" });
+  return ymd(d);
 }
 
 function snippet(hdr, put) {

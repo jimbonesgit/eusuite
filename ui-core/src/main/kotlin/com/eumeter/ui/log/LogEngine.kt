@@ -461,9 +461,9 @@ private fun stepBack(start: Long, unit: GridPeriodUnit, steps: Int, dayOffsetMs:
 
 private fun bucketLabel(start: Long, unit: GridPeriodUnit): String {
     val pattern = when (unit) {
-        GridPeriodUnit.DAY -> "MMM d"
-        GridPeriodUnit.WEEK -> "'w/c' MMM d"
-        GridPeriodUnit.MONTH -> "MMM yyyy"
+        GridPeriodUnit.DAY -> "MM/dd"
+        GridPeriodUnit.WEEK -> "'w/c' MM/dd"
+        GridPeriodUnit.MONTH -> "yyyy/MM"
     }
     return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(start))
 }

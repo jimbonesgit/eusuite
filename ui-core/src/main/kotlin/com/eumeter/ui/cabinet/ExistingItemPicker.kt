@@ -279,7 +279,7 @@ fun RemovedPanelsList(
     maxHeight: Dp = 440.dp,
 ) {
     val clockHidden = com.eumeter.look.EuClock.hidden
-    val fmt = remember(clockHidden) { java.text.SimpleDateFormat(if (clockHidden) "d MMM" else "d MMM, HH:mm", java.util.Locale.getDefault()) }
+    val fmt = remember(clockHidden) { java.text.SimpleDateFormat(if (clockHidden) "yyyy/MM/dd" else "yyyy/MM/dd HH:mm", java.util.Locale.getDefault()) }
     Column(
         Modifier.fillMaxWidth().heightIn(max = maxHeight)
             .verticalScroll(androidx.compose.foundation.rememberScrollState()),

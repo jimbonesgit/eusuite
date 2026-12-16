@@ -13,7 +13,7 @@ import java.util.Locale
 object DateFormatting {
     /** "EEEE, d MMMM" — e.g. "Sunday, 24 May". Used as day-grouping header. */
     fun dayFormat(): SimpleDateFormat =
-        SimpleDateFormat("EEEE, d MMMM", Locale.getDefault())
+        SimpleDateFormat("EEEE yyyy/MM/dd", Locale.getDefault())
 
     /** "HH:mm:ss" — e.g. "13:45:09". Used as per-entry timestamp. */
     fun timeFormat(): SimpleDateFormat =

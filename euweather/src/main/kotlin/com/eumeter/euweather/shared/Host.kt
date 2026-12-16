@@ -78,10 +78,10 @@ interface WeatherHost {
     val widgetsTitle: String get() = "Widgets"
     val widgetsWords: String get() = "home screen weather now graph"
 
-    /** Is there a real map (the phone's WebView with eumaps' base)? Without one the Map page is the radar round a place ([RadarPage]). */
+    /** Is there a real map (the phone's WebView with eumaps' base)? Without one the map's screen is the radar round a place ([RadarPage]). */
     val hasMap: Boolean
 
-    /** The map page. Only called when [hasMap]. */
+    /** The map, a screen of its own. Only called when [hasMap]. */
     @Composable fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Place) -> Unit, onClimate: (Place) -> Unit)
 
     /** A picture's bytes (a radar tile, PNG) as something to draw; null when it can't be read. */

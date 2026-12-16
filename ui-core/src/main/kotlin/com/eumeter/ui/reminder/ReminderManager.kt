@@ -694,7 +694,7 @@ fun ReminderManagerContent(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
                 val clockHidden = com.eumeter.look.EuClock.hidden
-                val whenFmt = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "EEE d MMM" else "EEE d MMM HH:mm", Locale.getDefault()) }
+                val whenFmt = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "EEE yyyy/MM/dd" else "EEE yyyy/MM/dd HH:mm", Locale.getDefault()) }
                 history.forEach { f ->
                     val canNote = onHistoryNote != null && f.uid.isNotBlank()
                     val open = canNote && noteOpen == f.uid

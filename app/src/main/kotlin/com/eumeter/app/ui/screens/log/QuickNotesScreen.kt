@@ -372,7 +372,7 @@ private fun StickyNoteCard(note: NoteEntity, onOpen: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text  = com.eumeter.app.domain.showAtRecordedOffset(note.timestamp, note.tzOffsetMin, "MMM d, HH:mm", "MMM d")
+                text  = com.eumeter.app.domain.showAtRecordedOffset(note.timestamp, note.tzOffsetMin, "yyyy/MM/dd HH:mm", "yyyy/MM/dd")
                     .substringBeforeLast(' ') +
                     (if (note.inRoomOnly) "  ·  room-kept" else ""),
                 style = MaterialTheme.typography.labelSmall,

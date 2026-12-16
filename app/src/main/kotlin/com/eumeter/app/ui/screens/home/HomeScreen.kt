@@ -4936,7 +4936,7 @@ private fun todayDateString(): String =
 
 /** "Wed 23 Sep" — the header's fallback when the long form will not fit one line. */
 private fun todayDateStringShort(): String =
-    java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(Date())
+    java.text.SimpleDateFormat("EEE yyyy/MM/dd", java.util.Locale.getDefault()).format(Date())
 
 // ── Panel grid drag helpers ───────────────────────────────────────────────────
 
@@ -6207,7 +6207,7 @@ private fun RoomSettingsDialog(
                                 "change from anyone in it." +
                                 (newest?.let { o ->
                                     "\nNewest arrangement: ${o.by ?: "another participant"} · " +
-                                        java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("MMM d, HH:mm", "MMM d"), java.util.Locale.getDefault())
+                                        java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("yyyy/MM/dd HH:mm", "yyyy/MM/dd"), java.util.Locale.getDefault())
                                             .format(java.util.Date(o.updatedAt))
                                 } ?: ""),
                             style = MaterialTheme.typography.bodySmall,

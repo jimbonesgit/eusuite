@@ -420,5 +420,5 @@ fun ringDayWord(at: Long, now: Long): String? {
         add(Calendar.DAY_OF_MONTH, 7)
     }.timeInMillis
     // within the week ahead (and for a moment already behind, which only a stale face shows): the weekday
-    return SimpleDateFormat(if (at < weekOn) "EEE" else "d MMM", Locale.US).format(Date(at))
+    return SimpleDateFormat(if (at < weekOn) "EEE" else "MM/dd", Locale.US).format(Date(at))
 }

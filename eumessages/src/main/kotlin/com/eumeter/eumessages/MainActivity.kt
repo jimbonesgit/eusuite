@@ -2044,7 +2044,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 SelectionContainer {
                     Text(
                         if (list.isEmpty()) "Nothing yet. When an app eumessages listens to posts a notification that looks like a message and is not taken as one (a community's announcements, say), it is listed here with how the app described it."
-                        else list.joinToString("\n\n") { k -> "${appLabel(context, k.pkg)} · ${DateFormat.format(com.eumeter.look.EuClock.pattern("d MMM HH:mm", "d MMM"), k.time)}\n${k.why}\n${k.what.trim()}" },
+                        else list.joinToString("\n\n") { k -> "${appLabel(context, k.pkg)} · ${DateFormat.format(com.eumeter.look.EuClock.pattern("yyyy/MM/dd HH:mm", "yyyy/MM/dd"), k.time)}\n${k.why}\n${k.what.trim()}" },
                         Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -2161,7 +2161,7 @@ internal fun shortWhen(context: Context, t: Long): String {
         // the clock hidden (EuClock): the day stands for today's time
         DateUtils.isToday(t) -> com.eumeter.look.EuClock.time(clock(context, t), "Today")
         now - t < 6 * DateUtils.DAY_IN_MILLIS -> DateFormat.format("EEE", t).toString()
-        else -> DateFormat.format("d MMM", t).toString()
+        else -> DateFormat.format("MM/dd", t).toString()
     }
 }
 

@@ -1700,7 +1700,7 @@ export function when(ms, now = new Date()) {
   const days = Math.floor((new Date(d).setHours(0, 0, 0, 0) - day0.getTime()) / 86400000);
   if (days == 0) return "today " + time;
   if (days == 1) return "tomorrow " + time;
-  return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + " " + time;
+  return d.toLocaleDateString([], { weekday: "short" }) + " " + d.getFullYear() + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getDate()).padStart(2, "0") + " " + time;
 }
 
 /** Gmail's "Schedule send" choices: [label, Date]. */

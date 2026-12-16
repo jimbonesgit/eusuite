@@ -6,23 +6,23 @@ depth one "More" away. Open model data, no account, no key.
 ## The pages
 
 Pages side by side, swiped between (round of 2026-11-17, after the first
-days on Jim's phone): **Explore** at the far left (2026-12-03: it starts
-on the map — radar for any place, the phone's real map; on the desktop, the
-radar round any place or town — and "The past" beside it), then
-**Here** — the phone's own position, the page the app opens on once
-location has been allowed (without one, the search page "Find a place" in
-its place) — then the saved places in the person's order, and last **Add a
-place** (search by name, or the phone's location; round of 2026-11-18).
-On the desktop, where there can be no "Here", Explore is the page right
-before the places and "Find a place" comes after them, before Add a place
-(2026-12-04).
+days on Jim's phone): **Explore** at the far left (the past of any
+places, asked any way; NO MAP IN IT), then **Here** when there is one (the
+phone's own position, the page the app opens on once location has been
+allowed), then the saved places in the person's order, and only then the
+ways to a new place: **Find a place** (while there is no Here) and **Add a
+place**. The same on the phone and the desktop (`pageIds`), since 2026-12-16.
+Jim asked for it on 18, 21 November, 4 and 16 December ("not have the new
+location on the left side and map … the radar is NOT the same as explore"):
+do not put either back. **The map** (desktop: the radar) is a screen of its
+own, from a place's Radar and from Explore's bar.
 The bar's magnifier is a quick look-up beside these pages, never instead of
 them (2026-12-03). Places are reordered by dragging a row's grip in Places
 (`EuDragColumn`, eu-look — the family's one drag list, after eumeter's
 reminders); "Here" stays first.
 The bar across the top (eumeter's manner: two quiet lines at the left, a
 close group of icons at the right) names the page, shows where it stands
-among the others (map mark · here arrow · a dot a place), and opens
+among the others (Explore's chart · here arrow · a dot a place), and opens
 Places; its icons are update, **quick search** (the magnifier: any place
 looked at without saving it; round of 2026-11-26 below; also in Explore's bar since 2026-12-03),
 **Explore** (the chart: the past of any places, asked any way — its own screen since 2026-11-21)
@@ -339,7 +339,7 @@ assuming every single interest in anything ever has months on the x axis
 
 **The structure.** Three things that had been one page are now apart:
 
-- **Map** — the page at the far left, for RADAR ANYWHERE. Phone: the real
+- **Map** — RADAR ANYWHERE (then a page at the far left; since 2026-12-16 a screen of its own, see The pages). Phone: the real
   map, every saved place a chip, "Find a town" (the geocoder Add a place
   uses), hold any spot; the next hour is worked out again wherever the map
   settles (no more "switch it off and on"). Desktop (no map there): the
@@ -803,10 +803,9 @@ not seeming to work at all - absolutely nothin visible".
   the saved places · Find a place · Add a place. The order of 2026-12-03 was
   right for a phone with a Here (Explore · Here · places); the desktop has
   no Here (`DeskHost.canLocate` false), so the search page stood in its
-  place for good, between Explore and the places. Where a device cannot
-  locate, the search page now comes after the places. The phone's order is
-  unchanged (there the search page offers "Use my location" and gives its
-  place to Here). No page was removed.
+  place for good, between Explore and the places. Mended on the desktop only,
+  which was half of it: the phone had the same fault until 2026-12-16 (see
+  The pages).
 - **The tray's panel** opens on the screen the icon was clicked on, inside
   the part of it a window may use, and moves: eu-desk `PopPlace` (the screen
   of the click; from the icon's menu, the screen of the last click, else the

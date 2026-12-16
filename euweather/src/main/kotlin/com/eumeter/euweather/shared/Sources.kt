@@ -93,7 +93,7 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
             val rain = hours.sumOf { i -> h.rain.getOrNull(i + 1)?.takeIf { !it.isNaN() }?.toDouble() ?: 0.0 }.toFloat()
             val snowCm = hours.mapNotNull { i -> h.snow.getOrNull(i + 1)?.takeIf { !it.isNaN() } }.let { if (it.isEmpty()) Float.NaN else it.sum() }
             Fold(
-                "${date.dayOfWeek.getDisplayName(DateTextStyle.FULL, Locale.getDefault())} ${date.dayOfMonth} ${date.month.getDisplayName(DateTextStyle.FULL, Locale.getDefault())}",
+                "${date.dayOfWeek.getDisplayName(DateTextStyle.FULL, Locale.getDefault())} ${com.eumeter.common.EuDate.date(date)}",
                 (if (temps.isEmpty()) "" else "${units.temp(temps.min())} to ${units.temp(temps.max())}") + " · ${units.rain(rain)}" +
                     (if (!snowCm.isNaN() && snowCm >= 0.1f) " · snow ${units.snow(snowCm)}" else ""),
                 initiallyOpen = now >= 0 && h.time[now].toLocalDate() == date, key = "source-day-$date",

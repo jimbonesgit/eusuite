@@ -228,12 +228,12 @@ fun momentLabel(context: Context, t: Long): String {
     if (com.eumeter.look.EuClock.hidden) return when {
         android.text.format.DateUtils.isToday(t) -> "later today"
         android.text.format.DateUtils.isToday(t - android.text.format.DateUtils.DAY_IN_MILLIS) -> "tomorrow"
-        else -> DateFormat.format("EEE d MMM", t).toString()
+        else -> DateFormat.format("EEE yyyy/MM/dd", t).toString()
     }
     return when {
         android.text.format.DateUtils.isToday(t) -> time
         android.text.format.DateUtils.isToday(t - android.text.format.DateUtils.DAY_IN_MILLIS) -> "tomorrow $time"
-        else -> DateFormat.format("EEE d MMM", t).toString() + " " + time
+        else -> DateFormat.format("EEE yyyy/MM/dd", t).toString() + " " + time
     }
 }
 

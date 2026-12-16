@@ -52,11 +52,9 @@ class ReminderOverdueTest {
     }
 
     @Test
-    fun `another year says its year`() {
-        val year = Calendar.getInstance().get(Calendar.YEAR)
-        val next = "%04d-11-29".format(year + 1)
-        assertTrue(isoDateLabel(next).endsWith((year + 1).toString()))
-        assertTrue(!isoDateLabel("%04d-11-29".format(year)).contains(year.toString()))
+    fun `a date always says its year, the family's way`() {
+        assertEquals("2026/11/29", isoDateLabel("2026-11-29").takeLast(10))
+        assertEquals("2027/11/29", isoDateLabel("2027-11-29").takeLast(10))
     }
 
     @Test

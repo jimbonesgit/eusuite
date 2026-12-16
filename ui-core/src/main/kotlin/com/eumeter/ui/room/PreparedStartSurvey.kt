@@ -136,7 +136,7 @@ object PreparedStartSurveys {
         val pattern = when {
             sameDay -> "HH:mm"
             now - answeredAt in 0 until 6L * 24 * 3_600_000 -> if (hidden) "EEE" else "EEE HH:mm"
-            a.get(Calendar.YEAR) == n.get(Calendar.YEAR) -> if (hidden) "d MMM" else "d MMM HH:mm"
+            a.get(Calendar.YEAR) == n.get(Calendar.YEAR) -> if (hidden) "yyyy/MM/dd" else "yyyy/MM/dd HH:mm"
             else -> if (hidden) com.eumeter.common.EuDate.PATTERN else com.eumeter.common.EuDate.withTime()
         }
         return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(answeredAt))

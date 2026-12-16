@@ -1144,7 +1144,7 @@ class BackupUseCase @Inject constructor(
     }
 
     private fun shortStamp(ms: Long): String = runCatching {
-        java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
+        java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
     }.getOrDefault(ms.toString())
 
     private fun archiveLocally(name: String, content: String): Boolean = runCatching {

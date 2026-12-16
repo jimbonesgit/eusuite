@@ -572,7 +572,7 @@ private fun EntryRow(
 
 /** An entry's moment as this page writes it: at the recorded offset, and saying so when that is not this machine's. */
 private fun entryWhenText(ts: Long, tzOffsetMin: Int?, tzId: String?): String {
-    val base = showAt(ts, tzOffsetMin, "MMM d, HH:mm")
+    val base = showAt(ts, tzOffsetMin, "yyyy/MM/dd HH:mm")
     val here = java.time.ZonedDateTime.now().offset.totalSeconds / 60
     return if (tzOffsetMin != null && tzOffsetMin != here) "$base (${zoneShortLabel(tzId, tzOffsetMin)})" else base
 }

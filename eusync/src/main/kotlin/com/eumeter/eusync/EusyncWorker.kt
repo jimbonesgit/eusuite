@@ -665,7 +665,7 @@ class EusyncWorker(
         }
         val sinceText = if (since > 0L) {
             " Last carried " + java.text.SimpleDateFormat(
-                com.eumeter.look.EuClock.pattern("EEE d MMM, HH:mm", "EEE d MMM"), java.util.Locale.getDefault(),
+                com.eumeter.look.EuClock.pattern("EEE yyyy/MM/dd HH:mm", "EEE yyyy/MM/dd"), java.util.Locale.getDefault(),
             ).format(java.util.Date(since)) + "."
         } else ""
         val note = Notification.Builder(context, ATTENTION_CHANNEL)

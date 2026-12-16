@@ -36,7 +36,7 @@ import com.eumeter.look.EuSwitchRow
  */
 
 // the clock hidden (EuClock): the day alone
-private val whenFmt get() = java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("EEE d MMM, HH:mm", "EEE d MMM"))
+private val whenFmt get() = java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("EEE yyyy/MM/dd HH:mm", "EEE yyyy/MM/dd"))
 
 @Composable
 fun CaptureAskHost(store: DesktopStore) {

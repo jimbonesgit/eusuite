@@ -18,15 +18,20 @@ import java.util.TimeZone
  *
  * DISPLAY ONLY. What is stored, exported, named or synced keeps the form it
  * has ("yyyy-MM-dd" in file names, CSV columns, keys): none of that comes
- * here. Relative words ("Today"), weekday names, times of day and dates
- * without a year ("3 Mar") are not this file's business either; a time
- * beside a date still goes through HiddenClock.
+ * here. A date of THIS year is written the same way: until 2026-12-16 those
+ * stayed "3 Mar", which was not what he asked. Only where there is no room (a
+ * chart's axis, a tile, the inbox's stamp) the year is left off: [SHORT].
+ * Not dates, and so in words: "Today", a weekday, and a day of EVERY year
+ * ("the usual on 13 November"). A time beside a date goes through HiddenClock.
  *
  * Plain Kotlin: no Android, no Compose.
  */
 object EuDate {
     /** A full date. */
     const val PATTERN = "yyyy/MM/dd"
+
+    /** Where the year has no room: "12/16", month first, as in the full date. */
+    const val SHORT = "MM/dd"
 
     /** A full date behind its short weekday: "Mon 2026/11/23". */
     const val WITH_DAY = "EEE $PATTERN"

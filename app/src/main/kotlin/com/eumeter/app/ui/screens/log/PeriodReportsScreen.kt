@@ -163,7 +163,7 @@ fun PeriodReportsScreen(
             alarm = false,
             onBack = { figure = null },
             // at the offset the entry was logged at; the report's own where an old entry kept none
-            whenText = { e -> com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, e.tzOffsetMin ?: tz, "MMM d, HH:mm", "MMM d").substringBeforeLast(' ') },
+            whenText = { e -> com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, e.tzOffsetMin ?: tz, "yyyy/MM/dd HH:mm", "yyyy/MM/dd").substringBeforeLast(' ') },
             modifier = Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
             barModifier = Modifier.euBarBleed(),
         )

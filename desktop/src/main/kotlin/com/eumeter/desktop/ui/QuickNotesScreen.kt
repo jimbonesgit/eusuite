@@ -325,7 +325,7 @@ private fun StickyNoteCard(note: JSONObject, onOpen: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = showAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "MMM d, HH:mm") +
+                text = showAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "yyyy/MM/dd HH:mm") +
                     (if (roomKept) "  ·  room-kept" else ""),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (roomKept) MaterialTheme.colorScheme.tertiary

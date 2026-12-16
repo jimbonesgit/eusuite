@@ -72,7 +72,7 @@ class TypedTimeDateTest {
         val back = parseReminderEditItems(json).single()
         assertEquals("none", back.schedule.type)
         assertEquals("2026-09-24", back.schedule.date)
-        assertEquals("Thu 24 Sep", scheduleSummary(back.schedule))
+        assertEquals("Thu 2026/09/24", scheduleSummary(back.schedule))
         assertNull(parseReminders(json).single().spec)   // nothing to fire at
         assertEquals("", scheduleSummary(AlarmEditItem(type = "none")))
     }

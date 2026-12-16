@@ -127,7 +127,7 @@ class RoutineBlockTest {
         assertEquals("Ran 17:02", RoutineRuns.label(at("2026-11-21T17:02:00"), now, berlin))
         assertEquals("Ran yesterday 07:30", RoutineRuns.label(at("2026-11-20T07:30:00"), now, berlin))
         assertEquals("Ran Tue 07:30", RoutineRuns.label(at("2026-11-17T07:30:00"), now, berlin))
-        assertEquals("Ran 3 Nov", RoutineRuns.label(at("2026-11-03T07:30:00"), now, berlin))
-        assertEquals("Ran 3 Nov 2025", RoutineRuns.label(at("2025-11-03T07:30:00"), now, berlin))
+        assertEquals("Ran 2026/11/03", RoutineRuns.label(at("2026-11-03T07:30:00"), now, berlin))
+        assertEquals("Ran 2025/11/03", RoutineRuns.label(at("2025-11-03T07:30:00"), now, berlin))
     }
 }

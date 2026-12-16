@@ -132,11 +132,10 @@ internal fun weekStartOf(code: String): DayOfWeek = DayOfWeek.of((Shelf.DAYS.ind
 /** java.util.Calendar's day constant (SUNDAY = 1) for [d], as ui-core's monthGrid takes it. */
 internal fun calendarConst(d: DayOfWeek): Int = d.value % 7 + 1
 
-internal val DAY_TITLE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM")
-internal val DAY_TITLE_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy")
+internal val DAY_TITLE: DateTimeFormatter = DateTimeFormatter.ofPattern(com.eumeter.common.EuDate.WITH_LONG_DAY)
 
-/** "Tuesday 8 December", with the year when it is not this one. */
-internal fun dayWords(d: LocalDate, today: LocalDate = LocalDate.now()): String = (if (d.year == today.year) DAY_TITLE else DAY_TITLE_YEAR).format(d)
+/** "Tuesday 2026/12/08" (EuDate: the family's one way to show a date). */
+internal fun dayWords(d: LocalDate): String = DAY_TITLE.format(d)
 
 /** When a row is, on [day]: "All day", or its times as the clock reads them (a dash while eumeter hides the clock). */
 @Composable
@@ -281,7 +280,7 @@ private fun DayPane(store: Store, day: LocalDate, today: LocalDate, open: (Page)
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(dayWords(day, today), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(dayWords(day), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (day == today) Text("Today", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             FilledTonalButton(onClick = { open(Page.Edit(null, null, day)) }) {

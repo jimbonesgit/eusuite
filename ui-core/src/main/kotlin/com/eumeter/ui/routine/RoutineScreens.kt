@@ -1098,7 +1098,7 @@ private fun RecentRow(item: RoutineRecent, host: RoutineHost) {
     val live by produceState<Boolean?>(null, item.entryUid, tick) { value = host.entryLive(item.entryUid) }
     var ask by remember { mutableStateOf(false) }
     val clockHidden = com.eumeter.look.EuClock.hidden
-    val time = remember(item.at, clockHidden) { java.text.SimpleDateFormat(if (clockHidden) "EEE d MMM" else "EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.at)) }
+    val time = remember(item.at, clockHidden) { java.text.SimpleDateFormat(if (clockHidden) "EEE yyyy/MM/dd" else "EEE yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.at)) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         SelectionContainer(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Column {

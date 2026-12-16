@@ -1579,6 +1579,6 @@ internal fun shortWhen(t: Long): String {
     return when {
         d == today -> com.eumeter.look.EuClock.time(clock(t), "Today")
         d.isAfter(today.minusDays(6)) -> DateTimeFormatter.ofPattern("EEE").format(d)
-        else -> DateTimeFormatter.ofPattern("d MMM").format(d)
+        else -> DateTimeFormatter.ofPattern("MM/dd").format(d)
     }
 }

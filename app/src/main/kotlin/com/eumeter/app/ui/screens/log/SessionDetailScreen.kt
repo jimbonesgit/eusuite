@@ -222,7 +222,7 @@ fun SessionDetailScreen(
             alarm = false,
             onBack = { useBehind = null },
             // on the session's own clock, as its header is
-            whenText = { e -> com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, tz, "MMM d, HH:mm:ss", "MMM d").substringBeforeLast(' ') },
+            whenText = { e -> com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, tz, "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd").substringBeforeLast(' ') },
             modifier = Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
             barModifier = Modifier.euBarBleed(),
         )
@@ -301,7 +301,7 @@ fun SessionDetailScreen(
             com.eumeter.ui.data.SessionDuringLine(d, viewModel::appLabel, duringMore) { f ->
                 d.window?.let { w ->
                     useBehind = com.eumeter.ui.data.SessionUse.behind(f, w, viewModel::appLabel) { ts ->
-                        com.eumeter.app.domain.showAtRecordedOffset(ts, sess.tzOffsetMin, "MMM d, HH:mm:ss", "MMM d").substringBeforeLast(' ')
+                        com.eumeter.app.domain.showAtRecordedOffset(ts, sess.tzOffsetMin, "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd").substringBeforeLast(' ')
                     }
                 }
             }

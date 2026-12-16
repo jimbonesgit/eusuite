@@ -75,12 +75,12 @@ class TileFaceAuditTest {
         assertEquals("Tue", ringDayWord(at(2026, Calendar.JANUARY, 6, 7, 30), now))
         assertEquals("Sun", ringDayWord(at(2026, Calendar.JANUARY, 11, 7, 30), now))
         // the same weekday a week on, and three weeks on, would both have read "Mon"
-        assertEquals("12 Jan", ringDayWord(at(2026, Calendar.JANUARY, 12, 7, 30), now))
-        assertEquals("26 Jan", ringDayWord(at(2026, Calendar.JANUARY, 26, 7, 30), now))
+        assertEquals("01/12", ringDayWord(at(2026, Calendar.JANUARY, 12, 7, 30), now))
+        assertEquals("01/26", ringDayWord(at(2026, Calendar.JANUARY, 26, 7, 30), now))
         // the calendar's days, not 7 times 24 hours: late at night, the sixth day after is still a weekday
         val late = at(2026, Calendar.JANUARY, 5, 23, 55)
         assertEquals("Sun", ringDayWord(at(2026, Calendar.JANUARY, 11, 0, 5), late))
-        assertEquals("12 Jan", ringDayWord(at(2026, Calendar.JANUARY, 12, 0, 5), late))
+        assertEquals("01/12", ringDayWord(at(2026, Calendar.JANUARY, 12, 0, 5), late))
     }
 
     @Test fun `a duration's row on a compound face is a length, and what its own tile leads with`() {

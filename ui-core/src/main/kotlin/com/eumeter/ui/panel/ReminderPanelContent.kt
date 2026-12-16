@@ -289,4 +289,4 @@ fun configWithReminderToggled(config: String?, index: Int): String? =
 /** "overdue · Sun 29 Nov, 17:00" — a one-off that passed and was not marked
  *  done; with the clock hidden, the day alone. */
 internal fun overdueLabel(at: Long): String =
-    "overdue · " + SimpleDateFormat(if (com.eumeter.look.EuClock.hidden) "EEE d MMM" else "EEE d MMM, HH:mm", Locale.US).format(Date(at))
+    "overdue · " + SimpleDateFormat(if (com.eumeter.look.EuClock.hidden) "EEE MM/dd" else "EEE MM/dd HH:mm", Locale.US).format(Date(at))

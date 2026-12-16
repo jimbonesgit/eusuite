@@ -51,9 +51,9 @@ class GeneratePeriodReportsUseCase @Inject constructor(
             }
             .groupBy({ it.first }, { it.second })
 
-        val headerFmt = SimpleDateFormat("EEE d MMM yyyy", Locale.getDefault())
+        val headerFmt = SimpleDateFormat("EEE yyyy/MM/dd", Locale.getDefault())
         val fileFmt   = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val genFmt    = SimpleDateFormat("EEE d MMM yyyy HH:mm", Locale.getDefault())
+        val genFmt    = SimpleDateFormat("EEE yyyy/MM/dd HH:mm", Locale.getDefault())
 
         for ((anchor, groupMetrics) in byAnchor) {
             // Lower bound: the period containing the earliest createdAt across this group.
@@ -110,7 +110,7 @@ class GeneratePeriodReportsUseCase @Inject constructor(
         headerFmt : SimpleDateFormat,
         genFmt    : SimpleDateFormat,
     ): String? {
-        val entryFmt = SimpleDateFormat("EEE d MMM  h:mm a", Locale.getDefault())
+        val entryFmt = SimpleDateFormat("EEE yyyy/MM/dd h:mm a", Locale.getDefault())
         val sb = StringBuilder()
         sb.appendLine("# Period Report")
         sb.appendLine("${headerFmt.format(Date(startMs))} → ${headerFmt.format(Date(endMs))}")

@@ -317,7 +317,7 @@ fun QuietScheduleFields(
             val clockHidden = com.eumeter.look.EuClock.hidden
             val next = remember(item, clockHidden) {
                 item.toSpec()?.nextAt(System.currentTimeMillis())?.let {
-                    java.text.SimpleDateFormat(if (clockHidden) "EEE d MMM" else "EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
+                    java.text.SimpleDateFormat(if (clockHidden) "EEE yyyy/MM/dd" else "EEE yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
                 }
             }
             if (next != null) Text(

@@ -286,7 +286,7 @@ fun MetricDataScreen(
 
     val dateFmt     = remember { SimpleDateFormat(com.eumeter.common.EuDate.PATTERN, Locale.getDefault()) }
     val clockHidden = com.eumeter.look.EuClock.hidden
-    val dateTimeFmt = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "MMM d" else "MMM d, HH:mm", Locale.getDefault()) }
+    val dateTimeFmt = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "yyyy/MM/dd" else "yyyy/MM/dd HH:mm", Locale.getDefault()) }
     val inputType   = m?.inputType
     val isNumeric   = inputType == Metric.InputType.NUMERIC || inputType == Metric.InputType.INTEGER ||
                       inputType == Metric.InputType.DURATION || inputType == Metric.InputType.TIMER
@@ -680,7 +680,7 @@ private fun PlaceholderBlock(modifier: Modifier) {
 
 /** An entry's moment as this page writes it: at the recorded offset, and saying so when that is not this phone's. */
 private fun entryWhenText(ts: Long, tzOffsetMin: Int?, tzId: String?): String {
-    val base = com.eumeter.app.domain.showAtRecordedOffset(ts, tzOffsetMin, "MMM d, HH:mm", "MMM d").substringBeforeLast(' ')
+    val base = com.eumeter.app.domain.showAtRecordedOffset(ts, tzOffsetMin, "yyyy/MM/dd HH:mm", "yyyy/MM/dd").substringBeforeLast(' ')
     val away = tzOffsetMin != null && tzOffsetMin != com.eumeter.app.domain.currentTzOffsetMin(ts)
     return if (away) "$base (${com.eumeter.app.domain.zoneShortLabel(tzId, tzOffsetMin, ts)})" else base
 }

@@ -1962,7 +1962,7 @@ private fun DateRangePickerDialog(
 
 /** Compact "Mar 5 → Mar 12" label for the custom-range chip. */
 private fun formatDateRange(startMs: Long?, endMs: Long?): String {
-    val fmt = SimpleDateFormat("MMM d", java.util.Locale.getDefault())
+    val fmt = SimpleDateFormat("yyyy/MM/dd", java.util.Locale.getDefault())
     val s   = startMs?.let { fmt.format(Date(it)) } ?: "…"
     val e   = endMs  ?.let { fmt.format(Date(it)) } ?: "now"
     return "$s → $e"
@@ -2024,7 +2024,7 @@ private fun BrowseView(
     onOpenRoom      : (Long) -> Unit = {},
     modifier       : Modifier = Modifier,
 ) {
-    val dateFmt = remember { SimpleDateFormat("MMM d", java.util.Locale.getDefault()) }
+    val dateFmt = remember { SimpleDateFormat("yyyy/MM/dd", java.util.Locale.getDefault()) }
     val metricCat = categories.firstOrNull { it.kind == LogEntryKind.METRIC }
     // EVERY STREAM, INCLUDING THE EMPTY ONES. This filtered on `count > 0`,
     // so a capture stream did not exist on this screen until you had already
@@ -2393,7 +2393,7 @@ private fun HabitGridView(
     if (detail != null) {
         val (metric, cell) = detail
         val clockHidden = com.eumeter.look.EuClock.hidden
-        val timeFormat = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "MMM d" else "MMM d, HH:mm", java.util.Locale.getDefault()) }
+        val timeFormat = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "yyyy/MM/dd" else "yyyy/MM/dd HH:mm", java.util.Locale.getDefault()) }
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { detailCell = null },
         ) {

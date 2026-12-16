@@ -59,8 +59,7 @@ object RoutineRuns {
             days <= 0L -> if (clock) "Ran $hhmm" else "Ran today"
             days == 1L -> "Ran yesterday $hhmm".trimEnd()
             days < 7L -> ("Ran " + z.dayOfWeek.name.take(1) + z.dayOfWeek.name.substring(1, 3).lowercase() + " " + hhmm).trimEnd()
-            else -> "Ran " + z.dayOfMonth + " " + z.month.name.take(1) + z.month.name.substring(1, 3).lowercase() +
-                if (z.year != today.year) " " + z.year else ""
+            else -> "Ran " + com.eumeter.common.EuDate.date(z.toLocalDate())
         }
     }
 

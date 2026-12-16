@@ -343,7 +343,7 @@ private fun sizeText(item: DrawerListItem): String = when {
 /** "512 B" / "12 KB" / "1.3 MB" — the same shape on both platforms. */
 fun humanListSize(bytes: Long): String = com.eumeter.ui.files.humanSize(bytes)
 
-/** Compact file-manager dates: "14:02" today, "Yesterday", "3 Sep", "2025/09/03". */
+/** Compact file-manager dates: "14:02" today, "Yesterday", "2025/09/03". */
 fun formatListDate(at: Long?, now: Long = System.currentTimeMillis()): String {
     if (at == null || at <= 0L) return "—"
     val cal = Calendar.getInstance().apply { timeInMillis = at }
@@ -355,7 +355,7 @@ fun formatListDate(at: Long?, now: Long = System.currentTimeMillis()): String {
     if (cal.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) &&
         cal.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR)
     ) return "Yesterday"
-    val pattern = if (cal.get(Calendar.YEAR) == today.get(Calendar.YEAR)) "d MMM" else com.eumeter.common.EuDate.PATTERN
+    val pattern = com.eumeter.common.EuDate.PATTERN
     return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(at))
 }
 

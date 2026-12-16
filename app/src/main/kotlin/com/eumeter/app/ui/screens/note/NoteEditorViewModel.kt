@@ -830,7 +830,7 @@ class NoteEditorViewModel @Inject constructor(
             savedContent = text
             _pages.value = parsePages(text)
             _versionTitle.value = row?.let {
-                java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("EEE d MMM, HH:mm", "EEE d MMM"), java.util.Locale.getDefault()).format(java.util.Date(it.timestamp))
+                java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("EEE yyyy/MM/dd HH:mm", "EEE yyyy/MM/dd"), java.util.Locale.getDefault()).format(java.util.Date(it.timestamp))
             }
             _contentLoaded.value = true
         } else viewModelScope.launch {

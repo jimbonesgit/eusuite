@@ -571,7 +571,7 @@ internal fun panelDayName(f: com.eumeter.euweather.core.Forecast, nowIndex: Int,
     if (day <= 0 || nowIndex !in f.hourly.time.indices) return "Next $PANEL_HOURS hours"
     if (day == 1) return "Tomorrow"
     val date = f.hourly.time[nowIndex].toLocalDate().plusDays(day.toLong())
-    return date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", locale))
+    return date.format(java.time.format.DateTimeFormatter.ofPattern("EEE yyyy/MM/dd", locale))
 }
 
 @Composable

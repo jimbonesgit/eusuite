@@ -165,14 +165,12 @@ fun todayIsoDate(): String = java.util.Calendar.getInstance().let {
     )
 }
 
-/** "Wed 24 Sep" for an ISO date, or the raw string if it does not parse. */
+/** "Wed 2026/09/24" for an ISO date, or the raw string if it does not parse. */
 fun isoDateLabel(s: String): String {
     val ms = isoDateToUtcMillis(s) ?: return s
-    // ANOTHER YEAR SAYS SO: "Sun 29 Nov" a year off reads exactly like this
+    // The year always stands in it: "Sun 29 Nov" a year off read exactly like this
     // year's, which is how a reminder moved a year on unseen (2026-11-30).
-    val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-    val other = s.trim().take(4).toIntOrNull()?.let { it != thisYear } == true
-    val fmt = java.text.SimpleDateFormat(if (other) "EEE d MMM yyyy" else "EEE d MMM", java.util.Locale.getDefault())
+    val fmt = java.text.SimpleDateFormat(com.eumeter.common.EuDate.WITH_DAY, java.util.Locale.getDefault())
     fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
     return fmt.format(java.util.Date(ms))
 }

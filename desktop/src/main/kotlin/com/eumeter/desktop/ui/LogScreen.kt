@@ -185,7 +185,7 @@ fun LogScreen(
             duration = false,
             alarm = false,
             onBack = { useBehind = null },
-            whenText = { e -> showAt(e.timestamp, tz, "MMM d, HH:mm:ss") },
+            whenText = { e -> showAt(e.timestamp, tz, "yyyy/MM/dd HH:mm:ss") },
             modifier = Modifier.padding(16.dp),
         )
         return
@@ -223,7 +223,7 @@ fun LogScreen(
                 duration = false,
                 alarm = false,
                 onBack = { reportFigure = null },
-                whenText = { e -> showAt(e.timestamp, e.tzOffsetMin ?: note.tzOffsetMin, "MMM d, HH:mm") },
+                whenText = { e -> showAt(e.timestamp, e.tzOffsetMin ?: note.tzOffsetMin, "yyyy/MM/dd HH:mm") },
                 modifier = Modifier.padding(16.dp),
             )
         } else com.eumeter.ui.data.PeriodReportPage(
@@ -537,7 +537,7 @@ private fun TimelineView(
                 com.eumeter.ui.data.SessionDuringLine(d, label, duringMore) { f ->
                     val tz = state.days.flatMap { it.entries }.filterIsInstance<LogEntry.SessionLogEntry>()
                         .firstOrNull { it.session.id == sid }?.session?.tzOffsetMin
-                    d.window?.let { w -> onUseBehind(com.eumeter.ui.data.SessionUse.behind(f, w, label) { ts -> showAt(ts, tz, "MMM d, HH:mm:ss") }, tz) }
+                    d.window?.let { w -> onUseBehind(com.eumeter.ui.data.SessionUse.behind(f, w, label) { ts -> showAt(ts, tz, "yyyy/MM/dd HH:mm:ss") }, tz) }
                 }
             }
         }

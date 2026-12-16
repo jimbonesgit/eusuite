@@ -219,17 +219,17 @@ fun bucketEntries(
     if (grouping == DataGrouping.RAW || entries.isEmpty()) return emptyList()
     // A rolling window starts at whatever time of day it starts, so its label says the time.
     val timed = grouping == DataGrouping.PERIOD && period.anchor == null && (period.rollingWindowMs ?: 0L) > 0L
-    // "Mar 3" names two days once the history is longer than a year: then the year is said.
+    // "03/03" names two days once the history is longer than a year: then the year is said.
     val years = Calendar.getInstance().run {
         timeInMillis = entries.minOf { it.timestamp }; val a = get(Calendar.YEAR)
         timeInMillis = maxOf(now, entries.maxOf { it.timestamp }); get(Calendar.YEAR) != a
     }
     val fmt = SimpleDateFormat(
         when {
-            timed -> com.eumeter.look.EuClock.pattern(if (years) "MMM d yyyy HH:mm" else "MMM d HH:mm", if (years) "MMM d yyyy" else "MMM d")
-            grouping == DataGrouping.MONTH -> "MMM yyyy"
-            years -> "MMM d yyyy"
-            else -> "MMM d"
+            timed -> com.eumeter.look.EuClock.pattern(if (years) "yyyy/MM/dd HH:mm" else "MM/dd HH:mm", if (years) "yyyy/MM/dd" else "MM/dd")
+            grouping == DataGrouping.MONTH -> "yyyy/MM"
+            years -> "yyyy/MM/dd"
+            else -> "MM/dd"
         },
         Locale.getDefault(),
     )
