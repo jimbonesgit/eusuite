@@ -1,6 +1,6 @@
 # For Jim: start here
 
-Last updated 2026-12-16. Five short lists, then the detail for whoever wants it.
+Last updated 2026-12-17. Five short lists, then the detail for whoever wants it.
 
 ## What you asked for and did not get
 
@@ -11,16 +11,16 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | What you asked | Where it stands |
 |---|---|
 | euweather: places to the right, no new place or map on the left (5 times) | Built, phone and desktop |
-| eumeter's own tabs in another app's window (6 dates) | Built, being tested. euoffice, eusync and eustudio share theirs now too. eusafe does not: see the question below the table |
-| euoffice: what lies past a slide's edge: seen, scrolled to, moved (3 points) | Built on the desktop; not on the phone |
+| eumeter's own tabs in another app's window (6 dates) | Built, and followed there and back in the packaged apps: eumeter, euoffice, eusync and eustudio. Needs eushell/install.sh. eusafe does not: see the question below the table |
+| euoffice: what lies past a slide's edge: seen, scrolled to, moved (3 points) | Built on the desktop and the phone. The phone's has not been seen running |
 | euoffice: the load wheel for a minute after a show | Built |
 | euoffice: deleted things still on the slide | A likely cause is mended (changes off the slide were never redrawn). Not proved: I could not make it happen |
 | eumusic (3 times) | First version for the phone built. Not yet tried against Spotify or YouTube |
 | Dates year/month/day everywhere | Built |
-| Each app's line as it opens ("know thy weather") | Built in twelve phone apps. Not in eubrowser, eumail, euoffice, eutube |
-| Tones by day and season that can be seen | Built. Not in eumaps, eumail, eubrowser, euoffice |
-| One Java for all the desktop apps (you agreed 27 November) | Half done: the shared one builds; the apps do not use it yet |
-| euoffice on the phone as good as on the desktop (twice) | The same work is laid on the phone, being built |
+| Each app's line as it opens ("know thy weather") | Built in every phone app |
+| Tones by day and season that can be seen | Built on the computer in every app. On the phone not yet in eumail and eubrowser; euoffice's needs one more phone build |
+| One Java for all the desktop apps (you agreed 27 November) | Built: 2.3 GB on disk becomes 0.4 GB, a quarter less memory. Comes with the next ./install-desktop.sh |
+| euoffice on the phone as good as on the desktop (twice) | The same work is in the phone's build. Not seen running |
 | WhatsApp on the phone through its web page (twice) | Built. Only tried on a stand-in page: it needs you to link it once (eumessages › Settings) |
 | Reactions, editing, unsending, and whether a message was read | Built for Signal. Never tried with a real account: it needs you to link it. Other apps do not let another program do it |
 | Telegram as a real client | Not done |
@@ -30,13 +30,13 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eumail on the phone: sign in with Google | Waits for the Google registration (section 1, M3). An app password works meanwhile |
 | eumail: Gmail's other sending addresses brought in by themselves | Built on the desktop: the gear lists those your sent mail shows, one click adds one or all. Each address's signature is still by hand |
 | eumail: an empty area you can arrange | Not done |
-| eutube: home as a grid with the people you follow | Places can be arranged; no grid of several, none for people you follow |
-| eutube: phone and TV find each other with nothing to set up | The TV needs two switches turned on first |
-| eutube: the computer as remote | Not done |
+| eutube: home as a grid with the people you follow | Built. Phone: one page of tiles you arrange. TV: the same parts as rows you choose (hold Home, "What Home shows"). Never seen on a TV |
+| eutube: phone and TV find each other with nothing to set up | Built for a TV with eutube: nothing to switch on. A TV with SmartTube itself still needs its own switch. Never tried on a real TV. Anyone on your Wi-Fi can then send a video to it, as with any TV |
+| eutube: the computer as remote | Built, in eubrowser: a small TV in the address bar on a YouTube video. Tried on a stand-in TV only |
 | euview: no editor of its own | It goes when euoffice is installed. Without euoffice it is still there |
-| euview on the desktop: mark up a PDF, play sound and video | Not done |
+| euview on the desktop: mark up a PDF, play sound and video | Built. Sound and video need VLC's engine, which ./install-desktop.sh puts on |
 | euoffice: copied slide's table grows | Not done: I could not make it happen here |
-| euoffice: undoing a crop | Cause found: a picture with round corners lost its hidden part for good on opening and saving. Mended, being built |
+| euoffice: undoing a crop | Built. Cause: a picture with round corners lost its hidden part for good on opening and saving. One already saved that way cannot get it back |
 | eubooks: fewest steps from Kindle | Guided, but book by book |
 | eureferences inside euoffice, Word and Google Docs | Not done |
 | eutime: the Stopwatch metrics it made by itself, removed | Built: gone at eumeter's next start on the phone. Any that hold times go to the archive instead |
