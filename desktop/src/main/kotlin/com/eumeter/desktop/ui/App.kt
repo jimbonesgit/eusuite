@@ -806,80 +806,17 @@ fun MainScaffold(
             }
         }
 
-    // A FAMILY APP ASKS TO DELETE one of eumeter's things (eufiles over the
-    // family socket, docs/EUFILES_RECORD_OPS.md): found here by uid, then
-    // eumeter's OWN confirmation — the phone's words (FamilyDeleteAsk) — and
-    // only on yes the deletion eumeter's own Delete does. The socket waits
-    // for an answer, so the lookup runs on the UI thread with a short cap.
-    var deleteAsk by remember { mutableStateOf<Pair<com.eumeter.ui.files.core.FamilyDeleteAsk.Ask, () -> Unit>?>(null) }
-    fun findDeleteAsk(r: com.eumeter.ui.files.core.FamilyDeleteAsk.Request): Pair<com.eumeter.ui.files.core.FamilyDeleteAsk.Ask, () -> Unit>? {
-        val words = com.eumeter.ui.files.core.FamilyDeleteAsk
-        fun recordOf(roomUid: String?): DesktopStore? =
-            if (roomUid.isNullOrBlank()) store
-            else roomFolderFor(store, roomUid)?.let { acquireRoomStore(it, "") }
-        return when (r.kind) {
-            com.eumeter.ui.files.core.FamilyDeleteAsk.Kind.NOTE -> {
-                val s = recordOf(r.room) ?: return null
-                val row = s.rows(com.eumeter.desktop.model.T.METRICS)
-                    .firstOrNull { it.optString("uid") == r.uid && it.isLive && com.eumeter.desktop.store.CabinetOps.isNote(it) } ?: return null
-                words.noteAsk(r.uid, 0L, row.optString("name").ifBlank { r.label }, todo = row.optString("inputType") == "TODO") to {
-                    com.eumeter.desktop.store.Ops.deleteMetricPermanently(s, row)
-                }
-            }
-            com.eumeter.ui.files.core.FamilyDeleteAsk.Kind.ROOM -> {
-                val row = store.row(com.eumeter.desktop.model.T.ROOMS, r.uid)?.takeIf { it.isLive } ?: return null
-                val name = row.optString("name")
-                val doorStore = row.optString("parentRoomUid").ifBlank { null }
-                    ?.let { roomFolderFor(store, it) }?.let { acquireRoomStore(it, "") } ?: store
-                // Deleting a shared room here IS leaving it (RoomOps.deleteRoom severs the link).
-                val shared = com.eumeter.desktop.store.RoomOps.looksShared(store, r.uid) || EusyncCall.carryOf(name) != null
-                words.roomAsk(r.uid, 0L, name.ifBlank { r.label }, sharedWithYou = shared) to {
-                    com.eumeter.desktop.store.RoomOps.deleteRoom(store, r.uid, doorStore)
-                    shell.pages.toList().forEach { it.leaveIf(r.uid) }
-                }
-            }
-            com.eumeter.ui.files.core.FamilyDeleteAsk.Kind.CABINET -> {
-                val s = recordOf(r.room) ?: return null
-                val all = com.eumeter.desktop.store.CabinetOps.drawersLive(s)
-                val d = all.firstOrNull { it.optString("uid") == r.uid } ?: return null
-                val doomed = mutableSetOf<String>()
-                fun collect(u: String) { if (doomed.add(u)) all.filter { it.optString("parentUid") == u }.forEach { collect(it.optString("uid")) } }
-                collect(r.uid)
-                val inside = s.rows(com.eumeter.desktop.model.T.METRICS).count {
-                    it.isLive && !it.optBoolean("isArchived") && com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) in doomed
-                }
-                words.cabinetAsk(r.uid, 0L, d.optString("name").ifBlank { r.label }, isCabinet = d.optString("parentUid").isBlank(), inside = inside) to {
-                    com.eumeter.desktop.store.CabinetOps.deleteDrawer(s, r.uid)
-                }
-            }
-        }
-    }
-    if (lent == null) androidx.compose.runtime.DisposableEffect(store) {
-        val handler: (com.eumeter.ui.files.core.FamilyDeleteAsk.Request) -> String? = { r ->
-            FamilyAsking.answer(busy = { deleteAsk != null }, find = { findDeleteAsk(r) }, show = { deleteAsk = it })
-        }
-        com.eumeter.desktop.FamilyDoor.onDelete = handler
-        onDispose { if (com.eumeter.desktop.FamilyDoor.onDelete === handler) com.eumeter.desktop.FamilyDoor.onDelete = null }
-    }
-    deleteAsk?.let { (ask, run) ->
-        com.eumeter.look.EuConfirm(
-            title = ask.title,
-            text = ask.body,
-            confirm = ask.confirm,
-            destructive = true,
-            onConfirm = { deleteAsk = null; runCatching { run() } },
-            onDismiss = { deleteAsk = null },
-        )
-    }
-
-    // EUFILES' RECORD NAVIGATOR ASKS (rename, move, archive, unarchive, delete —
+    // EUFILES ASKS (rename, move, archive, unarchive, delete, restore —
     // docs/EUFILES_RECORD_OPS.md §5): planned against eumeter's own rows,
     // worded by eumeter, and done only on the person's yes (FamilyRecordDesk).
+    // One prompt, whichever way a delete was asked; what came of it is said
+    // in a chip, with its Undo where there is one.
+    val askChips = remember { com.eumeter.look.EuChips() }
     var recordAsk by remember { mutableStateOf<com.eumeter.desktop.store.FamilyRecordDesk.Plan?>(null) }
     if (lent == null) androidx.compose.runtime.DisposableEffect(store) {
         val handler: (com.eumeter.ui.files.core.RecordAsk.Request) -> String? = { r ->
             FamilyAsking.answer(
-                busy = { recordAsk != null || deleteAsk != null },
+                busy = { recordAsk != null },
                 find = {
                     com.eumeter.desktop.store.FamilyRecordDesk.plan(
                         store, r,
@@ -895,13 +832,22 @@ fun MainScaffold(
         com.eumeter.desktop.FamilyDoor.onRecordAsk = handler
         onDispose { if (com.eumeter.desktop.FamilyDoor.onRecordAsk === handler) com.eumeter.desktop.FamilyDoor.onRecordAsk = null }
     }
+    fun recordAnswered(plan: com.eumeter.desktop.store.FamilyRecordDesk.Plan, forGood: Boolean) {
+        recordAsk = null
+        val done = runCatching { plan.run(forGood) }.getOrNull() ?: return
+        done.undo?.let { u -> askChips.offer(done.said) { u() } } ?: askChips.say(done.said)
+    }
+    if (askChips.notes.isNotEmpty()) androidx.compose.ui.window.Popup(Alignment.BottomCenter) {
+        com.eumeter.look.EuChipHost(askChips, Modifier.padding(bottom = 32.dp), lifeMs = 10_000)
+    }
     recordAsk?.let { plan ->
         com.eumeter.look.EuConfirm(
             title = plan.ask.title,
             text = plan.ask.body,
             confirm = plan.ask.confirm,
             destructive = plan.ask.destructive,
-            onConfirm = { recordAsk = null; runCatching { plan.run() } },
+            onConfirm = { recordAnswered(plan, forGood = false) },
+            other = plan.ask.forGood, onOther = { recordAnswered(plan, forGood = true) },
             onDismiss = { recordAsk = null },
         )
     }

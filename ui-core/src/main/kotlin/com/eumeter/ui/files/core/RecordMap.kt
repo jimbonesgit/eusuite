@@ -187,6 +187,8 @@ object RecordMap {
          * show, dont show dead stuff"): nothing could be done about them here, and eumeter's Deleted rooms is where they live.
          */
         val doorless: List<Room> get() = rooms.filter { !it.deleted && !hasDoor(it) }.sortedByDescending { it.updatedAt }
+        /** Deleted rooms, newest first: eumeter keeps each with what it holds, to restore. */
+        val deletedRooms: List<Room> get() = rooms.filter { it.deleted }.sortedByDescending { it.updatedAt }
         /** Cabinets and drawers with nothing in them, topmost only; Unsorted (made again on demand) left out. */
         val empty: List<Cabinet> get() = cabinets.filter { c ->
             !isUnsorted(c) && isEmpty(c) && (c.parentUid?.let { p -> cabinetBy[p]?.let { !isEmpty(it) } } ?: true)

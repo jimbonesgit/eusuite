@@ -116,7 +116,7 @@ internal fun PasteAsks(p: Paster) {
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text((if (a.clip.move) "Moving" else "Copying") + " it there: replace the one that's there, keep both (the new one becomes “" +
                 name.let { n -> val dot = n.lastIndexOf('.').takeIf { it > 0 } ?: n.length; n.substring(0, dot) + " (2)" + n.substring(dot) } + "”), or skip it?")
-            Text(if (keeps) "Replace sends the one that's there to the trash." else "Replace removes the one that's there forever — there is no trash for this folder.",
+            Text(if (keeps) "Replace sends the one that's there to the trash." else "Replace deletes the one that's there for good: there is no trash for this folder.",
                 style = MaterialTheme.typography.bodySmall, color = if (keeps) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
             if (a.ask.others > 0) Row(Modifier.fillMaxWidth().clickable { p.forAll = !p.forAll }, verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = p.forAll, onCheckedChange = { p.forAll = it })

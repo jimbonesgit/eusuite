@@ -41,8 +41,6 @@ interface FilesHost {
     /** The usual places on this device, each linkable in one step (Android); empty where any path can be linked directly. */
     val usualPlaces: List<UsualPlace>
     fun isPlaceLinked(place: UsualPlace): Boolean
-    /** Deleting moves to the system trash (desktop) rather than removing outright (Android). */
-    val deletesToTrash: Boolean
     val canShare: Boolean
 
     fun refresh()
@@ -82,7 +80,6 @@ interface FilesHost {
     /** Copy or move [entry] into [toDir] of this device's folder [toUid]; [fromDevice] set = from that device's backup (always a copy). */
     fun transfer(fromDevice: String?, fromUid: String, entry: InvEntry, toUid: String, toDir: String, move: Boolean)
     fun rename(uid: String, entry: InvEntry, newName: String)
-    fun delete(uid: String, entry: InvEntry)
 
     /** Files deleted from a folder whose last copy is still in its backup. Called off the main thread. */
     suspend fun removedInBackup(deviceId: String, uid: String): List<KeptCopy>
@@ -130,7 +127,7 @@ interface FilesHost {
     /** Copy (or move) [items] into [into]; never over an existing name. */
     fun paste(items: List<Item>, into: Loc, move: Boolean) {}
     fun renameItem(item: Item, newName: String) {}
-    /** Delete — recoverably wherever the host can (Trash). */
+    /** The ordinary delete: to the trash, only ever called where [trashKeeps] (Deleter). It never wipes: what the trash won't take stays. */
     fun trashItems(items: List<Item>) {}
     /** What deleting [items] here does, in plain words, for the confirmation. */
     fun deleteWords(items: List<Item>): String = if (items.size == 1) "It's removed." else "They're removed."

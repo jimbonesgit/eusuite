@@ -8,11 +8,10 @@ import com.eumeter.common.EuLink
  * (docs/EUFILES_RECORD_OPS.md §3): eufiles sends
  * `eu://eumeter/<note|room|cabinet>/<uid>?do=delete&…`. eumeter finds the
  * thing by uid, words its OWN confirmation (the link's label is only a
- * fallback), and only on the person's yes deletes it exactly as its own
- * Delete does: tombstones that travel, a room closed properly. The link can
- * come from any app on the phone; the confirmation is what makes that safe,
- * and it is the same on both devices: the phone (MainActivity +
- * FamilyDeletes) and the computer (FamilyDoor + App) word it from here.
+ * fallback), and only on the person's yes does anything. The link can
+ * come from any app on the phone; the confirmation is what makes that safe.
+ * These single asks are the older form: both devices turn one into the
+ * record navigator's ([asRecordAsk]), whose one prompt they share.
  */
 object FamilyDeleteAsk {
     enum class Kind { NOTE, ROOM, CABINET }
@@ -26,17 +25,9 @@ object FamilyDeleteAsk {
         val room: String? = null,
     )
 
-    /** The confirmation to show for a thing that was found. */
-    data class Ask(
-        val kind: Kind,
-        val uid: String,
-        /** The row id the deletion acts on on the phone (metric, room or drawer id); 0 on the computer, which goes by uid. */
-        val rowId: Long,
-        val title: String,
-        val body: String,
-        /** The destructive button's words. */
-        val confirm: String,
-    )
+    /** The same ask as the record navigator's, so eumeter has one prompt for a delete whichever way it was asked ([RecordAsk.DELETE]). */
+    fun Request.asRecordAsk() = RecordAsk.Request(RecordAsk.DELETE, listOf(RecordAsk.Item(
+        when (kind) { Kind.NOTE -> RecordAsk.Kind.THING; Kind.ROOM -> RecordAsk.Kind.ROOM; Kind.CABINET -> RecordAsk.Kind.CABINET }, uid, room, label.orEmpty())))
 
     /** An eu://eumeter link that asks for a deletion, or null for any other link (open it as before). */
     fun request(link: EuLink?): Request? {
@@ -64,47 +55,6 @@ object FamilyDeleteAsk {
         return Request(
             kind, id, args(EumeterAsks.ARG_NAME)?.takeIf { it.isNotBlank() },
             args(EumeterAsks.ARG_ROOM)?.takeIf { it.isNotBlank() && kind != Kind.ROOM },
-        )
-    }
-
-    /** “Name” in quotes, or a plain noun when there is no name at all. */
-    fun quoted(name: String?, fallback: String): String =
-        name?.trim()?.takeIf { it.isNotEmpty() }?.let { "“$it”" } ?: fallback
-
-    fun noteAsk(uid: String, rowId: Long, name: String?, todo: Boolean) = Ask(
-        Kind.NOTE, uid, rowId,
-        title = "Delete ${quoted(name, if (todo) "this to-do" else "this note")}?",
-        body = "Another app asked eumeter to delete this ${if (todo) "to-do" else "note"}. " +
-            "This permanently deletes it and all its history, on every device it syncs to. This cannot be undone.",
-        confirm = "Delete",
-    )
-
-    fun roomAsk(uid: String, rowId: Long, name: String?, sharedWithYou: Boolean) = if (sharedWithYou) Ask(
-        Kind.ROOM, uid, rowId,
-        title = "Leave ${quoted(name, "this room")}?",
-        body = "Another app asked eumeter to delete this room. It is shared with you, so it is left, not deleted: " +
-            "what you recorded in it stays with the room on this device (eumeter's Deleted rooms brings it back), " +
-            "nothing new arrives, and the room lives on for the others.",
-        confirm = "Leave room",
-    ) else Ask(
-        Kind.ROOM, uid, rowId,
-        title = "Delete ${quoted(name, "this room")}?",
-        body = "Another app asked eumeter to delete this room — its whole record. It goes with everything recorded in it, " +
-            "kept together and apart from the rest; eumeter's Deleted rooms brings it back.",
-        confirm = "Delete room",
-    )
-
-    fun cabinetAsk(uid: String, rowId: Long, name: String?, isCabinet: Boolean, inside: Int): Ask {
-        val noun = if (isCabinet) "cabinet" else "drawer"
-        return Ask(
-            Kind.CABINET, uid, rowId,
-            title = "Delete ${quoted(name, "this $noun")}?",
-            body = "Another app asked eumeter to delete this $noun. " + when (inside) {
-                0 -> "It is empty; it and its doors are removed."
-                else -> "Everything inside — $inside thing${if (inside == 1) "" else "s"} — is archived (history kept); " +
-                    "the $noun, the drawers in it and its doors are removed."
-            },
-            confirm = "Delete $noun",
         )
     }
 }

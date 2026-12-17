@@ -32,7 +32,6 @@ import com.eumeter.ui.filesmanager.PasteDone
 import com.eumeter.ui.filesmanager.Loc
 import com.eumeter.ui.filesmanager.RootKind
 import com.eumeter.ui.files.core.FileWalk
-import com.eumeter.ui.files.core.FreedesktopTrash
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -149,13 +148,13 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     // ── usual places: the XDG folders that exist ─────────────────────────────
     private val home = File(System.getProperty("user.home"))
+    /** The home trash and each drive's own ([DeskTrash]): where every ordinary delete goes. */
+    private val bins = DeskTrash(home)
     override val usualPlaces: List<UsualPlace> = listOf(
         "Documents" to "", "Pictures" to "", "Music" to "", "Videos" to "", "Desktop" to "", "Downloads" to "",
         "Dropbox" to "kept by Dropbox", "Nextcloud" to "kept by Nextcloud",
     ).map { (n, note) -> UsualPlace(n, File(home, n).absolutePath, note) }.filter { File(it.id).isDirectory }
     override fun isPlaceLinked(place: UsualPlace) = deskFolders.any { it.path == place.id }
-    // (looked for, not run: starting it held the first window up)
-    override val deletesToTrash: Boolean = onPath("gio")
     override val canShare = false
     /** eusync's Nearby carries files to the phone (docs/DEVICE_LINK.md L2): asked now and every half minute. */
     private var nearbyFiles by mutableStateOf(false)
@@ -601,20 +600,6 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         }
     }
 
-    override fun delete(uid: String, entry: InvEntry) {
-        val f = fileOf(uid, entry) ?: run { problem = "“${entry.name}” isn't there any more."; return }
-        operate("Deleting…", touched = setOf(uid)) {
-            if (deletesToTrash) {
-                val p = ProcessBuilder("gio", "trash", f.absolutePath).redirectErrorStream(true).start()
-                if (p.waitFor() != 0) error("Couldn't move ${f.name} to the Trash: " + p.inputStream.bufferedReader().readText().trim())
-                "Moved ${f.name} to the Trash"
-            } else {
-                runCatching { deleteTree(f) }.onFailure { error("Couldn't delete ${f.name}.") }
-                "Deleted ${f.name}"
-            }
-        }
-    }
-
     /**
      * Runs a change to files. Open listings reload at once ([browseVersion]); then ONLY the tracked folders it
      * [touched] are walked again, once the operation's lock is let go (U68) — null = all, empty = none.
@@ -978,15 +963,6 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         "Made $name"
     }
 
-    /** To the system Trash where there is one (`gio trash`), else gone for good. Throws with words when it can't. */
-    private fun bin(f: File) {
-        if (deletesToTrash) {
-            val p = ProcessBuilder("gio", "trash", f.absolutePath).redirectErrorStream(true).start()
-            val said = p.inputStream.bufferedReader().readText().trim()
-            if (p.waitFor() != 0) error("the Trash wouldn't take it" + if (said.isNotEmpty()) " ($said)" else "")
-        } else deleteTree(f)
-    }
-
     /**
      * GONE FOR GOOD, never following a link: a link is removed, not what it points to, and a folder's walk doesn't go
      * through the links inside it (File.deleteRecursively would — it emptied the folder a link pointed at).
@@ -998,11 +974,12 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun deleteForever(items: List<Item>, then: (List<Item>) -> Unit) = operate("Deleting for good…", touched(*items.map { File(it.loc.path).parent }.toTypedArray())) {
         val gone = ArrayList<Item>()
         for (i in items) {
+            if (!there(File(i.loc.path))) continue
             try { deleteTree(File(i.loc.path)); gone += i }
             catch (e: Throwable) { then(gone); error(com.eumeter.ui.files.core.OpWords.partial("Deleted", gone.size, items.size, i.name, e)) }
         }
         then(gone)
-        "Deleted " + com.eumeter.ui.files.counted(gone.size, "item") + " for good"
+        if (gone.isEmpty()) goneAlready(items.size) else "Deleted " + com.eumeter.ui.files.counted(gone.size, "item") + " for good"
     }
 
     override val canLink = true
@@ -1080,7 +1057,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val verbed = if (move) "Moved" else "Copied"
         val tick: (String) -> Unit = { name -> done++; progress("$verb %,d of %,d (%s) · %s".format(done, total, com.eumeter.ui.files.humanSize(bytes), name)) }
         val landed = ArrayList<Pair<Item, Item>>()
-        var skipped = 0; var replaced = 0
+        var skipped = 0; var replaced = 0; var lost = 0
         for (i in items) {
             // WITHOUT A TRASH, what Replace replaces is set aside until the new one is whole: a copy that failed
             // (no space left) had already removed the one that was there, and the person had neither
@@ -1096,11 +1073,11 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                     when (collide[src.name] ?: Collide.KEEP_BOTH) {
                         Collide.SKIP -> { skipped++; continue }
                         Collide.REPLACE -> if (self) dst = File(dir, FileWalk.freeName(dir, src.name))
-                            else if (deletesToTrash) { bin(dst); replaced++ }
+                            else if (bins.keeps(dst)) { bins.trash(dst); replaced++ }
                             else {
                                 val kept = File(dir, FileWalk.freeName(dir, ".${dst.name}.replaced"))
                                 if (!dst.renameTo(kept)) error("“${dst.name}” couldn't be replaced")
-                                aside = kept to dst; replaced++
+                                aside = kept to dst; replaced++; lost++
                             }
                         Collide.KEEP_BOTH -> dst = File(dir, FileWalk.freeName(dir, src.name))
                     }
@@ -1110,10 +1087,10 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                 landed += i to i.copy(loc = Loc("fs", dst.absolutePath), name = dst.name)
             } catch (e: Throwable) {
                 // the one set aside goes back where it was when nothing took its place
-                aside?.let { (kept, was) -> if (kept.exists() && !was.exists() && kept.renameTo(was)) replaced-- }
+                aside?.let { (kept, was) -> if (kept.exists() && !was.exists() && kept.renameTo(was)) { replaced--; lost-- } }
                 // one that fails stops the rest: how far it got and where, in words — and the screen is told what DID land
                 val why = com.eumeter.ui.files.core.OpWords.partial(verbed, landed.size, items.size - skipped, i.name, e) +
-                    if (replaced > 0) (if (deletesToTrash) " What was replaced is in the Trash." else " What was replaced is gone.") else ""
+                    if (replaced > 0) (if (lost == 0) " What was replaced is in the Trash." else " What was replaced is gone.") else ""
                 then(PasteDone(landed, skipped, replaced, failed = why))
                 error(why)
             }
@@ -1138,28 +1115,33 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun trashItems(items: List<Item>, then: (List<Item>) -> Unit) = operate("Deleting…", touched(*items.map { File(it.loc.path).parent }.toTypedArray())) {
         val gone = ArrayList<Item>()
         for (i in items) {
-            try { bin(File(i.loc.path)); gone += i }
+            val f = File(i.loc.path)
+            // gone already (deleted elsewhere while it was still listed): nothing to say no to, the listing is read again
+            if (!there(f)) continue
+            try { bins.trash(f); gone += i }
             catch (e: Throwable) {
                 then(gone)
-                // how many went before it stopped, and at what
-                error(com.eumeter.ui.files.core.OpWords.partial(if (deletesToTrash) "Moved to the Trash" else "Deleted", gone.size, items.size, i.name, e))
+                // how many went before it stopped, and at what. Nothing is ever wiped because the trash wouldn't take it
+                error(com.eumeter.ui.files.core.OpWords.partial("Moved to the Trash", gone.size, items.size, i.name, e))
             }
         }
         then(gone)
-        if (deletesToTrash) "Moved ${com.eumeter.ui.files.counted(items.size, "item")} to the Trash" else "Deleted " + com.eumeter.ui.files.counted(items.size, "item") + " forever"
+        if (gone.isEmpty()) goneAlready(items.size) else "Moved ${com.eumeter.ui.files.counted(gone.size, "item")} to the Trash"
     }
-    override fun trashKeeps(loc: Loc) = deletesToTrash
+    private fun there(f: File) = f.exists() || java.nio.file.Files.isSymbolicLink(f.toPath())
+    private fun goneAlready(n: Int) = if (n == 1) "It was already gone" else "They were already gone"
+    override fun trashKeeps(loc: Loc) = bins.keeps(File(loc.path))
     /** "Find a file" walks the home folder (the whole computer would take minutes and find the system's files). */
     override val searchRoots: List<Loc> get() = listOf(Loc("fs", home.absolutePath))
     /** A search stays out of the Trash and the caches. */
-    override fun searchSkips(item: Item): Boolean = item.loc.path == File(home, ".local/share/Trash").absolutePath || item.loc.path == File(home, ".cache").absolutePath
+    override fun searchSkips(item: Item): Boolean = bins.isTrash(File(item.loc.path)) || item.loc.path == File(home, ".cache").absolutePath
 
     override fun deleteWords(items: List<Item>): String {
         val inTracked = items.any { trackedSpot(it.loc)?.let { (uid, _) -> deskFolders.firstOrNull { f -> f.uid == uid }?.backup } == true }
         // one thing is "it", several are "them"
         val one = items.size == 1
-        return (if (deletesToTrash) (if (one) "It goes to the Trash — you can put it back from eufiles' Trash (or the system's)." else "They go to the Trash — you can put them back from eufiles' Trash (or the system's).")
-            else (if (one) "It's" else "They're") + " deleted forever — this computer has no Trash eufiles can use. There is no Undo.") +
+        return (if (items.all { trashKeeps(it.loc) }) (if (one) "It goes to the Trash, and can be put back from there." else "They go to the Trash, and can be put back from there.")
+            else "There is no Trash here to keep " + (if (one) "it" else "them") + ".") +
             if (inTracked) (if (one) " A copy also stays in your eumeter backup." else " Copies also stay in your eumeter backup.") else ""
     }
 
@@ -1359,7 +1341,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         }
     }
 
-    override val trash = FreedesktopTrash()
+    override val trash get() = bins
     override fun restoreFromTrash(id: String) = operate("Putting back…", touched = null) { "Put back at ${trash.restore(id).absolutePath}" }
     override fun deleteFromTrash(id: String) = operate("Deleting for good…") { trash.deleteForever(id); "Deleted for good" }
     override fun emptyTrash() = operate("Emptying the Trash…") { trash.empty(); "Trash emptied" }

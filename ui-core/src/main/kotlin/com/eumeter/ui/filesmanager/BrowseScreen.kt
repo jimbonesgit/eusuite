@@ -471,7 +471,6 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         lib.canOpenArchive(i) && !i.name.endsWith(".epub", ignoreCase = true) -> onArchive(i)
         else -> lib.openItem(i)
     }
-    fun ask(what: String, t: List<Item>) { if (t.isNotEmpty() || what == "new" || what == "newfile" || what == "delete-here" || what == "match" || what == "templates") { targets = t; asking = what } }
     fun pasteBlock(c: Clip): String? = put.block(c, loc)
     /** Ctrl+V, the bar's Paste here: the clipboard into this folder (its names already here are asked about, U117). */
     fun pasteHere() {
@@ -499,19 +498,33 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     /** This place as somewhere to drop: lit while a drag is over it ([key]: what is lit). */
     @Composable fun Modifier.dropInto(dir: Loc, key: String): Modifier =
         if (closed(dir)) this else this.then(lib.dropTarget(dir, onHover = { on -> dropOver = if (on) key else if (dropOver == key) null else dropOver }) { d -> dropped(d, dir) })
-    fun trashWithUndo(t: List<Item>, fromRedo: Boolean = false) {
-        val bin = lib.trash
-        // the Undo is for what really went (a delete that failed half-way offers back only the half that left)
-        lib.trashItems(t) { gone ->
-            if (bin != null && gone.isNotEmpty() && gone.all { lib.pathOf(it.loc) != null && lib.trashKeeps(it.loc) })
-                prefs.did("Deleted " + if (gone.size == 1) "“${gone[0].name}”" else counted(gone.size, "item"),
-                    redo = { trashWithUndo(gone, fromRedo = true) }, reRegisters = true, fromRedo = fromRedo) {
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                        val l = runCatching { bin.list() }.getOrElse { lib.problem = "Couldn't read the trash to put it back: ${it.message ?: "it can't be read"}."; emptyList() }
-                        gone.forEach { i -> l.filter { it.originalPath == i.loc.path }.maxByOrNull { it.deletedAt }?.let { lib.restoreFromTrash(it.id) } }
-                    }
-                }
-        }
+    // files go to the trash at once, with Undo; for good only when asked (Deleter). eumeter's things: one ask of eumeter
+    val deleter = rememberDeleter(lib, prefs)
+    ForGoodDialog(deleter)
+    /**
+     * DELETE ONE OR MANY (Jim, 2026-12-17: gentle, and at most one question a press). The person's own files go to the
+     * trash. eumeter's go in ONE ask, which eumeter answers with its own prompt (archive, or delete for good). A question
+     * here only where eufiles has something to say first: a file that others refer to, or a thing that can't go.
+     */
+    fun delete(t: List<Item>, forGood: Boolean = false) {
+        if (t.isEmpty()) return
+        val (theirs, own) = t.partition { eumeters(it) }
+        val asked = theirs.mapNotNull { roles[keyOf(it)]?.item }
+        val stuck = asked.size < theirs.size || theirs.isNotEmpty() && com.eumeter.ui.files.core.RecordAsk.DELETE !in offers
+        // in eumeter's folder a file of the person's own may be filed in a cabinet, and its going travels: said first
+        val told = own.any { i -> RecordRoles.whereOf(lib, i)?.let { w -> com.eumeter.ui.files.core.RecordParts.rawDeleteWords(w, null, lib.eusyncHere) }?.isNotEmpty() == true }
+        if (stuck || told && theirs.isEmpty() && !forGood) { targets = t; asking = "delete"; return }
+        if (own.isEmpty()) leaveSelection() else if (forGood) deleter.forGood(own) { leaveSelection() } else deleter.delete(own) { leaveSelection() }
+        if (asked.isNotEmpty()) scope.launch { askDelete(lib, asked) { tick++ } }
+    }
+    fun ask(what: String, t: List<Item>) = when {
+        what == "delete" -> delete(t)
+        what == "delete-forever" -> delete(t, forGood = true)
+        // this folder itself (a room's, a cabinet's): eumeter asks, or it is said why it stays
+        what == "delete-here" && folderRole?.item != null && com.eumeter.ui.files.core.RecordAsk.DELETE in offers ->
+            folderRole?.item?.let { i -> scope.launch { askDelete(lib, listOf(i)) { tick++ } } }.let {}
+        t.isNotEmpty() || what == "new" || what == "newfile" || what == "delete-here" || what == "match" || what == "templates" -> { targets = t; asking = what }
+        else -> {}
     }
     /** A new folder or empty file; the Undo once the host says it MADE it, only where undoing (which deletes) keeps it in a trash. */
     fun makeNew(n: String, file: Boolean, fromRedo: Boolean = false) {
@@ -544,10 +557,6 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 }
             }
         }
-    }
-    /** GONE AT ONCE (Shift+Delete): asked first; nothing to undo, and the ask says so. */
-    fun deleteForever(t: List<Item>) {
-        lib.deleteForever(t) { gone -> if (gone.isNotEmpty()) lib.lastNote = "Deleted " + (if (gone.size == 1) "“${gone[0].name}”" else counted(gone.size, "item")) + " for good" }
     }
     /** A LINK to [target] here (Ctrl+M, GNOME's "Make link"): "Link to name"; its Undo removes the link (never what it points to). */
     fun makeLink(target: Item, fromRedo: Boolean = false) {
@@ -689,8 +698,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             ctrl && e.key == Key.X && !readOnly -> { if (t.isNotEmpty() && cutOk(t)) { onClip(Clip(t, true)); lib.lastNote = "Cut — paste where it should go" }; true }
             ctrl && e.key == Key.V -> { pasteHere(); true }
             // SHIFT+DELETE: gone at once, never to the trash — asked first, in words that say so (GNOME's Files)
-            e.key == Key.Delete && shift && !readOnly && lib.canDeleteForever -> { ask("delete-forever", t); true }
-            e.key == Key.Delete && (!readOnly || inRecord) -> { ask("delete", t); true }
+            e.key == Key.Delete && shift && !readOnly && lib.canDeleteForever -> { delete(t, forGood = true); true }
+            e.key == Key.Delete && (!readOnly || inRecord) -> { delete(t); true }
             ctrl && e.key == Key.M && !readOnly -> { t.singleOrNull()?.let { makeLink(it) }; true }
             // ZOOM: Ctrl and + / − / 0, kept for the list and the grid apart (Zoom)
             ctrl && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) -> { zoomBy(1); true }
@@ -755,9 +764,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     BrowseAsks(lib, prefs, loc, asking, { asking = it }, targets, listing?.getOrNull(), shown, selected, { selected = it },
         roles, folderRole, offers, scope, readOnly, inv, tracked = spot != null, put = put, onOpen = onOpen,
         leaveSelection = { leaveSelection() }, makeNew = { n, file -> makeNew(n, file) }, renameWithUndo = { i, n -> renameWithUndo(i, n) },
-        renameManyWithUndo = { pairs -> renameManyWithUndo(pairs) }, eumeters = { eumeters(it) }, trashWithUndo = { t -> trashWithUndo(t) },
-        deleteForever = { t -> deleteForever(t) }, fromTemplate = { t -> fromTemplate(t) }, closed = { closed(it) }, cutOk = { cutOk(it) },
-        again = { tick++ },
+        renameManyWithUndo = { pairs -> renameManyWithUndo(pairs) }, eumeters = { eumeters(it) }, deleter = deleter,
+        fromTemplate = { t -> fromTemplate(t) }, closed = { closed(it) }, cutOk = { cutOk(it) },
         entryOf = { entryOf(it) }, copyPaths = { copyPaths(it) })
 
     // (a name already taken where a paste lands is asked by the window's paster: PasteAsks)
@@ -798,7 +806,7 @@ private fun BrowseSelectionBar(lib: FilesHost, prefs: UiPrefs, loc: Loc, selecte
                 tooltip = if (computer) com.eumeter.look.EuMouseTooltip else null, onClick = { rename(chosen) })
             if (shareable) IconButton(onClick = { lib.shareItems(chosen) }) { Icon(Icons.Outlined.Share, "Share") }
             IconButton(enabled = chosen.isNotEmpty(), onClick = { ask("delete", chosen) }) { EuDeleteIcon("Delete") }
-        } else if (inRecord && chosen.size == 1 && roles[keyOf(chosen[0])]?.ask?.first in offers) {
+        } else if (inRecord && chosen.isNotEmpty() && chosen.any { roles[keyOf(it)]?.item != null }) {
             IconButton(onClick = { ask("delete", chosen) }) { EuDeleteIcon("Delete in eumeter") }
         }
         if (chosen.isNotEmpty()) Box {
@@ -864,10 +872,8 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                        roles: Map<String, RecordRole>, folderRole: RecordRole?, offers: Set<String>, scope: kotlinx.coroutines.CoroutineScope,
                        readOnly: Boolean, inv: com.eumeter.ui.files.core.Inventory?, tracked: Boolean, put: Paster, onOpen: (Loc) -> Unit,
                        leaveSelection: () -> Unit, makeNew: (String, Boolean) -> Unit, renameWithUndo: (Item, String) -> Unit,
-                       renameManyWithUndo: (List<Pair<Item, String>>) -> Unit, eumeters: (Item) -> Boolean, trashWithUndo: (List<Item>) -> Unit,
-                       deleteForever: (List<Item>) -> Unit, fromTemplate: (Item) -> Unit, closed: (Loc) -> Boolean, cutOk: (List<Item>) -> Boolean,
-                       /** Read the folder again. */
-                       again: () -> Unit,
+                       renameManyWithUndo: (List<Pair<Item, String>>) -> Unit, eumeters: (Item) -> Boolean, deleter: Deleter,
+                       fromTemplate: (Item) -> Unit, closed: (Loc) -> Boolean, cutOk: (List<Item>) -> Boolean,
                        entryOf: (Item) -> com.eumeter.ui.files.core.InvEntry?, copyPaths: (List<Item>) -> Unit) {
     when (asking) {
         "new", "newfile" -> {
@@ -918,49 +924,26 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
             }
         }
         "delete" -> {
-            // EUMETER'S THINGS ARE NEVER DELETED AS FILES (docs/EUFILES_RECORD_OPS.md): a note, a cabinet, a room is
-            // asked of eumeter; its machinery stays, and the dialog says why. The person's own files go as files.
+            // what can't simply go: something of eumeter's that isn't deleted from here (the dialog says why), or files of the
+            // person's own in eumeter's folder (what refers to them, and that the deletion travels)
             val own = targets.filter { !eumeters(it) }
             val theirs = targets.filter { eumeters(it) }
+            val extra = own.mapNotNull { i -> RecordRoles.whereOf(lib, i)?.let { w ->
+                com.eumeter.ui.files.core.RecordParts.rawDeleteWords(w, roles[keyOf(i)]?.cabinetName, lib.eusyncHere) } }.filter { it.isNotEmpty() }.distinct()
             when {
-                theirs.isEmpty() -> {
-                    val what = if (targets.size == 1) "“${targets[0].name}”" else counted(targets.size, "item")
-                    // in eumeter's folder: what refers to it, and that the deletion travels
-                    val extra = targets.mapNotNull { i -> RecordRoles.whereOf(lib, i)?.let { w ->
-                        com.eumeter.ui.files.core.RecordParts.rawDeleteWords(w, roles[keyOf(i)]?.cabinetName, lib.eusyncHere) } }.filter { it.isNotEmpty() }.distinct()
-                    AlertDialog(onDismissRequest = { setAsking(null) }, title = { Text("Delete $what?") },
-                        text = { Text((listOf(lib.deleteWords(targets)) + extra).joinToString("\n\n")) },
-                        confirmButton = { TextButton(onClick = { setAsking(null); val c = targets; leaveSelection(); trashWithUndo(c) }) {
-                            EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
-                        dismissButton = { TextButton(onClick = { setAsking(null) }) { EuLabel("Cancel") } })
-                }
-                targets.size == 1 -> EumeterDeleteDialog(lib, targets[0], roles[keyOf(targets[0])], offers, scope, again, onDone = { setAsking(null); leaveSelection() })
+                targets.isEmpty() -> setAsking(null)
+                targets.size == 1 && theirs.size == 1 -> EumeterStaysDialog(lib, targets[0], roles[keyOf(targets[0])], onDone = { setAsking(null); leaveSelection() })
                 else -> AlertDialog(onDismissRequest = { setAsking(null) },
-                    title = { Text(if (theirs.size == 1) "“${theirs[0].name}” is eumeter's" else counted(theirs.size, "item") + " are eumeter's") },
-                    text = { Text("eumeter keeps " + (if (theirs.size == 1) "it" else "them") + " in its record, so eufiles doesn't delete " +
-                        (if (theirs.size == 1) "it" else "them") + " as files" + (if (own.isEmpty()) " — choose one at a time to ask eumeter." else
-                        ". The other " + counted(own.size, "item") + " can go: " + lib.deleteWords(own))) },
-                    confirmButton = { if (own.isNotEmpty()) TextButton(onClick = { setAsking(null); leaveSelection(); trashWithUndo(own) }) {
-                        EuLabel("Delete the other " + own.size, color = MaterialTheme.colorScheme.error) } },
+                    title = { Text(when { theirs.size == 1 -> "“${theirs[0].name}” is eumeter's"; theirs.isNotEmpty() -> counted(theirs.size, "item") + " are eumeter's"
+                        own.size == 1 -> "Delete “${own[0].name}”?"; else -> "Delete ${counted(own.size, "item")}?" }) },
+                    text = { Text(listOfNotNull(
+                        if (theirs.isEmpty()) null else "eumeter keeps " + (if (theirs.size == 1) "it" else "them") + " in its record, and not everything chosen can be asked of it from here. " +
+                            (if (own.isEmpty()) "Choose one at a time." else "The other ${counted(own.size, "item")} can go."),
+                        if (own.isEmpty()) null else lib.deleteWords(own)).plus(extra).joinToString("\n\n")) },
+                    confirmButton = { if (own.isNotEmpty()) TextButton(onClick = { setAsking(null); deleter.delete(own) { leaveSelection() } }) {
+                        EuLabel(if (theirs.isEmpty()) "Move to the trash" else "Move the other ${own.size} to the trash") } },
                     dismissButton = { TextButton(onClick = { setAsking(null) }) { EuLabel(if (own.isEmpty()) "OK" else "Cancel") } })
             }
-        }
-        // SHIFT+DELETE: gone at once — the ask says so plainly, and the button is the filled one (FAMILY_UI §10: irreversible)
-        "delete-forever" -> {
-            val theirs = targets.filter { eumeters(it) }
-            val what = if (targets.size == 1) "“${targets[0].name}”" else counted(targets.size, "item")
-            if (theirs.isNotEmpty()) AlertDialog(onDismissRequest = { setAsking(null) },
-                title = { Text(if (theirs.size == 1) "“${theirs[0].name}” is eumeter's" else counted(theirs.size, "item") + " are eumeter's") },
-                text = { Text("eumeter keeps " + (if (theirs.size == 1) "it" else "them") + " in its record, so eufiles never deletes " + (if (theirs.size == 1) "it" else "them") +
-                    " as files. Choose only your own files, or delete it in eumeter.") },
-                confirmButton = { TextButton(onClick = { setAsking(null) }) { EuLabel("OK") } })
-            else AlertDialog(onDismissRequest = { setAsking(null) }, title = { Text("Delete $what for good?") },
-                text = { Text((if (targets.size == 1) "It doesn't go to the trash: it is gone at once" else "They don't go to the trash: they are gone at once") +
-                    ", and there is no Undo." + (if (targets.any { it.isDir }) " A folder goes with everything in it." else "")) },
-                confirmButton = { androidx.compose.material3.Button(onClick = { setAsking(null); val c = targets; leaveSelection(); deleteForever(c) },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) {
-                    EuLabel("Delete for good") } },
-                dismissButton = { TextButton(onClick = { setAsking(null) }) { EuLabel("Cancel") } })
         }
         // NEW FROM A TEMPLATE (GNOME's "New Document"): the templates folder's files; the one chosen is copied here and named
         "templates" -> {
@@ -989,8 +972,7 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                 dismissButton = { TextButton(onClick = { setAsking(null) }) { EuLabel("Cancel") } })
         }
         // this folder itself (a room's, a cabinet's): eumeter is asked
-        "delete-here" -> EumeterDeleteDialog(lib, Item(loc, if (readOnly) Virtual.label(lib, loc) else lib.label(loc), true), folderRole, offers, scope, again,
-            onDone = { setAsking(null) })
+        "delete-here" -> EumeterStaysDialog(lib, Item(loc, if (readOnly) Virtual.label(lib, loc) else lib.label(loc), true), folderRole, onDone = { setAsking(null) })
         "zip" -> {
             val t = targets
             var name by remember { mutableStateOf(TextFieldValue((if (t.size == 1) t[0].name.substringBeforeLast('.').ifEmpty { t[0].name } else lib.label(loc)) + ".zip")) }
@@ -1067,48 +1049,33 @@ internal fun openOrPick(lib: FilesHost, i: Item) {
     if (lib.picking) pickOrSay(lib, i) else if (Virtual.isVirtual(i.loc)) Virtual.open(lib, i) else lib.openItem(i)
 }
 
+/** Asks eumeter to delete [items] of its record: its one prompt offers archiving, and deleting for good beside it. Nothing is asked here first. */
+internal suspend fun askDelete(lib: FilesHost, items: List<com.eumeter.ui.files.core.RecordAsk.Item>, again: () -> Unit) {
+    val req = com.eumeter.ui.files.core.RecordAsk.Request(com.eumeter.ui.files.core.RecordAsk.DELETE, items.distinctBy { it.kind to it.uid })
+    val why = withContext(Dispatchers.IO) {
+        runCatching { lib.askEumeter(req.op, com.eumeter.ui.files.core.RecordAsk.args(req)) }.getOrElse { it.message ?: "eumeter didn't answer." } }
+    sayAsked(lib, why, items.map { it.uid }, again)
+}
+
 /**
- * DELETE ONE OF EUMETER'S THINGS — eufiles never does it as files. A note, a
- * cabinet, a room: eumeter is asked ([FilesHost.askEumeter]) and comes forward
- * with its own confirmation. eumeter's machinery, or an eumeter that can't be
- * asked yet: the dialog says why it stays and where it is done instead.
+ * A THING OF EUMETER'S THAT CAN'T BE DELETED FROM HERE: eumeter's machinery, something it has deleted already, or an eumeter
+ * that can't be asked now. Why it stays, and where it is done instead.
  */
 @Composable
-private fun EumeterDeleteDialog(lib: FilesHost, item: Item, role: RecordRole?, offers: Set<String>, scope: kotlinx.coroutines.CoroutineScope, again: () -> Unit, onDone: () -> Unit) {
-    val ask = role?.ask
+private fun EumeterStaysDialog(lib: FilesHost, item: Item, role: RecordRole?, onDone: () -> Unit) {
     val where = role?.where ?: RecordRoles.whereOf(lib, item)
-    val what = when {
-        role?.note != null -> "the note “${role.note.name}”"
-        role?.cabinet != null -> "the cabinet “${role.cabinet.name}”"
-        role?.roomUid != null -> "the room “${role.roomName ?: item.name}”"
-        else -> "“${item.name}”"
+    val why = when {
+        role?.gone == true && where?.part == com.eumeter.ui.files.core.RecordParts.Part.ROOM ->
+            "eumeter has deleted this room already. It keeps the folder, with everything recorded in it, so that Deleted rooms can bring it back."
+        role?.gone == true -> "eumeter has deleted or archived this note already. This is an old copy, which the phone clears away when it next writes."
+        role?.item != null -> "eumeter keeps it in its record, so eumeter does the deleting. " +
+            (if (lib.recordConnected) "It can't be asked from here right now" + (if (lib.deviceNoun == "computer") " (is it running?)" else "") + ": delete it in eumeter."
+            else "Delete it in eumeter.")
+        where != null -> com.eumeter.ui.files.core.RecordParts.whyNot(where, lib.eusyncHere).ifEmpty { "eumeter keeps this." }
+        else -> "eumeter keeps this in its record. Change it in eumeter."
     }
-    if (ask != null && ask.first in offers) {
-        val room = ask.first == com.eumeter.ui.files.core.EumeterAsks.DELETE_ROOM
-        AlertDialog(onDismissRequest = onDone, title = { Text("Delete $what?") },
-            text = { Text("eumeter keeps " + (if (room) "this room's whole record" else "this") + " in its record, so eumeter does the deleting — " +
-                "it comes forward and asks you there, then removes it on every device the proper way." +
-                if (room) "\n\nA room someone shared with you is left, not deleted." else "") },
-            // filled (FAMILY_UI §10)? No: this press only asks eumeter; eumeter's own confirmation is the irreversible one
-            confirmButton = { FilledTonalButton(onClick = {
-                onDone()
-                scope.launch {
-                    val why = withContext(Dispatchers.IO) { runCatching { lib.askEumeter(ask.first, ask.second) }.getOrElse { it.message ?: "eumeter didn't answer." } }
-                    sayAsked(lib, why, listOfNotNull(role.note?.uid, role.cabinet?.uid, role.roomUid), again)
-                }
-            }) { EuLabel("Ask eumeter") } },
-            dismissButton = { TextButton(onClick = onDone) { EuLabel("Cancel") } })
-    } else {
-        val why = when {
-            ask != null -> "eumeter keeps $what in its record, so eumeter does the deleting. " +
-                (if (lib.recordConnected) "This eumeter can't be asked from eufiles yet" + (if (lib.deviceNoun == "computer") " (or isn't running)" else "") +
-                    " — delete it in eumeter." else "Delete it in eumeter.")
-            where != null -> com.eumeter.ui.files.core.RecordParts.whyNot(where, lib.eusyncHere).ifEmpty { "eumeter keeps this." }
-            else -> "eumeter keeps this in its record — change it in eumeter."
-        }
-        AlertDialog(onDismissRequest = onDone, title = { Text("“${item.name}” stays") }, text = { Text(why) },
-            confirmButton = { TextButton(onClick = onDone) { EuLabel("OK") } })
-    }
+    AlertDialog(onDismissRequest = onDone, title = { Text("“${item.name}” stays") }, text = { Text(why) },
+        confirmButton = { TextButton(onClick = onDone) { EuLabel("OK") } })
 }
 
 @Composable
@@ -1397,9 +1364,10 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
     }
     // eumeter's thing: eumeter is asked, confirms in its own window, and does it properly; eumeter's machinery: the
     // confirmation says why it stays and where it is done instead (the action is never hidden)
-    if (basics && (!readOnly || role?.ask != null)) {
+    if (basics && (!readOnly || role?.item != null)) {
         HorizontalDivider()
-        entry(if (role?.ask?.first in offers) "Delete in eumeter…" else "Delete…", danger = true) { ask("delete", t) }
+        // gentle, so in no warning colour and with no dots: a file goes to the trash with Undo; eumeter's own thing is asked of eumeter
+        entry(if (eumeters && role?.item != null) "Delete in eumeter…" else if (eumeters || t.all { lib.trashKeeps(it.loc) }) "Delete" else "Delete…") { ask("delete", t) }
         if (deleteForever != null && !readOnly && lib.canDeleteForever && !eumeters) entry("Delete for good…", danger = true) { deleteForever(t) }
     }
 }
@@ -2067,7 +2035,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                 DropdownMenu(expanded = true, onDismissRequest = { ctx = null; ctxGone[0] = System.currentTimeMillis() },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = !computer)) {
                     if (c.item == null) FolderMenu(lib, prefs, loc, fixed, spot, clip, pasteBlock, close = { ctx = null },
-                        eumeterAsk = folderRole?.ask?.takeIf { it.first in offers }?.let { { ask("delete-here", emptyList()) } },
+                        eumeterAsk = folderRole?.item?.let { { ask("delete-here", emptyList()) } },
                         ask = { w -> ask(w, emptyList()) }, paste = pasteHere, selectAll = { selected = shown.map(::keyOf).toSet() },
                         select = { selectMode = true },
                         refresh = { tick++ }, typePath = { pathSeed = null; editingPath = true },
@@ -2101,7 +2069,7 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
         BrowseTitleBar(lib, loc, readOnly, count, tracked = spot != null, onBack = onBack, onForward = onForward, onMenu = onMenu,
             searching = searching, onSearch = { searching = !searching; if (!searching) query = "" }, moreMenu = moreMenu, onMore = { moreMenu = it }) {
             FolderMenu(lib, prefs, loc, fixed, spot, clip, pasteBlock, close = { moreMenu = false },
-                eumeterAsk = folderRole?.ask?.takeIf { it.first in offers }?.let { { ask("delete-here", emptyList()) } },
+                eumeterAsk = folderRole?.item?.let { { ask("delete-here", emptyList()) } },
                 ask = { w -> ask(w, emptyList()) }, paste = pasteHere, selectAll = { selected = shown.map(::keyOf).toSet() },
                 select = { selectMode = true },
                 refresh = { tick++ }, typePath = { pathSeed = null; editingPath = true }, copyPath = { copyLocation(loc) },

@@ -144,7 +144,7 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit, onMenu: (() -> Unit
         if (r == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         else if (r.isFailure) item { Text("The trash can't be read: ${r.exceptionOrNull()?.message ?: "no reason given"}. Nothing in it has been removed.",
             color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-        else if (items.isEmpty()) item { Quiet(if (lib.deviceNoun == "phone") "Nothing in the trash. What you delete on this phone's storage waits here for 30 days."
+        else if (items.isEmpty()) item { Quiet(if (lib.deviceNoun == "phone") "Nothing in the trash. What you delete waits here for 30 days."
             else "Nothing in the Trash.") }
         items(items, key = { it.id }) { t ->
             var menu by remember { mutableStateOf(false) }
@@ -161,28 +161,28 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit, onMenu: (() -> Unit
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More for ${t.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         com.eumeter.look.EuMenuItem(text = { Text("Put back") }, onClick = { menu = false; lib.restoreFromTrash(t.id) })
-                        com.eumeter.look.EuMenuItem(text = { Text("Delete forever…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; forever = t })
+                        com.eumeter.look.EuMenuItem(text = { Text("Delete for good…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; forever = t })
                     }
                 }
             }
         }
         item { Spacer(Modifier.height(32.dp)) }
     }
-    // A tap used to offer "Put back" or "Delete forever" and nothing else (U118): the only way out was to tap beside
-    // the dialog. Now there is a Cancel, and "Delete forever" is asked once more before it can't be taken back.
+    // A tap used to offer "Put back" or "Delete for good" and nothing else (U118): the only way out was to tap beside
+    // the dialog. Now there is a Cancel, and "Delete for good" is asked once more before it can't be taken back.
     chosen?.let { t ->
         AlertDialog(onDismissRequest = { chosen = null }, title = { Text(t.name) },
             text = { Text("Deleted ${ago(t.deletedAt)} from ${t.originalPath}.") },
             confirmButton = { TextButton(onClick = { chosen = null; lib.restoreFromTrash(t.id) }) { EuLabel("Put back") } },
             dismissButton = {
-                TextButton(onClick = { chosen = null; forever = t }) { EuLabel("Delete forever…", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { chosen = null; forever = t }) { EuLabel("Delete for good…", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = { chosen = null }) { EuLabel("Cancel") }
             })
     }
     forever?.let { t ->
-        AlertDialog(onDismissRequest = { forever = null }, title = { Text("Delete “${t.name}” forever?") },
+        AlertDialog(onDismissRequest = { forever = null }, title = { Text("Delete “${t.name}” for good?") },
             text = { Text("It leaves the trash and can't be put back after this.") },
-            confirmButton = { TextButton(onClick = { forever = null; lib.deleteFromTrash(t.id) }) { EuLabel("Delete forever", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { TextButton(onClick = { forever = null; lib.deleteFromTrash(t.id) }) { EuLabel("Delete for good", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { forever = null }) { EuLabel("Cancel") } })
     }
     if (emptying) AlertDialog(onDismissRequest = { emptying = false }, title = { Text("Empty the trash?") },
@@ -280,7 +280,7 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
 
 /** Identical files in this device's tracked folders: see where each copy is, open one, delete the spares. */
 @Composable
-internal fun DuplicatesScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc) -> Unit) {
+internal fun DuplicatesScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, onFolder: (Loc) -> Unit) {
     var progress by remember { mutableStateOf("Looking for files of the same size…") }
     // a comparison that failed says so: it used to read as "No identical files", which is a different thing
     var failed by remember { mutableStateOf<String?>(null) }
@@ -288,7 +288,8 @@ internal fun DuplicatesScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc
         value = withContext(Dispatchers.IO) { runCatching { lib.duplicates { progress = it } }
             .onSuccess { failed = null }.getOrElse { failed = "Couldn't compare the files: ${it.message ?: "reading them failed"}."; emptyList() } }
     }
-    var deleting by remember { mutableStateOf<Item?>(null) }
+    val deleter = rememberDeleter(lib, prefs)
+    ForGoodDialog(deleter)
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Duplicates", groups?.let { g -> if (g.isEmpty()) "in your tracked folders" else "%s could be freed".format(humanSize(g.sumOf { it.spare })) }, onBack = onBack) }
         val g = groups
@@ -313,17 +314,11 @@ internal fun DuplicatesScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc
                     }
                     if (item != null) {
                         IconButton(onClick = { parentOf(item.loc)?.let(onFolder) }) { Icon(Icons.Outlined.Folder, "Show in its folder") }
-                        IconButton(onClick = { deleting = item }) { EuDeleteIcon("Delete this copy") }
+                        IconButton(onClick = { deleter.delete(listOf(item)) }) { EuDeleteIcon("Delete this copy") }
                     }
                 }
             }
         }
         item { Spacer(Modifier.height(32.dp)) }
-    }
-    deleting?.let { i ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete this copy of “${i.name}”?") },
-            text = { Text("The other copies stay. " + lib.deleteWords(listOf(i))) },
-            confirmButton = { TextButton(onClick = { deleting = null; lib.trashItems(listOf(i)) }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { EuLabel("Cancel") } })
     }
 }

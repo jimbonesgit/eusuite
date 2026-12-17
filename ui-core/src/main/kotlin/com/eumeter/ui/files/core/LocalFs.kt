@@ -174,7 +174,9 @@ object AndroidPaths {
 }
 
 /** Something deleted, waiting in a trash. */
-data class TrashItem(val id: String, val name: String, val originalPath: String, val deletedAt: Long, val isDir: Boolean, val size: Long)
+data class TrashItem(val id: String, val name: String, val originalPath: String, val deletedAt: Long, val isDir: Boolean, val size: Long,
+                     /** What was deleted, as the one who deleted it names it: its path, or for a folder with no path its place. An Undo finds it by this. */
+                     val from: String = originalPath)
 
 /** A trash eufiles can show, restore from and empty. */
 interface TrashBin {
@@ -196,7 +198,8 @@ class EufilesTrash(val volumeRoot: File) : TrashBin {
     private val files get() = File(dir, "files")
     private val info get() = File(dir, "info")
 
-    fun trash(f: File, at: Long = System.currentTimeMillis()): TrashItem {
+    /** [path], [from]: where it was, when [f] is only the copy of it ([CopiedTrash]). */
+    fun trash(f: File, at: Long = System.currentTimeMillis(), path: String = f.absolutePath, from: String = path): TrashItem {
         files.mkdirs(); info.mkdirs()
         File(dir, ".nomedia").takeIf { !it.exists() }?.createNewFile()
         val now = at
@@ -205,18 +208,20 @@ class EufilesTrash(val volumeRoot: File) : TrashBin {
         var id = "$now-" + f.name.take(80)
         var k = 2
         while (File(files, id).exists() || File(info, "$id.json").exists()) id = "$now.${k++}-" + f.name.take(80)
-        val item = TrashItem(id, f.name, f.absolutePath, now, f.isDirectory, if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else f.length())
+        val item = TrashItem(id, f.name, path, now, f.isDirectory, if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else f.length(), from)
         FileWalk.move(f, File(files, id))
         File(info, "$id.json").writeText(JSONObject().put("name", item.name).put("path", item.originalPath).put("at", now)
-            .put("dir", item.isDir).put("size", item.size).toString())
+            .put("dir", item.isDir).put("size", item.size).apply { if (from != path) put("from", from) }.toString())
         return item
     }
+    internal fun kept(id: String) = File(files, id)
 
     override fun list(): List<TrashItem> = info.listFiles().orEmpty().filter { it.name.endsWith(".json") }.mapNotNull { j ->
         runCatching {
             val o = JSONObject(j.readText()); val id = j.name.removeSuffix(".json")
             if (!File(files, id).exists()) { j.delete(); null }
-            else TrashItem(id, o.getString("name"), o.getString("path"), o.getLong("at"), o.optBoolean("dir"), o.optLong("size"))
+            else TrashItem(id, o.getString("name"), o.getString("path"), o.getLong("at"), o.optBoolean("dir"), o.optLong("size"),
+                o.optString("from").ifEmpty { o.getString("path") })
         }.getOrNull()
     }.sortedByDescending { it.deletedAt }
 
@@ -243,20 +248,82 @@ class EufilesTrash(val volumeRoot: File) : TrashBin {
 }
 
 /**
- * THE DESKTOP'S OWN TRASH (freedesktop: ~/.local/share/Trash) — what the
- * system file manager shows too. Files go in with `gio trash` (the host);
- * here they are listed from the `.trashinfo` files in `info/`, restored and emptied.
+ * A TRASH FOR WHAT HAS NO PATH (Jim, 2026-12-17: "a gentler delete option, it jumps to full completely wipe delete"): a
+ * folder reached through Android's picker can't be given a trash of its own, so what is deleted there is copied whole into
+ * [root] (eufiles' own storage) first and only then removed; putting it back copies it to where it was. [take] copies the
+ * thing named [TrashItem.from] to a file or folder, [remove] removes it, [put] copies back (where it ended up, in words).
  */
-class FreedesktopTrash(private val root: File = File(System.getProperty("user.home"), ".local/share/Trash")) : TrashBin {
+class CopiedTrash(
+    private val root: File,
+    private val take: (from: String, isDir: Boolean, to: File) -> Unit,
+    private val remove: (from: String) -> Unit,
+    private val put: (copy: File, from: String, name: String) -> File,
+) : TrashBin {
+    private val bin = EufilesTrash(root)
+
+    /** [label]: where it was, in words. Throws, with nothing removed, when the copy can't be made. */
+    fun trash(from: String, name: String, isDir: Boolean, label: String, at: Long = System.currentTimeMillis()) {
+        val stage = File(root, "incoming/$at").apply { mkdirs() }
+        try {
+            val copy = File(stage, name)
+            take(from, isDir, copy)
+            if (!copy.exists()) error("“$name” couldn't be kept a copy of")
+            val kept = bin.trash(copy, at, path = label, from = from)
+            // the original only goes once the copy is in the trash, and the copy goes again if the original won't
+            try { remove(from) } catch (e: Throwable) { bin.deleteForever(kept.id); throw e }
+        } finally { FileWalk.deleteTree(stage) }
+    }
+
+    override fun list() = bin.list()
+    override fun restore(id: String): File {
+        val item = list().firstOrNull { it.id == id } ?: error("It isn't in the trash any more.")
+        return put(bin.kept(id), item.from, item.name).also { bin.deleteForever(id) }
+    }
+    override fun deleteForever(id: String) = bin.deleteForever(id)
+    fun purgeOld() = bin.purgeOld()
+}
+
+/**
+ * THE DESKTOP'S OWN TRASH (the freedesktop trash folder) — what the system file manager shows too: the home folder's, or a
+ * drive's own ([top] = the drive's top folder, whose trash keeps its paths relative to it). Written and read here, without
+ * `gio`: where that wasn't installed a delete used to be a wipe, and what it put in a drive's trash was never listed.
+ */
+class FreedesktopTrash(private val root: File = File(System.getProperty("user.home"), ".local/share/Trash"), private val top: File? = null) : TrashBin {
     private val files get() = File(root, "files")
     private val info get() = File(root, "info")
+
+    /** Moves [f] in. Nothing is lost when it can't be: the note of where it was is taken back and [f] is still there. */
+    fun trash(f: File, at: java.time.LocalDateTime = java.time.LocalDateTime.now(), shownAs: String = f.absolutePath): TrashItem {
+        val abs = f.absoluteFile
+        if (!files.isDirectory && !files.mkdirs() || !info.isDirectory && !info.mkdirs()) error("the Trash there can't be written")
+        val told = if (top == null) abs.path else abs.path.removePrefix(top.absolutePath).trimStart('/')
+        val enc = told.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+        val dot = abs.name.lastIndexOf('.').takeIf { it > 0 } ?: abs.name.length
+        var k = 1
+        while (true) {
+            val id = if (k == 1) abs.name else abs.name.substring(0, dot) + ".$k" + abs.name.substring(dot)
+            k++
+            val note = File(info, "$id.trashinfo")
+            if (File(files, id).exists() || java.nio.file.Files.isSymbolicLink(File(files, id).toPath())) continue
+            // made only if no one else has the name (another file manager may be deleting too)
+            if (!note.createNewFile()) continue
+            val stamp = at.withNano(0).format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+            try {
+                note.writeText("[Trash Info]\nPath=$enc\nDeletionDate=$stamp\n")
+                java.nio.file.Files.move(abs.toPath(), File(files, id).toPath())
+            } catch (e: Throwable) { note.delete(); throw e }
+            return TrashItem(id, abs.name, shownAs, System.currentTimeMillis(), File(files, id).isDirectory, 0L)
+        }
+    }
 
     override fun list(): List<TrashItem> = info.listFiles().orEmpty().filter { it.name.endsWith(".trashinfo") }.mapNotNull { f ->
         val id = f.name.removeSuffix(".trashinfo")
         val t = File(files, id)
-        if (!t.exists()) return@mapNotNull null
+        // (a link whose target is gone is still a thing that was deleted)
+        if (!t.exists() && !java.nio.file.Files.isSymbolicLink(t.toPath())) return@mapNotNull null
         val lines = runCatching { f.readLines() }.getOrDefault(emptyList())
-        val path = lines.firstOrNull { it.startsWith("Path=") }?.removePrefix("Path=")?.let { java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") } ?: return@mapNotNull null
+        val path = lines.firstOrNull { it.startsWith("Path=") }?.removePrefix("Path=")?.let { java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }
+            ?.let { if (top == null || it.startsWith("/")) it else File(top, it).path } ?: return@mapNotNull null
         val at = lines.firstOrNull { it.startsWith("DeletionDate=") }?.removePrefix("DeletionDate=")?.let {
             runCatching { java.time.LocalDateTime.parse(it).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
         } ?: f.lastModified()

@@ -73,11 +73,9 @@ object FamilyDoor {
     }
 
     /**
-     * A delete ask: shows eumeter's own confirmation and returns null, or
-     * returns the error to reply with ("not-found", "busy"). Set by the UI.
+     * eufiles' ask (RecordAsk: rename, move, archive, unarchive, delete, restore; the older single deletes become one too):
+     * shows eumeter's own prompt and returns null, or returns the error to reply with ("not-found", "busy"). Set by the UI.
      */
-    @Volatile var onDelete: ((com.eumeter.ui.files.core.FamilyDeleteAsk.Request) -> String?)? = null
-    /** The record navigator's ask (RecordAsk: rename, move, archive, unarchive, delete): the same contract as [onDelete]. */
     @Volatile var onRecordAsk: ((com.eumeter.ui.files.core.RecordAsk.Request) -> String?)? = null
     /** eutime's clock ops (op, arg) → the reply JSON, or null; set by the UI once the record is open. */
     @Volatile var onClock: ((String, String?) -> String?)? = null
@@ -229,8 +227,8 @@ object FamilyDoor {
             com.eumeter.ui.files.core.EumeterAsks.DELETE_CABINET -> {
                 val asked = com.eumeter.ui.files.core.FamilyDeleteAsk.request(op) { k -> req.optString(k).takeIf { it.isNotEmpty() } }
                     ?: return@FamilySocket FamilySocket.err("not-found")
-                val h = onDelete ?: return@FamilySocket FamilySocket.err("busy")
-                val error = runCatching { h(asked) }.getOrElse { "busy" }
+                val h = onRecordAsk ?: return@FamilySocket FamilySocket.err("busy")
+                val error = runCatching { h(with(com.eumeter.ui.files.core.FamilyDeleteAsk) { asked.asRecordAsk() }) }.getOrElse { "busy" }
                 if (error == null) { comeForward(); FamilySocket.ok() } else FamilySocket.err(error)
             }
             // eufiles' record navigator (docs/EUFILES_RECORD_OPS.md §5): eumeter confirms in its own window first

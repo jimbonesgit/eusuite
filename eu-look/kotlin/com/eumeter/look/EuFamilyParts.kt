@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -133,6 +134,8 @@ fun EuTopBar(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     divider: Boolean = true,
+    /** The title can be pressed (a calendar's month: go to another); it carries a small arrow then. */
+    onTitle: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -141,7 +144,13 @@ fun EuTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) IconButton(onClick = onBack) { Icon(EuIcons.Back, contentDescription = "Back") }
-            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (onTitle == null) Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            else Row(Modifier.weight(1f)) {
+                Row(Modifier.heightIn(min = 48.dp).clickable(onClick = onTitle), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Icon(androidx.compose.material.icons.Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             actions()
         }
         if (divider) HorizontalDivider()
@@ -231,7 +240,9 @@ fun EuNavRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
 /**
  * The ask before something happens: the action on the right, Cancel on its
  * left, both plain text buttons. A [destructive] action's word is in the
- * error colour (eumeter's "Delete").
+ * error colour (eumeter's "Delete"). [other]: a second, harsher way to do it
+ * beside the gentle one, in the error colour ("Archive", and beside it
+ * "Delete for good"), so one question holds both and no second one follows.
  */
 @Composable
 fun EuConfirm(
@@ -242,6 +253,8 @@ fun EuConfirm(
     text: String? = null,
     destructive: Boolean = false,
     dismiss: String = "Cancel",
+    other: String? = null,
+    onOther: () -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -251,7 +264,10 @@ fun EuConfirm(
         confirmButton = {
             TextButton(onClick = onConfirm) { EuLabel(confirm, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { EuLabel(dismiss) } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { EuLabel(dismiss) }
+            if (other != null) TextButton(onClick = onOther) { EuLabel(other, color = MaterialTheme.colorScheme.error) }
+        },
     )
 }
 

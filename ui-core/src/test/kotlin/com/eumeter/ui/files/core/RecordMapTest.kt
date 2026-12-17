@@ -267,6 +267,9 @@ class RecordMapTest {
         val doorless = m.doorless.map { it.uid }.toSet()
         assertEquals("a deleted room is eumeter's Deleted rooms' to show, not a row nothing can be done with", setOf(DEAD, NESTED), doorless)
         assertTrue(m.roomBy[GONE]!!.deleted)
+        // Deleted rooms can be found here and put back from here, and nothing else can be asked of one
+        val gone = RecordNav.rows(m, "tidy:rooms").single { it.item?.uid == GONE }
+        assertEquals(listOf(RecordNav.Act.RESTORE), RecordNav.acts(m, listOf(gone.item!!)))
         assertTrue(m.empty.map { it.uid }.containsAll(listOf("c-empty", "c-inroom", SyncStamp.HOME_CABINET_UID)))
         assertFalse("Unsorted is made again on demand: never listed as empty", m.empty.any { m.isUnsorted(it) })
         val left = RecordNav.rows(m, "tidy:leftover").map { it.key }.toSet()
@@ -369,7 +372,13 @@ class RecordMapTest {
         assertEquals("Delete 14", a.confirm)
         assertTrue(a.body.contains("“Room 12”") && !a.body.contains("“Room 13”") && a.body.contains("and 2 more"))
         assertTrue(a.body.contains("2 named things aren't here any more"))
-        assertTrue(a.body.contains("every device"))
+        assertTrue("a room is restorable, and that is said: no second choice, nothing wiped", a.body.contains("Deleted rooms brings it back") && a.forGood == null && !a.wipes)
+        val note = RecordAsk.Found(Item(Kind.THING, "n", null, "Diary"), "note", "312 entries")
+        RecordAsk.ask(RecordAsk.DELETE, listOf(note)).let { assertEquals("Archive", it.confirm); assertEquals(RecordAsk.FOR_GOOD, it.forGood); assertFalse(it.destructive) }
+        RecordAsk.ask(RecordAsk.DELETE, listOf(note.copy(archived = true))).let { assertEquals(RecordAsk.FOR_GOOD, it.confirm); assertTrue(it.wipes && it.destructive); assertNull(it.forGood) }
+        assertTrue(RecordAsk.undoable(RecordAsk.DELETE, listOf(note), wiped = false))
+        assertFalse(RecordAsk.undoable(RecordAsk.DELETE, listOf(note), wiped = true))
+        assertEquals("rooms-only", RecordAsk.vet(RecordAsk.Request(RecordAsk.RESTORE, listOf(note.item))))
         val leave = RecordAsk.ask(RecordAsk.DELETE, listOf(RecordAsk.Found(Item(Kind.ROOM, "r"), "room", sharedWithYou = true)))
         assertEquals("Leave", leave.confirm)
         assertFalse(RecordAsk.ask(RecordAsk.MOVE, found.take(1), toLabel = "Work").destructive)

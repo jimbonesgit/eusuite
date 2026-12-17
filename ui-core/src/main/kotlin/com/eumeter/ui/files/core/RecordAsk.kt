@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * WHAT EUFILES' RECORD NAVIGATOR ASKS EUMETER TO DO (docs/EUFILES_RECORD_OPS.md
- * §5) — rename, move (housing), archive, unarchive and delete, for one thing
+ * §5) — rename, move (housing), archive, unarchive, delete and restore, for one thing
  * or many at once. Shared by both sides: eufiles builds the ask, eumeter
  * parses it, vets it, words its OWN confirmation from what it finds (the
  * names here are only fallbacks), and on yes does it with its own use
@@ -25,8 +25,15 @@ object RecordAsk {
     const val MOVE = "move"
     const val ARCHIVE = "archive"
     const val UNARCHIVE = "unarchive"
+    /**
+     * Out of the way: eumeter's ONE prompt offers the gentle way first (a thing is archived, a cabinet's contents too, a room
+     * goes to Deleted rooms) and deleting things for good beside it, a choice of its own (Jim, 2026-12-17: "ask if users
+     * want true delete or like archiving tombstone style"). eufiles asks nothing before it: one press, one question.
+     */
     const val DELETE = "delete"
-    val OPS = listOf(RENAME, MOVE, ARCHIVE, UNARCHIVE, DELETE)
+    /** A deleted room back from eumeter's Deleted rooms. */
+    const val RESTORE = "restore"
+    val OPS = listOf(RENAME, MOVE, ARCHIVE, UNARCHIVE, DELETE, RESTORE)
 
     const val ARG_ITEMS = "items"
     const val ARG_TO = "to"
@@ -117,6 +124,7 @@ object RecordAsk {
                 else -> null
             }
             ARCHIVE, UNARCHIVE -> if (r.items.any { it.kind != Kind.THING }) "things-only" else null
+            RESTORE -> if (r.items.any { it.kind != Kind.ROOM }) "rooms-only" else null
             else -> null
         }
     }
@@ -132,10 +140,17 @@ object RecordAsk {
         val detail: String? = null,
         /** A room someone else shares with you: deleting it is leaving it. */
         val sharedWithYou: Boolean = false,
+        /** In the archive already: all that is left to do to it is delete it for good. */
+        val archived: Boolean = false,
     )
 
-    /** The confirmation eumeter shows. */
-    data class Ask(val title: String, val body: String, val confirm: String, val destructive: Boolean)
+    /**
+     * The confirmation eumeter shows. [forGood]: the words of a second choice beside [confirm] that can't be taken back
+     * (null: there is none). When [confirm] itself is that choice ([destructive] with things), [wipes] says so.
+     */
+    data class Ask(val title: String, val body: String, val confirm: String, val destructive: Boolean, val forGood: String? = null, val wipes: Boolean = false)
+
+    const val FOR_GOOD = "Delete for good"
 
     private fun q(s: String) = "“${s.trim().ifEmpty { "Untitled" }}”"
 
@@ -172,19 +187,70 @@ object RecordAsk {
             UNARCHIVE -> Ask("Bring back ${some(found)}?",
                 "${asked}take ${if (found.size == 1) "this" else "these"} out of the archive. Each gets a tile where it is housed.\n\n" + listed(found) + gone,
                 "Bring back", destructive = false)
+            RESTORE -> Ask("Restore ${some(found)}?",
+                "${asked}bring ${if (found.size == 1) "this room" else "these rooms"} back from Deleted rooms, with everything recorded in ${if (found.size == 1) "it" else "them"}.\n\n" +
+                    listed(found) + gone, "Restore", destructive = false)
             else -> {
-                val leaving = found.isNotEmpty() && found.all { it.sharedWithYou }
+                val things = found.filter { it.item.kind == Kind.THING }
+                val cabinets = found.filter { it.item.kind == Kind.CABINET }
+                val rooms = found.filter { it.item.kind == Kind.ROOM }
+                val leaving = rooms.isNotEmpty() && rooms.size == found.size && rooms.all { it.sharedWithYou }
+                val fresh = things.filter { !it.archived }
+                val wipes = things.isNotEmpty() && fresh.isEmpty()
+                val n = things.size
+                val says = buildList {
+                    if (fresh.isNotEmpty()) add("Archive keeps ${if (n == 1) "it" else "every thing"} with all its history: " +
+                        "its tiles come off, and Archived brings it back. ${FOR_GOOD} removes ${if (n == 1) "it" else "each thing"} and its history on every device, and nothing brings it back.")
+                    if (wipes) add((if (n == 1) "It is" else "They are") + " in the archive already. " + FOR_GOOD + " removes " + (if (n == 1) "it and its history" else "them and their history") +
+                        " on every device, and nothing brings " + (if (n == 1) "it" else "them") + " back.")
+                    if (cabinets.isNotEmpty()) add((if (cabinets.size == 1) "The ${cabinets[0].noun} goes" else "The cabinets go") +
+                        ", with the drawers and doors. What is inside is archived, not deleted.")
+                    if (rooms.any { !it.sharedWithYou }) add("A room goes with everything recorded in it, kept together, and Deleted rooms brings it back.")
+                    if (rooms.any { it.sharedWithYou }) add("A room shared with you is left, not deleted: what you recorded stays with it on this device, and it lives on for the others.")
+                }
                 Ask(
                     if (leaving) "Leave ${some(found)}?" else "Delete ${some(found)}?",
-                    "${asked}delete ${if (found.size == 1) "this" else "these"}. This permanently deletes " +
-                        (if (found.size == 1) "it" else "them") + " on every device the record syncs to — a thing with all its history, " +
-                        "a cabinet with its drawers (what was inside is archived), a room with its record " +
-                        "(a room shared with you is left, not deleted). This cannot be undone.\n\n" + listed(found) + gone,
-                    if (leaving) "Leave" else if (found.size == 1) "Delete" else "Delete ${found.size}",
-                    destructive = true,
+                    "eufiles asked for this. " + says.joinToString(" ") + "\n\n" + listed(found) + gone,
+                    when {
+                        leaving -> "Leave"
+                        wipes -> FOR_GOOD
+                        things.size == found.size -> "Archive"
+                        things.isNotEmpty() -> "Archive"
+                        cabinets.size == 1 && rooms.isEmpty() -> "Delete " + cabinets[0].noun
+                        rooms.size == 1 && cabinets.isEmpty() -> "Delete room"
+                        else -> "Delete ${found.size}"
+                    },
+                    destructive = fresh.isEmpty(),
+                    forGood = FOR_GOOD.takeIf { fresh.isNotEmpty() },
+                    wipes = wipes,
                 )
             }
         }
+    }
+
+    /** The one line said once it is done; with an Undo beside it wherever eumeter can take it back ([undoable]). */
+    fun done(op: String, found: List<Found>, wiped: Boolean): String {
+        val only = found.singleOrNull()
+        fun said(verb: String) = verb + " " + some(found)
+        return when (op) {
+            DELETE -> when {
+                wiped && found.all { it.item.kind == Kind.THING } -> said("Deleted") + " for good"
+                only?.sharedWithYou == true -> said("Left")
+                only?.item?.kind == Kind.ROOM -> said("Moved") + " to Deleted rooms"
+                only?.item?.kind == Kind.CABINET -> said("Deleted") + (if (only.detail == "empty") "" else ", what was in it is archived")
+                found.all { it.item.kind == Kind.THING } -> said("Archived")
+                else -> "Put away ${found.size} things"
+            }
+            ARCHIVE -> said("Archived"); UNARCHIVE -> said("Brought back"); RESTORE -> said("Restored")
+            MOVE -> said("Moved"); else -> "Renamed"
+        }
+    }
+
+    /** Can eumeter take [op] on [found] back, whole? Archiving and deleting a room can be; a cabinet's delete and a wipe can't. */
+    fun undoable(op: String, found: List<Found>, wiped: Boolean): Boolean = when (op) {
+        ARCHIVE -> true
+        DELETE -> !wiped && found.none { it.item.kind == Kind.CABINET || it.sharedWithYou }
+        else -> false
     }
 
     /** The noun eumeter uses for a metric's kind (its stored inputType). */

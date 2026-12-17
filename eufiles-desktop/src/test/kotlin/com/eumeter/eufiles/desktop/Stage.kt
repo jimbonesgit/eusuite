@@ -1,0 +1,140 @@
+package com.eumeter.eufiles.desktop
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.platform.PlatformContext
+import androidx.compose.ui.scene.CanvasLayersComposeScene
+import androidx.compose.ui.scene.ComposeScene
+import androidx.compose.ui.scene.ComposeSceneContext
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import com.eumeter.ui.filesmanager.FilesManager
+import com.eumeter.ui.filesmanager.Loc
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.swing.Swing
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * EUFILES ON A STAGE, for tests: the real screens over a made-up home in a temporary folder (its own trash, its own
+ * settings), drawn off screen and driven with real pointer and key events. What is on the screen is found by its words.
+ */
+@OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntSize, val lib: DesktopLibrary, val home: File) {
+    private var t = 1_000L
+    private val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(size.width, size.height)
+
+    /** What the scene tells the window it is in: what can be read on it (a menu and a dialog have trees of their own), the pointer's shape. */
+    class Seen(private val plain: PlatformContext = PlatformContext.Empty) : PlatformContext by plain {
+        val owners = LinkedHashSet<SemanticsOwner>()
+        var pointer: androidx.compose.ui.input.pointer.PointerIcon? = null
+        override val semanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
+            override fun onSemanticsOwnerAppended(semanticsOwner: SemanticsOwner) { owners += semanticsOwner }
+            override fun onSemanticsOwnerRemoved(semanticsOwner: SemanticsOwner) { owners -= semanticsOwner }
+            override fun onSemanticsChange(semanticsOwner: SemanticsOwner) {}
+            override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {}
+        }
+        override fun setPointerIcon(pointerIcon: androidx.compose.ui.input.pointer.PointerIcon) { pointer = pointerIcon }
+    }
+    val pointer get() = seen.pointer
+    private fun draw() { surface.canvas.clear(0xFF000000.toInt()); scene.render(surface.canvas.asComposeCanvas(), System.nanoTime()) }
+
+    suspend fun settle(ms: Long = 300) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { draw(); delay(8) } }
+    /** Waits until [ok], up to a few seconds: the file work runs on threads of its own. */
+    suspend fun until(what: String, ms: Long = 8_000, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (!ok()) { if (System.currentTimeMillis() > end) throw AssertionError("never: $what. On the screen: " + words()); settle(40) }
+        settle(40)
+    }
+
+    private fun nodes(): List<SemanticsNode> = seen.owners.toList().flatMap { r ->
+        val l = ArrayList<SemanticsNode>(); fun go(n: SemanticsNode) { l += n; n.children.forEach(::go) }
+        go(r.unmergedRootSemanticsNode); l }
+    private fun SemanticsNode.words(): List<String> = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+        config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+    fun words(): List<String> = nodes().flatMap { it.words() }
+    /** Where the [nth] thing that reads exactly [text] is; null when it isn't on the screen. */
+    fun find(text: String, nth: Int = 0): Rect? = nodes().filter { text in it.words() && it.boundsInRoot.width > 0 }.getOrNull(nth)?.boundsInRoot
+    fun place(text: String, nth: Int = 0): Rect = find(text, nth) ?: throw AssertionError("“$text” isn't on the screen: ${words()}")
+    fun shows(text: String) = find(text) != null
+
+    fun at(type: PointerEventType, p: Offset, button: PointerButton? = null, down: Boolean = false, mods: PointerKeyboardModifiers = PointerKeyboardModifiers()) {
+        scene.sendPointerEvent(type, p, timeMillis = t, button = button, keyboardModifiers = mods,
+            buttons = PointerButtons(isPrimaryPressed = down && button != PointerButton.Secondary, isSecondaryPressed = down && button == PointerButton.Secondary))
+        t += 15
+    }
+    suspend fun move(p: Offset) { at(PointerEventType.Move, p); settle(40) }
+    suspend fun click(p: Offset, ctrl: Boolean = false, shift: Boolean = false, button: PointerButton = PointerButton.Primary) {
+        val mods = PointerKeyboardModifiers(isCtrlPressed = ctrl, isShiftPressed = shift)
+        // far enough in time from the last one that two clicks are never taken for a double
+        t += 1_000; at(PointerEventType.Move, p, mods = mods); settle(20)
+        at(PointerEventType.Press, p, button, true, mods); settle(20); at(PointerEventType.Release, p, button, false, mods); settle(150)
+    }
+    suspend fun click(text: String, nth: Int = 0) = click(place(text, nth).center)
+    /** Press at [from], move in steps to [to], and let go unless [hold]. */
+    suspend fun drag(from: Offset, to: Offset, hold: Boolean = false) {
+        t += 1_000; at(PointerEventType.Move, from); settle(40)
+        at(PointerEventType.Press, from, PointerButton.Primary, true); settle(20)
+        val n = 20
+        for (i in 1..n) { at(PointerEventType.Move, from + (to - from) * (i / n.toFloat()), null, true); settle(10) }
+        if (!hold) { at(PointerEventType.Release, to, PointerButton.Primary); settle(250) }
+    }
+    suspend fun key(k: Key, ctrl: Boolean = false, shift: Boolean = false) {
+        scene.sendKeyEvent(KeyEvent(k, KeyEventType.KeyDown, isCtrlPressed = ctrl, isShiftPressed = shift))
+        scene.sendKeyEvent(KeyEvent(k, KeyEventType.KeyUp, isCtrlPressed = ctrl, isShiftPressed = shift)); settle(120)
+    }
+    /** A picture of it, for looking at by hand: only where EUFILES_SHOTS names a folder. */
+    fun shot(name: String) { val d = System.getenv("EUFILES_SHOTS") ?: return
+        draw(); surface.makeImageSnapshot().use { im -> File(d, "$name.png").writeBytes(im.encodeToData()!!.bytes) } }
+
+    companion object {
+        /** [set]: the made-up home's files; [open]: the folder to start in, from the home folder. */
+        fun play(open: String?, w: Int = 1200, h: Int = 800, prefs: Map<String, String> = emptyMap(), set: (File) -> Unit, act: suspend Stage.() -> Unit) {
+            val home = Files.createTempDirectory("eufiles-stage").toFile()
+            val before = System.getProperty("user.home")
+            System.setProperty("user.home", home.absolutePath)
+            try {
+                set(home)
+                val cfg = DeskConfig(File(home, ".config/eufiles/desktop.properties")).apply {
+                    eumeterFolder = File(home, ".nowhere").apply { mkdirs() }.absolutePath; prefs.forEach { (k, v) -> setPref(k, v) } }
+                runBlocking(Dispatchers.Swing) {
+                    val job = SupervisorJob()
+                    val lib = DesktopLibrary(CoroutineScope(Dispatchers.Swing + job), cfg)
+                    val seen = Seen()
+                    val scene = CanvasLayersComposeScene(Density(1f), size = IntSize(w, h), coroutineContext = Dispatchers.Swing,
+                        composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = seen })
+                    scene.setContent {
+                        com.eumeter.look.EuFamily(true) { Surface(color = MaterialTheme.colorScheme.background) {
+                            FilesManager(lib, start = open?.let { Loc("fs", File(home, it).absolutePath) }) } }
+                    }
+                    try { Stage(scene, seen, IntSize(w, h), lib, home).apply {
+                        settle(1_000)
+                        // the folder is read on a thread of its own: the play starts once what it holds is there
+                        open?.let { o -> File(home, o).listFiles()?.firstOrNull { !it.name.startsWith(".") }?.let { f -> until("$o is listed") { shows(f.name) } } }
+                    }.act() } finally { scene.close(); job.cancel() }
+                }
+                cfg.flush()
+            } finally { System.setProperty("user.home", before); home.deleteRecursively() }
+        }
+    }
+}

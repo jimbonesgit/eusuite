@@ -634,7 +634,7 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
                 onFiles = recordFilesLoc(lib)?.let { l -> { p.go(Pane.jump(l)) } }, active = active,
                 onBack = back, onHome = { p.home() }, memory = p.memoryOf(s))
         }
-        Screen.Duplicates -> DuplicatesScreen(lib, onBack = back, onFolder = { p.go(Pane.jump(it)) })
+        Screen.Duplicates -> DuplicatesScreen(lib, prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) })
         Screen.Trash -> TrashScreen(lib, onBack = back, onMenu = onMenu)
         Screen.Recent -> RecentScreen(lib, prefs = prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) }, onMenu = onMenu)
         Screen.Starred -> StarredScreen(lib, prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) }, onMenu = onMenu)
@@ -649,7 +649,7 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
             onPhone = { p.go(Screen.Phone) }, onRoot = openRoot, onStarred = { p.go(Screen.Starred) },
             onRecord = { p.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) }, onMenu = onMenu, onNewTab = onNewTab,
             onBack = back.takeIf { p.canBack }, onForward = { p.forward() }.takeIf { p.ahead.isNotEmpty() })
-        is Screen.Folder -> androidx.compose.runtime.key(s) { FolderScreen(lib, s, onBack = back, onDir = { p.go(s.copy(dir = it)) },
+        is Screen.Folder -> androidx.compose.runtime.key(s) { FolderScreen(lib, prefs, s, onBack = back, onDir = { p.go(s.copy(dir = it)) },
             onUp = { p.up(s.copy(dir = it)) }, memory = p.memoryOf(s),
             onCopyMove = { op -> p.go(Screen.Pick(op)) }, onRecover = { p.go(Screen.Recover(s.deviceId, s.uid)) },
             onConnectRecord = { lib.connectRecordEasily() }) }
@@ -897,9 +897,9 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                     Text(if (lib.folders.isEmpty()) "eufiles can't see your files yet" else "Limited: only the folders you added",
                         style = MaterialTheme.typography.titleMedium)
                     Text("Android shows an app only what it is allowed to see. With all-files access eufiles is a whole file manager: " +
-                        "Downloads, pictures and documents, Recent, search across the ${lib.deviceNoun}, and a trash that keeps what you delete for 30 days.",
+                        "Downloads, pictures and documents, Recent, and search across the ${lib.deviceNoun}.",
                         style = MaterialTheme.typography.bodyMedium)
-                    Text("Without it, eufiles shows only folders you add one by one: no Recent, no Downloads, no trash — deleting there is forever. " +
+                    Text("Without it, eufiles shows only folders you add one by one: no Recent, no Downloads. " +
                         "Either way eufiles has no internet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalButton(onClick = { lib.requestFullAccess() }) { EuLabel("Allow access to all files") }
@@ -1073,7 +1073,7 @@ internal fun Mark(kind: MarkKind, label: String?) {
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, onDir: (String) -> Unit, onUp: (String) -> Unit, memory: IntArray,
+private fun FolderScreen(lib: FilesHost, prefs: UiPrefs, s: Screen.Folder, onBack: () -> Unit, onDir: (String) -> Unit, onUp: (String) -> Unit, memory: IntArray,
                          onCopyMove: (Op) -> Unit, onRecover: () -> Unit, onConnectRecord: () -> Unit) {
     val local = if (s.deviceId == lib.deviceId) lib.localInventory(s.uid) else null
     val inv = local ?: lib.catalog.inventories.firstOrNull { it.source.deviceId == s.deviceId && it.source.uid == s.uid }
@@ -1083,7 +1083,9 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
     var sheetFor by remember { mutableStateOf<InvEntry?>(null) }
     var infoFor by remember { mutableStateOf<InvEntry?>(null) }
     var renaming by remember { mutableStateOf<InvEntry?>(null) }
-    var deleting by remember { mutableStateOf<InvEntry?>(null) }
+    // to the trash with Undo, as everywhere (GentleDelete.kt); from a folder kept by a cloud it goes on every device, and comes back there too
+    val deleter = rememberDeleter(lib, prefs)
+    ForGoodDialog(deleter)
     var backupSheet by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val removed by produceState(emptyList<KeptCopy>(), inv.source.uid, inv.source.backedUpAt) {
@@ -1165,7 +1167,7 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
                 action(if (out) "Back up this $what again" else "Don't back up this $what") { lib.toggleExcluded(s.uid, e.path) }
             }
             if (!e.isDir) action("Where is it kept?") { infoFor = e }
-            action("Delete", ready) { deleting = e }
+            action("Delete", ready) { lib.itemOf(Catalog.Place(inv, e))?.let { deleter.delete(listOf(it.copy(isDir = e.isDir))) } ?: run { lib.problem = "“${e.name}” isn't there any more." } }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -1180,26 +1182,6 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
                 lib.rename(s.uid, e, name.trim())
             }) { EuLabel("Rename") } },
             dismissButton = { TextButton(onClick = { renaming = null }) { EuLabel("Cancel") } })
-    }
-    deleting?.let { e ->
-        val count = if (e.isDir) inv.entries.count { !it.isDir && it.path.startsWith(e.path + "/") } else 0
-        // SAY EXACTLY WHAT IS RECOVERABLE (Jim: "abundantly clear effects and consequences").
-        val inBackup = inv.source.backup && inv.source.backedUpAt > 0 && (e.isDir || Catalog.isBackedUp(inv, e))
-        val where = buildString {
-            if (inv.source.cloudBacked) append("It's removed from ${inv.source.provider} on all your devices (${inv.source.provider} may keep it in its own deleted files for a while). ")
-            else if (lib.deletesToTrash) append("It goes to the Trash. ")
-            else append("It's removed from this ${lib.deviceNoun}. ")
-            if (inBackup) append("A copy stays in your eumeter backup — you can recover it from this folder.")
-            else if (!inv.source.cloudBacked && !lib.deletesToTrash) append("It isn't kept anywhere else, so this can't be undone.")
-        }
-        AlertDialog(onDismissRequest = { deleting = null },
-            title = { Text("Delete “${e.name}”?") },
-            text = { Text((if (e.isDir) "The folder and the ${counted(count, "file")} in it. " else "") + where) },
-            confirmButton = { TextButton(onClick = {
-                deleting = null
-                lib.delete(s.uid, e)
-            }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { EuLabel("Cancel") } })
     }
 }
 

@@ -70,8 +70,12 @@ Status 2026-11-18: built on eumeter's side. Phone: `EumeterOffers` lists
 them, `MainActivity` checks `do=delete` before the open path and shows the
 confirmation, `app/…/family/FamilyDeletes.kt` finds and deletes. Computer:
 `FamilyDoor` offers and answers them, `App.kt` confirms and deletes, and
-`--link=` is accepted at start-up. The words of every confirmation are
-shared: `ui-core/…/files/core/FamilyDeleteAsk.kt`.
+`--link=` is accepted at start-up.
+
+**Since 2026-12-17 these three are the older form of one ask.** Both devices
+turn them into the record navigator's `delete` (`FamilyDeleteAsk.asRecordAsk`,
+§5.1), so there is one prompt and one way of deleting; eufiles itself sends
+only that one now.
 
 eufiles asks only for ops that eumeter lists in its `hello` offers. An older
 eumeter is never asked, and the actions just aren't offered.
@@ -157,9 +161,28 @@ each room as folders; it has one row, **eumeter › Your record**.
   - **Delete in eumeter…**, which explains, then sends the ask.
 - **Room or cabinet folders.** The folder's ⋮ menu offers **Delete in eumeter…** for the folder itself.
 - **Notes at the top of a cabinets view.** Notes filed at home now show at the top of a cabinets view.
-- **Mixed selection.** If a selection mixes the person's files with eumeter's,
-  eumeter's are kept and the rest can be deleted. Ask eumeter about its things
-  one at a time.
+- **Mixed selection.** The person's own files go to the trash and eumeter's
+  things go in one ask. Where one of them can't be asked about, a dialog says
+  so and offers to delete the rest.
+
+### 4.1 Deleting is gentle (2026-12-17)
+
+Jim: "it jumps to full completely wipe delete, but we normally prefer
+archiving and tombstones … can ask if users want true delete or like archiving
+tombstone styl". One press asks at most one question.
+
+- **A file or folder** goes to the trash at once, with Undo and no question
+  (`filesmanager/GentleDelete.kt`, every door: key, menu, selection, the
+  tracked folder's page, Duplicates, Replace). Computer: the home trash, or
+  the drive's own (`DeskTrash`), both listed and restored in eufiles' Trash.
+  Phone: eufiles' trash on each storage volume; for a folder reached through
+  Android's picker, a copy in eufiles' own storage (`CopiedTrash`), made
+  before the original goes.
+- **Delete for good** is an entry of its own (Shift+Delete) and always asks.
+  Where no trash can keep a thing, the ordinary delete says so and asks too.
+  It never quietly becomes a wipe.
+- **eumeter's things**: eufiles asks nothing; eumeter's one prompt has Archive
+  and, beside it, Delete for good (§5.1).
 
 ## 5. The record navigator (2026-11-20)
 
@@ -203,10 +226,8 @@ do, move destinations), `RecordAsk.kt` (the ask, both sides), and the screen
   floor whose every tile stands in one room belongs to that room (eumeter's
   roomOwned rule); otherwise the main record. A room folder's things are the
   room's. A room whose row the main record tombstoned keeps no things here:
-  its folder is listed under Tidy up › Rooms with no door, "deleted — only
-  its folder is left", and nothing can be asked about it. (The folder is
-  where eumeter keeps what a deleted room holds; eumeter's Manage › Rooms ›
-  Deleted rooms restores the room.)
+  it is listed under Tidy up › Deleted rooms, where Restore asks eumeter for
+  it back. (Its folder is where eumeter keeps what a deleted room holds.)
 - **Order** (no-alphabetical rule): tiles on that surface first, by the
   newest layout's page, row, column (a tile inside a drawer takes its
   drawer's place); then the most recently changed; names only to break ties.
@@ -240,7 +261,8 @@ do, move destinations), `RecordAsk.kt` (the ask, both sides), and the screen
 | `move` | things and/or drawers, one record | `home` · `unsorted` · a cabinet uid | the filing move (FileNoteUseCase / CabinetOps.moveNoteToDrawer: the filing tile follows, windows stay) · the drawer re-parent (door follows); Unsorted minted if needed |
 | `archive` | things | — | the archive use case (tiles come off; device "no tile" mark lifts) |
 | `unarchive` | things | — | out of the archive + a tile where it is housed (archive ⇔ no tile) |
-| `delete` | any mix of things, cabinets, rooms (≤ 500) | — | Manage's delete (thing + entries tombstoned, its lone tiles go) · cabinet admin delete (contents archived) · the room delete (a room shared with you is left) |
+| `delete` | any mix of things, cabinets, rooms (≤ 500) | — | **gentle first**: a thing is archived; a cabinet goes with its contents archived; a room goes to Deleted rooms (a room shared with you is left). The same prompt's **Delete for good** gives things Manage's delete instead (thing + entries tombstoned). A thing archived already can only go for good, and the prompt says so |
+| `restore` | deleted rooms | — | out of Deleted rooms, with its door and everything in it |
 
 `items` is a JSON array: `{"k":"thing|cabinet|room","u":"<uid>","r":"<room uid or empty>","n":"<name>"}`
 (`r` is empty for a room). Carried as the socket op with args `items`, `to`,
@@ -248,16 +270,19 @@ do, move destinations), `RecordAsk.kt` (the ask, both sides), and the screen
 to eumeter's package (phone). Both sides run `RecordAsk.vet`: a known op,
 1–500 items, none twice; rename exactly one with a name ≤ 200; move with a
 destination, no rooms, one record, no cabinet to Home, nothing into itself;
-archive/unarchive things only.
+archive/unarchive things only, restore rooms only. Once done, eumeter says
+what it did in one line, with Undo where it can take it back (archiving, a
+room). A cabinet's own delete has no way back in eumeter: what was in it can
+be brought back from the archive, the cabinet is made again by hand.
 
-**eumeter's side.** Phone: `EumeterOffers` lists the five ops;
+**eumeter's side.** Phone: `EumeterOffers` lists the ops;
 `MainActivity` checks `RecordAsk.request(link)` before the open path, asks
 `app/…/family/FamilyRecordOps.find` (which finds each item by uid, drops what
 isn't there or doesn't apply, refuses a move whose destination or items are
 in another record) and shows `EuConfirm` with eumeter's own words
 (`RecordAsk.ask`: every name listed — 12 shown, then "and N more" — what
 goes with each, how many named things are already gone, "on every device",
-"cannot be undone" for a delete). Only on yes does `carryOut` run. Computer:
+what Archive keeps and what Delete for good removes). Only on yes does `carryOut` run. Computer:
 `FamilyDoor` offers the ops and hands them to `App.kt`, which plans them with
 `desktop/…/store/FamilyRecordDesk.plan` against the right store (the main
 record or the room's) and confirms the same way. Socket replies as §3

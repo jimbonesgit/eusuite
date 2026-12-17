@@ -96,10 +96,9 @@ open class MainActivity : ComponentActivity() {
         com.eumeter.app.domain.usecase.EusyncRevivalUseCase
     @Inject lateinit var roomDaoForEusync: com.eumeter.app.data.local.dao.RoomDao
     @Inject lateinit var metricDaoForLinks: com.eumeter.app.data.local.dao.MetricDao
-    @Inject lateinit var familyDeletes: com.eumeter.app.family.FamilyDeletes
 
-    /** A family app's ask to delete one of eumeter's things, awaiting the person's answer. */
-    private val pendingDeleteAsk = MutableStateFlow<com.eumeter.ui.files.core.FamilyDeleteAsk.Ask?>(null)
+    /** What a family app's ask came to, with its Undo (FamilyRecordOps.Done). */
+    private val askChips = com.eumeter.look.EuChips()
     @Inject lateinit var familyRecordOps: com.eumeter.app.family.FamilyRecordOps
     /** eufiles' record navigator asked something (rename, move, archive, delete…): eumeter's own confirmation, pending. */
     private val pendingRecordAsk = MutableStateFlow<com.eumeter.app.family.FamilyRecordOps.Plan?>(null)
@@ -251,7 +250,9 @@ open class MainActivity : ComponentActivity() {
         val familyLink = com.eumeter.common.EuLink.parse(intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString)
         // eufiles' RECORD NAVIGATOR (docs/EUFILES_RECORD_OPS.md §5): eu://eumeter/ask/<op>?items=…
         // — never an open; found, worded and confirmed here before anything changes.
+        // The older single deletes (do=delete) become the same ask: one prompt, whichever way it came.
         val recordRequest = com.eumeter.ui.files.core.RecordAsk.request(familyLink)
+            ?: with(com.eumeter.ui.files.core.FamilyDeleteAsk) { request(familyLink)?.asRecordAsk() }
         if (recordRequest != null) {
             intent?.data = null
             lifecycleScope.launch(Dispatchers.IO) {
@@ -264,24 +265,11 @@ open class MainActivity : ComponentActivity() {
                 }
             }
         }
-        val deleteRequest = com.eumeter.ui.files.core.FamilyDeleteAsk.request(familyLink)
-        if (deleteRequest != null) {
-            intent?.data = null
-            lifecycleScope.launch(Dispatchers.IO) {
-                val ask = runCatching { familyDeletes.find(deleteRequest) }.getOrNull()
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    if (ask != null) pendingDeleteAsk.value = ask
-                    else chipStack.say(
-                        "eumeter has no ${deleteRequest.kind.name.lowercase()} like that here \u2014 it may already be gone.",
-                    )
-                }
-            }
-        }
         // A FAMILY LINK to something of eumeter's (eu://eumeter/note/<uid>,
         // …/metric/<uid>): from a LINK tile, a note's link, another family
         // app. By uid, so a link made on one device opens on every other.
         familyLink
-            ?.takeIf { deleteRequest == null && recordRequest == null }
+            ?.takeIf { recordRequest == null }
             ?.takeIf { it.app == com.eumeter.common.EuApps.EUMETER.name && it.id.isNotBlank() }
             ?.let { link ->
                 intent?.data = null
@@ -523,33 +511,31 @@ open class MainActivity : ComponentActivity() {
                 )
                 }
                 }
-                // eumeter's own confirmation for a family app's delete ask.
-                val deleteAsk by pendingDeleteAsk.collectAsState()
-                deleteAsk?.let { ask ->
-                    com.eumeter.look.EuConfirm(
-                        title = ask.title,
-                        text = ask.body,
-                        confirm = ask.confirm,
-                        destructive = true,
-                        onConfirm = {
-                            pendingDeleteAsk.value = null
-                            lifecycleScope.launch(Dispatchers.IO) { runCatching { familyDeletes.carryOut(ask) } }
-                        },
-                        onDismiss = { pendingDeleteAsk.value = null },
-                    )
-                }
                 // eumeter's own confirmation for the record navigator's ask.
                 val recordAsk by pendingRecordAsk.collectAsState()
+                fun answered(plan: com.eumeter.app.family.FamilyRecordOps.Plan, forGood: Boolean) {
+                    pendingRecordAsk.value = null
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val done = runCatching { familyRecordOps.carryOut(plan, forGood) }.getOrNull() ?: return@launch
+                        kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            done.undo?.let { u -> askChips.offer(done.said) { lifecycleScope.launch(Dispatchers.IO) { runCatching { u() } } } }
+                                ?: askChips.say(done.said)
+                        }
+                    }
+                }
+                Box(
+                    Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 80.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) { com.eumeter.look.EuChipHost(askChips, lifeMs = 10_000) }
                 recordAsk?.let { plan ->
                     com.eumeter.look.EuConfirm(
                         title = plan.ask.title,
                         text = plan.ask.body,
                         confirm = plan.ask.confirm,
                         destructive = plan.ask.destructive,
-                        onConfirm = {
-                            pendingRecordAsk.value = null
-                            lifecycleScope.launch(Dispatchers.IO) { runCatching { familyRecordOps.carryOut(plan) } }
-                        },
+                        onConfirm = { answered(plan, forGood = false) },
+                        other = plan.ask.forGood,
+                        onOther = { answered(plan, forGood = true) },
                         onDismiss = { pendingRecordAsk.value = null },
                     )
                 }

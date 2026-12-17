@@ -47,7 +47,7 @@ class FamilyAskingTest {
         room("Joined", "r-joined")
         File(folder, "data.json").writeText(JSONObject().put("version", 1)
             .put("metrics", arr(row("m-diary", "Diary") { put("inputType", "NOTE") }, row("m-weight", "Weight") { put("inputType", "NUMERIC") },
-                row("m-todo", "Shopping") { put("inputType", "TODO") }, row("m-plan", "Plan") { put("inputType", "NOTE"); put("drawerUid", "c-work") }))
+                row("m-todo", "Shopping") { put("inputType", "TODO") }, row("m-plan", "Plan") { put("inputType", "NOTE"); put("config", """{"drawerUid":"c-work"}""") }))
             .put("drawers", arr(row("c-work", "Work"))).put("rooms", arr(row("r-band", "Band"))).toString())
         main = DesktopStore(folder, "desk-writer", "desk", 1L).also { it.load() }
         FamilyDoor.onRecordAsk = { r ->
@@ -73,7 +73,7 @@ class FamilyAskingTest {
         override fun open(rel: String) = File(folder, rel).takeIf { it.isFile }?.inputStream()
         override fun list(rel: String) = File(folder, rel).listFiles()?.map { RecordAccess.Child(it.name, it.isDirectory, it.length(), it.lastModified()) }
     })
-    private fun shows(i: Item) = listed().let { m -> when (i.kind) { Kind.THING -> i.uid in m.thingBy; Kind.CABINET -> i.uid in m.cabinetBy; Kind.ROOM -> m.roomBy[i.uid]?.deleted == false } }
+    private fun shows(i: Item) = listed().let { m -> when (i.kind) { Kind.THING -> m.thingBy[i.uid]?.archived == false; Kind.CABINET -> i.uid in m.cabinetBy; Kind.ROOM -> m.roomBy[i.uid]?.deleted == false } }
 
     private val kinds = listOf(Item(Kind.THING, "m-diary", null, "Diary"), Item(Kind.THING, "m-weight", null, "Weight"), Item(Kind.THING, "m-todo", null, "Shopping"),
         Item(Kind.THING, "m-song", "r-band", "Songs"), Item(Kind.CABINET, "c-work", null, "Work"), Item(Kind.ROOM, "r-band", null, "Band"))
@@ -130,5 +130,54 @@ class FamilyAskingTest {
         assertFalse(main.row(T.ROOMS, "r-joined")!!.isLive)
         assertFalse(shows(i))
         assertTrue("its folder is kept, for Deleted rooms", File(folder, "rooms/Joined/data.json").isFile)
+    }
+
+    // ── gentle by default (Jim, 2026-12-17: "we normally prefer archiving and tombstones") ──
+
+    @Test fun `the ordinary yes archives with every entry kept, and Undo brings it back`() {
+        for (i in kinds.filter { it.kind != Kind.CABINET }) {
+            prompt = null
+            ask(RecordAsk.DELETE, i)
+            assertFalse("${i.name}: the first choice can't be one that wipes", prompt!!.ask.wipes)
+            val done = prompt!!.run()
+            assertFalse(shows(i))
+            if (i.kind == Kind.THING) listed().thingBy[i.uid]!!.let { assertTrue(it.archived) }
+            assertNotNull("${i.name}: ${done.said}", done.undo); done.undo!!()
+            assertTrue("${i.name}: back after Undo", shows(i))
+        }
+    }
+
+    @Test fun `for good is a choice of its own in the same prompt, and has no Undo`() {
+        ask(RecordAsk.DELETE, kinds[0])
+        assertEquals(RecordAsk.FOR_GOOD, prompt!!.ask.forGood); assertEquals("Archive", prompt!!.ask.confirm)
+        val done = prompt!!.run(forGood = true)
+        assertNull(listed().thingBy["m-diary"]); assertNull(done.undo)
+        assertEquals("Deleted “Diary” for good", done.said)
+    }
+
+    @Test fun `what is archived already can only go for good, and the prompt says so`() {
+        ask(RecordAsk.DELETE, kinds[1]); prompt!!.run(); prompt = null
+        ask(RecordAsk.DELETE, kinds[1])
+        assertTrue(prompt!!.ask.wipes); assertNull(prompt!!.ask.forGood); assertEquals(RecordAsk.FOR_GOOD, prompt!!.ask.confirm)
+        prompt!!.run(); assertNull(listed().thingBy["m-weight"])
+    }
+
+    @Test fun `a cabinet goes and what was in it is archived`() {
+        ask(RecordAsk.DELETE, Item(Kind.CABINET, "c-work", null, "Work")); prompt!!.run()
+        assertTrue(listed().thingBy["m-plan"]!!.archived)
+    }
+
+    @Test fun `a deleted room is restored from eufiles`() {
+        val band = Item(Kind.ROOM, "r-band", null, "Band")
+        ask(RecordAsk.DELETE, band); prompt!!.run(); prompt = null
+        assertFalse(shows(band))
+        assertTrue(ask(RecordAsk.RESTORE, band).optBoolean("ok")); prompt!!.run()
+        assertTrue(shows(band)); assertTrue("with what was in it", "m-song" in listed().thingBy)
+    }
+
+    /** An eufiles from before the navigator sends its own words; it gets the same one prompt. */
+    @Test fun `the older delete asks get the same prompt`() {
+        val a = FamilyDoor.answer(JSONObject().put("op", "delete-note").put("from", "eufiles").put("note", "m-diary").put("name", "Diary"))
+        assertTrue(a.optBoolean("ok")); assertEquals(RecordAsk.FOR_GOOD, prompt!!.ask.forGood)
     }
 }

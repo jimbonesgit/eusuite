@@ -47,7 +47,7 @@ object RecordNav {
     fun session(uid: String) = "session:$uid"
     fun per(thingUid: String) = "per:$thingUid"
     const val TIDY = "tidy"
-    val TIDY_GROUPS = listOf("archived", "removed", "notile", "doorless", "empty", "leftover")
+    val TIDY_GROUPS = listOf("archived", "rooms", "removed", "notile", "doorless", "empty", "leftover")
 
     /**
      * [SECTION]: a kind's plain header (always open); [GROUP]: a folded section's header,
@@ -291,7 +291,7 @@ object RecordNav {
         return Row("r:" + r.uid, RowKind.ROOM, r.name.ifBlank { "Room" },
             listOfNotNull(
                 when {
-                    r.deleted -> "deleted — only its folder is left"
+                    r.deleted -> "deleted"
                     r.archived -> "archived"
                     !m.hasDoor(r) -> "no door"
                     else -> null
@@ -300,7 +300,7 @@ object RecordNav {
                 if (!r.deleted && r.usesSessions) (if (r.openSessions.isNotEmpty()) "session open now" else if (r.sessions.isNotEmpty()) counted(r.sessions.size, "session") else null) else null,
                 r.parentRoom?.let { p -> "in " + (m.roomBy[p]?.name ?: "a room") },
             ),
-            r.updatedAt, glyph = Glyph.ROOM, opens = if (r.deleted) null else room(r.uid), item = if (r.deleted) null else roomItem(r), archived = r.archived,
+            r.updatedAt, glyph = Glyph.ROOM, opens = if (r.deleted) null else room(r.uid), item = roomItem(r), archived = r.archived,
             whenWord = "changed")
     }
 
@@ -376,21 +376,22 @@ object RecordNav {
 
     private fun tidyCount(m: Model, g: String) = when (g) {
         "archived" -> m.archived.size; "removed" -> m.removed.size; "notile" -> m.noTile.size
-        "doorless" -> m.doorless.size; "empty" -> m.empty.size; else -> m.leftovers.size
+        "doorless" -> m.doorless.size; "rooms" -> m.deletedRooms.size; "empty" -> m.empty.size; else -> m.leftovers.size
     }
     fun tidyTitle(g: String) = when (g) {
         "archived" -> "Archived"; "removed" -> "Removed tiles"; "notile" -> "No tile anywhere"
-        "doorless" -> "Rooms with no door"; "empty" -> "Empty cabinets"; else -> "Leftovers"
+        "doorless" -> "Rooms with no door"; "rooms" -> "Deleted rooms"; "empty" -> "Empty cabinets"; else -> "Leftovers"
     }
     private fun tidyGlyph(g: String) = when (g) {
         "archived" -> Glyph.ARCHIVED; "removed" -> Glyph.REMOVED; "notile" -> Glyph.NOTILE
-        "doorless" -> Glyph.DOORLESS; "empty" -> Glyph.EMPTY; else -> Glyph.LEFTOVER
+        "doorless" -> Glyph.DOORLESS; "rooms" -> Glyph.REMOVED; "empty" -> Glyph.EMPTY; else -> Glyph.LEFTOVER
     }
     private fun tidyBlurb(g: String) = when (g) {
         "archived" -> "Out of view; history kept"
         "removed" -> "Tiles taken off a grid in the last 30 days — restore them in eumeter (gear › Removed tiles)"
         "notile" -> "Housed, but shown nowhere"
-        "doorless" -> "No door leads to them — archived, forgotten, or a folder left behind"
+        "doorless" -> "No door leads to them: archived or forgotten"
+        "rooms" -> "Each with everything recorded in it; restore brings it back"
         "empty" -> "Nothing inside"
         else -> "Old default cabinets, notes never written in, things filed in a cabinet that's gone"
     }
@@ -400,7 +401,7 @@ object RecordNav {
         place.startsWith("session:") -> m.sessionBy[place.removePrefix("session:")]?.let { sessionRows(m, it, now) }.orEmpty()
         place.startsWith("per:") -> m.thingBy[place.removePrefix("per:")]?.let { perRows(m, it, now) }.orEmpty()
         place == TOP -> homeRows(m, "") + listOf(
-            place(TIDY, "Tidy up", Glyph.TIDY, listOf(counted(TIDY_GROUPS.sumOf { tidyCount(m, it) }, "thing") + " to look at"), TIDY))
+            place(TIDY, "Tidy up", Glyph.TIDY, listOf(counted(TIDY_GROUPS.filter { it != "rooms" }.sumOf { tidyCount(m, it) }, "thing") + " to look at"), TIDY))
         place.startsWith("home:") -> place.removePrefix("home:").let { rec -> m.ordered(homeThings(m, rec), RecordMap.surfaceKey(rec.ifEmpty { null }, null)).map { thingRow(m, it, false) } }
         place.startsWith("cabs:") -> m.orderedCabinets(m.topCabinets(place.removePrefix("cabs:")).filter { !m.isUnsorted(it) }).map { cabinetRow(m, it, false) }
         place.startsWith("cab:") -> m.cabinetBy[place.removePrefix("cab:")]?.let { c ->
@@ -414,6 +415,7 @@ object RecordNav {
         place == "$TIDY:archived" -> m.archived.map { thingRow(m, it, true) }
         place == "$TIDY:notile" -> m.noTile.map { thingRow(m, it, true) }
         place == "$TIDY:doorless" -> m.doorless.map { roomRow(m, it) }
+        place == "$TIDY:rooms" -> m.deletedRooms.map { roomRow(m, it) }
         place == "$TIDY:empty" -> m.empty.map { cabinetRow(m, it, true) }
         place == "$TIDY:leftover" -> m.leftovers.map { x -> if (x is RecordMap.Cabinet) cabinetRow(m, x, true) else thingRow(m, x as RecordMap.Thing, true) }
         place == "$TIDY:removed" -> m.removed.map { r ->
@@ -480,10 +482,12 @@ object RecordNav {
 
     // ── what can be done to a selection ──
 
-    enum class Act { OPEN_IN_EUMETER, VERSIONS, RENAME, MOVE, ARCHIVE, UNARCHIVE, DELETE }
+    enum class Act { OPEN_IN_EUMETER, VERSIONS, RENAME, MOVE, ARCHIVE, UNARCHIVE, RESTORE, DELETE }
 
     fun acts(m: Model, items: List<Item>): List<Act> {
         if (items.isEmpty()) return emptyList()
+        // in Deleted rooms there is one thing to do
+        if (items.any { it.kind == Kind.ROOM && m.roomBy[it.uid]?.deleted == true }) return if (items.all { it.kind == Kind.ROOM && m.roomBy[it.uid]?.deleted == true }) listOf(Act.RESTORE) else emptyList()
         val one = items.singleOrNull()
         val things = items.mapNotNull { if (it.kind == Kind.THING) m.thingBy[it.uid] else null }
         val allThings = things.size == items.size

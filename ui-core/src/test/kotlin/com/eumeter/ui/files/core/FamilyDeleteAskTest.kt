@@ -3,7 +3,6 @@ package com.eumeter.ui.files.core
 import com.eumeter.common.EuLink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** eufiles' asks to delete (docs/EUFILES_RECORD_OPS.md): which links are asks, and what eumeter says. */
@@ -38,18 +37,11 @@ class FamilyDeleteAskTest {
         assertNull(FamilyDeleteAsk.request(null))
     }
 
-    @Test fun `a room shared with you is left, not deleted`() {
-        val own = FamilyDeleteAsk.roomAsk("r", 1L, "Band", sharedWithYou = false)
-        val joined = FamilyDeleteAsk.roomAsk("r", 1L, "Band", sharedWithYou = true)
-        assertEquals("Delete “Band”?", own.title)
-        assertEquals("Leave room", joined.confirm)
-        assertTrue(joined.body.contains("left, not deleted"))
-    }
-
-    @Test fun `eumeter names the thing itself, with a plain noun when it has no name`() {
-        assertEquals("Delete this to-do?", FamilyDeleteAsk.noteAsk("n", 1L, " ", todo = true).title)
-        assertEquals("Delete drawer", FamilyDeleteAsk.cabinetAsk("c", 1L, "Old", isCabinet = false, inside = 0).confirm)
-        assertTrue(FamilyDeleteAsk.cabinetAsk("c", 1L, "Old", isCabinet = true, inside = 2).body.contains("2 things"))
+    /** The older asks are the same ask (one prompt, archive first): nothing of eumeter's is worded or wiped another way. */
+    @Test fun `the older asks become the navigator's own delete`() {
+        val r = with(FamilyDeleteAsk) { request(EumeterAsks.askLink(EumeterAsks.DELETE_NOTE, mapOf(EumeterAsks.ARG_NOTE to "n-1", EumeterAsks.ARG_NAME to "Shopping", EumeterAsks.ARG_ROOM to "r-1")))!!.asRecordAsk() }
+        assertEquals(RecordAsk.DELETE, r.op)
+        assertEquals(listOf(RecordAsk.Item(RecordAsk.Kind.THING, "n-1", "r-1", "Shopping")), r.items)
     }
 
     @Test fun `the computer's socket ops read the same`() {

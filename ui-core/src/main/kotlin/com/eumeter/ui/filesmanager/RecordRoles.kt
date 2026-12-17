@@ -1,6 +1,6 @@
 package com.eumeter.ui.filesmanager
 
-import com.eumeter.ui.files.core.EumeterAsks
+import com.eumeter.ui.files.core.RecordAsk
 import com.eumeter.ui.files.core.RecordParts
 import com.eumeter.ui.files.core.RecordRefs
 
@@ -27,10 +27,10 @@ internal data class RecordRole(
     val gone: Boolean = false,
 ) {
     /** What to ask eumeter to delete it, or null when there is nothing to ask. */
-    val ask: Pair<String, Map<String, String>>? get() = when {
-        note != null -> EumeterAsks.DELETE_NOTE to mapOf(EumeterAsks.ARG_NOTE to note.uid, EumeterAsks.ARG_ROOM to note.roomUid.orEmpty(), EumeterAsks.ARG_NAME to note.name)
-        cabinet != null -> EumeterAsks.DELETE_CABINET to mapOf(EumeterAsks.ARG_CABINET to cabinet.uid, EumeterAsks.ARG_ROOM to cabinet.roomUid.orEmpty(), EumeterAsks.ARG_NAME to cabinet.name)
-        roomUid != null -> EumeterAsks.DELETE_ROOM to mapOf(EumeterAsks.ARG_ROOM to roomUid, EumeterAsks.ARG_NAME to roomName.orEmpty())
+    val item: RecordAsk.Item? get() = when {
+        note != null -> RecordAsk.Item(RecordAsk.Kind.THING, note.uid, note.roomUid, note.name)
+        cabinet != null -> RecordAsk.Item(RecordAsk.Kind.CABINET, cabinet.uid, cabinet.roomUid, cabinet.name)
+        roomUid != null -> RecordAsk.Item(RecordAsk.Kind.ROOM, roomUid, null, roomName.orEmpty())
         else -> null
     }
 }

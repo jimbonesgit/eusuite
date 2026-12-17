@@ -168,7 +168,7 @@ object CabinetOps {
         return uid to name
     }
 
-    /** Delete a drawer: notes archived (history kept), children go too, doors and interiors removed. */
+    /** Delete a drawer: what is filed in it is archived (history kept; notes and every other kind, as the phone does), children go too, doors and interiors removed. */
     fun deleteDrawer(store: DesktopStore, uid: String) {
         val drawers = drawersLive(store)
         val byParent = drawers.groupBy { it.strOrNull("parentUid") }
@@ -179,7 +179,7 @@ object CabinetOps {
         }
         collect(uid)
         val doomedSet = doomed.toSet()
-        store.rows(T.METRICS).filter { it.isLive && isNote(it) && drawerUidOf(it) in doomedSet }
+        store.rows(T.METRICS).filter { it.isLive && drawerUidOf(it) in doomedSet }
             .forEach { m -> store.editRow(T.METRICS, m.optString("uid")) { put("isArchived", true) } }
         store.editOwnLayout {
             val panels = PanelOps.panelsOf(this)

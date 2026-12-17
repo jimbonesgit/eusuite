@@ -314,7 +314,6 @@ class EufilesActivity : ComponentActivity() {
         override fun isPlaceLinked(place: UsualPlace) = lib.folders.any {
             runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(it.treeUri)) }.getOrNull() == place.id
         }
-        override val deletesToTrash = false
         override val canShare = true
 
         override fun refresh() { lib.refresh() }
@@ -391,10 +390,6 @@ class EufilesActivity : ComponentActivity() {
         override fun rename(uid: String, entry: InvEntry, newName: String) {
             val uri = uriOf(uid, entry) ?: notYet(entry) ?: return
             lib.operate("Renaming…", touched = setOf(uid)) { saf -> saf.rename(uri, newName) ?: error("“${entry.name}” couldn't be renamed to “$newName” — that name may be taken, or this folder's app doesn't allow it."); "Renamed to $newName" }
-        }
-        override fun delete(uid: String, entry: InvEntry) {
-            val uri = uriOf(uid, entry) ?: notYet(entry) ?: return
-            lib.operate("Deleting…", touched = setOf(uid)) { saf -> if (!saf.delete(uri)) error("“${entry.name}” couldn't be deleted — this folder's app didn't allow it."); "Deleted ${entry.name}" }
         }
 
         override suspend fun removedInBackup(deviceId: String, uid: String): List<KeptCopy> =
@@ -523,18 +518,20 @@ class EufilesActivity : ComponentActivity() {
         override fun trashItems(items: List<com.eumeter.ui.filesmanager.Item>, then: (List<com.eumeter.ui.filesmanager.Item>) -> Unit) =
             lib.operate("Deleting…", touched(*items.map { parent(it.loc) }.toTypedArray())) {
                 val gone = ArrayList<com.eumeter.ui.filesmanager.Item>()
-                val toTrash = items.all { storage.trashKeeps(it.loc, full) }
                 for (i in items) {
+                    // gone already (deleted elsewhere while it was still listed): nothing to say no to
+                    if (storage.isGone(i)) continue
                     try { storage.delete(i); gone += i }
                     catch (e: Throwable) {
                         then(gone)
                         // how many went before it stopped, and at what (it used to be the provider's bare words)
-                        throw IllegalStateException(com.eumeter.ui.files.core.OpWords.partial(if (toTrash) "Moved to the trash" else "Deleted", gone.size, items.size, i.name, e))
+                        throw IllegalStateException(com.eumeter.ui.files.core.OpWords.partial("Moved to the trash", gone.size, items.size, i.name, e))
                     }
                 }
                 then(gone)
-                if (toTrash) "Moved ${counted(items.size, "item")} to the trash" else "Deleted ${counted(items.size, "item")} forever"
+                if (gone.isEmpty()) goneAlready(items.size) else "Moved ${counted(gone.size, "item")} to the trash"
             }.let {}
+        private fun goneAlready(n: Int) = if (n == 1) "It was already gone" else "They were already gone"
         override fun trashKeeps(loc: com.eumeter.ui.filesmanager.Loc) = storage.trashKeeps(loc, full)
         // GONE FOR GOOD (Shift+Delete with a keyboard; GNOME's Files): never to eufiles' trash, asked first by the screen
         override val canDeleteForever = true
@@ -542,11 +539,12 @@ class EufilesActivity : ComponentActivity() {
             lib.operate("Deleting for good…", touched(*items.map { parent(it.loc) }.toTypedArray())) {
                 val gone = ArrayList<com.eumeter.ui.filesmanager.Item>()
                 for (i in items) {
+                    if (storage.isGone(i)) continue
                     try { storage.deleteForever(i); gone += i }
                     catch (e: Throwable) { then(gone); throw IllegalStateException(com.eumeter.ui.files.core.OpWords.partial("Deleted", gone.size, items.size, i.name, e)) }
                 }
                 then(gone)
-                "Deleted ${counted(gone.size, "item")} for good"
+                if (gone.isEmpty()) goneAlready(items.size) else "Deleted ${counted(gone.size, "item")} for good"
             }.let {}
         // SEARCHING INSIDE FILES: the start of a text file, read through its path or its folder's app
         override val canReadText = true
@@ -569,15 +567,14 @@ class EufilesActivity : ComponentActivity() {
             val backed = items.any { storage.trackedSpot(it.loc)?.let { (uid, _) -> lib.store.folders.firstOrNull { f -> f.uid == uid }?.backup } == true }
             // one thing is "it", several are "them"
             val one = items.size == 1
-            // LIMITED MODE IS HONEST (U69): where there is no trash the ask says "forever", in so many words
-            val base = if (items.all { storage.trashKeeps(it.loc, full) }) (if (one) "It goes to eufiles' trash — you can put it back for 30 days." else "They go to eufiles' trash — you can put them back for 30 days.")
-                else "${if (one) "It is" else "They are"} deleted forever: this folder is reached through Android's folder picker, where eufiles has no trash. There is no Undo."
+            val base = if (items.all { storage.trashKeeps(it.loc, full) }) (if (one) "It goes to eufiles' trash, and can be put back for 30 days." else "They go to eufiles' trash, and can be put back for 30 days.")
+                else "There is no trash here to keep ${if (one) "it" else "them"}."
             return base + if (backed) (if (one) " A copy also stays in your eumeter backup." else " Copies also stay in your eumeter backup.") else ""
         }
         override val canTrack: Boolean get() = full
         override fun track(loc: com.eumeter.ui.filesmanager.Loc) { if (loc.root == "fs") lib.linkPath(loc.path) }
-        override val trash get() = if (full) storage.trash else null
-        override fun restoreFromTrash(id: String) = lib.operate("Putting back…", touched = null) { "Put back at ${storage.trash.restore(id).absolutePath}" }.let {}
+        override val trash get() = storage.trash
+        override fun restoreFromTrash(id: String) = lib.operate("Putting back…", touched = null) { "Put back at ${storage.trash.restore(id).path}" }.let {}
         override fun deleteFromTrash(id: String) = lib.operate("Deleting for good…") { storage.trash.deleteForever(id); "Deleted for good" }.let {}
         override fun emptyTrash() = lib.operate("Emptying the trash…") { storage.trash.empty(); "Trash emptied" }.let {}
 

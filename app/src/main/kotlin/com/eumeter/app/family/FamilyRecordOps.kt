@@ -16,7 +16,6 @@ import com.eumeter.app.domain.usecase.FileNoteUseCase
 import com.eumeter.app.domain.usecase.RepairCabinetsUseCase
 import com.eumeter.app.domain.usecase.RoomSyncSupport
 import com.eumeter.app.ui.ActiveRoomStore
-import com.eumeter.ui.files.core.FamilyDeleteAsk
 import com.eumeter.ui.files.core.RecordAsk
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
@@ -63,7 +62,7 @@ class FamilyRecordOps @Inject constructor(
                 RecordAsk.Kind.THING -> metrics[i.uid]?.let { m ->
                     val n = if (r.op == RecordAsk.DELETE) runCatching { entryDao.countAllForMetric(m.id) }.getOrNull() else null
                     RecordAsk.Found(i.copy(name = m.name.ifBlank { i.name }), RecordAsk.noun(m.inputType),
-                        n?.let { "%,d ${if (it == 1) "entry" else "entries"}".format(it) })
+                        n?.let { "%,d ${if (it == 1) "entry" else "entries"}".format(it) }, archived = m.isArchived)
                 }?.takeIf { f ->
                     when (r.op) {
                         RecordAsk.ARCHIVE -> metrics[i.uid]?.isArchived == false
@@ -75,7 +74,9 @@ class FamilyRecordOps @Inject constructor(
                     RecordAsk.Found(i.copy(name = d.name.ifBlank { i.name }), if (d.parentUid == null) "cabinet" else "drawer",
                         if (r.op == RecordAsk.DELETE) drawerAdmin.contents(d.uid).let { if (it == 0) "empty" else "$it inside" } else null)
                 }
-                RecordAsk.Kind.ROOM -> rooms[i.uid]?.let { room ->
+                RecordAsk.Kind.ROOM -> if (r.op == RecordAsk.RESTORE) roomDao.getAllRoomsForBackup().firstOrNull { it.uid == i.uid && it.deletedAt != null }
+                    ?.let { RecordAsk.Found(i.copy(name = it.name.ifBlank { i.name }), "room") }
+                else rooms[i.uid]?.let { room ->
                     RecordAsk.Found(i.copy(name = room.name.ifBlank { i.name }), "room", sharedWithYou = links[room.uid] == false)
                 }
             }
@@ -112,10 +113,22 @@ class FamilyRecordOps @Inject constructor(
         return Plan(r, ask, found, r.to)
     }
 
-    /** The person said yes. */
-    suspend fun carryOut(p: Plan) {
+    /** What came of it: the line to say, and what its Undo does where eumeter can take it back. */
+    class Done(val said: String, val undo: (suspend () -> Unit)?)
+
+    /** The person said yes: to the gentle way, or ([forGood]) to the prompt's "Delete for good". */
+    suspend fun carryOut(p: Plan, forGood: Boolean = false): Done {
         val drawers = drawerDao.getLive()
-        for (f in p.found) runCatching { one(p.request.op, f, p.target, drawers) }
+        val op = p.request.op
+        val wipe = forGood || p.ask.wipes
+        for (f in p.found) runCatching {
+            // a delete archives a thing unless it was "for good" (a cabinet and a room have the one way: RecordAsk.DELETE)
+            if (op == RecordAsk.DELETE && !wipe && f.item.kind == RecordAsk.Kind.THING) { if (!f.archived) one(RecordAsk.ARCHIVE, f, null, drawers) }
+            else one(op, f, p.target, drawers)
+        }
+        return Done(RecordAsk.done(op, p.found, wipe), if (!RecordAsk.undoable(op, p.found, wipe)) null else ({
+            for (f in p.found) if (!f.archived) runCatching { one(if (f.item.kind == RecordAsk.Kind.ROOM) RecordAsk.RESTORE else RecordAsk.UNARCHIVE, f, null, drawers) }
+        }))
     }
 
     private suspend fun one(op: String, f: RecordAsk.Found, to: String?, drawers: List<com.eumeter.app.data.local.entity.DrawerEntity>) {
@@ -168,7 +181,8 @@ class FamilyRecordOps @Inject constructor(
             }
             RecordAsk.Kind.ROOM -> when (op) {
                 RecordAsk.RENAME -> renameRoom(i.uid, to!!.trim())
-                RecordAsk.DELETE -> deletes.find(FamilyDeleteAsk.Request(FamilyDeleteAsk.Kind.ROOM, i.uid, i.name))?.let { deletes.carryOut(it) }
+                RecordAsk.DELETE -> deletes.room(i.uid)
+                RecordAsk.RESTORE -> deletes.restoreRoom(i.uid)
                 else -> {}
             }
         }

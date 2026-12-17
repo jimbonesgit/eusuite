@@ -245,11 +245,48 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         }
     }
 
-    /** Phone-storage files go to eufiles' trash; picker-linked ones can only be deleted outright. */
+    /** To the trash: a storage volume's own, or for a picker-linked folder the one that keeps a copy ([picked]). */
     fun delete(item: Item) {
         if (item.loc.root == "fs") { val f = File(item.loc.path); EufilesTrash(volumeOf(f)).trash(f) }
-        else { val (tree, id) = safDoc(item.loc) ?: error("Can't reach it."); if (!saf.delete(saf.docUri(tree, id))) error("This folder's app didn't allow the delete.") }
+        else picked.trash(com.eumeter.ui.filesmanager.trashKey(item.loc), item.name, item.isDir, wasAt(item.loc))
     }
+
+    /** Was it deleted elsewhere while it was still listed? (A folder that can't be reached at all is not "gone".) */
+    fun isGone(item: Item): Boolean = if (item.loc.root == "fs") File(item.loc.path).let { !it.exists() && !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+        else item.loc.path.isNotEmpty() && runCatching { safDoc(com.eumeter.ui.filesmanager.parentOf(item.loc)!!)?.let { (t, id) -> saf.children(t, id).none { it.name == item.name } } }.getOrNull() == true
+
+    /** Where a picker-linked thing is, in words: the folder's name, then the way inside it. */
+    private fun wasAt(loc: Loc) = (lib.store.folders.firstOrNull { "saf:" + it.uid == loc.root }?.name ?: "Folder") + "/" + loc.path
+
+    private fun placeOf(key: String) = Loc(key.substringBefore('|'), key.substringAfter('|'))
+
+    /**
+     * THE TRASH OF PICKER-LINKED FOLDERS ([CopiedTrash], Jim, 2026-12-17): Android lets eufiles at those only through
+     * their own app, which deletes for good. So a copy is kept in eufiles' own storage first, and goes back on Put back.
+     */
+    private val picked = com.eumeter.ui.files.core.CopiedTrash(File(ctx.noBackupFilesDir, "picked"),
+        take = { from, isDir, to ->
+            val loc = placeOf(from)
+            // its size as its folder lists it, so that a copy that fell short is noticed before the original goes
+            val size = if (isDir) 0L else safDoc(com.eumeter.ui.filesmanager.parentOf(loc) ?: loc)?.let { (t, id) -> saf.children(t, id).firstOrNull { it.name == to.name }?.size } ?: 0L
+            safToFs(Item(loc, to.name, isDir, size), to, {}, { false })
+        },
+        remove = { from -> removePicked(placeOf(from)) },
+        put = { copy, from, name ->
+            val loc = placeOf(from)
+            val way = loc.path.substringBeforeLast('/', "")
+            var dir = Loc(loc.root, "")
+            for (seg in way.split('/').filter { it.isNotEmpty() }) {
+                val (t, id) = safDoc(dir) ?: error("The folder it was in can't be reached.")
+                saf.ensureDir(t, id, seg); dir = child(dir, seg)
+            }
+            val (t, id) = safDoc(dir) ?: error("The folder it was in can't be reached.")
+            val free = saf.freeName(t, id, name)
+            fsToSaf(copy, dir, free, {}, { false })
+            File(wasAt(child(dir, free)))
+        })
+
+    private fun removePicked(loc: Loc) { val (tree, id) = safDoc(loc) ?: error("Can't reach it."); if (!saf.delete(saf.docUri(tree, id))) error("This folder's app didn't allow the delete.") }
 
     /** Gone at once, never to eufiles' trash (Shift+Delete): a link is removed, never what it points to. */
     fun deleteForever(item: Item) {
@@ -262,7 +299,7 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
                 override fun postVisitDirectory(dir: java.nio.file.Path, exc: java.io.IOException?): java.nio.file.FileVisitResult {
                     if (exc != null) throw exc; java.nio.file.Files.delete(dir); return java.nio.file.FileVisitResult.CONTINUE }
             })
-        } else { val (tree, id) = safDoc(item.loc) ?: error("Can't reach it."); if (!saf.delete(saf.docUri(tree, id))) error("This folder's app didn't allow the delete.") }
+        } else removePicked(item.loc)
     }
 
     /** What one pasted thing became: where it is now (null = skipped), the files copied, whether it took another's place. */
@@ -285,8 +322,8 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
     }
 
     /**
-     * The same for a picker-linked folder, which has no trash: the new one is first written under a free name, and
-     * only once it is whole is the old one removed and the new one given its name ([safSettle]) — a copy that
+     * The same for a picker-linked folder: the new one is first written under a free name, and
+     * only once it is whole does the old one go to the trash and the new one given its name ([safSettle]) — a copy that
      * fails half-way never costs the file that was there. Returns (the name to write under, the old one to
      * replace or null); null = skip.
      */
@@ -300,9 +337,9 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
     }
 
     /** After a whole copy under [wrote]: the replaced [old] goes and the copy takes [name]. Returns the name it ends up with. */
-    private fun safSettle(dt: Uri, did: String, wrote: String, name: String, old: Saf.Child?): String {
+    private fun safSettle(into: Loc, dt: Uri, did: String, wrote: String, name: String, old: Saf.Child?): String {
         if (old == null) return wrote
-        if (!saf.delete(saf.docUri(dt, old.docId))) error("“$name” was copied as “$wrote”, but the one already there couldn't be replaced")
+        runCatching { delete(Item(child(into, old.name), old.name, old.isDir, old.size)) }.onFailure { error("“$name” was copied as “$wrote”, but the one already there couldn't be replaced") }
         val id = saf.find(dt, did, wrote) ?: return wrote
         return if (saf.rename(saf.docUri(dt, id), name) != null) name else wrote
     }
@@ -334,7 +371,7 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
                 n = saf.copyInto(st, sid, item.isDir, item.name, item.mime.orEmpty(), dt, did, onFile)
                 if (move && !saf.delete(saf.docUri(st, sid))) error("“${item.name}” was copied, but the original couldn't be removed")
             }
-            val name = safSettle(dt, did, wrote, item.name, old)
+            val name = safSettle(into, dt, did, wrote, item.name, old)
             return Pasted(item.copy(loc = child(into, name), name = name), n, old != null)
         }
         // across the two kinds: copy by streams, then (for a move) remove the original
@@ -342,14 +379,15 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
             val (dt, did) = safDoc(into) ?: error("Can't reach that folder.")
             val (wrote, old) = safTarget(dt, did, item.name, how, null) ?: return Pasted(null, 0, false)
             val n = fsToSaf(File(item.loc.path), into, wrote, onFile, stop)
-            val name = safSettle(dt, did, wrote, item.name, old)
+            val name = safSettle(into, dt, did, wrote, item.name, old)
             Pasted(item.copy(loc = child(into, name), name = name), n, old != null)
         } else {
             val (dst, replaced) = fsTarget(File(into.path), item.name, how, null) ?: return Pasted(null, 0, false)
             val n = try { safToFs(item, dst, onFile, stop) } catch (e: Throwable) { runCatching { FileWalk.deleteTree(dst) }; throw e }
             Pasted(item.copy(loc = Loc("fs", dst.absolutePath), name = dst.name), n, replaced)
         }
-        if (move) delete(item)
+        // moved: what was in a linked folder is whole at its new place, so no second copy of it is kept in the trash
+        if (move) { if (item.loc.root == "fs") delete(item) else removePicked(item.loc) }
         return done
     }
 
@@ -383,8 +421,8 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         return 1
     }
 
-    /** Does a delete in [loc] go to eufiles' trash (phone storage), where it can be put back? A picker-linked folder has none. */
-    fun trashKeeps(loc: Loc, full: Boolean): Boolean = full && loc.root == "fs"
+    /** Does a delete in [loc] go to eufiles' trash, where it can be put back? */
+    fun trashKeeps(loc: Loc, full: Boolean): Boolean = loc.root.startsWith("saf:") || full && loc.root == "fs"
 
     /** A search neither shows nor enters apps' private stores (Android/data, Android/obb) nor eufiles' own trash. */
     fun searchSkips(item: Item): Boolean = item.name == EufilesTrash.DIR ||
@@ -446,16 +484,16 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         return Item(loc, e.name, false, e.size, e.modified, e.mime)
     }
 
-    /** All volumes' eufiles trashes as one ("<volume index>|<id>"). */
+    /** All volumes' eufiles trashes, and the picker-linked folders' ([picked]), as one ("<volume index>|<id>"; p = picked). */
     val trash: TrashBin = object : TrashBin {
-        private fun bins() = volumes.map { EufilesTrash(it) }
-        override fun list(): List<TrashItem> = bins().flatMapIndexed { i, b -> b.list().map { it.copy(id = "$i|${it.id}") } }.sortedByDescending { it.deletedAt }
-        private fun split(id: String) = bins()[id.substringBefore('|').toInt()] to id.substringAfter('|')
+        private fun bins(): List<Pair<String, TrashBin>> = volumes.mapIndexed { i, v -> "$i" to EufilesTrash(v) } + ("p" to picked)
+        override fun list(): List<TrashItem> = bins().flatMap { (i, b) -> b.list().map { it.copy(id = "$i|${it.id}") } }.sortedByDescending { it.deletedAt }
+        private fun split(id: String) = (bins().firstOrNull { it.first == id.substringBefore('|') }?.second ?: error("The card it was on isn't here.")) to id.substringAfter('|')
         override fun restore(id: String): File = split(id).let { (b, i) -> b.restore(i) }
         override fun deleteForever(id: String) = split(id).let { (b, i) -> b.deleteForever(i) }
     }
 
-    fun purgeOldTrash() = runCatching { volumes.forEach { EufilesTrash(it).purgeOld() } }
+    fun purgeOldTrash() = runCatching { volumes.forEach { EufilesTrash(it).purgeOld() }; picked.purgeOld() }
 
     companion object {
         fun mimeOf(name: String): String? = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())

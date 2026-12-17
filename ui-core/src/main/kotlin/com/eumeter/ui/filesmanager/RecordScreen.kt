@@ -292,7 +292,7 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
             com.eumeter.look.EuSelectionBar(selected.size, onClose = { selected = emptySet() }) {
                 IconButton(onClick = { selected = shown.filter { it.item != null }.map { it.key }.toSet() }) { Icon(Icons.Outlined.SelectAll, "Select all") }
                 val a = acts(chosen)
-                if (Act.DELETE in a) IconButton(onClick = { asking = Act.DELETE to chosen }) { EuDeleteIcon("Delete in eumeter") }
+                if (Act.DELETE in a) IconButton(onClick = { send(RecordAsk.DELETE, chosen) }) { EuDeleteIcon("Delete in eumeter") }
                 Box {
                     IconButton(onClick = { selMenu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     DropdownMenu(expanded = selMenu, onDismissRequest = { selMenu = false }) {
@@ -456,24 +456,13 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                         },
                         confirmButton = { TextButton(onClick = { asking = null }) { EuLabel("Cancel") } })
                 }
-                Act.DELETE -> {
-                    val what = if (rs.size == 1) "“${rs[0].title}”" else counted(rs.size, "thing")
-                    AlertDialog(onDismissRequest = { asking = null }, title = { Text("Delete $what?") },
-                        text = { Text("eumeter keeps " + (if (rs.size == 1) "it" else "them") + " in its record, so eumeter does the deleting: it comes forward, " +
-                            "lists what goes and asks you there — then removes it on every device the proper way. A room shared with you is left, not deleted." +
-                            (if (rs.size > 1) "\n\n" + rs.take(12).joinToString("\n") { "• " + it.title } + (if (rs.size > 12) "\n• and ${rs.size - 12} more" else "") else ""),
-                            modifier = Modifier.verticalScroll(rememberScrollState())) },
-                        // tonal (FAMILY_UI §10): this press only asks; eumeter's confirmation is the irreversible one
-                        confirmButton = { FilledTonalButton(onClick = { asking = null; send(RecordAsk.DELETE, rs) }) { EuLabel("Ask eumeter") } },
-                        dismissButton = { TextButton(onClick = { asking = null }) { EuLabel("Cancel") } })
-                }
                 else -> asking = null
             }
         }
     }
 }
 
-/** The actions as menu entries, in a fixed order; Delete last, in the warning colour. */
+/** The actions as menu entries, in a fixed order; Delete last. It only asks: eumeter's prompt offers archiving, and deleting for good. */
 @Composable
 private fun ActEntries(acts: List<Act>, close: () -> Unit, run: (Act) -> Unit) {
     acts.forEach { a ->
@@ -484,10 +473,11 @@ private fun ActEntries(acts: List<Act>, close: () -> Unit, run: (Act) -> Unit) {
             Act.MOVE -> "Move to…"
             Act.ARCHIVE -> "Archive"
             Act.UNARCHIVE -> "Bring back from the archive"
+            Act.RESTORE -> "Restore"
             Act.DELETE -> "Delete in eumeter…"
         }
         if (a == Act.DELETE) HorizontalDivider()
-        com.eumeter.look.EuMenuItem(text = { Text(label, color = if (a == Act.DELETE) MaterialTheme.colorScheme.error else Color.Unspecified) },
+        com.eumeter.look.EuMenuItem(text = { Text(label) },
             onClick = { close(); run(a) })
     }
 }
@@ -498,6 +488,9 @@ private fun doAct(a: Act, rs: List<Row>, lib: FilesHost, ask: (Pair<Act, List<Ro
         Act.VERSIONS -> rs.singleOrNull()?.let { openInEumeter(lib, it, versions = true) }
         Act.ARCHIVE -> send(RecordAsk.ARCHIVE, rs, null)
         Act.UNARCHIVE -> send(RecordAsk.UNARCHIVE, rs, null)
+        Act.RESTORE -> send(RecordAsk.RESTORE, rs, null)
+        // one prompt, eumeter's own (Jim, 2026-12-17: at most one question a press)
+        Act.DELETE -> send(RecordAsk.DELETE, rs, null)
         else -> ask(a to rs)
     }
 }

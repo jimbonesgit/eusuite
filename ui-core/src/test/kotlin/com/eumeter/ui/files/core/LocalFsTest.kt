@@ -47,6 +47,27 @@ class LocalFsTest {
         assertTrue(bin.list().isEmpty())
     }
 
+    /** A folder with no path (the phone's picker): a copy is kept before the original goes, and nothing goes without one. */
+    @Test fun whatHasNoPathIsKeptAsACopyBeforeItGoes() {
+        val far = File(tmp, "far").apply { File(this, "Work/notes").mkdirs(); File(this, "Work/notes/a.txt").writeText("kept") }
+        var readable = true; var removable = true
+        val bin = CopiedTrash(File(tmp, "own"),
+            take = { from, _, to -> if (!readable) error("unreadable"); FileWalk.copyFresh(File(far, from.substringAfter('|')), to, {}, { false }) },
+            remove = { from -> if (!removable) error("not allowed"); FileWalk.deleteTree(File(far, from.substringAfter('|'))) },
+            put = { copy, from, name -> File(far, from.substringAfter('|')).also { it.parentFile.mkdirs(); FileWalk.copyFresh(copy, it, {}, { false }); assertEquals(name, it.name) } })
+        val key = "saf:w|Work/notes"
+        readable = false; assertTrue(runCatching { bin.trash(key, "notes", true, "Work/notes") }.isFailure)
+        assertTrue("a copy that failed costs nothing", File(far, "Work/notes/a.txt").exists()); assertTrue(bin.list().isEmpty())
+        readable = true; removable = false; assertTrue(runCatching { bin.trash(key, "notes", true, "Work/notes") }.isFailure)
+        assertTrue("what wouldn't go isn't listed as deleted", bin.list().isEmpty())
+        removable = true; bin.trash(key, "notes", true, "Work/notes")
+        assertFalse(File(far, "Work/notes").exists())
+        val item = bin.list().single(); assertEquals(key, item.from); assertEquals("Work/notes", item.originalPath); assertTrue(item.isDir)
+        File(far, "Work").deleteRecursively()
+        bin.restore(item.id)
+        assertEquals("kept", File(far, "Work/notes/a.txt").readText()); assertTrue(bin.list().isEmpty())
+    }
+
     @Test fun freedesktopTrashIsReadAndRestored() {
         val t = File(tmp, "Trash").apply { File(this, "files").mkdirs(); File(this, "info").mkdirs() }
         val dest = File(tmp, "home/My Docs"); dest.mkdirs()

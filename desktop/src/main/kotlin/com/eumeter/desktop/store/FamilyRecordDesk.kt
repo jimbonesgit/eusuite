@@ -17,7 +17,14 @@ import org.json.JSONObject
  */
 object FamilyRecordDesk {
 
-    class Plan(val ask: RecordAsk.Ask, val run: () -> Unit)
+    /**
+     * [act]: what a yes does; true = the prompt's "Delete for good", false = its gentle way. It answers with the line to
+     * say and, where eumeter can take it back, what its Undo does.
+     */
+    class Plan(val ask: RecordAsk.Ask, private val act: (forGood: Boolean) -> Done) {
+        class Done(val said: String, val undo: (() -> Unit)?)
+        fun run(forGood: Boolean = false): Done = act(forGood || ask.wipes)
+    }
 
     /**
      * [recordOf]: the store holding a record (null = main) or null when this
@@ -37,7 +44,8 @@ object FamilyRecordDesk {
             (sequenceOf(recordOf(room), main) + main.rows(T.ROOMS).asSequence().filter { it.isLive }.map { recordOf(it.optString("uid")) })
                 .filterNotNull().firstOrNull(has)
         val found = ArrayList<RecordAsk.Found>()
-        val steps = ArrayList<() -> Unit>()
+        val steps = ArrayList<(forGood: Boolean) -> Unit>()
+        val backs = ArrayList<() -> Unit>()
         var toLabel: String? = null
         // a move: one record, and the destination in it
         val moveStore = if (r.op == RecordAsk.MOVE) recordOf(r.items.first().room) ?: return null else null
@@ -65,19 +73,23 @@ object FamilyRecordDesk {
                     if (r.op == RecordAsk.ARCHIVE && archived || r.op == RecordAsk.UNARCHIVE && !archived) continue
                     val entries = if (r.op == RecordAsk.DELETE) s.rows(T.ENTRIES).count { it.isLive && it.optString("metricUid") == i.uid } else null
                     found += RecordAsk.Found(i.copy(name = row.optString("name").ifBlank { i.name }), RecordAsk.noun(row.optString("inputType")),
-                        entries?.let { "%,d ${if (it == 1) "entry" else "entries"}".format(it) })
-                    val step: () -> Unit = when (r.op) {
-                        RecordAsk.RENAME -> { { CabinetOps.renameNote(s, i.uid, r.to!!) } }
-                        RecordAsk.ARCHIVE -> { { Prefs.clearUnpanelled(listOf(i.uid)); Ops.removePanelsOf(s, i.uid); Ops.setMetricArchived(s, row, true) } }
-                        RecordAsk.UNARCHIVE -> { {
-                            Ops.setMetricArchived(s, row, false)
+                        entries?.let { "%,d ${if (it == 1) "entry" else "entries"}".format(it) }, archived = archived)
+                    fun archive() { Prefs.clearUnpanelled(listOf(i.uid)); Ops.removePanelsOf(s, i.uid); Ops.setMetricArchived(s, row, true) }
+                    fun unarchive() {
+                            Ops.setMetricArchived(s, rowIn(s) ?: row, false)
                             val linked = s.ownLayoutOrRoom()?.optJSONArray("panelMetrics")?.let { a -> (0 until a.length()).any { a.optJSONObject(it)?.optString("metricUid") == i.uid } } == true
                             if (!linked) PanelOps.addPanelForMetric(s, i.uid, row.optLong("id").takeIf { it > 0 }, drawerUid = CabinetOps.drawerUidOf(row))
-                        } }
-                        RecordAsk.MOVE -> { val t = moveTarget!!; { CabinetOps.moveNoteToDrawer(s, i.uid, t()) } }
-                        else -> { { Prefs.clearUnpanelled(listOf(i.uid)); Ops.deleteMetricPermanently(s, row) } }
                     }
-                    steps.add(step)
+                    if (!archived && (r.op == RecordAsk.ARCHIVE || r.op == RecordAsk.DELETE)) backs.add { unarchive() }
+                    steps.add { forGood ->
+                        when (r.op) {
+                            RecordAsk.RENAME -> CabinetOps.renameNote(s, i.uid, r.to!!)
+                            RecordAsk.ARCHIVE -> archive()
+                            RecordAsk.UNARCHIVE -> unarchive()
+                            RecordAsk.MOVE -> CabinetOps.moveNoteToDrawer(s, i.uid, moveTarget!!())
+                            RecordAsk.DELETE -> if (forGood) { Prefs.clearUnpanelled(listOf(i.uid)); Ops.deleteMetricPermanently(s, row) } else if (!archived) archive()
+                        }
+                    }
                 }
                 RecordAsk.Kind.CABINET -> {
                     val s = moveStore ?: holding(i.room) { st -> CabinetOps.drawersLive(st).any { it.optString("uid") == i.uid } } ?: continue
@@ -85,39 +97,48 @@ object FamilyRecordDesk {
                     val d = drawers.firstOrNull { it.optString("uid") == i.uid } ?: continue
                     val isTop = d.strOrNull("parentUid") == null
                     if (r.op == RecordAsk.MOVE && isTop) return null
-                    if (r.op == RecordAsk.ARCHIVE || r.op == RecordAsk.UNARCHIVE) continue
+                    if (r.op == RecordAsk.ARCHIVE || r.op == RecordAsk.UNARCHIVE || r.op == RecordAsk.RESTORE) continue
                     found += RecordAsk.Found(i.copy(name = d.optString("name").ifBlank { i.name }), if (isTop) "cabinet" else "drawer",
                         if (r.op == RecordAsk.DELETE) CabinetOps.drawerContents(s, i.uid).let { if (it == 0) "empty" else "$it inside" } else null)
-                    val step: () -> Unit = when (r.op) {
-                        RecordAsk.RENAME -> { { CabinetOps.renameDrawer(s, i.uid, r.to!!) } }
-                        RecordAsk.MOVE -> { val t = moveTarget!!; { t()?.let { CabinetOps.moveDrawer(s, i.uid, it) }; Unit } }
-                        else -> { { CabinetOps.deleteDrawer(s, i.uid) } }
+                    steps.add {
+                        when (r.op) {
+                            RecordAsk.RENAME -> CabinetOps.renameDrawer(s, i.uid, r.to!!)
+                            RecordAsk.MOVE -> moveTarget!!()?.let { CabinetOps.moveDrawer(s, i.uid, it) }
+                            RecordAsk.DELETE -> CabinetOps.deleteDrawer(s, i.uid)
+                        }
                     }
-                    steps.add(step)
                 }
                 RecordAsk.Kind.ROOM -> {
                     // (a room that came by its folder has its row only there, and eumeter lists it all the same; a room the
                     // main record has deleted is gone, whatever its folder's own row still says)
                     val known = main.row(T.ROOMS, i.uid)
+                    if (r.op == RecordAsk.RESTORE) {
+                        val gone = known?.takeIf { !it.isLive } ?: continue
+                        found += RecordAsk.Found(i.copy(name = gone.optString("name").ifBlank { i.name }), "room")
+                        steps.add { RoomOps.restoreRoom(main, i.uid, doorStoreOf(gone)) }
+                        continue
+                    }
                     val row = (known ?: recordOf(i.uid)?.takeIf { it !== main }?.row(T.ROOMS, i.uid))?.takeIf { it.isLive } ?: continue
                     val name = row.optString("name")
                     val isShared = r.op == RecordAsk.DELETE && shared(i.uid, name)
                     found += RecordAsk.Found(i.copy(name = name.ifBlank { i.name }), "room", sharedWithYou = isShared)
-                    val step: () -> Unit = when (r.op) {
-                        RecordAsk.RENAME -> { {
+                    if (r.op == RecordAsk.DELETE) backs.add { RoomOps.restoreRoom(main, i.uid, doorStoreOf(row)) }
+                    steps.add {
+                        if (r.op == RecordAsk.RENAME) {
                             val n = r.to!!.trim()
                             if (known != null) main.editRow(T.ROOMS, i.uid) { put("name", n) }
                             // the room's own record carries the name too (RoomsScreen.renameRoom); its folder is never renamed
                             recordOf(i.uid)?.takeIf { it !== main }?.let { rs -> if (rs.row(T.ROOMS, i.uid) != null) rs.editRow(T.ROOMS, i.uid) { put("name", n) } }
-                        } }
-                        else -> { { if (known == null) main.putRow(T.ROOMS, row); RoomOps.deleteRoom(main, i.uid, doorStoreOf(row)); afterRoomGone(i.uid) } }
+                        } else { if (known == null) main.putRow(T.ROOMS, row); RoomOps.deleteRoom(main, i.uid, doorStoreOf(row)); afterRoomGone(i.uid) }
                     }
-                    steps.add(step)
                 }
             }
         }
         if (found.isEmpty()) return null
         val ask = RecordAsk.ask(r.op, found, r.items.size - found.size, r.to, toLabel)
-        return Plan(ask) { steps.forEach { runCatching { it() } } }
+        return Plan(ask) { forGood ->
+            steps.forEach { runCatching { it(forGood) } }
+            Plan.Done(RecordAsk.done(r.op, found, forGood), backs.takeIf { RecordAsk.undoable(r.op, found, forGood) }?.let { l -> { l.forEach { b -> runCatching { b() } } } })
+        }
     }
 }
