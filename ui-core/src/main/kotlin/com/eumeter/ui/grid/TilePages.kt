@@ -280,6 +280,26 @@ fun Modifier.arrangeOnHold(
     }
 }
 
+/**
+ * A right click NOTHING INSIDE TOOK: the empty space's own. A thing inside that answered it (its menu, Modifier.mouseButtons) has
+ * had the press, and it is never two things (Jim, 2026-12-17: "mouse clicks or taps being taken as more than one thing
+ * when there is cleraly one and only one function intended").
+ */
+@Composable
+fun Modifier.freeRightClick(run: (Offset) -> Unit): Modifier {
+    val now by rememberUpdatedState(run)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Main)
+                if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press && e.buttons.isSecondaryPressed && e.changes.none { it.isConsumed }) {
+                    e.changes.forEach { it.consume() }; now(e.changes.first().position)
+                }
+            }
+        }
+    }
+}
+
 /** eumeter's home is one page wide on the desktop too: a grid never spreads wider than this. */
 val TILE_GRID_MAX_WIDTH = 720.dp
 

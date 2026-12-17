@@ -117,6 +117,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.eumeter.ui.grid.freeRightClick
 import com.eumeter.ui.files.FileKinds
 import com.eumeter.ui.files.counted
 import com.eumeter.ui.files.humanSize
@@ -1592,19 +1593,7 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
 
 /** A right click nothing inside took. */
 @Composable
-internal fun Modifier.onRightClick(run: (Offset) -> Unit): Modifier {
-    val now by androidx.compose.runtime.rememberUpdatedState(run)
-    return pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val e = awaitPointerEvent(PointerEventPass.Main)
-                if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed && e.changes.none { it.isConsumed }) {
-                    e.changes.forEach { it.consume() }; now(e.changes.first().position)
-                }
-            }
-        }
-    }
-}
+internal fun Modifier.onRightClick(run: (Offset) -> Unit): Modifier = freeRightClick(run)
 
 /** The places drawer's door for a screen under [TopBar] (narrow windows only). */
 @Composable

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -52,6 +51,7 @@ import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Folder
 import com.eumeter.ui.cabinet.fileSearchItems
+import com.eumeter.ui.grid.freeRightClick
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
@@ -2261,8 +2261,11 @@ fun LayoutGridScreen(
                 // edit mode"). Seen on the Main pass, after the panels:
                 // a panel's own right-click has entered edit by then and
                 // this is a no-op; dead space enters it here.
-                .onPointerEvent(PointerEventType.Press) { e ->
-                    if (e.buttons.isSecondaryPressed && !editMode &&
+                // ONLY DEAD SPACE: a row of the list or of a search answers a
+                // right click with its own menu, and the same press used to
+                // start arranging under it as well (2026-12-17).
+                .freeRightClick {
+                    if (!editMode &&
                         accessStack.isEmpty() && roomDrop == null
                     ) {
                         slider = null
