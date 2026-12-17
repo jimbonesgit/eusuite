@@ -118,9 +118,10 @@ fun MusicApp(wanted: String?, onTaken: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            val player = shown.firstOrNull { it.id == page }
+          com.eumeter.look.EuPageMotion(page, if (page.isEmpty()) 0 else 1) { at -> Column(Modifier.fillMaxSize()) {
+            val player = shown.firstOrNull { it.id == at }
             when {
-                page == "settings" -> SettingsPage(allowed, one, ::setOne) { page = "" }
+                at == "settings" -> SettingsPage(allowed, one, ::setOne) { page = "" }
                 player != null -> PlayerPage(player, players, { open(player.id) }) { page = "" }
                 else -> {
                     EuTopBar("eumusic", onBack = null) {
@@ -148,6 +149,7 @@ fun MusicApp(wanted: String?, onTaken: () -> Unit) {
                     }
                 }
             }
+          } }
         }
         EuChipHost(chips, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
     }

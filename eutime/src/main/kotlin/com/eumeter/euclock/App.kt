@@ -56,6 +56,8 @@ enum class Tab(val key: String, val label: String) { CLOCK("clock", "Clock"), AL
 }
 
 private sealed interface Page {
+    /** How many pages lie under this one: going deeper comes in from the right, Back from the left. */
+    val depth: Int get() = when (this) { Home -> 0; is Run -> 2; is Edit -> from.depth + 1; else -> 1 }
     data object Home : Page
     data object History : Page
     data class Run(val id: String) : Page
@@ -213,7 +215,10 @@ fun ClockApp(
     CompositionLocalProvider(LocalEuListMemory provides prefs.listMemory) {
       Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            when (val p = page) {
+          com.eumeter.look.EuPageMotion(page, page.depth) { p ->
+          // the home's tab bar keeps clear of the phone's own buttons itself; every other page does it here
+          Column(Modifier.fillMaxSize().then(if (p == Page.Home) Modifier else Modifier.navigationBarsPadding())) {
+            when (p) {
                 Page.History -> HistoryPage(history, prefs.keepRuns, onBack = { back() }, open = { page = Page.Run(it) })
                 is Page.Run -> {
                     val run = history.run(p.id)
@@ -254,7 +259,7 @@ fun ClockApp(
                     // eutime rings these itself: anything that would stop the ring showing is said here, for as long as it is true
                     // on Timers with eumeter too: a countdown started once rings from eutime's own engine in both modes (2026-11-22)
                     if ((eumeter == false && tab == Tab.ALARMS) || tab == Tab.TIMERS) RingHealthBanner()
-                    when (tab) {
+                    com.eumeter.look.EuPageMotion(tab, tab.ordinal, Modifier.weight(1f)) { t -> Column(Modifier.fillMaxSize()) { when (t) {
                         Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing)
                         Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = Page.Edit(it, it.kind) },
                             onNewAlarm = { quick = QuickAsk() },
@@ -272,7 +277,7 @@ fun ClockApp(
                             adding = newWatch, onAdding = { newWatch = it }, records = records, clocks = ringing)
                         // it ticks from a foreground service: its notification (with Stop) is asked for like a running timer's
                         Tab.METRONOME -> MetronomeTab(remember { PhoneMetronome.get(ctx) }, onStarted = { maybeAsk() })
-                    }
+                    } } }
                     NavigationBar {
                         for (t in Tab.entries) NavigationBarItem(
                             selected = tab == t, onClick = { pickTab(t) },
@@ -282,6 +287,7 @@ fun ClockApp(
                     }
                 }
             }
+          } }
         }
         // above the tab bar (and an editor's Save), over every page
         EuChipHost(chips, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 92.dp))

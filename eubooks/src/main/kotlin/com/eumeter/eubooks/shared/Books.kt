@@ -57,11 +57,11 @@ fun BooksApp(store: Store, kindle: KindleIn = run { val h = LocalHost.current; r
     // a book came into the library: whatever Kindle highlights were waiting for it go in
     LaunchedEffect(store.libraryVersion) { if (kindle.transfer.dir.isDirectory) runCatching { kindle.refresh() } }
     val o = open
-    when {
+    com.eumeter.look.EuPageArrive(o ?: onKindle, if (o != null) 2 else if (onKindle) 1 else 0) { when {
         o != null -> ReaderScreen(o, store, onClose = { open = null })
         onKindle -> KindleScreen(store, kindle, onClose = { onKindle = false }, onOpen = { open = it })
         else -> LibraryScreen(store, onOpen = { open = it }, onKindle = { onKindle = true }, kindle = kindle)
-    }
+    } }
 }
 
 @Composable

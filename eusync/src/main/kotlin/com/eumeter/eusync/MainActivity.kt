@@ -1649,7 +1649,8 @@ private fun EusyncApp(store: EusyncStore) {
     val openRoom = rooms.firstOrNull { it.key == openRoomKey }
     // Nearby (docs/DEVICE_LINK.md): reachable with no account at all, from welcome, settings or a notification
     val showNearby by com.eumeter.eusync.nearby.NearbyLink.screenOpen.collectAsState()
-    if (showNearby) {
+    val at = when { showNearby -> "nearby"; showDevices -> "devices"; showWhatSynced -> "what"; showConflicts -> "conflicts"; openRoom != null -> openRoom.key; else -> "" }
+    com.eumeter.look.EuPageArrive(at, when (at) { "" -> 0; "conflicts" -> 2; else -> 1 }) { if (showNearby) {
         BackHandler { com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = false }
         com.eumeter.eusync.nearby.NearbyScreen(onBack = { com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = false })
     } else if (showDevices) {
@@ -1873,7 +1874,7 @@ private fun EusyncApp(store: EusyncStore) {
                 }
             },
         )
-    }
+    } }
 
     var movePromptGone by remember { mutableStateOf(store.movePromptDismissed) }
     if (!movePromptGone && baseFolder != null && folderIsCloud() &&

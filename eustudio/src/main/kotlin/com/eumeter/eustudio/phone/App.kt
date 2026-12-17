@@ -96,7 +96,8 @@ fun StudioApp(s: Studio, act: MainActivity) {
     LaunchedEffect(Unit) { if (s.project == null) s.lastFolder()?.let { s.open(it) }; ready = true }
     if (!ready) return
     Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        if (s.project == null) Shelf(s, act) else Desk(s, act)
+        val open = s.project != null
+        com.eumeter.look.EuPageArrive(open, if (open) 1 else 0) { if (open) Desk(s, act) else Shelf(s, act) }
     }
 }
 
@@ -210,13 +211,13 @@ private fun Desk(s: Studio, act: MainActivity) {
         }
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (page) {
+            com.eumeter.look.EuPageArrive(page, page) { when (page) {
                 0 -> TracksPage(s, p) { page = 1 }
                 1 -> NotesPage(s)
                 2 -> PlayPage(s)
                 3 -> RecordPage(s, act)
                 else -> SoundPage(s)
-            }
+            } }
         }
         Foot(s, p)
     }

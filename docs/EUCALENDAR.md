@@ -168,6 +168,12 @@ Read-through of 2026-12-13 (core tests, nothing seen on a device):
 - **A reminder more than 62 days ahead** and **the computer waking** were two fixes to eucalendar's own notification.
   That notification was removed on 2026-12-14 (§4, Reminders), and both went with it.
 
+**The phone's movement and edges (2026-12-17; Jim: "no animations on swipes and just jerky transitions and the view
+going edge to edge").** The month, the week and the day follow the finger and settle (eu-look `EuEndlessPager`); a page
+opened slides in and back out (`EuPageMotion`); touching the month's name opens a small sheet to jump to any month and
+year; every screen keeps clear of the status bar and the phone's buttons. Driven and looked at without a phone by
+`eucalendar-desktop` `SwipeTest`; not seen on a phone.
+
 ## 9. For Jim
 
 1. **Web subscription.** A calendar's private web address, fetched every few hours, is the only way a Google or

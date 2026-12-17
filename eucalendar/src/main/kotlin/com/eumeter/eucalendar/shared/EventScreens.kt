@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -291,8 +292,12 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
             FilledTonalButton(onClick = ::save, modifier = Modifier.padding(end = 8.dp)) { EuLabel("Save") }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp)) {
-            EuOutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            // a new event is ready to be typed, and the keyboard's own Done saves it
+            val typing = remember { androidx.compose.ui.focus.FocusRequester() }
+            if (event == null) androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { typing.requestFocus() } }
+            EuOutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().focusRequester(typing), label = { Text("Title") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() }))
             Spacer(Modifier.height(8.dp))
             EuSwitchRow("All day", allDay, { allDay = it })
             WhenRow("Starts", startDate, startTime.takeIf { !allDay }, onDate = { d ->

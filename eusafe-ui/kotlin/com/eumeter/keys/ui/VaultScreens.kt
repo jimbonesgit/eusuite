@@ -240,7 +240,8 @@ fun OpenVault(model: LockModel) {
     val settingsPages = remember { com.eumeter.look.EuSettingsState() }
     /** Settings › Recovery is the settings' own group now: a link to it opens the settings there. */
     val recovery = { settingsPages.go(GROUP_RECOVERY); route = Route.Settings }
-    when (val r = route) {
+    // the page left is gone at once, with what it held; the new one comes in
+    com.eumeter.look.EuPageArrive(route, when (route) { Route.List -> 0; is Route.Edit, is Route.ShareEntry, is Route.Person, is Route.Collection, is Route.SealedPage, is Route.Breach, is Route.Restore, Route.AddPerson -> 2; else -> 1 }) { when (val r = route) {
         Route.List -> HomeScreen(model, open = { route = Route.View(it) }, add = { route = Route.Edit(null, it) },
             settings = settings, go = { route = it })
         is Route.View -> EntryScreen(model, r.uid, back = home, edit = { route = Route.Edit(r.uid, it) }, share = { route = Route.ShareEntry(r.uid) })
@@ -275,7 +276,7 @@ fun OpenVault(model: LockModel) {
                 cancel = { model.scannedCode = null; route = Route.List })
             else -> LaunchedEffect(Unit) { route = if (hadBatch) Route.Codes else Route.List; hadBatch = false }
         }
-    }
+    } }
 }
 
 /**

@@ -3,11 +3,6 @@ package com.eumeter.look
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -218,12 +213,7 @@ fun EuSettingsPages(
         targetState = state.open?.takeIf { id -> groups.any { it.id == id } },
         modifier = modifier.fillMaxSize(),
         // into a group from the right, back out to the left: short, and the page never jumps
-        transitionSpec = {
-            val into = targetState != null
-            if (!motion) fadeIn(tween(0)) togetherWith fadeOut(tween(0)) else
-            (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { w -> if (into) w / 8 else -w / 8 }) togetherWith
-                (fadeOut(tween(120)) + slideOutHorizontally(tween(220)) { w -> if (into) -w / 8 else w / 8 })
-        },
+        transitionSpec = { euPageTransition(into = targetState != null, motion) },
         label = "settings",
     ) { open ->
         val group = groups.firstOrNull { it.id == open }

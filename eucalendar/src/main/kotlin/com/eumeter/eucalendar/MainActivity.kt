@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -156,7 +157,10 @@ class MainActivity : ComponentActivity() {
                 EuFamily(dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
-                        com.eumeter.look.EuClockBar(window) { CalendarApp(s) }
+                        com.eumeter.look.EuClockBar(window) {
+                            // clear of the clock, the navigation buttons, a camera's cut-out and the keyboard
+                            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().safeDrawingPadding()) { CalendarApp(s) }
+                        }
                     }
                 }
             }

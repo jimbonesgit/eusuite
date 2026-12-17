@@ -2,8 +2,9 @@ package com.eumeter.eucalendar.shared
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,7 +112,7 @@ fun CalendarApp(store: Store) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        when (val p = stack.lastOrNull()) {
+        com.eumeter.look.EuPageMotion(stack.lastOrNull(), stack.size) { p -> when (p) {
             null -> MonthScreen(store, month, { month = it }, selected, { selected = it; if (YearMonth.from(it) != month) month = YearMonth.from(it) }, open = { stack.add(it) })
             is Page.Detail -> DetailScreen(store, p.row, p.day, back = ::back, edit = { calId, e -> stack.add(Page.Edit(calId, e, p.day)) })
             is Page.Edit -> EditorScreen(store, p.calId, p.event, p.day, done = { saved ->
@@ -122,7 +122,7 @@ fun CalendarApp(store: Store) {
             })
             Page.Calendars -> CalendarsScreen(store, back = ::back)
             Page.Settings -> SettingsScreen(store, settingsPages, back = ::back)
-        }
+        } }
         EuChipHost(store.chips, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -158,14 +158,14 @@ private fun MonthScreen(
     store: Store, month: YearMonth, onMonth: (YearMonth) -> Unit, selected: LocalDate, onSelect: (LocalDate) -> Unit, open: (Page) -> Unit,
 ) {
     val today = today()
-    val first = month.atDay(1); val last = month.atEndOfMonth()
-    val rows by produceState<List<Shown>?>(null, month, store.changes) { value = store.rows(first, last) }
-    val byDay = remember(rows) { Agenda.byDay(rows.orEmpty(), first, last) }
     val away = month != YearMonth.from(today)
+    var jumping by remember { mutableStateOf(false) }
+    if (jumping) MonthJump(month, YearMonth.from(today), onPick = { jumping = false; onMonth(it) }, onDismiss = { jumping = false })
     Column(Modifier.fillMaxSize()) {
         EuTopBar(
-            title = month.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()).replaceFirstChar { it.titlecase(Locale.getDefault()) } + " " + month.year,
+            title = monthWords(month),
             onBack = null,
+            onTitle = { jumping = true },
         ) {
             // the way home: back to today, there only when the month shown is another
             if (away) TextButton(onClick = { onMonth(YearMonth.from(today)); onSelect(today) }) { EuLabel("Today") }
@@ -175,8 +175,12 @@ private fun MonthScreen(
             IconButton(onClick = { open(Page.Settings) }) { Icon(EuIcons.Settings, "Settings") }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val grid: @Composable (Modifier) -> Unit = { m -> MonthGrid(store, month, onMonth, today, selected, onSelect, byDay, m) }
-            val pane: @Composable (Modifier) -> Unit = { m -> DayPane(store, selected, today, open, m) }
+            val grid: @Composable (Modifier) -> Unit = { m -> com.eumeter.look.EuEndlessPager(
+                month, index = { it.year * 12 + it.monthValue - 1 }, at = { YearMonth.of(it.floorDiv(12), it.mod(12) + 1) }, onValue = onMonth, modifier = m,
+            ) { shown -> MonthGrid(store, shown, today, selected, onSelect, addOn = { onSelect(it); open(Page.Edit(null, null, it)) }) } }
+            val pane: @Composable (Modifier) -> Unit = { m -> com.eumeter.look.EuEndlessPager(
+                selected, index = { it.toEpochDay().toInt() }, at = { LocalDate.ofEpochDay(it.toLong()) }, onValue = onSelect, modifier = m,
+            ) { shown -> DayPane(store, shown, today, open, Modifier.fillMaxSize()) } }
             // a wide window (the computer, a tablet, a phone on its side): the day beside the month
             if (maxWidth >= 720.dp) Row(Modifier.fillMaxSize()) {
                 grid(Modifier.weight(1f).fillMaxHeight())
@@ -191,31 +195,53 @@ private fun MonthScreen(
     }
 }
 
+internal fun monthWords(month: YearMonth): String =
+    month.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()).replaceFirstChar { it.titlecase(Locale.getDefault()) } + " " + month.year
+
+/** Any month in two presses: the year with its arrows, and its twelve months. Opened by the month's name. */
+@Composable
+private fun MonthJump(month: YearMonth, now: YearMonth, onPick: (YearMonth) -> Unit, onDismiss: () -> Unit) {
+    var year by remember { mutableStateOf(month.year) }
+    val c = MaterialTheme.colorScheme
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { year-- }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous year") }
+                Text(year.toString(), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                IconButton(onClick = { year++ }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next year") }
+            }
+        },
+        text = {
+            Column {
+                for (r in 0 until 4) Row(Modifier.fillMaxWidth()) {
+                    for (k in 1..3) {
+                        val m = YearMonth.of(year, r * 3 + k)
+                        TextButton(onClick = { onPick(m) }, modifier = Modifier.weight(1f)) {
+                            EuLabel(m.month.getDisplayName(TextStyle.SHORT_STANDALONE, Locale.getDefault()), color = if (m == month || m == now) c.primary else c.onSurface)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+    )
+}
+
 /**
  * The month as a page: eumeter's own month grid (ui-core time/CalendarGlance.kt `monthGrid`: always six rows, the
  * neighbouring months' days left blank, today a lit disc) with room in each day for a few of its events.
  */
 @Composable
 private fun MonthGrid(
-    store: Store, month: YearMonth, onMonth: (YearMonth) -> Unit, today: LocalDate, selected: LocalDate, onSelect: (LocalDate) -> Unit,
-    byDay: Map<LocalDate, List<Shown>>, modifier: Modifier,
+    store: Store, month: YearMonth, today: LocalDate, selected: LocalDate, onSelect: (LocalDate) -> Unit, addOn: (LocalDate) -> Unit,
 ) {
+    val first = month.atDay(1); val last = month.atEndOfMonth()
+    val rows by produceState<List<Shown>?>(null, month, store.changes) { value = store.rows(first, last) }
+    val byDay = remember(rows) { Agenda.byDay(rows.orEmpty(), first, last) }
     val weekStart = weekStartOf(store.settings.weekStart)
     val weeks = remember(month, weekStart) { com.eumeter.ui.time.monthGrid(month.year, month.monthValue - 1, calendarConst(weekStart)) }
-    var drag by remember { mutableStateOf(0f) }
-    val current by androidx.compose.runtime.rememberUpdatedState(month)
-    Column(
-        modifier.padding(horizontal = 6.dp).pointerInput(Unit) {
-            detectHorizontalDragGestures(
-                onDragStart = { drag = 0f },
-                onDragEnd = {
-                    if (drag > 48.dp.toPx()) onMonth(current.minusMonths(1)) else if (drag < -48.dp.toPx()) onMonth(current.plusMonths(1))
-                    drag = 0f
-                },
-                onDragCancel = { drag = 0f },
-            ) { change, amount -> change.consume(); drag += amount }
-        },
-    ) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
             for (i in 0 until 7) Text(
                 weekStart.plus(i.toLong()).getDisplayName(TextStyle.SHORT_STANDALONE, Locale.getDefault()),
@@ -229,20 +255,22 @@ private fun MonthGrid(
                 val n = weeks.getOrNull(w)?.getOrNull(d)
                 if (n == null) Spacer(Modifier.weight(1f)) else {
                     val date = month.atDay(n)
-                    DayCell(n, date == today, date == selected, byDay[date].orEmpty(), Modifier.weight(1f).fillMaxHeight()) { onSelect(date) }
+                    DayCell(n, date == today, date == selected, byDay[date].orEmpty(), Modifier.weight(1f).fillMaxHeight(), onHold = { addOn(date) }) { onSelect(date) }
                 }
             }
         }
     }
 }
 
+/** One press looks at the day; holding it adds an event there. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DayCell(n: Int, isToday: Boolean, isSelected: Boolean, rows: List<Shown>, modifier: Modifier, onClick: () -> Unit) {
+private fun DayCell(n: Int, isToday: Boolean, isSelected: Boolean, rows: List<Shown>, modifier: Modifier, onHold: () -> Unit, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(
         modifier.padding(1.dp).clip(RoundedCornerShape(8.dp))
             .then(if (isSelected) Modifier.border(1.dp, c.primary.copy(alpha = 0.7f), RoundedCornerShape(8.dp)) else Modifier)
-            .clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 2.dp),
+            .combinedClickable(onLongClick = onHold, onLongClickLabel = "Add an event", onClick = onClick).padding(horizontal = 2.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(22.dp).then(if (isToday) Modifier.background(c.primary, CircleShape) else Modifier), contentAlignment = Alignment.Center) {
