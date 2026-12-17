@@ -102,7 +102,16 @@ fun Timeline(s: Studio, modifier: Modifier = Modifier) {
                     Text("${p.patterns[pl.pattern]?.name ?: pl.pattern} · ${Describe.barBeat(p, pl.at)}, ${num(p.lengthOf(pl) / p.barBeats)} bars",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
+                // the ordinary things done to a block (Jim, 2026-12-17: "move around and work with and copy repeat etc.")
+                EuMouseTooltip("Play it once more straight after itself; what follows on its row moves along") { TextButton({ s.repeatPlacement(pl) }) { EuLabel("Repeat") } }
+                EuMouseTooltip("Copy it, then Paste puts it at the playhead on the chosen row") { TextButton({ s.copiedBlock = pl; s.line = "${p.patterns[pl.pattern]?.name ?: "The block"} copied: move the playhead and choose a row, then Paste" }) { EuLabel("Copy") } }
                 TextButton({ s.removePlacement(pl) }) { EuLabel("Remove from timeline", color = MaterialTheme.colorScheme.error) }
+            }
+            s.copiedBlock?.let { c ->
+                val row = s.trackId ?: c.track
+                EuMouseTooltip("${p.patterns[c.pattern]?.name ?: "The copied block"} at the playhead's bar, on ${p.track(row)?.name ?: "the chosen row"}") {
+                    TextButton({ s.pasteBlock(row, Math.floor(s.beat / p.barBeats + 1e-9) * p.barBeats) }) { EuLabel("Paste") }
+                }
             }
             s.clipChosen?.let { c ->
                 SelectionContainer {

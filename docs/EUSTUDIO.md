@@ -30,6 +30,38 @@ Installed with `./install-desktop.sh eustudio`. Not the same app as
 eumusic (`docs/EUMUSIC.md`), which controls what other apps play; eustudio is
 for making music.
 
+## Easier to use (2026-12-17)
+
+Jim, on both apps: "drawn sound but where's the drawing? back button always leaves the project instead of
+navigating … sometimes drums sometimes melody. the keyboard record yes no should be … like a record button to start,
+see it getting recorded. see the grid overall of the tracks and segments to move around and work with and copy repeat
+… desktop also is a very confusing starter, we want no music experience needed."
+
+- **Start from a feel** (`eustudio-core/Grooves.kt`, both apps): Bright and steady, Slow and warm, Laid back,
+  Driving, Dark and slow. Each makes drums, a bass line and chords that fit (the progression every songbook gives
+  for that feel), eight bars, and an empty "Your tune" track, chosen. Fixed recipes, not generated; ordinary notes.
+  "Nothing yet" / "Start empty instead" keeps the old empty piece. Desktop: the welcome screen; phone: New piece.
+- **Record is a button** (both): pressed, the piece plays from the chosen block and what is played goes into it,
+  shown in red as it lands (desktop: in the note grid; phone: a strip under the button); pressed again, it stops and
+  the notes are kept. Replaces the "Keep what I play" switch and the armed toggle (`Studio.recordKeys`,
+  `recordedSoFar`, `NoteTake.sofar`).
+- **The grid of tracks and blocks** (phone, `phone/Grid.kt`, top of Tracks): a row per track named with its kind
+  (Notes, Drums, Recordings), blocks where they play with a sketch of their notes, the playhead. Tap a block to choose
+  it, twice for its notes, hold and drag to move it (to another row only where the same kind of sound plays). Under
+  it: Notes, Repeat, Copy, Earlier, Later, Shorter, Longer, Go round this, Take off, Delete block; on an empty place:
+  Paste, New block here. Desktop's timeline gains Repeat, Copy and Paste (at the playhead, on the chosen row). Rules
+  in `Arrange.kt`: Repeat moves what follows to make room; drums never land on a notes track or back.
+- **Back goes back** (phone): pages in the order visited; only Tracks with nothing behind it leaves the piece; "Close
+  this piece" in the menu.
+- **Which track** (phone): Notes, Play and Sound start with the tracks as chips and one line saying what the chosen
+  track is (a drum kit: each row one drum; notes: higher rows higher).
+- **Drawn sound shows its drawing** (phone): adding one opens its drawing; a wave track's row shows its wave, a tap
+  opens it to draw again.
+
+Tested: `StartersTest` (every feel writes, reads back, sounds without clipping; the chords and bass; repeat; where
+blocks may go; watching a take), the desktop scene `aFeelStartsABandBlocksRepeatAndPasteAndRecordIsWatched`. The
+phone's screens are compiled only: never drawn, touched or heard. Nobody has heard the feels.
+
 ## The phone app (first pass 2026-12-09)
 
 Jim, 2026-12-09, asked whether there should be one: "eustudio phone app of

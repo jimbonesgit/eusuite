@@ -4,11 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.eumeter.common.SafeFile
+import com.eumeter.eustudio.Arrange
 import com.eumeter.eustudio.Clip
 import com.eumeter.eustudio.Describe
 import com.eumeter.eustudio.DrumInstrument
 import com.eumeter.eustudio.Engine
 import com.eumeter.eustudio.Heard
+import com.eumeter.eustudio.Grooves
 import com.eumeter.eustudio.History
 import com.eumeter.eustudio.Hum
 import com.eumeter.eustudio.Ids
@@ -178,6 +180,18 @@ class Studio(
             catch (e: Exception) { line = "Could not make ${dir.path}: ${e.message}"; return }
         }
         open(dir)
+    }
+
+    /** A new project in [dir] started from a feel (Grooves): drums, bass, chords and an empty tune to make one's own. */
+    fun createFrom(dir: File, name: String, feel: Grooves.Feel) {
+        if (!File(dir, ProjectFiles.PROJECT).exists()) {
+            try { ProjectFiles.write(dir, Grooves.project(feel, name)) }
+            catch (e: Exception) { line = "Could not make ${dir.path}: ${e.message}"; return }
+        }
+        open(dir)
+        // the empty tune is what is chosen: what is played or written goes there first
+        project?.track("tune")?.let { selectTrack(it.id); placed = project?.arrangement?.firstOrNull { p -> p.track == it.id } }
+        line = "${feel.name}: drums, bass and chords to play along with. Your tune is empty and chosen"
     }
 
     fun close() {
@@ -364,6 +378,29 @@ class Studio(
         take?.noteOff(pitch, engine.positionBeats - takeFrom)
     }
 
+    // ── recording what is played, watched as it goes ─────────────────────
+
+    /** Recording what is played now: Record pressed and the piece playing. */
+    val keysRecording: Boolean get() = armed && (playing || engine.playing)
+
+    /** Record: the piece plays from the chosen block's start, and what is played goes into that block. Pressed again: stop. */
+    fun recordKeys() {
+        if (keysRecording) { stop(); armed = false; return }
+        val p = project ?: return
+        if (pattern == null) { line = "Choose a block to record into first"; return }
+        val from = (placed?.takeIf { it.pattern == patternId } ?: p.arrangement.firstOrNull { it.pattern == patternId && it.track == trackId })?.at ?: 0.0
+        armed = true
+        if (!engine.playing) { seek(from); play() }
+        line = "Recording into ${pattern?.name}: play, then press Record again to stop"
+    }
+
+    /** What is being recorded, as it will land in the block (on the grid, inside the block's length). Empty when not recording. */
+    fun recordedSoFar(): List<Note> {
+        val tk = take ?: return emptyList()
+        val len = project?.patterns?.get(takePattern)?.length ?: return emptyList()
+        return tk.sofar(engine.positionBeats - takeFrom).map { it.copy(start = ((it.start % len) + len) % len) }
+    }
+
     /** What was played while recording goes into its pattern, on the grid. */
     private fun endTake() {
         val tk = take ?: return
@@ -503,6 +540,18 @@ class Studio(
         patternId = pat.id; placed = pl
     }
 
+    /** A new empty block of one bar on [track] at [at], chosen: an empty place on the grid of tracks made into a block. */
+    fun newPatternAt(track: String, at: Double) {
+        val p = project ?: return
+        val t = p.track(track) ?: return
+        var n = p.patterns.size + 1
+        while (p.patterns.values.any { it.name == "Pattern $n" }) n++
+        val pat = Pattern(Ids.from("pattern-$n", p.patterns.keys), "Pattern $n", p.barBeats)
+        val pl = Placement(t.id, pat.id, maxOf(0.0, at))
+        edit { it.copy(patterns = it.patterns + (pat.id to pat), arrangement = it.arrangement + pl) }
+        trackId = t.id; patternId = pat.id; placed = pl
+    }
+
     fun place(track: String, at: Double) {
         val id = patternId ?: return
         val pl = Placement(track, id, maxOf(0.0, at))
@@ -524,6 +573,48 @@ class Studio(
     }
 
     fun setLoop(range: LoopRange?) = edit { it.copy(loop = range) }
+
+    // ── blocks on the grid of tracks: move, repeat, copy and paste ───────
+
+    /** A block copied, to be put down elsewhere. */
+    var copiedBlock by mutableStateOf<Placement?>(null)
+
+    /** The block once more straight after itself (what follows on its track moves along to make room). */
+    fun repeatPlacement(pl: Placement) {
+        val p = project ?: return
+        val len = p.lengthOf(pl)
+        val again = Arrange.repeat(p, pl) ?: return
+        edit { again }
+        placed = Placement(pl.track, pl.pattern, pl.at + len, pl.length)
+        line = "${p.patterns[pl.pattern]?.name ?: "The block"} again after itself"; offerUndo = false
+    }
+
+    /** The copied block put down on [track] at [at] (a bar line); a drum block goes only where drums play, notes only where notes do. */
+    fun pasteBlock(track: String, at: Double): Boolean {
+        val p = project ?: return false
+        val c = copiedBlock ?: return false
+        val why = Arrange.whyNot(p, c, track)
+        if (why != null) { line = why; return false }
+        val pl = Placement(track, c.pattern, maxOf(0.0, at), c.length)
+        edit { it.copy(arrangement = it.arrangement + pl) }
+        placed = pl; selectTrack(track); placed = pl
+        return true
+    }
+
+    /** A block moved to [at] on [track] (another track only where the same kind of sound plays). */
+    fun moveBlock(pl: Placement, track: String, at: Double, save: Boolean) {
+        val p = project ?: return
+        val to = if (track != pl.track && Arrange.whyNot(p, pl, track) == null) track else pl.track
+        replacePlacement(pl, pl.copy(track = to, at = maxOf(0.0, at)), save)
+        if (to != trackId) { trackId = to }
+    }
+
+    /** How long the block plays on the timeline, by a bar more or less (longer repeats it, as Again does but in one block). */
+    fun stretchBlock(pl: Placement, bars: Int) {
+        val p = project ?: return
+        val len = maxOf(p.barBeats, p.lengthOf(pl) + bars * p.barBeats)
+        replacePlacement(pl, pl.copy(length = len), true)
+    }
 
     // ── several notes at once ────────────────────────────────────────────
 

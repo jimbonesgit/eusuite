@@ -154,4 +154,54 @@ class SceneTest {
             dir.parentFile.deleteRecursively()
         }
     }
+
+    /** Jim, 2026-12-17: a starter for someone with no music experience; blocks repeated, copied and pasted; Record pressed and watched. */
+    @Test fun aFeelStartsABandBlocksRepeatAndPasteAndRecordIsWatched() {
+        val home = Files.createTempDirectory("eustudio-feel").toFile()
+        val s = deskStudio(CoroutineScope(SupervisorJob() + Dispatchers.Main), quiet = true)
+        val scene = ImageComposeScene(w, h, Density(1f)) {
+            EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StudioScreen(s) } }
+        }
+        try {
+            var t = pump(scene, 0)
+            shot(scene, "feel-1-welcome", t)
+            val dir = File(home, "bright")
+            s.createFrom(dir, "Bright", com.eumeter.eustudio.Grooves.feel("bright")!!)
+            t = pump(scene, t, 30)
+            shot(scene, "feel-2-band", t)
+            val p = s.project!!
+            assertEquals(listOf("Drums", "Bass", "Chords", "Your tune"), p.tracks.map { it.name })
+            assertEquals("tune", s.trackId)
+
+            // Repeat: the tune once more after itself
+            val tune = p.arrangement.first { it.track == "tune" }
+            s.repeatPlacement(tune); t = pump(scene, t, 4)
+            assertEquals(listOf(0.0, 16.0), s.project!!.arrangement.filter { it.track == "tune" }.map { it.at }.sorted())
+            // Copy the beat: it may go where drums play, never on the bass
+            s.copiedBlock = s.project!!.arrangement.first { it.track == "drums" }
+            assertTrue(!s.pasteBlock("bass", 32.0))
+            assertTrue(s.line, s.line.contains("drum block"))
+            assertTrue(s.pasteBlock("drums", 32.0))
+            assertTrue(s.project!!.arrangement.any { it.track == "drums" && it.at == 32.0 })
+            assertEquals(s.project!!.arrangement.toSet(), ProjectFiles.read(dir).project!!.arrangement.toSet())
+
+            // RECORD: pressed, the piece plays from the tune and what is played shows before it stops; pressed again, it is kept
+            s.selectTrack("tune"); s.placed = s.project!!.arrangement.first { it.track == "tune" && it.at == 0.0 }; s.patternId = "tune"
+            s.recordKeys()
+            assertTrue(s.keysRecording)
+            val buf = FloatArray(4096)
+            s.engine.render(buf, 2048); s.noteOn(64); repeat(6) { s.engine.render(buf, 2048) }
+            t = pump(scene, t, 6)
+            assertEquals(listOf(64), s.recordedSoFar().map { it.pitch })
+            shot(scene, "feel-3-recording", t)
+            s.noteOff(64)
+            s.recordKeys(); t = pump(scene, t, 6)
+            assertTrue(!s.keysRecording)
+            assertEquals(listOf(64), s.project!!.patterns.getValue("tune").notes.map { it.pitch })
+            shot(scene, "feel-4-kept", t)
+        } finally {
+            scene.close()
+            home.deleteRecursively()
+        }
+    }
 }

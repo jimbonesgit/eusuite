@@ -154,14 +154,27 @@ private fun Shelf(s: Studio, act: MainActivity) {
 
     if (naming) {
         var name by remember { mutableStateOf("Piece ${list.size + 1}") }
+        // STARTING FROM A FEEL (Grooves): a beat, a bass and chords to play along with, for someone who knows no music
+        var feel by remember { mutableStateOf<com.eumeter.eustudio.Grooves.Feel?>(null) }
         AlertDialog(
             onDismissRequest = { naming = false },
             title = { Text("New piece") },
-            text = { EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") })
+                    Text("How should it feel? You get drums, a bass and chords to play along with, and an empty tune for your idea. Change any of it.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    com.eumeter.eustudio.Grooves.FEELS.forEach { f ->
+                        FeelRow(f.name, f.about, feel == f) { feel = if (feel == f) null else f }
+                    }
+                    FeelRow("Nothing yet", "An empty piece: a melody and a drum kit with no notes.", feel == null) { feel = null }
+                }
+            },
             confirmButton = { TextButton(onClick = {
                 val n = name.trim().ifEmpty { "Piece" }
                 naming = false
-                s.create(Library.folderFor(act.home, n), n)
+                val f = feel
+                if (f != null) s.createFrom(Library.folderFor(act.home, n), n, f) else s.create(Library.folderFor(act.home, n), n)
                 if (s.project == null) said = s.line
             }) { EuLabel("Start") } },
             dismissButton = { TextButton(onClick = { naming = false }) { EuLabel("Cancel") } },
@@ -177,6 +190,16 @@ private fun Shelf(s: Studio, act: MainActivity) {
     }
 }
 
+/** One choice of how a new piece starts: its name, one sentence, chosen or not. */
+@Composable
+private fun FeelRow(name: String, about: String, chosen: Boolean, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
+        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(name, style = MaterialTheme.typography.bodyLarge, color = if (chosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
+        Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 // ── the desk ─────────────────────────────────────────────────────────────
 
 private val PAGES = listOf("Tracks", "Notes", "Play", "Record", "Sound")
@@ -187,10 +210,15 @@ private fun Desk(s: Studio, act: MainActivity) {
     var page by rememberSaveable { mutableStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
-    BackHandler { if (page != 0) page = 0 else act.closeProject() }
+    // BACK GOES BACK (Jim, 2026-12-17: "back button always leaves the project instead of navigating"): the pages in
+    // the order they were visited; only from Tracks, with nothing behind it, does Back leave the piece
+    val trail = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
+    fun go(to: Int) { if (to != page) { trail.remove(to); trail.add(page); page = to } }
+    fun back() { when { trail.isNotEmpty() -> page = trail.removeAt(trail.lastIndex); page != 0 -> page = 0; else -> act.closeProject() } }
+    BackHandler { back() }
 
     Column(Modifier.fillMaxSize()) {
-        EuTopBar(p.name.ifBlank { s.folder?.name ?: "Piece" }, onBack = { act.closeProject() }) {
+        EuTopBar(p.name.ifBlank { s.folder?.name ?: "Piece" }, onBack = { back() }) {
             EuIconAction(Icons.AutoMirrored.Outlined.Undo, "Undo", { s.undo() }, enabled = s.canUndo)
             EuIconAction(Icons.AutoMirrored.Outlined.Redo, "Redo", { s.redo() }, enabled = s.canRedo)
             Box {
@@ -202,21 +230,22 @@ private fun Desk(s: Studio, act: MainActivity) {
                     DropdownMenuItem({ Text("Save the piece as a file…") }, { menu = false; s.folder?.let { f -> act.exportProject(f) { s.line = it } } })
                     DropdownMenuItem({ Text("Bring in a sound file…") }, { menu = false; s.importAsk() })
                     DropdownMenuItem({ Text("Look for a MIDI keyboard") }, { menu = false; s.lookForMidi(); s.line = "Looking for a MIDI keyboard on the USB socket" })
+                    DropdownMenuItem({ Text("Close this piece") }, { menu = false; act.closeProject() })
                 }
             }
         }
         Transport(s, p)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PAGES.forEachIndexed { i, name -> FilterChip(selected = page == i, onClick = { page = i }, label = { EuLabel(name) }) }
+            PAGES.forEachIndexed { i, name -> FilterChip(selected = page == i, onClick = { go(i) }, label = { EuLabel(name) }) }
         }
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             com.eumeter.look.EuPageArrive(page, page) { when (page) {
-                0 -> TracksPage(s, p) { page = 1 }
-                1 -> NotesPage(s)
-                2 -> PlayPage(s)
+                0 -> TracksPage(s, p, toNotes = { go(1) }, toSound = { go(4) })
+                1 -> Column { TrackSwitch(s, p); Box(Modifier.weight(1f)) { NotesPage(s) } }
+                2 -> Column { TrackSwitch(s, p); Box(Modifier.weight(1f)) { PlayPage(s) } }
                 3 -> RecordPage(s, act)
-                else -> SoundPage(s)
+                else -> Column { TrackSwitch(s, p); Box(Modifier.weight(1f)) { SoundPage(s) } }
             } }
         }
         Foot(s, p)
@@ -286,10 +315,11 @@ private fun PieceSettings(s: Studio, p: Project, done: () -> Unit) {
 // ── tracks ───────────────────────────────────────────────────────────────
 
 @Composable
-private fun TracksPage(s: Studio, p: Project, toNotes: () -> Unit) {
+private fun TracksPage(s: Studio, p: Project, toNotes: () -> Unit, toSound: () -> Unit) {
     var removing by remember { mutableStateOf<Track?>(null) }
-    var removingPattern by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize()) {
+        // the whole piece at a glance: every track's blocks where they play
+        item { BlockGrid(s, p, toNotes); HorizontalDivider() }
         items(p.tracks, key = { it.id }) { t ->
             val chosen = t.id == s.trackId
             Column(Modifier.fillMaxWidth().background(if (chosen) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else MaterialTheme.colorScheme.background)
@@ -314,42 +344,22 @@ private fun TracksPage(s: Studio, p: Project, toNotes: () -> Unit) {
                     Slider(t.gain.toFloat().coerceIn(0f, 1.5f), { v -> s.setTrack(t.copy(gain = r2(v.toDouble())), save = false) }, Modifier.weight(1f).padding(horizontal = 8.dp),
                         valueRange = 0f..1.5f, onValueChangeFinished = { s.commit() })
                 }
-                // what the track plays, in order: its blocks, then its recordings
-                val blocks = p.arrangement.filter { it.track == t.id }.sortedBy { it.at }
-                val clips = p.clips.filter { it.track == t.id }.sortedBy { it.at }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    blocks.forEach { pl ->
-                        val on = s.placed == pl || (s.placed == null && chosen && pl.pattern == s.patternId)
-                        FilterChip(selected = on, onClick = { s.selectTrack(t.id); s.patternId = pl.pattern; s.placed = pl },
-                            label = { EuLabel("${p.patterns[pl.pattern]?.name ?: pl.pattern} · ${Describe.barBeat(p, pl.at)}") })
+                // a drawn sound shows its drawing: a tap opens it to draw again
+                (p.instruments[t.instrument] as? com.eumeter.eustudio.WaveInstrument)?.let { w ->
+                    val tint = MaterialTheme.colorScheme.primary
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(28.dp).clickable { s.selectTrack(t.id); toSound() }) {
+                        val n = w.wave.size
+                        val path = androidx.compose.ui.graphics.Path()
+                        for (k in 0..n * 2) { val v = w.wave[k % n]; val x = size.width * k / (n * 2f); val y = size.height / 2f * (1f - v.toFloat() * 0.9f); if (k == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+                        drawPath(path, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
                     }
-                    clips.forEach { c ->
-                        FilterChip(selected = s.clipChosen == c, onClick = { s.selectTrack(t.id); s.clipChosen = if (s.clipChosen == c) null else c },
-                            label = { EuLabel("${c.file.substringAfterLast('/')} · ${Describe.barBeat(p, c.at)}") })
-                    }
-                    if (blocks.isEmpty() && clips.isEmpty()) Text("Nothing placed yet", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (chosen) {
-                    val pl = s.placed?.takeIf { it.track == t.id }
-                    val clip = s.clipChosen?.takeIf { it.track == t.id }
+                if (chosen && t.instrument.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (t.instrument.isNotEmpty()) {
-                            TextButton(onClick = toNotes, enabled = s.pattern != null) { EuLabel("Edit notes") }
-                            TextButton(onClick = { s.newPattern() }) { EuLabel("New block") }
-                            TextButton(onClick = { s.placeAtEnd(t.id) }, enabled = s.pattern != null) { EuLabel("Again") }
-                        }
-                        if (pl != null) {
-                            TextButton(onClick = { s.replacePlacement(pl, pl.copy(at = maxOf(0.0, pl.at - p.barBeats)), true) }, enabled = pl.at > 0) { EuLabel("Earlier") }
-                            TextButton(onClick = { s.replacePlacement(pl, pl.copy(at = pl.at + p.barBeats), true) }) { EuLabel("Later") }
-                            TextButton(onClick = { s.setLoop(LoopRange(pl.at, pl.at + p.lengthOf(pl))); if (!s.looping) s.toggleLoop(); s.line = "Going round ${p.patterns[pl.pattern]?.name ?: "this block"}" }) { EuLabel("Go round this") }
-                            TextButton(onClick = { s.removePlacement(pl) }) { EuLabel("Take off") }
-                            TextButton(onClick = { removingPattern = pl.pattern }) { EuLabel("Delete block…") }
-                        }
-                        if (clip != null) {
-                            TextButton(onClick = { s.replaceClip(clip, clip.copy(at = maxOf(0.0, clip.at - 1.0)), true) }, enabled = clip.at > 0) { EuLabel("Earlier") }
-                            TextButton(onClick = { s.replaceClip(clip, clip.copy(at = clip.at + 1.0), true) }) { EuLabel("Later") }
-                            TextButton(onClick = { s.removeClip(clip) }) { EuLabel("Take off") }
-                        }
+                        TextButton(onClick = toNotes, enabled = s.pattern != null) { EuLabel("Edit notes") }
+                        TextButton(onClick = toSound) { EuLabel(if (p.instruments[t.instrument] is com.eumeter.eustudio.WaveInstrument) "Draw its sound" else "Its sound") }
+                        TextButton(onClick = { s.newPattern() }) { EuLabel("New block") }
+                        TextButton(onClick = { s.placeAtEnd(t.id) }, enabled = s.pattern != null) { EuLabel("Again") }
                     }
                 }
             }
@@ -358,9 +368,9 @@ private fun TracksPage(s: Studio, p: Project, toNotes: () -> Unit) {
         item {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Add a track", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(onClick = { s.addWaveTrack() }, shape = RoundedCornerShape(50)) { EuLabel("Drawn sound") }
+                // a drawn sound is drawn: its drawing comes up at once
+                FilledTonalButton(onClick = { s.addWaveTrack(); toSound() }, shape = RoundedCornerShape(50)) { EuLabel("Drawn sound") }
                 FilledTonalButton(onClick = { s.addKitTrack() }, shape = RoundedCornerShape(50)) { EuLabel("Drum kit") }
-                if (p.loop != null) TextButton(onClick = { s.setLoop(null); s.line = "Going round the whole piece" }) { EuLabel("Go round the whole piece") }
             }
         }
     }
@@ -369,9 +379,28 @@ private fun TracksPage(s: Studio, p: Project, toNotes: () -> Unit) {
             text = "The track goes with what is placed on it. Its sound and its blocks stay in the piece, and Undo brings the track back.",
             onConfirm = { removing = null; s.removeTrack(t.id) }, onDismiss = { removing = null })
     }
-    removingPattern?.let { id ->
-        EuConfirm(title = "Delete ${p.patterns[id]?.name ?: "this block"}?", confirm = "Delete", destructive = true,
-            text = Removal.askPattern(p, id), onConfirm = { removingPattern = null; s.deletePattern(id) }, onDismiss = { removingPattern = null })
+}
+
+/**
+ * WHICH TRACK THIS PAGE WORKS ON (Jim, 2026-12-17: "tabs being like notes but then its sometimes drums sometimes
+ * melody"): the tracks as chips, the chosen one lit, and one line saying what kind of sound it is and what the page
+ * shows for it. A tap on another chip changes track without going back to Tracks.
+ */
+@Composable
+private fun TrackSwitch(s: Studio, p: Project) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            p.tracks.forEach { t -> FilterChip(selected = t.id == s.trackId, onClick = { s.selectTrack(t.id) }, label = { EuLabel(t.name) }) }
+        }
+        val t = s.track
+        val words = when (t?.let { com.eumeter.eustudio.Arrange.kindOf(p, it.id) }) {
+            null -> "Choose a track"
+            com.eumeter.eustudio.Arrange.Kind.DRUMS -> "${t.name} is a drum kit: each row of the grid is one drum, each pad one drum"
+            com.eumeter.eustudio.Arrange.Kind.NOTES -> "${t.name} plays notes: higher rows are higher notes" + (s.pattern?.let { ", block ${it.name}" } ?: "")
+            com.eumeter.eustudio.Arrange.Kind.RECORDINGS -> "${t.name} plays recordings as they are"
+        }
+        Text(words, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        HorizontalDivider(Modifier.padding(top = 4.dp))
     }
 }
 

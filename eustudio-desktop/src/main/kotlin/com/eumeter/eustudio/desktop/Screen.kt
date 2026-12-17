@@ -84,30 +84,49 @@ fun StudioScreen(s: Studio) {
     }
 }
 
-/** No project open: make one or open one. Nothing else to decide. */
+/**
+ * No project open: make one or open one. A NEW ONE STARTS FROM A FEEL (Jim, 2026-12-17: "desktop also is a very
+ * confusing starter, we want no music experience needed"): pick how it should feel and there is a band to play along
+ * with at once (Grooves: drums, bass, chords, an empty tune), or start empty as before.
+ */
 @Composable
 private fun Welcome(s: Studio) {
     var name by remember { mutableStateOf("") }
     val last = remember { s.lastFolder() }
+    fun dirFor(n: String) = File(s.home, Ids.from(n, s.home.list()?.toList().orEmpty()))
+    val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.widthIn(max = 600.dp).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("eustudio", style = MaterialTheme.typography.titleLarge)
-            Text("Make music starting from nothing: draw a sound, hum a tune, tap a beat.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.weight(1f))
-                Gap(12.dp)
-                FilledTonalButton({
-                    val n = name.trim().ifEmpty { "First idea" }
-                    s.create(File(s.home, Ids.from(n, s.home.list()?.toList().orEmpty())), n)
-                }) { EuLabel("New project") }
-            }
-            SelectionContainer { Text("It will be a folder in ${s.home.path}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text("Make music starting from nothing: no instrument and no music lessons needed.", color = colors.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (last != null) FilledTonalButton({ s.open(last) }) { EuLabel("Open ${last.name}") }
                 TextButton({ chooseFolder(s.home) { s.open(it) } }) { EuLabel("Open a project folder…") }
             }
-            if (s.line.isNotEmpty()) SelectionContainer { Text(s.line, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            HorizontalDivider()
+            Text("A new piece", style = MaterialTheme.typography.titleMedium)
+            EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (you can change it later)") }, modifier = Modifier.fillMaxWidth())
+            Text("How should it feel? Pick one and you get drums, a bass and chords playing together, and an empty tune for your own idea. Every note can be changed or thrown away.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            for (f in com.eumeter.eustudio.Grooves.FEELS) {
+                Surface(onClick = { val n = name.trim().ifEmpty { f.name }; s.createFrom(dirFor(n), n, f) }, shape = RoundedCornerShape(12.dp), color = colors.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(f.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(f.about, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ val n = name.trim().ifEmpty { "First idea" }; s.create(dirFor(n), n) }) { EuLabel("Start empty instead") }
+            }
+            SelectionContainer {
+                Text("Then: press Space to hear it. Play along on the computer's keys (A S D F G H J K are a piano) or a MIDI keyboard, hum or tap into the microphone, " +
+                    "and press the red Record button to keep what you play. On the timeline, drag blocks to move them; Repeat and Copy are beside the chosen block.",
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+            SelectionContainer { Text("Each piece is a folder in ${s.home.path}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
+            if (s.line.isNotEmpty()) SelectionContainer { Text(s.line, color = colors.error, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
@@ -155,8 +174,11 @@ private fun TopBar(s: Studio, helper: Boolean, onHelper: () -> Unit) {
             tint = MaterialTheme.colorScheme.primary) { s.togglePlay() }
         IconAct(Icons.Outlined.Repeat, if (s.looping) "Going round: on" else "Go round (the marked part, or the whole piece)",
             tint = if (s.looping) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) { s.toggleLoop() }
-        IconAct(Icons.Outlined.FiberManualRecord, if (s.armed) "What you play while the piece plays goes into the chosen pattern: on" else "Record what you play (keys or MIDI) into the chosen pattern while the piece plays",
-            tint = if (s.armed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) { s.armed = !s.armed }
+        // RECORD IS A BUTTON YOU PRESS AND WATCH (Jim, 2026-12-17): the piece plays from the chosen pattern and what is
+        // played on the keys or a MIDI keyboard goes into it, shown as it lands; pressed again, it stops
+        IconAct(Icons.Outlined.FiberManualRecord, if (s.keysRecording) "Recording: press to stop" else "Record what you play (keys or MIDI) into the chosen pattern",
+            tint = if (s.keysRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) { s.recordKeys() }
+        if (s.keysRecording) Text("Recording", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
         Gap(12.dp)
         StudioField(s, num(p.tempo), "Tempo", 84.dp) { v ->
             v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..400.0 }?.let { t -> s.edit { it.copy(tempo = t) } }
@@ -309,9 +331,16 @@ private fun RecordPanel(s: Studio, modifier: Modifier) {
             TextButton({ s.lookForMidi() }) { EuLabel("Look again") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            EuSwitch(s.armed, { s.armed = it })
+            FilledTonalButton({ s.recordKeys() }, enabled = s.pattern != null || s.keysRecording,
+                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = if (s.keysRecording) colors.error else colors.secondaryContainer)) {
+                EuLabel(if (s.keysRecording) "Stop recording" else "Record", color = if (s.keysRecording) colors.onError else colors.onSecondaryContainer)
+            }
             Gap(10.dp)
-            Text("While the piece plays, what is played goes into the chosen pattern", style = MaterialTheme.typography.bodyMedium)
+            Text(when {
+                s.keysRecording -> "Recording into ${s.pattern?.name}: play the keys or the MIDI keyboard. The notes appear in the grid above as they land."
+                s.pattern == null -> "Choose a pattern to record into."
+                else -> "Plays the piece from ${s.pattern?.name} and records what you play into it."
+            }, style = MaterialTheme.typography.bodyMedium, color = if (s.keysRecording) colors.error else colors.onSurface)
         }
     }
 }

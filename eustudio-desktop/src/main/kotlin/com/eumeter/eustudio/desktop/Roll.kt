@@ -432,6 +432,13 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                             }
                             // where the transport is inside this pattern, when it is playing one of its placements
                             Canvas(Modifier.matchParentSize()) {
+                                // what is being recorded, as it lands (Record: the notes are kept when it stops)
+                                if (s.keysRecording && s.patternId == pat.id) for (n in s.recordedSoFar()) {
+                                    val r = rows.indexOf(n.pitch)
+                                    if (r < 0) continue
+                                    drawRoundRect(colors.error.copy(alpha = 0.85f), Offset((n.start * ppb).toFloat() + 0.5f, top + r * line + 1.5f),
+                                        Size(maxOf(5 * density, (n.length * ppb).toFloat() - 1.5f), line - 3f), CornerRadius(3 * density))
+                                }
                                 val pl = (s.placed?.takeIf { it.pattern == pat.id } ?: p.arrangement.firstOrNull { it.pattern == pat.id && s.beat >= it.at && s.beat < it.at + p.lengthOf(it) })
                                 if (pl != null && s.beat >= pl.at && s.beat < pl.at + p.lengthOf(pl)) {
                                     val x = (((s.beat - pl.at) % pat.length) * ppb).toFloat()

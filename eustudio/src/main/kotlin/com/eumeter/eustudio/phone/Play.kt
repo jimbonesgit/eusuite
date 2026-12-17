@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -166,17 +168,55 @@ fun PlayPage(s: Studio) {
                 TextButton(onClick = { s.octave = (s.octave + 1).coerceAtMost(7) }, enabled = s.octave < 7) { EuLabel("Higher") }
             }
         }
-        EuSwitchRow("Keep what I play", s.armed, { s.armed = it }, Modifier.padding(horizontal = 16.dp),
-            about = if (s.pattern == null) "Choose a block on the Tracks page first." else "While the piece plays, what you play goes into ${s.pattern?.name}, on the grid's step.")
-        if (s.armed && s.pattern != null) Row(Modifier.padding(horizontal = 12.dp)) {
-            TextButton(onClick = { s.togglePlay() }) { EuLabel(if (s.playing) "Stop" else "Play and keep") }
-        }
+        RecordKeys(s)
         HorizontalDivider()
         val finger = with(androidx.compose.ui.platform.LocalDensity.current) { 46.dp.toPx() }
         if (inst is DrumInstrument) KeySurface(s, Modifier.weight(1f).fillMaxWidth().padding(8.dp), pads = true) { size -> padKeys(size, inst.pieces) }
         // the keys sit at the foot of the page, under the thumbs, no taller than a hand plays comfortably
         else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
             KeySurface(s, Modifier.fillMaxWidth().heightIn(max = 280.dp).fillMaxHeight(), pads = false) { size -> pianoKeys(size, s.octave, finger) }
+        }
+    }
+}
+
+/**
+ * RECORD WHAT IS PLAYED (Jim, 2026-12-17: "the keyboard record yes no should be … like a record button to start, see
+ * it getting recorded"): one round button. Pressed, the piece plays from the chosen block's start and what is played
+ * goes into that block; the notes appear in the strip as they are played, over the block's length, with the piece's
+ * place running across it. Pressed again (or Stop), it ends and the notes are kept on the grid's step.
+ */
+@Composable
+private fun RecordKeys(s: Studio) {
+    val pat = s.pattern
+    val on = s.keysRecording
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.FilledTonalIconButton(onClick = { s.recordKeys() }, enabled = pat != null || on, modifier = androidx.compose.ui.Modifier.size(52.dp),
+            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(containerColor = if (on) colors.error else colors.secondaryContainer)) {
+            if (on) Box(Modifier.size(16.dp).background(colors.onError, RoundedCornerShape(3.dp)))
+            else Box(Modifier.size(20.dp).background(colors.error, androidx.compose.foundation.shape.CircleShape))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(when {
+            on -> "Recording into ${pat?.name}. Press to stop"
+            pat == null -> "Choose a block on the Tracks page to record into"
+            else -> "Record into ${pat.name}"
+        }, style = MaterialTheme.typography.bodyMedium, color = if (on) colors.error else colors.onSurface)
+    }
+    if (pat != null && (on || s.armed)) {
+        // what is being recorded, as it goes, over the block's length
+        var sofar by remember { mutableStateOf(emptyList<com.eumeter.eustudio.Note>()) }
+        LaunchedEffect(on) { while (on) { androidx.compose.runtime.withFrameNanos { }; sofar = s.recordedSoFar() } }
+        val all = pat.notes + sofar
+        Canvas(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceContainerHigh)) {
+            val len = pat.length.coerceAtLeast(0.25)
+            val lo = (all.minOfOrNull { it.pitch } ?: 60) - 1; val hi = (all.maxOfOrNull { it.pitch } ?: 72) + 1
+            fun y(pitch: Int) = size.height * (1f - (pitch - lo).toFloat() / (hi - lo))
+            pat.notes.forEach { n -> drawRect(colors.onSurfaceVariant.copy(alpha = 0.5f), Offset((n.start / len * size.width).toFloat(), y(n.pitch) - 2f), Size(maxOf(2f, (n.length / len * size.width).toFloat()), 4f)) }
+            sofar.forEach { n -> drawRect(colors.error, Offset((n.start / len * size.width).toFloat(), y(n.pitch) - 2.5f), Size(maxOf(3f, (n.length / len * size.width).toFloat()), 5f)) }
+            val placedAt = s.placed?.takeIf { it.pattern == pat.id }?.at ?: 0.0
+            val x = (((s.beat - placedAt) % len + len) % len / len * size.width).toFloat()
+            if (on) drawLine(colors.error, Offset(x, 0f), Offset(x, size.height), 2f)
         }
     }
 }

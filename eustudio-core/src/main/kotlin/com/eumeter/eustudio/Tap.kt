@@ -109,6 +109,10 @@ class NoteTake {
         done += Note(d.beat, maxOf(0.01, beat - d.beat), d.pitch, d.velocity)
     }
 
+    /** What has been played so far, keys still down drawn up to [beat]: to be watched while it records. */
+    @Synchronized fun sofar(beat: Double): List<Note> =
+        done + down.map { Note(it.beat, maxOf(0.01, beat - it.beat), it.pitch, it.velocity) }
+
     /** Every note played; keys still down end at [beat]. */
     @Synchronized fun finish(beat: Double): List<Note> {
         for (d in down.toList()) noteOff(d.pitch, beat)
