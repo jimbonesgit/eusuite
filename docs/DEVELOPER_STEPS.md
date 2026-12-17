@@ -1,7 +1,89 @@
-# Longer jobs: build, publish, refresh
+# Developer steps: keys, publishing, builds
 
-Split out of [FOR_JIM.md](FOR_JIM.md) on 2026-12-17; the sections keep their old numbers. None is needed to use the
-apps. Moving from your old programs is in [the transition](TRANSITION.md).
+Last updated 2026-12-17. What only the owner of eusuite's accounts and source can do. Moving from old programs is in
+[the transition](TRANSITION.md), questions and news are in [the decisions](FOR_JIM_DECISIONS.md) and
+[the updates](FOR_JIM_UPDATES.md). Sections 2 to 3b keep the numbers other documents use.
+
+| Section | |
+|---|---|
+| [1. Keys and registrations](#1-keys-and-registrations) | Every key in one place: which are in, which something waits for |
+| [2. Publish the eumaps maps](#2-publish-the-eumaps-maps-and-timetables-about-15-minutes-once-then-2-minutes-per-refresh) | No key, only the jimbonesgit sign-in. Until it is done, no phone finds a city |
+| [3. Build eumail](#3-build-eumail-and-try-it-about-3060-minutes-mostly-waiting), [3b. Build euoffice](#3b-build-euoffice-and-try-it-hours-of-waiting-start-it-before-bed) | Only to rebuild |
+| [6. After each round](#6-after-each-round) | Installing |
+
+## 1. Keys and registrations
+
+**Where a key may be:** in the place named here, and in eusafe as a note. Never in a chat, a document or anything git
+keeps. Public accounts are `jimbonesgit`, never `the private account`.
+
+### Waiting, best value first
+
+| | Key | What it opens | Cost | Time | Goes into |
+|---|---|---|---|---|---|
+| K1 | Film catalogue (Movie of the Night) | eutube: Netflix, Disney+ and the others in its search | Free, no card, 1,000 searches a month | 5 min | eutube's settings, on each device |
+| K2 | Google sign-in for eumail | eumail on the phone: "Sign in with Google" instead of an app password | Free | 20 min | `eumail/android/oauth-clients.properties` |
+| K3 | Telegram `api_id` and `api_hash` | eumessages: Telegram, which can then be built | Free | 5 min | Keep both in eusafe until it is built |
+| K4 | Google Places | eumaps: Google's ratings, hours and closures | A card is required; held inside the free allowance | about an hour | A Cloudflare Worker's secret, never the app |
+| K5 | Microsoft sign-in for eumail | eumail on the phone: Outlook and work accounts | Free | 20 min | The same file as K2 |
+
+**K1. Film catalogue**
+1. Make an account at `developers.movieofthenight.com` and copy the key.
+2. The same key works on every device:
+   - Phone: eutube › Settings › Films and series › Your key.
+   - TV or projector: Settings › Search › Films and series.
+   - Computer: move the mouse in eutube › Films and series › Settings.
+3. Tick your services and check the country on each.
+4. Every device draws on the same 1,000 a month. A search repeated within the hour on one device is not counted again.
+
+**K2. Google sign-in for eumail.** First say yes to [decision M3](FOR_JIM_DECISIONS.md).
+1. console.cloud.google.com, signed in as jimbonesgit › new project "eumail".
+2. Google Auth Platform › Get started. Try **Personal**; if it refuses Gmail's scope, **External**.
+3. Data access › Add scope `https://mail.google.com/`.
+4. If External: Audience › **Publish app**. Left in "Testing", every sign-in ends after 7 days.
+5. Clients › Create client › **iOS**, bundle ID `com.eumeter.eumail`. Copy the client ID, `NNN-xxx.apps.googleusercontent.com`.
+6. In `eumail/android/oauth-clients.properties`:
+
+       google.client_id=NNN-xxx.apps.googleusercontent.com
+       google.redirect_uri=com.googleusercontent.apps.NNN-xxx:/oauth2redirect
+
+7. Rebuild (section 3). It prints "OAuth sign-in through eumail's own clients: google".
+
+Why an iOS client, and what Google may object to: `docs/EUMAIL.md`.
+
+**K3. Telegram**
+1. Sign in at https://my.telegram.org with your phone number › API development tools › any name, for example "eumessages".
+2. Put the `api_id` and `api_hash` in eusafe and tell me they exist, not what they are. I will build Telegram to read
+   them from a file git does not keep.
+
+**K4. Google Places for eumaps.** Only if ratings are worth a card and a small server; eumaps works without.
+The steps are in `eumaps/docs/HOSTING.md` §7.2 (Google) and §7.3 (Cloudflare, which also wants a free account). The
+Worker's own caps keep it under the free allowance.
+
+**K5. Microsoft for eumail.** Only with an Outlook, Hotmail or work account. The steps are in `docs/EUMAIL.md`,
+"Jim's checklist — Microsoft".
+
+### Not worth getting yet
+
+- **Live times for cities that want a key** (Sydney, Melbourne, Stockholm, Zürich, Dublin, Chicago, New York and others).
+  The key would be published with the maps for anyone to read. They need a small server of ours that is not built. The
+  first batch in section 2 needs no key.
+- **Timetables of Sydney and Stockholm:** `TFNSW_KEY` and `TRAFIKLAB_STATIC_KEY`, one `NAME=value` per line in
+  `eumaps/bake/feeds/keys.env`. Used only on this computer, to download them.
+- **eumaps learning new food words:** `ANTHROPIC_API_KEY` on the same Worker as K4. Paid by use; off.
+
+### Already in place on this computer
+
+| Key | For | File |
+|---|---|---|
+| Google sign-in for eusync | Google Drive from the computer | `eusync-desktop/src/main/resources/drive-client.properties` |
+| Google Picker | Joining a shared room on Drive | `drive-picker.properties` |
+
+Both are filled in; whether Google still accepts them was not checked. Git keeps neither, so a new computer needs them
+copied over.
+
+### Needs no key
+
+The map itself, euweather, translation in eubrowser and eumail, eureferences, Signal and WhatsApp (they link from your phone).
 
 ## 2. Publish the eumaps maps and timetables (about 15 minutes once, then 2 minutes per refresh)
 
@@ -116,9 +198,7 @@ Leipzig would have to be re-baked from gtfs.de. Its size is not published. Befor
 6. A city whose timetable runs out needs re-baking. Run the same command with `--refresh`, then
    publish again.
 
-Keys, if you ever need one for a download (Stockholm, Sydney): put them in
-`eumaps/bake/feeds/keys.env` (one `NAME=value` per line; git ignores the file) or in the
-environment. The catalogue row names the variable.
+Keys for a download (Stockholm, Sydney): [section 1](#1-keys-and-registrations).
 
 **The food layer is the default now.** With "Food layer address" empty in Settings,
 the app uses the layer it carries or the one at
@@ -254,19 +334,6 @@ communicate with Zotero". Start euoffice, open a text document: a Zotero
 menu should appear in the References tab, showing your library, with no
 API key set. (In every euoffice before 16 December this could not work; it
 needs the new one.) The styles Zotero has on this computer work with no internet; the full list of styles needs it.
-
-## 4. Link Signal to eumessages
-
-Moved: step 6 of [the transition](TRANSITION.md#6-signal-and-whatsapp--eumessages).
-
-## 5. Only when you want them
-
-- **Telegram in eumessages:** register an app at https://my.telegram.org
-  (API development tools; any name, e.g. "eumessages"). It gives an
-  `api_id` and `api_hash`. Send me those and I'll build Telegram.
-- **Google ratings and hours in eumaps:** `eumaps/docs/HOSTING.md` §7 has
-  the step-by-step list. It needs a Google Cloud project with billing, so
-  it waits until you decide it's worth it.
 
 ## 6. After each round
 

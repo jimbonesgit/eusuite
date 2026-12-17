@@ -1,5 +1,6 @@
-/* eutube on the computer: the helper inside YouTube's television page. Two things: the advertising the page is told of
-   is taken out of what it is told, and marked parts of a video are skipped (SponsorBlock; asked through the parent). */
+/* eutube on the computer: the helper inside YouTube's television page: the advertising the page is told of
+   is taken out of what it is told, and marked parts of a video are skipped (SponsorBlock; asked through the parent).
+   It also hears what is searched for, so films and series can be looked up beside it. */
 
 /* Runs as the page's own script, before any of the page's. The page learns of advertising only from the answers it
    reads, so what names it is dropped as they are read. Nothing else in an answer is touched. */
@@ -18,18 +19,30 @@ const IN_PAGE = `(() => {
   const parse = JSON.parse, json = Response.prototype.json, text = Response.prototype.text;
   JSON.parse = function (s, r) { const o = parse.call(this, s, r); return about(s) ? clean(o, 0) : o; };
   Response.prototype.json = function () { return text.call(this).then(s => JSON.parse(s)); };
-  for (const f of [JSON.parse, Response.prototype.json]) f.toString = () => "function () { [native code] }";
+  // a question to YouTube's search carries the words and the page's context; its next pages carry a continuation instead
+  const write = JSON.stringify;
+  JSON.stringify = function (o, r, s) {
+    try { if (o && typeof o === "object" && typeof o.query === "string" && o.context && typeof o.context === "object" && !o.continuation) tell(o.query); } catch (e) {}
+    return write.apply(this, arguments);
+  };
+  for (const f of [JSON.parse, JSON.stringify, Response.prototype.json]) f.toString = () => "function () { [native code] }";
 })();`;
 
 export class EutubeTvChild extends JSWindowActorChild {
   #video = null; #id = null; #parts = []; #let = new Set(); #mine = false;
 
+  receiveMessage({ name }) { if (name === "pause") for (const v of this.document.querySelectorAll("video")) v.pause(); }
+
   handleEvent(e) {
     const w = this.contentWindow; if (!w || w !== w.top) return;
     if (e.type === "DOMWindowCreated") {
-      try { Cu.evalInSandbox(IN_PAGE, new Cu.Sandbox(w, { sandboxPrototype: w, sameZoneAs: w, wantXrays: false })); } catch (x) { console.error("eutube: advertising could not be taken out", x); }
+      try {
+        const own = new Cu.Sandbox(w, { sandboxPrototype: w, sameZoneAs: w, wantXrays: false });
+        Cu.exportFunction(words => { try { this.sendAsyncMessage("searched", String(words).trim()); } catch (x) {} }, own, { defineAs: "tell" });
+        Cu.evalInSandbox(IN_PAGE, own);
+      } catch (x) { console.error("eutube: advertising could not be taken out", x); }
       // media events do not bubble: caught on the way down
-      for (const t of ["timeupdate", "seeking", "loadedmetadata"]) w.addEventListener(t, this, { capture: true, mozSystemGroup: true });
+      for (const t of ["timeupdate", "seeking", "loadedmetadata", "play"]) w.addEventListener(t, this, { capture: true, mozSystemGroup: true });
       return;
     }
     if (e.target?.localName !== "video") return;
@@ -39,6 +52,7 @@ export class EutubeTvChild extends JSWindowActorChild {
       this.#id = id; this.#parts = []; this.#let.clear();
       if (id) this.sendQuery("marked", id).then(p => { if (this.#id === id) this.#parts = p ?? []; }, () => {});
     }
+    if (e.type === "play") { if (id) this.sendAsyncMessage("watching"); return; }
     const t = this.#video.currentTime;
     if (e.type === "seeking") {
       // going back into a part is wanting to see it

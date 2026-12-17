@@ -640,5 +640,5 @@ What it is, and what is not proven: `eutube/docs/remote.md` §20.
 
 ## Films and series (2026-12-17)
 
-Netflix, Disney+ and every other service the catalogue knows, in eutube's own search on the phone and the TV; a title opens
-in the service's app. Built, never run on a device: `eutube/docs/films.md`.
+Netflix, Disney+ and every other service the catalogue knows, in eutube's own search on the phone, the TV and the computer; a
+title opens in the service's app (on the computer, its own page). Built, never run on a device: `eutube/docs/films.md`.

@@ -4,7 +4,7 @@ Jim, 2026-12-17: "disney/netflix search and play in app. searching catalogs and 
 app itself is brilliant … especially if can work both mobile and tv versions … catalogs should ideally be updated regularly
 or on load". Nothing plays in eutube: a title opens in the service's own app.
 
-**State: built for the phone and the TV, tests pass. Never run on a device, and the catalogue never asked live** (it needs a
+**State: built for the phone, the TV and the computer, tests pass. Never run on a device, and the catalogue never asked live** (it needs a
 key). The reading was checked on the catalogue's own published example answers.
 
 ## What the person sees
@@ -14,6 +14,25 @@ key). The reading was checked on the catalogue's own published example answers.
 - Set up once on each device: phone, Settings › Films and series; TV, the search's own settings or Settings › Search ›
   Films and series. A free key, the services they have, the country (the device's own unless changed).
 - The list of services is the catalogue's own for that country, so it is every service it knows (35 in the US), not two.
+
+- On the computer (Jim, 2026-12-17: "eutube computer should absolutely have the feature too, not just show youtube"): a strip
+  over the foot of the screen, below.
+
+## On the computer
+
+`desktop/layer/EutubeFilms.sys.mjs` (the rules of `Films.kt` in JavaScript, the settings, the asking) and
+`EutubeFilmStrip.sys.mjs` (what is drawn), joined in `EutubeTv.sys.mjs`.
+
+- **The words searched** are heard in YouTube's page as it writes its question to its own search (a `query` beside a
+  `context`), and looked up once they have rested 1.5 seconds. That shape is read from how YouTube's other pages ask, not seen
+  on the TV page. If it differs, the strip does not rise by itself, and its own search (the bar, or Ctrl+F) still works.
+- **A title opens on the service's own web page**, in eutube's window, in front of YouTube's: Linux has no Netflix or Disney+
+  app. That page is told this is an ordinary Firefox, not a television. YouTube's video is paused; one started from a phone
+  closes the service's page and comes forward. "Open in my browser" hands the page to the person's default browser.
+- **Protected video** (`media.eme.enabled`) is switched on, in eutube's profile only, when the first title is opened. The engine
+  then fetches Widevine as Firefox does, so the first film may take a moment to start.
+- The key, country and services are in eutube's profile on the computer. Pictures are decoded in a process of their own.
+- Checked by `desktop/tests/tv_screen_test.py` with a made-up YouTube, catalogue and service. `--pictures FOLDER` keeps how it looks.
 
 ## The catalogue
 
@@ -44,11 +63,11 @@ Wikidata (identifiers, but not what is on a service in a country now).
 
 1. Netflix on a TV: the title is asked with "source=30", as Home Assistant's documentation says it must be.
 2. Disney+: no one has documented how its app takes a title. If it only opens, the address wants changing in `FilmDoors`.
-3. A projector without Google's certification often has no Netflix app that plays. eutube cannot change that.
+3. The computer: whether Netflix, Disney+ and the others play in this engine, and at what quality.
+4. A projector without Google's certification often has no Netflix app that plays. eutube cannot change that.
 
 ## Not built
 
 - From the phone, opening a film on the TV ("Play on TV"). It needs a new word in our own carrier, which is a security
   decision (`eutube/CLAUDE.md`).
-- The computer's TV screen (`remote.md` §20): its search is YouTube's own page.
 - Typing the key on a TV once; the Google TV app on a phone can paste it there.

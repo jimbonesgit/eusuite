@@ -5,7 +5,7 @@
 #
 #   build.sh     lay, build engine + app, package → euoffice/desktop/out/euoffice_<version>_amd64.deb
 #
-# THE COST (docs/FOR_JIM_JOBS.md): the first run builds Collabora's LibreOffice
+# THE COST (docs/DEVELOPER_STEPS.md): the first run builds Collabora's LibreOffice
 # engine for Linux — hours (roughly 2–3 h on this 8-core machine; not
 # measured) and roughly 20–30 GB (symbols off; on, it is about twice that).
 # Later runs rebuild only what changed.

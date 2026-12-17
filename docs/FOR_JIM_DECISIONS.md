@@ -9,8 +9,9 @@ you say nothing, the answer named is the one in force.
 | What it holds up | The decision |
 |---|---|
 | Google sign-in in eumail on the phone | M3: register eumail with Google (about 20 minutes), or keep app passwords |
-| Telegram in eumessages | Register an app for an `api_id` ([jobs, section 5](FOR_JIM_JOBS.md#5-only-when-you-want-them)) |
+| Telegram in eumessages | Register an app for an `api_id` ([developer steps, K3](DEVELOPER_STEPS.md#1-keys-and-registrations)) |
 | eusafe's window inside other apps | Just below |
+| Opening a film on the TV from the phone | U9 |
 | Passkeys on the computer | B14, number 1 |
 | Every Kindle book's highlights at once | eubooks B3 |
 | Anyone else using the layer apps | F5: published builds |
@@ -206,6 +207,7 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | U6 | May a phone open the TV interface from a setting (phone plugged into a television)? | No setting. |
 | U7 | The mark also in the corner of SmartTube's home screen? SmartTube's donation addresses in About? Keep "Enable voice search" (it installs SmartTube's bridge app)? | Corner empty; About as it is; voice search kept. |
 | U8 | How it is given out, and under which key. | Not given out. |
+| U9 | May the linked phone tell the TV to open a film (a service's name and a title's number, nothing else)? It widens what the TV accepts. | Not built: open it on the TV itself. |
 
 ### eustudio (`docs/EUSTUDIO.md`)
 

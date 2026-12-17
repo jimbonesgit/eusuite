@@ -704,7 +704,7 @@ is there and our layer does not break it.
 
 **Before the first builds (once):**
 
-1. Build packages: the list in `docs/FOR_JIM_JOBS.md` §3b, **plus the engine's
+1. Build packages: the list in `docs/DEVELOPER_STEPS.md` §3b, **plus the engine's
    own**: enable "Source code" in Software & Updates, then
    `sudo apt build-dep libreoffice` (it brings the JDK, gettext and the rest
    the engine's configure asks for; none of bison/flex/gperf/nasm/libtool/npm

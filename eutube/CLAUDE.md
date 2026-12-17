@@ -72,7 +72,7 @@ away is Jim's call.
   endorsed or blocked, and no code is written for a particular site, but
   for films and series (Jim, 2026-12-17, docs/films.md): the catalogue's
   own list of services, none ticked until the person ticks it, opened in
-  their own apps and never played here
+  their own apps (on the computer, on their own pages) and never played by eutube
   (Jim, 2026-12-04: "not endorsing or prohibiting any use just opening up
   its possibility space"). Links open in the person's own browser; no app
   is named, the family's included.
@@ -127,14 +127,14 @@ uses); `32.80s` style tags are its stable line.
 | `android/layer/common/…/com/eumeter/eutube/carrier/` | **Our own carrier's rules** (crypto, vocabulary, both ends' conversation, sockets): pure Kotlin and JDK, laid into SmartTube's `common` module so both ends can use it, tested from `eutubephone/src/test/…/carrier/`. Self-contained on purpose: it imports nothing of SmartTube's or of the phone module's. |
 | `android/banner/`, `android/make_banner.py` | The TV banner, the mark with the name beside it (two sizes), and the script that drew them (run by hand; the mark from `art/mark-T7.xml`, the word in Noto Sans, `#E4DACD` on `#0D0A08`). |
 | `android/icon/`, `android/make_icon.py` | The launcher icon and the TV-channel picture as PNGs, and the script that drew them from `art/mark-T7.xml` with `scripts/family_icons.py` (run by hand). `apply.py` lays them over SmartTube's, and lays the vector itself as the adaptive icon's foreground. |
-| `desktop/` | **eutube on a computer's screen** (2026-12-17, docs/remote.md §20): YouTube's TV page in eubrowser's engine on a profile of its own, without adverts, marked parts skipped, found by phones like any TV. `install.sh` is called by `./install-desktop.sh`. Checked by `desktop/tests/tv_screen_test.py` (closed network; about a minute). |
+| `desktop/` | **eutube on a computer's screen** (2026-12-17, docs/remote.md §20): YouTube's TV page in eubrowser's engine on a profile of its own, without adverts, marked parts skipped, found by phones like any TV, with films and series from other services (docs/films.md). `install.sh` is called by `./install-desktop.sh`. Checked by `desktop/tests/tv_screen_test.py` (closed network; about a minute). |
 | `art/` | `mark-T7.xml`: **the mark** (Jim, 2026-12-04), read by the build. The rest is the candidate round it was chosen from (`candidates.py`, T1 to T8), not part of the build. |
 | `android/build.sh` | Lays the layer, runs the phone interface's JVM tests, and builds a debug APK of SmartTube's F-Droid flavour with SmartTube's own Gradle wrapper → `android/out/eutube-<abi>.apk` (not in git). `EUTUBE_PHONE=0` builds without the phone interface (SmartTube's TV app with the rest of the layer). **Takes the machine-wide build lock itself** (scripts/gb: one build at a time, no daemon, two workers). |
 | `docs/layer.md` | What the layer changes and why, edit by edit; what is not done. |
 | `docs/phone.md` | The phone interface: what SmartTube gives free of leanback and what is welded to TV, the architecture, what stage 1 built, the stages to come, the risks. §4d: why Home was empty on the first real run, sign-in, and what a blank place says. |
 | `docs/home-grid.md` | The plan for the home grid, naming SmartTube's classes that draw home today (TV: not built). Last section: the phone's home is arrangeable (built). |
 | `docs/remote.md` | One device controlling another: SmartTube's receiver (class by class), the phone as the TV's remote over YouTube's lounge (never run), **our own carrier** on the local network (§8: what makes it safe, the crypto, the threat model), the link in the background, **the first TV + phone test** (§10), what is not built, the defaults Jim may change; round 6 (§17 to §19): TVs found on the Wi-Fi with no setup (DIAL), the "Play on TV" screen made plain, the permission question, what Jim is to decide. |
-| `docs/films.md` | Films and series from the services the person has (Netflix, Disney+ …) in the one search, phone and TV: the catalogue, what is sent, how a title opens in its app, what no device has shown yet. |
+| `docs/films.md` | Films and series from the services the person has (Netflix, Disney+ …) in the one search, phone, TV and computer: the catalogue, what is sent, how a title opens in its app, what no device has shown yet. |
 | `docs/sources.md` | Past YouTube: the person's own sources (feeds and pages), what stage 1 built, what it does not do, the stages; §7: pages inside eutube, undo, our settings as a file. |
 
 ## Updating to a new SmartTube release

@@ -3,11 +3,19 @@
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitFor(what, cond, ms = 20000) { const until = Date.now() + ms; while (Date.now() < until) { try { const v = await cond(); if (v) return v; } catch (e) {} await sleep(80); } throw new Error("timed out: " + what); }
+/** With EUTUBE_TV_PICTURES set (the test's --pictures FOLDER), the window as it is drawn, kept there as name.png. */
+async function picture(win, name) {
+  const to = Services.env.get("EUTUBE_TV_PICTURES"); if (!to) return;
+  await sleep(400);
+  const map = await win.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "black"), c = new win.OffscreenCanvas(map.width, map.height);
+  c.getContext("2d").drawImage(map, 0, 0);
+  await IOUtils.write(PathUtils.join(to, name + ".png"), new Uint8Array(await (await c.convertToBlob()).arrayBuffer()));
+}
 export function start(path) {
   Services.obs.addObserver(function once(win) {
     Services.obs.removeObserver(once, "browser-delayed-startup-finished");
     const r = {};
-    run(win, r).catch(e => { r.error = String(e) + "\n" + (e.stack || ""); }).then(async () => { await IOUtils.writeJSON(path, r); Services.startup.quit(Ci.nsIAppStartup.eForceQuit); });
+    run(win, r).catch(e => { r.error = String(e) + "\n" + (e.stack || ""); r.strip = win.document.getElementById("eutube-films")?.textContent.slice(0, 600); }).then(async () => { await IOUtils.writeJSON(path, r); Services.startup.quit(Ci.nsIAppStartup.eForceQuit); });
   }, "browser-delayed-startup-finished");
 }
 async function run(win, r) {
@@ -37,7 +45,37 @@ async function run(win, r) {
   r.said = await waitFor("it is said", () => bar.hasAttribute("said") && /^Skipped/.test(bar.textContent) && bar.querySelector(".words").textContent);
   const move = (x, y) => win.synthesizeMouseEvent("mousemove", x, y, {}, {});
   move(50, 300); move(80, 320); await sleep(300);
-  r.bar = [bar.hasAttribute("open"), [...bar.querySelectorAll("button")].map(x => x.textContent), bar.querySelector(".words").textContent];
+  r.bar = [bar.hasAttribute("open"), [...bar.querySelectorAll("button:not([hidden])")].map(x => x.textContent), bar.querySelector(".words").textContent];
   const rect = bar.getBoundingClientRect(); r.fits = rect.left >= 0 && rect.right <= win.innerWidth;
   await sleep(3600); r.away = bar.hasAttribute("open");
+
+  // films and series
+  const f = r.films = {}, d = win.document, strip = d.getElementById("eutube-films"), $ = s => strip.querySelector(s), $$ = s => [...strip.querySelectorAll(s)];
+  const press = label => { const x = [...strip.querySelectorAll("button"), ...bar.querySelectorAll("button:not([hidden])")].find(x => x.textContent === label); if (!x) throw new Error("no button " + label); x.click(); };
+  const at = h => b.fixupAndLoadURIString(b.currentURI.spec.split("#")[0] + h, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+  const second = () => $$(".card button").find(x => /river too/.test(x.textContent)), shown = () => win.gBrowser.selectedBrowser;
+  Services.prefs.setStringPref("eutube.films.country", "fr");
+  press("Films and series"); await sleep(100); f.first = !strip.hidden && !!$("input[type=password]");
+  $("input[type=password]").value = " bad "; press("Keep key"); f.refused = await waitFor("a refused key", () => $$("p").map(p => p.textContent).find(t => /accept/.test(t)));
+  $("input[type=password]").value = "good-key"; press("Keep key"); await waitFor("the services", () => $$("label input").length === 2);
+  f.services = $$("label").filter(l => l.querySelector("input")).map(l => l.textContent); for (const x of $$("label input")) x.click();
+  await picture(win, "settings");
+  press("Done"); $("input[type=search]").value = "a lamp"; press("Search"); await waitFor("cards", () => $$(".card").length);
+  f.cards = $$(".card").map(c => [c.querySelector(".name").textContent, c.querySelector(".line").textContent]);
+  f.picture = await waitFor("a picture", () => $("img").naturalWidth > 0);
+  $(".card button").click(); f.where = $$(".where:not([hidden]) button").map(x => x.textContent);
+  await picture(win, "films"); press("Close"); b.focus();
+  at("#/find/river"); await waitFor("the strip by itself", () => !strip.hidden, 8000); f.auto = true; f.stole = strip.contains(d.activeElement);
+  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor); tip.beginInputTransactionForTests(win);
+  const tab = new win.KeyboardEvent("", { key: "Tab", code: "Tab", keyCode: 9 }); tip.keydown(tab); tip.keyup(tab); await sleep(300);
+  f.tab = d.activeElement.querySelector?.(".name")?.textContent ?? d.activeElement.localName;
+  at("#/home"); await waitFor("the strip gone", () => strip.hidden, 8000); f.gone = true;
+  at("#/find/river"); await waitFor("the strip again", () => !strip.hidden, 8000);
+  const before = b.currentURI.spec; second().click();
+  f.service = await waitFor("the service's page", () => /^service \[/.test(shown().contentTitle) && shown().contentTitle);
+  move(50, 300); move(90, 330); await sleep(200); f.bar2 = [...bar.querySelectorAll("button:not([hidden])")].map(x => x.textContent);
+  await picture(win, "service"); press("Back to YouTube"); f.back = [win.gBrowser.tabs.length, shown() === b && b.currentURI.spec === before];
+  at("#/home"); at("#/find/river"); await waitFor("the strip once more", () => !strip.hidden, 8000);
+  second().click(); await waitFor("the service again", () => /^service \[/.test(shown().contentTitle));
+  at("#/play"); f.forward = await waitFor("the video in front", () => shown() === b && win.gBrowser.tabs.length, 12000);
 }

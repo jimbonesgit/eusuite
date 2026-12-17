@@ -1,25 +1,38 @@
 #!/usr/bin/env python3
 """eutube on the computer, in a real headless copy of the engine, against a STAND-IN television page, a stand-in
-SponsorBlock and a stand-in phone, all on this computer. YouTube is never asked anything, so this says nothing about
+SponsorBlock, a stand-in film catalogue and service, and a stand-in phone, all on this computer. YouTube is never asked anything, so this says nothing about
 how YouTube's own page takes a pairing code or which names it gives its television page to.
 
-    scripts/eu-run eutubetest -- python3 eutube/desktop/tests/tv_screen_test.py [--keep]
+    scripts/eu-run eutubetest -- python3 eutube/desktop/tests/tv_screen_test.py [--keep] [--pictures FOLDER]
 """
-import http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading, urllib.parse as U, urllib.request, wave
+import base64, http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading, urllib.parse as U, urllib.request, wave
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.join(HERE, "..", "..", ".."); LAYER = os.path.join(HERE, "..", "layer"); EUB = os.path.join(REPO, "eubrowser", "desktop", "layer")
-ENGINE = os.path.expanduser("~/.local/share/eubrowser/firefox"); ASKED, PHONE = [], {}
+ENGINE = os.path.expanduser("~/.local/share/eubrowser/firefox"); ASKED, PHONE, KEYS = [], {}, set()
 
 PAGE = r"""<!doctype html><title>tv</title><script>
 document.title = "tv " + navigator.userAgent.includes("TV");
-fetch("/answer").then(r => r.json()).then(a => fetch("/answer").then(r => r.text()).then(t => { const b = JSON.parse(t);
-  document.title = "tv read " + JSON.stringify([a, b]); if (location.hash.startsWith("#/watch")) play(); }));
+setTimeout(() => fetch("/answer").then(r => r.json()).then(a => fetch("/answer").then(r => r.text()).then(t => { const b = JSON.parse(t);
+  document.title = "tv read " + JSON.stringify([a, b]); if (location.hash.startsWith("#/watch")) play(); })), 600);
+function seek(q) { location.hash = "#/search"; for (let i = 1; i <= q.length; i++) fetch("/youtubei/v1/search", { method: "POST", body: JSON.stringify({ context: { client: {} }, query: q.slice(0, i) }) }); }
+addEventListener("hashchange", () => { if (location.hash.startsWith("#/find/")) seek(decodeURIComponent(location.hash.slice(7))); if (location.hash === "#/play") { location.hash = "#/watch?v=abcdefghijk"; play(); } });
+addEventListener("keydown", e => { document.title = "tv key " + e.key; });
 function play() { const c = document.createElement("canvas"), v = document.createElement("video"); document.body.append(v); v.muted = true; v.src = "/clip"; v.play();
   let was = 0; v.ontimeupdate = () => { if (v.currentTime - was > 2) document.title = "at " + v.currentTime.toFixed(1) + " from " + was.toFixed(1); was = v.currentTime; }; }
 </script><body>"""
 ANSWER = {"videoDetails": {"title": "kept"}, "adPlacements": [1], "playerAds": [2], "rows": [{"videoRenderer": 1}, {"adSlotRenderer": {"x": 1}}, {"shelf": {"items": [{"tileRenderer": 2}, {"adSlotRenderer": 3}]}}]}
 
+SERVICE = r"""<!doctype html><title>service</title><script>document.title = "service " + JSON.stringify([navigator.userAgent, location.pathname]);</script>"""
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+def catalogue(u, me):
+    def on(s, n, t, link): return {"service": {"id": s, "name": n}, "type": t, "link": link}
+    if "/countries/" in u.path: return {"services": [{"id": "netflix", "name": "Netflix", "streamingOptionTypes": {"subscription": True}}, {"id": "shop", "name": "Shop", "streamingOptionTypes": {"buy": True}}, {"id": "disney", "name": "Disney+", "streamingOptionTypes": {"subscription": True}}]}
+    q = U.parse_qs(u.query)["title"][0]; n, d = on("netflix", "Netflix", "subscription", me + "/title/1"), on("disney", "Disney+", "subscription", me + "/title/2")
+    return [{"id": i, "title": t, "showType": k, y: 2022, "imageSet": {"horizontalPoster": {"w480": me + "/p.png"}}, "streamingOptions": {"fr": o}} for i, t, k, y, o in
+            [("1", q + " too", "movie", "releaseYear", [n]), ("2", q, "series", "firstAirYear", [n, n, d]), ("3", "bought", "movie", "releaseYear", [on("netflix", "Netflix", "buy", me + "/title/3")]), ("4", "unsafe", "movie", "releaseYear", [on("netflix", "Netflix", "free", "javascript:alert(1)")])]]
+
 class Web(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
     def do_GET(self):
         u = U.urlsplit(self.path); ASKED.append(self.path); kind, body = "text/html", PAGE.encode()
         if u.path == "/answer": kind, body = "application/json", json.dumps(ANSWER).encode()
@@ -31,6 +44,12 @@ class Web(http.server.BaseHTTPRequestHandler):
         elif u.path.startswith("/api/skipSegments/"):
             kind, body = "application/json", json.dumps([{"videoID": "zzzzzzzzzzz", "segments": [{"segment": [0, 9], "category": "sponsor", "actionType": "skip"}]},
                 {"videoID": "abcdefghijk", "segments": [{"segment": [1.0, 7.0], "category": "sponsor", "actionType": "skip"}]}]).encode()
+        elif u.path.startswith("/films/"):
+            KEYS.add(self.headers.get("X-API-Key")); bad = self.headers.get("X-API-Key") != "good-key"
+            data = json.dumps({} if bad else catalogue(u, "http://" + self.headers["Host"])).encode(); self.send_response(401 if bad else 200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
+        elif u.path == "/p.png": kind, body = "image/png", PNG
+        elif u.path.startswith("/title/"):
+            self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Cross-Origin-Opener-Policy", "same-origin"); self.send_header("Content-Length", str(len(SERVICE))); self.end_headers(); ASKED.append("UA " + self.headers["User-Agent"]); self.wfile.write(SERVICE.encode()); return
         elif u.path == "/go": threading.Thread(target=phone, daemon=True).start(); body = b"ok"
         self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
@@ -65,10 +84,11 @@ try:
         for k, v in [("network.proxy.type", "1"), ("network.proxy.http", '"127.0.0.1"'), ("network.proxy.http_port", "9"), ("network.proxy.ssl", '"127.0.0.1"'), ("network.proxy.ssl_port", "9"), ("app.update.disabledForTesting", "true"),
                      ("network.captive-portal-service.enabled", "false"), ("network.connectivity-service.enabled", "false"), ("services.settings.server", '"data:,#remote-settings-dummy/v1"'), ("devtools.console.stdout.chrome", "true"), ("devtools.console.stdout.content", "true")]:
             f.write('user_pref("%s", %s);\n' % (k, v))
-    env = dict(os.environ, EUTUBE_TV="1", EUTUBE_TV_SELFTEST=result, EUTUBE_TV_HOME=me + "/tv", EUTUBE_TV_MARKS=me, EUTUBE_TV_TESTS=me, EUTUBE_TV_UDP=str(UDP), EUTUBE_TV_NAME="eutube · desk & co", EUTUBE_TV_HOME_DIR=work,
+    env = dict(os.environ, EUTUBE_TV="1", EUTUBE_TV_SELFTEST=result, EUTUBE_TV_HOME=me + "/tv", EUTUBE_TV_MARKS=me, EUTUBE_TV_TESTS=me, EUTUBE_TV_FILMS=me + "/films", EUTUBE_TV_UDP=str(UDP), EUTUBE_TV_NAME="eutube · desk & co", EUTUBE_TV_HOME_DIR=work,
                EUTUBE_TV_SCREEN="DP-2", EUTUBE_TV_SCREENS='[["DP-2","DELL"],["eDP-1","this computer\'s screen"]]', MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=tempfile.mkdtemp(dir=work), XDG_DATA_HOME=home + "/d", XDG_CONFIG_HOME=home + "/c", XDG_CACHE_HOME=home + "/k")
+    if "--pictures" in sys.argv: env["EUTUBE_TV_PICTURES"] = os.path.abspath(sys.argv[sys.argv.index("--pictures") + 1])
     for k in ("EUBROWSER_LAUNCHER", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"): env.pop(k, None)
-    p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile, me + "/tv"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=150); log = p.stdout.decode(errors="replace")
+    p = subprocess.run([os.path.join(engine, "firefox"), "--headless", "--no-remote", "--profile", profile, me + "/tv"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240); log = p.stdout.decode(errors="replace")
     if not os.path.exists(result): raise SystemExit(log[-4000:] + "\nno result")
     r = json.load(open(result))
     def check(ok, what, got=None):
@@ -86,8 +106,21 @@ try:
     check("pairingCode=phone-1" in r["linked"], "the page gets the phone's code", r["linked"]); check(r["tabs"] == 1, "never a second tab", r["tabs"])
     check(r["skipped"].startswith("at 7"), "a marked part is skipped", r["skipped"]); check(r["said"] == "Skipped a sponsor's message", "and said", r["said"])
     asked = [a for a in ASKED if "skipSegments" in a]; check(asked and all("abcdefghijk" not in a for a in asked), "SponsorBlock is not told the video", asked)
-    check(r["bar"][0] and r["bar"][1] == ["To this computer's screen", "In a window", "Skip marked parts", "Phones can find it", "Close"] and "Play on TV" in r["bar"][2], "the mouse brings the bar", r["bar"])
+    check(r["bar"][0] and r["bar"][1] == ["Films and series", "To this computer's screen", "In a window", "Skip marked parts", "Phones can find it", "Close"] and "Play on TV" in r["bar"][2], "the mouse brings the bar", r["bar"])
     check(r["fits"], "the bar fits the window"); check(not r["away"], "and it goes again", r["away"])
+    f = r["films"]; looked = [U.parse_qs(U.urlsplit(a).query)["title"][0] for a in ASKED if "/search/title" in a]
+    check(f["first"], "with nothing set, the strip is the setting up"); check(f["refused"].startswith("The catalogue did not accept"), "a refused key is said", f["refused"])
+    check(f["services"] == ["Netflix", "Disney+"], "the services to tick are the watchable ones", f["services"])
+    check(f["cards"] == [["a lamp", "Netflix, Disney+ · Series · 2022"], ["a lamp too", "Netflix · Film · 2022"]], "the titles, the one typed first", f["cards"])
+    check(f["picture"], "with their pictures"); check(f["where"] == ["Open in Netflix", "Open in Disney+"], "on two services, it asks which", f["where"])
+    check(looked == ["a lamp", "river"], "asked once for a search typed letter by letter, and not twice within the hour", looked)
+    check(f["auto"] and not f["stole"], "a search on YouTube's page brings the strip and leaves the keys to the page", [f["auto"], f["stole"]])
+    check(f["tab"] == "river", "Tab goes into it", f["tab"]); check(f["gone"], "it goes when the search is left")
+    ua = [a for a in ASKED if a.startswith("UA ")]; title = json.loads(f["service"].split(" ", 1)[1])
+    check(title[1] == "/title/1" and "Firefox/" in title[0] and ua and all("Firefox/" in a and "TV" not in a for a in ua), "the service's page opens, for a computer and not a television", [title, ua])
+    check(f["bar2"][0:2] == ["Back to YouTube", "Open in my browser"], "with the way back", f["bar2"]); check(f["back"] == [1, True], "back: YouTube's page alone, at its place", f["back"])
+    check(f["forward"] == 1, "a video started from a phone comes in front of the service", f["forward"])
+    check(KEYS == {"bad", "good-key"} and not any("good-key" in a for a in ASKED), "the key goes in the header only", KEYS)
     print("all passed" if not failed else "%d FAILED" % len(failed))
 finally:
     if "--keep" in sys.argv: print(work)

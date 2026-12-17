@@ -357,19 +357,26 @@ It fills the screen that is not the laptop's own.
 
 **Test:** start a video from the phone's TV icon, pause it, and move it to the other screen from the bar.
 
-**Cannot do yet:** it is new, and YouTube's page has not been tried with it yet. The films search below is not on it.
+**Cannot do yet:** it is new, and YouTube's page has not been tried with it yet.
 
-### Netflix, Disney+ and others in the same search (phone and TV)
+### Netflix, Disney+ and others in the same search (phone, TV and computer)
 
 **Do**, once on each device
 1. Get a free key at `developers.movieofthenight.com`: it belongs to the catalogue that knows what is on each service.
    No card is needed; it covers 1,000 searches a month.
 2. Phone: eutube's Settings › Films and series › Your key, then tick the services you have. TV: Settings › Search › Films and
    series. To save typing the key with a remote, paste it from the Google TV app on your phone, if the TV works with it.
-3. Check the country. Install the services' own apps on that device and sign in to them as usual.
+   Computer: move the mouse in eutube › Films and series, then the same.
+3. Check the country. On a phone or TV, install the services' own apps and sign in to them as usual. On the computer you
+   sign in on the service's page the first time you open a title.
 
-**How it should work:** search as always. "Films and series" stands over YouTube's results, and a title opens in its own app.
+**How it should work**
+- Search as always. On the phone and the TV, "Films and series" stands over YouTube's results, and a title opens in its own app.
+- On the computer a strip with the titles rises at the foot of the screen; click one, or press Tab and Enter. Ctrl+F opens
+  it any time, with a search of its own. The service's page fills the screen; the mouse brings **Back to YouTube**
+  and **Open in my browser**. A video started from the phone comes back in front by itself.
 
-**Test:** search a title you know is on each service, on the phone and on the TV.
+**Test:** search a title you know is on each service, on each device, and play it.
 
-**Cannot do yet:** it is new; some apps may open without going to the title. Sending a film from the phone to the TV is not there.
+**Cannot do yet:** it is new. Some apps may open without going to the title. If a service will not play in eutube on the
+computer, use Open in my browser. Sending a film from the phone to the TV is not there.
