@@ -214,7 +214,7 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                     }
                 }.getOrElse { it.message ?: "eumeter didn't answer." }
             }
-            if (why != null) lib.problem = why else lib.lastNote = "Asked eumeter — confirm there"
+            sayAsked(lib, why, rs.mapNotNull { it.item?.uid }) { tick++ }
         }
     }
 
@@ -512,6 +512,22 @@ private fun openInEumeter(lib: FilesHost, r: Row, versions: Boolean = false) {
     val note = r.type.equals("NOTE", true) || r.type.equals("TODO", true)
     val link = if (note) EumeterAsks.noteLink(i.uid, i.name) else EuLink(EuApps.EUMETER.name, "metric", i.uid, label = i.name)
     lib.openInEumeter(if (versions) link.copy(params = link.params + ("do" to "versions")) else link)
+}
+
+/**
+ * WHAT EUFILES SAYS ONCE EUMETER HAS ANSWERED an ask about [uids] ([why]: [FilesHost.askEumeter]'s answer). While eumeter asks
+ * the person there is nothing wrong to say. "Not found" is believed only as far as the record bears it out: a thing that is
+ * gone just leaves the list ([again]), with no error for wanting gone what is gone (Jim, 2026-12-17: "if its gone it shouldnt
+ * show"); one the record still holds is said to be there and not found.
+ */
+internal suspend fun sayAsked(lib: FilesHost, why: String?, uids: List<String>, again: () -> Unit) {
+    if (why == null) { lib.lastNote = "eumeter is asking you now"; return }
+    if (why != EumeterAsks.NOT_FOUND) { lib.problem = why; return }
+    val still = withContext(Dispatchers.IO) { lib.recordAccess?.let { a -> runCatching { RecordMap.load(a) }.getOrNull() } }
+        ?.let { m -> uids.any { it in m.thingBy || it in m.cabinetBy || m.roomBy[it]?.deleted == false } } == true
+    again()
+    if (still) lib.problem = "eumeter couldn't find it, though its folder still holds it. Open eumeter once so it reads its folder, then try again."
+    else lib.lastNote = "It was already gone"
 }
 
 /** A row's quiet line: its facts, then when ("12 versions · edited 2 h ago", "Number · 340 entries · last today"). */

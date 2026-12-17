@@ -20,14 +20,14 @@ import com.eumeter.ui.files.core.Tree
 object Virtual {
     fun isVirtual(loc: Loc) = loc.root.startsWith("eumeter:") || loc.root.startsWith("inv:") || loc.root.startsWith("note:")
 
-    // the record is scanned once per change of data.json (size + time), not per screen
+    // the record is scanned once per change of it (RecordMap.stampNow), not per screen
     private var cacheStamp: String? = null
     private var cache: List<RecordScope> = emptyList()
 
     fun scopes(lib: FilesHost): List<RecordScope> {
         val a = lib.recordAccess ?: return emptyList()
-        val stamp = (a.list("").orEmpty().firstOrNull { it.name == "data.json" }?.let { "${it.size}:${it.modified}" } ?: "") +
-            "|" + a.list("rooms").orEmpty().joinToString(",") { it.name + ":" + it.modified }
+        // (the journals too: a cabinet deleted just now is gone there first)
+        val stamp = RecordMap.stampNow(a)
         synchronized(this) {
             if (stamp != cacheStamp) { cache = RecordView.scopes(a); cacheStamp = stamp }
             return cache

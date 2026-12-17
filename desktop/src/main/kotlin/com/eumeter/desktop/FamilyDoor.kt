@@ -183,6 +183,9 @@ object FamilyDoor {
         }
     }
 
+    /** The answer to one request, as the socket gives it (tests). */
+    internal fun answer(req: JSONObject): JSONObject = socket.answer(req)
+
     private val socket = FamilySocket(
         EuApps.EUMETER.name,
         offers = listOf(

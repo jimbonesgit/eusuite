@@ -265,17 +265,40 @@ class RecordMapTest {
         assertTrue(m.noTile.map { it.uid }.containsAll(listOf("m-loose", "m-deep", "m-unsorted", "rm-song")))
         assertFalse(m.noTile.any { it.uid == "m-walk" || it.uid == "m-diary" || it.uid == "m-floor" })
         val doorless = m.doorless.map { it.uid }.toSet()
-        assertEquals(setOf(DEAD, GONE, NESTED), doorless)
+        assertEquals("a deleted room is eumeter's Deleted rooms' to show, not a row nothing can be done with", setOf(DEAD, NESTED), doorless)
         assertTrue(m.roomBy[GONE]!!.deleted)
-        val gone = RecordNav.rows(m, "tidy:doorless").first { it.key == "r:$GONE" }
-        assertNull("a left-behind folder can't be asked about", gone.item)
-        assertNull(gone.opens)
         assertTrue(m.empty.map { it.uid }.containsAll(listOf("c-empty", "c-inroom", SyncStamp.HOME_CABINET_UID)))
         assertFalse("Unsorted is made again on demand: never listed as empty", m.empty.any { m.isUnsorted(it) })
         val left = RecordNav.rows(m, "tidy:leftover").map { it.key }.toSet()
         assertEquals(setOf("c:" + SyncStamp.HOME_CABINET_UID, "t:m-untitled", "t:m-orphan"), left)
         assertEquals(listOf("rp1"), m.removed.map { it.uid })          // the 40-day-old one has expired
         assertEquals("Tile", m.removed.single().name)
+    }
+
+    /** GONE IN EUMETER, GONE HERE (Jim, 2026-12-17: "if its gone it shouldnt show, dont show dead stuff"), each way it lingered. */
+    @Test fun whatEumeterDeletedIsListedNowhere() {
+        val dead = { o: JSONObject -> JSONObject(o.toString()).put("deletedAt", 9000).put("updatedAt", 9000) }
+        fun line(table: String, row: JSONObject) = com.eumeter.app.domain.sync.Journal.line(table, row)
+        val f = Fake(folder().files + mapOf(
+            // deleted a moment ago: only the journal says so yet
+            "journal/desk.jsonl" to listOf(line("metrics", dead(metric("m-plan", "Plan", drawer = "c-work"))), line("drawers", dead(drawer("c-empty", "Nothing here")))).joinToString("\n"),
+            // deleted in its room, while the main record still holds an old copy of it
+            "rooms/Band/data.json" to roomRecord(ROOM, "Band", arr(metric("rm-song", "Songs", "STRING"), dead(metric("m-loose", "Loose idea")))).toString(),
+            "home/Work/Plan.md" to "x", "home/Nothing here/note.txt" to "mine", "home/Diary.md" to "x", "home/Who knows.md" to "x",
+        ))
+        val m = RecordMap.load(f)
+        assertFalse("m-plan" in m.thingBy); assertFalse("c-empty" in m.cabinetBy); assertFalse("m-loose" in m.thingBy)
+        assertTrue("m-diary" in m.thingBy && "c-work" in m.cabinetBy)
+        val scopes = RecordView.scopes(f)
+        assertFalse("a deleted room is no place, though its folder is kept", scopes.any { it.key == "Gone" })
+        assertTrue(scopes.any { it.key == "Band" } && scopes.any { it.key == "Old" })
+        assertNull(scopes.first { it.key.isEmpty() }.byUid("c-empty"))
+        assertEquals(setOf("rooms/Gone"), RecordMap.deadRoomFolders(f))
+        // the copies eumeter wrote: a gone note's is gone, one in use and one nobody can place are shown
+        assertTrue(RecordRefs.isGoneCopy(f, "", "Plan.md"))
+        assertFalse(RecordRefs.isGoneCopy(f, "", "Diary.md")); assertFalse(RecordRefs.isGoneCopy(f, "", "Who knows.md"))
+        // a gone cabinet's folder with a file of the person's own in it stays in sight
+        assertFalse(RecordRefs.isGoneCabinet(f, scopes, "home/Nothing here")); assertFalse(RecordRefs.isGoneCabinet(f, scopes, "home/Work"))
     }
 
     @Test fun whatASelectionCanDo() {

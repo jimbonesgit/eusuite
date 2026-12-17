@@ -1349,11 +1349,12 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override suspend fun askEumeter(op: String, args: Map<String, String>): String? = withContext(Dispatchers.IO) {
         val req = JSONObject().put("op", op).put(com.eumeter.ui.files.core.EumeterAsks.ARG_FROM, com.eumeter.common.EuApps.EUFILES.name)
         args.forEach { (k, v) -> req.put(k, v) }
-        val r = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMETER, req, timeoutMs = 3_000)
+        // (eumeter may have a large room to open before it can ask: longer than its own wait, so its answer is never missed)
+        val r = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMETER, req, timeoutMs = 12_000)
             ?: return@withContext "eumeter isn't running, or can't be asked that yet — open it and delete it there."
         if (r.optBoolean("ok")) null else when (r.optString("error")) {
-            "not-found" -> "eumeter doesn't have that any more — it may already be deleted."
-            "busy" -> "eumeter is in the middle of something — try again in a moment."
+            com.eumeter.ui.files.core.EumeterAsks.NOT_FOUND -> com.eumeter.ui.files.core.EumeterAsks.NOT_FOUND
+            "busy" -> "eumeter is already asking something. Answer it there, then try again."
             else -> "eumeter said no (${r.optString("error").ifBlank { "no reason given" }})."
         }
     }

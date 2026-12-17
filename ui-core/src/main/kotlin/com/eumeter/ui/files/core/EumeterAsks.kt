@@ -23,6 +23,9 @@ object EumeterAsks {
     /** Already in eumeter: open an eu://eumeter/… link (a note in its editor). */
     const val OPEN = "open"
 
+    /** What an ask comes back with when eumeter has no such live thing (the socket's own word). */
+    const val NOT_FOUND = "not-found"
+
     const val ARG_NOTE = "note"
     const val ARG_ROOM = "room"
     const val ARG_CABINET = "cabinet"

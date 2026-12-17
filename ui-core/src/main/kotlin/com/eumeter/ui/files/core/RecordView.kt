@@ -1,6 +1,5 @@
 package com.eumeter.ui.files.core
 
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
 import java.io.Reader
@@ -66,17 +65,16 @@ object RecordView {
         val out = ArrayList<RecordScope>()
         // the main record: its Home and its cabinets (named for the record, not "Cabinets" — Home isn't a cabinet)
         out += RecordScope("", "eumeter", drawersOf(access, "data.json"))
-        for (r in access.list("rooms").orEmpty().filter { it.isDir }) {
+        // a deleted room is not one of them: its folder stays only for eumeter's Deleted rooms to restore it from
+        val dead = RecordMap.deadRoomFolders(access)
+        for (r in access.list("rooms").orEmpty().filter { it.isDir && "rooms/${it.name}" !in dead }) {
             out += RecordScope(r.name, r.name, drawersOf(access, "rooms/${r.name}/data.json"))
         }
         return out
     }
 
     private fun drawersOf(access: RecordAccess, rel: String): List<Drawer> {
-        val text = access.open(rel)?.use { JsonScan.topLevelArray(it.bufferedReader(), "drawers") } ?: return emptyList()
-        val a = runCatching { JSONArray(text) }.getOrNull() ?: return emptyList()
-        return (0 until a.length()).mapNotNull { i ->
-            val o = a.optJSONObject(i) ?: return@mapNotNull null
+        return RecordMap.table(access, rel.substringBeforeLast('/', ""), "drawers").mapNotNull { o ->
             if (!o.isNull("deletedAt") && o.optLong("deletedAt", 0) > 0) return@mapNotNull null
             val uid = o.optString("uid").ifBlank { return@mapNotNull null }
             Drawer(uid, o.optString("name"), o.optString("parentUid").takeIf { !o.isNull("parentUid") && it.isNotBlank() },
@@ -146,12 +144,12 @@ object RecordView {
 
     /** The readable copies of the notes filed at the scope's home: the top of its home/, then any still at the old root. */
     fun homeNotes(access: RecordAccess, scope: RecordScope): List<NoteCopy> =
-        copiesIn(access, listOf(scope.homeDir, scope.cabinetsDir))
+        copiesIn(access, listOf(scope.homeDir, scope.cabinetsDir)).let { l -> l.filterNot { RecordRefs.isGoneCopy(access, scope.key, it.name) } }
 
     /** The notes (readable .md copies) filed directly in a drawer, from both roots. */
     fun notes(access: RecordAccess, scope: RecordScope, uid: String): List<NoteCopy> {
         val childDirs = scope.children(uid).map { segment(it.name) }.toSet()
-        return copiesIn(access, projectionDirs(access, scope, uid)).filter { it.name.removeSuffix(".md") !in childDirs }
+        return copiesIn(access, projectionDirs(access, scope, uid)).filter { it.name.removeSuffix(".md") !in childDirs && !RecordRefs.isGoneCopy(access, scope.key, it.name) }
     }
 }
 

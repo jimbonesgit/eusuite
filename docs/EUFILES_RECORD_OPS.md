@@ -56,8 +56,13 @@ Rules that apply to all of these:
   delete is never aimed at a guess.
 - **Room.** The single live row of the `rooms` table in `rooms/<folder>/data.json`.
 - **Cabinet.** The drawer the folder path walks to.
-- eufiles streams these tables out of data.json (`JsonScan`) and caches them
-  until data.json changes. It never loads the whole record.
+- eufiles streams these tables out of data.json (`JsonScan`), applies the
+  journals' newer rows (a change is there first) and caches them until either
+  changes. It never loads the whole record.
+- **What eumeter deleted is not listed** (2026-12-17): a deleted room's folder
+  (eumeter keeps it for Deleted rooms, and its own row still reads as live),
+  a deleted or archived note's old copy, a gone cabinet's folder holding only
+  such copies. They are on the disk, so "Show hidden files" shows them.
 
 ## 3. The ops (eumeter must add these)
 
@@ -100,7 +105,20 @@ eumeter shows its own name for the thing.
   - `{"ok":false,"error":"not-found"}` means there is no such live thing.
   - `{"ok":false,"error":"busy"}` means eumeter can't show it now.
   - Any other `error` is shown as is.
-- The outcome is not reported back. eufiles' listing follows the folder.
+- The outcome is not reported back. eufiles' listing follows the record: it
+  looks at the sizes and times of data.json and the journals every two
+  seconds while one of eumeter's places is open, so the row goes after a yes
+  and stays after a no, with nothing pressed.
+- **2026-12-17, the answer was wrong at every ask.** `App.kt` ended both
+  handlers with `find()?.let { show(it); null } ?: "not-found"`: the null that
+  meant "asking" fell through, so eumeter put its prompt up and told eufiles
+  it had no such thing. One place answers now (`FamilyAsking.answer`), and
+  `FamilyAskingTest` holds the real door, the real plan and eufiles' own
+  reading of a made-up record together.
+- "not-found" is said only when no record on this computer holds the thing
+  (the named one, then the main one, then each room's; a room known only by
+  its folder is found there). eufiles then reads the record again: gone means
+  the row goes, with no error; still there means it says so.
 - `open` must return `{"ok":false,"error":"not-found"}` when the uid isn't
   found. Today's FamilyDoor already does this.
 - Optional: accept `--link=eu://eumeter/…` at start-up, so "Edit in eumeter"

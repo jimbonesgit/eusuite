@@ -856,16 +856,7 @@ fun MainScaffold(
     }
     if (lent == null) androidx.compose.runtime.DisposableEffect(store) {
         val handler: (com.eumeter.ui.files.core.FamilyDeleteAsk.Request) -> String? = { r ->
-            kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withTimeoutOrNull(2_500) {
-                    withContext(Dispatchers.Main) {
-                        when {
-                            deleteAsk != null -> "busy"
-                            else -> runCatching { findDeleteAsk(r) }.getOrNull()?.let { deleteAsk = it; null } ?: "not-found"
-                        }
-                    }
-                } ?: "busy"
-            }
+            FamilyAsking.answer(busy = { deleteAsk != null }, find = { findDeleteAsk(r) }, show = { deleteAsk = it })
         }
         com.eumeter.desktop.FamilyDoor.onDelete = handler
         onDispose { if (com.eumeter.desktop.FamilyDoor.onDelete === handler) com.eumeter.desktop.FamilyDoor.onDelete = null }
@@ -887,22 +878,19 @@ fun MainScaffold(
     var recordAsk by remember { mutableStateOf<com.eumeter.desktop.store.FamilyRecordDesk.Plan?>(null) }
     if (lent == null) androidx.compose.runtime.DisposableEffect(store) {
         val handler: (com.eumeter.ui.files.core.RecordAsk.Request) -> String? = { r ->
-            kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withTimeoutOrNull(2_500) {
-                    withContext(Dispatchers.Main) {
-                        if (recordAsk != null || deleteAsk != null) "busy"
-                        else runCatching {
-                            com.eumeter.desktop.store.FamilyRecordDesk.plan(
-                                store, r,
-                                recordOf = { roomUid -> if (roomUid.isNullOrBlank()) store else roomFolderFor(store, roomUid)?.let { acquireRoomStore(it, "") } ?: store },
-                                shared = { uid, name -> com.eumeter.desktop.store.RoomOps.looksShared(store, uid) || EusyncCall.carryOf(name) != null },
-                                doorStoreOf = { row -> row.optString("parentRoomUid").ifBlank { null }?.let { roomFolderFor(store, it) }?.let { acquireRoomStore(it, "") } ?: store },
-                                afterRoomGone = { uid -> shell.pages.toList().forEach { it.leaveIf(uid) } },
-                            )
-                        }.getOrNull()?.let { recordAsk = it; null } ?: "not-found"
-                    }
-                } ?: "busy"
-            }
+            FamilyAsking.answer(
+                busy = { recordAsk != null || deleteAsk != null },
+                find = {
+                    com.eumeter.desktop.store.FamilyRecordDesk.plan(
+                        store, r,
+                        recordOf = { roomUid -> if (roomUid.isNullOrBlank()) store else roomFolderFor(store, roomUid)?.let { acquireRoomStore(it, "") } ?: store },
+                        shared = { uid, name -> com.eumeter.desktop.store.RoomOps.looksShared(store, uid) || EusyncCall.carryOf(name) != null },
+                        doorStoreOf = { row -> row.optString("parentRoomUid").ifBlank { null }?.let { roomFolderFor(store, it) }?.let { acquireRoomStore(it, "") } ?: store },
+                        afterRoomGone = { uid -> shell.pages.toList().forEach { it.leaveIf(uid) } },
+                    )
+                },
+                show = { recordAsk = it },
+            )
         }
         com.eumeter.desktop.FamilyDoor.onRecordAsk = handler
         onDispose { if (com.eumeter.desktop.FamilyDoor.onRecordAsk === handler) com.eumeter.desktop.FamilyDoor.onRecordAsk = null }

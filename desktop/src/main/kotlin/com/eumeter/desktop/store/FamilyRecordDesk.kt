@@ -31,6 +31,11 @@ object FamilyRecordDesk {
         afterRoomGone: (String) -> Unit = {},
     ): Plan? {
         if (RecordAsk.vet(r) != null) return null
+        // WHERE A THING REALLY IS: the record it was named with, then the main one, then each room's. eufiles tells a thing's
+        // record by where its tiles stand, and a thing eumeter has was refused as "not found" when the two differed.
+        fun holding(room: String?, has: (DesktopStore) -> Boolean): DesktopStore? =
+            (sequenceOf(recordOf(room), main) + main.rows(T.ROOMS).asSequence().filter { it.isLive }.map { recordOf(it.optString("uid")) })
+                .filterNotNull().firstOrNull(has)
         val found = ArrayList<RecordAsk.Found>()
         val steps = ArrayList<() -> Unit>()
         var toLabel: String? = null
@@ -53,8 +58,9 @@ object FamilyRecordDesk {
         for (i in r.items) {
             when (i.kind) {
                 RecordAsk.Kind.THING -> {
-                    val s = moveStore ?: recordOf(i.room) ?: continue
-                    val row = s.rows(T.METRICS).firstOrNull { it.optString("uid") == i.uid && it.isLive } ?: continue
+                    fun rowIn(s: DesktopStore) = s.rows(T.METRICS).firstOrNull { it.optString("uid") == i.uid && it.isLive }
+                    val s = moveStore ?: holding(i.room) { rowIn(it) != null } ?: continue
+                    val row = rowIn(s) ?: continue
                     val archived = row.optBoolean("isArchived")
                     if (r.op == RecordAsk.ARCHIVE && archived || r.op == RecordAsk.UNARCHIVE && !archived) continue
                     val entries = if (r.op == RecordAsk.DELETE) s.rows(T.ENTRIES).count { it.isLive && it.optString("metricUid") == i.uid } else null
@@ -74,7 +80,7 @@ object FamilyRecordDesk {
                     steps.add(step)
                 }
                 RecordAsk.Kind.CABINET -> {
-                    val s = moveStore ?: recordOf(i.room) ?: continue
+                    val s = moveStore ?: holding(i.room) { st -> CabinetOps.drawersLive(st).any { it.optString("uid") == i.uid } } ?: continue
                     val drawers = CabinetOps.drawersLive(s)
                     val d = drawers.firstOrNull { it.optString("uid") == i.uid } ?: continue
                     val isTop = d.strOrNull("parentUid") == null
@@ -90,18 +96,21 @@ object FamilyRecordDesk {
                     steps.add(step)
                 }
                 RecordAsk.Kind.ROOM -> {
-                    val row = main.row(T.ROOMS, i.uid)?.takeIf { it.isLive } ?: continue
+                    // (a room that came by its folder has its row only there, and eumeter lists it all the same; a room the
+                    // main record has deleted is gone, whatever its folder's own row still says)
+                    val known = main.row(T.ROOMS, i.uid)
+                    val row = (known ?: recordOf(i.uid)?.takeIf { it !== main }?.row(T.ROOMS, i.uid))?.takeIf { it.isLive } ?: continue
                     val name = row.optString("name")
                     val isShared = r.op == RecordAsk.DELETE && shared(i.uid, name)
                     found += RecordAsk.Found(i.copy(name = name.ifBlank { i.name }), "room", sharedWithYou = isShared)
                     val step: () -> Unit = when (r.op) {
                         RecordAsk.RENAME -> { {
                             val n = r.to!!.trim()
-                            main.editRow(T.ROOMS, i.uid) { put("name", n) }
+                            if (known != null) main.editRow(T.ROOMS, i.uid) { put("name", n) }
                             // the room's own record carries the name too (RoomsScreen.renameRoom); its folder is never renamed
                             recordOf(i.uid)?.takeIf { it !== main }?.let { rs -> if (rs.row(T.ROOMS, i.uid) != null) rs.editRow(T.ROOMS, i.uid) { put("name", n) } }
                         } }
-                        else -> { { RoomOps.deleteRoom(main, i.uid, doorStoreOf(row)); afterRoomGone(i.uid) } }
+                        else -> { { if (known == null) main.putRow(T.ROOMS, row); RoomOps.deleteRoom(main, i.uid, doorStoreOf(row)); afterRoomGone(i.uid) } }
                     }
                     steps.add(step)
                 }

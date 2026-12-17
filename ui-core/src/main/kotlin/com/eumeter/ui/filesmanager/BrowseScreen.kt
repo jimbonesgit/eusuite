@@ -144,7 +144,8 @@ internal object LastListings {
 }
 
 internal suspend fun listAny(lib: FilesHost, loc: Loc, showHidden: Boolean): List<Item> =
-    if (Virtual.isVirtual(loc)) Virtual.list(lib, loc) else lib.list(loc, showHidden)
+    if (Virtual.isVirtual(loc)) Virtual.list(lib, loc)
+    else lib.list(loc, showHidden).let { if (showHidden) it else RecordRoles.withoutGone(lib, loc, it) }
 
 private fun keyOf(i: Item) = i.loc.root + "|" + i.loc.path
 
@@ -320,6 +321,17 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             delay(2000)
             val now = withContext(Dispatchers.IO) { runCatching { lib.changeStamp(loc) }.getOrNull() }
             if (now != null && now != last) { last = now; tick++ }
+        }
+    }
+    // EUMETER'S THINGS FOLLOW EUMETER (Jim, 2026-12-17: a yes there, and the row goes here, with nothing pressed): its record
+    // changes in data.json and the journals, which are not this folder, so they are looked at (sizes and times, nothing read)
+    LaunchedEffect(loc) {
+        val a = lib.recordAccess?.takeIf { RecordRoles.inRecord(lib, loc) } ?: return@LaunchedEffect
+        var last = withContext(Dispatchers.IO) { runCatching { com.eumeter.ui.files.core.RecordMap.stampNow(a) }.getOrNull() }
+        while (true) {
+            delay(2000)
+            val now = withContext(Dispatchers.IO) { runCatching { com.eumeter.ui.files.core.RecordMap.stampNow(a) }.getOrNull() } ?: continue
+            if (now != last) { last = now; tick++ }
         }
     }
     // eumeter's cabinets/rooms and other devices' folders are shown, never changed here
@@ -745,6 +757,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         leaveSelection = { leaveSelection() }, makeNew = { n, file -> makeNew(n, file) }, renameWithUndo = { i, n -> renameWithUndo(i, n) },
         renameManyWithUndo = { pairs -> renameManyWithUndo(pairs) }, eumeters = { eumeters(it) }, trashWithUndo = { t -> trashWithUndo(t) },
         deleteForever = { t -> deleteForever(t) }, fromTemplate = { t -> fromTemplate(t) }, closed = { closed(it) }, cutOk = { cutOk(it) },
+        again = { tick++ },
         entryOf = { entryOf(it) }, copyPaths = { copyPaths(it) })
 
     // (a name already taken where a paste lands is asked by the window's paster: PasteAsks)
@@ -853,6 +866,8 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                        leaveSelection: () -> Unit, makeNew: (String, Boolean) -> Unit, renameWithUndo: (Item, String) -> Unit,
                        renameManyWithUndo: (List<Pair<Item, String>>) -> Unit, eumeters: (Item) -> Boolean, trashWithUndo: (List<Item>) -> Unit,
                        deleteForever: (List<Item>) -> Unit, fromTemplate: (Item) -> Unit, closed: (Loc) -> Boolean, cutOk: (List<Item>) -> Boolean,
+                       /** Read the folder again. */
+                       again: () -> Unit,
                        entryOf: (Item) -> com.eumeter.ui.files.core.InvEntry?, copyPaths: (List<Item>) -> Unit) {
     when (asking) {
         "new", "newfile" -> {
@@ -919,7 +934,7 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                             EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
                         dismissButton = { TextButton(onClick = { setAsking(null) }) { EuLabel("Cancel") } })
                 }
-                targets.size == 1 -> EumeterDeleteDialog(lib, targets[0], roles[keyOf(targets[0])], offers, scope, onDone = { setAsking(null); leaveSelection() })
+                targets.size == 1 -> EumeterDeleteDialog(lib, targets[0], roles[keyOf(targets[0])], offers, scope, again, onDone = { setAsking(null); leaveSelection() })
                 else -> AlertDialog(onDismissRequest = { setAsking(null) },
                     title = { Text(if (theirs.size == 1) "“${theirs[0].name}” is eumeter's" else counted(theirs.size, "item") + " are eumeter's") },
                     text = { Text("eumeter keeps " + (if (theirs.size == 1) "it" else "them") + " in its record, so eufiles doesn't delete " +
@@ -974,7 +989,7 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                 dismissButton = { TextButton(onClick = { setAsking(null) }) { EuLabel("Cancel") } })
         }
         // this folder itself (a room's, a cabinet's): eumeter is asked
-        "delete-here" -> EumeterDeleteDialog(lib, Item(loc, if (readOnly) Virtual.label(lib, loc) else lib.label(loc), true), folderRole, offers, scope,
+        "delete-here" -> EumeterDeleteDialog(lib, Item(loc, if (readOnly) Virtual.label(lib, loc) else lib.label(loc), true), folderRole, offers, scope, again,
             onDone = { setAsking(null) })
         "zip" -> {
             val t = targets
@@ -1059,7 +1074,7 @@ internal fun openOrPick(lib: FilesHost, i: Item) {
  * asked yet: the dialog says why it stays and where it is done instead.
  */
 @Composable
-private fun EumeterDeleteDialog(lib: FilesHost, item: Item, role: RecordRole?, offers: Set<String>, scope: kotlinx.coroutines.CoroutineScope, onDone: () -> Unit) {
+private fun EumeterDeleteDialog(lib: FilesHost, item: Item, role: RecordRole?, offers: Set<String>, scope: kotlinx.coroutines.CoroutineScope, again: () -> Unit, onDone: () -> Unit) {
     val ask = role?.ask
     val where = role?.where ?: RecordRoles.whereOf(lib, item)
     val what = when {
@@ -1079,7 +1094,7 @@ private fun EumeterDeleteDialog(lib: FilesHost, item: Item, role: RecordRole?, o
                 onDone()
                 scope.launch {
                     val why = withContext(Dispatchers.IO) { runCatching { lib.askEumeter(ask.first, ask.second) }.getOrElse { it.message ?: "eumeter didn't answer." } }
-                    if (why != null) lib.problem = why else lib.lastNote = "Asked eumeter — confirm there"
+                    sayAsked(lib, why, listOfNotNull(role.note?.uid, role.cabinet?.uid, role.roomUid), again)
                 }
             }) { EuLabel("Ask eumeter") } },
             dismissButton = { TextButton(onClick = onDone) { EuLabel("Cancel") } })

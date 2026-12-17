@@ -40,23 +40,55 @@ object RecordRefs {
     fun dataPath(scope: String) = if (scope.isEmpty()) "data.json" else "rooms/$scope/data.json"
 
     // ── the small tables, cached per data.json stamp ──
+    // (data.json and its journals: RecordMap.table, folderStamp)
     private class Cached<T>(val stamp: String, val value: T)
-    private val notesCache = HashMap<String, Cached<List<NoteRow>>>()
+    /** A scope's notes: those that live, and the names that say whether a readable copy has outlived its note ([isGoneCopy]). */
+    private class Notes(val live: List<NoteRow>, val kept: Set<String>, val gone: Set<String>)
+    private val notesCache = HashMap<String, Cached<Notes>>()
     private val roomCache = HashMap<String, Cached<String?>>()
 
-    private fun stampOf(access: RecordAccess, scope: String): String {
-        val dir = if (scope.isEmpty()) "" else "rooms/$scope"
-        return access.list(dir).orEmpty().firstOrNull { it.name == "data.json" }?.let { "${it.size}:${it.modified}" } ?: "-"
-    }
+    private fun folderOf(scope: String) = if (scope.isEmpty()) "" else "rooms/$scope"
+    private fun stampOf(access: RecordAccess, scope: String): String = RecordMap.folderStamp(access, folderOf(scope))
 
     /** The scope's live standing notes and to-dos (not archived, not deleted). */
-    fun notes(access: RecordAccess, scope: String): List<NoteRow> {
+    fun notes(access: RecordAccess, scope: String): List<NoteRow> = notesOf(access, scope).live
+
+    private fun notesOf(access: RecordAccess, scope: String): Notes {
         val stamp = stampOf(access, scope)
         synchronized(notesCache) { notesCache[scope]?.takeIf { it.stamp == stamp }?.let { return it.value } }
-        val text = access.open(dataPath(scope))?.use { JsonScan.topLevelArray(it.bufferedReader(), "metrics") }
-        val rows = parseNotes(text)
-        synchronized(notesCache) { notesCache[scope] = Cached(stamp, rows) }
-        return rows
+        val table = RecordMap.table(access, folderOf(scope), "metrics")
+        fun names(gone: Boolean) = table.filter { o -> (o.optLong("deletedAt", 0) > 0 || o.optBoolean("isArchived")) == gone && o.optString("uid").isNotBlank() && o.optString("inputType").let { it == "NOTE" || it == "TODO" } }
+            .flatMapTo(HashSet()) { o -> NoteRow(o.optString("uid"), o.optString("name"), null, false).let { n -> listOf(baseOf(n).lowercase(), (baseOf(n) + "-" + suffix(n.uid)).lowercase()) } }
+        val v = Notes(parseNotes(JSONArray(table).toString()), kept = names(gone = false), gone = names(gone = true))
+        synchronized(notesCache) { notesCache[scope] = Cached(stamp, v) }
+        return v
+    }
+
+    /**
+     * A READABLE COPY WHOSE NOTE EUMETER HAS DELETED OR ARCHIVED: such a note answers to this file's name and no note in use
+     * does. eumeter keeps no copy of those (BackupUseCase's projections), but the phone is what clears the old one away, later.
+     * Any doubt and it is not gone: a file nobody can place is shown as ever.
+     */
+    fun isGoneCopy(access: RecordAccess, scope: String, fileName: String): Boolean {
+        if (!fileName.endsWith(".md", ignoreCase = true)) return false
+        val stem = fileName.dropLast(3).lowercase()
+        return notesOf(access, scope).let { stem in it.gone && stem !in it.kept }
+    }
+
+    /**
+     * A CABINET'S FOLDER LEFT AFTER THE CABINET: eumeter knows no cabinet there, a deleted one had its name, and nothing is in
+     * it but copies of notes that went with it. One file of the person's own in it, at any depth, and it is shown as ever.
+     */
+    fun isGoneCabinet(access: RecordAccess, scopes: List<RecordScope>, rel: String): Boolean {
+        val (key, inner) = scopeOf(rel)
+        val segs = inner.split('/').filter { it.isNotEmpty() }
+        if (segs.size < 2 || !isRoot(segs[0]) || scopeFor(scopes, key)?.let { drawerAt(it, segs.drop(1)) } != NOT_A_DRAWER) return false
+        val name = segs.last()
+        val was = RecordMap.table(access, folderOf(key), "drawers").any { d -> d.optLong("deletedAt", 0) > 0 && d.optString("uid").isNotBlank() &&
+            RecordView.segment(d.optString("name")).ifBlank { "drawer-" + suffix(d.optString("uid")) }.let { name == it || name == "$it-${suffix(d.optString("uid"))}" } }
+        fun onlyOld(dir: String, depth: Int): Boolean = depth < 12 && access.list(dir)?.all { c ->
+            if (c.isDir) onlyOld("$dir/${c.name}", depth + 1) else isGoneCopy(access, key, c.name) } == true
+        return was && onlyOld(rel.trim('/'), 0)
     }
 
     internal fun parseNotes(text: String?): List<NoteRow> {
@@ -74,13 +106,13 @@ object RecordRefs {
         }
     }
 
-    /** The room's uid, from its own data.json's `rooms` row; null for the main record or when it isn't there. */
+    /** The room's uid, from its own record's `rooms` row; null for the main record or when it isn't there. (Whether the room is
+     *  deleted only the main record says: [RecordMap.deadRoomFolders].) */
     fun roomUid(access: RecordAccess, scope: String): String? {
         if (scope.isEmpty()) return null
         val stamp = stampOf(access, scope)
         synchronized(roomCache) { roomCache[scope]?.takeIf { it.stamp == stamp }?.let { return it.value } }
-        val text = access.open(dataPath(scope))?.use { JsonScan.topLevelArray(it.bufferedReader(), "rooms") }
-        val uid = parseRoomUid(text)
+        val uid = parseRoomUid(JSONArray(RecordMap.table(access, folderOf(scope), "rooms")).toString())
         synchronized(roomCache) { roomCache[scope] = Cached(stamp, uid) }
         return uid
     }

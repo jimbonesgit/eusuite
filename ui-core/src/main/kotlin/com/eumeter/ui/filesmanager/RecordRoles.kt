@@ -23,6 +23,8 @@ internal data class RecordRole(
     val roomName: String? = null,
     /** For the person's file filed in a cabinet folder: that cabinet's name. */
     val cabinetName: String? = null,
+    /** eumeter has deleted it already: a deleted room's folder, a deleted note's copy. Nothing to ask. */
+    val gone: Boolean = false,
 ) {
     /** What to ask eumeter to delete it, or null when there is nothing to ask. */
     val ask: Pair<String, Map<String, String>>? get() = when {
@@ -90,14 +92,43 @@ internal object RecordRoles {
             val r = if (rel.isEmpty()) i.name else "$rel/${i.name}"
             val w = RecordParts.classify(r, i.isDir)
             out[key(i)] = when (w.part) {
-                RecordParts.Part.NOTE_COPY -> RecordRole(w, note = noteRefs[i.name])
+                RecordParts.Part.NOTE_COPY -> RecordRole(w, note = noteRefs[i.name],
+                    gone = noteRefs[i.name] == null && RecordRefs.isGoneCopy(access, RecordRefs.scopeOf(r).first, i.name))
                 RecordParts.Part.CABINET -> RecordRole(w, cabinet = RecordRefs.cabinetAt(access, scopes, r))
-                RecordParts.Part.ROOM -> RecordRole(w, roomUid = RecordRefs.roomUid(access, i.name), roomName = i.name)
+                RecordParts.Part.ROOM -> roomRole(access, w, r, i.name)
                 RecordParts.Part.CABINET_FILE -> RecordRole(w, cabinetName = RecordRefs.cabinetOfFile(scopes, r))
                 else -> RecordRole(w)
             }
         }
         return out
+    }
+
+    /** A room's folder ([rel]). A DELETED room's still holds its own live-looking row: only the main record says it is deleted. */
+    private fun roomRole(access: com.eumeter.ui.files.core.RecordAccess, w: RecordParts.Where, rel: String, name: String): RecordRole =
+        if (rel in com.eumeter.ui.files.core.RecordMap.deadRoomFolders(access)) RecordRole(w, roomName = name, gone = true)
+        else RecordRole(w, roomUid = RecordRefs.roomUid(access, name), roomName = name)
+
+    /**
+     * A listing of eumeter's folder without what eumeter has deleted (Jim, 2026-12-17: "if its gone it shouldnt show, dont
+     * show dead stuff"): a deleted room's folder (kept for eumeter's Deleted rooms), the copy of a note that is gone, a gone
+     * cabinet's folder of such copies (the phone clears those away when it next writes). They are still on the disk, so
+     * "Show hidden files" shows them. Off the main thread.
+     */
+    fun withoutGone(lib: FilesHost, loc: Loc, items: List<Item>): List<Item> {
+        val rel = recordRel(lib.recordPath, loc) ?: return items
+        val access = lib.recordAccess ?: return items
+        val dead by lazy { com.eumeter.ui.files.core.RecordMap.deadRoomFolders(access) }
+        val scopes by lazy { Virtual.scopes(lib) }
+        return items.filterNot { i ->
+            val r = if (rel.isEmpty()) i.name else "$rel/${i.name}"
+            // (a room in a room sits at rooms/A/rooms/B)
+            if (i.isDir && r.startsWith("rooms/") && r in dead) return@filterNot true
+            runCatching { when (RecordParts.classify(r, i.isDir).part) {
+                RecordParts.Part.NOTE_COPY -> RecordRefs.isGoneCopy(access, RecordRefs.scopeOf(r).first, i.name)
+                RecordParts.Part.CABINET -> RecordRefs.isGoneCabinet(access, scopes, r)
+                else -> false
+            } }.getOrDefault(false)
+        }
     }
 
     /** The role of the folder [loc] itself — a room's or a cabinet's — for its own menu. Off the main thread. */
@@ -114,7 +145,7 @@ internal object RecordRoles {
         val rel = recordRel(lib.recordPath, loc) ?: return null
         val w = RecordParts.classify(rel, true)
         return when (w.part) {
-            RecordParts.Part.ROOM -> RecordRole(w, roomUid = RecordRefs.roomUid(access, w.room.orEmpty()), roomName = w.room)
+            RecordParts.Part.ROOM -> roomRole(access, w, rel, w.room.orEmpty())
             RecordParts.Part.CABINET -> RecordRole(w, cabinet = RecordRefs.cabinetAt(access, Virtual.scopes(lib), rel))
             else -> RecordRole(w)
         }

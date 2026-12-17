@@ -182,8 +182,11 @@ object RecordMap {
         // ── tidy up ──
         val archived: List<Thing> get() = things.filter { it.archived }.sortedByDescending { it.changed }
         val noTile: List<Thing> get() = things.filter { !it.archived && !hasTile(it) }.sortedByDescending { it.changed }
-        /** Rooms no door leads to (archived ones included) and folders of rooms eumeter deleted. */
-        val doorless: List<Room> get() = rooms.filter { it.deleted || !hasDoor(it) }.sortedByDescending { it.updatedAt }
+        /**
+         * Rooms no door leads to (archived ones included). Not the deleted ones (Jim, 2026-12-17: "if its gone it shouldnt
+         * show, dont show dead stuff"): nothing could be done about them here, and eumeter's Deleted rooms is where they live.
+         */
+        val doorless: List<Room> get() = rooms.filter { !it.deleted && !hasDoor(it) }.sortedByDescending { it.updatedAt }
         /** Cabinets and drawers with nothing in them, topmost only; Unsorted (made again on demand) left out. */
         val empty: List<Cabinet> get() = cabinets.filter { c ->
             !isUnsorted(c) && isEmpty(c) && (c.parentUid?.let { p -> cabinetBy[p]?.let { !isEmpty(it) } } ?: true)
@@ -304,6 +307,15 @@ object RecordMap {
             if (uid !in rooms) rooms[uid] = Room(uid, o.optString("name").ifBlank { f.folder.substringAfterLast('/') }, f.folder, false, true,
                 f.parentFolder?.let { folderUid[it] }, o.stamp())
         }
+        // THE PHONE WRITES A DELETED ROOM'S RECORD WITHOUT ITS ROW (RoomSyncSupport.roomRecords), so such a folder names no
+        // room: it is told by the deleted room's name, when no live room answers to it.
+        for (f in roomFolders) {
+            if (rooms.values.any { it.folder == f.folder } || objects(f.tables.rooms).isNotEmpty()) continue
+            val leaf = f.folder.substringAfterLast('/')
+            fun names(r: Room) = RecordView.segment(r.name).let { n -> leaf.equals(n, true) || leaf.startsWith("$n-", true) && leaf.drop(n.length + 1).all { it.isDigit() } }
+            if (rooms.values.any { !it.deleted && names(it) }) continue
+            rooms.values.firstOrNull { it.deleted && it.folder == null && names(it) }?.let { rooms[it.uid] = it.copy(folder = f.folder) }
+        }
         val deadFolderRooms = rooms.values.filter { it.deleted }.map { it.uid }.toSet()
 
         // SESSIONS: each room's own record holds its sessions and its settings (full physical separation);
@@ -354,6 +366,18 @@ object RecordMap {
             addCabinets(f.tables, uid)
             addThings(f.tables) { uid }
         }
+
+        // A ROOM'S RECORD SAYS WHAT BECAME OF ITS THINGS: the main record may still hold an old copy of one deleted there
+        // (eumeter takes such copies out when it next writes, RoomScope.stripRoomScope), and it was listed as if it lived.
+        // Only where the deletion is the newer of the two.
+        for (f in roomFolders) {
+            for (o in objects(f.tables.metrics)) if (o.dead()) o.str("uid")?.let { u -> things[u]?.let { t -> if (o.stamp() >= t.updatedAt) things.remove(u) } }
+            for (o in objects(f.tables.drawers)) if (o.dead()) o.str("uid")?.let { u -> cabinets[u]?.let { c -> if (o.stamp() >= c.updatedAt) cabinets.remove(u) } }
+        }
+        // WHAT A DELETED ROOM HOLDS IS THE ROOM'S (Jim, 2026-12-14: "tied to dead room and restorable"), never loose in the
+        // record: eumeter shows it nowhere until the room is restored, and has no answer when asked about it.
+        things.values.removeAll { it.record in deadFolderRooms }
+        cabinets.values.removeAll { it.record in deadFolderRooms }
 
         val removed = objects(main.removedPanels)
             .filter { it.isNull("deletedAt") && it.isNull("restoredAt") && now - it.optLong("removedAt") < 30L * 24 * 3600_000 }
@@ -417,6 +441,17 @@ object RecordMap {
         return rows.values.toList()
     }
 
+    /**
+     * One small table of a folder's record ("" = the main one) AS IT IS NOW: data.json's rows with the journals' newer ones
+     * applied, tombstones included. Everything eufiles says about eumeter's things reads it this way: from data.json alone,
+     * a thing deleted a moment ago (or an hour: the snapshot waits) was still listed, and eumeter asked to delete it again.
+     */
+    fun table(access: RecordAccess, folder: String, table: String): List<JSONObject> {
+        val rel = if (folder.isEmpty()) "data.json" else "$folder/data.json"
+        val text = access.open(rel)?.use { JsonScan.topLevelArray(it.bufferedReader(), table) }
+        return applied(text, runCatching { journalRows(access, folder, setOf(table))[table] }.getOrNull())
+    }
+
     fun tablesOf(access: RecordAccess, rel: String, arrays: Set<String>): Tables? {
         val folder = rel.substringBeforeLast('/', "")
         val journal = runCatching { journalRows(access, folder, arrays + ENTRY_TABLE) }.getOrDefault(emptyMap())
@@ -444,12 +479,17 @@ object RecordMap {
     @Volatile private var cached: Cached? = null
 
     private fun stampOf(access: RecordAccess, folders: List<Pair<String, String?>>): String =
-        (listOf("") + folders.map { it.first }).joinToString("|") { dir ->
-            val data = access.list(dir).orEmpty().firstOrNull { it.name == "data.json" }?.let { "$dir:${it.size}:${it.modified}" } ?: "$dir:-"
-            // the journals too: a change is there first (a session started, a note written)
-            val j = if (dir.isEmpty()) "journal" else "$dir/journal"
-            data + access.list(j).orEmpty().filter { !it.isDir && it.name.endsWith(".jsonl") }.joinToString("") { ";${it.name}:${it.size}:${it.modified}" }
-        }
+        (listOf("") + folders.map { it.first }).joinToString("|") { folderStamp(access, it) }
+
+    /** Changes whenever one folder's record does ("" = the main one): its data.json, and the journals, where a change is first. */
+    fun folderStamp(access: RecordAccess, dir: String): String {
+        val data = access.list(dir).orEmpty().firstOrNull { it.name == "data.json" }?.let { "$dir:${it.size}:${it.modified}" } ?: "$dir:-"
+        val j = if (dir.isEmpty()) "journal" else "$dir/journal"
+        return data + access.list(j).orEmpty().filter { !it.isDir && it.name.endsWith(".jsonl") }.joinToString("") { ";${it.name}:${it.size}:${it.modified}" }
+    }
+
+    /** Changes whenever anything in the record does, rooms included. Looks at files, reads none: off the main thread. */
+    fun stampNow(access: RecordAccess): String = stampOf(access, roomFolders(access))
 
     /** The record as it is now (cached until a data.json changes). Reads files: call off the main thread. */
     fun load(access: RecordAccess): Model {
@@ -462,6 +502,10 @@ object RecordMap {
         cached = Cached(stamp, m)
         return m
     }
+
+    /** The folders of rooms eumeter has deleted (it keeps them, for Deleted rooms to restore from). */
+    fun deadRoomFolders(access: RecordAccess): Set<String> =
+        runCatching { load(access).rooms.filter { it.deleted }.mapNotNull { it.folder }.toSet() }.getOrDefault(emptySet())
 
     /** The last model read, without looking (a first frame). */
     val last: Model? get() = cached?.model
