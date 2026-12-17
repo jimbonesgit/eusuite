@@ -111,7 +111,10 @@ manifest now asks for READ_CALENDAR alone), the permission ask on save, `DeskRem
 - **Month**: the glance's grid as a page. Each day shows a few of its events (dots only when the cell is small). Today
   is a lit disc; the chevrons, a sideways drag and "Today" move it. In a wide window the day is beside the month,
   otherwise under it.
-- **Day**: the selected day's rows in order, "Add", and each row's time, place and calendar.
+- **Day**: the selected day's rows in order, "Add", and each row's time, place and calendar. On a phone it sits under
+  the month with a bar between, as eumaps' list sits under its map (Jim, 2026-12-17: "should be able to move schedule
+  down … see full calendar view since some people most days is blank"): drag the bar to size it, down to the day's name
+  alone for the whole month, or tap it to fold and bring it back. Kept in the settings file (`dayShare`).
 - **An event**: title, day, time (in the device's zone, with the event's own zone noted when it differs), repeat in
   words, place, note, its calendar and where that came from, its reminder. Own events have Edit and Delete; deleting
   a repeating one asks "This day" or "Every day". Everything is selectable.

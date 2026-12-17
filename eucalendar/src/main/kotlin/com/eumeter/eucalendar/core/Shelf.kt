@@ -54,6 +54,8 @@ class Shelf(val dir: File) {
         val deviceOff: Set<String> = emptySet(),
         /** Minutes before, offered first for a new event's reminder; null = none. */
         val defaultReminder: Int? = null,
+        /** How much of a phone's height the day under the month takes (dragged by its bar); 0 = only its name. */
+        val dayShare: Float = 0.44f,
     )
 
     data class State(val calendars: List<Cal>, val settings: Settings)
@@ -89,6 +91,7 @@ class Shelf(val dir: File) {
             device = s?.optBoolean("device", false) ?: false,
             deviceOff = s?.optJSONArray("deviceOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet() }.orEmpty(),
             defaultReminder = s?.takeIf { it.has("defaultReminder") }?.optInt("defaultReminder")?.takeIf { it >= 0 },
+            dayShare = (s?.optDouble("dayShare", 0.44) ?: 0.44).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, DAY_MOST) ?: 0.44f,
         )
         return State(cals, settings)
     }
@@ -102,7 +105,7 @@ class Shelf(val dir: File) {
         })
         val s = state.settings
         o.put("settings", JSONObject().put("weekStart", s.weekStart).put("eumeterLayer", s.eumeterLayer).put("lendToEumeter", s.lendToEumeter)
-            .put("device", s.device).put("deviceOff", JSONArray(s.deviceOff.sorted())).apply { s.defaultReminder?.let { put("defaultReminder", it) } })
+            .put("device", s.device).put("deviceOff", JSONArray(s.deviceOff.sorted())).put("dayShare", s.dayShare.toDouble()).apply { s.defaultReminder?.let { put("defaultReminder", it) } })
         SafeFile.writeText(index, o.toString(2))
     }
 
@@ -167,6 +170,8 @@ class Shelf(val dir: File) {
     companion object {
         const val FIRST_ID = "own-1"
         const val FIRST_NAME = "My calendar"
+        /** The most of the height the day may take: the month keeps a row's worth. */
+        const val DAY_MOST = 0.8f
         val DAYS = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
         private val ID = Regex("^[a-z]+-[0-9]{1,6}$")
     }

@@ -53,7 +53,7 @@ object EuApps {
      * wrote under the old word stays there: the vault folder `eulock/`, `*.eulock` files, and its carry
      * folder `eusuite/eulock`.
      */
-    val EUSAFE = App("eusafe", "com.eumeter.keys", "eusafe", "the safe: logins, one-time codes, notes and the recovery words", carryName = "eulock", motto = "keep thy secrets")
+    val EUSAFE = App("eusafe", "com.eumeter.keys", "eusafe", "the safe: logins, one-time codes, notes and the recovery words", carryName = "eulock", motto = "secure thyself")
     /**
      * eutime (docs/EUTIME.md): phone, and the desktop program (eutime-desktop). It was "euclock" until
      * 2026-11-22; the application id (and the Kotlin package) is still com.eumeter.euclock, so the phone

@@ -100,6 +100,21 @@ class SwipeTest {
                     s.sendPointerEvent(PointerEventType.Release, Offset(160f, 250f), type = PointerType.Touch); s.settle(900); shot("3-next")
                     s.sendPointerEvent(PointerEventType.Press, Offset(60f, 24f), type = PointerType.Touch); s.settle(40)
                     s.sendPointerEvent(PointerEventType.Release, Offset(60f, 24f), type = PointerType.Touch); s.settle(700); shot("4-jump")
+                    s.sendPointerEvent(PointerEventType.Press, Offset(5f, 5f), type = PointerType.Touch); s.sendPointerEvent(PointerEventType.Release, Offset(5f, 5f), type = PointerType.Touch); s.settle(300)
+                    // the day under the month, pulled down by its bar to its name alone, as eumaps' list is under its map
+                    val bar = 860f - 0.44f * (860f - 64f) + 9f
+                    fun pull(from: Float, by: Float) { s.sendPointerEvent(PointerEventType.Press, Offset(200f, from), type = PointerType.Touch)
+                        for (i in 1..12) { s.sendPointerEvent(PointerEventType.Move, Offset(200f, from + by * i / 12), type = PointerType.Touch); runBlocking { s.settle(16) } }
+                        s.sendPointerEvent(PointerEventType.Release, Offset(200f, from + by), type = PointerType.Touch) }
+                    pull(bar, 330f); s.settle(700); shot("5-month-whole")
+                    assertEquals(0f, store.settings.dayShare)
+                    val low = 860f - 76f + 9f
+                    s.sendPointerEvent(PointerEventType.Press, Offset(200f, low), type = PointerType.Touch); s.settle(30)
+                    s.sendPointerEvent(PointerEventType.Release, Offset(200f, low), type = PointerType.Touch); s.settle(700); shot("6-day-back")
+                    assertTrue("back: ${store.settings.dayShare}", store.settings.dayShare >= 0.3f)
+                    pull(860f - store.settings.dayShare * 796f + 9f, -200f); s.settle(700)
+                    assertTrue("up: ${store.settings.dayShare}", store.settings.dayShare > 0.6f)
+                    assertEquals(store.settings.dayShare, com.eumeter.eucalendar.core.Shelf(home).load().settings.dayShare)
                 } finally { s.close() }
             }
         } finally { System.clearProperty("eucalendar.data"); home.deleteRecursively() }

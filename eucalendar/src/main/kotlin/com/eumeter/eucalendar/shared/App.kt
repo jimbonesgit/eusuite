@@ -52,6 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.eucalendar.core.Agenda
 import com.eumeter.eucalendar.core.Event
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.eumeter.eucalendar.core.Layer
 import com.eumeter.eucalendar.core.Shelf
 import com.eumeter.eucalendar.core.Shown
@@ -186,12 +193,54 @@ private fun MonthScreen(
                 grid(Modifier.weight(1f).fillMaxHeight())
                 VerticalDivider()
                 pane(Modifier.width(340.dp).fillMaxHeight())
-            } else Column(Modifier.fillMaxSize()) {
-                grid(Modifier.weight(0.56f).fillMaxWidth())
-                HorizontalDivider()
-                pane(Modifier.weight(0.44f).fillMaxWidth())
+            } else {
+                // the day under the month is pulled up and down by its bar, as eumaps' list is under its map; down to
+                // its name alone, for the whole month; a tap on the bar folds it or brings it back (Jim, 2026-12-17)
+                val full = maxHeight
+                var share by remember { mutableStateOf(store.settings.dayShare) }
+                var dragging by remember { mutableStateOf(false) }
+                val shown by androidx.compose.animation.core.animateFloatAsState(share, if (dragging) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(stiffness = 500f), label = "day")
+                val folded = share < FOLD
+                fun keep(s: Float) { share = s; if (s >= FOLD) lastOpen = s; store.set { copy(dayShare = s) } }
+                val paneH = maxOf(FOLDED_H, full * shown)
+                Column(Modifier.fillMaxSize()) {
+                    grid(Modifier.weight(1f).fillMaxWidth())
+                    DayBar(folded,
+                        onDrag = { dy -> dragging = true; share = (share - dy / full.value).coerceIn(0f, Shelf.DAY_MOST) },
+                        onEnd = { dragging = false; keep(if (share < FOLD) 0f else share) },
+                        onTap = { keep(if (folded) lastOpen.coerceAtLeast(0.3f) else 0f) })
+                    pane(Modifier.height(paneH - DAY_BAR_H).fillMaxWidth())
+                }
             }
         }
+    }
+}
+
+/** Below this share the day is folded to its name. */
+private const val FOLD = 0.12f
+private val FOLDED_H = 76.dp
+private val DAY_BAR_H = 18.dp
+/** Where the day stood before it was folded, for the tap that brings it back. */
+private var lastOpen = 0.44f
+
+/** The bar between the month and the day: drag it, or tap it to fold the day away and bring it back. */
+@Composable
+private fun DayBar(folded: Boolean, onDrag: (Float) -> Unit, onEnd: () -> Unit, onTap: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // the gestures stay put while the day folds and opens: they ask for what is true now
+    val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
+    val drag by androidx.compose.runtime.rememberUpdatedState(onDrag)
+    val end by androidx.compose.runtime.rememberUpdatedState(onEnd)
+    Box(
+        Modifier.fillMaxWidth().height(DAY_BAR_H)
+            .pointerInput(Unit) { detectTapGestures { tap() } }
+            .pointerInput(Unit) { detectVerticalDragGestures(onDragEnd = { end() }, onDragCancel = { end() }) { ch, dy -> ch.consume(); drag(with(density) { dy.toDp().value }) } }
+            .semantics { contentDescription = if (folded) "Show the day" else "Day size: drag up or down"; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        HorizontalDivider(Modifier.align(Alignment.TopCenter))
+        Box(Modifier.size(36.dp, 4.dp).background(c.onSurfaceVariant.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
     }
 }
 

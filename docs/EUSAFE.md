@@ -502,7 +502,7 @@ probably right at front welcome tell users about how to secure their record
   lives: not yet", and ONE next step — switch Protect on, see what's wrong,
   then write the words (home's own words task waits while the card asks for
   them). All done, it is one quiet row leading to Protect.
-- Under the name on the welcome and lock pages: "keep thy secrets"
+- Under the name on the welcome and lock pages: "secure thyself"
   (`EuApps.EUSAFE.motto`).
 
 **Added 2026-12-14 — suggested passwords** (Jim: "hold it at once,
