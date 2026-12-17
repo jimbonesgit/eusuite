@@ -122,7 +122,9 @@ internal fun WaWebSettings(store: Store) {
     var asking by rememberSaveable { mutableStateOf(false) }
     EuSection(
         "WhatsApp's own page",
-        if (linked.isNotEmpty()) "Linked to ${appLabel(context, linked)}. A message you write in a chat with no notification to answer goes through WhatsApp's web page, and the whole chat can be seen here: ⋮ in a conversation › See the whole chat."
+        if (linked.isNotEmpty()) "Linked to ${appLabel(context, linked)}. A message you write in a chat with no notification to answer goes through WhatsApp's web page, and the whole chat can be seen here: ⋮ in a conversation › See the whole chat. " +
+            "When you open a WhatsApp conversation here, the page is read for it: what you wrote in WhatsApp itself, pictures, reactions, and whether your messages arrived and were read. " +
+            "A chat still unread in WhatsApp isn't opened on the page for this (that would show the other side it was read), unless “When you read here, also mark read in other apps” is on. Nothing read leaves this phone."
         else "Through notifications, a chat can only be answered after it has written to you. Link WhatsApp's own web page, as you would on a computer, and you can write in any chat at any time and see all of it here: pictures, reactions, ticks. Messages still arrive through notifications" + (if (InboxService.enabled(context)) "." else ", which eumessages isn't allowed to read yet."),
     )
     if (linked.isEmpty()) {

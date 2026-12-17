@@ -3,13 +3,37 @@
 <style>body{margin:0}#app{display:flex;min-width:900px;height:100vh}.rail{width:60px;flex:none}.l{width:40%}.r{width:60%}</style>
 <div id="app"></div>
 <script>
-const chats = ["Ann", "Bob Stone", "Twin", "Twin", "News"], hidden = ["Cara ‎Lee"];
+const chats = ["Ann", "Bob Stone", "Twin", "Twin", "News", "Garden club"], hidden = ["Cara ‎Lee"];
+// what each chat holds, drawn as the page draws messages (data-id, data-pre-plain-text, ticks, reactions, pictures)
+const unreadOf = { "Bob Stone": 2 };
+const tick = (icon, color) => `<span data-icon="${icon}" style="color:${color}"></span>`;
+const pic = () => `<img src="${window.blobs[0]}" width="120" height="90">`;
+const held = {
+  "Ann": () => [
+    ["false_ann@c.us_A1", "[10:30, 17/12/2026] Ann: ", "lunch?", "", `<div aria-label="reactions 👍"><img alt="👍"></div>`],
+    ["true_ann@c.us_A2", "[10:31, 17/12/2026] Me: ", "sent from my phone", tick("msg-dblcheck", "rgb(83, 189, 235)")],
+    ["true_ann@c.us_A3", "[10:32, 17/12/2026] Me: ", "on my way", tick("msg-dblcheck", "rgb(134, 150, 160)")],
+    ["true_ann@c.us_A4", "[10:33, 17/12/2026] Me: ", "", tick("msg-check", "rgb(134, 150, 160)"), "", pic() + pic() + pic()],
+    ["false_ann@c.us_A5", "[10:34, 17/12/2026] Ann: ", "nice", "", `<div aria-label="reactions ❤️ 2"><img alt="❤️"> 2</div>`],
+  ],
+  "Garden club": () => [
+    ["false_g@g.us_G1_1@c.us", "[09:00, 17/12/2026] Ann: ", "seeds?", ""],
+    ["false_g@g.us_G2_2@c.us", "[09:01, 17/12/2026] Bob Stone: ", "tomorrow", ""],
+  ],
+};
+function drawMsgs(n, box) {
+  box.innerHTML = (held[n]?.() || []).map(([id, pre, words, ticks, reacts, pics]) =>
+    `<div role="row"><div data-id="${id}" class="${id.startsWith("true") ? "message-out" : "message-in"}"><div class="copyable-text" data-pre-plain-text="${pre}">${pics || ""}<span class="selectable-text">${words}</span></div>${ticks || ""}${reacts || ""}</div></div>`).join("");
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelector(".r")?.remove(); });
 function chat(n) {
   document.querySelector(".r")?.remove();
   const r = document.createElement("div"); r.className = "r";
   r.innerHTML = `<div><div id="main"><header><span title="${n}">${n}</span></header><div id="msgs"></div>` + (n === "News" ? "<footer>only admins</footer>" :
     `<footer><div contenteditable="true" id="box"></div><button aria-label="Senden"><span data-icon="wds-ic-send-filled"></span></button></footer>`) + "</div></div>";
   document.getElementById("app").append(r);
+  drawMsgs(n, r.querySelector("#msgs"));
+  if (n === "Bob Stone") window.bobOpened = true;
   const box = r.querySelector("#box"); if (!box) return;
   if (n === "Ann" && window.half) { box.textContent = "half"; }
   box.addEventListener("beforeinput", e => {
@@ -32,6 +56,7 @@ function signIn() {
     pane.replaceChildren(...chats.concat(f ? hidden : []).filter(n => !f || n.replace("‎", "").toLowerCase().includes(f)).map(n => {
       const row = document.createElement("div"); row.setAttribute("role", "listitem");
       const s = document.createElement("span"); s.title = n; s.textContent = n; row.append(s);
+      if (unreadOf[n]) { const b = document.createElement("span"); b.setAttribute("aria-label", unreadOf[n] + " unread messages"); b.innerHTML = `<span>${unreadOf[n]}</span>`; row.append(b); }
       row.addEventListener("click", () => chat(n)); return row; }));
   }
   q.addEventListener("input", () => { if (real.get.call(q) !== seen) { seen = real.get.call(q); list(); } });
@@ -47,6 +72,8 @@ let n = 0;
 async function ask(op, job) { const id = "j" + ++n; __eu[op](id, job); for (;;) { const r = __eu.told(id); if (r) return r; await new Promise(r => setTimeout(r, 50)); } }
 const shown = s => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; };
 (async () => {
+  const c = document.createElement("canvas"); c.width = 160; c.height = 120; c.getContext("2d").fillRect(0, 0, 160, 120);
+  window.blobs = [URL.createObjectURL(await new Promise(r => c.toBlob(r, "image/png")))];
   ok("not signed in is said", __eu.state() === "out");
   ok("the linking page is shown whole", document.querySelector("meta[name=viewport]").content === "width=820");
   const early = ask("send", { title: "Bob Stone", phone: "", text: "first line\nsecond" });
@@ -74,6 +101,28 @@ const shown = s => { const e = document.querySelector(s); return !!e && e.getCli
   ok("a chat closed on the page leaves the list in view", shown("#side"));
   window.nopaste = true;
   ok("an editor that takes no paste gets the lines typed", await ask("send", { title: "Ann", phone: "", text: "x" }) === "half-written" && (window.half = false, await ask("open", { title: "Cara Lee", phone: "" }), await ask("send", { title: "Ann", phone: "", text: "a\nb" })) === "ok" && document.title.endsWith("[Ann<a/b]"));
+  // ── reading a chat ──
+  document.querySelector(".r")?.remove(); await new Promise(r => setTimeout(r, 200));
+  const ann = JSON.parse(await ask("read", { title: "Ann", phone: "", open: false }));
+  ok("a chat read in WhatsApp is opened and read (" + ann.msgs.length + ")", ann.opened === true && ann.unread === 0 && ann.msgs.length === 5);
+  ok("theirs and the person's own are told apart", ann.msgs.map(m => m.out).join() === "false,true,true,true,false");
+  ok("the time and sender come as the page writes them", ann.msgs[0].pre === "[10:30, 17/12/2026] Ann: " && ann.msgs[0].text === "lunch?");
+  ok("ticks: read, delivered, sent", ann.msgs[1].ticks === "read" && ann.msgs[2].ticks === "delivered" && ann.msgs[3].ticks === "sent" && ann.msgs[0].ticks === "");
+  ok("several pictures sent together come as several", ann.msgs[3].pictures === 3 && ann.msgs[3].data.length === 3 && ann.msgs[3].data.every(d => d.startsWith("data:image/jpeg")));
+  ok("reactions come with the message they are on", ann.msgs[0].reacts.map(r => r.e + r.n).join() === "👍1" && ann.msgs[4].reacts.map(r => r.e + r.n).join() === "❤️2");
+  ok("a chat opened only to be read is closed again", !document.querySelector("#main"));
+  window.bobOpened = false;
+  const bob = JSON.parse(await ask("read", { title: "Bob Stone", phone: "", open: false }));
+  ok("a chat still unread in WhatsApp is not opened: only its count is told", bob.opened === false && bob.unread === 2 && bob.msgs.length === 0 && !window.bobOpened);
+  const bob2 = JSON.parse(await ask("read", { title: "Bob Stone", phone: "", open: true }));
+  ok("…unless eumessages says it may be", bob2.opened === true && window.bobOpened === true);
+  const club = JSON.parse(await ask("read", { title: "Garden club", phone: "", open: false }));
+  ok("a group's senders come with each message", club.msgs.map(m => m.pre.replace(/^\[[^\]]*\] /, "")).join("|") === "Ann: |Bob Stone: ");
+  await ask("open", { title: "Ann", phone: "" });
+  const again = JSON.parse(await ask("read", { title: "Ann", phone: "", open: false }));
+  ok("a chat already open on the page is read where it stands, and left open", again.opened === true && again.msgs.length === 5 && !!document.querySelector("#main"));
+  ok("a reading is handed over once and let go", __eu.told("j" + n) === "taken");
+  ok("a name the page does not know is not read", await ask("read", { title: "Nobody Here", phone: "", open: true }) === "no-chat");
   ok("nothing that must not go went", !document.title.includes("must not"));
 })().catch(e => ok("threw " + e, false)).finally(() => { document.getElementById("result").textContent = out.join("\n") + "\n" + (bad ? "FAIL" : "PASS"); });
 </script>

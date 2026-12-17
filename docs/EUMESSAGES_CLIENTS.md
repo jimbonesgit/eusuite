@@ -33,7 +33,7 @@ Settings › Mail, both off (§2).
 | **Signal** | eumessages as a **linked Signal device** (libsignal) | **S1 built, never run against Signal** |
 | Telegram | TDLib (official) | plan, needs Jim (§T) |
 | Matrix | matrix-rust-sdk | plan (§M) |
-| WhatsApp | notifications; **the person's own nightly backup, read with their 64-digit key** (opt-in, §WB); **its own web page inside eumessages** (opt-in, §W) | notifications built; **backup WB1 built, never run against a real backup**; **Web page built 2026-12-16, not yet linked to a real account** |
+| WhatsApp | notifications; **the person's own nightly backup, read with their 64-digit key** (opt-in, §WB); **its own web page inside eumessages** (opt-in, §W): sends, and since 2026-12-17 is read for the chat opened (own messages, pictures, reactions, ticks) | notifications built; **backup WB1 built, never run against a real backup**; **Web page built 2026-12-16 (reading 2026-12-17), not yet linked to a real account** |
 
 ## 2. Mail in eumessages (built; off by default since 2026-11-22)
 
@@ -167,6 +167,12 @@ notifications are no longer taken in** (`OwnRoutes.supersedes`):
   (it gets no texts then anyway);
 - while a Signal account is linked: Signal's notifications;
 - always: eumail's notifications.
+
+**Several alike in one posting are several messages (2026-12-17).** The
+same conversation, time, sender and words is the same message, except that
+the n-th of its like within one posting is a message of its own when fewer
+than n+1 are held (photos sent together in one second: `shared/Landing.kt`).
+A message WhatsApp's own page wrote down first is matched by `WaPage` (§W).
 
 Conversations already taken from notifications before stay as they were
 (nothing recorded is discarded). Client conversations are keyed by the
@@ -340,11 +346,74 @@ unofficial client: the page is WhatsApp's, linked as a computer is.
 - **Seeing the whole chat.** ⋮ in a conversation › See the whole chat: the
   page at that chat, fitted to the phone (list or chat, never both), with
   its pictures, reactions, ticks, edits, and sending a picture.
-- **Receiving** stays with the notifications. Nothing is read out of the
-  page into eumessages.
+- **Receiving** stays with the notifications. **Reading the page (built
+  2026-12-17;** Jim: *"eumessages still could use seeing sent, icons for
+  whatsapp contacts in groups etc right, communities, not all photos show if
+  multiple sent together, reactions still. knowing if a message is read or
+  not instead of always assuming no in the other app"*): "nothing is read out
+  of the page" was our own limit, not his. Now, linked, opening a WhatsApp
+  conversation in eumessages reads that chat on the page (`WaWeb.read`,
+  `waweb.js` `read`, at most every 20 s while the thread is in front, never
+  while the page itself is on the screen):
+  - the chat's **unread count in WhatsApp**, from its row in the page's list;
+  - if that is 0 (read in WhatsApp), the chat is opened quietly, its last
+    40 messages read (theirs and the person's own, the sender and time the
+    page writes on each, words, up to 8 pictures redrawn to ≤1280 px,
+    reactions, ticks), and **closed again**, so what arrives next is not
+    shown as read there. **A chat still unread in WhatsApp is NOT opened**
+    (opening it there shows the other side blue ticks), unless the person
+    turned on "When you read here, also mark read in other apps"; only its
+    count is learnt. A chat already open on the page is read where it stands.
+  - **Merged by rule** (`shared/WaPage.kt`, tested): a page message matches a
+    held one by the page's own id (`msg.wid`, schema v15) or, the first time,
+    by side + words (a caption-less picture = "📷 Photo"/`[picture]`) + the
+    page's minute holding the notification's second (±2 min), several alike
+    in order; the rest are written down as new, raising no count (the chat is
+    read there). The other way round, a notification arriving after the page
+    wrote a message lands on the page's row (`Store.pageTwin`, `WaPage.twin`),
+    so neither order makes a duplicate. An album the page draws as one
+    message becomes one row per picture (`wid`, `wid#1`, …), as the
+    notifications bring them.
+  - What each of Jim's points now does: **seeing sent** = the person's own
+    words written in WhatsApp itself come in as theirs; **reactions** = the
+    reactions the page draws under a message (made anywhere) stand as its
+    chips (`msg.wreact`), names from the notifications' lines where they
+    match, the lines still readable under them; **read** = the page's ticks
+    on the person's own messages: two ticks "Arrived", blue "Read" (without a
+    clock: the page gives none), one tick or nothing says nothing; and the
+    thread's "Still unread in WhatsApp" line now follows the page (gone when
+    WhatsApp has the chat read, shown when it has it unread even with no
+    notification up), as does "stays unread there" under Mark read.
+  - Nothing read leaves the phone; the page is still let go five minutes
+    after its last use.
+  - **Never seen against WhatsApp's real page.** Its selectors are guesses
+    from the page's known shape (`data-id`, `data-pre-plain-text`,
+    `msg-check`/`msg-dblcheck` icons, blue for read, an `aria-label` with a
+    number for the unread badge, Escape to close a chat), all in `P`; the
+    stand-in page proves the rules, not the shape. The desktop does not read
+    its page yet (below).
+- **Faces in groups** (notifications, not the page): each sender's picture
+  from the group notification (MessagingStyle person icon) is kept small per
+  conversation and sender (`Store.senderFace`, at most 64 per conversation,
+  refreshed at most twice a day, `shared/GroupFaces.kt`) and stands beside the
+  first bubble of each run from them; their initial where none came.
+- **Communities**: a group first seen without its community written under it
+  is filed once a notification says it (was: only when the group was new),
+  and a conversation's bar names the community it is filed under.
+- **Several photos sent together** were folded into one: WhatsApp writes the
+  second, and photos sent together share it, the sender and the words, the
+  old identity of a message, and their pictures shared one file name.
+  Now the n-th of several alike in a posting is its own message with its own
+  file (`shared/Landing.kt`, `SeveralPicturesTest`, which failed before).
 - One page, held only while wanted, gone five minutes after the last use.
-- Tested against a stand-in page (`eumessages/tests/waweb/run.sh`), NOT
-  against WhatsApp's: that takes a linked account. If WhatsApp changes its
+- Tested against a stand-in page (`eumessages/tests/waweb/run.sh`, now also
+  reading: in/out, ticks, reactions, an album of three, a group, a chat
+  unread there left closed), NOT against WhatsApp's: that takes a linked
+  account.
+- **The desktop** (eubrowser's page actor, `EumessagesWebChild.sys.mjs`)
+  still only sends. Reading there needs a `read` op on eumessages-desktop's
+  socket, the same reading in the child's `P`, and the desktop store to merge
+  by `WaPage` (already compiled there); not built. If WhatsApp changes its
   page, the place to mend is `P` at the top of `waweb.js` (and the desktop's
   twin). WhatsApp signs a linked page out when the phone's own WhatsApp has
   not been online for about two weeks.
@@ -514,6 +583,15 @@ Desktop: reading on the computer tells the phone for what the phone carries
 notifications for it. A program on the computer (Signal Desktop,
 Thunderbird's notifications) is not told: "Signal stays unread there".
 Mark all read / Mark read of several are held the same 5 s.
+
+**The person's own messages, read by the other side (2026-12-17).** Under a
+bubble of the person's own only what is known is said: "Arrived" / "Read"
+from a linked Signal's receipts (with the time), and from WhatsApp's page's
+ticks (no time: the page gives none, `WaPage.NO_CLOCK`); unknown says nothing,
+never "not read". Texts: eumessages asks the network for no delivery report
+(`sendMultipartTextMessage(…, null)`), so a text says nothing; asking for them
+would be a switch of its own (other SMS apps keep it off by default), not
+built.
 
 ### What each path does (audit, 2026-11-21; ✔ told, — not told)
 

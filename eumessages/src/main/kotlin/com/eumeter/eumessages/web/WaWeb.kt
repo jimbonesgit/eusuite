@@ -49,8 +49,13 @@ import java.util.concurrent.TimeUnit
  *    pictures, reactions, ticks and edits, none of which a notification holds.
  *
  * Off until the person links it. Messages still ARRIVE through WhatsApp's
- * notifications; nothing of the page is read into eumessages. What is asked
- * of the page, and how it refuses rather than send wrongly: assets/waweb.js.
+ * notifications. Since 2026-12-17 the page is also READ, one chat at a time,
+ * when the person opens that conversation in eumessages ([read]): what they
+ * wrote in WhatsApp itself, pictures, reactions, the ticks on their own
+ * messages, and whether WhatsApp still has the chat unread (WaPage merges it,
+ * never twice). Read only while the page is held, and nothing leaves the
+ * phone. What is asked of the page, and how it refuses rather than send
+ * wrongly or show a chat as read: assets/waweb.js.
  *
  * ONE page, held only while it is wanted: it goes [IDLE] after the last use
  * (it is a browser's worth of memory), and Android may take it at any time.
@@ -81,7 +86,7 @@ object WaWeb {
     val chat: StateFlow<Boolean> = _chat
 
     private var page: WebView? = null
-    private var showing = false
+    @Volatile private var showing = false
     private var usedAt = 0L
     /** The page's "pick a file", answered by whoever shows it. */
     var pickFiles: ((WebChromeClient.FileChooserParams, ValueCallback<Array<Uri>>) -> Unit)? = null
@@ -268,6 +273,47 @@ object WaWeb {
         // begun and never answered is not known to have stayed; never begun is known not to have gone
         main.postDelayed({ done(id, if (ask.begun) "not-confirmed" else "no-page") }, patience)
     }
+
+    // ── reading one chat (WaPage, WaReading) ────────────────────────────────
+
+    private val _unreadThere = MutableStateFlow<Map<Long, Int>>(emptyMap())
+    /** What the page last said of each conversation's unread count in WhatsApp (conversation id → count); absent = not known. */
+    val unreadThere: StateFlow<Map<Long, Int>> = _unreadThere
+    private val readAt = ConcurrentHashMap<Long, Long>()
+    private val reader = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /**
+     * Reads [conv] on the page, at most every 20 seconds, and lands what it shows (Store.mergePage). [mayOpen] = the
+     * person chose "also mark read in other apps": a chat still unread in WhatsApp may then be opened there, which
+     * shows the other side it was read. Without it such a chat is not opened; only its count is learnt.
+     */
+    fun read(c: Context, conv: com.eumeter.eumessages.Conv, mayOpen: Boolean) {
+        // the page on the screen is the person's: nothing is opened or closed under their hand
+        if (!canSend(conv.pkg) || conv.title.isBlank() || showing) return
+        val t = now()
+        if ((readAt[conv.id] ?: Long.MIN_VALUE / 2) > t - 20_000) return
+        readAt[conv.id] = t
+        val app = c.applicationContext
+        ask(app, "read", JSONObject().put("title", conv.title).put("phone", conv.addr).put("open", mayOpen), PATIENCE) { r ->
+            if (r.startsWith("{")) reader.execute { runCatching { land(app, conv.id, r) } }
+        }
+    }
+
+    private fun land(app: Context, conv: Long, json: String) {
+        val r = WaReading.parse(json, dayFirst(), java.time.ZoneId.systemDefault()) ?: return
+        if (r.unread >= 0) _unreadThere.value = _unreadThere.value + (conv to r.unread)
+        val store = Store.get(app)
+        if (r.opened && r.seen.isNotEmpty()) store.mergePage(conv, r.seen, r.pictures)
+        // read in WhatsApp: read here too (the rule "reading at the source comes back here")
+        if (r.unread == 0 && (store.conv(conv)?.unread ?: 0) > 0) store.markRead(conv)
+        if (r.unread >= 0) store.bump()
+    }
+
+    /** The phone's own order of day and month, which the page (in the phone's language) writes its dates in. */
+    private fun dayFirst(): Boolean = runCatching {
+        val p = (java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT) as java.text.SimpleDateFormat).toPattern()
+        p.indexOf('d') < p.indexOf('M')
+    }.getOrDefault(true)
 
     /** The chat called [title] on the page in view. */
     fun openChat(c: Context, title: String, phone: String, failed: (String) -> Unit) =

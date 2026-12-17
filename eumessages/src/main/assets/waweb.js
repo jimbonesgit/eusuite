@@ -7,9 +7,17 @@
  * refused; words half-written on the page itself are left alone.
  *
  * It also fits the page, made for a wide screen, to a phone: the list OR the
- * chat, full width, never both squeezed together. Nothing read here leaves the
- * phone; what is told back is "signed in or not", "a chat is open or not" and
- * "went or not".
+ * chat, full width, never both squeezed together.
+ *
+ * And it READS one chat for eumessages (2026-12-17, Jim: "seeing sent …
+ * reactions … knowing if a message is read"): the chat's unread count in the
+ * list, and, when the chat may be opened, its last messages as the page shows
+ * them (theirs and the person's own, sender, the time the page writes on each,
+ * words, pictures, reactions, ticks). A chat still unread in WhatsApp is NOT
+ * opened unless eumessages says so (job.open: the person's "also mark read in
+ * other apps"), since opening it there shows the other side it was read; one
+ * opened only to be read is closed again. Nothing read here leaves the phone:
+ * it is handed to eumessages, and to nothing else.
  *
  * The page's parts are found in ONE place (P). When the page changes shape,
  * that is the place to mend, here and in the desktop's twin.
@@ -43,6 +51,56 @@
       }
       return null;
     },
+    // reading a chat
+    /** A list row's unread count: its badge's number; a chat marked unread by hand (a badge with no number) is 1. */
+    unread(row) {
+      for (const e of row.querySelectorAll("[aria-label] span, span[aria-label]")) {
+        const t = (e.textContent || "").trim();
+        if (/^\d{1,4}$/.test(t) && /\d/.test(e.closest("[aria-label]")?.getAttribute("aria-label") || "")) return +t;
+      }
+      return row.querySelector("[data-icon='unread-count'], [aria-label*='unread' i]") ? 1 : 0;
+    },
+    /** The open chat's messages as drawn, oldest first (the page draws only the last screenfuls). */
+    messages: () => [...document.querySelectorAll("#main [data-id]")].filter(e => /^(true|false)_/.test(e.getAttribute("data-id")) && !e.parentElement.closest("[data-id]")),
+    msgId: el => el.getAttribute("data-id"),
+    mine: el => el.getAttribute("data-id").startsWith("true_") || !!el.closest(".message-out"),
+    /** "[10:32, 17/12/2026] Ann: ": the time (as the page writes it) and the sender, handed over as written. */
+    pre: el => el.querySelector("[data-pre-plain-text]")?.getAttribute("data-pre-plain-text") || "",
+    words(el) {
+      const t = el.querySelector(".copyable-text .selectable-text, span.selectable-text");
+      return t ? (t.innerText ?? t.textContent ?? "").trim() : "";
+    },
+    /** The pictures in a message: the page holds them as its own blob: addresses, readable only inside it. */
+    pictures: el => [...el.querySelectorAll("img[src^='blob:'], img[src^='data:image']")].filter(i => (i.naturalWidth || i.width) >= 60),
+    /** sent / delivered / read / pending, from the ticks under one of the person's own messages; "" = none drawn. */
+    ticks(el) {
+      const i = el.querySelector("[data-icon^='msg-'], [data-icon*='check'], [data-icon='msg-time']");
+      if (!i) return "";
+      const icon = i.getAttribute("data-icon") || "", label = (i.getAttribute("aria-label") || "").trim();
+      if (icon === "msg-time") return "pending";
+      if (/ack|read|played/.test(icon) || /^(read|gelesen|lu|leído|lido|letto|gelezen|прочитано)$/i.test(label)) return "read";
+      if (icon.includes("dblcheck")) {
+        // read and delivered draw the same two ticks; read draws them blue
+        const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(i).color || "");
+        return m && +m[3] > +m[1] + 60 && +m[3] > +m[2] ? "read" : "delivered";
+      }
+      return "sent";
+    },
+    /** The reactions drawn under a message: each emoji once, with how many gave it. */
+    reactions(el) {
+      const out = [];
+      const box = el.querySelector("[aria-label*='eaction'], [data-testid*='reaction']");
+      if (!box) return out;
+      for (const b of box.querySelectorAll("img[alt], span[data-emoji]")) {
+        const e = b.getAttribute("alt") || b.getAttribute("data-emoji") || "";
+        if (e && !out.some(r => r.e === e)) out.push({ e, n: 1 });
+      }
+      const n = /(\d+)\s*$/.exec((box.textContent || "").trim());
+      if (out.length === 1 && n) out[0].n = +n[1];
+      return out;
+    },
+    /** Out of the open chat, as Escape does on the page. */
+    close() { document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape", code: "Escape", keyCode: 27, which: 27 })); },
   };
 
   // ── small things ─────────────────────────────────────────────────────────
@@ -149,6 +207,59 @@
     return (await until(() => !norm(textOf(P.box() || box)), 6000)) ? "ok" : "not-confirmed";
   }
 
+  // ── reading one chat ─────────────────────────────────────────────────────
+  /** A picture the page shows, as data eumessages can keep: drawn again no larger than 1280 px. */
+  function pictureData(img) {
+    try {
+      const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+      const k = Math.min(1, 1280 / Math.max(w0, h0));
+      const c = document.createElement("canvas"); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL("image/jpeg", 0.85);
+    } catch (e) { return null; }
+  }
+  function readOpen(max) {
+    const all = P.messages().slice(-max);
+    let pics = 0;
+    const msgs = [];
+    for (let i = all.length - 1; i >= 0; i--) {
+      const el = all[i], mine = P.mine(el);
+      const pictures = P.pictures(el).map(img => pics < 8 ? (pics++, pictureData(img)) : null);
+      msgs.unshift({ id: P.msgId(el), out: mine, pre: P.pre(el), text: P.words(el), pictures: pictures.length, data: pictures.filter(Boolean),
+        ticks: mine ? P.ticks(el) : "", reacts: P.reactions(el) });
+    }
+    return msgs;
+  }
+  async function read({ title, phone, open: mayOpen }) {
+    if (!(await until(P.signedIn, 25000))) return "signed-out";
+    if (!norm(title)) return "nothing";
+    const answer = (o) => JSON.stringify(o);
+    // already open on the page: it is read there already
+    if (same(P.heading(), title)) { await until(() => P.messages().length, 2500); return answer({ opened: true, unread: 0, msgs: readOpen(40) }); }
+    const was = pane; pane = "list"; fit(); await sleep(60);
+    let rows = P.rows(title), searched = null;
+    if (rows.length > 1) { pane = was; fit(); return "two-chats"; }
+    if (!rows.length) {
+      searched = P.search();
+      if (searched) {
+        clear(searched);
+        if (await write(searched, digits(phone).length >= 7 ? phone : title)) rows = ((await until(() => { const r = P.rows(title); return r.length ? r : null; }, 5000)) || []).slice(0, 1);
+      }
+    }
+    const done = (o) => { if (searched) clear(searched); pane = was; fit(); return o; };
+    if (!rows.length) return done("no-chat");
+    const unread = P.unread(rows[0]);
+    // still unread in WhatsApp: opening it would tell the other side it was read; only the list's word is given
+    if (unread > 0 && !mayOpen) return done(answer({ opened: false, unread, msgs: [] }));
+    press(rows[0]);
+    if (!(await until(() => same(P.heading(), title), 5000))) return done("wrong-chat");
+    await until(() => P.messages().length, 4000); await sleep(400);
+    const msgs = readOpen(40);
+    // opened only to be read: closed again, so what arrives next is not shown as read there
+    P.close(); await until(() => !document.querySelector("#main"), 1500);
+    return done(answer({ opened: true, unread, msgs }));
+  }
+
   // ── one pane at a time ───────────────────────────────────────────────────
   // The list (#side) and the chat (#main) sit in two branches of one parent, with the page's own rail of
   // buttons beside them. Whatever those boxes are called this week, the two branches are found from the
@@ -207,14 +318,15 @@
   window.__eu = {
     state: () => (P.signedIn() ? "in" : "out") + (P.signedIn() && document.querySelector("#main") && pane === "chat" ? " chat" : ""),
     send: (id, job) => run(id, () => send(job)),
+    read: (id, job) => run(id, () => read(job)),
     open: (id, job) => run(id, async () => {
       if (!(await until(P.signedIn, 25000))) return "signed-out";
       const why = await open(job.title, job.phone);
       if (!why) { pane = "chat"; fit(); }   // it may have been open already, behind the list
       return why || "ok";
     }),
-    /** "" while it is still at it. */
-    told: id => told[id] || "",
+    /** "" while it is still at it. A chat's reading (pictures and all) is handed over once and then let go. */
+    told: id => { const r = told[id] || ""; if (r.length > 200) told[id] = "taken"; return r; },
     /** Back, as a phone means it: from the chat to the list. False = already at the list. */
     back() { if (pane !== "chat" || !document.querySelector("#main")) return false; pane = "list"; fit(); return true; },
   };

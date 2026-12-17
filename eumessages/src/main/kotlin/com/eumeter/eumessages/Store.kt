@@ -69,6 +69,10 @@ data class Msg(
     val got: Long = 0, val seen: Long = 0,
     /** The sent times its later wordings carry, oldest first: an edited message is named by its newest. */
     val revs: List<Long> = emptyList(),
+    /** WhatsApp's own page's id for this message, once the page has shown it (web/WaWeb, WaPage): later readings match by it. */
+    val wid: String? = null,
+    /** The reactions WhatsApp's page draws under it, as "👍 2 ❤️ 1" (WaPage.chips); null = the page hasn't shown it. */
+    val wreact: String? = null,
 ) {
     /** The time this message is named by when something is said about it (a reaction, an edit). */
     val stamp: Long get() = revs.lastOrNull() ?: time
@@ -108,13 +112,21 @@ data class Landed(val conv: Long, val fresh: Int)
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 14) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 15) {
 
     /** Pictures that arrived with messages. */
     val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
     /** One face per conversation, as its app showed it: <conversation id>.png */
     val avatarDir = java.io.File(context.filesDir, "avatars").apply { mkdirs() }
     fun avatarFile(conv: Long) = java.io.File(avatarDir, "$conv.png")
+    /**
+     * In a group, each sender's face as their app showed it beside their message (MessagingStyle's person icon), so
+     * the thread can show who is speaking: <conversation id>-<sender's name, hashed>.png in [senderDir]. Small (96 px),
+     * at most [SENDER_FACES] per conversation (the ones refreshed longest ago go).
+     */
+    val senderDir = java.io.File(avatarDir, "senders").apply { mkdirs() }
+    fun senderFace(conv: Long, sender: String) = java.io.File(senderDir, "$conv-${GroupFaces.key(sender)}.png")
+    fun senderFaces(conv: Long): List<java.io.File> = senderDir.listFiles { f -> f.name.startsWith("$conv-") }?.toList().orEmpty()
     private val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
 
     /**
@@ -273,6 +285,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         v12(db)
         v13(db)
         v14(db)
+        v15(db)
         db.execSQL("CREATE TABLE source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0)")
     }
 
@@ -280,6 +293,12 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     private fun v12(db: SQLiteDatabase) { db.execSQL("ALTER TABLE msg ADD COLUMN ref TEXT") }
     /** v13: a row that is a CALL carries it (shared/Calls.kt, encoded): one row per call, updated as the call goes on. */
     private fun v13(db: SQLiteDatabase) { db.execSQL("ALTER TABLE msg ADD COLUMN call TEXT") }
+
+    /** v15: what WhatsApp's own page shows of a message (WaPage): its id there, and the reactions drawn under it. */
+    private fun v15(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE msg ADD COLUMN wid TEXT")
+        db.execSQL("ALTER TABLE msg ADD COLUMN wreact TEXT")
+    }
 
     /** v14: what became of a message that went through a linked Signal (arrived, read), and the sent times of its edits. */
     private fun v14(db: SQLiteDatabase) {
@@ -370,6 +389,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         if (oldVersion < 12) v12(db)
         if (oldVersion < 13) v13(db)
         if (oldVersion < 14) v14(db)
+        if (oldVersion < 15) v15(db)
     }
 
     /** Every conversation's reaction lines, read and placed (the v8 upgrade). */
@@ -479,6 +499,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                 })
                 changed = true
                 if (p.group) fileUnderCommunity(db, id, pkg, p)
+            } else if (p.group && p.context.isNotBlank()) {
+                // a group first seen without its community written under it: filed once a notification says it
+                // (never one the person filed or took out themselves: fileUnderCommunity asks space_auto=0 and no space)
+                fileUnderCommunity(db, id, pkg, p)
             }
             val stoodIn = HashSet<Rules.Sig>()
             if (change != null) {
@@ -493,9 +517,13 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                 stoodIn += change.stoodIn
             }
             var newest: Incoming? = null
-            for (m in p.messages.sortedBy { it.time }) {
-                if (Rules.Sig(m.time, m.sender, m.text, m.out) in stoodIn) continue
-                if (!has(db, id, m) && Rules.isTombstone(m.text)) {
+            val sorted = p.messages.sortedBy { it.time }
+            val sigs = sorted.map { Rules.Sig(it.time, it.sender, it.text, it.out) }
+            for ((i, m) in sorted.withIndex()) {
+                if (sigs[i] in stoodIn) continue
+                // the n-th of several alike (photos sent together): as many messages, not one (Landing.fresh)
+                val nth = Landing.nth(sigs, i)
+                if (!has(db, id, m, nth) && Rules.isTombstone(m.text)) {
                     // "This message was deleted" where a message stood: the message we hold stays as it arrived, marked.
                     // (With nothing held for that instant — it came and went while eumessages was not listening — the line is kept as the mark.)
                     val held = db.rawQuery("SELECT COUNT(*) FROM msg WHERE conv=? AND time=? AND sender=?", arrayOf(id.toString(), m.time.toString(), m.sender)).use { it.moveToFirst() && it.getInt(0) > 0 }
@@ -506,10 +534,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                     changed = true
                     continue
                 }
-                if (has(db, id, m)) {
-                    // the same message, now with its picture
+                if (has(db, id, m, nth)) {
+                    // the same message, now with its picture (the n-th of several alike takes the n-th's)
                     if (m.media != null) db.execSQL(
-                        "UPDATE msg SET media=? WHERE conv=? AND time=? AND sender=? AND text=? AND media IS NULL",
+                        "UPDATE msg SET media=? WHERE media IS NULL AND id=(SELECT id FROM msg WHERE conv=? AND time=? AND sender=? AND text=? ORDER BY id LIMIT 1 OFFSET $nth)",
                         arrayOf(m.media, id, m.time, m.sender, m.text),
                     ).also { changed = true }
                     continue
@@ -522,6 +550,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                 }
                 if (!m.out && !p.own && echoOfMine(db, id, m)) continue
                 if (!p.styled && sameAsLatest(db, id, m)) continue
+                // WhatsApp's page wrote it down first (to the minute): that row is this message, now to the second (WaPage.twin)
+                if (pageTwin(db, id, m)) { changed = true; continue }
                 val row = db.insert("msg", null, ContentValues().apply {
                     put("conv", id); put("sender", m.sender); put("text", m.text); put("time", m.time); put("out", if (m.out) 1 else 0); put("media", m.media)
                 })
@@ -735,8 +765,93 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         return id
     }
 
-    private fun has(db: SQLiteDatabase, conv: Long, m: Incoming): Boolean =
-        db.rawQuery("SELECT 1 FROM msg WHERE conv=? AND time=? AND sender=? AND text=? LIMIT 1", arrayOf(conv.toString(), m.time.toString(), m.sender, m.text)).use { it.moveToFirst() }
+    /** More than [nth] rows like [m] are held: the n-th of its like in a posting is one of them (Landing.fresh). */
+    private fun has(db: SQLiteDatabase, conv: Long, m: Incoming, nth: Int = 0): Boolean =
+        db.rawQuery("SELECT COUNT(*) FROM msg WHERE conv=? AND time=? AND sender=? AND text=?", arrayOf(conv.toString(), m.time.toString(), m.sender, m.text)).use { it.moveToFirst() && it.getInt(0) > nth }
+
+    /** The page's row for [m], made exact: its time, its sender's name as the notification gives it, its words, its picture. */
+    private fun pageTwin(db: SQLiteDatabase, conv: Long, m: Incoming): Boolean {
+        val rows = db.rawQuery(
+            "SELECT id, wid, out, sender, time, text, media FROM msg WHERE conv=? AND wid IS NOT NULL AND out=? AND time BETWEEN ? AND ? ORDER BY time, id",
+            arrayOf(conv.toString(), if (m.out) "1" else "0", (m.time - 60_000 - WaPage.SLACK).toString(), (m.time + 1_000).toString()),
+        ).use { c -> buildList { while (c.moveToNext()) add(WaPage.Held(c.getLong(0), c.getString(1), c.getInt(2) != 0, c.getString(3), c.getLong(4), c.getString(5), !c.isNull(6))) } }
+        val twin = WaPage.twin(rows, m.out, m.text, m.time, m.media != null) ?: return false
+        db.execSQL(
+            "UPDATE msg SET time=?, sender=?, text=?, media=COALESCE(media, ?) WHERE id=?",
+            arrayOf(m.time, m.sender, m.text, m.media, twin.id),
+        )
+        return true
+    }
+
+    /**
+     * WHAT WHATSAPP'S OWN PAGE SHOWED OF [conv] (web/WaWeb.read, WaPage): each message matched with the one held
+     * (from a notification, or an earlier reading) or written down as new; the person's own take the page's ticks,
+     * every message the reactions drawn under it. [pictures]: index in [seen] → the picture's bytes (JPEG). Nothing
+     * here is news: the page is read only once the chat is read in WhatsApp, so nothing raises a count or a sound.
+     */
+    @Synchronized
+    fun mergePage(conv: Long, seen: List<WaPage.Seen>, pictures: Map<Int, ByteArray>): Int {
+        val c = conv(conv) ?: return 0
+        val list = WaPage.fillMinutes(seen)
+        val from = list.filter { it.minute >= 0 }.minOfOrNull { it.minute } ?: return 0
+        val db = writableDatabase
+        var wrote = 0
+        db.beginTransaction()
+        try {
+            val held = db.rawQuery(
+                "SELECT id, wid, out, sender, time, text, media FROM msg WHERE conv=? AND call IS NULL AND react IS NULL AND time>=? ORDER BY time, id",
+                arrayOf(conv.toString(), (from - WaPage.SLACK - 60_000).toString()),
+            ).use { cur -> buildList { while (cur.moveToNext()) add(WaPage.Held(cur.getLong(0), cur.getString(1), cur.getInt(2) != 0, cur.getString(3), cur.getLong(4), cur.getString(5), !cur.isNull(6))) } }
+            val plan = WaPage.plan(held, list)
+            fun keep(i: Int): String? = pictures[i]?.let { bytes ->
+                val name = java.security.MessageDigest.getInstance("SHA-1").digest("wa|$conv|${list[i].wid}".toByteArray()).joinToString("") { "%02x".format(it) }
+                val f = java.io.File(mediaDir, name)
+                if (!f.exists()) { val tmp = java.io.File(mediaDir, "$name.tmp"); tmp.writeBytes(bytes); if (!tmp.renameTo(f)) { tmp.delete(); return@let null } }
+                name
+            }
+            for ((i, row) in plan.matched) {
+                val s = list[i]
+                val cv = ContentValues()
+                cv.put("wid", s.wid)
+                cv.put("wreact", s.reacts)
+                db.update("msg", cv, "id=?", arrayOf(row.toString()))
+                if (s.out) ticks(db, row, s.ticks)
+                if (held.firstOrNull { it.id == row }?.media == false) keep(i)?.let { db.execSQL("UPDATE msg SET media=? WHERE id=? AND media IS NULL", arrayOf(it, row)) }
+            }
+            var newest: Pair<Long, WaPage.Seen>? = null
+            for (i in plan.fresh) {
+                val s = list[i]
+                if (s.minute < 0) continue
+                val k = (0 until i).count { list[it].minute == s.minute }
+                val time = WaPage.timeOf(s.minute, k)
+                val row = db.insert("msg", null, ContentValues().apply {
+                    put("conv", conv); put("sender", if (s.out) "" else s.sender.ifBlank { c.title }.let { if (c.group) it else c.title })
+                    put("text", s.text.ifBlank { if (s.pictures > 0) WaPage.PICTURE else "" }); put("time", time); put("out", if (s.out) 1 else 0)
+                    put("media", keep(i)); put("wid", s.wid); put("wreact", s.reacts); put("state", Sending.SENT)
+                })
+                if (row < 0) continue
+                if (s.out) ticks(db, row, s.ticks)
+                wrote++
+                if (newest == null || time >= newest.first) newest = time to s
+            }
+            newest?.let { (time, s) ->
+                db.execSQL(
+                    "UPDATE conv SET last_time=?, last_text=?, last_sender=?, last_out=? WHERE id=? AND last_time<?",
+                    arrayOf(time, s.text.ifBlank { WaPage.PICTURE }, if (s.out) "" else s.sender, if (s.out) 1 else 0, conv, time),
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        touched(conv); bump()
+        return wrote
+    }
+
+    /** The page's ticks on one of the person's own messages: went (a hand-off or a send still going did go), arrived, read. */
+    private fun ticks(db: SQLiteDatabase, row: Long, ticks: Int) {
+        if (ticks >= WaPage.SENT) db.execSQL("UPDATE msg SET state=${Sending.SENT} WHERE id=? AND state IN (${Sending.SENDING}, ${Sending.HANDED})", arrayOf(row))
+        if (ticks >= WaPage.DELIVERED) db.execSQL("UPDATE msg SET got=? WHERE id=? AND got=0", arrayOf(WaPage.NO_CLOCK, row))
+        if (ticks >= WaPage.READ) db.execSQL("UPDATE msg SET seen=? WHERE id=? AND seen=0", arrayOf(WaPage.NO_CLOCK, row))
+    }
 
     /** A reply typed here comes back in the app's notification moments later, under its own clock: the same message. */
     private fun sentFromHere(db: SQLiteDatabase, conv: Long, m: Incoming): Boolean =
@@ -1183,7 +1298,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         db.rawQuery("SELECT media FROM msg WHERE conv=? AND media IS NOT NULL", arrayOf(conv.toString())).use { c ->
             while (c.moveToNext()) java.io.File(mediaDir, c.getString(0)).delete()
         }
-        avatarFile(conv).delete()
+        avatarFile(conv).delete(); senderFaces(conv).forEach { it.delete() }
         db.delete("grid", "kind='conv' AND ref=?", arrayOf(conv.toString())); db.delete("outbox", "conv=?", arrayOf(conv.toString()))
         db.delete("msg", "conv=?", arrayOf(conv.toString())); db.delete("conv", "id=?", arrayOf(conv.toString()))
         touched(conv)
@@ -1195,7 +1310,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         val db = writableDatabase
         db.delete("msg", null, null); db.delete("conv", null, null); db.delete("grid", null, null); db.delete("outbox", null, null); db.delete("skipped", null, null)
         prefs.edit().remove("linkEpoch").apply()
-        mediaDir.listFiles()?.forEach { it.delete() }; avatarDir.listFiles()?.forEach { it.delete() }
+        mediaDir.listFiles()?.forEach { it.delete() }; avatarDir.listFiles()?.forEach { it.delete() }; senderDir.listFiles()?.forEach { it.delete() }; senderDir.mkdirs()
         touchedAll()
         bump()
     }
@@ -1303,11 +1418,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         readableDatabase.rawQuery("SELECT $msgCols FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
             buildList { while (c.moveToNext()) add(msg(c)) }
         }
-    private val msgCols = "id, sender, text, time, out, media, star, gone, was, react, react_to, state, ref, call, got, seen, revs"
+    private val msgCols = "id, sender, text, time, out, media, star, gone, was, react, react_to, state, ref, call, got, seen, revs, wid, wreact"
     private fun msg(c: Cursor) = Msg(
         c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0, c.getInt(7) != 0, c.getString(8),
         c.getString(9), if (c.isNull(10)) null else c.getLong(10), c.getInt(11), c.getString(12), Calls.decode(c.getString(13)),
-        c.getLong(14), c.getLong(15), c.getString(16)?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty(),
+        c.getLong(14), c.getLong(15), c.getString(16)?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty(), c.getString(17), c.getString(18),
     )
 
     /**

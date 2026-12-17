@@ -55,8 +55,9 @@ object Reading {
         val name = if (conv.pkg == SIGNAL) "Signal" else appLabel(context, conv.pkg)
         return when (routeOf(context, store, conv, tellApp)) {
             Route.SMS, Route.SIGNAL, Route.APP_BUTTON -> name to null
-            // eumessages' own texts while it isn't the SMS app, a Signal group: kept here only
-            Route.HERE_ONLY -> null to name
+            // eumessages' own texts while it isn't the SMS app, a Signal group: kept here only. "Stays unread there" is
+            // said only where it is not known to be read there: WhatsApp's page saying the chat has nothing unread is known.
+            Route.HERE_ONLY -> null to name.takeIf { com.eumeter.eumessages.web.WaWeb.unreadThere.value[conv.id] != 0 }
         }
     }
 

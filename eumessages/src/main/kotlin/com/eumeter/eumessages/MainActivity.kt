@@ -1243,7 +1243,8 @@ private sealed interface Line {
     data class Day(val label: String) : Line
     /** [first]/[last] of a run from one sender: the name sits over the first, the clock under the last. */
     /** [reactions] = the lines that told of reactions to this message: shown as chips under it, each line kept as it came. */
-    data class Bubble(val m: Msg, val showSender: Boolean, val first: Boolean, val last: Boolean, val reactions: List<Msg> = emptyList()) : Line
+    /** [faceOf] = in a group, the conversation whose sender faces stand beside the other side's bubbles (GroupFaces); -1 = none. */
+    data class Bubble(val m: Msg, val showSender: Boolean, val first: Boolean, val last: Boolean, val reactions: List<Msg> = emptyList(), val faceOf: Long = -1) : Line
     val key: Any get() = when (this) { is Day -> "d$label"; is Bubble -> m.id }
 }
 
@@ -1358,10 +1359,16 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
     val msgsTick = remember(version, id) { store.msgsTick(id) }
     val today = remember(version) { dayOf(System.currentTimeMillis()) }
     val group = conv.group
+    // WHAT WHATSAPP'S OWN PAGE SHOWS OF THIS CHAT (WaWeb.read, WaPage): where the page is linked, read on opening and
+    // as messages come (at most every 20 s): what the person wrote in WhatsApp itself, pictures, reactions, ticks, and
+    // whether WhatsApp still has it unread. A chat unread there is not opened on the page unless the person chose
+    // "also mark read in other apps": opening it there shows the other side it was read.
+    val readsPage = remember(version, conv.pkg, conv.key) { WaWeb.canSend(conv.pkg) && !OwnRoutes.owns(conv.pkg, conv.key) }
+    LaunchedEffect(readsPage, inFront, msgsTick) { if (readsPage && inFront) withContext(Dispatchers.IO) { WaWeb.read(context, conv, store.markReadThere) } }
     @Suppress("UNCHECKED_CAST")
     val shownPage by produceState((Kept.get("lines$id") as? ThreadPage) ?: ThreadPage(emptyList(), false, 0), msgsTick, today, group, wanted, everything) {
         val asked = if (everything) Int.MAX_VALUE else wanted
-        val r = withContext(Dispatchers.IO) { threadPage(context, store.page(id, asked), group, asked) }
+        val r = withContext(Dispatchers.IO) { threadPage(context, store.page(id, asked), group, asked, id) }
         Kept.put("lines$id", r)
         value = r
     }
@@ -1490,7 +1497,8 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
             Column(Modifier.weight(1f)) {
                 // the family's bar (docs/FAMILY_UI.md §5): the title in titleLarge, the quiet second line in bodySmall
                 Text(conv.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                Text(listOf(app, conv.context).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                // …and the community (or group of the person's) it is filed under, so a community's group says whose it is
+                Text(listOf(app, conv.context, conv.space).filter { it.isNotBlank() }.distinctBy { it.trim().lowercase() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = { finding = !finding; if (!finding) find = "" }) { Icon(Icons.Outlined.Search, "Search in this conversation") }
             if (!OwnRoutes.owns(conv.pkg, conv.key)) IconButton(onClick = { if (!InboxService.open(context, conv.pkg, conv.key)) { if (WaWeb.canSend(conv.pkg)) toWaPage(id) else chips.say("$app didn't open.") } }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in $app") }
@@ -1529,9 +1537,12 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, opening: Int, op
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // read here, not there: said plainly, with the one button that changes it
-        if (unreadThere) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // what WhatsApp's page last said: read there (0) puts the line away; unread there (n) says it even with no button
+        val waUnread by WaWeb.unreadThere.collectAsState()
+        val knownThere = waUnread[conv.id]
+        if ((unreadThere && knownThere != 0) || (knownThere ?: 0) > 0) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Still unread in $app: reading here tells nobody.", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { if (!InboxService.markReadThere(context, conv.pkg, conv.key)) chips.say("$app's own “mark as read” has gone with its notification."); store.bump() }) { EuLabel("Mark read there") }
+            if (unreadThere) TextButton(onClick = { if (!InboxService.markReadThere(context, conv.pkg, conv.key)) chips.say("$app's own “mark as read” has gone with its notification."); store.bump() }) { EuLabel("Mark read there") }
         }
         HorizontalDivider()
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, reverseLayout = true, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
@@ -1695,7 +1706,7 @@ private class ThreadPage(val lines: List<Line>, val more: Boolean, val asked: In
 private const val THREAD_PAGE = 80
 private const val THREAD_PAGE_MORE = 200
 
-private fun threadPage(context: Context, page: Store.Page, group: Boolean, asked: Int): ThreadPage {
+private fun threadPage(context: Context, page: Store.Page, group: Boolean, asked: Int, conv: Long = -1): ThreadPage {
     // A reaction line whose message is here is shown as a chip under that message, not as a bubble of its own (Store.page).
     val reactions = page.reactions
     val ms = page.msgs
@@ -1708,7 +1719,7 @@ private fun threadPage(context: Context, page: Store.Page, group: Boolean, asked
             val prev = ms.getOrNull(i - 1)?.takeIf { !newDay }
             val next = ms.getOrNull(i + 1)?.takeIf { dayOf(it.time) == d }
             fun same(o: Msg?) = o != null && o.out == m.out && o.sender == m.sender && o.call == null && m.call == null
-            add(Line.Bubble(m, showSender = group && !m.out && !same(prev), first = !same(prev), last = !same(next) || next!!.time - m.time > 5 * 60_000, reactions = reactions[m.id].orEmpty()))
+            add(Line.Bubble(m, showSender = group && !m.out && !same(prev), first = !same(prev), last = !same(next) || next!!.time - m.time > 5 * 60_000, reactions = reactions[m.id].orEmpty(), faceOf = if (group && !m.out) conv else -1))
         }
     }.asReversed()
     return ThreadPage(lines, page.more, asked)
@@ -1723,6 +1734,36 @@ private fun BubbleRow(
     /** A backup's picture opened full size from WhatsApp's folder. */
     showThere: (android.net.Uri) -> Unit = {},
     show: (File) -> Unit,
+) {
+    // IN A GROUP, WHO IS SPEAKING, BY FACE (GroupFaces): beside the first bubble of each run from one sender, as their
+    // app showed them; their initial where no picture came. The rest of the run keeps the same gutter.
+    if (l.faceOf < 0) { BubbleBody(store, l, picked, pick, doors, find, found, retry, putBack, remove, showThere, show); return }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Box(Modifier.padding(top = if (l.showSender) 20.dp else 0.dp).width(30.dp)) { if (l.showSender) SenderFace(store, l.faceOf, l.m.sender, 28) }
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.weight(1f)) { BubbleBody(store, l, picked, pick, doors, find, found, retry, putBack, remove, showThere, show) }
+    }
+}
+
+/** A group sender's face as kept from their app's notification (Store.senderFace), else their initial. */
+@Composable
+private fun SenderFace(store: Store, conv: Long, sender: String, sizeDp: Int) {
+    val file = remember(conv, sender) { store.senderFace(conv, sender) }
+    val stamp = file.lastModified()
+    val key = "s:${file.name}:$stamp"
+    val bmp by produceState(faces.get(key), key) { value = faces.get(key) ?: if (stamp > 0) withContext(Dispatchers.IO) { decode(file, 96)?.also { faces.put(key, it) } } else null }
+    val face = bmp
+    if (face != null) Image(face, sender, Modifier.size(sizeDp.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+    else Box(Modifier.size(sizeDp.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Text(sender.trim().take(1).uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun BubbleBody(
+    store: Store, l: Line.Bubble, picked: Boolean, pick: () -> Unit, doors: ReactDoors,
+    find: String, found: Boolean, retry: () -> Unit, putBack: () -> Unit, remove: () -> Unit,
+    showThere: (android.net.Uri) -> Unit, show: (File) -> Unit,
 ) {
     val m = l.m
     val c = MaterialTheme.colorScheme
@@ -1776,7 +1817,9 @@ private fun BubbleRow(
             // under EVERY message: when it came, and what became of it — small and muted
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
-                val reached = if (!m.out || unsent || m.gone) null else if (m.seen > 0) "Read" + (if (picked) com.eumeter.look.EuClock.phrase(" " + clock(context, m.seen)) else "") else if (m.got > 0) "Arrived" else null
+                // what is KNOWN of it there: arrived, read (a linked Signal's receipts, WhatsApp's page's ticks); unknown says nothing
+                // (WhatsApp's ticks carry no clock: WaPage.NO_CLOCK)
+                val reached = if (!m.out || unsent || m.gone) null else if (m.seen > 0) "Read" + (if (picked && m.seen > WaPage.NO_CLOCK) com.eumeter.look.EuClock.phrase(" " + clock(context, m.seen)) else "") else if (m.got > 0) "Arrived" else null
                 val marks = listOfNotNull(stateLine, reached, (if (m.out) "Taken back" else "Deleted by sender").takeIf { m.gone }, "Edited".takeIf { m.was != null }, clock(context, m.time).takeIf { !com.eumeter.look.EuClock.hidden })
                 Text(
                     marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = if (m.out && m.state == Sending.FAILED) c.error else c.onSurfaceVariant.copy(alpha = 0.8f), maxLines = 1,
@@ -1784,7 +1827,7 @@ private fun BubbleRow(
                 )
             }
         }
-        if (l.reactions.isNotEmpty()) ReactionChips(l.reactions, m.out)
+        if (l.reactions.isNotEmpty() || !m.wreact.isNullOrBlank()) ReactionChips(l.reactions, m.out, m.wreact)
         // NOT SENT: Retry in sight under the bubble, without a tap to find it. HANDED: eumessages can't see the
         // other app send it, so the line says only what it knows, and the words can be put back.
         if (m.out && m.state == Sending.FAILED) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -1839,11 +1882,17 @@ private fun BubbleAct(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ReactionChips(lines: List<Msg>, out: Boolean) {
+private fun ReactionChips(lines: List<Msg>, out: Boolean, page: String? = null) {
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
     val given = remember(lines) { lines.mapNotNull { Reactions.given(it.text, it.sender, it.out, it.time, it.id, it.react) } }
-    val chips = remember(given) { Reactions.chips(given) }
+    // WHATSAPP'S PAGE, where it has shown this message, says what stands now (made in WhatsApp too); who gave them, where
+    // the notifications' lines say. Else the lines alone.
+    val fromPage = remember(page) { WaPage.chips(page) }
+    val chips = remember(given, page) {
+        if (page == null) Reactions.chips(given)
+        else { val who = Reactions.chips(given).associate { it.emoji to it.who }; fromPage.map { (e, n) -> Reactions.Chip(e, who[e]?.takeIf { it.size == n } ?: List(n) { "" }) } }
+    }
     var open by remember(lines.firstOrNull()?.id) { mutableStateOf(false) }
     Row(Modifier.padding(horizontal = 6.dp).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         val chipMod = Modifier.clip(RoundedCornerShape(4.dp)).background(c.surfaceVariant).border(1.dp, c.outlineVariant, RoundedCornerShape(4.dp))
@@ -1851,11 +1900,17 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean) {
         if (chips.isEmpty()) Text("Reaction taken back", chipMod, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
         for (ch in chips) Text(
             ch.emoji + if (ch.who.size > 1) " ${ch.who.size}" else "",
-            chipMod.semantics { contentDescription = ch.emoji + " from " + ch.who.joinToString(", ") },
+            chipMod.semantics { contentDescription = ch.emoji + (if (ch.who.all { it.isEmpty() }) " × ${ch.who.size}" else " from " + ch.who.filter { it.isNotEmpty() }.joinToString(", ")) },
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp), color = c.onSurface,
         )
     }
     if (open) Column(Modifier.widthIn(max = 320.dp).padding(horizontal = 8.dp, vertical = 2.dp), horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
+        if (page != null) SelectionContainer {
+            Text(
+                "On WhatsApp's page: " + (fromPage.joinToString("  ") { (e, n) -> if (n > 1) "$e $n" else e }.ifEmpty { "none" }),
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+            )
+        }
         for (r in lines) SelectionContainer {
             Text(
                 (if (r.out) "You" else r.sender) + ": " + r.text + com.eumeter.look.EuClock.phrase(" · " + clock(context, r.time)),

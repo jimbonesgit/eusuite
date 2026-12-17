@@ -173,18 +173,22 @@ class InboxService : NotificationListenerService() {
         live[liveKey(sbn.packageName, parsed.key)] = Live(reply, n.contentIntent, readAction(n), suggestions(sbn, reply), reactActions(n))
         Link.poke()
         val face = face(n, parsed)
+        val senderFaces = if (parsed.group && parsed.styled) runCatching { senderIcons(n) }.getOrDefault(emptyList()) else emptyList()
         // an app's silent notification (a muted chat it still shows) stays silent when eumessages delivers it
         val quiet = runCatching { Ranking().let { currentRanking?.getRanking(sbn.key, it) == true && it.importance < android.app.NotificationManager.IMPORTANCE_DEFAULT } }.getOrDefault(false)
         io.execute {
             runCatching {
-                var withPictures = parsed.copy(messages = parsed.messages.map { m -> m.media?.let { m.copy(media = keepPicture(store, sbn.packageName, parsed.key, m)) } ?: m })
-                if (bigPicture != null) withPictures.messages.filter { !it.out }.maxByOrNull { it.time }?.let { last ->
-                    val kept = keepBitmap(store, sbn.packageName, parsed.key, last, bigPicture)
+                // several pictures alike (sent together, in one second) are kept as several files (Landing.nth)
+                val alike = parsed.messages.map { Rules.Sig(it.time, it.sender, it.text, it.out) }
+                var withPictures = parsed.copy(messages = parsed.messages.mapIndexed { i, m -> m.media?.let { m.copy(media = keepPicture(store, sbn.packageName, parsed.key, m, Landing.nth(alike, i))) } ?: m })
+                if (bigPicture != null) withPictures.messages.withIndex().filter { !it.value.out }.maxByOrNull { it.value.time }?.let { (i, last) ->
+                    val kept = keepBitmap(store, sbn.packageName, parsed.key, last, bigPicture, Landing.nth(alike, i))
                     if (kept != null) withPictures = withPictures.copy(messages = withPictures.messages.map { if (it === last) it.copy(media = kept) else it })
                 }
                 val landed = store.ingest(sbn.packageName, withPictures, change)
                 if (landed.fresh > 0) lastNews[liveKey(sbn.packageName, parsed.key)] = postedAt
                 keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
+                keepSenderFaces(store, landed.conv, senderFaces)
                 learnNumber(store, landed.conv, parsed)
                 if (landed.fresh > 0) Notifier.publish(this, store, landed.conv)
                 // a one-time code just arrived: offered to the computer's login fill, when eusync's Nearby carries codes (Codes)
@@ -283,6 +287,31 @@ class InboxService : NotificationListenerService() {
         person ?: n.getLargeIcon()
     }.getOrNull()
 
+    /** In a group: each sender's picture, as the notification gives it with their messages (GroupFaces). */
+    private fun senderIcons(n: Notification): List<Pair<String, androidx.core.graphics.drawable.IconCompat>> {
+        val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) ?: return emptyList()
+        val user = sender(style.user)
+        val raw = style.historicMessages + style.messages
+        val names = raw.map { m -> sender(m.person).takeIf { !Rules.isSelf(it, user) }?.name }
+        return GroupFaces.wanted(names, raw.map { it.person?.icon != null }).mapNotNull { (name, i) -> raw[i].person?.icon?.let { name to it } }
+    }
+
+    /** Keeps each group sender's face, small; refreshed at most twice a day; at most GroupFaces.PER_CONV per conversation. */
+    private fun keepSenderFaces(store: Store, conv: Long, icons: List<Pair<String, androidx.core.graphics.drawable.IconCompat>>) {
+        if (icons.isEmpty()) return
+        val now = System.currentTimeMillis()
+        for ((name, icon) in icons) runCatching {
+            val f = store.senderFace(conv, name)
+            if (f.exists() && now - f.lastModified() < GroupFaces.FRESH_MS) return@runCatching
+            val bmp = icon.loadDrawable(this)?.toBitmap(96, 96) ?: return@runCatching
+            val tmp = java.io.File(f.parentFile, f.name + ".tmp")
+            tmp.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            if (!tmp.renameTo(f)) tmp.delete()
+        }
+        val kept = store.senderFaces(conv).associate { it.name to it.lastModified() }
+        for (gone in GroupFaces.overflow(kept)) java.io.File(store.senderDir, gone).delete()
+    }
+
     private val namesTried = ConcurrentHashMap.newKeySet<String>()
     /** With contacts access: a one-to-one conversation with no number yet takes the number of the contact of the same name. */
     private fun learnNumber(store: Store, conv: Long, p: Parsed) {
@@ -312,12 +341,11 @@ class InboxService : NotificationListenerService() {
         return null
     }
 
-    private fun pictureName(pkg: String, key: String, m: Incoming) =
-        java.security.MessageDigest.getInstance("SHA-1").digest("$pkg|$key|${m.time}|${m.sender}".toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun pictureName(pkg: String, key: String, m: Incoming, nth: Int) = pictureName(pkg, key, m.time, m.sender, nth)
 
     /** Keeps a picture that came as a bitmap. Returns the kept file's name. */
-    private fun keepBitmap(store: Store, pkg: String, key: String, m: Incoming, bmp: android.graphics.Bitmap): String? = runCatching {
-        val name = pictureName(pkg, key, m)
+    private fun keepBitmap(store: Store, pkg: String, key: String, m: Incoming, bmp: android.graphics.Bitmap, nth: Int): String? = runCatching {
+        val name = pictureName(pkg, key, m, nth)
         val f = java.io.File(store.mediaDir, name)
         if (f.exists()) return@runCatching name
         val tmp = java.io.File(store.mediaDir, "$name.tmp")
@@ -331,8 +359,8 @@ class InboxService : NotificationListenerService() {
      * notification lives — so it is copied in now, or never. Returns the
      * kept file's name, or null when it could not be read.
      */
-    private fun keepPicture(store: Store, pkg: String, key: String, m: Incoming): String? = runCatching {
-        val name = pictureName(pkg, key, m)
+    private fun keepPicture(store: Store, pkg: String, key: String, m: Incoming, nth: Int): String? = runCatching {
+        val name = pictureName(pkg, key, m, nth)
         val f = java.io.File(store.mediaDir, name)
         if (f.exists()) return@runCatching name
         val tmp = java.io.File(store.mediaDir, "$name.tmp")
@@ -358,6 +386,10 @@ class InboxService : NotificationListenerService() {
     )
 
     companion object {
+        /** The file a message's picture is kept under. [nth] = which of several alike (photos sent together in one second): 0 keeps the name pictures always had. */
+        internal fun pictureName(pkg: String, key: String, time: Long, sender: String, nth: Int = 0) =
+            java.security.MessageDigest.getInstance("SHA-1").digest(("$pkg|$key|$time|$sender" + if (nth > 0) "|$nth" else "").toByteArray()).joinToString("") { "%02x".format(it) }
+
         private const val MAX_PICTURE = 12L * 1024 * 1024
         private const val TAKE_AFTER = 6000L
         private val io = Executors.newSingleThreadExecutor()
