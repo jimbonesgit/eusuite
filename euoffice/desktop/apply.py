@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import layer  # noqa: E402
 import layer_undo  # noqa: E402 (2026-12-02, the save point)
 import layer_board
+import layer_zoom  # 2026-12-17, the page stays on the screen
 import layer_crop  # 2026-12-16, a picture cut to a shape keeps its whole picture
 import layer_lend  # 2026-12-16, a tab in another family app's window
 
@@ -110,7 +111,7 @@ def main(src):
     # ride at the end of those lists (layer_mouse.py, docs/EUOFFICE_MOUSE.md)
     t.extra = {}
     # and layer_undo.py (2026-12-02: undo back to the saved state is no change)
-    for more in (layer.layer_mouse.EDITS, layer.layer_show.EDITS, layer_undo.EDITS, layer_board.EDITS, layer_lend.EDITS, layer_crop.EDITS):  # and layer_show.py (pass 13b)
+    for more in (layer.layer_mouse.EDITS, layer.layer_show.EDITS, layer_undo.EDITS, layer_board.EDITS, layer_lend.EDITS, layer_crop.EDITS, layer_zoom.EDITS):  # and layer_show.py (pass 13b)
         for rel, edits in more.items():
             t.extra.setdefault(rel, []).extend(edits)
     if not os.path.isdir(os.path.join(t.src, "qt")):

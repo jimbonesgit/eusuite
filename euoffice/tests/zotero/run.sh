@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # euoffice as built (desktop/out/stage) with a stand-in Zotero, in a network of its own: neither the person's Zotero
 # nor any other computer can be reached from it. Private home, buses and an invisible GNOME; nothing is installed.
+#   EUZ_DIST=folder: another built page in place of the packaged one
 #   euoffice/tests/zotero/run.sh <script.mjs> [document]      the script drives the page over DevTools (../live/cdp.mjs)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../../.." && pwd)"
@@ -19,7 +20,7 @@ node "$HERE/fake.mjs" > "$EUZ/zotero.log" &
 gnome-shell --headless --wayland --no-x11 --virtual-monitor 1600x1000 --wayland-display eu-z > "$EUZ/shell.log" 2>&1 &
 sleep 6
 export WAYLAND_DISPLAY=eu-z QT_QPA_PLATFORM=wayland QTWEBENGINE_REMOTE_DEBUGGING=9333 COOL_NO_AUTOSAVE=1 SAL_LOG=-INFO-WARN TMPDIR="$EUZ/tmp"
-setpriv --ambient-caps=-all --inh-caps=-all bwrap --bind / / --dev-bind /dev /dev --proc /proc --bind "$REPO/euoffice/desktop/out/stage/opt/euoffice" /opt/euoffice \
+setpriv --ambient-caps=-all --inh-caps=-all bwrap --bind / / --dev-bind /dev /dev --proc /proc --bind "$REPO/euoffice/desktop/out/stage/opt/euoffice" /opt/euoffice ${EUZ_DIST:+--bind "$EUZ_DIST" /opt/euoffice/share/coolwsd/browser/dist} \
   /opt/euoffice/bin/euoffice "$EUZ/home/doc.${2##*.}" > "$EUZ/app.log" 2>&1 &
 sleep "${EUZ_WAIT:-22}"
 export EUZ_DOC="$EUZ/home/doc.${2##*.}"

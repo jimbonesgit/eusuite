@@ -55,6 +55,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 import layer  # noqa: E402
 import layer_undo  # noqa: E402
 import layer_board  # noqa: E402
+import layer_comments  # noqa: E402  (2026-12-17, a comment opens where it is)
+import layer_zoom  # noqa: E402  (2026-12-17, the page stays on the screen)
 import layer_crop  # noqa: E402  (2026-12-16, a picture cut to a shape keeps its whole picture)
 
 APP = "android/app"
@@ -76,62 +78,6 @@ GEAR = ("M19.43,12.98c0.04,-0.32 0.07,-0.64 0.07,-0.98s-0.03,-0.66 -0.07,-0.98l2
         "M12,15.5c-1.93,0 -3.5,-1.57 -3.5,-3.5s1.57,-3.5 3.5,-3.5 3.5,1.57 3.5,3.5 -1.57,3.5 -3.5,3.5z")
 
 
-# 5i · the pinch's frame (ZoomControl.ts; main() has the why)
-PINCH = r"""	// euoffice: the page follows a pinch, and what was under the fingers stays under them.
-	// base: the scale (pixels per twip) the pinch began at; at: the canvas point between the fingers.
-	private euPinch: { base: number; at: number[] } | null = null;
-	private euPinchWatched: boolean = false;
-
-	private euPinchFrame(ratio: number): void {
-		const layout = this.layout;
-		if (!layout || !this.pinchAnchor || !this.pinchAnchorOnCanvas) return;
-		if (layout.type === 'ViewLayoutMultiPage' || layout.type === 'ViewLayoutVector') return;
-		if (!this.euPinch) {
-			if (window.L.Browser.cypressTest || app.sectionContainer.getAnimatingSectionName()) return;
-			// A pinch the system takes away (touchcancel) is told to nobody upstream: it is settled here, and
-			// the next one, whose start is then not told either, begins from the zoom there is.
-			if (!this.euPinchWatched) {
-				this.euPinchWatched = true;
-				document.getElementById('document-canvas')?.addEventListener('touchcancel', () => {
-					this.euPinchEnd();
-					this.pinchStartDistance = this.pinchTargetZoom = this.pinchAnchor = this.pinchAnchorOnCanvas = null;
-				});
-			}
-			this.pinchStartZoom = app.map.getZoom();
-			this.euPinch = { base: app.twipsToPixels, at: [this.pinchAnchorOnCanvas.pX, this.pinchAnchorOnCanvas.pY] };
-			layout.beginZoom(this.pinchAnchor);
-		}
-		this.pinchTargetZoom = app.activeDocument.getScaleZoom(ratio, this.pinchStartZoom);
-		layout.stepZoom(app.activeDocument.getZoomScale(app.map._limitZoom(this.pinchTargetZoom), this.pinchStartZoom));
-		app.sectionContainer.requestReDraw();
-	}
-
-	// Ends the frame at the nearest level (a clear move never falls back to the level it began at). The layout
-	// centres the point it is given: it is given the one that puts the pinched place back under the fingers.
-	private euPinchEnd(): boolean {
-		const pinch = this.euPinch;
-		if (!pinch) return false;
-		this.euPinch = null;
-		const start = this.pinchStartZoom === null ? app.map.getZoom() : this.pinchStartZoom;
-		const want = this.pinchTargetZoom === null ? start : this.pinchTargetZoom;
-		let zoom = Math.round(want);
-		if (zoom === start && Math.abs(want - start) >= 0.3) zoom = start + Math.sign(want - start);
-		zoom = OverviewFade.handleZoomBeyondLimit(zoom) ? start : app.map._limitZoom(zoom);
-		if (app.map._docLayer._docType === 'spreadsheet') OtherViewCellCursorSection.closePopups();
-		const scale = pinch.base * app.activeDocument.getZoomScale(zoom, start);
-		const area = app.sectionContainer.getDocumentAnchorSection();
-		const anchor = this.pinchAnchor && area
-			? new cool.SimplePoint(
-				this.pinchAnchor.x + (area.myTopLeft[0] + area.size[0] / 2 - pinch.at[0]) / scale,
-				this.pinchAnchor.y + (area.myTopLeft[1] + area.size[1] / 2 - pinch.at[1]) / scale)
-			: this.layout.zoomAnchorPoint();
-		this.layout.endZoom(zoom, anchor);
-		return true;
-	}
-
-"""
-
-
 def dictionaries(t):
     """The engine's dictionary folders for layer.LANGS: the code itself (pt-BR) or its language
     (en-US → en), where the engine has one (engine/dictionaries/Dictionary_<code>.mk)."""
@@ -149,7 +95,7 @@ def dictionaries(t):
 def main(src):
     t = layer.Tree(src)
     # the desktop's lists too (9 below), but for the files of the Qt window, which the phone has not
-    for more in (layer.layer_mouse.EDITS, layer.layer_show.EDITS, layer_undo.EDITS, layer_board.EDITS, layer_crop.EDITS):
+    for more in (layer.layer_mouse.EDITS, layer.layer_show.EDITS, layer_undo.EDITS, layer_board.EDITS, layer_crop.EDITS, layer_zoom.EDITS, layer_comments.EDITS):
         for rel, edits in more.items():
             if not rel.startswith("qt/"):
                 t.extra.setdefault(rel, []).extend(edits)
@@ -622,38 +568,7 @@ def main(src):
          "\t\t\t});\n"
          "\t\t\tthis.showItem('comment_wizard', true);\n"),
     ])
-    # 5i · A STEADY PINCH (Jim 2026-12-08: "zoom in out glitches"). Upstream (this release, its zoom being moved
-    #      off the map): while two fingers move nothing is drawn; when they lift the zoom jumps to the next whole
-    #      level in that direction, however small the move, and the place that was between the fingers is put in
-    #      the middle of the screen. Here the page follows the fingers, drawn by the layout's own zoom frame (the
-    #      one upstream's animated zoom from the menu draws: beginZoom / stepZoom / endZoom), the zoom settles on
-    #      the nearest level, and what was under the fingers stays under them. One owner of the gesture: the
-    #      editor's own (the web view's zoom stays off, upstream's viewport). The layouts that place the anchor
-    #      themselves (multi-page, vector) keep upstream's way. tests/phone/pinch.mjs.
-    t.patch("browser/src/canvas/sections/ZoomControl.ts", [
-        ("pinch: the frame's methods",
-         "\tpublic onMultiTouchStart(e: TouchEvent): void {\n",
-         PINCH +
-         "\tpublic onMultiTouchStart(e: TouchEvent): void {\n"
-         "\t\tthis.euPinchEnd(); // euoffice: a pinch that was cut short\n"),
-        ("pinch: the page follows the fingers",
-         "\t\tthis.pinchTargetZoom = app.activeDocument.getScaleZoom(\n"
-         "\t\t\tratio,\n"
-         "\t\t\tthis.pinchStartZoom,\n"
-         "\t\t);\n",
-         "\t\tthis.pinchTargetZoom = app.activeDocument.getScaleZoom(\n"
-         "\t\t\tratio,\n"
-         "\t\t\tthis.pinchStartZoom,\n"
-         "\t\t);\n"
-         "\t\tthis.euPinchFrame(ratio); // euoffice\n"),
-        ("pinch: it settles where the fingers left it",
-         "\t\tif (this.pinchTargetZoom !== null && this.pinchAnchor) {\n"
-         "\t\t\tconst delta = this.pinchTargetZoom - this.pinchStartZoom;\n",
-         "\t\tif (this.euPinchEnd()) {\n"
-         "\t\t\t// euoffice: settled by the frame\n"
-         "\t\t} else if (this.pinchTargetZoom !== null && this.pinchAnchor) {\n"
-         "\t\t\tconst delta = this.pinchTargetZoom - this.pinchStartZoom;\n"),
-    ])
+    # 5i · A STEADY PINCH (Jim 2026-12-08): since 2026-12-17 in layer_zoom.py, slides and the desktop too.
     # 6 · the preferred font first, else the closest (Jim 2026-11-21): the engine's fontconfig
     #     aliases (Aptos → Selawik …), carried into the APK by 4's fc_local.conf.
     layer.lay_font_aliases(t)

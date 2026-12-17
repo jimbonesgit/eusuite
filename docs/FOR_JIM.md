@@ -21,6 +21,8 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | Tones by day and season that can be seen | Built on the computer in every app. euoffice's phone build has them too (2026-12-17; not yet seen on a phone). On the phone not yet in eumail and eubrowser |
 | One Java for all the desktop apps (you agreed 27 November) | Built: 2.3 GB on disk becomes 0.4 GB, a quarter less memory. Comes with the next ./install-desktop.sh |
 | euoffice on the phone as good as on the desktop (twice) | The same work is in the phone's build. Not seen running |
+| euoffice: the document flashing away with grey lines, jumpy zoom, jumpy loading | Built on the desktop and the phone. Measured: no empty or grey frame, and what is under the pointer stays there. Not seen on a phone |
+| euoffice: comments on the phone | Built. They loaded, but touching the marked words opened nothing; now it does, in text, sheets and slides. Not seen on a phone |
 | WhatsApp on the phone through its web page (twice) | Built. Only tried on a stand-in page: it needs you to link it once (eumessages › Settings) |
 | Reactions, editing, unsending, and whether a message was read | Built for Signal. Never tried with a real account: it needs you to link it. Other apps do not let another program do it |
 | Telegram as a real client | Not done |

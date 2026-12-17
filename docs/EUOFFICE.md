@@ -1776,11 +1776,41 @@ made-up kit in place of the engine (`euoffice/tests/phone/`), and the app build.
 
 - **A phone.** The first thing to look at: open a document from the Files app; the bar is under the
   status bar's clock, the pencil above the navigation buttons; rotate; bring up the keyboard.
-- Entering editing sets a text document to 100 % (upstream: `_enterEditMode`), whatever was pinched
-  before. Question for Jim: keep the zoom the person had?
+- (Entering editing set a text document to 100 %: the zoom stays since 2026-12-17, §20.)
 - Reply / add / resolve need Edit first (upstream: looking is read-only). One touch now that the
   pencil is reachable; a "reply" straight from looking would be ours to build.
 - The screen's cut-out in landscape is not in upstream's margins (status bar, navigation, keyboard
   only); on most phones the bars' sizes cover it.
 - Upstream looks for `branding-mobile.css` and the build has none (a 404 in the page's log, harmless;
   its hook for phone-only CSS, free to use).
+
+## 20. The page stays on the screen, and a comment opens where it is (2026-12-17)
+
+Jim: "euoffice mobile is also very broken - comments dont load, zoom is glitchy and jumpy, desktop also loading is jumpy
+weird looks sometimes … dont like when document flahses away with cartoony shadow lines". Measured in the real program with
+its engine, every drawn frame looked at (`tests/zoom/zoom.mjs`; before = the package of 2026-12-16):
+
+| Text, desktop | before | now |
+|---|---|---|
+| frames with grey bars, four quick notches in | 6 of 12 | 0 |
+| what is under the pointer moves, at most (up and down) | 279 px | 1 px |
+| largest step between two frames | ×1.20 | ×1.05 |
+
+**`layer_zoom.py`, desktop and phone.** Causes: upstream draws a page only from tiles of the exact zoom it is at and paints
+a "loading skeleton" (the grey bars) until they come; it dropped the tiles in view half a second after the window lost the
+focus; a zoom put what was under the pointer in the middle of the screen; the phone's pinch fix of §19 left slides out; a
+resize fitted the page to the width again over a zoom the person had chosen; Edit went to 100 %. What is laid is listed at
+the top of the file. Sheets keep upstream's zoom frames.
+
+A note for the next change there: a `SimplePoint` keeps twips, so its pixels change with the zoom. A place on the canvas is
+kept as plain pixels.
+
+**`layer_comments.py`, phone.** The comments did load. Touching a commented passage or cell opened nothing (upstream opens
+one at its place only on slides, and there only from the middle of the marker), and the touch reached the engine twice, as a
+double click that chose a word. Now one touch is one click. Looking: it opens the comment. Editing: it puts the caret there,
+and the bar's button opens the comment the caret stands in. Editing one slide, other slides' markers no longer stand on the
+empty board.
+
+Checks: `tests/zoom/` (text and slides), `tests/phone/comments.sh` (the phone's page with the real engine, text, sheet and
+slides, about three minutes), `tests/phone/run.sh`. `tests/zotero/run.sh` takes another built page with `EUZ_DIST`.
+**Not seen on a phone.**

@@ -905,6 +905,9 @@ window.euMedia = function (what) {
 	function intent() { userZoomUntil = Date.now() + 1500; }
 	function byPerson() { return Date.now() < userZoomUntil; }
 	window.addEventListener('wheel', function (e) { if (e.ctrlKey) intent(); }, { capture: true, passive: true });
+	['touchstart', 'touchmove'].forEach(function (t) { /* two fingers on a touch screen */
+		window.addEventListener(t, function (e) { if (e.touches.length > 1) intent(); }, { capture: true, passive: true });
+	});
 	window.addEventListener('keydown', function (e) {
 		if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].indexOf(e.key) >= 0) intent();
 	}, true);
