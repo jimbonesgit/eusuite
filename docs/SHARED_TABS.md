@@ -1413,7 +1413,7 @@ Each is an app of one page (`OnePageTabs`, §14): it can be a tab in any family 
 - **eustudio has a family socket now** (`show`, `open`, `status`, `tab`). A second eustudio, for another project, still
   opens; only the first one is reachable from the other apps.
 - **eusafe still shares none.** A vault's lock drawn inside a browser's window teaches a person to type the passphrase
-  where a web page could draw the same thing. Jim's to decide (docs/FOR_JIM.md).
+  where a web page could draw the same thing. Jim's to decide (docs/FOR_JIM_DECISIONS.md).
 
 ## 33. euoffice's documents in any family app (2026-12-16)
 

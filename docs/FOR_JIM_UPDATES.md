@@ -1,0 +1,397 @@
+# Updates: what was built, found and changed
+
+Split out of [FOR_JIM.md](FOR_JIM.md) on 2026-12-17. To read, not to do: nothing here needs an answer. What to do
+is in [the transition](TRANSITION.md), what to decide in [the decisions](FOR_JIM_DECISIONS.md).
+
+## What you asked for and did not get
+
+Every request since 16 November was checked against the code: 228 of them, 38 not as you asked or not provable.
+They are worked through from the top. A row leaves this list only when the program does what you said, on every
+device it is for. "Built" means built and tested here; it is on your devices after the next install.
+
+| What you asked | Where it stands |
+|---|---|
+| euweather: places to the right, no new place or map on the left (5 times) | Built, phone and desktop |
+| eumeter's own tabs in another app's window (6 dates) | Built, and followed there and back in the packaged apps: eumeter, euoffice, eusync and eustudio. Needs eushell/install.sh. eusafe does not: see the decisions |
+| euoffice: what lies past a slide's edge: seen, scrolled to, moved (3 points) | Built on the desktop and the phone. The phone's has not been seen running |
+| euoffice: the load wheel for a minute after a show | Built |
+| euoffice: deleted things still on the slide | A likely cause is mended (changes off the slide were never redrawn). Not proved: I could not make it happen |
+| eumusic (3 times) | First version for the phone built. Not yet tried against Spotify or YouTube |
+| Dates year/month/day everywhere | Built |
+| Each app's line as it opens ("know thy weather") | Built in every phone app |
+| Tones by day and season that can be seen | Built on the computer in every app. euoffice's phone build has them too (2026-12-17; not yet seen on a phone). On the phone not yet in eumail and eubrowser |
+| One Java for all the desktop apps (you agreed 27 November) | Built: 2.3 GB on disk becomes 0.4 GB, a quarter less memory. Comes with the next ./install-desktop.sh |
+| euoffice on the phone as good as on the desktop (twice) | The same work is in the phone's build. Not seen running |
+| euoffice: the document flashing away with grey lines, jumpy zoom, jumpy loading | Built on the desktop and the phone. Measured: no empty or grey frame, and what is under the pointer stays there. Not seen on a phone |
+| euoffice: comments on the phone | Built. They loaded, but touching the marked words opened nothing; now it does, in text, sheets and slides. Not seen on a phone |
+| WhatsApp on the phone through its web page (twice) | Built. Only tried on a stand-in page: it needs you to link it once (eumessages › Settings) |
+| Reactions, editing, unsending, and whether a message was read | Built for Signal. Never tried with a real account: it needs you to link it. Other apps do not let another program do it |
+| Telegram as a real client | Not done |
+| Pictures in WhatsApp and Signal chats | Built for Signal, once linked. WhatsApp: what a notification carries, and its own page |
+| Phone's message history on the desktop | Only over Bluetooth, once paired |
+| eubrowser: Google Docs full screen scrolling sideways | Built |
+| eumail on the phone: sign in with Google | Waits for the Google registration (decision M3). An app password works meanwhile |
+| eumail: Gmail's other sending addresses brought in by themselves | Built on the desktop: the gear lists those your sent mail shows, one click adds one or all. Each address's signature is still by hand |
+| eumail: name suggestions (4 times) | Built on the desktop: every name an address has used finds it, the one in use first. Noreply senders come last. Phone: the people of your mails beside your contacts, built, not yet seen on a phone |
+| eumail: files dragged onto a mail (many times) | Built on the desktop, 2026-12-17: from GNOME Files, eufiles, eubrowser's Downloads, another mail. Comes with ./install-desktop.sh eumail, then close and reopen eumail |
+| eumail: an empty area you can arrange | Not done |
+| eutube: home as a grid with the people you follow | Built. Phone: one page of tiles you arrange. TV: the same parts as rows you choose (hold Home, "What Home shows"). Never seen on a TV |
+| eutube: phone and TV find each other with nothing to set up | Built for a TV with eutube: nothing to switch on. A TV with SmartTube itself still needs its own switch. Never tried on a real TV. Anyone on your Wi-Fi can then send a video to it, as with any TV |
+| eutube: the computer as remote | Built, in eubrowser: a small TV in the address bar on a YouTube video. Tried on a stand-in TV only |
+| euview: no editor of its own | It goes when euoffice is installed. Without euoffice it is still there |
+| euview on the desktop: mark up a PDF, play sound and video | Built. Sound and video need VLC's engine, which ./install-desktop.sh puts on |
+| euoffice: copied slide's table grows | Not done: I could not make it happen here |
+| euoffice: undoing a crop | Built. Cause: a picture with round corners lost its hidden part for good on opening and saving. One already saved that way cannot get it back |
+| eubooks: fewest steps from Kindle | Guided, but book by book |
+| eureferences inside euoffice, Word and Google Docs | Not done |
+| eutime: the Stopwatch metrics it made by itself, removed | Built: gone at eumeter's next start on the phone. Any that hold times go to the archive instead |
+
+Whether eusafe's window should be a tab in other apps is [a decision of yours](FOR_JIM_DECISIONS.md).
+
+I cannot tell from here, without your devices: eumail leaving its tab · blurred icons on the opening screens ·
+how fast slides, eumaps, eumail and eufiles feel · words running over in Explore · euweather's swipe to the left
+being harder than to the right (dropped 2026-12-17 until you can make it happen; seen on a later place's page, not always).
+
+## What the next install brings
+
+What this brings: line breaks kept in sent mail · drafts and sent mail no longer shown as unread · Send no longer
+flickers through Drafts · Ctrl+B / I / U in the composer · eufiles on the phone no longer crashes at start ·
+deleted rooms keep their content and can be restored · eusafe suggesting passwords at a new-password box in
+eubrowser and on the phone · eucalendar without its own notifications · the From day on
+every-N-days alarms · eutube opening on Music when signed out.
+
+## Try after installing
+
+- Send yourself a mail of several lines and blank lines from eumail: it arrives line for line.
+- Save a draft in eumail, look at Gmail's Drafts: not bold.
+- Delete a room, then Manage › Rooms › Deleted rooms › Restore.
+- Open eufiles on the phone.
+- In eubrowser, on a sign-up page: click the new-password box, change the length on the suggestion, Fill. The
+  save bar shows at once; reopen the list and that password is still there; it is in eusafe under "Made, not yet
+  saved". (Never seen on a real screen or phone yet: tested headless and compiled.)
+
+## eusafe, 15 and 16 December
+
+**B15. Sharing: built 15 December (b96f7f74, 5ff67305, 5e6693c1, ce6009b8), never seen in a window.**
+Nothing to answer; your words of the day are in: membership stays with the owner; eusync carries what you
+share only after a yes to a plain prompt (also a switch on Sharing, per device); the room is proposed with the
+other rooms, a new room and "as a file" beside it, never picked silently. Look at these first when you
+install: the prompt and the room sheet were pressed by nobody.
+
+As you asked: Share MOVES the entry and it stays in the list, search and filling where it was, marked "Shared
+with ..."; nothing shows under Deleted; Stop sharing brings it back as yours. Between two people with eusync a
+collection travels by itself: one shared room between you in eusync, add each other in eusafe (code or scan,
+ten words), choose the room once on that person's page, Share. The hand-over file stays under More.
+Also there: collections, a sealed page for someone without eusafe (one file, opens offline with 12 words),
+"Keep it with eusync" as the one plain button for the vault, the chosen folder under More.
+Not in it: files and passkeys inside shared entries (refused in words).
+Weaknesses, plainly: removing someone does not take back what they saw; whoever carries the files can hold
+back the newest lines; if a collection's owner loses vault and words its membership is frozen; everyone in the
+shared room can see THAT you two share and when it changes, never what; it moves at eusync's pace (minutes);
+a WebDAV room typed two ways on the two sides would not connect (untested on a real server).
+Detail: docs/EUSAFE.md §14.11. Ran: eusafe core 355, desktop 108 (3 skipped, need a real eubrowser), eusync
+core 274. Phone compiled only. No real eusync run has carried a vault or a collection: yours is the first.
+
+**B17. eusafe read by a fresh reader, 15 December: three serious holes found and closed (be81b048).**
+A reader who had built none of it attacked the code. Found: a member of a shared collection could forge your
+own records (a "checked" person) and could collect your real password through "Update ...?"; phone autofill
+could fill a hostile page that framed the real site; desktop fill could go to a frame of another site; a
+paired browser could read every login; an https login was offered on http; a hostile export could plant
+trusted people. Each now has a test that proved the attack first. Detail: docs/EUSAFE.md §14.12.
+What you will notice: a login not saved for the page is confirmed in eusafe's own window; shared rows say
+"shared with ..."; a sign-in matching only a shared login offers "Save as my own" first; on the phone only
+Chrome, Firefox and eubrowser are believed about which page asks (others: "Another login"); a kept file that
+is a program will not Open.
+Your answers (15 December): no other phone browsers, the desktop bounds stay, the clipboard as I judge (it will be
+cleared when eusafe locks or quits, and after a made password copied in eubrowser), a paired program's reach and
+the synced folder's risk stay as documented.
+**Cards and identities, 16 December: all six serious faults and the eleven lesser ones are fixed (aae4bbdd)**, but for
+one: Firefox's own "restore my tabs" may still remember a filled box, and there is no way to leave one out. Real
+cards can go in once `./install-desktop.sh eusafe eubrowser` (and `./install-phone.sh eusafe`) has run. Nobody has
+looked at the new windows with their own eyes, and nothing was tried on a phone. What you will notice: picking an
+address fills the part of the form you are in, with one tick for the rest; a card's security code is confirmed in
+eusafe's own window, once per shop for ten minutes; the save bar says old and new; a list closes if the page moves
+you to another box. What stays possible: a paired program can ask for one card's number without a question, never
+its code and never a second card. On the phone, forms without a password box may never offer a card in eubrowser or
+Firefox: that is for your phone to show. Detail: docs/EUSAFE.md §14.13.
+
+## Your list of 14 December
+
+**Your list of 14 December (five points), where each stands:**
+- A link in a eumail attachment (PDF) opened in eubrowser: **done**, it opens as a tab of its own beside the PDF.
+- eumail hover shows the people in full, name and address: **done** (mail list, search results, conversation).
+- A person chosen in eumail's search: **done**, the box keeps "Name <address>".
+- Ctrl+Shift+T: **done** in every family window with tabs. It brings the last closed tab back at its old place
+  as it was, another app's tab too (its app is started again if need be). In eumeter it survives a restart; in
+  the other apps it lasts for the run (say if those should survive too). A program's window that was brought in
+  as a tab and closed cannot come back; the key says so. Tested in harnesses; two real apps side by side not run.
+- eutube TV: **done**, "Move subtitles" right after the subtitles button: your place → top → bottom → back.
+  Since your word it turns SmartTube's own "Subtitle bottom shift" (top = its 80 %, bottom = its 10 %), so
+  SmartTube saves it and its list shows it. Built, not seen on a TV: whether 80 % clears a video's own captions
+  is for your eye. The phone player has "Captions place".
+
+
+## eusafe tried hard: what it found
+
+14 December. Tests that kill eusafe at every step of a write, damage its files, run two and three devices
+against each other, and feed it hostile input; the format is written down in `docs/EUSAFE_FORMAT.md`. No file
+format changed. All of these are fixed:
+
+- Two devices could show different passwords for good (a device that lost the end of its file and wrote on).
+- Lines the vault folder had lost were never put back unless the device that wrote them came back.
+- An address could be read as another site's: `https://evil.com\@bank.com`, `evil.com/?next=https://bank.com`
+  and three more shapes were all read as bank.com.
+- A page with no host (localhost) matched an entry saved for the browser as an app.
+- The recovery tool printed "?" for every accented letter on a computer with a plain locale, and gave up on
+  one unreadable file.
+- A damaged first line, or an empty vault file, passed without a word; a newer-format vault that lost its
+  header was written into.
+- The lock timer could lock a vault a moment early (the test that failed now and then was right).
+- Setting the computer's clock forward ended the wrong-PIN wait; setting it back kept the vault open.
+- The browser's door kept a thread for every connection for as long as the other end liked.
+- A crash in the middle of a write left a "damaged line" for ever; an export was readable by others for a
+  moment; an import of any size was read into memory.
+
+Still weak, in order (full text in `docs/EUSAFE_FORMAT.md` §14; PBKDF2 was first and is replaced by Argon2id
+since 15 December, `docs/EUSAFE.md` §14.5): a short phone PIN (B9.3); nothing notices a folder that lost its newest lines when no device that held
+them remains; no Public Suffix List (`wordpress.com` matches `anyone.wordpress.com`); http and https are one
+site; Android browsers are known by package name only; secrets are ordinary text in memory while the vault is
+open. Not covered by any test: everything on the phone.
+
+
+What "built" means below: compiled and tested off the device. Unless a line says otherwise, nothing has been seen
+on your phone, TV or in a real window. Everything is committed on main and not pushed.
+
+## Round of 13–14 December
+
+### 14 December: the mail that lost its line breaks, and your answers
+
+**The line breaks.** It was fixed on 8 December and the fix is not on your computer: the eumail composer installed
+here is the 7 December one (I compared the files; the installer has put nothing newer in place since). Until
+`./install-desktop.sh eumail` runs and eumail is closed and opened again, every plain mail goes out as one
+run-on line. Today's code: a mail of typed lines and blank lines goes through a stand-in mail server in the test
+and arrives line for line (new check, passing), as do the three kinds read back from the Outbox.
+**The mail flickering in and out of Drafts on Send: found and fixed** (tested against a stand-in mail server). With
+Drafts on a mail server, each replaced draft was taken off the list, listed again by the next re-read, then taken
+off again. The server is now told first, so it goes once. Also fixed: a draft left behind when Send overtook a
+save on a slow server; Undo after Send from a composer opened into its own tab brought back nothing.
+
+**The jump out of the browser tab on Send: NOT proved.** A real desktop session cannot be driven from a test.
+What is known: Send from the docked composer says nothing to the browser or to the shell about the window. If
+the composer was in a tab of its own (the ⤢ button), Send closes that tab and the browser then showed the site
+to the right instead of eumail: fixed. Two more places were hardened without proof (eumail tells the shell a
+new window title only once it has settled; the shell no longer lets a held window go over a title alone).
+To get all of it: `./install-desktop.sh eumail eubrowser`, and `eushell/install.sh` then log out and in.
+Five answers would settle it:
+1. Was the composer the pane at the bottom right, or opened into its own tab (⤢)?
+2. Was eumail already open (maximised) before its tab was opened in eubrowser, or started by the tab?
+3. Did the window stay out until you did something, or flash out and come back? Any small dialog?
+4. Once, or on every Send?
+5. Is that account Gmail / IMAP (Drafts kept on the server)?
+
+| Your answer | What was done |
+|---|---|
+| R1: tied to the dead room and restorable | **Built** (below: "Rooms, as you ruled"). |
+| Y1: phone; I may load YouTube | Done once on the emulator, signed out (row below). |
+| K3: remove | eucalendar shows no notification of its own, on phone or computer, and no longer asks for the notification or start-at-boot permissions. An event's reminder stays part of the event and its file. On an own event's page the button is "Remind me in eumeter"; without eumeter one quiet line says eucalendar does not remind by itself. Tests pass (56); screens compiled only. |
+| M6: bold is good | Nothing changed. |
+| C2: let people choose, default from when it is made | An "every N days / weeks" alarm has a **From** day beside the interval: today when you make it, any day you like, future included (nothing rings before it). It rings that day and every N days after. Alarms you already have keep ringing on exactly the days they do now, and the editor shows the day they are in fact counted from. Phone, computer and eutime share the one rule. 16 new tests; 1313 pass in the shared module. |
+
+**Rooms, as you ruled.** Phone and computer:
+- **Deleting or leaving a room** now takes its door away and nothing else. Its tiles, metrics, entries, notes,
+  cabinets and sessions stay tied to it, out of the main record file, out of home, Manage, pickers, search and
+  the log. Every delete path (home, Manage, eusync's leave, eufiles' ask, a delete arriving from your other
+  device) is one function now. Nothing is archived by a delete any more.
+- **Restore:** Manage › Rooms on the phone and Rooms on the computer have a quiet "Deleted rooms" fold: each
+  room with what it holds (tiles, entries, notes, sessions) and one Restore. The door comes back with the inside
+  as it was; a room that was shared comes back unshared, and the fold says so. Restoring on one device restores
+  on the other.
+- **Rooms you deleted in the past:** their sessions and session-tied entries go back with the room; notes and
+  other captures the old "rescue" had released into your general record go back where that room's rule for the
+  kind was room-only; metrics the old delete archived and that sit on no tile go back inside. All of it leaves
+  the main record file at the next backup and sits in the room's folder. **Anything that has a tile on your home
+  now is left exactly where it is** (it cannot be told from one you put there); the backup's log counts them.
+- Nothing is erased, and there is no "erase for good" (not asked for).
+- The spec no longer says a dead room's content reverts (`docs/SYNC_ENGINE_SPEC.md` §10.6).
+
+Tested: 16 new tests on the phone side, 4 on the computer, 1 in the sync core; full suites pass (phone unit 137,
+sync core 254, computer 416, shared 1313). **Compiled only:** the two "Deleted rooms" folds as screens, and the
+whole backup run end to end against a real database (its parts are tested). Until both devices have the new
+build, the old one can still pull a dead room's content back into the general record.
+**Not started on the emulator:** the phone eumeter and eucalendar built, but the emulator hung before either app
+was started (stopped after an hour; your CPU complaint). So the new rooms wiring has never run on a phone or the
+emulator; a phone start-up check is still owed.
+
+**Drafts showing as unread in Gmail (14 December).** Real, and not fixed before today. Thunderbird uploads a draft
+to the mail server marked as a draft and nothing else, never as read, so Gmail and every other program showed
+eumail's drafts as new. Reproduced with the stand-in server, fixed: each saved draft or template is now told to the
+server as read at once. Checked by the eumail test (98 pass). Drafts already sitting unread in Gmail stay so until
+they are opened or saved again. It is in the same `./install-desktop.sh eumail` as the line-break fix.
+
+Choices made in building it; say if any is wrong:
+1. A deleted room's alarms, timers and reminders stop ringing until it is restored.
+2. A room you host and share, then delete: your copy of its content is still kept current in that room's folder
+   (never the deletion itself, so the others keep their room). The alternative is to freeze the folder at the delete.
+3. A deleted room's readable files (notes as text, exports, audio) stay as they were at the delete; only its
+   record is kept current.
+4. eufiles still says of a deleted room "only its folder is left" and offers no Restore there.
+
+Found, unchanged: **Manage's metric list shows live rooms' metrics** beside your own (no room filter), and the
+widget chooser lists rooms' tiles under room sections. Tell me if Manage should show only what is outside rooms.
+
+Left as they are, say if you want otherwise:
+- **A repeating event's reminder** handed to eumeter is one reminder for the next occurrence; you tap again after
+  it. A later change to the event does not follow into eumeter.
+- **eutime alone cannot take an event's reminder** (its door has no dated reminder), so without eumeter an
+  event does not remind at all now.
+- Any save of an old every-N-days alarm writes its From day into it. No ring moves.
+
+### What you reported, and where it stands
+
+| You said | Cause | Now |
+|---|---|---|
+| eufiles (phone) crashes every time | Android refuses to load the browsing screen: it was one function too large for the phone's verifier (the desktop's Java tolerates it). Reproduced on the emulator with your build. | Split into parts, nothing changed in what it does. On the emulator: starts, browse, search, row menu, Move to…, new folder, delete + undo, rename. |
+| eumail: Ctrl+B / Ctrl+I don't work | The composer's text sits in Thunderbird's main window, where none of a web editor's keys exist; the window's own keys took them (Ctrl+U opened the mail's source). | Ctrl+B I U, K (link), \ (remove formatting), Z / Shift+Z / Y, Shift+7 8 9 (lists, quote). Tested; failed before. |
+| eumail: name suggestions, an old contact above a frequent one | (1) your install predates the 8 December fix; (2) found now: the lookup took every address containing the typed letters anywhere and kept an arbitrary 2000 before counting anyone, so a frequent contact could be cut. | Looks only where a name or address word starts with what you typed; everyone found is counted. Search test passes. |
+| eumail: only Inbox is news | | Only the Inbox count is the amber pill, on computer and phone. Drafts, Sent and the rest are plain. |
+| eumail: an attachment opened as the wrong kind | It trusted the sender's label over the file's name. | Opens as the kind the file is; the same table now answers in eufiles, euview and eusync on the computer. |
+| euview has its own editor, separate from euoffice | euview's office view is an upstream engine (OpenDocument.core) from before euoffice existed, and its light editing was kept beside euoffice; the hand-off was planned and never built. | **One editor:** with euoffice installed, Edit on an office file says "Edit in euoffice" and hands the same file over (phone and computer); euview's own editing is not offered then. Alone, euview keeps its light edit. Seen on the emulator. |
+| eutube: decoder failed on a 2160p60 video | The phone's decoder refuses that format. | Steps down (1080p60 → 1080p → 720p → 360p) and says so. Built; not seen on your phone. |
+| eutube: home shows nothing | Signed out, YouTube sends no Home, so the phone opened on a screen with one sentence on it (seen on the emulator, 14 Dec). | A fresh signed-out start opens **Music** instead, as SmartTube's own start does; Home tapped stays Home and says why. Emulator: Music's videos show. If you ARE signed in on that phone and Home is empty, tell me: that is a different fault. |
+| An alarm cleared on the phone stays up on the computer | The computer's notification was never taken down when the firing was answered elsewhere. | Taken down when the synced record shows it answered. Tested. |
+| "know thy tune" | | eustudio's motto is "know thy sounds". |
+
+### Rooms: I got this wrong, and it needs your word (R1)
+
+I told a helper to make every room delete archive the room's metrics, "because otherwise they fall back into the
+main record". You were right to stop it: archiving only hides room content inside your personal record. It is
+reverted and was never committed.
+
+What the code does today, on every phone path: a room's metric is the room's only through its tile. When the room
+is deleted or left, the tiles go and the metrics, their entries and the room-only notes stay in the database tied
+to nothing, so they count as general content and are written into your main `data.json`. `docs/SYNC_ENGINE_SPEC.md`
+§10.6 has said so since the August build ("content of DEAD rooms … reverts to the general record"), under your
+separation ruling, which it contradicts. Other people's rows are still kept out; your own entries made in someone
+else's room are not.
+
+What I think your rules require: a deleted or left room keeps its content tied to the dead room, out of the main
+record, home, Manage and every general stream; it comes back only if the room is restored; erasing is a separate,
+explicit act; and content that already reverted from rooms you deleted in the past is pulled back out.
+
+**R1, answered 14 December: tied to the dead room and restorable.** Built; see "Rooms, as you ruled" above.
+
+### Decided by reasoning and built (correct me where wrong)
+
+| What | The answer taken, and why |
+|---|---|
+| Two edits of one row in the same millisecond | The later stamp wins; on an equal stamp the greater device id wins, everywhere through one function. Each device used to keep its own version for good. No format change. Tested. |
+| A row the phone could not take while reading a journal | A row that can never be read is passed over (one bad row must not block the journal). One refused for a passing reason (its parent not here yet, the database busy, the disk full) is read again, up to 8 runs, then the run says so and asks for the full check. |
+| A second firing of a reminder on the computer | As on the phone: it replaces the earlier note, which is taken down, so no note is left that can't be withdrawn. |
+| The phone's `data.json` | Written beside and renamed into place, so eusync can never send a short one. |
+| WebDAV uploads | Sent under a temporary name, then moved over the target; a server that refuses the move gets the old direct upload. Tested against a stand-in server. |
+| A room folder with rows held back | Not marked as read, so the next run reads it again (same limit of 8). |
+| Pasted text in eumail's composer | Keeps bold, links and lists; drops the page's colours and typefaces (black text on the dark composer could not be read). Ctrl+Shift+V still pastes the words alone. Gear: "Pasted text drops the page's colours and typefaces". |
+| eufiles: a plain copy | Now also carries `.git` and the other hidden names (leaving them out lost them on a move). Compress still leaves them out. |
+| A 7-hour (or any interval) alarm | One steady chain from when it was set, not restarted each midnight. |
+| eucalendar | Mark K2. No internet, no exact-alarm permission: it coordinates with the other apps. |
+| eustudio | A phone app exists (the same studio under touch screens). |
+
+### Bugs found by reading, not reported by you (five read-throughs)
+
+The serious ones; the commits carry the rest.
+
+- **Survey answers from another device overwrote this one's** when both answered before syncing. Fixed, tested.
+- **eufiles: moving a folder to another disk could lose files** (hidden names left behind, links followed and
+  their targets emptied, an unreadable folder copied as empty); emptying the Trash could empty a folder a trashed
+  link pointed at. Fixed, tested.
+- **eumeter never re-armed alarms when the time zone changed.** After a flight, 07:00 rang at the old zone's
+  seven. Fixed; the behaviour itself is not test-proven.
+- **eutime alone: an alarm could go silent for good** after two rings went unanswered at once. Fixed, tested.
+- **eusync on the computer: a Drive download cut short was taken for the whole file.** Fixed, tested.
+- **eucalendar: a calendar file that could not be read was taken for an empty calendar** and would have been
+  overwritten by the next event; an event it could not read was dropped on save. Fixed, tested.
+- **eumessages: the other person's "ok" was dropped if you had just sent "ok"**; repeated short messages were
+  dropped on import; a failed long text could show as sent. Fixed; the first and third compiled only.
+- **A shared room's new metric could land in the personal record** if the app was killed mid-ingest. Fixed,
+  compiled only.
+- **A session paused on two devices kept one pause;** a very long note could run the merge out of memory; a ring
+  with no sound counted as playing; a missed eutime alarm rang a day late. Fixed.
+
+What ran, all passing: core-sync 253, eusync-core 272, the phone app's unit tests 121, eumeter desktop 412, ui-core
+1297, eutime 141, eumessages 193, eucalendar 60, eubooks-core 32, eufiles-desktop 22, eumessages-desktop 70, and
+eumail's composer, UI and search tests.
+
+### New: every phone app is started on an emulator
+
+`scripts/phone-smoke.sh [app…]` installs each built app on the emulator (it refuses a real phone), asks Android to
+verify every class, starts the app and prints one line each. It would have caught eufiles. Last run: every app
+started; eucalendar has no build yet. Largest functions to watch, all loading today: eumeter's `performBackup`
+and `applyAll`.
+
+### Questions from this round
+
+All five (R1, Y1, K3, M6, C2) were answered on 14 December; see the top of this section.
+
+
+Still not looked at: the phone's snapshot export, eusync's phone worker and its desktop app, most of
+eumessages-desktop, eubooks' highlight placement, euweather and euhome beyond a scan.
+
+## 0. Install and try (in the order I would do it)
+
+### On the computer
+
+    cd ~/Documents/GitHub/measure
+    ./install-desktop.sh eumeter euweather eumail eubrowser eustudio euview eufiles eutime eusafe euhome
+
+Start each from the menu afterwards. What is new in each:
+
+| App | What to look at |
+|---|---|
+| **eumeter** | A metric's settings › Tile look › More › **Open the composer**: drag ingredients onto Colour and Bar, onto a card (it asks how to join), off to remove; every drag has a tap. A compound tile now has the same Tile look. "Another tile" also lists metrics that are **Not on a tile**. Settings › Manage goals. A routine can start **when a timer ends, when a reminder is marked done, or when something is recorded** (the trigger editor's chips; "Only if latest value is over N" gives a level). An alarm's ring sound is a row in the plain form, no longer behind More. On a metric's data page, tap any figure, bar or square for the entries behind it. |
+| **euweather** | The three fixes from 4 December. **New 7 Dec:** the tray panel's graph has an arrow on the right for the next day and one on the left to come back (from now → Tomorrow → each day the forecast has); it opens at now every time. |
+| **eumail** | The arrow keys no longer jump the list. An older update was also waiting; it goes in with this one. **New 7 Dec: a mail in another language is translated** on this computer (a line under its header: Show original · Never translate …; the gear's "Mails in another language": translate / offer / leave). The first mail in a language fetches that language's files from Mozilla (20–60 MB). One real translation was run on a throwaway copy with your word (German → English: good English, the link kept, under 3 seconds with the fetch); never yet seen in your own window. **Also 7 Dec: mails you send say "Mozilla Thunderbird" as their program again** (they said "eumail", a name no receiving filter knows); every sent mail is now checked to read as an ordinary Thunderbird mail (`docs/EUMAIL.md` §15). |
+| **eubrowser** | Translate this page: "to" is already your language whenever Firefox used to leave it at "Choose a language". |
+| **eustudio** | First install. A sound comes out when you play (never heard yet). Then: the microphone (hum a line), a MIDI keyboard if you have one, the computer's keys as a piano, dragging notes. New: redo, several notes at once (Shift or Ctrl), copy and paste, a velocity lane, Listen before keeping a take, Export, deleting a pattern or an instrument. |
+| **euview** | An animated GIF or WebP plays, with Pause (key P). |
+| **eufiles** | A row's menu: **Move to…** and **Copy to…** with a folder chooser (Undo as for a paste). A Recent row: Remove from Recent. Right-click a tab: Duplicate, Close, Close others. Under the search field: chips for kind and date. |
+| **eutime** | Data: tap any figure, tag bar or square of the week for the rows behind it. The metronome's tick is rebuilt to be heard over music. |
+
+### On the phone
+
+    ./install-phone.sh
+
+The whole family in one go (eumeter and its companions talk through doors
+named for the app, so they should be the same build). Then:
+
+| App | What to look at |
+|---|---|
+| **eumeter** | The same tile work as on the computer: Tile look, the composer by finger, a compound tile's look, an information tile, Manage goals. A home-screen widget of a tile with a bar should show the bar. A metric's data page: tap any figure, bar or square for the entries behind it; a row's pencil opens the entry. The new routine triggers (a timer ends, a reminder done, something recorded). An alarm's ring sound in the plain form. |
+| **eutime** | Your three points of 6 December: **Data** (tap any figure, bar or square: the rows behind it, how it was worked out, a kept run opens); the tab words fit their tabs; the **metronome** is much louder (tell me if it is harsh, or still not enough), with a switch "Lower other sound while it ticks", off unless you turn it on. Also Settings › What rings › Vibrate when ringing (shown only when eumeter is not installed). |
+| **euhome** | In settings: the battery row, **Test blocking** (a real 20-second block on a sample app), **Turn everything off**. |
+| **euview** | A picture's ⋮ › **Crop…**; Save asks before writing over the original, Save a copy sits beside it. |
+| **eumessages** | Settings › Mirror: tap either half of the top sentence, any square, the night line or an app's bar for the arrivals behind it; a row opens its conversation. |
+| **euview** (settings) | Settings are in three groups with search. |
+| **eumail** | Rebuilt 7 Dec, evening (`eumail/android/out/eumail.apk`; `./install-phone.sh eumail`): Undo after delete and after send, send later, push on by default, the "checks every…" line. **New: a mail in another language offers "Translate to English"** above its text (on the phone itself; a language's files come from Mozilla on the first tap, 20–60 MB; Settings › Display: translate / offer / leave). Its parts pass against Mozilla's real files on the computer; on a phone it has never run: open a foreign mail on Wi-Fi and say what the line says. **A mail sent later now carries the time it is sent**, not the time it was written. |
+| **eusync + eumessages** | The device link over Bluetooth (`docs/DEVICE_LINK.md` §7 has the walk): pair, send a link, the clipboard, a file, a one-time code. Never run over real Bluetooth. |
+
+### eutube (phone and TV)
+
+    ./install-phone.sh eutube
+
+It goes on with the whole family too (`./install-phone.sh`), as the build
+for the phone's own processor. The television takes the same file by hand:
+`adb -s <the TV> install -r eutube/android/out/eutube-arm64-v8a.apk` (or
+`-armeabi-v7a` on an older set).
+
+It has never been opened on any device. On the phone: browse, search, play;
+in the player the top-right button holds Quality, Speed, Captions, When it
+ends and Skip marked parts; previous and next sit beside play; a headset
+button should pause it. Then the TV and phone test:
+`eutube/docs/remote.md` §10. Send me both logs afterwards.
+
+### eureferences (a terminal, two minutes)
+
+`docs/EUREFERENCES.md` › "Running the check". With Zotero 7 open and its
+"Allow other applications on this computer to communicate with Zotero"
+ticked, adding `--zotero` reads your library from your own computer. That
+would be its first real run: I have never called your Zotero.

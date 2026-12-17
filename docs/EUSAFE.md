@@ -2345,7 +2345,7 @@ entry only once its passkeys are taken off).
 
 ### 14.11 Added 2026-12-15 — sharing, and eusync as the one plain way to carry the vault
 
-Jim, 2026-12-15, on the four questions sharing waited on (FOR_JIM B15):
+Jim, 2026-12-15, on the four questions sharing waited on (FOR_JIM_UPDATES B15):
 with people who have eusafe "also without"; single entries and a shared
 collection, "both possible"; the first trust by scanning a code or comparing
 a short word list, "user-select if safety is equivalent"; and of the vault's

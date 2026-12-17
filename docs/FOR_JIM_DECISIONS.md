@@ -1,0 +1,295 @@
+# Decisions waiting for Jim
+
+Split out of [FOR_JIM.md](FOR_JIM.md) on 2026-12-17. Only questions and choices: what was built is in
+[the updates](FOR_JIM_UPDATES.md), what to do is in [the transition](TRANSITION.md). Nothing here stops work: where
+you say nothing, the answer named is the one in force.
+
+## The ones that hold something up
+
+| What it holds up | The decision |
+|---|---|
+| Google sign-in in eumail on the phone | M3: register eumail with Google (about 20 minutes), or keep app passwords |
+| Telegram in eumessages | Register an app for an `api_id` ([jobs, section 5](FOR_JIM_JOBS.md#5-only-when-you-want-them)) |
+| eusafe's window inside other apps | Just below |
+| Passkeys on the computer | B14, number 1 |
+| Every Kindle book's highlights at once | eubooks B3 |
+| Anyone else using the layer apps | F5: published builds |
+
+**Yours to decide: should eusafe's window be a tab in other apps?** I left it out. If you get used to typing your
+passphrase inside a browser window, a web page could draw the same lock and catch it. My advice is to leave it out.
+
+
+## B. Answer these (a word each is enough)
+
+**B1. eumail jumping out of the browser tab on Send** (not proved; these settle it):
+1. Was the composer the pane at the bottom right, or opened into its own tab (⤢)?
+2. Was eumail already open before its tab was opened in eubrowser, or started by the tab?
+3. Did the window stay out, or flash out and come back? Any small dialog?
+4. Once, or on every Send?
+5. Is that account Gmail / IMAP?
+
+**B2. Sent mail shown as unread:** where do you see it: in the Sent folder, or on a conversation's row in the
+Inbox? (Fixed for the Sent folder today; a conversation row is a different place.)
+
+**B3. Rooms, four choices I took** (say "fine" or name the number to change):
+1. A deleted room's alarms, timers and reminders stop ringing until it is restored.
+2. A shared room you host, then delete: your copy in that room's folder is still kept current (the others keep
+   their room). Alternative: freeze the folder at the delete.
+3. A deleted room's readable files (notes as text, exports, audio) stay as they were at the delete.
+4. eufiles says of a deleted room "only its folder is left" and offers no Restore there.
+
+**B4. Manage lists live rooms' metrics beside your own**, and the widget chooser lists rooms' tiles under room
+sections. Should Manage show only what is outside rooms?
+
+**B5. The emulator:** the rooms build has never been started on a phone or the emulator (the emulator hung and I
+stopped it for your CPU). May I run that start-up check again (about 10 minutes of load)?
+
+**B6. eusafe's suggested passwords** (built 14 December; say "fine" or name the number):
+1. Reopening the list shows the held password as dots with Show, not in the clear (a list that opens by itself
+   should not put a password on screen unasked). In the clear instead?
+2. With eusafe in use, eubrowser's own password saving, filling and suggestion are off. Its filling of addresses
+   and cards is left on, since eusafe keeps neither. Did "identities" mean those too?
+3. There is no page in eusafe listing the sites whose length and symbols it remembers. Wanted?
+4. A password changed through a suggestion leaves one restorable held entry in eusafe's Deleted. Fine, or quieter?
+5. On the phone the autofill row reads "eusafe: fill, or suggest a password" and the choice is made in eusafe's
+   sheet. A row of its own in Android's dropdown needs a device to check.
+6. Suggestions are passwords only, no passphrases.
+
+**B7. eusafe, the first build-out stage** (built 14 December: nine more kinds incl. Wi-Fi with a join code,
+card, identity; favourites, tags, archive; the per-site page; password health). Choices I took, say if wrong:
+1. "Old password" warnings are off by default (age alone is not a fault in a long random password); 1, 2, 3 or
+   5 years can be chosen.
+2. "Weak" means under 60 bits or one of the commonest passwords; the page shows the figures for each verdict.
+3. A card's last four digits are not shown on the home row.
+4. Closed folds on home are not remembered across restarts.
+5. An entry another manager's export marks as archived still arrives in Deleted (to change with the imports).
+6. Wi-Fi security choices: WPA, WPA3 only, WEP, Open.
+
+**B8. eusafe tried hard** (14 December; the faults it found are fixed, list under [the updates](FOR_JIM_UPDATES.md#eusafe-tried-hard-what-it-found)).
+Choices taken, say if wrong:
+1. A device copies another device's lines into its own file when the vault folder has lost them (otherwise
+   devices could disagree for good).
+2. An address that is not a web address (`ssh://…`, `user:pass@host` with no `https://`) matches no site.
+3. A sealed export naming more than 5 million key rounds is refused (it was 20 million; a hostile file could
+   hold the computer for seconds).
+
+Yours to say:
+4. If the private copy is wiped and no vault folder is set, eusafe opens an empty vault without a word. Shall
+   it keep a count and say "this vault had N entries"?
+5. The desktop passphrase may be 8 characters until Argon2id is in (next but one). Raise it meanwhile?
+6. Phone, eusafe in the background: Android does not say what is on the clipboard, and eusafe clears it anyway,
+   perhaps something you copied elsewhere since. Clear regardless, or leave it when it cannot tell?
+7. **The phone's eusafe has never been run by me**, only compiled. It needs a real phone before anyone's
+   secrets go on it.
+
+**B9. eusafe: Argon2id is in** (15 December; every typed passphrase or PIN is now stretched with Argon2id,
+64 MiB, 3 passes; an old file still opens and is brought over at the next unlock). Yours to say:
+1. It needed one library, Bouncy Castle (the phone app grows by about 4 MB). Fine?
+2. Same cost on the phone (an estimated 0.6 to 1 s per unlock, 2 s on an old one), or lighter there?
+3. **A 6-digit PIN is not strong, Argon2id or not.** The docs had said PIN guesses must be made on the phone;
+   that was wrong and is corrected. Whoever can use the phone's key once can guess elsewhere, about 50 hours
+   of one laptop core for all six digits. Three ways, pick any: (a) the phone's key works only while the phone
+   is unlocked (closes most of it; the key is lost if you remove the screen lock, and the passphrase or the 24
+   words are then needed); (b) a longer minimum PIN; (c) the set-up screen says what a short PIN is worth.
+4. A backup of your computer taken before the change keeps the weaker form for ever; only changing the
+   passphrase answers that. Shall eusafe say so once?
+
+**B10. eusafe: imports and the recovery sheet** (15 December). Import reads the managers' own files (1Password
+.1pux, Bitwarden .json, Proton Pass, KeePass XML, LastPass, NordPass, Dashlane, the browsers' CSVs), shows what
+it would do before writing, and can be undone as a whole. The fixtures are hand-made to the documented formats:
+**no file written by a real manager has been tried**, so try one of your own exports. Yours to say:
+1. KeePass .kdbx and Bitwarden's password-protected export are refused (nothing on this machine to check a
+   reader against). Build them once KeePassXC or the Bitwarden CLI is here to make test files?
+2. The same login from a browser (named by site) and a manager (named by title) arrives as two entries.
+   Treat same user + same site as the same login, whatever the name?
+3. "Delete the export file" after an import is for good, not to the bin. Keep?
+4. The recovery sheet has no QR of the words (a camera glance would take the vault). Stay without?
+5. The sheet prints straight to the printer; "Save as a PDF file" is under More with a warning. Keep it or
+   take it out?
+
+**B11. eusafe fills cards and identities** (15 December; in eubrowser, run headless only, never looked at;
+on the phone compiled only). Nothing is filled without a pick in eusafe's list; a card only on https; only
+the frame you clicked in; never a field you cannot see. eubrowser's own address and card saving stand down
+with its passwords. Yours to say:
+1. Identities are offered on http pages too, cards never. Identities https only as well?
+2. Bring eubrowser's saved cards into eusafe? It means eubrowser asking the system key ring for them.
+   (Saved addresses can already be brought in: "Bring eubrowser's saved addresses into eusafe…".)
+3. A card's security code is saved only if you tick a box in the save bar (off by default), and is filled
+   when saved. Should it ever be filled, or only copied from eusafe?
+4. Should eusafe's own window confirm a card's first fill on a site?
+5. "Keep eubrowser's own password saving too" also keeps its address and card lists beside eusafe's. Should
+   it cover passwords only?
+6. A field counts as "in view" from 8×8 px and 30 % opaque. Stricter?
+7. Phone: switch off eubrowser for Android's own address and card saving when eusafe is the autofill service?
+
+**B12. eusafe keeps files with an entry** (15 December; desktop tested but never used in a window, phone
+compiled only). A scan, a licence, a key file: sealed in the vault folder, opened with your own program from a
+private copy that goes at lock. 1Password and KeePass imports now bring their files. Yours to say:
+1. Limits: 100 MiB a file, 50 files an entry, 1 GiB a vault. Right?
+2. Sizes are padded (up to about 12 % more space) so the folder does not show exact sizes. Keep?
+3. Remove keeps the bytes and can be undone; "Erase for good" also exists. Keep both?
+4. The encrypted export includes files by default. Right?
+5. An opened copy can be edited and the edits are lost (the page says so). Make it read-only instead?
+6. On the phone the vault stays open up to two minutes while a viewer is in front. Right?
+
+**B13. eusafe's known-breach check** (15 December; off until you switch it on in eusafe's Settings). eusafe
+still has no internet: eubrowser (desktop) or eusync (phone) fetches for it, and only the first 5 characters of
+each password's hash leave the machine. **The real service has never been contacted**, only a stand-in on this
+computer, so the first real "Check now" is yours; say if it reports nonsense. Yours to say:
+1. Is eusync the right carrier on the phone?
+2. Should eusync on the desktop carry it too, for people without eubrowser?
+3. A finding shows on the pages only, no notification. Right?
+4. Re-check every 30 days. Right?
+5. The service can tell roughly how many different passwords you have. Ask for decoys too (more requests)?
+
+**B14. eusafe passkeys** (15 December; desktop run headless against a real eubrowser, phone compiled only,
+no real site ever registered with). Yours to say:
+1. **The desktop way needs your yes.** Firefox's own passkey machinery cannot be answered from our layer, so
+   for people with eusafe paired, eubrowser puts its own passkey functions over the page's. A page that looks
+   hard can tell, or go round it, and then only reaches Firefox's own passkey prompt. Acceptable, or leave
+   desktop passkeys to Firefox until there is a better way? (Off with "No passkeys from eusafe".)
+2. Done 2026-12-15 (your word): the phone's two browser fingerprints (Chrome, Firefox) were compared with
+   Google's published list in one fetch and both match exactly. Only those two browsers are believed; the list
+   names 74 (Brave, Edge, Samsung, Vivaldi, DuckDuckGo, Chrome beta...). Say which others you want.
+3. A sign-in is confirmed in the browser's panel only; making a passkey also asks in eusafe's window. Ask in
+   eusafe for every sign-in too?
+4. A second passkey for the same account on a site: keep both (now) or replace the older?
+
+**B16. 1Password parity: what is still missing after sharing.** You (15 December): build the ones with the
+highest value for the effort; item 10 agreed as not for us. Order I will take after sharing: a fresh-reader
+vulnerability pass over all of eusafe, then 3 (codes brought over), 6 (travel mode), 5 (quick find), 4 (SSH),
+7 (emergency access). Item 1: no other browsers needed (you, 15 December).
+1. Other browsers and systems: 1Password fills in Chrome, Safari, Edge, on Windows, macOS, iPhone. eusafe fills
+   only in eubrowser and Android. The largest gap.
+2. An outside security audit. Theirs are published; ours has had none. Matters more than any feature.
+3. Authenticator replacement, finished: bring codes over from Google Authenticator, Aegis, 2FAS; health says
+   which of your sites offer two-step or passkeys (needs a carried list). Duo/Microsoft push approvals cannot be
+   replaced: they need the company's server.
+4. SSH keys served to the terminal and git signing; a command-line tool.
+5. Quick find from anywhere (a global key), filling into desktop programs.
+6. Travel mode (collections taken off a device for a border crossing).
+7. Emergency access for a named person after a wait.
+8. Passkeys: sign-in offered in the box itself, more key types.
+9. Health extras: cards and passports about to expire.
+10. Not for us unless you say: masked email, virtual cards, business single sign-on.
+
+B15 (sharing) and B17 (the fresh reader's attack) asked nothing more: they are in [the updates](FOR_JIM_UPDATES.md).
+
+## 1. Decisions
+
+Each line says what happens if you say nothing. Since 7 December ("better to build ahead, tell me what
+you did so i can correct small things") the ordinary ones are built on my best reasoning and marked
+**Built**: those are for correcting, not answering. Answer by number
+("T2 join, H4 yes") or in your own words.
+
+### eumeter tiles (`docs/TILE_COLOUR_CHANNELS.md`)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| T1 | An ingredient dropped on a channel's heading: replace what the channel followed, or join it? | Replaces; Undo brings it back. |
+| T2 | Offer standing notes under "Not on a tile"? | **Built 7 Dec:** standing notes are offered under "Not on a tile". |
+| T3 | On a compound tile, "entries / total / freshness" read all its metrics together. Right meaning? | Yes; one member alone is "of another tile". |
+| T4 | Should the home-screen widget show a compound tile's own look? | **Built 7 Dec:** the widget shows a compound tile's own look. |
+| T5 | Data page, yes/no metrics: "yes for / no for" counts from the newest entry, so an entry repeating the answer restarts it. Count from when the answer last changed? | **Built 7 Dec:** counts from when the answer last changed; the sentence behind the figure says so. |
+| T6 | Data page, by period: "Last" was showing the period's oldest entry; it now shows the newest. Right? | Newest. |
+| T7 | The same "rows behind" for a session's "During it" line and for period reports (about half a day each)? | **Built 7 Dec:** a session's "During it" line and period reports open the rows behind them (phone and computer). |
+
+### eutube (`docs/EUTUBE.md` "Open questions", `eutube/docs/remote.md` §7 and §12, `eutube/docs/sources.md` §6)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| U1 | After the first run, what next: settings and menus, sign-in with subscriptions and history, or background play and picture-in-picture? | **Built 7 Dec (phone):** settings, a channel's page, background play as a service. Sign-in not built. |
+| U2 | Keep SmartTube's defaults on the phone: the next video plays by itself, and SponsorBlock is on (it asks SponsorBlock's server about each video opened)? | Kept; both are one tap in the player. |
+| U3 | The remote: any http(s) media address over our own carrier, or YouTube only? The pairing code compared, not typed? Pairing only while the TV's settings are open? The TV announcing itself on the network while on? | As built: any address, compared, settings open, announces. |
+| U4 | Should the link to a TV stay while the phone does other things? Should the computer be a remote too? | Stays (a notification with controls); computer: not built. |
+| U5 | Your own sources: fetch only when opened, or also in the background? http as well as https? A "Follow" button that adds a channel's feed? | **Built 7 Dec:** fetched only when opened; http accepted; a Follow button on a channel's page. |
+| U6 | May a phone open the TV interface from a setting (phone plugged into a television)? | No setting. |
+| U7 | The mark also in the corner of SmartTube's home screen? SmartTube's donation addresses in About? Keep "Enable voice search" (it installs SmartTube's bridge app)? | Corner empty; About as it is; voice search kept. |
+| U8 | How it is given out, and under which key. | Not given out. |
+
+### eustudio (`docs/EUSTUDIO.md`)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| S1 | A plain click on a note: choose it, or remove it as now? | **Built 7 Dec:** a plain click chooses; the pencil (or Alt) draws and removes. |
+| S2 | The helper inside the window (start one, show its words, hand it what is selected), or only beside it? | Only beside it. |
+| S3 | What next: the editor as tiles, effects, audio tracks, drawing a melody, a phone version? | **Built 7 Dec, unheard:** effects, audio clips in the project, drawing a melody in a key and scale. No tiles editor, no phone. |
+
+### eureferences (`docs/EUREFERENCES.md`)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| R1 | ~~Your Zotero, read once?~~ Yes, 16 December. | **Done:** 4,829 works, none tied to a wrong one. `docs/EUREFERENCES.md`, "The real library". |
+| R2 | Which public sources to check works against, and does Crossref get a contact address (theirs is faster with one)? | None contacted; no address sent. |
+| R3 | Styles written by hand (six now), or read from CSL style files as Zotero does? | By hand. |
+| R4 | ~~Our own library?~~ | A plain file of its own (CSL-JSON, which Zotero also reads). |
+| R5 | ~~Where it shows first?~~ | A small window of its own, built 16 December; euoffice next. |
+
+### euhome and routines (`docs/ROUTINES.md` §11.1a)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| H1 | "Turn everything off" also switches off the lock / power-menu service, which watches nothing? | Yes: the name says everything. |
+| H2 | "Turn everything off" is refused while a block runs? | Yes, or it would be a way round the block. |
+| H3 | Test blocking opens the sample app itself? | Yes: 20 seconds is too short to find it by hand. |
+| H4 | eumeter's own End still ends a gentle block at once. Close it the way euhome's is closed? | **Built 7 Dec:** eumeter's End on a gentle block asks through euhome, as euhome's own does. |
+| H5 | "When something is recorded" and the other new triggers fire only on the device where it happened, not for entries arriving by sync. Right? | Yes, or a sync would set off a burst of routines. |
+| H6 | An entry a routine records may start another routine (never itself, at most 4 deep). Or should routine-written entries start nothing? | Chaining kept. |
+| H7 | More triggers: a metric crossing a level as its own trigger, "any metric recorded", entering or leaving a room, euhome's first unlock, weather from euweather. | **Built 7 Dec:** a level crossed, anything recorded, entering or leaving a room, weather from euweather. Not built: euhome's first unlock. |
+
+### eutime
+
+| # | Question | If you say nothing |
+|---|---|---|
+| C0 | An alarm's "More" no longer lists Ring sound, now that its row is always in view. Keep a second entry there anyway? | Kept out. |
+| C1 | Keep every stopwatch run by default? You said "sure" on 21 November, and earlier "don't need history of every stopwatch and timer by default". | Off by default; the switch is there. |
+
+### euview and eufiles
+
+| # | Question | If you say nothing |
+|---|---|---|
+| V1 | A cropped JPEG is written once at quality 95 and keeps dates, camera, shot and place, not maker notes. Fine? | Yes. |
+| V2 | euview: write access to the Places folders, so pictures there can be deleted and rotated in place? | No extra access. |
+| V3 | eufiles: 7z / RAR and the like (needs a library); double-click to open; "Open with" default. | Not built. |
+| V5 | eufiles: Remove from Recent hides the row in eufiles only and never rewrites the system's own recent list. Fine? Move to… / Copy to… sit in the row menu's main part, not behind More. Fine? | Both as built. |
+| V4 | The seven older questions on device folders, Drive and Dropbox: `docs/FILES_ROADMAP.md` §8. | Nothing built on them. |
+
+### eusafe and locked rooms (`docs/EUSAFE.md` §12)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| L1 | How deep the phone's lock goes: an honest gate, or a database per room? | Locked rooms stay unbuilt. |
+| L2 | May a locked room's name show on its door, or does the door say "Locked room"? | — |
+| L3 | A locked room's reminder says "Reminder in <room>" with no text? | — |
+| L4 | A vetted library (Tink) for the public-key parts, when they come. This also holds back the device link's unlock and no-server sync. | Not built. |
+| L5 | "Make new recovery words" needs its own design: wanted? | Only "Show my recovery words". |
+
+### eubooks (`docs/EUBOOKS.md`)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| B1 | A real export from you (one book's Export notebook from the Kindle app, and My Clippings.txt if you have an e-reader) would settle most open points. | Tested on invented samples only. |
+| B2 | Watch Downloads by default on the desktop for people who chose a Kindle app? | Off until switched on. |
+| B3 | A helper you run in your own browser on your own notebook page, to save every book's highlights at once? | Not built. |
+| B4 | The library's place: `~/Documents/eubooks/`? | That place. |
+
+### eumessages, eumail, euoffice, euweather
+
+| # | Question | If you say nothing |
+|---|---|---|
+| M1 | With Signal linked, Signal and eumessages both notify for a one-to-one text: silence which? | Both notify. |
+| M2 | eumail phone: switch push on for accounts that already exist? Ask for "Alarms & reminders" (send later to the minute)? | New accounts only; not asked. |
+| M3 | eumail's own Google sign-in (about 20 minutes in Google's console), or app passwords? | App password. |
+| M4 | euoffice: Excel's three conversion switches; which of `docs/EUOFFICE.md` §6 to take after a first try. | Upstream's behaviour. |
+| M5 | euweather phone: the order of the page with location off; the graph sits about a screen down (the Now block could fold). | As built. |
+
+### The family as a whole
+
+| # | Question | If you say nothing |
+|---|---|---|
+| F1 | One shared runtime, one class archive and process groups for the desktop apps: decided 27 November (`docs/SHARED_RUNTIME.md`), not built; it is large and touches every package. Build it now? | Each app keeps its own runtime. |
+| F2 | Should eumeter know people, or only hold links to eumessages threads? A calendar as a family app? (`docs/INTEGRATION.md` §11) | Neither built. |
+| F3 | Device link: one computer, or several? | One. |
+| F4 | Grouped settings in eusafe and euhome too? | **Built 7 Dec:** eusafe's and euhome's settings are in groups with search. |
+| F6 | eumail's translator takes Mozilla's language lists over HTTPS without checking Mozilla's signature on them (Thunderbird's checking code only speaks to Thunderbird's server; `docs/EUMAIL.md` §14). Each file is checked against the list. Acceptable, or should translating wait for a checked list? | Stays as built: on, automatic. |
+| F5 | Published builds and an update channel for eubrowser, eumail, euoffice, eutube (under jimbonesgit). The biggest missing piece for anyone but you. | Not published. |

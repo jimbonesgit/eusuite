@@ -26,7 +26,7 @@
 # Size (measured 2026-11-20 at coda-26.04.5.3-1): about 470 MB downloaded once
 # (one commit, no history); on disk 2.3 GB (src, with .git) + 1.9 GB (android)
 # before building; the translations about 200 MB more (Gerrit sends every
-# language's files; only LANGS are checked out). The builds add tens of GB (docs/FOR_JIM.md).
+# language's files; only LANGS are checked out). The builds add tens of GB (docs/FOR_JIM_JOBS.md).
 set -euo pipefail
 PIN="coda-26.04.5.3-1"     # Collabora Office 26.04.5.3, 2026-11-04; the layer was laid against it
 GERRIT="https://gerrit.collaboraoffice.com/online"
@@ -91,4 +91,4 @@ echo "translations: $(echo $TR_LANGS | sed 's#source/##g') (+ English) at $TR"
 
 echo "desktop tree: $SRC"
 echo "phone tree:   $DROID"
-echo "both at $want. next: euoffice/desktop/build.sh and/or euoffice/android/build.sh (hours; see docs/FOR_JIM.md)"
+echo "both at $want. next: euoffice/desktop/build.sh and/or euoffice/android/build.sh (hours; see docs/FOR_JIM_JOBS.md)"

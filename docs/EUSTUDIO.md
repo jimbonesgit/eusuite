@@ -407,7 +407,7 @@ cost of ours. Still open:
   settings rows (it is always dark, following the tide), a data page.
 - **Choices of the third pass, each Jim's to change.** *Notes*: a plain
   click chooses (this replaced "a click removes", the one behaviour that
-  changed; Jim, FOR_JIM S1); a double click (two clicks on the same
+  changed; Jim, FOR_JIM_DECISIONS S1); a double click (two clicks on the same
   note within 450 ms) removes; a note just written is not chosen. *Drawing*:
   a tool (the pencil) and Alt for one drag; keeping to the key is on by
   default; a level stretch is one long note; drawn notes are played at 0.8.

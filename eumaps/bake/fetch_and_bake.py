@@ -18,7 +18,7 @@ What it does, per city (the facts come from bake/feeds/catalogue_sources.json):
      is "ready" — its live feeds (--rt-trip-updates, --rt-alerts, --rt-source). A feed that
      needs a key is never baked in: the address would be published in catalogue.json for
      everyone to read. Those cities are baked without live times.
-  3. prints what it did. Publishing stays the block in docs/FOR_JIM.md section 2.
+  3. prints what it did. Publishing stays the block in docs/FOR_JIM_JOBS.md section 2.
 
 Keys (only some STATIC downloads need one, e.g. Trafiklab, TfNSW) come from environment
 variables, or from bake/feeds/keys.env (gitignored; lines NAME=value). The variable each city
@@ -252,7 +252,7 @@ def main(argv=None):
     for cid, status, what in results:
         print(f'  {cid:<22} {status:<8} {what}')
     if any(s == 'baked' for _, s, _ in results):
-        print(f'\nThe shelf is {os.path.relpath(SHELF, EUMAPS)}/transit/. Publish it with the block in docs/FOR_JIM.md section 2.')
+        print(f'\nThe shelf is {os.path.relpath(SHELF, EUMAPS)}/transit/. Publish it with the block in docs/FOR_JIM_JOBS.md section 2.')
     return 0 if all(s in ('baked', 'dry run') for _, s, _ in results) else 1
 
 

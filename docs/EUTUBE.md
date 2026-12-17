@@ -296,7 +296,7 @@ fake data, and it has never been installed or opened on any device.
 
 ### The seventh pass: settings and menus, leaving the player, Follow (2026-12-07)
 
-Jim, 2026-12-07, on the open questions (docs/FOR_JIM.md §1): mostly not
+Jim, 2026-12-07, on the open questions (docs/FOR_JIM_DECISIONS.md §1): mostly not
 big deals; build ahead on best reasoning, then say what was done so he can
 correct it. So U1 (settings and menus, then background play and
 picture-in-picture; sign-in left alone, it needs a real account) and U5's
