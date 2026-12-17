@@ -22,6 +22,27 @@ You need an Android phone, a computer with Linux (the steps are written for Ubun
 | 10 | Google Calendar or Outlook | eucalendar | Yes |
 | 11 | SmartTube, or YouTube on a TV | eutube on a TV, a projector or a computer's screen | New: keep SmartTube until yours works |
 
+## Extras you can switch on
+
+Each of these is an extra and is off until you set it up; the apps work without them. Each joins the original service
+the way that service allows, but none has been proven against the real one yet, so keep the original app until yours
+works. "Tried" is what has been checked so far.
+
+| Extra | App | What it gives | You do | Tried |
+|---|---|---|---|---|
+| Signal, linked | eumessages | Your Signal chats in the one inbox: pictures, replies, reactions, edits, unsending, read marks | Step 6 | Against a made-up Signal only |
+| WhatsApp, linked through its own page | eumessages | Your WhatsApp chats whole, and answering from the inbox | Step 6 | Against a made-up page only |
+| A WhatsApp backup, read with your key | eumessages | Old WhatsApp history and its pictures | eumessages › Settings › Where messages come from › WhatsApp backup; your 64-digit key from WhatsApp › Chats › Chat backup › End-to-end encrypted backup | Against a made-up backup only |
+| eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | Accept the pairing the first time eubrowser asks (step 1, step 5) | Here, with test entries |
+| eusafe as the phone's autofill | eusafe | Logins filled in other apps | Step 1, point 5 | Compiled, never run on a phone |
+| Your Zotero, read | eureferences, euoffice | Your library and live citations | Step 8; Zotero's "Allow other applications…" switch | One real library read, nothing written |
+| Kindle highlights | eubooks | Highlights placed in your own EPUBs | Step 7 | Made-up exports only |
+| Films and series | eutube | Netflix, Disney+ and others in the one search | Step 11, last part; a free key | Made-up catalogue only |
+| The phone as the TV's remote | eutube | Play on TV, controls from the phone | Step 11 | Made-up TV and phone only |
+| Notification access | eumusic, eumessages | Every player in one place; every app's messages in the inbox | Android asks the first time; Settings › Apps › Special access › Notification access | eumessages: yes. eumusic: never run |
+| The phone and computer joined by Bluetooth | eusync | Links, the clipboard, a file or a one-time code sent between them; the phone's texts on the computer | Pair in eusync on both | Never over real Bluetooth |
+| Google sign-in for eumail on the phone | eumail | Sign in with Google instead of an app password | Needs a registration only eusuite's maker can do; until then an app password (step 4) | Not built in yet |
+
 ## 0. Install the apps
 
 In a terminal, from the folder that holds eusuite's source:

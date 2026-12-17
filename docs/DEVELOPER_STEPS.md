@@ -13,6 +13,9 @@ Last updated 2026-12-17. What only the owner of eusuite's accounts and source ca
 
 ## 1. Keys and registrations
 
+The extras anyone can switch on themselves (linking Signal and WhatsApp, pairing eusafe with eubrowser, Zotero, Kindle,
+notification access…) are listed in [the transition](TRANSITION.md#extras-you-can-switch-on).
+
 **Where a key may be:** in the place named here, and in eusafe as a note. Never in a chat, a document or anything git
 keeps. Public accounts are `jimbonesgit`, never `the private account`.
 
