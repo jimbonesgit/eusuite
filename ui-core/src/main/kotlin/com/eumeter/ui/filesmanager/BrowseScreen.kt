@@ -12,6 +12,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -226,6 +229,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     val ctxGone = remember { LongArray(1) }
     parts.pressAtS = remember { mutableStateOf(Offset.Zero) }
     val mods = remember { BooleanArray(2) }     // ctrl, shift — at the last press
+    val acts = remember { RowActs() }
+    parts.acts = acts
     var sortMenu by remember { mutableStateOf(false) }
     parts.moreMenuS = remember { mutableStateOf(false) }
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
@@ -581,6 +586,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     fun toggle(i: Item) { val k = keyOf(i); plain = false; selected = if (k in selected) selected - k else selected + k; anchor = k }
     fun click(i: Item) {
         cursor = shown.indexOf(i)
+        // the keys are the folder's again (a click gives them to the row): Enter after the arrows opens what they went to
+        if (computer) runCatching { focus.requestFocus() }
         val (ctrl, shift) = mods[0] to mods[1]
         when {
             ctrl -> toggle(i)
@@ -592,13 +599,17 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             }
             // another app wants several: a tap on a file adds it to what is sent back (folders are still entered)
             lib.picking && lib.pickMultiple && !i.isDir && !readOnly -> if (lib.pickAccepts(i)) toggle(i) else pickOrSay(lib, i)
-            // A COMPUTER'S CLICKS (ClickRules): one opens or two do, as chosen; a double click always opens, and only once
-            computer && !lib.picking -> when (prefs.clicks.click(keyOf(i), i.isDir, if (i.isDir) prefs.twoForFolders else prefs.twoForFiles, picking, System.currentTimeMillis())) {
+            // A COMPUTER'S CLICKS (ClickRules): one opens or two do, as chosen; a double click always opens, and only once.
+            // That is a click on the name or the picture; ONE ANYWHERE ELSE ON THE ROW OR TILE ONLY SELECTS IT (Jim,
+            // 2026-12-17: "there should be somewhere to click once that doesnt open as select, like anormal file browser").
+            // There it alone is picked, even where several were by Ctrl; with "Select" on, it is ticked as before.
+            computer && !lib.picking -> { val beside = !acts.onName(i, pressAt); when (prefs.clicks.click(keyOf(i), i.isDir,
+                beside || twoFor(prefs, i), if (beside) selectMode else picking, System.currentTimeMillis())) {
                 ClickRules.Act.OPEN -> { if (picking && !selectMode) leaveSelection(); openIt(i) }
                 ClickRules.Act.CHOOSE -> { selected = setOf(keyOf(i)); anchor = keyOf(i); plain = true }
                 ClickRules.Act.TOGGLE -> toggle(i)
                 ClickRules.Act.NOTHING -> {}
-            }
+            } }
             selecting -> toggle(i)
             else -> openIt(i)
         }
@@ -651,7 +662,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     parts.startArranging = ::startArranging; parts.entryOf = { entryOf(it) }; parts.pasteBlock = ::pasteBlock; parts.pasteHere = ::pasteHere;
     parts.copyLocation = ::copyLocation; parts.zoomBy = ::zoomBy; parts.openIt = { openIt(it) }; parts.cutOk = ::cutOk;
     parts.copyPaths = { copyPaths(it) }; parts.leaveSelection = ::leaveSelection; parts.pasteInto = ::pasteInto; parts.makeLink = { makeLink(it) };
-    parts.measured = ::measured; parts.dropInto = { dir, key -> dropInto(dir, key) }
+    parts.measured = ::measured; parts.shownNow = { shownNow }; parts.dropInto = { dir, key -> dropInto(dir, key) }
     Column(Modifier.fillMaxSize().onGloballyPositioned { screenAt[0] = it }.pointerInput(Unit) {
         // A CLICK ELSEWHERE AND THE PATH GOES BACK TO ITS CRUMBS (Jim, 2026-11-30): a click on a folder with nothing
         // focusable under it (an empty folder, the space beside the rows) left the typed path standing
@@ -671,7 +682,10 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         val cur = shown.getOrNull(cursor)
         val t = if (selected.isNotEmpty()) chosen else listOfNotNull(cur)
         fun move(to: Int) { if (shown.isEmpty()) return; kbd = true; cursor = to.coerceIn(0, shown.lastIndex)
-            if (shift) { plain = false; selected = selected + keyOf(shown[cursor]) }; bringIntoView(cursor) }
+            if (shift) { plain = false; selected = selected + keyOf(shown[cursor]) }
+            // the one thing selected goes with the arrows
+            else if (plain && selected.size == 1) { selected = setOf(keyOf(shown[cursor])); anchor = keyOf(shown[cursor]) }
+            bringIntoView(cursor) }
         when {
             (alt && e.key == Key.DirectionUp) || (e.key == Key.Backspace && !ctrl) -> { parentOf(loc)?.let { onUp(it) }; parentOf(loc) != null }
             alt && (e.key == Key.Enter || e.key == Key.NumPadEnter) -> { if (t.size == 1) ask("details", t); true }
@@ -1146,6 +1160,21 @@ private fun RenameManyDialog(items: List<Item>, others: List<String>, ignoreCase
 /** What a row or a tile of a folder does. One for the whole folder, filled afresh as the screen is drawn; only read when something happens. */
 @androidx.compose.runtime.Stable
 private class RowActs {
+    var computer = false
+    /** The contents' box, and in it where each thing's name and picture are: what opens it, the rest of its row selects it. */
+    var box: Array<androidx.compose.ui.layout.LayoutCoordinates?> = arrayOfNulls(1)
+    val nameAt = HashMap<Pair<String, Int>, androidx.compose.ui.layout.LayoutCoordinates>()
+    /** A pointer pressed since the last click (a click without one is a key's); and something on the row took it. */
+    var pressed = false; var taken = false
+    /** One click on its name opens it: it says so under the pointer. */
+    var opensAtOnce: (Item) -> Boolean = { false }
+    /** Is [p] (in the contents' box) on [i]'s name or picture? */
+    fun onName(i: Item, p: Offset): Boolean {
+        if (!computer || !pressed) return true
+        val b = box[0]?.takeIf { it.isAttached } ?: return true
+        val at = (0..1).mapNotNull { n -> nameAt[keyOf(i) to n]?.takeIf { it.isAttached } }
+        return at.isEmpty() || at.any { b.localBoundingBoxOf(it).contains(p) }
+    }
     var thingAt: HashMap<String, androidx.compose.ui.layout.LayoutCoordinates> = HashMap()
     var click: (Item) -> Unit = {}
     var toggle: (Item) -> Unit = {}
@@ -1160,6 +1189,18 @@ private class RowActs {
     var unstar: (Item) -> Unit = {}
     var editNote: (com.eumeter.ui.files.core.RecordRefs.NoteRef) -> Unit = {}
 }
+
+/** Does [i] open with two clicks (eufiles' gear), so that one on its name selects it? */
+private fun twoFor(prefs: UiPrefs, i: Item) = if (i.isDir) prefs.twoForFolders else prefs.twoForFiles
+
+/** Part [n] of what opens [i] with a click: its picture, its name. Under the pointer it says so ([over]: the name is underlined). */
+@Composable
+private fun Modifier.opens(acts: RowActs, i: Item, n: Int, over: androidx.compose.foundation.interaction.MutableInteractionSource): Modifier =
+    if (!acts.computer) this else onGloballyPositioned { acts.nameAt[keyOf(i) to n] = it }.hoverable(over)
+        .then(if (acts.opensAtOnce(i)) Modifier.pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand) else Modifier)
+
+/** The name's style while the pointer is on what opens it. */
+private fun androidx.compose.ui.text.TextStyle.opening(on: Boolean) = if (on) copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else this
 
 /** A thing's clicks, menu, dragging and dropping: the same for a row and a tile. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -1186,7 +1227,28 @@ private fun Modifier.itemInput(lib: FilesHost, acts: RowActs, i: Item, readOnly:
         .then(if (readOnly) Modifier else lib.dragSource { acts.dragged(now) })
         // a folder takes what is dropped on it (DropRules)
         .then(if (i.isDir && !readOnly && !acts.closed(i.loc)) lib.dropTarget(i.loc, onHover = { on -> acts.hover(k, on) }) { d -> acts.drop(d, i.loc) } else Modifier)
-        .combinedClickable(onClick = { acts.click(now) }, onLongClick = { acts.toggle(now) })
+        // A HELD MOUSE BUTTON IS NOT A HOLD (Jim, 2026-12-17: "mouse clicks or taps being taken as more than one thing"): on a
+        // computer a press that rested half a second before it was dragged ticked the file instead. A finger's hold still ticks.
+        .then(if (acts.computer) Modifier.pointerInput(i.loc) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (down.type != androidx.compose.ui.input.pointer.PointerType.Touch) return@awaitEachGesture
+                val still = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    while (true) { val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                        if (c == null || !c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop) break }
+                }
+                if (still != null || acts.taken) return@awaitEachGesture
+                acts.toggle(now)
+                do { val e = awaitPointerEvent(PointerEventPass.Initial); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
+            }
+        } else Modifier)
+        .combinedClickable(onClick = { acts.click(now); acts.pressed = false }, onLongClick = if (acts.computer) null else ({ acts.toggle(now) }))
+        // what stands on the row (its star, its ⋮, rename) has taken the press by now: then it is not the row's as well
+        .pointerInput(i.loc) {
+            awaitPointerEventScope {
+                while (true) { val e = awaitPointerEvent(PointerEventPass.Main); if (e.type == PointerEventType.Press) acts.taken = e.changes.any { it.isConsumed } }
+            }
+        }
 }
 
 /** ONE ROW of a folder's list: in columns on a wide window, in two lines on a phone or a narrow one. */
@@ -1199,18 +1261,29 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
     val ground = when { dropLit -> MaterialTheme.colorScheme.primaryContainer; sel -> MaterialTheme.colorScheme.secondaryContainer; lit -> MaterialTheme.colorScheme.surfaceVariant; else -> MaterialTheme.colorScheme.background }
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val over by source.collectIsHoveredAsState()
+    // on a computer: over the name or picture it says "opens" (the hand, the underline), over the rest "selects" (its ground tints)
+    val nameSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val onName by nameSource.collectIsHoveredAsState()
+    val opening = onName && acts.opensAtOnce(i)
+    val tint = acts.computer && over && !opening && !sel && !dropLit
     val turnedDown = lib.picking && !i.isDir && !lib.pickAccepts(i)
-    Row(Modifier.fillMaxWidth().background(ground).then(if (cols != null) Modifier.hoverable(source) else Modifier)
-        .itemInput(lib, acts, i, readOnly).padding(start = 16.dp, end = 4.dp, top = pad, bottom = pad),
+    Row(Modifier.fillMaxWidth().background(ground).then(if (tint) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)) else Modifier)
+        .then(if (cols != null || acts.computer) Modifier.hoverable(source) else Modifier)
+        // (with columns the row's own margins are inside the name's part: as tall as the row, so there is no edge to miss it by)
+        .itemInput(lib, acts, i, readOnly).padding(start = 16.dp, end = 4.dp, top = if (cols != null) 0.dp else pad, bottom = if (cols != null) 0.dp else pad),
         verticalAlignment = Alignment.CenterVertically) {
-        Box { ItemThumb(lib, i, thumb, sel); if (i.link != null) LinkMark(Modifier.align(Alignment.BottomEnd)) }
-        Spacer(Modifier.width(if (cols != null) 12.dp else 16.dp))
+        @Composable fun picture(modifier: Modifier = Modifier) = Box(modifier) { ItemThumb(lib, i, thumb, sel); if (i.link != null) LinkMark(Modifier.align(Alignment.BottomEnd)) }
+        if (cols == null) { picture(Modifier.opens(acts, i, 0, nameSource)); Spacer(Modifier.width(16.dp)) }
         if (cols != null) {
-            Row(Modifier.width(cols.of(ListColumns.Col.NAME).dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.width(thumb + 12.dp + cols.of(ListColumns.Col.NAME).dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f, fill = false).opens(acts, i, 0, nameSource).heightIn(min = 40.dp + pad * 2).padding(vertical = pad), verticalAlignment = Alignment.CenterVertically) {
+                picture()
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f, fill = false)) {
-                    Text(i.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(i.name, style = MaterialTheme.typography.bodyMedium.opening(opening), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     listOfNotNull(where, i.link?.let { "→ $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                         Text(it, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
                 }
                 note?.let { n -> IconButton(onClick = { acts.editNote(n) }) { Icon(Icons.Outlined.Edit, "Edit in eumeter", tint = muted) } }
                 if (e != null && inv != null && !e.isDir) FileMarks(lib.catalog.locations(inv, e), inv.source)
@@ -1231,7 +1304,7 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
                     Icon(Icons.Outlined.DriveFileRenameOutline, "Rename ${i.name}", tint = muted, modifier = Modifier.size(20.dp)) }
             }
         } else Column(Modifier.weight(1f)) {
-            Text(i.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(i.name, style = MaterialTheme.typography.bodyLarge.opening(opening), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.opens(acts, i, 1, nameSource))
             Text(listOfNotNull(
                 where,
                 i.link?.let { "→ $it" },
@@ -1660,22 +1733,32 @@ private fun BrowseClipStrip(c: Clip, block: String?, onCancel: () -> Unit, onPas
 
 /** ONE TILE of a folder's grid, as eumeter's: its own rounded ground, the picture, the name, where it is (a search below), its marks. */
 @Composable
-private fun BrowseTile(lib: FilesHost, i: Item, sel: Boolean, lit: Boolean, dropLit: Boolean, input: Modifier, starred: Boolean, where: String?) {
+private fun BrowseTile(lib: FilesHost, acts: RowActs, i: Item, sel: Boolean, lit: Boolean, dropLit: Boolean, input: Modifier, starred: Boolean, where: String?) {
+    // on a computer its picture and its name open it, its margin selects it, and each says so under the pointer (as a row does)
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val nameSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val over by source.collectIsHoveredAsState(); val onName by nameSource.collectIsHoveredAsState()
+    val opening = onName && acts.opensAtOnce(i)
+    val tint = acts.computer && over && !opening && !sel && !dropLit
     // a tile, as eumeter's: its own rounded ground on the grid
     BoxWithConstraints(Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium)
         .background(when { dropLit -> MaterialTheme.colorScheme.primaryContainer; sel -> MaterialTheme.colorScheme.secondaryContainer; lit -> MaterialTheme.colorScheme.surfaceVariant; else -> MaterialTheme.colorScheme.surfaceContainerHigh })
+        .then(if (tint) Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)) else Modifier)
+        .then(if (acts.computer) Modifier.hoverable(source) else Modifier)
         .then(input).padding(6.dp), contentAlignment = Alignment.Center) {
+        @Composable fun picture(size: androidx.compose.ui.unit.Dp) = Box(Modifier.opens(acts, i, 0, nameSource)) { ItemThumb(lib, i, size, sel, iconSize = size * 0.6f) }
+        val words = MaterialTheme.typography.bodySmall.opening(opening)
         val small = maxHeight < 72.dp
         val thumb = (if (small) minOf(maxHeight, maxWidth) else minOf(maxHeight - 34.dp, maxWidth)).coerceIn(16.dp, 96.dp)
         if (small && maxWidth >= maxHeight * 2) Row(verticalAlignment = Alignment.CenterVertically) {
-            ItemThumb(lib, i, thumb, sel, iconSize = thumb * 0.6f)
+            picture(thumb)
             Spacer(Modifier.width(6.dp))
-            Text(i.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        } else if (small) ItemThumb(lib, i, thumb, sel, iconSize = thumb * 0.6f)
+            Text(i.name, style = words, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.opens(acts, i, 1, nameSource))
+        } else if (small) picture(thumb)
         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            ItemThumb(lib, i, thumb, sel, iconSize = thumb * 0.6f)
+            picture(thumb)
             Spacer(Modifier.height(4.dp))
-            Text(i.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(i.name, style = words, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.opens(acts, i, 1, nameSource))
             where?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         // starred: the mark in the tile's corner, as the list's rows carry it
@@ -1737,6 +1820,7 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
  */
 private class BrowseParts {
     lateinit var lib: FilesHost
+    lateinit var acts: RowActs
     lateinit var prefs: UiPrefs
     lateinit var loc: Loc
     var clip: Clip? = null
@@ -1842,6 +1926,7 @@ private class BrowseParts {
     lateinit var leaveSelection: () -> Unit
     lateinit var pasteInto: (Loc) -> Unit
     lateinit var makeLink: (Item) -> Unit
+    lateinit var shownNow: () -> List<Item>
     lateinit var measured: (androidx.compose.ui.layout.LayoutCoordinates) -> Map<String, RubberBand.Box>
     lateinit var dropInto: @Composable Modifier.(Loc, String) -> Modifier
 
@@ -1891,6 +1976,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                         mods[0] = e.keyboardModifiers.isCtrlPressed || e.keyboardModifiers.isMetaPressed
                         mods[1] = e.keyboardModifiers.isShiftPressed
                         kbd = false
+                        acts.pressed = true; acts.taken = false
                     }
                 }
             }
@@ -1923,8 +2009,9 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
             }
         }
         // RUBBER BAND: with the mouse, a drag from empty space draws a box and picks what it touches (Ctrl turns
-        // each over, Shift adds); a click on empty space puts the selection down. A press on a thing is the
-        // thing's (open, drag it); a hold that doesn't move is the grid's (arranging).
+        // each over, Shift adds); a click on empty space puts the selection down. A press on a thing's name or picture,
+        // or on a thing that is picked, is the thing's (open, drag it); from the rest of its row a drag draws the box, as
+        // a click there selects. A hold that doesn't move is the grid's (arranging).
         .pointerInput(loc, arranging) {
             if (arranging) return@pointerInput
             awaitPointerEventScope {
@@ -1935,12 +2022,17 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                     if (ch.type != androidx.compose.ui.input.pointer.PointerType.Mouse) continue
                     val box = boxRef[0] ?: continue
                     val start = ch.position
-                    if (RubberBand.onThing(start.x, start.y, measured(box))) continue
+                    val key = measured(box).entries.firstOrNull { it.value.contains(start.x, start.y) }?.key
+                    val on = key?.let { k -> shownNow().firstOrNull { keyOf(it) == k } }
+                    val beside = on != null && computer && !lib.picking && keyOf(on) !in selected && !acts.onName(on, start)
+                    if (on != null && !beside) continue
                     // A PRESS IS ONE THING'S (Jim, 2026-12-17: dragging a column was "also holding left click like draggin a
                     // highlight box"): what is neither a row nor empty space (a column's edge or heading, the bar under the
                     // list, a page's dot, a menu being put away) has taken it by now, and then no box is drawn and nothing
                     // is put down. (This read the press before anything under it could take it.)
-                    if (awaitPointerEvent(PointerEventPass.Main).changes.any { it.id == ch.id && it.isConsumed }) continue
+                    // (a row takes a press beside its name too, for the click it may become: it is told apart from a button on it)
+                    if (awaitPointerEvent(PointerEventPass.Main).changes.any { it.id == ch.id && it.isConsumed } && (!beside || acts.taken)) continue
+                    val slop = if (beside) minOf(viewConfiguration.touchSlop, 8.dp.toPx()) else viewConfiguration.touchSlop
                     val k = down.keyboardModifiers
                     val c = k.isCtrlPressed || k.isMetaPressed; val sh = k.isShiftPressed
                     val before = selected
@@ -1949,10 +2041,10 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                         val e = awaitPointerEvent(PointerEventPass.Initial)
                         val p = e.changes.firstOrNull { it.id == ch.id } ?: break
                         if (!p.pressed) {
-                            if (!going && !c && !sh && selected.isNotEmpty() && !selectMode) leaveSelection()
+                            if (!going && !beside && !c && !sh && selected.isNotEmpty() && !selectMode) leaveSelection()
                             break
                         }
-                        if (!going && RubberBand.started(p.position.x - start.x, p.position.y - start.y, viewConfiguration.touchSlop)) going = true
+                        if (!going && RubberBand.started(p.position.x - start.x, p.position.y - start.y, slop)) going = true
                         if (going) {
                             plain = false
                             p.consume()
@@ -1972,17 +2064,20 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
 
         // what a row or tile does, in one holder that is the same for all of them: a row is drawn again only when
         // something of its own changed, not whenever anything on the screen did
-        val acts = remember { RowActs() }
         acts.thingAt = thingAt
+        acts.box = boxRef
+        acts.computer = computer
         acts.click = click
         acts.toggle = toggle
         acts.menu = { i, at ->
-            if (keyOf(i) !in selected) { if (computer && (if (i.isDir) prefs.twoForFolders else prefs.twoForFiles)) { selected = setOf(keyOf(i)); anchor = keyOf(i); plain = true } else selected = emptySet() }
+            if (keyOf(i) !in selected) { if (computer && twoFor(prefs, i)) { selected = setOf(keyOf(i)); anchor = keyOf(i); plain = true } else selected = emptySet() }
             cursor = shown.indexOf(i)
             ctx = Ctx(i, at ?: pressAt)
         }
         acts.newTab = onNewTab
-        acts.dragged = { i -> if (keyOf(i) in selected) chosen else listOf(i) }
+        // (dragged by its name or picture, or with what is picked; from the rest of its row the drag is the box's, from a button nobody's)
+        acts.dragged = { i -> if (acts.taken) emptyList() else if (keyOf(i) in selected) chosen else if (computer && !lib.picking && !acts.onName(i, pressAt)) emptyList() else listOf(i) }
+        acts.opensAtOnce = { i -> computer && !lib.picking && !picking && !twoFor(prefs, i) }
         acts.hover = { k, on -> dropOver = if (on) k else if (dropOver == k) null else dropOver }
         acts.drop = dropped
         acts.closed = closed
@@ -2036,7 +2131,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                     }
                 }) { i ->
                 val idx = shown.indexOf(i)
-                BrowseTile(lib, i, sel = keyOf(i) in selected, lit = kbd && idx == cursor, dropLit = dropOver == keyOf(i),
+                BrowseTile(lib, acts, i, sel = keyOf(i) in selected, lit = kbd && idx == cursor, dropLit = dropOver == keyOf(i),
                     input = if (arranging) Modifier else Modifier.itemInput(i), starred = i.loc in starredKeys, where = where(i))
             }
         } else BrowseList(lib, prefs, loc, acts, shown, sortNow, listState, listThumb, inv, entryOf = { entryOf(it) }, selected = selected,

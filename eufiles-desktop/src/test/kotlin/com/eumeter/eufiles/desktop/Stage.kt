@@ -40,7 +40,9 @@ import java.nio.file.Files
  * settings), drawn off screen and driven with real pointer and key events. What is on the screen is found by its words.
  */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
-internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntSize, val lib: DesktopLibrary, val home: File) {
+internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntSize, val lib: DesktopLibrary, val home: File,
+                     /** The files that were opened, in order (nothing is started). */
+                     val opened: List<String>) {
     private var t = 1_000L
     private val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(size.width, size.height)
 
@@ -123,7 +125,8 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                     eumeterFolder = File(home, ".nowhere").apply { mkdirs() }.absolutePath; prefs.forEach { (k, v) -> setPref(k, v) } }
                 runBlocking(Dispatchers.Swing) {
                     val job = SupervisorJob()
-                    val lib = DesktopLibrary(CoroutineScope(Dispatchers.Swing + job), cfg)
+                    val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
+                    val lib = DesktopLibrary(CoroutineScope(Dispatchers.Swing + job), cfg) { f -> opened += f.name }
                     val seen = Seen()
                     val scene = CanvasLayersComposeScene(Density(1f), size = IntSize(w, h), coroutineContext = Dispatchers.Swing,
                         composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = seen })
@@ -131,7 +134,7 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                         com.eumeter.look.EuFamily(true) { Surface(color = MaterialTheme.colorScheme.background) {
                             FilesManager(lib, start = open?.let { Loc("fs", File(home, it).absolutePath) }) } }
                     }
-                    try { Stage(scene, seen, IntSize(w, h), lib, home).apply {
+                    try { Stage(scene, seen, IntSize(w, h), lib, home, opened).apply {
                         settle(1_000)
                         // the folder is read on a thread of its own: the play starts once what it holds is there
                         open?.let { o -> File(home, o).listFiles()?.firstOrNull { !it.name.startsWith(".") }?.let { f -> until("$o is listed") { shows(f.name) } } }

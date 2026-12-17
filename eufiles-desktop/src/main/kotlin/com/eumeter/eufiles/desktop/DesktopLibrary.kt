@@ -114,7 +114,9 @@ class DeskConfig(private val file: File = File(System.getProperty("user.home"), 
  * ".v<time>-" versions, and removed marks. Nothing is ever deleted by a
  * backup; versions older than 30 days are pruned.
  */
-class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskConfig = DeskConfig()) : FilesHost {
+class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskConfig = DeskConfig(),
+                     /** Where a file opened goes instead of the person's own app for it (the tests': nothing is started). */
+                     private val opener: ((File) -> Unit)? = null) : FilesHost {
     /**
      * TWO LOCKS (docs/USABILITY_2026-11-21.md U68): the walk of the tracked folders, the backup and the lists'
      * publishing hold [walkLock]; a rename, a paste, a delete hold [opLock] — they shared one, so every small act
@@ -464,6 +466,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
      * seconds. When it can't be opened, why is said, and "Open with…" is offered where no app takes the kind.
      */
     private fun xdgOpen(f: File) {
+        opener?.let { it(f); return }
         lastNote = "Opening “${f.name}”…"
         scope.launch(Dispatchers.IO) {
             // (what it prints goes nowhere: the app inherits it, and a pipe nobody reads would one day stall it)
