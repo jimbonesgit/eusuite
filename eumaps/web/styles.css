@@ -17,10 +17,10 @@
    chips and pills are one line (a row of them scrolls or wraps whole). */
 
 :root {
-  --bg: #14110E;
-  --surface: #1C1815;
-  --elevated: #262119;
-  --overlay: #2E2820;
+  --bg: var(--eu-d1, #14110E);
+  --surface: var(--eu-d2, #1C1815);
+  --elevated: var(--eu-d4, #262119);
+  --overlay: var(--eu-d5, #2E2820);
   --outline: #332C26;
   --text: #E4DACD;
   --muted: #9A8878;
@@ -434,7 +434,7 @@ details.more[open] > summary::before { content: '▾ '; }
 /* The ask before something leaves the phone: a dialog on surfaceContainerHigh, both buttons text (FAMILY_UI §7). */
 .ask { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.55); }
 .ask[hidden] { display: none; }
-.ask-box { width: 100%; max-width: 420px; max-height: 86vh; display: flex; flex-direction: column; padding: 20px 20px 10px; border-radius: var(--r-xl); background: #2E2820; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5); }
+.ask-box { width: 100%; max-width: 420px; max-height: 86vh; display: flex; flex-direction: column; padding: 20px 20px 10px; border-radius: var(--r-xl); background: var(--eu-d5, #2E2820); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5); }
 .ask-box h2 { margin: 0 0 10px; font-size: 20px; font-weight: 500; overflow-wrap: anywhere; user-select: text; }
 .ask-body { overflow-y: auto; color: var(--muted); font-size: 14px; user-select: text; }
 .ask-body p { margin: 0 0 8px; }

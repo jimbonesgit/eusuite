@@ -146,6 +146,22 @@
         // the gear and the side bar
         await until(win, function () { return doc.getElementById("eumail-gear"); });
         var gear = doc.getElementById("eumail-gear");
+        // the tones (EuTones.sys.mjs): the family's grounds as they stand now, on the window and in the start page's own document; off by the gear's switch and back
+        try {
+          var tide = ChromeUtils.importESModule("resource://eumail-ui/eu-tide.mjs").euTideVars();
+          var d1 = function () { return win.getComputedStyle(root0).getPropertyValue("--eu-d1").trim().toUpperCase(); };
+          var root0 = doc.documentElement;
+          out.tones = { now: d1(), want: tide["--eu-d1"] };
+          var mails = win.document.getElementById("tabmail").currentAbout3Pane;
+          out.tones.list = mails.getComputedStyle(mails.document.getElementById("folderPane")).backgroundColor;
+          out.tones.want0 = tide["--eu-d0"];
+          Services.prefs.setBoolPref("eu.tones", false);
+          await wait(win, 600); out.tones.off = d1();
+          var said = win.PathUtils.join(Services.env.get("XDG_CONFIG_HOME"), "eu", "tones", "eumail");
+          out.tones.file = (await win.IOUtils.readUTF8(said)).trim();
+          Services.prefs.setBoolPref("eu.tones", true);
+          await wait(win, 600); out.tones.again = d1(); out.tones.file2 = (await win.IOUtils.readUTF8(said)).trim();
+        } catch (e) { out.errors.push("tones: " + e); }
         out.gear = !!gear;
         out.gearBeforeAppMenu = !!gear && gear.nextElementSibling && gear.nextElementSibling.id == "button-appmenu";
         out.spacesHidden = win.gSpacesToolbar.isHidden;

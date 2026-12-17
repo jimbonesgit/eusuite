@@ -74,6 +74,37 @@ async function run(win) {
   out.fileLinkRefused = openFor(members, "file://" + PathUtils.join(dir, "in", "letter.bin"), false) === false;
   out.noMembers = await openSaved([], PathUtils.join(dir, "in", "letter.bin"), "x.pdf");
 
+  // THE TONES THAT FOLLOW THE DAY AND SEASONS (EuTones.sys.mjs, started by EubrowserTabs' init or here)
+  try {
+    const E = ChromeUtils.importESModule("resource://eubrowser-tabs/EuTones.sys.mjs");
+    const { euTideVars } = ChromeUtils.importESModule("resource://eubrowser-tabs/eu-tide.mjs");
+    E.start("eubrowser");
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    const pixel = async (url, wait = 1500) => {
+      const t = g.addTrustedTab(url); g.selectedTab = t;
+      await sleep(wait);
+      const shot = async () => {
+        const bmp = await t.linkedBrowser.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(2, 2, 4, 4), 1, "white");
+        const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = c.height = 4;
+        const x = c.getContext("2d"); x.drawImage(bmp, 0, 0); return [...x.getImageData(1, 1, 1, 1).data].slice(0, 3);
+      };
+      return { shot, close: () => g.removeTab(t) };
+    };
+    const to = out.tones = {}, vars = euTideVars();
+    to.want = [rgb(vars["--eu-d1"]), rgb(vars["--eu-l1"])];
+    const page = await pixel("resource://eubrowser-newtab/newtab.html");
+    to.ours = await page.shot();
+    to.answer = E.answer({ op: "tones", on: false }).ok;
+    await sleep(800);
+    to.plain = await page.shot();
+    to.file = (await IOUtils.readUTF8(PathUtils.join(Services.env.get("XDG_CONFIG_HOME"), "eu", "tones", "eubrowser"))).trim();
+    E.set(true); await sleep(800);
+    to.back = JSON.stringify(await page.shot()) === JSON.stringify(to.ours);
+    page.close();
+    const web = await pixel("data:text/html,<html style='background:var(--eu-d1,%23ff0000)'>");
+    to.web = await web.shot(); web.close();
+  } catch (e) { (out.tones ||= {}).error = String(e); }
+
   // THE READER'S SAVED SIGNATURES, shared through one file (EuPdfSignatures.sys.mjs)
   const S = ChromeUtils.importESModule("resource://eubrowser-tabs/EuPdfSignatures.sys.mjs");
   const { IndexedDB } = ChromeUtils.importESModule("resource://gre/modules/IndexedDB.sys.mjs");

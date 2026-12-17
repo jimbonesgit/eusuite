@@ -135,6 +135,8 @@ def answer(ext, req):
     op = req.get("op")
     if op == "hello":
         return {"ok": True, "app": APP, "version": VERSION, "offers": OFFERS}
+    if op == "tones":                     # eumeter wrote the switch's file; eumail looks at it every minute (EuTones.sys.mjs)
+        return {"ok": True, "app": "eumail"}
     if op == "status":
         return {"ok": True, "app": APP}
     if op in FORWARDED:

@@ -20,6 +20,15 @@
       }
     },
     {
+      "key": "same-tones",
+      "area": "Look",
+      "title": "The same tones all day",
+      "says": "eubrowser's own pages keep one shade instead of following the hour and the season, as the other eu apps do.",
+      "prefs": {
+        "eu.tones": false
+      }
+    },
+    {
       "key": "compact",
       "area": "Look",
       "title": "Compact toolbars",

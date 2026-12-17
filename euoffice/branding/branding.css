@@ -30,7 +30,7 @@
 	--color-primary-dark: #8A5500;        /* focus rings, chosen borders: the accent itself */
 	--color-primary-darker: #8A5500;
 	--color-primary-lighter: #E8B84B;     /* GoldBright: the accent's light fill */
-	--color-btn-primary-hover-bg: #E6DCCB; /* secondaryContainer */
+	--color-btn-primary-hover-bg: var(--eu-l5, #E6DCCB); /* secondaryContainer */
 	--color-overlay: #8A550014;           /* the selection tint follows the accent */
 	--color-status-linked: #8A5500;
 	--color-hyperlink: #8A5500;
@@ -41,21 +41,21 @@
 	--color-text-dark: #1A130A;
 	--color-text-darker: #1A130A;
 	--color-text-light: #5E544A;          /* onSurfaceVariant: secondary text */
-	--color-main-background: #F5EFE6;     /* background */
-	--color-background-dark: #EDE5D8;     /* surface (chosen rows) */
+	--color-main-background: var(--eu-l1, #F5EFE6);     /* background */
+	--color-background-dark: var(--eu-l3, #EDE5D8);     /* surface (chosen rows) */
 	--color-background-darker: #E0D6C6;   /* surfaceDim (pressed) */
-	--color-background-lighter: #FBF7F1;  /* surfaceContainerLowest (toolbar, dialogs, hover) */
-	--color-background-tabs-group: #F1EADF; /* surfaceContainer */
-	--color-background-hover: #F1EADF;
-	--color-canvas: #EDE5D8;              /* around the page */
+	--color-background-lighter: var(--eu-l0, #FBF7F1);  /* surfaceContainerLowest (toolbar, dialogs, hover) */
+	--color-background-tabs-group: var(--eu-l2, #F1EADF); /* surfaceContainer */
+	--color-background-hover: var(--eu-l2, #F1EADF);
+	--color-canvas: var(--eu-l3, #EDE5D8);              /* around the page */
 	--color-toolbar-border: #D3C8B6;      /* outlineVariant */
-	--color-border-lighter: #E6DCCB;
+	--color-border-lighter: var(--eu-l5, #E6DCCB);
 	--color-background-slideshow: #14110E; /* the slideshow's ground, as upstream: dark in both */
 	--color-slideshow: #9A8878;
-	--color-presenter-console-btn-hover: #2E2820;
+	--color-presenter-console-btn-hover: var(--eu-d5, #2E2820);
 
-	--color-backstage-background: #F5EFE6;      /* start screen: the family ground */
-	--color-backstage-background-dark: #EDE5D8;
+	--color-backstage-background: var(--eu-l1, #F5EFE6);      /* start screen: the family ground */
+	--color-backstage-background-dark: var(--eu-l3, #EDE5D8);
 }
 
 /* ── dark (the default, docs/FAMILY_UI.md §19) ─────────────────────────── */
@@ -66,7 +66,7 @@
 	--color-primary-dark: #E8B84B;
 	--color-primary-darker: #E8B84B;
 	--color-primary-lighter: #8A5500;     /* primaryContainer */
-	--color-btn-primary-hover-bg: #262119; /* secondaryContainer */
+	--color-btn-primary-hover-bg: var(--eu-d4, #262119); /* secondaryContainer */
 	--color-overlay: #D4860A14;
 	--color-status-linked: #E8B84B;
 	--color-hyperlink: #E8B84B;
@@ -77,21 +77,21 @@
 	--color-text-darker: #E4DACD;
 	--color-text-lighter: #E4DACD;
 	--color-text-light: #9A8878;          /* onSurfaceVariant */
-	--color-main-background: #14110E;     /* background */
-	--color-background-dark: #1C1815;     /* surface */
-	--color-background-darker: #0D0A08;   /* the family's deepest ground */
-	--color-background-lighter: #262119;  /* surfaceContainer (toolbar, dialogs, hover) */
-	--color-background-tabs-group: #2E2820; /* surfaceContainerHigh */
-	--color-background-hover: #2E2820;
-	--color-canvas: #0D0A08;              /* around the page */
+	--color-main-background: var(--eu-d1, #14110E);     /* background */
+	--color-background-dark: var(--eu-d2, #1C1815);     /* surface */
+	--color-background-darker: var(--eu-d0, #0D0A08);   /* the family's deepest ground */
+	--color-background-lighter: var(--eu-d4, #262119);  /* surfaceContainer (toolbar, dialogs, hover) */
+	--color-background-tabs-group: var(--eu-d5, #2E2820); /* surfaceContainerHigh */
+	--color-background-hover: var(--eu-d5, #2E2820);
+	--color-canvas: var(--eu-d0, #0D0A08);              /* around the page */
 	--color-toolbar-border: #332C26;      /* outline */
 	--color-border-lighter: #332C26;
 	--color-background-slideshow: #14110E;
 	--color-slideshow: #E4DACD;
-	--color-presenter-console-btn-hover: #2E2820;
+	--color-presenter-console-btn-hover: var(--eu-d5, #2E2820);
 
-	--color-backstage-background: #1C1815;      /* upstream's order kept: "-dark" the deeper one */
-	--color-backstage-background-dark: #14110E;
+	--color-backstage-background: var(--eu-d2, #1C1815);      /* upstream's order kept: "-dark" the deeper one */
+	--color-backstage-background-dark: var(--eu-d1, #14110E);
 }
 
 /* Native checkboxes, radios, range sliders and <progress> in the accent; the
@@ -540,11 +540,11 @@ body:has(.eu-add-menu) .cooltip-text { display: none !important; }
 body:has(> #strip[role='tablist']) {
 	--strip-background: var(--color-background-dark); /* surface, both themes */
 	--strip-hover: var(--eu-tab-hover);
-	--eu-tab-hover: #EBE3D5;                          /* surfaceContainerHigh (light) */
+	--eu-tab-hover: var(--eu-l4, #EBE3D5);                          /* surfaceContainerHigh (light) */
 	--eu-tab-line: #D3C8B6;                           /* outlineVariant (light) */
 }
 [data-theme='dark'] body:has(> #strip[role='tablist']) {
-	--eu-tab-hover: #2E2820;
+	--eu-tab-hover: var(--eu-d5, #2E2820);
 	--eu-tab-line: #332C26;
 }
 #strip[role='tablist'] {

@@ -21,16 +21,20 @@ object TonesFamily {
     /** The one app whose "Apply to all" may set the others. */
     val MASTER: EuApps.App = EuApps.EUMETER
 
-    /** Family apps with no tones of their own: eumaps is a web page, eubrowser is Firefox, euoffice is Collabora Office, eumail is Thunderbird. */
-    val WITHOUT: Set<String> = setOf(EuApps.EUMAPS.name, EuApps.EUBROWSER.name, EuApps.EUOFFICE.name, EuApps.EUMAIL.name)
+    /**
+     * Family apps this door cannot reach: eumaps and euoffice follow the tide with a switch of their own only (their
+     * pages keep it), and on the phone eubrowser (Firefox) and eumail (Thunderbird) have no tones.
+     */
+    val OWN_SWITCH: Set<String> = setOf(EuApps.EUMAPS.name, EuApps.EUOFFICE.name)
+    val WITHOUT_ON_PHONE: Set<String> = OWN_SWITCH + setOf(EuApps.EUBROWSER.name, EuApps.EUMAIL.name)
 
-    /** The apps the master sets on the phone (every family app with a phone app, but eumeter itself and [WITHOUT]). */
+    /** The apps the master sets on the phone (every family app with a phone app, but eumeter itself and [WITHOUT_ON_PHONE]). */
     fun phoneTargets(): List<EuApps.App> =
-        EuApps.ALL.filter { it.androidPackage != null && it != MASTER && it.name !in WITHOUT }
+        EuApps.ALL.filter { it.androidPackage != null && it != MASTER && it.name !in WITHOUT_ON_PHONE }
 
     /** The same on the desktop. */
     fun desktopTargets(): List<EuApps.App> =
-        EuApps.ALL.filter { it.desktopProgram != null && it != MASTER && it.name !in WITHOUT }
+        EuApps.ALL.filter { it.desktopProgram != null && it != MASTER && it.name !in OWN_SWITCH }
 
     fun encode(on: Boolean): String = if (on) "on" else "off"
 

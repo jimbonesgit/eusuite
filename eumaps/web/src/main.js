@@ -13,6 +13,7 @@ import { nowAt, nowIn, evaluate as evaluateHours } from './hours.js';
 import { lonToX, latToY, TILE_ZOOM } from './overpass.js';
 import { Proxy, linkGoogleResults, restoreLinks, RatingsLoader, CapReached } from './google.js';
 import { db, settings } from './db.js';
+import { euTideFollow } from './eu-tide.js';
 import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
 import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
@@ -201,6 +202,7 @@ function units() {
 async function boot() {
   app.chips = new Chips($('#act-chips')); // the family's chip: a word after an act, Undo where it can be undone (ui.js)
   Object.assign(app.prefs, await settings.get('prefs', {}));
+  app.tones = euTideFollow(document, () => app.prefs.tones !== false); // the grounds follow the day and the seasons (eu-look/web)
   // The layers' defaults changed (2026-11-23: borders, relief far out and the globe are on): given once to a device that kept the old ones.
   { const up = layerDefaultsOnce(app.prefs); if (up) { Object.assign(app.prefs, up); settings.set('prefs', app.prefs).catch(() => {}); } }
   app.proxy = new Proxy({ baseUrl: app.prefs.proxyUrl, key: app.prefs.proxyKey });
@@ -3487,6 +3489,7 @@ async function applyPref(k, v) {
   app.prefs[k] = v;
   if (k === 'travelMode') syncModeSeg(); // at once: a search running while the setting is written already measures the new way
   await settings.set('prefs', app.prefs);
+  if (k === 'tones') app.tones?.();
   if (k === 'mapStyle') { app.blankStyle = false; app.map.setStyle(styleUrl(), { diff: false }); }
   if (k === 'mapOverlays') syncOverlays();
   if (k === 'mapGlobe') syncProjection();

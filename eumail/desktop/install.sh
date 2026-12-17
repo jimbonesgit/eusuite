@@ -69,6 +69,9 @@ chan=$(sed -n 's/^pref("app.update.channel", "\([^"]*\)");/\1/p' "$eng/defaults/
 cp -r layer "$NEW/layer"
 # the PDF reader's saved signatures, one set with eubrowser (the same file in both layers)
 install -Dm644 ../../scripts/mozilla/EuPdfSignatures.sys.mjs "$NEW/layer/ui/EuPdfSignatures.sys.mjs"
+# the tones that follow the day and seasons (the recipe is every app's: eu-look/web)
+install -Dm644 ../../scripts/mozilla/EuTones.sys.mjs "$NEW/layer/ui/EuTones.sys.mjs"
+install -Dm644 ../../eu-look/web/eu-tide.js "$NEW/layer/ui/eu-tide.mjs"
 install -Dm755 eumail-family.py "$NEW/eumail-family"
 
 # The family door's MailExtension, zipped from layer/extension. The launcher

@@ -32,9 +32,8 @@ ChromeUtils.defineLazyGetter(lazy, "T", () => ChromeUtils.importESModule("resour
 function report(what, e) { console.error("eubrowser address bar apps: " + what, e); }
 
 // The family (eu-common EuApps.ALL, desktop programs) and its former names (EuApps.FORMER_NAMES).
-const FAMILY = ["eumeter", "eumail", "eufiles", "euview", "euweather", "eumessages", "eutime", "eubooks", "euhome", "eusync", "eusafe", "euoffice"];
+const FAMILY = ["eumeter", "eumail", "eufiles", "euview", "euweather", "eumessages", "eutime", "eubooks", "eucalendar", "eustudio", "eureferences", "euhome", "eusync", "eusafe", "euoffice"];
 const FORMER = { eulock: "eusafe", euclock: "eutime" };
-const OWN_WINDOW = new Set(["eumeter", "euhome", "eusync", "eusafe", "euoffice"]);
 
 /** The family app a whole typed word names, or null. */
 export function familyApp(text) {
@@ -187,7 +186,7 @@ function programIcon(p) {
 
 function appResult(app, heuristic) {
   const S = lazy.S;
-  const where = OWN_WINDOW.has(app) ? "in its own window" : "in this tab";
+  const where = lazy.F.OWN_WINDOW.has(app) ? "in its own window" : "in this tab";
   return new lazy.R.UrlbarResult({
     type: S.RESULT_TYPE.URL, source: S.RESULT_SOURCE.OTHER_LOCAL, heuristic,
     payload: { title: `${app} · open ${where}`, url: `eu://${app}`, icon: iconOf(app) || "" },

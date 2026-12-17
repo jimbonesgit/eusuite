@@ -40,6 +40,8 @@ def main():
                 shutil.copytree(src, os.path.join(engine, "eubrowser-" + name), dirs_exist_ok=True)
         shutil.copy(os.path.join(HERE, "SavedPdfSelfTest.sys.mjs"), os.path.join(engine, "eubrowser-tabs"))
         shutil.copy(os.path.join(HERE, "..", "..", "..", "scripts", "mozilla", "EuPdfSignatures.sys.mjs"), os.path.join(engine, "eubrowser-tabs"))
+        shutil.copy(os.path.join(HERE, "..", "..", "..", "scripts", "mozilla", "EuTones.sys.mjs"), os.path.join(engine, "eubrowser-tabs"))
+        shutil.copy(os.path.join(HERE, "..", "..", "..", "eu-look", "web", "eu-tide.js"), os.path.join(engine, "eubrowser-tabs", "eu-tide.mjs"))
         cfg = open(os.path.join(LAYER, "eubrowser.cfg")).read() + """
 // TEST ONLY (saved_pdf_test.py, on a copy of the engine).
 (function () {
@@ -125,6 +127,10 @@ def main():
         check(g.get("hereAfterOther") == ["Third"], "one removed in the other program is removed here, a new one of the other's arrives, a malformed entry is ignored (%s)" % g.get("hereAfterOther"))
         check(g.get("quiet") is True, "a pass with nothing new changes nothing")
         check(g.get("off") is True, "switched off: a signature saved here stays here")
+        t = r.get("tones") or {}
+        check(bool(t) and t.get("ours") in t.get("want", []) and t.get("plain") in ([20, 17, 14], [245, 239, 230]), "eubrowser's own pages take the hour's tone, and the plain one when switched off (%s)" % t)
+        check(t.get("web") == [255, 0, 0], "a page of the web is given none of it (%s)" % t.get("web"))
+        check(t.get("answer") is True and t.get("file") == "off" and t.get("back") is True, "eumeter's switch for every app turns it, and it is kept where theirs are (%s)" % t)
         print("PASS" if not failures else "FAILED: %d" % len(failures))
         sys.exit(1 if failures else 0)
     finally:

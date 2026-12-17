@@ -14,7 +14,7 @@
   @media not (prefers-contrast) {
     @media (prefers-color-scheme: dark) and -moz-pref("mail.dark-reader.enabled") {
       /* Thunderbird's own mail stylesheet paints the page with these two */
-      :root { --color-gray-90: #1C1815 !important; --color-text-base-dark: #E4DACD !important; scrollbar-color: #5A4E44 transparent; }
+      :root { --color-gray-90: var(--eu-d2, #1C1815) !important; --color-text-base-dark: #E4DACD !important; scrollbar-color: #5A4E44 transparent; }
       a:link { color: #E09A2B; }
       a:visited { color: #C7923F; }
     }

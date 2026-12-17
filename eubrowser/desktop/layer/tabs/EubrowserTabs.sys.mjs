@@ -835,6 +835,8 @@ export function init() {
   if (started) return;
   started = true;
   if (!Services.env.get("EUBROWSER_LAUNCHER")) return; // eumessages' own instance: none of this
+  // the grounds of eubrowser's own pages follow the day and the seasons (scripts/mozilla/EuTones.sys.mjs, laid by install.sh)
+  try { ChromeUtils.importESModule("resource://eubrowser-tabs/EuTones.sys.mjs").start("eubrowser"); } catch (e) { report("tones", e); }
   // the PDF reader's saved signatures, one set with eumail (scripts/mozilla/EuPdfSignatures.sys.mjs, laid by install.sh)
   try { ChromeUtils.importESModule("resource://eubrowser-tabs/EuPdfSignatures.sys.mjs").init(); } catch (e) { report("pdf signatures", e); }
   // a window kept for another screen opens scaled to this one (EubrowserScreens.sys.mjs)

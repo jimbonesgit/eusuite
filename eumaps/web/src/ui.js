@@ -1005,6 +1005,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         for (const [v, l] of MAP_STYLES) s.append(el('option', { value: v, selected: prefs.mapStyle === v }, l));
         return s;
       })()),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: prefs.tones !== false, dataset: { pref: 'tones' }, onChange: (e) => onChange('tones', e.target.checked) }), ' Tones follow the day and seasons'),
       field('Distances', (() => {
         const s = el('select', { onChange: (e) => onChange('units', e.target.value) });
         for (const [v, l] of [['auto', 'Follow my locale'], ['metric', 'Kilometres'], ['imperial', 'Miles']]) s.append(el('option', { value: v, selected: prefs.units === v }, l));

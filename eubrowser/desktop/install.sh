@@ -45,6 +45,9 @@ fi
 cp -r layer "$NEW/layer"
 # the reader's saved signatures, one set with eumail (the same file in both layers)
 install -Dm644 ../../scripts/mozilla/EuPdfSignatures.sys.mjs "$NEW/layer/tabs/EuPdfSignatures.sys.mjs"
+# the tones that follow the day and seasons (the recipe is every app's: eu-look/web)
+install -Dm644 ../../scripts/mozilla/EuTones.sys.mjs "$NEW/layer/tabs/EuTones.sys.mjs"
+install -Dm644 ../../eu-look/web/eu-tide.js "$NEW/layer/tabs/eu-tide.mjs"
 install -Dm644 carry_over.py "$NEW/carry_over.py"
 install -Dm644 eumeter_outbox.py "$NEW/eumeter_outbox.py"
 install -Dm644 eubrowser_options.py "$NEW/eubrowser_options.py"

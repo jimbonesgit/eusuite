@@ -14,7 +14,7 @@
   /* a theme of the person's own (Add-ons and Themes) keeps its own bars */
   :root:is([theme-effective-id^="thunderbird-compact"], [theme-effective-id^="default-theme"], :not([theme-effective-id])) {
     & :is(#navigation-toolbox, #compose-toolbox, #status-bar) {
-      background: light-dark(#EDE5D8, #0D0A08) !important;
+      background: light-dark(var(--eu-l3, #EDE5D8), var(--eu-d0, #0D0A08)) !important;
       color: light-dark(#1A130A, #E4DACD) !important;
     }
     & :is(#tabs-toolbar, #tabmail-tabs, unified-toolbar, #unifiedToolbarContainer, #titlebar) {
@@ -25,13 +25,13 @@
     & #navigation-toolbox { border-bottom: 1px solid light-dark(#D8CCB8, #332C26) !important; }
     & #status-bar { border-block-start: 1px solid light-dark(#D8CCB8, #332C26) !important; }
     & unified-toolbar { min-height: 44px !important; }
-    & #tabpanelcontainer { background-color: light-dark(#F5EFE6, #14110E) !important; }
-    & :is(.spaces-toolbar, #spacesToolbar) { background-color: light-dark(#EDE5D8, #0D0A08) !important; color: light-dark(#1A130A, #E4DACD) !important; }
+    & #tabpanelcontainer { background-color: light-dark(var(--eu-l1, #F5EFE6), var(--eu-d1, #14110E)) !important; }
+    & :is(.spaces-toolbar, #spacesToolbar) { background-color: light-dark(var(--eu-l3, #EDE5D8), var(--eu-d0, #0D0A08)) !important; color: light-dark(#1A130A, #E4DACD) !important; }
 
     /* tabs, with the family's strip switched off (eumail.familyTabs false): flat, the one open marked by an amber line under it */
     @media not -moz-pref("eumail.familyTabs") {
     & .tab-background { background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; }
-    & .tabmail-tab[selected] .tab-background { background: light-dark(#F5EFE6, #14110E) !important; box-shadow: inset 0 -2px light-dark(#8A5500, #D4860A) !important; }
+    & .tabmail-tab[selected] .tab-background { background: light-dark(var(--eu-l1, #F5EFE6), var(--eu-d1, #14110E)) !important; box-shadow: inset 0 -2px light-dark(#8A5500, #D4860A) !important; }
     & .tabmail-tab:not([selected]):hover .tab-background { background: color-mix(in srgb, currentColor 8%, transparent) !important; }
     & .tab-line { background-color: transparent !important; }
     & .tabmail-tab { color: light-dark(#5E544A, #9A8878) !important; }
@@ -50,9 +50,9 @@
    menus stay its own. eumail.familyTabs false (the gear) gives the flat strip below. */
 @media -moz-pref("eumail.familyTabs") {
   :root:is([theme-effective-id^="thunderbird-compact"], [theme-effective-id^="default-theme"], :not([theme-effective-id])) {
-    --eu-band: light-dark(#EDE5D8, #0D0A08);
-    --eu-page: light-dark(#F5EFE6, #14110E);
-    --eu-tab-hover: light-dark(#EBE3D5, #2E2820);
+    --eu-band: light-dark(var(--eu-l3, #EDE5D8), var(--eu-d0, #0D0A08));
+    --eu-page: light-dark(var(--eu-l1, #F5EFE6), var(--eu-d1, #14110E));
+    --eu-tab-hover: light-dark(var(--eu-l4, #EBE3D5), var(--eu-d5, #2E2820));
     --eu-tab-line: light-dark(#D3C8B6, #332C26);
     & #tabs-toolbar { background: var(--eu-band) !important; padding-top: 4px !important; padding-inline-start: 10px !important; border: none !important; }
     & #tabmail-tabs { min-height: 32px !important; }
@@ -120,13 +120,13 @@
   }
   #eumail-newtab-button > .toolbarbutton-icon { width: 16px !important; height: 16px !important; padding: 0 !important; margin: 0 !important; background: none !important; }
   #eumail-newtab-button > .toolbarbutton-text { display: none !important; }
-  #eumail-newtab-button:hover { background: light-dark(#EBE3D5, #2E2820) !important; color: light-dark(#1A130A, #E4DACD) !important; }
+  #eumail-newtab-button:hover { background: light-dark(var(--eu-l4, #EBE3D5), var(--eu-d5, #2E2820)) !important; color: light-dark(#1A130A, #E4DACD) !important; }
 
   /* scrollbars in the family's browns */
   :root { scrollbar-color: light-dark(#B8A88F, #5A4E44) transparent !important; }
 
   /* the folder list: a quiet pane; what is chosen is a soft amber row */
-  #folderPane, #folderPaneHeaderBar { background-color: light-dark(#EDE5D8, #0D0A08) !important; }
+  #folderPane, #folderPaneHeaderBar { background-color: light-dark(var(--eu-l3, #EDE5D8), var(--eu-d0, #0D0A08)) !important; }
   #folderTree li > .container { border-radius: 8px !important; }
   #folderTree li.selected > .container {
     background-color: light-dark(#E9D6B0, #3A2A10) !important;
@@ -169,16 +169,16 @@
   #folderPaneWriteMessage:hover { background: light-dark(#E2CFA9, #4A3714) !important; }
 
   /* the mail list: cards on the dark ground, no hard outlines */
-  #threadPane, #threadTree, #threadPaneNotificationBox { background-color: light-dark(#F5EFE6, #14110E) !important; }
-  #threadPaneHeaderBar { background-color: light-dark(#F5EFE6, #14110E) !important; border-block-end: 1px solid light-dark(#D8CCB8, #332C26) !important; }
+  #threadPane, #threadTree, #threadPaneNotificationBox { background-color: light-dark(var(--eu-l1, #F5EFE6), var(--eu-d1, #14110E)) !important; }
+  #threadPaneHeaderBar { background-color: light-dark(var(--eu-l1, #F5EFE6), var(--eu-d1, #14110E)) !important; border-block-end: 1px solid light-dark(#D8CCB8, #332C26) !important; }
   #threadPaneHeaderBar #threadPaneFolderName { font-weight: 500 !important; }
-  #quick-filter-bar, #quickFilterBarContainer { background-color: light-dark(#F5EFE6, #14110E) !important; }
+  #quick-filter-bar, #quickFilterBarContainer { background-color: light-dark(var(--eu-l1, #F5EFE6), var(--eu-d1, #14110E)) !important; }
   #threadTree .card-container {
-    background-color: light-dark(#FBF7F0, #1C1815) !important;
+    background-color: light-dark(var(--eu-l0, #FBF7F0), var(--eu-d2, #1C1815)) !important;
     border: 1px solid transparent !important;
     border-radius: 12px !important;
   }
-  #threadTree tr:hover .card-container { background-color: light-dark(#F0E6D5, #262119) !important; }
+  #threadTree tr:hover .card-container { background-color: light-dark(#F0E6D5, var(--eu-d4, #262119)) !important; }
   #threadTree tr.selected .card-container {
     background-color: light-dark(#E9D6B0, #3A2A10) !important;
     border-color: light-dark(#8A5500, #D4860A) !important;
@@ -193,14 +193,14 @@
   #threadTree .card-layout button.twisty { border-color: transparent !important; background: transparent !important; }
 
   /* the message pane and Thunderbird's mail header: a flat page */
-  #messagePane { background-color: light-dark(#F5EFE6, #14110E) !important; }
-  #messageHeader, #singleMessage { background-color: light-dark(#F5EFE6, #14110E) !important; }
-  #attachmentView { background-color: light-dark(#EDE5D8, #1C1815) !important; }
+  #messagePane { background-color: light-dark(var(--eu-l1, #F5EFE6), var(--eu-d1, #14110E)) !important; }
+  #messageHeader, #singleMessage { background-color: light-dark(var(--eu-l1, #F5EFE6), var(--eu-d1, #14110E)) !important; }
+  #attachmentView { background-color: light-dark(var(--eu-l3, #EDE5D8), var(--eu-d2, #1C1815)) !important; }
 
   /* menus, panels, dialogs: one surface, 12 px corners */
   menupopup, panel {
-    --panel-background: light-dark(#FBF7F0, #262119) !important;
-    --panel-background-color: light-dark(#FBF7F0, #262119) !important;
+    --panel-background: light-dark(var(--eu-l0, #FBF7F0), var(--eu-d4, #262119)) !important;
+    --panel-background-color: light-dark(var(--eu-l0, #FBF7F0), var(--eu-d4, #262119)) !important;
     --panel-text-color: light-dark(#1A130A, #E4DACD) !important;
     --panel-color: light-dark(#1A130A, #E4DACD) !important;
     --panel-border-color: light-dark(#D8CCB8, #332C26) !important;
@@ -218,7 +218,7 @@
 
   /* the address book's list and the calendar's panes: the same grounds */
   #cardsPane, #cards, #booksPane, #detailsPaneBackdrop { --panel-background: transparent !important; }
-  #booksPane { background-color: light-dark(#EDE5D8, #0D0A08) !important; }
+  #booksPane { background-color: light-dark(var(--eu-l3, #EDE5D8), var(--eu-d0, #0D0A08)) !important; }
   #sidePanelNewEvent, .new-contact, #booksPaneCreateContact, #addAccountButton {
     background: light-dark(#EBDDC3, #3A2A10) !important;
     color: light-dark(#5E3A00, #F0C27A) !important;
@@ -359,10 +359,10 @@ li.eumail-empty { display: none !important; }
    pages of content). Not !important: anything a page sets wins. */
 @-moz-document url("about:blank") {
   @media not (prefers-contrast) {
-    @media (prefers-color-scheme: dark) { :root { background-color: #14110E; } }
+    @media (prefers-color-scheme: dark) { :root { background-color: var(--eu-d1, #14110E); } }
   }
 }
 /* …and the pane's own place, before its page exists at all (the folders and list of a window just opened) */
 @media not (prefers-contrast) and (prefers-color-scheme: dark) {
-  #tabpanelcontainer browser { background-color: #14110E; }
+  #tabpanelcontainer browser { background-color: var(--eu-d1, #14110E); }
 }

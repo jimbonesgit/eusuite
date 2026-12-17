@@ -8,6 +8,7 @@
  *                               and the launcher asks the carry-over's own question and opens
  *                               eubrowser again.
  *   Add an ad blocker…          the add-on's page, in a new tab
+ *   TV remote…                  the TV's remote (layer/tabs/EubrowserTv.sys.mjs)
  *
  * Where: the app menu (≡), right under Settings; and the menu bar's Tools menu (Alt), at its end.
  * Laid like the eusafe module: loaded by eubrowser.cfg from beside the engine; Firefox's own
@@ -22,6 +23,7 @@ const ITEMS = [
   ["options", "eubrowser options…", "Every eubrowser switch, in one window"],
   ["carry-over", "Bring over from Firefox…", "Copy your Firefox bookmarks, logins, extensions and settings into eubrowser"],
   ["ad-blocker", "Add an ad blocker…", "Opens the add-on's page in a new tab"],
+  ["tv", "TV remote…", "Find your TV, play a YouTube video on it, and control it from here"],
   ["open-on-phone", "Open on phone", "Opens this page on your phone, through eusync's Nearby (docs/DEVICE_LINK.md)"],
 ];
 
@@ -103,6 +105,8 @@ function act(win, what) {
     run(file, ["--options"]);
   } else if (what === "carry-over" && file) {
     carryOver(win, file);
+  } else if (what === "tv") {
+    ChromeUtils.importESModule("resource://eubrowser-tabs/EubrowserTv.sys.mjs").open(win);
   } else if (what === "open-on-phone") {
     openOnPhone(win);
   }

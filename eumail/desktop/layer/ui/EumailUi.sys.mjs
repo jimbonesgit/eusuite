@@ -144,6 +144,9 @@ export function init(dir) {
   // a PDF attachment while lent to eubrowser: the browser's reader and its downloads (EumailPdf.sys.mjs)
   try { truthfulKinds(); } catch (e) { report("attachment kinds", e); }
   try { Pdf.init(); } catch (e) { report("pdf", e); }
+  // the grounds follow the day and the seasons (scripts/mozilla/EuTones.sys.mjs, laid by install.sh); a mail's own page
+  // has the ground around it, and no mail that leaves carries any of it
+  try { ChromeUtils.importESModule("resource://eumail-ui/EuTones.sys.mjs").start("eumail", ["chrome:", "about:", "resource:", "moz-extension:", "mailbox:", "imap:", "ews:", "jsaccount:", "data:application/x-moz-", "mailbox-message:", Services.io.newFileURI(dir).spec /* the start page */]); } catch (e) { report("tones", e); }
   // the PDF reader's saved signatures, one set with eubrowser (scripts/mozilla/EuPdfSignatures.sys.mjs, laid by install.sh)
   try { ChromeUtils.importESModule("resource://eumail-ui/EuPdfSignatures.sys.mjs").init(); } catch (e) { report("pdf signatures", e); }
   const once = () => {
@@ -388,6 +391,7 @@ function fillGear(win, popup) {
     item(label, () => setTheme(id).catch(e => report("theme", e)),
       theme == id ? { type: "radio", name: "eumail-look", checked: "true" } : { type: "radio", name: "eumail-look" });
   }
+  check("Tones follow the day and seasons", pref("eu.tones", true), () => Services.prefs.setBoolPref("eu.tones", !pref("eu.tones", true)));
   check("The family's tabs", pref(P.familyTabs, true), () => Services.prefs.setBoolPref(P.familyTabs, !pref(P.familyTabs, true)));
   check("Two-line mail list", pref(P.layout, true), () => Services.prefs.setBoolPref(P.layout, !pref(P.layout, true)));
   check("Gmail's keys (j k e # r a f c s /)", pref(P.keys, true), () => Services.prefs.setBoolPref(P.keys, !pref(P.keys, true)));

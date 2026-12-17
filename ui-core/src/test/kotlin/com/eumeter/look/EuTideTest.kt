@@ -93,4 +93,17 @@ class EuTideTest {
         val c = Color(0xFF14110E)
         assertEquals(c, EuTide.shade(c, EuTide.at(13.0, 172), dark = true, amount = 0f))
     }
+
+    /** eumaps, eumail, eubrowser and euoffice draw their tide with eu-look/web/eu-tide.js: both give these figures. */
+    @Test fun `the web apps' tide is this one`() {
+        val file = listOf("../eu-look/web/tide-figures.txt", "eu-look/web/tide-figures.txt").map { java.io.File(it) }.first { it.isFile }
+        val lines = file.readLines().filter { it.isNotBlank() }
+        assertTrue(lines.size > 70)
+        for (line in lines) {
+            val (hour, day, kind, plain, moved) = line.split(" ")
+            fun c(hex: String) = Color(0xFF000000 or hex.drop(1).toLong(16))
+            val ours = EuTide.shade(c(plain), EuTide.at(hour.toDouble(), day.toInt()), kind == "dark"); val theirs = c(moved)
+            for ((a, b) in listOf(ours.red to theirs.red, ours.green to theirs.green, ours.blue to theirs.blue)) assertTrue(line, abs(a - b) < 1.6f / 255f)
+        }
+    }
 }

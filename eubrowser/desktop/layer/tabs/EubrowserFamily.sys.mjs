@@ -30,7 +30,9 @@ const ME = "eubrowser";
 const PAGE = "about:eutab";
 const V = 1;
 const LEASE_MS = 15000, HERE_MS = 5000, TICKET_MS = 60000;
-const APPS = new Set(["eumeter", "eusync", "euhome", "euview", "eufiles", "euweather", "eumessages", "eubrowser", "eusafe", "eutime", "eumail", "euoffice", "eubooks"]);
+const APPS = new Set(["eumeter", "eusync", "euhome", "euview", "eufiles", "euweather", "eumessages", "eubrowser", "eusafe", "eutime", "eumail", "euoffice", "eubooks", "eucalendar", "eustudio", "eureferences"]);
+/** The ones that have no tab to give: opened in their own window (the address bar's rows say so from this same list). */
+export const OWN_WINDOW = new Set(["euhome", "eusafe"]);
 const KEY = /^[A-Za-z0-9_-]{16,64}$/, TAB = /^[A-Za-z0-9._:-]{1,100}$/;
 const HOWS = ["glued", "follows", "drawn", "link"];
 const RUN = Services.env.get("XDG_RUNTIME_DIR");
@@ -462,7 +464,8 @@ async function tick() {
 
 // ── the door ────────────────────────────────────────────────────────────────
 async function answer(o) {
-  if (o.op === "hello") return ok({ version: 1, offers: ["tab", "show"] });
+  if (o.op === "hello") return ok({ version: 1, offers: ["tab", "show", "tones"] });
+  if (o.op === "tones") return ChromeUtils.importESModule("resource://eubrowser-tabs/EuTones.sys.mjs").answer(o);
   if (o.op === "show") { const w = Services.wm.getMostRecentWindow("navigator:browser"); w?.focus(); return ok(); }
   if (o.op !== "tab" || o.v !== V) return err("unknown");
   if (o.act === "offer") {
@@ -811,13 +814,13 @@ export async function moveTabTo(tab, host) {
  * A FAMILY APP BY NAME IN THE ADDRESS BAR (Jim, 2026-12-02: "to open apps in tabs, should be able to just type app name in
  * address bar"; docs/SHARED_TABS.md §20): [app] comes into [tab], the tab it was typed in, as "Move to eubrowser" would
  * bring it (the owner is started without a window of its own when it isn't running, then gives its tab here; the tab's
- * page before stays in its history, so Back returns to it). An app that lends no tab (eumeter, euhome, eusync, eusafe,
- * euoffice for now), or has none to give: its own window comes forward instead. True when it came into the tab.
+ * page before stays in its history, so Back returns to it). An app that lends no tab
+ * ([OWN_WINDOW]), or has none to give: its own window comes forward instead. True when it came into the tab.
  */
 const waiting = new Map();   // owner → { tab, until }: the tab an app asked for by name is to come into
 export async function openApp(app, tab) {
   if (!APPS.has(app) || app === ME) return false;
-  const lends = !["eumeter", "euhome", "eusync", "eusafe", "euoffice"].includes(app);
+  const lends = !OWN_WINDOW.has(app);
   let fresh = false;
   if (!(await ask(app, { op: "hello" }, 800))) {
     if (!lends) return launchOwn(app);

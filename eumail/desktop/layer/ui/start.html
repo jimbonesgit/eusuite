@@ -9,8 +9,8 @@
 <title>eumail</title>
 <style>
   /* dark first (the family's look); light only when the person chose a light look */
-  :root { color-scheme: dark light; --ground: #14110E; --text: #E4DACD; --soft: #9A8878; }
-  @media (prefers-color-scheme: light) { :root { --ground: #EDE5D8; --text: #1A130A; --soft: #5E544A; } }
+  :root { color-scheme: dark light; --ground: var(--eu-d1, #14110E); --text: #E4DACD; --soft: #9A8878; }
+  @media (prefers-color-scheme: light) { :root { --ground: var(--eu-l3, #EDE5D8); --text: #1A130A; --soft: #5E544A; } }
   html, body { height: 100%; margin: 0; }
   body { background: var(--ground); color: var(--text); font: 15px/1.5 system-ui, sans-serif;
          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }

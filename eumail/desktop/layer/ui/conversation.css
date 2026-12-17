@@ -130,10 +130,10 @@
   align-items: center;
   justify-content: center;
   font-weight: 600;
-  background: light-dark(#E6DCCB, #3A2A10);
+  background: light-dark(var(--eu-l5, #E6DCCB), #3A2A10);
   color: light-dark(#6B4200, #EBAF55);
 }
-#eumailConversation .ec-avatar.own { background: light-dark(#DDD3C3, #2E2820); color: light-dark(#5E544A, #CBBFB1); }
+#eumailConversation .ec-avatar.own { background: light-dark(#DDD3C3, var(--eu-d5, #2E2820)); color: light-dark(#5E544A, #CBBFB1); }
 #eumailConversation .ec-main {
   appearance: none;
   flex: 1 1 0;
@@ -175,7 +175,7 @@
   padding: 4px 14px;
   border: none;
   border-radius: 999px;
-  background: light-dark(#E6DCCB, #2E2820);
+  background: light-dark(var(--eu-l5, #E6DCCB), var(--eu-d5, #2E2820));
   color: light-dark(#6B4200, #EBAF55);
   font: inherit;
 }

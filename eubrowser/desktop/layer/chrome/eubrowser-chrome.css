@@ -154,5 +154,5 @@
    Firefox's cold grey for a moment before a page (eubrowser's own new tab, an app's tab, a site) drew itself; the
    family's ground there now. Any page paints over it as soon as it draws. */
 @media (-moz-content-prefers-color-scheme: dark) {
-  :root:not([privatebrowsingmode="temporary"]) { --tabpanel-background-color: #14110E !important; }
+  :root:not([privatebrowsingmode="temporary"]) { --tabpanel-background-color: var(--eu-d1, #14110E) !important; }
 }

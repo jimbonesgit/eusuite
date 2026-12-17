@@ -626,7 +626,7 @@ function closedThere(win) {
 
 // ── the family's own tab words ────────────────────────────────────────────────
 const V = 1, LEASE_MS = 15000, TICKET_MS = 60000, TAB_ID = "eumail-main";
-const APPS = new Set(["eumeter", "eusync", "euhome", "euview", "eufiles", "euweather", "eumessages", "eubrowser", "eusafe", "eutime", "eumail", "euoffice", "eubooks"]);
+const APPS = new Set(["eumeter", "eusync", "euhome", "euview", "eufiles", "euweather", "eumessages", "eubrowser", "eusafe", "eutime", "eumail", "euoffice", "eubooks", "eucalendar", "eustudio", "eureferences"]);
 const tickets = new Map();   // ticket → { until, tab (the strip's tab dragged, to open when it is taken) }
 const pins = new Map();      // pin key → host (this run only)
 let hostsNow = [];

@@ -222,6 +222,10 @@ def main():
     check("mark: the logo asked of Thunderbird is ours", "eumail-ui/brand/icon48.png" in r.get("logo", "") and "eumail-ui/brand/about-logo.svg" in r.get("logoSvg", ""), [r.get("logo"), r.get("logoSvg")])
     check("first window: an ordinary size, not maximised", r.get("stored", {}).get("sizemode") == "normal" and 0 < int(r.get("stored", {}).get("width") or 0) <= 1180, r.get("stored"))
     check("side bar hidden at first", r.get("spacesHidden") is True, r.get("spacesHidden"))
+    t = r.get("tones") or {}
+    rgb = lambda h: "rgb(%d, %d, %d)" % tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+    check("tones: the grounds stand where the hour and the season put them, in the folder list too", bool(t) and t.get("now") == t.get("want") and t.get("list") == rgb(t["want0"]), t)
+    check("tones: switched off, the plain palette; kept where eumeter's switch for every app keeps it; and on again", t.get("off") == "" and t.get("file") == "off" and t.get("again") == t.get("want") and t.get("file2") == "on", t)
     check("gear at the top right, before Thunderbird's menu button", bool(r.get("gear") and r.get("gearBeforeAppMenu")), r)
     menu = r.get("gearMenu") or []
     check("gear: empty folders, conversation, side bar, checking, other addresses, Open settings last",

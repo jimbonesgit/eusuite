@@ -5,11 +5,11 @@
    text only on the card colour (§6), the word after an act a pill (§14). */
 :root {
   color-scheme: light dark;
-  --ground: light-dark(#f5efe6, #14110e);
-  --surface: light-dark(#ede5d8, #1c1815);
-  --card: light-dark(#e6dccb, #262119);
-  --card-hover: light-dark(#ddd1bc, #2e2820);
-  --sheet: light-dark(#ebe3d5, #2e2820);
+  --ground: light-dark(var(--eu-l1, #f5efe6), var(--eu-d1, #14110e));
+  --surface: light-dark(var(--eu-l3, #ede5d8), var(--eu-d2, #1c1815));
+  --card: light-dark(var(--eu-l5, #e6dccb), var(--eu-d4, #262119));
+  --card-hover: light-dark(#ddd1bc, var(--eu-d5, #2e2820));
+  --sheet: light-dark(var(--eu-l4, #ebe3d5), var(--eu-d5, #2e2820));
   --ink: light-dark(#1a130a, #e4dacd);
   --quiet: light-dark(#5e544a, #9a8878);
   --line: light-dark(rgba(138, 125, 110, 0.45), #332c26);
