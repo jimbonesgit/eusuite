@@ -6,7 +6,7 @@
 #   ./install-desktop.sh eufiles          just that one
 #   ./install-desktop.sh eumeter eusafe   just those
 #
-# Apps: eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eureferences eubrowser eumail euoffice. Naming apps is
+# Apps: eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eureferences eubrowser eumail eutube euoffice. Naming apps is
 # how a new or risky one goes on by itself (2026-11-16): only the named apps
 # are built and replaced; everything else is untouched.
 #
@@ -37,13 +37,13 @@ set -e
 cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
-ALL_APPS=(eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eureferences eubrowser eumail euoffice)
+ALL_APPS=(eumeter euhome eusync eufiles euview eumessages eusafe eutime euweather eubooks eucalendar eustudio eureferences eubrowser eumail eutube euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
     euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
-    eumeter|euhome|eusync|eufiles|euview|eumessages|eusafe|eutime|euweather|eubooks|eucalendar|eustudio|eureferences|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
+    eumeter|euhome|eusync|eufiles|euview|eumessages|eusafe|eutime|euweather|eubooks|eucalendar|eustudio|eureferences|eubrowser|eumail|eutube|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -83,10 +83,12 @@ old_name_of() {
 DEB_APPS=()
 WANT_EUBROWSER=0
 WANT_EUMAIL=0
+WANT_EUTUBE=0
 WANT_EUOFFICE=0
 for app in "${APPS[@]}"; do
   if [ "$app" = eubrowser ]; then WANT_EUBROWSER=1
   elif [ "$app" = eumail ]; then WANT_EUMAIL=1
+  elif [ "$app" = eutube ]; then WANT_EUTUBE=1
   elif [ "$app" = euoffice ]; then WANT_EUOFFICE=1
   else DEB_APPS+=("$app"); fi
 done
@@ -203,6 +205,15 @@ fi
 if [ "$WANT_EUMAIL" = 1 ]; then
   if eumail/desktop/install.sh; then layer_result eumail "${EUMAIL_HOME:-$HOME/.local/share/eumail}"
   else echo "eumail NOT installed — see the message above" >&2; res "eumail" "NOT updated (see above)"; fi
+fi
+
+# eutube: the television page on a screen of this computer, with the phone as its remote (eutube/docs/remote.md §20).
+# It runs in eubrowser's engine, so eubrowser's layer goes on with it, also when only eutube was named.
+if [ "$WANT_EUTUBE" = 1 ]; then
+  if { [ "$WANT_EUBROWSER" = 1 ] || eubrowser/desktop/install.sh; } && eutube/desktop/install.sh; then
+    if [ -d "${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}/next" ]; then res eutube "will update when eubrowser next closes"
+    else res eutube "installed now"; fi
+  else echo "eutube NOT installed — see the message above" >&2; res "eutube" "NOT updated (see above)"; fi
 fi
 
 # What a .deb Recommends, put on by name, one at a time (dpkg -i never does): one missing package doesn't stop the rest.

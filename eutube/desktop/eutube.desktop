@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=eutube
+GenericName=Television
+Comment=Videos on a whole screen, with your phone as the remote
+Exec=@BIN@ %u
+Icon=eutube
+Terminal=false
+StartupNotify=true
+StartupWMClass=eutube
+Categories=AudioVideo;Video;
+Keywords=youtube;tv;television;video;remote;
+Actions=window;
+
+[Desktop Action window]
+Name=In a window
+Exec=@BIN@ --window

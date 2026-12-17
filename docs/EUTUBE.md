@@ -632,3 +632,10 @@ Built and tested on the JVM and against stand-ins; never run on a TV.
   with a playback notification (`eutube/docs/phone.md` §4c). (eumusic is for the same device; what
   carries control to another device is `eutube/docs/remote.md` §4.)
 - Mark: T7 (Jim, 2026-12-04), chosen from a candidate sheet beside the family.
+
+## The desktop screen (2026-12-17)
+
+`./install-desktop.sh eutube` puts a TV screen on the computer, for an external monitor driven by the phone's remote.
+What it is, and what is not proven: `eutube/docs/remote.md` §20. Asked for with it, "just if there's a way": Netflix and
+Disney+ searched beside YouTube and opened in their own apps. Not built: it needs a catalogue that knows which title is
+on which service.

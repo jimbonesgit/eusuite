@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# eutube on the computer: a television page on the whole of one screen, driven by the phone's eutube
+# (eutube/docs/remote.md §20). It runs in the engine eubrowser installs, on a profile of its own, and touches neither
+# eubrowser's windows nor its profile.
+#
+#   eutube                     on the screen used last; the first time, the one that is not the laptop's own
+#   eutube --window            in an ordinary window
+#   eutube --screen DP-2       on that screen
+#   eutube https://youtu.be/…  with that video (an open eutube takes it)
+set -u
+APP="${EUTUBE_HOME:-$HOME/.local/share/eutube}"
+BROWSER="${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}"
+FX="$BROWSER/firefox"
+say() { if command -v notify-send >/dev/null && [ -z "${MOZ_HEADLESS:-}" ]; then notify-send -a eutube -i eutube eutube "$1" 2>/dev/null || echo "eutube: $1" >&2; else echo "eutube: $1" >&2; fi; }
+[ -x "$FX/firefox" ] || { say "eubrowser's engine is not here. Run ./install-desktop.sh eutube."; exit 1; }
+mkdir -p "$APP/profile"
+
+screen=""; address=()
+while [ $# -gt 0 ]; do case "$1" in
+  --window) screen=window; shift ;;
+  --screen) screen="${2:-}"; shift 2 ;;
+  *) address+=("$1"); shift ;;
+esac; done
+
+# a new eubrowser waiting for a moment with nothing of it running: perhaps this is one
+[ -x "$HOME/.local/bin/eubrowser" ] && "$HOME/.local/bin/eubrowser" --apply-pending 2>/dev/null
+
+# eubrowser's start lock, shared, until the engine's own command line shows: no new version is swapped in under it
+if exec 9>>"$BROWSER/.next.lock"; then flock -s 9 || true; fi
+for f in "$APP"/layer/*; do   # beside the engine: a page's process may read only from there
+  to="$FX/eubrowser-eutube/${f##*/}"
+  cmp -s "$f" "$to" || { mkdir -p "${to%/*}" && cp "$f" "$to" && : > "$FX/.purgecaches"; } || { say "Could not be laid into the engine: $to"; exit 1; }
+done
+if ! grep -qs EUTUBE_TV "$FX/eubrowser.cfg"; then
+  if grep -qs EUTUBE_TV "$BROWSER/layer/eubrowser.cfg"; then cp "$BROWSER/layer/eubrowser.cfg" "$FX/eubrowser.cfg" && : > "$FX/.purgecaches"
+  else say "eutube needs the new eubrowser, which waits for the open one to close. Close eubrowser, then open eutube."; exit 1; fi
+fi
+
+open_already() { local t; t=$(readlink "$APP/profile/lock" 2>/dev/null) || return 1; [ -d "/proc/${t##*+}" ]; }
+[ -n "$screen" ] && printf '%s' "$screen" > "$APP/screen"
+
+export MOZ_APP_REMOTINGNAME=eutube EUTUBE_TV=1 EUTUBE_TV_HOME_DIR="$APP" EUTUBE_TV_NAME="eutube · $(hostname)"
+unset EUBROWSER_LAUNCHER
+if open_already; then
+  exec "$FX/firefox" --name eutube --class eutube --profile "$APP/profile" "${address[@]:-https://www.youtube.com/tv}" 9>&-
+fi
+
+while :; do
+  rm -f "$APP/again"
+  # {number} {name} of the screen to use, then all of them for the bar; the numbers are the engine's own (both ask GDK 3)
+  { read -r number; read -r EUTUBE_TV_SCREEN; read -r EUTUBE_TV_SCREENS; } < <(python3 - "$(cat "$APP/screen" 2>/dev/null)" 2>/dev/null <<'P'
+import json, sys
+want = sys.argv[1]; found = []
+try:
+    import gi
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk
+    d = Gdk.Display.get_default(); s = Gdk.Screen.get_default()
+    for i in range(d.get_n_monitors()):
+        m = d.get_monitor(i); plug = s.get_monitor_plug_name(i) or str(i); own = plug.startswith(("eDP", "LVDS", "DSI"))
+        found.append((i, plug, "this computer's screen" if own else (m.get_model() or plug), own))
+except Exception: pass
+pick = next((f for f in found if f[1] == want), None) or next((f for f in found if not f[3]), None) or (found[0] if found else None)
+print("" if want == "window" or not pick else pick[0])
+print("window" if want == "window" or not pick else pick[1])
+print(json.dumps([[f[1], f[2]] for f in found]))
+P
+)
+  export EUTUBE_TV_SCREEN="${EUTUBE_TV_SCREEN:-window}" EUTUBE_TV_SCREENS="${EUTUBE_TV_SCREENS:-[]}"
+  shape=(); [ -n "${number:-}" ] && shape=(--kiosk --kiosk-monitor "$number")
+  "$FX/firefox" --name eutube --class eutube --profile "$APP/profile" "${shape[@]}" "${address[@]:-https://www.youtube.com/tv}" 9>&-
+  rc=$?; address=()
+  [ -e "$APP/again" ] || exit $rc     # the bar's "To …" closes it and asks for it again, elsewhere
+done

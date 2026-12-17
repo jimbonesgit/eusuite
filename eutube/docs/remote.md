@@ -164,7 +164,7 @@ are not the same thing and should not be merged.
 |---|---|---|
 | **The lounge** (this note) | YouTube's protocol between a YouTube remote and a YouTube screen, through YouTube's servers | **Phone ↔ TV, for YouTube's videos.** It is what the TV side already speaks, it also drives a TV running YouTube's own app, and it needs no shared network. It can only name a YouTube video id: it cannot carry one of the person's own sources. |
 | **eumusic** (`docs/EUMUSIC.md`) | A controller of whatever plays **on the same device**, through the system's media controls (Android media session, Linux MPRIS). No service's API. | **Same device only.** eutube must publish a proper media session (title, position, play/pause/seek, next) so its tile in eumusic works like any other player's. On the TV, SmartTube's player already builds one (`PlaybackFragment`, `MediaSessionConnector`); the phone player does not yet (phone.md stage 6). eumusic should **not** carry commands to another device: it never needs the network. But once eutube's remote is linked, the *phone's* eutube can publish a second session that stands for the TV ("eutube on Living room"), and eumusic then shows and gates it with no new code of its own. That is the join between the two, and it is one session, not a protocol. |
-| **The family's device link** (`docs/DEVICE_LINK.md`) | One Bluetooth link between **the person's phone and their computer**, owned by eusync, with channels (`open`, `clip`, `file`, `code`, …), each a switch on both ends | **Phone ↔ computer only; a TV is not on it** (a TV is not paired to the phone and should not be made to). Its `open` channel is the right way to say "open this video on the computer" (in the person's own browser there: no desktop eutube exists). It should not carry transport controls for a TV. |
+| **The family's device link** (`docs/DEVICE_LINK.md`) | One Bluetooth link between **the person's phone and their computer**, owned by eusync, with channels (`open`, `clip`, `file`, `code`, …), each a switch on both ends | **Phone ↔ computer only; a TV is not on it** (a TV is not paired to the phone and should not be made to). Its `open` channel is the right way to say "open this video on the computer" (in the person's own browser there, or the desktop's TV screen, §20). It should not carry transport controls for a TV. |
 
 A fourth carrier is missing and is the one stage 3 needs:
 
@@ -180,7 +180,7 @@ A fourth carrier is missing and is the one stage 3 needs:
 
 ## 5. The computer as a remote (built 2026-12-16; never run against a real TV)
 
-There is no desktop eutube. **eubrowser is the computer's remote**: on a
+**eubrowser is the computer's remote** (the computer as a SCREEN is §20): on a
 YouTube video a small TV stands in its address bar (also Tools and the app
 menu, "TV remote…", and "Play on the TV" in a YouTube link's menu). It finds
 the TVs on this network the way the phone does (§17), or takes a code; sends
@@ -841,3 +841,24 @@ asked), `FoundTvTest` 13 (the rules above). `data/DialFind.kt`,
    the only one that carries your own sources. A eutube that announces its
    carrier could be shown in the plain list too; pairing it still needs
    the two codes compared.
+
+## 20. The computer as a screen (2026-12-17)
+
+Jim: "make sure eutube tv can go on desktop as i requested and gets included with install desktop script, to use as
+external monitor controlled by phone eutube remote."
+
+`eutube/desktop/`: the launcher `eutube`, its menu entry and `install.sh` (called by `./install-desktop.sh`, app name
+`eutube`; needs eubrowser, whose engine it runs on a profile of its own, `~/.local/share/eutube/profile`). It opens
+**YouTube's own TV page**, full screen, on the screen that is not the computer's own. SmartTube is an Android app and
+does not run here; what it does to the page is done by the layer instead:
+
+| File | What |
+|---|---|
+| `layer/EutubeTv.sys.mjs` | The window: nothing of a browser round the page, the screen chosen and remembered, one window however often it is opened, the bar that comes with the mouse (To <screen>, In a window, Skip marked parts, Phones can find it, Close). Loaded by eubrowser.cfg only when `EUTUBE_TV` is set |
+| `layer/EutubeTvChild.sys.mjs` | In the page: advertising taken out of the JSON the page reads, marked parts skipped (SponsorBlock, asked by the first four characters of the video's hash, never by its name), the TV's user agent |
+| `layer/EutubeDial.sys.mjs` | Found by phones as any TV is (§17, the TV's half): SSDP on 1900 and the description, on the local network only, no web page may use it (Origin and Host checked); a launch hands the phone's code to the page, which registers it with the lounge |
+
+`tests/tv_screen_test.py` drives all of it in a closed network: a made-up YouTube page, a made-up phone, a made-up
+SponsorBlock. **Never run against the real YouTube**: whether it gives its TV page to this engine, and whether a phone
+links to it, is for the first real run to tell. Netflix and Disney+ are not in it.
+
