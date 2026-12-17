@@ -266,6 +266,15 @@
       }
     },
     {
+      "key": "translate-each-page",
+      "area": "Features",
+      "title": "Translate one page at a time",
+      "says": "Firefox's way: a translated site goes back to its own language at the next page or tab. Otherwise a site you translate stays translated until you choose Show original.",
+      "prefs": {
+        "eubrowser.translate.wholeSite": false
+      }
+    },
+    {
       "key": "stock-autofill",
       "area": "Forms",
       "title": "Firefox's own form filling",

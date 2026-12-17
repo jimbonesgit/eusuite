@@ -50,6 +50,8 @@ export function init() {
   if (!launcher()) return; // not started by eubrowser's launcher (eumessages' instance): no menu
   // "Translate to" filled with the person's own language (its own file beside this one)
   try { ChromeUtils.importESModule("resource://eubrowser-menu/EubrowserTranslate.sys.mjs").init(); } catch (e) { console.error("eubrowser translate: not started", e); }
+  // a site translated once stays translated, in every tab (its own file beside this one)
+  try { ChromeUtils.importESModule("resource://eubrowser-menu/EubrowserTranslateSites.sys.mjs").init(); } catch (e) { console.error("eubrowser translate: whole sites not started", e); }
   Services.obs.addObserver(win => {
     try { onWindow(win); } catch (e) { console.error("eubrowser menu: window setup failed", e); }
   }, "browser-delayed-startup-finished");
