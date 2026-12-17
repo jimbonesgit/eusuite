@@ -1,36 +1,43 @@
-# Moving over, one system at a time
+# Moving to eusuite, one system at a time
 
-Each step replaces one old program. Every step has the same four parts: what to **do**, how it should **work** once
-you are over, what to **test** before you trust it, and what is **in the way**, if anything. Do them in any order, stop
-anywhere: none of them breaks the old program, so you can always go back.
+For anyone coming from 1Password, Gmail, Kindle, Zotero, SmartTube and the like. Each step replaces one old program
+and stands alone. Every step has the same four parts: what to **do**, how it should **work** once you are over, what to
+**test** before you trust it, and what it **cannot do yet**. Take them in any order and stop anywhere: no step breaks
+the old program, so you can always go back.
 
-Tell me the step and the line that did not hold ("2, Show in folder"), and what you saw.
+You need an Android phone, a computer with Linux (the steps are written for Ubuntu with GNOME), or both.
 
 | # | From | To | Ready? |
 |---|---|---|---|
-| 0 | | Install the newest apps | Do this first |
-| 1 | 1Password | eusafe | Yes. The import has never met a real 1Password file |
+| 0 | | Install the apps | Do this first |
+| 1 | 1Password | eusafe | Yes. Keep 1Password for a month beside it |
 | 2 | GNOME Files | eufiles | Yes for opening folders. "Show in folder" still opens GNOME Files |
-| 3 | Thunderbird or Gmail's page | eumail on the computer | Yes |
+| 3 | Thunderbird, or Gmail's page | eumail on the computer | Yes |
 | 4 | Gmail's app | eumail on the phone | Yes, with an app password |
-| 5 | Google's page translation, Chrome's passwords | eubrowser | Yes on the computer |
-| 6 | Signal and WhatsApp | eumessages | Never tried with a real account |
-| 7 | Kindle | eubooks | Yes; app books go one by one |
+| 5 | Chrome or Firefox | eubrowser | Yes |
+| 6 | Signal and WhatsApp | eumessages | New: keep the original apps |
+| 7 | Kindle | eubooks | Yes; books read in the Kindle app go one by one |
 | 8 | Zotero | eureferences | First try. Keep Zotero for shared papers |
-| 9 | WPS or Word | euoffice | Yes |
+| 9 | Word or WPS | euoffice | Yes |
 | 10 | Google Calendar or Outlook | eucalendar | Yes |
+| 11 | SmartTube, or YouTube on a TV | eutube on a TV, a projector or a computer's screen | New: keep SmartTube until yours works |
 
-## 0. Install first
+## 0. Install the apps
 
-    ./install-desktop.sh                      # the whole family; then close and reopen what was open
-    eushell/install.sh                        # then log out and in
-    ./install-phone.sh                        # the whole family, or name the apps
+In a terminal, from the folder that holds eusuite's source:
 
-Each script ends with one line per app. If one says NOT YET or NOT INSTALLED, send me its last lines.
+    ./install-desktop.sh                      # every app on this computer, or name the ones you want
+    ./install-phone.sh                        # the same for the phone
+    eushell/install.sh                        # GNOME only: other programs' windows as tabs; then log out and in
+
+- For the phone, first switch on **USB debugging** (Settings › About phone › tap "Build number" seven times; then
+  Developer options › USB debugging), connect it by cable and say yes on its screen.
+- Each script ends with one line per app: installed, NOT YET (close the app and run it again) or NOT INSTALLED and why.
+- An app that was open keeps running as it was until it is closed and opened again.
+- `install-phone.sh` looks for Android's tools at the two addresses near its top (`JBR` and `ADB`). On another computer,
+  change those two lines. Ready-made downloads do not exist yet.
 
 ## 1. 1Password → eusafe
-
-Install eusafe and eubrowser anew first: the faults in card filling are fixed only in the new ones.
 
 **Do**
 1. 1Password on the computer: File › Export › your account › **1PUX**. Save it on this computer's own disk, not
@@ -56,11 +63,10 @@ Install eusafe and eubrowser anew first: the faults in card filling are fixed on
 - Change a password through the suggestion, close everything, sign in with it.
 - Settings › Test your recovery, with the 24 words.
 
-**In the way**
-- The import was built from 1Password's documented format and has never met a real export: yours is the first. If a
-  count or a field looks wrong, undo it and tell me which kind of entry.
-- The phone's eusafe has only been compiled by me, never run. Test it before you rely on it.
-- Passkeys on the computer wait for your yes: [decision B14](FOR_JIM_DECISIONS.md), number 1.
+**Cannot do yet**
+- The import follows 1Password's documented format and is new. Compare the counts; if something looks wrong, undo it and
+  keep the export until you know.
+- Passkeys cannot be used on the computer yet, only on the phone.
 
 ## 2. GNOME Files → eufiles
 
@@ -82,9 +88,9 @@ Then pin eufiles to the dock (right-click its icon › Pin to Dash) and unpin Fi
 - Drag a file from eufiles onto a mail in eumail.
 - Delete a file, find it in Trash, put it back.
 
-**In the way**
+**Cannot do yet**
 - **"Show in folder"** in a browser or another program still opens GNOME Files: those programs ask for it by another
-  road that eufiles does not answer yet. This is mine to build; nothing for you to decide.
+  road that eufiles does not answer yet.
 - The window that asks "which file?" inside other programs stays GNOME's. So do icons on the desktop.
 - Keep GNOME Files installed: other parts of Ubuntu use it.
 
@@ -97,7 +103,7 @@ Then pin eufiles to the dock (right-click its icon › Pin to Dash) and unpin Fi
 
        xdg-mime default eumail.desktop x-scheme-handler/mailto
 
-   At the moment Thunderbird has them. To go back, the same line with `thunderbird_thunderbird.desktop`.
+   To go back, the same line with your old program, for example `thunderbird_thunderbird.desktop`.
 3. The gear lists the other addresses your Gmail sends from; one click adds one or all. Signatures are by hand.
 
 **How it should work**
@@ -110,9 +116,9 @@ Then pin eufiles to the dock (right-click its icon › Pin to Dash) and unpin Fi
 - Send yourself a mail of several lines and blank lines: it arrives line for line.
 - Type a first name whose newer address never came up before.
 - Drag a file in from eubrowser's Downloads.
-- Forward a mail with an attachment: the attachment arrives. (Until the version of 17 December it was left out.)
+- Forward a mail with an attachment: the attachment arrives.
 
-**In the way:** nothing.
+**Cannot do yet:** nothing.
 
 ## 4. Mail on the phone: Gmail's app → eumail
 
@@ -137,19 +143,17 @@ Then pin eufiles to the dock (right-click its icon › Pin to Dash) and unpin Fi
 - A mail sent to you arrives with the screen off.
 - Attach a photo and send it to yourself.
 
-**In the way**
-- Signing in with Google itself needs eumail registered with Google, about 20 minutes in Google's console; I write the
-  exact steps when you want it: [decision M3](FOR_JIM_DECISIONS.md). One thing to remember then: "In production", not
-  "Testing", or sign-ins end every 7 days. An app password does the same job meanwhile.
-- A work or school account may not allow app passwords. Then it waits for M3.
-- Not yet seen by me on a phone: the suggestions and the family's look.
+**Cannot do yet**
+- "Sign in with Google" does not work yet: eumail must first be registered with Google. An app password does the same job.
+- A work or school account may not allow app passwords. Such an account has to wait for that registration.
 
-## 5. Browser → eubrowser
+## 5. Chrome or Firefox → eubrowser
 
-It is already this computer's default browser.
-
-**Do:** pair it with eusafe when asked (step 1). On the phone: Android's Settings › Apps › Default apps › Browser app ›
-eubrowser.
+**Do**
+1. Computer: Settings › Default Apps › Web › eubrowser. Phone: Settings › Apps › Default apps › Browser app › eubrowser.
+2. From Firefox: the first start offers to bring your whole profile over (later: the app menu › "Bring over from
+   Firefox…"). From Chrome: Settings › General › Import browser data.
+3. Pair it with eusafe when asked (step 1), and it fills your logins.
 
 **How it should work**
 - Translate a site once and it stays translated: links inside it, and tabs opened from it.
@@ -157,7 +161,7 @@ eubrowser.
 
 **Test:** translate a site, follow three links, open one in a background tab. All in your language.
 
-**In the way:** staying translated is on the computer only so far. The phone's is next, and is mine to build.
+**Cannot do yet:** nothing known.
 
 ## 6. Signal and WhatsApp → eumessages
 
@@ -184,11 +188,11 @@ Both keep working in their own apps; eumessages joins as a linked device, as a c
 - The same chat in the original app shows your answer.
 - Unlink is one tap in eumessages, plus removing it from the app's Linked devices.
 
-**In the way**
-- Neither has ever talked to the real service. Signal is built to its own "linked device" rules (like Signal Desktop),
-  so your account isn't at risk: at worst the link fails or Signal drops it. If it fails, send me the exact message.
-- With Signal linked, both apps notify: which to silence is [decision M1](FOR_JIM_DECISIONS.md).
-- Telegram waits for an `api_id` from you: [jobs, section 5](FOR_JIM_JOBS.md#5-only-when-you-want-them).
+**Cannot do yet**
+- Both links are new and little tried. They join the way Signal Desktop and WhatsApp Web do, and can be removed at any
+  time from the original app's Linked devices.
+- With Signal linked, both apps notify. Silence one of them in Android's settings.
+- Telegram is not there yet.
 - Text messages: eumessages can be the phone's SMS app, but has no picture or group texts yet. Leave it if you use those.
 
 ## 7. Kindle → eubooks
@@ -207,10 +211,8 @@ Both keep working in their own apps; eumessages joins as a linked device, as a c
 
 **Test:** one book with many highlights. Count them against Kindle's, and look at three in the text.
 
-**In the way**
+**Cannot do yet**
 - Kindle cuts highlights short in the app's export once a book's limit is reached; the e-reader's file has no limit.
-- A helper that saves every book's highlights at once from your own notebook page is [a decision](FOR_JIM_DECISIONS.md)
-  (eubooks B3).
 
 ## 8. Zotero → eureferences
 
@@ -218,7 +220,7 @@ Ready for a first try; keep Zotero installed, nothing in it is changed.
 
 **Do**
 1. `./install-desktop.sh eureferences`, then open it from the menu.
-2. With Zotero open: **Read my Zotero library**. Your whole library (4,829 works when I read it) should come in.
+2. With Zotero open: **Read my Zotero library**. Your whole library should come in; compare the count with Zotero's.
    Press it again any time; only what is new or different is taken.
 3. A paper you are writing: open its .docx there. Typed citations that match one work for certain can be made
    live, or the whole paper put into another style. It writes a new file and leaves yours as it was.
@@ -226,17 +228,16 @@ Ready for a first try; keep Zotero installed, nothing in it is changed.
 **How it should work:** citations stay Zotero's own kind in the .docx, so people with Word and Zotero go on editing the
 same paper.
 
-**Test**, the one check I cannot do: in Word with Zotero (yours or a colleague's) open
-`docs/samples/eureferences-live-citations.docx` (invented works). Zotero › Refresh should find three citations and the
-list, and Document Preferences should change their style. **Until that has passed, keep writing shared papers with
-Zotero.**
+**Test:** in Word with Zotero (yours or a colleague's) open `docs/samples/eureferences-live-citations.docx` (invented
+works). Zotero › Refresh should find three citations and the list, and Document Preferences should change their style.
+**Until that holds for you, keep writing shared papers with Zotero.**
 
-**In the way:** citing while you type is not there yet. In euoffice that is still Zotero's own button: in Zotero 7,
+**Cannot do yet:** citing while you type is not there yet. In euoffice that is still Zotero's own button: in Zotero 7,
 Settings › Advanced › tick "Allow other applications on this computer to communicate with Zotero".
 
 ## 9. Word or WPS → euoffice
 
-**Do**, if euoffice should open office files by itself (at the moment WPS does):
+**Do**, if euoffice should open office files by itself:
 
     xdg-mime default euoffice.desktop \
       application/vnd.openxmlformats-officedocument.wordprocessingml.document \
@@ -244,7 +245,7 @@ Settings › Advanced › tick "Allow other applications on this computer to com
       application/vnd.openxmlformats-officedocument.presentationml.presentation \
       application/msword application/vnd.ms-excel application/vnd.ms-powerpoint
 
-To go back, the same with `wps-office-prometheus.desktop`.
+To go back, the same with your old program, for example `wps-office-prometheus.desktop`.
 
 **How it should work**
 - A document opens ready to edit on the computer, and to read on the phone until you tap the pencil.
@@ -254,9 +255,9 @@ To go back, the same with `wps-office-prometheus.desktop`.
 **Test**
 - A real .docx, .xlsx and .pptx of yours: look, change a word, save, and open it in the old program.
 - Scroll and zoom a long one. No grey flashes.
-- On the phone: a document with comments, and a pinch. The longer list is `docs/EUOFFICE.md` §12.
+- On the phone: a document with comments, and a pinch.
 
-**In the way:** nothing known. The phone's version of 17 December has not been seen on a phone.
+**Cannot do yet:** nothing known.
 
 ## 10. Google Calendar or Outlook → eucalendar
 
@@ -273,5 +274,87 @@ To go back, the same with `wps-office-prometheus.desktop`.
 
 **Test:** a repeating event, an all-day one and one in another time zone, against the old calendar.
 
-**In the way:** it has no internet, so a change made in Google's calendar comes only with a new export, or on the phone
+**Cannot do yet:** it has no internet, so a change made in Google's calendar comes only with a new export, or on the phone
 through Google's own app.
+
+## 11. SmartTube or YouTube on a TV → eutube
+
+eutube is SmartTube with eusuite's look, plus a phone app that browses, plays and is the TV's remote. It installs
+**beside** SmartTube, so you can try it without removing anything.
+
+### On a projector, a TV or a box that runs Android
+
+**Do**
+1. If you have SmartTube there: Settings › Backup/Restore › Backup app data. Write down where it says the file went.
+2. Let the projector install apps from files. In its Settings, under Apps › Security (or Privacy) › **Unknown sources**
+   (or "Install unknown apps"), allow the app you will use to open the file: **Downloader** in way A, the file manager
+   in way B.
+3. Put eutube on it, whichever way is easiest. The file is always `eutube-universal.apk`: it fits every processor.
+
+   **A. Over Wi-Fi, with the Downloader app** (from the projector's app store; the usual way SmartTube gets there)
+   - On the computer, in eusuite's folder:
+
+         cd eutube/android/out
+         hostname -I                       # the first number is the computer's address
+         python3 -m http.server 8000       # leave it running; Ctrl+C when you are done
+
+   - On the projector, on the same Wi-Fi: open Downloader and enter `http://ADDRESS:8000/eutube-universal.apk`, with the
+     computer's address. It downloads and offers **Install**.
+   - Back on the computer, press Ctrl+C. While it runs, anyone on your network can fetch the files in that folder.
+
+   **B. With a USB stick**
+   - Copy `eutube/android/out/eutube-universal.apk` to the stick, plug it into the projector, open its file manager,
+     choose the file, **Install**.
+
+   **C. From the computer, with nothing typed on the projector**
+   - On the projector: Settings › About › press OK on "Build" seven times; then Developer options › **USB debugging** (or
+     "Network debugging") on. Its address is under Settings › Network.
+   - On the computer:
+
+         adb connect ADDRESS:5555          # say yes on the projector
+         adb -s ADDRESS:5555 install -r eutube/android/out/eutube-universal.apk
+         adb disconnect
+
+   - On Android 11 and newer use Developer options › Wireless debugging instead: "Pair device with pairing code" shows an
+     address and a code for `adb pair ADDRESS:PORT`, and the page itself shows the address for `adb connect`.
+   - Turn debugging off again afterwards.
+4. Open eutube. If it is not on the first screen, it is under Apps › See all. It starts with the TV's interface by itself
+   on anything with no touch screen.
+5. Sign in if you want your own subscriptions: Settings › Accounts. It shows a code to enter on your phone or computer.
+6. Your SmartTube settings: Settings › Backup/Restore › restore, and choose the file from step 1. It should be taken,
+   but has not been tried; setting the few things you use again is the sure way.
+7. On your phone install eutube too (`./install-phone.sh eutube`). With both on the same Wi-Fi, touch the **TV icon**: the
+   projector is listed by its name. Touch it once; from then on the phone is its remote.
+
+**How it should work**
+- Find something on the phone, "Play on TV", and it plays there. The phone has play, pause, seek, next and volume, and
+  keeps them in its notification.
+- YouTube's own phone app can cast to it as well.
+- No adverts, and sponsors' messages in a video are skipped, as in SmartTube.
+- It never updates itself. To update, install the newer file over it the same way; your settings stay.
+
+**Test**
+- A video started from the phone; pause, seek, and volume from the phone.
+- Turn the projector off and on: eutube opens, and the phone finds it again.
+- Then, and only then, remove SmartTube if you like.
+
+**If something is wrong**
+- *"App not installed"*: a file that did not download whole, no space left, or an eutube made on another computer is already
+  there. Remove that one first.
+- *The phone does not see it*: both on the same Wi-Fi, not a guest network. Otherwise on the projector: Settings › Remote
+  control › on, then **Add device**, and type the code it shows on the phone.
+- *The picture stutters*: choose a lower quality in the player; a small projector may not manage 4K, or 60 frames a second.
+
+### On a screen joined to a computer
+
+**Do:** `./install-desktop.sh eubrowser eutube`, close eubrowser once and open it again, then open **eutube** from the menu.
+It fills the screen that is not the laptop's own.
+
+**How it should work**
+- The phone finds it like any TV and controls it the same way. Move the mouse for its bar: which screen, in a window or
+  full, whether marked parts are skipped, whether phones can find it, Close.
+- It is YouTube's own TV page with its adverts taken out, not SmartTube's interface.
+
+**Test:** start a video from the phone's TV icon, pause it, and move it to the other screen from the bar.
+
+**Cannot do yet:** it is new, and YouTube's page has not been tried with it yet. Films from Netflix or Disney+ are not in eutube.

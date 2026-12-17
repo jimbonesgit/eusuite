@@ -37,6 +37,10 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eumail: an empty area you can arrange | Not done |
 | eutube: home as a grid with the people you follow | Built. Phone: one page of tiles you arrange. TV: the same parts as rows you choose (hold Home, "What Home shows"). Never seen on a TV |
 | eutube: phone and TV find each other with nothing to set up | Built for a TV with eutube: nothing to switch on. A TV with SmartTube itself still needs its own switch. Never tried on a real TV. Anyone on your Wi-Fi can then send a video to it, as with any TV |
+| eutube: the TV screen on the computer, for an external monitor, phone as remote | Built 2026-12-17, in ./install-desktop.sh. It is YouTube's own TV page without adverts, not SmartTube's interface. Tried on a stand-in YouTube and a stand-in phone only. Close eubrowser once so it takes the new version |
+| eucalendar and others on the phone: no animation, jerky, under the clock and the buttons | Built 2026-12-17: pages slide in eucalendar, eutime, eumusic, eustudio, eubooks, eusafe and eusync; eucalendar follows the finger; eucalendar and eutime keep clear of the bars. Not seen on a phone |
+| eumeter: changing tabs and coming back home is jumpy and slow | Built 2026-12-17, computer and phone: home arrives in one piece, the rows in view first. On the computer it took 2 to 4 times as long as the other tabs and now takes about twice as long (made-up record). Not measured on a phone |
+| eumeter: a submitted note stays on the screen | Built 2026-12-17. On the computer it really came back by itself after the submit. Now it clears and says "Submitted · kept in History", on the phone too |
 | eutube: the computer as remote | Built, in eubrowser: a small TV in the address bar on a YouTube video. Tried on a stand-in TV only |
 | euview: no editor of its own | It goes when euoffice is installed. Without euoffice it is still there |
 | euview on the desktop: mark up a PDF, play sound and video | Built. Sound and video need VLC's engine, which ./install-desktop.sh puts on |
