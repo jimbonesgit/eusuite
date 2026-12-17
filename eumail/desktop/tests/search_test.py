@@ -72,6 +72,17 @@ def main():
     s = {x["q"]: x for x in r.get("suggest", [])}
     check("'sarah' suggests the four Sarahs", sorted(s.get("sarah", {}).get("people", [])) == ["Sarah Chen", "Sarah Miller", "Sarah Okafor", "Sarah Patel"], s.get("sarah"))
     check("'sarah o' narrows to Sarah Okafor", s.get("sarah o", {}).get("people") == ["Sarah Okafor"], s.get("sarah o"))
+    nm = r.get("names", {}); NOW, OLD, REG = "wquill@work.invalid", "wanda.quill@oldmail.invalid", "wanda.r@club.invalid"
+    for q in ("wanda", "wan"):
+        b = nm.get(q, {}).get("box", []); t = [x[0] for x in nm.get(q, {}).get("to", [])]
+        for where, xs in (("the search box", b), ("To", t)):
+            check(f"'{q}' in {where}: the address in use and the regular before the dead one", set(xs[:2]) == {NOW, REG} and xs[2:3] == [OLD], xs)
+    for q in ("wanda quill", "quill"): check(f"'{q}': the address in use first, the dead one after", nm.get(q, {}).get("box") == [NOW, OLD], nm.get(q))
+    check("shown under the name its mails give", ["wquill@work.invalid", "Quill, Wanda"] in nm.get("wanda", {}).get("to", []), nm.get("wanda"))
+    for q in ("zoe", "zoë"): check(f"'{q}' finds Zoë, first seen as ztern", "ztern@uni.invalid" in nm.get(q, {}).get("box", []), nm.get(q))
+    for q in ("beatrix", "beatrix vance"): check(f"'{q}': a name only ever in a To line", nm.get(q, {}).get("box") == ["bvance@uni.invalid"], nm.get(q))
+    check("searching the first name brings the mails from the address in use", any(NOW in a for a in r.get("namesSearch", [])[:5]), r.get("namesSearch"))
+    check("names read from a line", [(x["name"], x["addr"]) for x in r.get("namesIn", [])] == [("Doe, Jane", "j@x.y"), ("Roe, R.", "r@x.y"), ("Ann", "a@x.y")], r.get("namesIn"))
     f = r.get("flow", {})
     one = lambda st: st and st.get("tabs") == 1
     check("a search shows its results in this tab", f.get("search", {}).get("search") == "okafor" and one(f.get("search")) and r.get("flowRows", 0) > 0, [f.get("search"), r.get("flowRows")])

@@ -72,6 +72,8 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     line changed (the header's Reply replies at once). Drafts' count plain and muted (EumailQuietBadge):
     FolderListItem 1 line. "How new mail arrives" also names notifications off and battery saving
     (EumailCheckLine, layer file only).
+  - To/Cc/Bcc suggest the people of the mails, not only the phone's contacts (Jim, 2026-12-17; §13): EumailPeople,
+    EumailPeopleCore; RecipientLoader 1 line.
 """
 import os, re, shutil, subprocess, sys
 
@@ -344,6 +346,12 @@ def main(src):
             source=os.path.join(layer, "kotlin", "EumailSendLater.kt"))
     for f in ("EumailComposeSendLater.kt", "EumailScheduledMenu.kt"):
         overlay(f"legacy/ui/legacy/src/main/java/com/fsck/k9/activity/{f}", source=os.path.join(layer, "kotlin", f))
+    for f in ("EumailPeople.kt", "EumailPeopleCore.kt"):
+        overlay(f"legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/{f}", source=os.path.join(layer, "kotlin", f))
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/RecipientLoader.java", "the people of the mails are suggested too",
+         "            fillContactDataFromQuery(query, recipients, recipientMap);\n",
+         "            fillContactDataFromQuery(query, recipients, recipientMap);\n"
+         "            EumailPeople.add(query, recipients, recipientMap); // eumail: the people written with (layer file)\n")
     compose = "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/MessageCompose.java"
     edit(compose, "compose offers Send later",
          "        super.onCreate(savedInstanceState);\n"
@@ -615,6 +623,8 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailSendLater.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailComposeSendLater.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailScheduledMenu.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/EumailPeople.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/EumailPeopleCore.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailDeleteSnackbar.kt",
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/EumailCheckLine.kt",
     TRANSLATE_ASSET_DIR,

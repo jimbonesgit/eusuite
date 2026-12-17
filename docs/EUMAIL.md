@@ -536,8 +536,9 @@ checked by `ui_test.py`. Not yet seen in a real window.
   when offline. Undo send (§10.17) holds it 10 s first ("Sending … · Undo ·
   Send now"). A reply carries In-Reply-To / References and marks the mail
   replied; a forward marks it forwarded.
-- **What the pane does.** To / Cc / Bcc with suggestions from the address
-  books (and the addresses Thunderbird collected), Subject, the text (bold,
+- **What the pane does.** To / Cc / Bcc with suggestions from the people
+  written with, under every name their mails have given them, then the
+  address books, Subject, the text (bold,
   italic, underline, lists, quote, link, remove formatting behind "Aa";
   "Plain text only" in ⋯), attachments (Attach, or drop files on the pane),
   the identity's signature (under the text, above the quote; Thunderbird's

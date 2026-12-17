@@ -124,17 +124,18 @@ export function ftsQuery(ws, prefixLast) {
   });
   return parts.join(" ");
 }
-const parts = s => String(s || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** Does a person (name, address) answer every word? 2 = each word whole, 1 = some only as the start of a word. */
-function personMatch(name, addr, ws, prefix) {
-  const hay = parts(name).concat(parts(addr));
-  const whole = String(name || "").toLowerCase() + " " + String(addr || "").toLowerCase();
+/** Lower case without accents: "zoe" finds Zoë, "muller" Müller. */
+const fold = s => String(s || "").toLowerCase().normalize("NFD").replace(/\p{M}+/gu, "")
+  .replace(/[øłđßæœ]/g, c => ({ "ø": "o", "ł": "l", "đ": "d", "ß": "ss", "æ": "ae", "œ": "oe" })[c]);
+const parts = s => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** Does a person (every name they go by, address) answer every word? 2 = each word whole, 1 = some only as the start of a word. */
+function personMatch(names, addr, ws, prefix) {
+  const hay = names.concat(addr).flatMap(parts);
+  const whole = names.concat(addr).map(fold).join("\n");
   let exact = true;
   for (const w of ws) {
-    if (w.includes(" ")) { if (!whole.includes(w)) return 0; continue; }
-    const ps = parts(w);
-    if (!ps.length) continue;
-    for (const p of ps) {
+    if (w.includes(" ")) { if (!whole.includes(fold(w))) return 0; continue; }
+    for (const p of parts(w)) {
       if (hay.includes(p)) continue;
       if (hay.some(h => h.startsWith(p)) && (prefix || p.length >= 3)) { exact = false; continue; }
       return 0;
@@ -144,31 +145,89 @@ function personMatch(name, addr, ws, prefix) {
 }
 
 // ── who ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-/** The people of the index (an address each) who answer [ws]: [{id, addr, name, exact}]. The person's own
- *  addresses are left out. */
-async function findPeople(ws, prefix) {
-  if (!ws.length) return [];
-  const first = parts(ws[0])[0] || "";
-  let where = "", binds = [];
-  if (/^[a-z0-9]+$/.test(first)) {
-    // LIKE: the start of the name, of a later word of it, or of the address (ASCII case-insensitive)
-    // Only where a word of the address STARTS with it, as personMatch will ask: "%da%" took every address with "da"
-    // anywhere, thousands in a large mailbox, and the LIMIT below then kept an arbitrary 2000 of them, so the person
-    // written to every week could be cut before anyone was counted (two letters typed, an old contact on top).
-    where = "AND (c.name LIKE ?1 ESCAPE '\\' OR c.name LIKE ?2 ESCAPE '\\' OR i.value LIKE ?1 ESCAPE '\\'" +
-      [".", "\\_", "-", "@", "+"].map((sep, k) => ` OR i.value LIKE ?${k + 3} ESCAPE '\\'`).join("") + ")";
-    binds = [first + "%", "% " + first + "%"].concat([".", "\\_", "-", "@", "+"].map(sep => "%" + sep + first + "%"));
-  }
-  const rows = await sql(`SELECT i.id AS id, i.value AS addr, c.name AS name FROM identities i JOIN contacts c ON c.id = i.contactID
-    WHERE i.kind = 'email' ${where} LIMIT 2000`, binds, ["id", "addr", "name"]);
-  const mine = myIdentityIds(), myAddr = myAddresses(), out = [];
-  for (const r of rows) {
-    if (mine.has(r.id) || myAddr.has(String(r.addr).toLowerCase())) continue;
-    const m = personMatch(r.name, r.addr, ws, prefix);
-    if (m) out.push({ id: r.id, addr: r.addr, name: r.name || "", exact: m == 2 });
+// EVERY NAME AN ADDRESS GOES BY (Jim, 2026-12-17: "the search of the first name just ignored it entirely", the fourth
+// time he asked for this). The index names an address ONCE, from the first mail it ever saw with it, and never again:
+// an address first seen as "jdoe", or with no name, was not found by "Jane" however many mails since say "Doe, Jane".
+// So the names are read from the mails themselves (the index keeps every From and To line), and from the address books.
+const seen = new Map();   // address -> Map(name -> newest date, µs)
+function sawName(addr, name, date) {
+  addr = String(addr).trim().toLowerCase();
+  name = String(name || "").replace(/["\\]/g, "").replace(/^[\s,;']+|[\s,;']+$/g, "").replace(/\s+/g, " ");
+  if (!addr.includes("@") || !name || name.toLowerCase() == addr) return;
+  if (!seen.has(addr)) seen.set(addr, new Map());
+  const m = seen.get(addr);
+  if (!(m.get(name) >= date)) m.set(name, date);
+}
+/** The names and addresses of a From or To line as the index keeps it (decoded, so `Doe, Jane <j@x>` may have lost its
+ *  quotes): what stands before each <address>, less any bare address in front of it. */
+export function namesIn(line) {
+  const out = [];
+  for (const m of String(line || "").matchAll(/((?:"(?:[^"\\]|\\.)*"|[^<>"])*)<([^<>\s]+@[^<>\s]+)>/g)) {
+    const quoted = /"((?:[^"\\]|\\.)*)"\s*$/.exec(m[1]);
+    out.push({ addr: m[2], name: quoted ? quoted[1] : m[1].split(/[,;]/).filter(x => x.trim() && !x.includes("@")).map(x => x.trim()).join(", ") });
   }
   return out;
 }
+const asked = new Map();   // the words asked of the mails -> when (ms): the same letters are not read twice in a row
+async function learnNames(ws, prefix) {
+  const ps = ws.flatMap(parts);
+  if (!ps.some(p => p.length >= 2)) return;   // one letter: half the mailbox
+  const key = ps.join(" ") + (prefix ? "*" : "");
+  if (Date.now() - (asked.get(key) || 0) < 120000) return;
+  // the accents as typed and without: the index keeps some and folds others
+  const raw = ws.flatMap(w => w.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const q = col => raw.map((p, i) => `${col}:${p}${prefix && i == raw.length - 1 ? "*" : ""}`).join(" ");
+  const read = async (col, limit) => {
+    const rows = await sql(`SELECT t.${col} AS line, max(x.date) AS date FROM (SELECT m.id AS id, m.date AS date FROM messages m
+      WHERE m.id IN (SELECT docid FROM messagesText WHERE messagesText MATCH ?1) AND ${LIVE} ORDER BY m.date DESC LIMIT ${limit}) x
+      JOIN messagesText t ON t.docid = x.id GROUP BY t.${col}`, [q(col)], ["line", "date"]);
+    for (const r of rows) for (const n of namesIn(r.line)) sawName(n.addr, n.name, r.date);
+  };
+  await Promise.all([read("author", 10000), read("recipients", 3000)]);
+  if (asked.size > 300) asked.clear();
+  asked.set(key, Date.now());
+}
+let book = { at: 0, names: new Map() };
+function bookNames() {
+  if (Date.now() - book.at < 60000) return book.names;
+  const names = new Map();
+  try {
+    for (const dir of lazy.MailServices.ab.directories) {
+      if (dir.isRemote) continue;
+      for (const card of dir.childCards) if (!card.isMailList && card.displayName) for (const e of card.emailAddresses || [card.primaryEmail]) if (e) names.set(e.toLowerCase(), card.displayName);
+    }
+  } catch (e) { H.report("address book names", e); }
+  book = { at: Date.now(), names };
+  return names;
+}
+// The index's addresses, all of them, kept while eumail runs and read again when there are new ones. Asking the database
+// per letter needed a limit, and what the limit left out was chance.
+let dir = { mark: "", at: 0, rows: [] };
+async function directory() {
+  const [m] = await sql("SELECT count(*) || '-' || max(id) AS mark FROM identities", [], ["mark"]);
+  if (m && (m.mark != dir.mark || Date.now() - dir.at > 600000))
+    dir = { mark: m.mark, at: Date.now(), rows: await sql("SELECT i.id AS id, i.value AS addr, c.name AS name FROM identities i JOIN contacts c ON c.id = i.contactID WHERE i.kind = 'email'", [], ["id", "addr", "name"]) };
+  return dir.rows;
+}
+/** The people of the index (an address each) who answer [ws]: [{id, addr, name, exact}], under the name the person's own
+ *  card gives them, else the one their newest mail does. The person's own addresses are left out. */
+async function findPeople(ws, prefix) {
+  if (!ws.length) return [];
+  const [rows] = await Promise.all([directory(), learnNames(ws, prefix).catch(e => H.report("names in the mails", e))]);
+  const mine = myIdentityIds(), myAddr = myAddresses(), cards = bookNames(), out = [];
+  for (const r of rows) {
+    const addr = String(r.addr).toLowerCase();
+    if (mine.has(r.id) || myAddr.has(addr)) continue;
+    const own = r.name && r.name.toLowerCase() != addr ? r.name : "";
+    const said = [...(seen.get(addr) || [])].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    const names = [cards.get(addr), ...said, own].filter(Boolean);
+    const m = personMatch(names, r.addr, ws, prefix);
+    if (m) out.push({ id: r.id, addr: r.addr, name: names[0] || "", exact: m == 2 });
+  }
+  return out;
+}
+/** How many of the people found are counted and looked for (whole names first). */
+const COUNTED = 3000;
 /** For each person: how many mails, the newest one's date (µs). */
 async function peopleCounts(ids) {
   const A = await attrs();
@@ -197,7 +256,7 @@ async function candidates(ws, { prefix = false, limit = 5000, people = null } = 
   const A = await attrs();
   const q = ftsQuery(ws, prefix);
   const who = people || await findPeople(ws, prefix);
-  const pids = who.slice(0, 60).map(p => p.id);
+  const pids = who.slice(0, COUNTED).map(p => p.id);
   const [fts, ppl, phrase] = await Promise.all([
     q ? ftsRows(q, limit) : [],
     pids.length && A.involves ? sql(`SELECT ${MSG}, m.jsonAttributes AS j FROM messageAttributes a JOIN messages m ON m.id = a.messageID
@@ -431,17 +490,14 @@ function rankPeople(who, counts, now = Date.now()) {
     p.rank = (p.exact ? 10 : 0) + 12 * Math.log2(1 + p.n) * Math.max(0.2, Math.pow(0.5, days / 365)) + 40 * Math.pow(0.5, days / 45);
   }
   people.sort((a, b) => b.rank - a.rank);
-  // ONE PERSON'S ADDRESSES STAND TOGETHER, THE ONE LAST USED FIRST: the addresses that share a name take the place of
-  // the best of them, in order of their newest mail.
-  const key = p => String(p.name || "").trim().toLowerCase();
-  const out = [], done = new Set();
-  for (const p of people) {
-    if (done.has(p)) continue;
-    const k = key(p);
-    const same = k ? people.filter(q => !done.has(q) && key(q) === k) : [p];
-    same.sort((a, b) => b.last - a.last);
-    for (const q of same) { done.add(q); out.push(q); }
-  }
+  // ONE PERSON'S ADDRESSES, THE ONE LAST USED FIRST: of the places the addresses sharing a name have earned, the best goes
+  // to the one with the newest mail. Each keeps to those places: an old address does not ride up beside the one in use,
+  // past other people written to every week. "Doe, Jane" and "Jane Doe" are one name.
+  const key = p => { const k = parts(p.name); return k.length > 1 ? k.sort().join(" ") : ""; };
+  const places = new Map();
+  people.forEach((p, i) => { const k = key(p); if (k) places.set(k, (places.get(k) || []).concat(i)); });
+  const out = people.slice();
+  for (const at of places.values()) at.map(i => people[i]).sort((a, b) => b.last - a.last).forEach((p, n) => { out[at[n]] = p; });
   return out;
 }
 
@@ -454,8 +510,8 @@ export async function people(text, max = 8) {
   const who = await findPeople(ws, true);
   // the whole names first: the index lists matches in no useful order, and a count is cheap
   who.sort((a, b) => (b.exact ? 1 : 0) - (a.exact ? 1 : 0));
-  const counts = await peopleCounts(who.slice(0, 500).map(p => p.id));
-  return rankPeople(who.slice(0, 500), counts).slice(0, max);
+  const counts = await peopleCounts(who.slice(0, COUNTED).map(p => p.id));
+  return rankPeople(who.slice(0, COUNTED), counts).slice(0, max);
 }
 
 /** As the person types: { people: [{id, addr, name, n, last}], mails: [{hdr, who, subject, line, date}], ms }. */
@@ -466,7 +522,7 @@ export async function suggest(text) {
   const who = await findPeople(ws, true);
   who.sort((a, b) => (b.exact ? 1 : 0) - (a.exact ? 1 : 0));
   // everyone found is counted, as for the composer: counting the first 60 as the index listed them left the rest out
-  const [counts, got] = await Promise.all([peopleCounts(who.slice(0, 500).map(p => p.id)), candidates(ws, { prefix: true, limit: 400, people: who })]);
+  const [counts, got] = await Promise.all([peopleCounts(who.slice(0, COUNTED).map(p => p.id)), candidates(ws, { prefix: true, limit: 400, people: who })]);
   const people = rankPeople(who, counts, now);
   const groups = conversations(got.rows, now).sort((a, b) => b.score - a.score || b.date - a.date);
   const mails = [];

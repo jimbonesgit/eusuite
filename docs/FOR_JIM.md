@@ -29,6 +29,7 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eubrowser: Google Docs full screen scrolling sideways | Built |
 | eumail on the phone: sign in with Google | Waits for the Google registration (section 1, M3). An app password works meanwhile |
 | eumail: Gmail's other sending addresses brought in by themselves | Built on the desktop: the gear lists those your sent mail shows, one click adds one or all. Each address's signature is still by hand |
+| eumail: name suggestions (4 times) | Built on the desktop: every name an address has used finds it, the one in use first. Phone: the people of your mails beside your contacts, being built |
 | eumail: an empty area you can arrange | Not done |
 | eutube: home as a grid with the people you follow | Built. Phone: one page of tiles you arrange. TV: the same parts as rows you choose (hold Home, "What Home shows"). Never seen on a TV |
 | eutube: phone and TV find each other with nothing to set up | Built for a TV with eutube: nothing to switch on. A TV with SmartTube itself still needs its own switch. Never tried on a real TV. Anyone on your Wi-Fi can then send a video to it, as with any TV |
@@ -46,7 +47,7 @@ passphrase inside a browser window, a web page could draw the same lock and catc
 
 I cannot tell from here, without your devices: eumail leaving its tab · blurred icons on the opening screens ·
 how fast slides, eumaps, eumail and eufiles feel · words running over in Explore · euweather's swipe to the left
-being harder than to the right.
+being harder than to the right (dropped 2026-12-17 until you can make it happen; seen on a later place's page, not always).
 
 ## A. Run these (nothing below is on your devices until you do)
 

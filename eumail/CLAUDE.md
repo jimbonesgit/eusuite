@@ -146,8 +146,12 @@ change is Jim's call).
   "Auto" chose plain, and Thunderbird, composing in HTML, read that text as HTML. The body now always stays the pane's
   HTML and `params.format` says HTML outright; Thunderbird makes the plain text itself. "Plain text only" had the same
   fault. The pane's own plain text (`plainOf`) no longer doubles blank lines. Pinned by compose_test.py: three mails
-  queued to the Outbox and read back as bytes. **To/Cc suggestions**: one person's addresses stand together, the one
-  last used first, and an address long unused no longer leads on old volume (`EumailSearch.sys.mjs` `rankPeople`).
+  queued to the Outbox and read back as bytes. **Suggestions of people** (2026-12-08, done
+  over 2026-12-17): Thunderbird's index names an address ONCE, from the first mail it saw, so `EumailSearch.sys.mjs` reads
+  every name an address goes by from the mails' own From/To lines (`learnNames`) and the address books; accents and
+  "Surname, Firstname" do not matter; of one person's addresses the one last used comes first, and a dead one keeps its own
+  low place (`rankPeople`). search_test.py's "Wanda" and compose_test.py. The phone by the same rules: `EumailPeople`,
+  `EumailPeopleCore` (tests/people_test.sh), the people of the mails beside the phone's contacts.
 - **How new mail arrives** (Jim 2026-12-01: "transparent and editable, easy to find"): the gear's section of that
   name shows each account's line in plain words; each line is a submenu that changes it on the spot (push on/off for IMAP,
   only when asked, or every 1/5/10/15/30/60 minutes) with the account's full server settings one click away

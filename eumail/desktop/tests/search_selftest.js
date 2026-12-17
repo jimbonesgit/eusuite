@@ -70,6 +70,12 @@
       const t0 = ChromeUtils.now(), s = await S.suggest(q);
       out.suggest.push({ q, ms: Math.round(ChromeUtils.now() - t0), people: (s?.people || []).map(p => p.name), mails: (s?.mails || []).length });
     }
+    // every name an address goes by, in the box and in To
+    out.names = {};
+    for (const q of ["wanda", "wan", "wanda quill", "quill", "wquill", "zoe", "zoë", "beatrix", "beatrix vance"])
+      out.names[q] = { box: ((await S.suggest(q))?.people || []).map(p => p.addr), to: (await S.people(q)).map(p => [p.addr, p.name]) };
+    out.namesSearch = (await S.search("wanda")).results.slice(0, 12).map(o => o.hdr?.mime2DecodedAuthor || "");
+    out.namesIn = S.namesIn('a@b.c, Doe, Jane <j@x.y>, "Roe, R." <r@x.y>, Ann <a@x.y> undefined');
     // 4. in place: searches, a folder chosen, Back / Forward, a mail read whole, Thunderbird's own ways to its tabs
     const about = tabmail.currentAbout3Pane, cc = about.commandController;
     const F = n => MailServices.accounts.allFolders.find(f => f.URI.endsWith("corpus.invalid/" + n));

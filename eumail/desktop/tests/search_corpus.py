@@ -108,6 +108,17 @@ for k in range(160):
 # 5. the case Jim met: a short, recent mail from one Sarah, newest of all mails from her
 target = PEOPLE[2]   # Sarah Okafor
 add("Inbox", target, [ME], [], "Saturday", when(1.2, False), "Hi Robin,\n\nAre we still on for Saturday?\n\nSarah", read=False)
+# 6. people whose address was FIRST seen under another name (Jim, 2026-12-17): a current address first seen bare, its
+# mails since saying "Surname, Firstname"; the same person's dead address with years of mail; an accent; a name only in To lines
+OLD, NOW = ("Wanda Quill", "wanda.quill@oldmail.invalid"), ("Quill, Wanda", "wquill@work.invalid")
+add("Archive", ("", NOW[1]), [ME], [], "Automatic reply", when(900), "Out of office.")
+for k in range(40): add("Archive", OLD, [ME], [], f"Old days {k}", when(1500 - k), para(1))
+for k in range(12): add("Inbox", NOW, [ME], [], f"Work {k}", when(3 + k * 6), para(1))
+for k in range(30): add("Inbox", ("Wanda Regular", "wanda.r@club.invalid"), [ME], [], f"Club {k}", when(5 + k * 7), para(1))
+add("Archive", ("ztern", "ztern@uni.invalid"), [ME], [], "Hi", when(800), para(1))
+add("Inbox", ("Zoë Tern", "ztern@uni.invalid"), [ME], [], "Hello", when(9), para(1))
+add("Sent", ME, [("", "bvance@uni.invalid")], [], "First", when(700), para(1))
+add("Sent", ME, [("Vance, Beatrix", "bvance@uni.invalid"), ("Anyone Else", "else@uni.invalid")], [], "Second", when(8), para(1))
 for name, box in boxes.items():
     with open(os.path.join(OUT, name), "w") as f: f.write("".join(box))
 json.dump({"people": [{"name": n, "addr": a, "newest": truth[a][1], "date": truth[a][0].isoformat(), "subject": truth[a][3]} for n, a in PEOPLE if a in truth],
