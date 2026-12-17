@@ -1192,7 +1192,7 @@ private fun Modifier.itemInput(lib: FilesHost, acts: RowActs, i: Item, readOnly:
 /** ONE ROW of a folder's list: in columns on a wide window, in two lines on a phone or a narrow one. */
 @Composable
 private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.ui.files.core.Inventory?, e: com.eumeter.ui.files.core.InvEntry?,
-                      sel: Boolean, lit: Boolean, dropLit: Boolean, cols: Boolean, wSize: Int, wKind: Int, wDate: Int, thumb: androidx.compose.ui.unit.Dp,
+                      sel: Boolean, lit: Boolean, dropLit: Boolean, cols: ColumnsDrawn?, thumb: androidx.compose.ui.unit.Dp,
                       starred: Boolean, where: String?, note: com.eumeter.ui.files.core.RecordRefs.NoteRef?, picking: Boolean, readOnly: Boolean) {
     val pad = if (thumb <= 32.dp) 4.dp else 8.dp
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1200,13 +1200,13 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val over by source.collectIsHoveredAsState()
     val turnedDown = lib.picking && !i.isDir && !lib.pickAccepts(i)
-    Row(Modifier.fillMaxWidth().background(ground).then(if (cols) Modifier.hoverable(source) else Modifier)
+    Row(Modifier.fillMaxWidth().background(ground).then(if (cols != null) Modifier.hoverable(source) else Modifier)
         .itemInput(lib, acts, i, readOnly).padding(start = 16.dp, end = 4.dp, top = pad, bottom = pad),
         verticalAlignment = Alignment.CenterVertically) {
         Box { ItemThumb(lib, i, thumb, sel); if (i.link != null) LinkMark(Modifier.align(Alignment.BottomEnd)) }
-        Spacer(Modifier.width(if (cols) 12.dp else 16.dp))
-        if (cols) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(if (cols != null) 12.dp else 16.dp))
+        if (cols != null) {
+            Row(Modifier.width(cols.of(ListColumns.Col.NAME).dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(i.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     listOfNotNull(where, i.link?.let { "→ $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
@@ -1219,9 +1219,12 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
             @Composable fun cell(t: String, width: Int, end: Boolean = false) = Text(t, style = MaterialTheme.typography.bodySmall, color = muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (end) TextAlign.End else TextAlign.Start,
                 modifier = Modifier.width(width.dp).padding(horizontal = 8.dp))
-            cell(if (i.isDir) i.children?.let { counted(it, "item") }.orEmpty() else humanSize(i.size), wSize, end = true)
-            cell(if (i.isDir) "Folder" else FileKinds.of(i.name, i.mime).label, wKind)
-            cell(i.modified.takeIf { it > 0 }?.let { dateTime(it) }.orEmpty(), wDate)
+            for (c in cols.cols) when (c) {
+                ListColumns.Col.NAME -> {}
+                ListColumns.Col.SIZE -> cell(if (i.isDir) i.children?.let { counted(it, "item") }.orEmpty() else humanSize(i.size), cols.of(c), end = true)
+                ListColumns.Col.KIND -> cell(if (i.isDir) "Folder" else FileKinds.of(i.name, i.mime).label, cols.of(c))
+                ListColumns.Col.DATE -> cell(i.modified.takeIf { it > 0 }?.let { dateTime(it) }.orEmpty(), cols.of(c))
+            }
             // RENAME, ONE CLICK, on the row under the pointer (its place is kept, so nothing moves as the pointer passes)
             Box(Modifier.width(36.dp)) {
                 if (over && !picking && !readOnly && !lib.picking) IconButton(onClick = { acts.rename(i) }, modifier = Modifier.size(36.dp)) {
@@ -1239,8 +1242,8 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
         // the star is its own switch: a tap takes it off again (GNOME's star column); with columns its place is kept
         if (starred) Icon(Icons.Outlined.Star, "Starred — tap to unstar", tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 4.dp).size(28.dp).clip(RoundedCornerShape(50)).clickable { acts.unstar(i) }.padding(6.dp))
-        else if (cols) Spacer(Modifier.width(32.dp))
-        if (!cols) {
+        else if (cols != null) Spacer(Modifier.width(32.dp))
+        if (cols == null) {
             // while another app is choosing, a file of a kind it didn't ask for says so instead of looking pickable
             if (turnedDown) Text("not asked for", style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.padding(start = 8.dp))
             // a note's copy: straight to the note, in eumeter
@@ -1252,7 +1255,7 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
         if (!picking && !lib.picking) IconButton(onClick = { acts.menu(i, null) }, modifier = Modifier.padding(start = 4.dp).size(40.dp)) {
             Icon(Icons.Outlined.MoreVert, "More for ${i.name}", tint = muted)
         }
-        else if (cols) Spacer(Modifier.width(44.dp))
+        else if (cols != null) Spacer(Modifier.width(44.dp))
     }
 }
 
@@ -1694,15 +1697,22 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // THE LIST WITH COLUMNS on a wide window (GNOME's list view: Name, Size, Type, Modified, each heading
     // sorts, each edge drags); the two-line rows on a phone or a narrow window
-    val cols = maxWidth >= 640.dp && lib.deviceNoun != "phone"
-    val wholeWidth = maxWidth.value.toInt()
+    val wide = maxWidth >= 640.dp && lib.deviceNoun != "phone"
     val lead = 16.dp + listThumb + 12.dp
     // while a column's edge is dragged the rows follow it; the widths are kept once it is let go
     var dragged by remember { mutableStateOf<Map<ListColumns.Col, Int>?>(null) }
     val widths = dragged ?: prefs.columnWidths
+    val room = maxWidth.value.toInt() - lead.value.toInt() - ROW_TRAIL.value.toInt()
+    val cols = if (wide) ColumnsDrawn(widths, room, ListColumns.FOLDER) else null
+    // WIDER THAN THE WINDOW, once a column was dragged so (Jim, 2026-12-17: "cant resize column more than a limited amount"):
+    // headings and rows go sideways together, with a bar under them (and Shift and the wheel)
+    val side = rememberScrollState()
+    val view = maxWidth
+    val whole = if (cols == null) view else maxOf(view, lead + cols.sum.dp + ROW_TRAIL)
     Column(Modifier.fillMaxSize()) {
+    Column(Modifier.weight(1f).then(if (cols != null) Modifier.horizontalScroll(side).width(whole) else Modifier)) {
     // (an empty folder has nothing to sort: no headings, which lay over its "Nothing here" — GNOME's empty page)
-    if (cols && shown.isNotEmpty()) ColumnHeads(sortNow, widths, wholeWidth, lead,
+    if (cols != null && shown.isNotEmpty()) ColumnHeads(sortNow, widths, cols, room, lead,
         onSort = { c -> FileSort.chooseFor(prefs, loc, ListColumns.clicked(sortNow, c)); onSorted() },
         onLive = { dragged = it }, cursor = lib.widthCursor,
         onWidths = { prefs.chooseColumnWidths(it) })
@@ -1710,13 +1720,13 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
     itemsIndexed(shown, key = { _, i -> keyOf(i) }, contentType = { _, _ -> 0 }) { idx, i ->
         val k = keyOf(i)
         BrowseRow(lib, acts, i, inv, entryOf(i), sel = k in selected, lit = idx == lit, dropLit = dropOver == k, cols = cols,
-            wSize = widths[ListColumns.Col.SIZE] ?: ListColumns.Col.SIZE.defaultWidth, wKind = widths[ListColumns.Col.KIND] ?: ListColumns.Col.KIND.defaultWidth,
-            wDate = widths[ListColumns.Col.DATE] ?: ListColumns.Col.DATE.defaultWidth,
             thumb = listThumb, starred = i.loc in starredKeys, where = where(i), note = roles[k]?.note?.takeIf { lib.canOpenInEumeter },
             picking = picking, readOnly = readOnly)
     }
     item { Spacer(Modifier.height(48.dp)) }
     }
+    }
+    if (whole > view) SidewaysBar(side)
     }
 }
 }
@@ -1926,6 +1936,11 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                     val box = boxRef[0] ?: continue
                     val start = ch.position
                     if (RubberBand.onThing(start.x, start.y, measured(box))) continue
+                    // A PRESS IS ONE THING'S (Jim, 2026-12-17: dragging a column was "also holding left click like draggin a
+                    // highlight box"): what is neither a row nor empty space (a column's edge or heading, the bar under the
+                    // list, a page's dot, a menu being put away) has taken it by now, and then no box is drawn and nothing
+                    // is put down. (This read the press before anything under it could take it.)
+                    if (awaitPointerEvent(PointerEventPass.Main).changes.any { it.id == ch.id && it.isConsumed }) continue
                     val k = down.keyboardModifiers
                     val c = k.isCtrlPressed || k.isMetaPressed; val sh = k.isShiftPressed
                     val before = selected

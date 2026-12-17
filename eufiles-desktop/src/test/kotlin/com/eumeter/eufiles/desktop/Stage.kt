@@ -84,13 +84,17 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
         t += 15
     }
     suspend fun move(p: Offset) { at(PointerEventType.Move, p); settle(40) }
-    suspend fun click(p: Offset, ctrl: Boolean = false, shift: Boolean = false, button: PointerButton = PointerButton.Primary) {
+    suspend fun click(p: Offset, ctrl: Boolean = false, shift: Boolean = false, button: PointerButton = PointerButton.Primary,
+                      /** At once after the last click: the second half of a double click. */
+                      soon: Boolean = false) {
+        if (!soon) settle(450)
         val mods = PointerKeyboardModifiers(isCtrlPressed = ctrl, isShiftPressed = shift)
         // far enough in time from the last one that two clicks are never taken for a double
         t += 1_000; at(PointerEventType.Move, p, mods = mods); settle(20)
         at(PointerEventType.Press, p, button, true, mods); settle(20); at(PointerEventType.Release, p, button, false, mods); settle(150)
     }
-    suspend fun click(text: String, nth: Int = 0) = click(place(text, nth).center)
+    /** (looked for once what was clicked before has opened and stands still: a menu grows into its place) */
+    suspend fun click(text: String, nth: Int = 0) { settle(450); click(place(text, nth).center, soon = true) }
     /** Press at [from], move in steps to [to], and let go unless [hold]. */
     suspend fun drag(from: Offset, to: Offset, hold: Boolean = false) {
         t += 1_000; at(PointerEventType.Move, from); settle(40)

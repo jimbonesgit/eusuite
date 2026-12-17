@@ -7,7 +7,7 @@ import com.eumeter.ui.files.FileKinds
  * THE LIST WITH COLUMNS (GNOME's list view): Name, Size, Type, Modified as
  * headings over the rows on a wide window. A heading's click sorts by it (a
  * second click turns the order round); the edge of a heading drags to make
- * its column wider or narrower, and the widths are kept on this device.
+ * its column as wide or as narrow as wanted, and the widths are kept on this device.
  * Pure: what a click chooses, the widths as text, and the order of a listing.
  */
 internal object ListColumns {
@@ -15,12 +15,16 @@ internal object ListColumns {
         NAME("Name", SortBy.NAME, 0), SIZE("Size", SortBy.SIZE, 96), KIND("Type", SortBy.KIND, 140), DATE("Modified", SortBy.DATE, 150),
     }
 
-    /** The columns after Name, which have widths of their own (Name takes what is left). */
-    val SIZED = listOf(Col.SIZE, Col.KIND, Col.DATE)
+    /** The columns after Name, which always have widths of their own. */
+    val SIZED = Col.entries - Col.NAME
+    /** A folder's columns, in order. */
+    val FOLDER = listOf(Col.NAME, Col.SIZE, Col.KIND, Col.DATE)
+    /** No column gets narrower than this: its heading can still be read and its edge still be taken hold of. */
     const val MIN_WIDTH = 56
-    const val MAX_WIDTH = 480
-    /** Name never gets narrower than this: the other columns stop growing first. */
-    const val MIN_NAME = 160
+    /** Not a limit anyone reaches (Jim, 2026-12-17: "cant resize column more than a limited amount"): only a broken setting's. */
+    const val MAX_WIDTH = 10_000
+    /** What Name has where the others leave it less (a narrow window), unless it was dragged narrower itself. */
+    const val NAME_ROOM = 160
 
     /**
      * A heading clicked while [now] is the order: the same column turns the order round; another starts in its
@@ -30,27 +34,66 @@ internal object ListColumns {
         if (now.key == col.sort) EuSort(col.sort, ascending = !now.ascending)
         else EuSort(col.sort, ascending = col == Col.NAME || col == Col.KIND)
 
-    /** Widths, in dp, as kept: "SIZE:96,KIND:140,DATE:150". Missing or broken parts are the defaults. */
+    /**
+     * Widths, in dp, as kept: "SIZE:96,KIND:140,DATE:150". Missing or broken parts are the defaults. Name's is kept only
+     * where it was dragged to something of its own (wider than the window has room for, or very narrow); without one it
+     * takes what the others leave, and [NAME_ROOM] where they leave less.
+     */
     fun decode(text: String?): Map<Col, Int> {
         val got = text.orEmpty().split(',').mapNotNull { p ->
             val k = p.substringBefore(':', ""); val v = p.substringAfter(':', "").toIntOrNull()
-            SIZED.firstOrNull { it.name == k }?.let { c -> v?.let { c to clamp(it) } }
+            Col.entries.firstOrNull { it.name == k }?.let { c -> v?.let { c to clamp(it) } }
         }.toMap()
-        return SIZED.associateWith { got[it] ?: it.defaultWidth }
+        return SIZED.associateWith { got[it] ?: it.defaultWidth } + (got[Col.NAME]?.let { mapOf(Col.NAME to it) } ?: emptyMap())
     }
 
     /** Null when every width is the default (nothing need be kept). */
-    fun encode(w: Map<Col, Int>): String? =
-        if (SIZED.all { (w[it] ?: it.defaultWidth) == it.defaultWidth }) null
-        else SIZED.joinToString(",") { "${it.name}:${clamp(w[it] ?: it.defaultWidth)}" }
+    fun encode(w: Map<Col, Int>): String? {
+        val kept = Col.entries.filter { it != Col.NAME || (w[it] ?: 0) > 0 }
+        return if (kept.all { (w[it] ?: it.defaultWidth) == it.defaultWidth }) null
+            else kept.joinToString(",") { "${it.name}:${clamp(w[it] ?: it.defaultWidth)}" }
+    }
 
     fun clamp(w: Int) = w.coerceIn(MIN_WIDTH, MAX_WIDTH)
 
-    /** [col]'s width dragged by [delta] dp, within its limits and leaving Name at least [MIN_NAME] of [total]. */
-    fun resized(w: Map<Col, Int>, col: Col, delta: Int, total: Int): Map<Col, Int> {
-        val others = SIZED.filter { it != col }.sumOf { w[it] ?: it.defaultWidth }
-        val most = (total - MIN_NAME - others).coerceAtLeast(MIN_WIDTH)
-        return w + (col to ((w[col] ?: col.defaultWidth) + delta).coerceIn(MIN_WIDTH, minOf(MAX_WIDTH, most)))
+    /** Every one of [cols]' widths as drawn where there is [room] for them all: Name as dragged, or what is left, whichever is more. */
+    fun drawn(w: Map<Col, Int>, room: Int, cols: List<Col> = FOLDER): Map<Col, Int> {
+        val sized = (cols - Col.NAME).associateWith { clamp(w[it] ?: it.defaultWidth) }
+        return mapOf(Col.NAME to maxOf(clamp(w[Col.NAME] ?: NAME_ROOM), room - sized.values.sum())) + sized
+    }
+
+    /**
+     * The edge at the right of [col] dragged by [delta] dp (rightwards more), where there is [room] for the columns: the edge
+     * stays under the pointer. Rightwards, [col] gets as wide as it is dragged; the next one gives way down to its least
+     * while they all still fit, and past that the list is wider than the window and scrolls sideways. Leftwards, [col] gets
+     * narrower, then the ones before it; what is over the window goes first, then the next one takes the room.
+     */
+    fun resized(w: Map<Col, Int>, col: Col, delta: Int, room: Int, cols: List<Col> = FOLDER): Map<Col, Int> {
+        val now = drawn(w, room, cols).toMutableMap()
+        val over = maxOf(0, now.values.sum() - room)
+        val at = cols.indexOf(col)
+        val next = cols.getOrNull(at + 1)
+        if (delta > 0) {
+            now[col] = clamp(now[col]!! + delta)
+            if (next != null && over == 0) now[next] = maxOf(MIN_WIDTH, now[next]!! - delta)
+        } else {
+            var left = -delta
+            for (c in cols.take(at + 1).reversed()) { val give = minOf(left, now[c]!! - MIN_WIDTH); now[c] = now[c]!! - give; left -= give }
+            val freed = -delta - left
+            if (next != null) now[next] = clamp(now[next]!! + maxOf(0, freed - over))
+        }
+        // else Name goes on taking what is left; the columns not shown here keep theirs
+        return (w - Col.NAME) + if (now.values.sum() > room || now[Col.NAME]!! < NAME_ROOM) now else now - Col.NAME
+    }
+
+    /** The columns on both sides of the edge at the right of [col] at their usual widths again (a double click on it). */
+    fun reset(w: Map<Col, Int>, col: Col, room: Int, cols: List<Col> = FOLDER): Map<Col, Int> {
+        val out = w.toMutableMap()
+        listOfNotNull(col, cols.getOrNull(cols.indexOf(col) + 1)).forEach { if (it == Col.NAME) out.remove(it) else out[it] = it.defaultWidth }
+        // Name goes back to taking what is left, unless it was dragged to more than that, or to very little
+        val left = room - (cols - Col.NAME).sumOf { out[it] ?: it.defaultWidth }
+        if ((out[Col.NAME] ?: 0) in NAME_ROOM..left) out.remove(Col.NAME)
+        return out
     }
 
     /**
@@ -72,6 +115,14 @@ internal object ListColumns {
         return if (sort == SortBy.HOME) (if (descending) l.reversed() else l)
         else l.sortedWith(compareBy<Item> { !it.isDir }.then(if (descending) by.reversed() else by))
     }
+}
+
+/** The columns a list shows, in order, with their widths as drawn (dp): by value, so a row is drawn again only when they change. */
+@androidx.compose.runtime.Immutable
+internal data class ColumnsDrawn(val cols: List<ListColumns.Col>, val widths: List<Int>) {
+    constructor(w: Map<ListColumns.Col, Int>, room: Int, cols: List<ListColumns.Col>) : this(cols, ListColumns.drawn(w, room, cols).let { d -> cols.map { d[it]!! } })
+    val sum get() = widths.sum()
+    fun of(c: ListColumns.Col) = widths[cols.indexOf(c)]
 }
 
 /**

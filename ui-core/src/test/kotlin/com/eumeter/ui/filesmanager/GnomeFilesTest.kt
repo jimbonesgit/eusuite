@@ -141,20 +141,34 @@ class GnomeFilesTest {
         assertEquals(EuSort(SortBy.KIND, ascending = true), ListColumns.clicked(EuSort(SortBy.CUSTOM, true), ListColumns.Col.KIND))
     }
 
-    @Test fun `column widths are kept as text, within their limits`() {
+    @Test fun `column widths are kept as text`() {
         val d = ListColumns.decode(null)
         assertEquals(96, d[ListColumns.Col.SIZE]); assertNull(ListColumns.encode(d))
-        val w = ListColumns.decode("SIZE:120,KIND:9999,DATE:x,NAME:300")
-        assertEquals(120, w[ListColumns.Col.SIZE]); assertEquals(ListColumns.MAX_WIDTH, w[ListColumns.Col.KIND]); assertEquals(150, w[ListColumns.Col.DATE])
+        val w = ListColumns.decode("SIZE:120,KIND:2400,DATE:x,NAME:300")
+        assertEquals(120, w[ListColumns.Col.SIZE]); assertEquals(2400, w[ListColumns.Col.KIND]); assertEquals(150, w[ListColumns.Col.DATE]); assertEquals(300, w[ListColumns.Col.NAME])
         assertEquals(w, ListColumns.decode(ListColumns.encode(w)))
     }
 
-    @Test fun `a column grows only while Name keeps its room`() {
-        val w = ListColumns.decode(null)
-        assertEquals(146, ListColumns.resized(w, ListColumns.Col.SIZE, 50, 2000)[ListColumns.Col.SIZE])
-        // 600 wide: Name keeps 160, the others hold 290, so Size can have at most 150
-        assertEquals(150, ListColumns.resized(w, ListColumns.Col.SIZE, 400, 600)[ListColumns.Col.SIZE])
-        assertEquals(ListColumns.MIN_WIDTH, ListColumns.resized(w, ListColumns.Col.SIZE, -500, 2000)[ListColumns.Col.SIZE])
+    /** Jim, 2026-12-17: "cant resize column more than a limited amount". */
+    @Test fun `a column gets as wide as it is dragged, and the list goes sideways past the window`() {
+        val w = ListColumns.decode(null); val n = ListColumns.Col.NAME; val z = ListColumns.Col.SIZE; val k = ListColumns.Col.KIND; val t = ListColumns.Col.DATE
+        val room = 1000                                                     // Name 614, Size 96, Type 140, Modified 150
+        assertEquals(614, ListColumns.drawn(w, room)[n])
+        // within the window the next one gives way, and the edge is where the pointer is
+        ListColumns.resized(w, z, 50, room).let { r -> assertEquals(146, r[z]); assertEquals(90, r[k]); assertEquals(614, ListColumns.drawn(r, room)[n]) }
+        // further than anything gives way: as wide as dragged, the list wider than the window
+        val far = ListColumns.resized(w, z, 1500, room)
+        assertEquals(1596, far[z]); assertEquals(ListColumns.MIN_WIDTH, far[k]); assertEquals(614, ListColumns.drawn(far, room)[n])
+        // back again: what is over the window goes first, then Type takes the room
+        val back = ListColumns.resized(far, z, -1500, room)
+        assertEquals(96, back[z]); assertEquals(room, ListColumns.drawn(back, room).values.sum())
+        // Name too, both ways, and never narrower than can be taken hold of
+        assertEquals(1114, ListColumns.drawn(ListColumns.resized(w, n, 500, room), room)[n])
+        assertEquals(ListColumns.MIN_WIDTH, ListColumns.drawn(ListColumns.resized(w, n, -5000, room), room)[n])
+        assertEquals(ListColumns.MIN_WIDTH, ListColumns.resized(w, z, -5000, room)[z])
+        assertEquals(950, ListColumns.resized(w, t, 800, room)[t])
+        // a double click on the edge: both at it as they usually are
+        ListColumns.reset(far, z, 600).let { r -> assertEquals(96, r[z]); assertEquals(140, r[k]) }
     }
 
     @Test fun `folders first, then the column's order`() {

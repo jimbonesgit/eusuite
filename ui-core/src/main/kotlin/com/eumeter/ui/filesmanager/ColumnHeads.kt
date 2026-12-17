@@ -8,11 +8,9 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -49,85 +47,132 @@ internal val ROW_TRAIL = 116.dp
 
 /**
  * THE COLUMNS' HEADINGS (ListColumns): a click sorts by that column (again: the other way round), the arrow
- * shows which and which way; the line at a column's left edge drags it wider or narrower (Name takes the rest).
+ * shows which and which way; the line at a column's right edge drags it wider or narrower.
  * [lead]: the room before Name on each row (its padding and picture), so the headings stand over their columns.
+ * [room]: what the window has for the columns together; past it the list scrolls sideways (BrowseList).
  */
 @Composable
-internal fun ColumnHeads(sort: EuSort<SortBy>, widths: Map<ListColumns.Col, Int>, totalDp: Int, lead: Dp,
+internal fun ColumnHeads(sort: EuSort<SortBy>, widths: Map<ListColumns.Col, Int>, drawn: ColumnsDrawn, room: Int, lead: Dp,
                          onSort: (ListColumns.Col) -> Unit,
                          /** While an edge is dragged: the widths as they are just now (the rows follow), and null once it is let go. */
                          onLive: (Map<ListColumns.Col, Int>?) -> Unit = {},
                          /** The pointer over an edge ([FilesHost.widthCursor]). */
                          cursor: androidx.compose.ui.input.pointer.PointerIcon? = null,
+                         /** What the time column is called here ("Modified", "Used", "Deleted"). */
+                         timeLabel: String = ListColumns.Col.DATE.label,
                          onWidths: (Map<ListColumns.Col, Int>) -> Unit) {
-    val density = LocalDensity.current
-    val now = widths
-    val nowState by rememberUpdatedState(now)
-    val keep by rememberUpdatedState(onWidths)
-    val live by rememberUpdatedState(onLive)
-    val room = totalDp - lead.value.toInt() - ROW_TRAIL.value.toInt()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    @Composable fun head(c: ListColumns.Col, modifier: Modifier) {
-        val on = sort.key == c.sort
-        Row(modifier.clip(RoundedCornerShape(6.dp)).clickable { onSort(c) }.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(c.label, style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.SemiBold else null,
-                color = if (on) MaterialTheme.colorScheme.onSurface else muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            if (on) Icon(if (sort.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
-                if (sort.ascending) "Sorted up" else "Sorted down", tint = muted, modifier = Modifier.padding(start = 4.dp).size(14.dp))
-        }
-    }
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(lead - 8.dp))
-        head(ListColumns.Col.NAME, Modifier.weight(1f))
-        for (c in ListColumns.SIZED) {
-            val w = (now[c] ?: c.defaultWidth).dp
-            Box(Modifier.width(w).height(32.dp)) {
-                head(c, Modifier.fillMaxWidth())
-                // the column's left edge: drag it (leftwards = wider), a double click gives it its usual width back. It straddles
-                // the line, is lit under the pointer, and the pointer says it drags (it was 8 dp with nothing to show it).
-                val over = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                val lit by over.collectIsHoveredAsState()
-                var held by remember { mutableStateOf(false) }
-                Box(Modifier.align(Alignment.CenterStart).offset(x = (-8).dp).width(16.dp).fillMaxHeight().zIndex(1f)
-                    .hoverable(over)
-                    .then(if (cursor != null) Modifier.pointerHoverIcon(cursor) else Modifier)
-                    .pointerInput(c, room) {
-                        var upAt = 0L
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            // a press on the edge is the edge's: it never sorts by the heading under it
-                            down.consume()
-                            val start = nowState
-                            var moved = 0f
-                            var at: Map<ListColumns.Col, Int>? = null
-                            held = true
-                            try {
-                                while (true) {
-                                    val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!ch.pressed) { ch.consume(); break }
-                                    moved += ch.position.x - ch.previousPosition.x
-                                    ch.consume()
-                                    val dDp = with(density) { (-moved).toDp().value }.toInt()
-                                    if (at != null || kotlin.math.abs(dDp) >= 2) { at = ListColumns.resized(start, c, dDp, room); live(at) }
-                                }
-                                val now = System.currentTimeMillis()
-                                if (at != null) keep(at!!)
-                                else if (now - upAt <= ClickRules.WINDOW) keep(nowState + (c to c.defaultWidth))
-                                upAt = now
-                            } finally { held = false; live(null) }
-                        }
-                    }) {
-                    val on = lit || held
-                    Box(Modifier.align(Alignment.Center).width(if (on) 3.dp else 1.dp).height(if (on) 24.dp else 16.dp)
-                        .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
+    Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // (a heading's words stand 8 dp in, as its column's do: Name's, which has no such margin, starts that much before it)
+            Spacer(Modifier.width(lead - 8.dp))
+            for (c in drawn.cols) {
+                val on = sort.key == c.sort
+                val label = if (c == ListColumns.Col.DATE) timeLabel else c.label
+                Row(Modifier.width(drawn.of(c).dp + if (c == ListColumns.Col.NAME) 8.dp else 0.dp).height(32.dp).clip(RoundedCornerShape(6.dp))
+                    .clickable { onSort(c) }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.SemiBold else null,
+                        color = if (on) MaterialTheme.colorScheme.onSurface else muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    if (on) Icon(if (sort.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
+                        if (sort.ascending) "Sorted up" else "Sorted down", tint = muted, modifier = Modifier.padding(start = 4.dp).size(14.dp))
                 }
             }
         }
-        Spacer(Modifier.width(ROW_TRAIL))
+        // THE EDGES, over the headings: a press on one is the edge's alone (Jim, 2026-12-17: "there is cleraly one and only one
+        // function intended"). Nothing under it sorts, and what is around it sees the press taken (BrowseContents' rubber band).
+        var x = lead
+        for (c in drawn.cols) {
+            x += drawn.of(c).dp
+            androidx.compose.runtime.key(c) {
+                ColumnEdge(c, widths, room, drawn.cols, cursor, onLive, onWidths, Modifier.offset(x = x - 8.dp).width(16.dp).height(32.dp)) }
+        }
     }
     HorizontalDivider()
+}
+
+/**
+ * The right edge of column [c]: dragged, it goes where the pointer goes; a double click gives the columns at it their usual
+ * widths back. It straddles the line, is lit under the pointer, and the pointer says it drags.
+ */
+@Composable
+private fun ColumnEdge(c: ListColumns.Col, widths: Map<ListColumns.Col, Int>, room: Int, cols: List<ListColumns.Col>,
+                       cursor: androidx.compose.ui.input.pointer.PointerIcon?, onLive: (Map<ListColumns.Col, Int>?) -> Unit,
+                       onWidths: (Map<ListColumns.Col, Int>) -> Unit, modifier: Modifier) {
+    val density = LocalDensity.current
+    val now by rememberUpdatedState(widths)
+    val keep by rememberUpdatedState(onWidths)
+    val live by rememberUpdatedState(onLive)
+    val over = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val lit by over.collectIsHoveredAsState()
+    var held by remember { mutableStateOf(false) }
+    Box(modifier.hoverable(over)
+        .then(if (cursor != null) Modifier.pointerHoverIcon(cursor) else Modifier)
+        .pointerInput(c, room, cols) {
+            var upAt = 0L
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                // (the right button is nobody's here: it neither drags nor opens the folder's menu)
+                down.consume()
+                val start = now
+                var moved = 0f
+                var at: Map<ListColumns.Col, Int>? = null
+                held = true
+                try {
+                    while (true) {
+                        val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) { ch.consume(); break }
+                        moved += ch.position.x - ch.previousPosition.x
+                        ch.consume()
+                        val d = with(density) { moved.toDp().value }.toInt()
+                        if (at != null || kotlin.math.abs(d) >= 2) { at = ListColumns.resized(start, c, d, room, cols); live(at) }
+                    }
+                    val t = System.currentTimeMillis()
+                    if (at != null) keep(at!!)
+                    else if (t - upAt <= ClickRules.WINDOW) keep(ListColumns.reset(now, c, room, cols))
+                    upAt = t
+                } finally { held = false; live(null) }
+            }
+        }) {
+        val on = lit || held
+        Box(Modifier.align(Alignment.Center).width(if (on) 3.dp else 1.dp).height(if (on) 24.dp else 16.dp)
+            .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
+    }
+}
+
+/** The bar under a list wider than its window: drag it, or press beside it, to see the rest. Its press is its own. */
+@Composable
+internal fun SidewaysBar(state: androidx.compose.foundation.ScrollState) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp)) {
+        val view = constraints.maxWidth.toFloat()
+        val least = with(LocalDensity.current) { 40.dp.toPx() }
+        fun thumb() = (view * view / (view + state.maxValue)).coerceIn(minOf(least, view), view)
+        fun at() = if (state.maxValue == 0) 0f else (view - thumb()) * state.value / state.maxValue
+        var held by remember { mutableStateOf(false) }
+        Box(Modifier.matchParentSize().pointerInput(state, view) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                held = true
+                try {
+                    fun by(px: Float) { val travel = view - thumb(); if (travel > 0f) state.dispatchRawDelta(px * state.maxValue / travel) }
+                    // beside the thumb: it comes to the pointer, and goes on with it
+                    if (down.position.x < at() || down.position.x > at() + thumb()) by(down.position.x - at() - thumb() / 2)
+                    while (true) {
+                        val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        val d = ch.position.x - ch.previousPosition.x
+                        ch.consume()
+                        if (!ch.pressed) break
+                        by(d)
+                    }
+                } finally { held = false }
+            }
+        }) {
+            Box(Modifier.align(Alignment.CenterStart).offset { androidx.compose.ui.unit.IntOffset(at().toInt(), 0) }
+                .width(with(LocalDensity.current) { thumb().toDp() }).height(6.dp).clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (held) 0.7f else 0.35f)))
+        }
+    }
 }
 
 /** A link's mark: a small chain over the corner of its picture (GNOME's link emblem). */
