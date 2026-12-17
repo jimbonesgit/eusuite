@@ -357,4 +357,19 @@ It fills the screen that is not the laptop's own.
 
 **Test:** start a video from the phone's TV icon, pause it, and move it to the other screen from the bar.
 
-**Cannot do yet:** it is new, and YouTube's page has not been tried with it yet. Films from Netflix or Disney+ are not in eutube.
+**Cannot do yet:** it is new, and YouTube's page has not been tried with it yet. The films search below is not on it.
+
+### Netflix, Disney+ and others in the same search (phone and TV)
+
+**Do**, once on each device
+1. Get a free key at `developers.movieofthenight.com`: it belongs to the catalogue that knows what is on each service.
+   No card is needed; it covers 1,000 searches a month.
+2. Phone: eutube's Settings › Films and series › Your key, then tick the services you have. TV: Settings › Search › Films and
+   series. To save typing the key with a remote, paste it from the Google TV app on your phone, if the TV works with it.
+3. Check the country. Install the services' own apps on that device and sign in to them as usual.
+
+**How it should work:** search as always. "Films and series" stands over YouTube's results, and a title opens in its own app.
+
+**Test:** search a title you know is on each service, on the phone and on the TV.
+
+**Cannot do yet:** it is new; some apps may open without going to the title. Sending a film from the phone to the TV is not there.

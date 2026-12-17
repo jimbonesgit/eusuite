@@ -1,7 +1,7 @@
-package com.eumeter.eutube.phone.core
+package com.eumeter.eutube.json
 
 /**
- * A small JSON reader for the few answers the phone interface reads itself. Values come back as
+ * A small JSON reader for the few answers eutube reads itself, on the phone and on the TV. Values come back as
  * Map<String, Any?>, List<Any?>, String, Double, Boolean or null. Pure Kotlin, so the rules that
  * read with it are tested on a plain JVM (Android's own org.json is not there in such a test).
  */

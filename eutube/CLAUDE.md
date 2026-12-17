@@ -69,7 +69,10 @@ away is Jim's call.
   offers SmartTube's APK (see "No self-update" in `docs/layer.md`).
 - **A source of our choosing.** Past YouTube, eutube shows only addresses
   the person put in (`docs/sources.md`): none is pre-listed, suggested,
-  endorsed or blocked, and no code is written for a particular site
+  endorsed or blocked, and no code is written for a particular site, but
+  for films and series (Jim, 2026-12-17, docs/films.md): the catalogue's
+  own list of services, none ticked until the person ticks it, opened in
+  their own apps and never played here
   (Jim, 2026-12-04: "not endorsing or prohibiting any use just opening up
   its possibility space"). Links open in the person's own browser; no app
   is named, the family's included.
@@ -87,7 +90,8 @@ away is Jim's call.
 - **A request the person did not cause.** The phone interface asks the
   network only for what is on screen: a source when it is opened or
   refreshed, the lounge while a TV is being linked or controlled, a sign-in
-  code when "Get a code" is pressed. Nothing in the background without
+  code when "Get a code" is pressed, the films catalogue once per search
+  submitted and only with a key the person entered. Nothing in the background without
   Jim's say.
 - **A look at the network outside "Play on TV".** TVs are looked for on the
   local network (`data/DialFind`, docs/remote.md §17) once when that screen
@@ -130,6 +134,7 @@ uses); `32.80s` style tags are its stable line.
 | `docs/phone.md` | The phone interface: what SmartTube gives free of leanback and what is welded to TV, the architecture, what stage 1 built, the stages to come, the risks. §4d: why Home was empty on the first real run, sign-in, and what a blank place says. |
 | `docs/home-grid.md` | The plan for the home grid, naming SmartTube's classes that draw home today (TV: not built). Last section: the phone's home is arrangeable (built). |
 | `docs/remote.md` | One device controlling another: SmartTube's receiver (class by class), the phone as the TV's remote over YouTube's lounge (never run), **our own carrier** on the local network (§8: what makes it safe, the crypto, the threat model), the link in the background, **the first TV + phone test** (§10), what is not built, the defaults Jim may change; round 6 (§17 to §19): TVs found on the Wi-Fi with no setup (DIAL), the "Play on TV" screen made plain, the permission question, what Jim is to decide. |
+| `docs/films.md` | Films and series from the services the person has (Netflix, Disney+ …) in the one search, phone and TV: the catalogue, what is sent, how a title opens in its app, what no device has shown yet. |
 | `docs/sources.md` | Past YouTube: the person's own sources (feeds and pages), what stage 1 built, what it does not do, the stages; §7: pages inside eutube, undo, our settings as a file. |
 
 ## Updating to a new SmartTube release

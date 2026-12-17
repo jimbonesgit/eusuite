@@ -514,6 +514,36 @@ def main(src):
     must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerData.java", "subtitles: the person's place is still getSubtitlePosition", "public float getSubtitlePosition()")
     must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerData.java", "subtitles: the place is still set by setSubtitlePosition", "public void setSubtitlePosition(float position) {")
     must("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/utils/AppDialogUtil.java", "subtitles: its list still goes in steps of 2.5 (80 and 10 are on it)", "Helpers.range(0, 100, 2.5f)")
+
+    # ── FILMS AND SERIES IN THE SEARCH ────────────────────────────────────────────────────────
+    # Jim, 2026-12-17: one search over YouTube and the services the person pays for, a title
+    # opening in the service's own app. Ours are the catalogue, the row and the opening (layer/common/
+    # …/films/); of SmartTube's: the search asks ours beside its own, our row stands over YouTube's,
+    # and a press, a hold, a selection or the row's end on a film is ours and never SmartTube's
+    # (their cards lead to the player, and a film has no video). docs/films.md.
+    search = "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/SearchPresenter.java"
+    edit(search, "films: asked beside YouTube", "        getView().clearSearch();\n\n        mLoadAction = contentService.getSearchObserve(",
+         "        getView().clearSearch();\n\n"
+         "        com.eumeter.eutube.films.TvFilms.search(getContext(), searchText, group -> { if (getView() != null) getView().updateSearch(group); }); // eutube\n\n"
+         "        mLoadAction = contentService.getSearchObserve(")
+    edit(search, "films: an old question is dropped", "    public void disposeActions() {\n", "    public void disposeActions() {\n        com.eumeter.eutube.films.TvFilms.stop(); // eutube\n")
+    edit(search, "films: one selected is not a video to come back to", "        mCurrentVideo = item;\n",
+         "        mCurrentVideo = com.eumeter.eutube.films.TvFilms.isFilm(item) ? null : item; // eutube\n")
+    edit(search, "films: a press opens the service's app", "        VideoActionPresenter.instance(getContext()).apply(item);\n",
+         "        if (com.eumeter.eutube.films.TvFilms.clicked(getContext(), item)) return; // eutube\n        VideoActionPresenter.instance(getContext()).apply(item);\n")
+    edit(search, "films: a hold does the same", "        VideoMenuPresenter.instance(getContext()).showMenu(item);\n",
+         "        if (com.eumeter.eutube.films.TvFilms.clicked(getContext(), item)) return; // eutube\n        VideoMenuPresenter.instance(getContext()).showMenu(item);\n")
+    edit(search, "films: the row has no next page", '        if (item.getGroup() == null) {\n            Log.e(TAG, "Can\'t scroll. Video group is null.");\n',
+         '        if (com.eumeter.eutube.films.TvFilms.isFilm(item)) return; // eutube\n        if (item.getGroup() == null) {\n            Log.e(TAG, "Can\'t scroll. Video group is null.");\n')
+    edit(search, "films: their settings in the search's own", "        appendFilterByDateCategory(settingsPresenter);\n        appendFilterByDurationCategory(settingsPresenter);\n",
+         "        com.eumeter.eutube.films.TvFilms.appendButton(getContext(), settingsPresenter); // eutube\n        appendFilterByDateCategory(settingsPresenter);\n        appendFilterByDurationCategory(settingsPresenter);\n")
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/SearchSettingsPresenter.java", "films: their settings in Settings > Search",
+         "        appendSpeechRecognizerCategory(settingsPresenter);\n        appendMiscCategory(settingsPresenter);\n",
+         "        com.eumeter.eutube.films.TvFilms.appendButton(getContext(), settingsPresenter); // eutube\n        appendSpeechRecognizerCategory(settingsPresenter);\n        appendMiscCategory(settingsPresenter);\n")
+    edit("smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/search/tags/SearchTagsFragment.java", "films: their row over YouTube's",
+         "            attachAdapter(getResultsAdapter().size(), rowHeader, mediaGroupAdapter);\n",
+         "            int eutubeFirst = mediaGroupId == com.eumeter.eutube.films.TvFilms.ROW ? findResultsIndex() : -1; // eutube: films over YouTube's rows\n"
+         "            attachAdapter(eutubeFirst >= 0 ? eutubeFirst : getResultsAdapter().size(), rowHeader, mediaGroupAdapter);\n")
     print("eutube layer laid.")
 
 

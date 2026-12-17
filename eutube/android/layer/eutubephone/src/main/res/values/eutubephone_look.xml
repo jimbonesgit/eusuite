@@ -290,6 +290,10 @@
     <string name="eutubephone_group_leaving">Leaving the player</string>
     <string name="eutubephone_group_tvs">TVs</string>
     <string name="eutubephone_group_sources">Your sources and home</string>
+    <string name="eutubephone_films_services_note">Searched beside YouTube. A title opens in the service\'s own app.</string>
+    <string name="eutubephone_films_key_first">Enter your key first</string>
+    <string name="eutubephone_films_key_set">Set</string>
+    <string name="eutubephone_films_done">Done</string>
     <string name="eutubephone_group_kept">Kept on this phone</string>
     <string name="eutubephone_group_about">About</string>
     <string name="eutubephone_up_to">Up to %1$dp</string>

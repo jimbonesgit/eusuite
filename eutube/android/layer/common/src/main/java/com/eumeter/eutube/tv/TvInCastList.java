@@ -26,7 +26,7 @@ public final class TvInCastList {
     }
 
     /** The same question as the phone interface's (PhoneHomeActivity.isTv): which face of eutube this device has. */
-    private static boolean isTv(Context context) {
+    public static boolean isTv(Context context) {
         PackageManager pm = context.getPackageManager();
         UiModeManager mode = (UiModeManager) context.getSystemService(Context.UI_MODE_SERVICE);
         return (mode != null && mode.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION)

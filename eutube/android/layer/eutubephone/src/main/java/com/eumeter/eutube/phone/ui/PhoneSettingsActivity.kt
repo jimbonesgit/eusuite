@@ -30,6 +30,7 @@ import com.eumeter.eutube.phone.data.PlayService
 import com.eumeter.eutube.phone.data.RemoteHub
 import com.eumeter.eutube.phone.data.Watched
 import com.eumeter.eutube.phone.ui.Look.show
+import com.liskovsoft.smartyoutubetv2.common.R.string as Shared
 
 /**
  * The phone interface's settings: one page in groups, with a field that finds a row by what it
@@ -138,6 +139,19 @@ class PhoneSettingsActivity : Activity() {
         own += Row(getString(R.string.eutubephone_arrange_title), getString(R.string.eutubephone_set_arrange_note)) { startActivity(Intent(this, PhoneArrangeActivity::class.java)) }
         out += Group(getString(R.string.eutubephone_group_sources), own)
 
+        // Films and series from the services the person has: searched beside YouTube, opened in the service's app.
+        val shelf = com.eumeter.eutube.films.FilmShelf(this)
+        val filmWords = "films movies series shows netflix disney prime streaming catalogue"
+        val films = ArrayList<Row>()
+        films += Row(getString(Shared.eutube_films_services), getString(R.string.eutubephone_films_services_note), shelf.ticked.joinToString(", ") { it.name }.ifEmpty { getString(R.string.eutubephone_none) }, words = filmWords) { chooseServices() }
+        films += Row(getString(Shared.eutube_films_key), value = getString(if (shelf.key.isEmpty()) R.string.eutubephone_none else R.string.eutubephone_films_key_set), words = filmWords) { enterKey() }
+        films += Row(getString(Shared.eutube_films_key_get), com.eumeter.eutube.films.Films.KEY_PAGE, words = filmWords) { Look.openOutside(this, com.eumeter.eutube.films.Films.KEY_PAGE) }
+        films += Row(getString(Shared.eutube_films_country), value = com.eumeter.eutube.films.FilmWords.country(shelf.country), words = filmWords) {
+            Sheet.show(this, getString(Shared.eutube_films_country), com.eumeter.eutube.films.FilmWords.countries(shelf.country).map { code -> Sheet.Row(com.eumeter.eutube.films.FilmWords.country(code), chosen = code == shelf.country) { shelf.country = code; draw() } })
+        }
+        films += Row(getString(Shared.eutube_films_how), words = filmWords) { AlertDialog.Builder(this).setTitle(Shared.eutube_films).setMessage(Shared.eutube_films_about).setPositiveButton(R.string.eutubephone_films_done, null).show() }
+        out += Group(getString(Shared.eutube_films), films)
+
         // What this phone keeps, each with its own way out.
         val kept = ArrayList<Row>()
         val (finished, partway) = watched.counts()
@@ -218,6 +232,31 @@ class PhoneSettingsActivity : Activity() {
             Sheet.Row(watched.name(category), says, chosen = skips) { watched.skip(category, !skips); draw(); chooseKinds() }
         }
         Sheet.show(this, getString(R.string.eutubephone_set_segment_kinds), rows)
+    }
+
+    /** The services of the country, several at a time; the list is the catalogue's own, so a new service is simply there. */
+    private fun chooseServices() {
+        val shelf = com.eumeter.eutube.films.FilmShelf(this)
+        if (shelf.key.isEmpty()) { say(R.string.eutubephone_films_key_first); enterKey(); return }
+        shelf.services { found, why ->
+            if (isFinishing) return@services
+            if (why != null) android.widget.Toast.makeText(this, com.eumeter.eutube.films.FilmWords.trouble(this, why), android.widget.Toast.LENGTH_LONG).show()
+            val list = found ?: shelf.ticked
+            if (list.isEmpty()) return@services
+            val have = shelf.ticked.mapTo(HashSet()) { it.id }
+            AlertDialog.Builder(this).setTitle(Shared.eutube_films_services)
+                .setMultiChoiceItems(list.map { it.name }.toTypedArray(), BooleanArray(list.size) { list[it].id in have }) { _, at, on -> shelf.tick(list[at], on) }
+                .setPositiveButton(R.string.eutubephone_films_done, null).setOnDismissListener { draw() }.show()
+        }
+    }
+
+    private fun enterKey() {
+        val shelf = com.eumeter.eutube.films.FilmShelf(this)
+        val field = Look.field(this, getString(Shared.eutube_films_key), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).apply { setText(shelf.key); setSelection(text.length) }
+        val box = android.widget.FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(field) }
+        AlertDialog.Builder(this).setTitle(Shared.eutube_films_key).setView(box)
+            .setPositiveButton(R.string.eutubephone_films_done) { _, _ -> shelf.key = field.text.toString(); draw(); if (shelf.ticked.isEmpty() && shelf.key.isNotEmpty()) chooseServices() }
+            .setNegativeButton(R.string.eutubephone_cancel, null).show()
     }
 
     private fun showHidden() {

@@ -1,5 +1,6 @@
 package com.eumeter.eutube.phone.core
 
+import com.eumeter.eutube.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

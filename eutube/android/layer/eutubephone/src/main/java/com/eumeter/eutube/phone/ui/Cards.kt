@@ -89,6 +89,15 @@ internal class CardAdapter(private val wide: Boolean, private val cardWidth: Int
     var most = Int.MAX_VALUE
     private var cards: List<Card> = emptyList()
     private var all: List<Card> = emptyList()
+    /** What stands over the cards and scrolls with them, the whole width (search's films); null for nothing. */
+    var head: View? = null
+        set(value) {
+            val old = field
+            if (old === value) return
+            field = value
+            if (old == null) notifyItemInserted(0) else if (value == null) notifyItemRemoved(0) else notifyItemChanged(0)
+        }
+    private val over get() = if (head == null) 0 else 1
     /** Videos taken out of "watched" from this list: their bar goes without the list being fetched again. */
     private val unwatched = HashSet<String>()
 
@@ -99,18 +108,25 @@ internal class CardAdapter(private val wide: Boolean, private val cardWidth: Int
         cards = (com.eumeter.eutube.phone.data.PhoneHub.hiddenOrNull()?.visible(given) ?: given).let { shown -> if (unwatched.isEmpty()) shown else shown.map { if (it.videoId in unwatched) it.copy(watchedPercent = 0) else it } }.take(most)
         val next = cards
         // Shelves only grow at the end while they are on screen: say so, and the row keeps its place.
-        if (next.size >= old.size && next.subList(0, old.size) == old) notifyItemRangeInserted(old.size, next.size - old.size)
+        if (next.size >= old.size && next.subList(0, old.size) == old) notifyItemRangeInserted(over + old.size, next.size - old.size)
         else notifyDataSetChanged()
     }
 
     /** A card was hidden, or taken out of watched, from its menu. */
     fun changed(unwatchedId: String? = null) { if (unwatchedId != null) unwatched += unwatchedId; show(all) }
 
-    override fun getItemCount() = cards.size
-    override fun getItemViewType(position: Int) = if (cards[position].isChannel) 1 else 0
+    override fun getItemCount() = over + cards.size
+    fun isHead(position: Int) = head != null && position == 0
+    override fun getItemViewType(position: Int) = if (isHead(position)) 2 else if (cards[position - over].isChannel) 1 else 0
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        CardHolder((if (viewType == 1) FaceView(parent.context) else CardView(parent.context, wide, steady)).apply { layoutParams = RecyclerView.LayoutParams(cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT) })
-    override fun onBindViewHolder(holder: CardHolder, position: Int) = when (val view = holder.itemView) { is FaceView -> view.bind(cards[position], onOpen, this); is CardView -> view.bind(cards[position], onOpen, this); else -> Unit }
+        if (viewType == 2) CardHolder(FrameLayout(parent.context).apply { layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) })
+        else CardHolder((if (viewType == 1) FaceView(parent.context) else CardView(parent.context, wide, steady)).apply { layoutParams = RecyclerView.LayoutParams(cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT) })
+    override fun onBindViewHolder(holder: CardHolder, position: Int): Unit = when (val view = holder.itemView) {
+        is FaceView -> view.bind(cards[position - over], onOpen, this)
+        is CardView -> view.bind(cards[position - over], onOpen, this)
+        is FrameLayout -> head?.let { head -> if (head.parent !== view) { (head.parent as? ViewGroup)?.removeView(head); view.removeAllViews(); view.addView(head) } } ?: Unit
+        else -> Unit
+    }
 }
 
 /** A shelf of home: its title over a row of cards that scrolls sideways. */

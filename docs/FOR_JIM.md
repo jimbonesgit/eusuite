@@ -29,4 +29,4 @@ the step and the line that did not hold ("2, Show in folder"), and what you saw.
 | 7 eubooks | All highlights at once from your notebook page: [a decision](FOR_JIM_DECISIONS.md) (eubooks B3) |
 | 8 eureferences | Your library was 4,829 works when I read it. The Word check in the guide is the one I cannot do |
 | 9 euoffice | The version of 17 December has not been seen on a phone. At the moment WPS opens your office files. The long checklist is `docs/EUOFFICE.md` §12 |
-| 11 eutube | Never run on a projector or TV by me, nor the computer's TV page against the real YouTube. Restoring a SmartTube backup is untried |
+| 11 eutube | Never run on a projector or TV by me, nor the computer's TV page against the real YouTube, nor the films search with a real key. Restoring a SmartTube backup is untried |

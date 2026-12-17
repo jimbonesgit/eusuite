@@ -860,5 +860,5 @@ does not run here; what it does to the page is done by the layer instead:
 
 `tests/tv_screen_test.py` drives all of it in a closed network: a made-up YouTube page, a made-up phone, a made-up
 SponsorBlock. **Never run against the real YouTube**: whether it gives its TV page to this engine, and whether a phone
-links to it, is for the first real run to tell. Netflix and Disney+ are not in it.
+links to it, is for the first real run to tell. Films and series from other services (films.md) are on the phone and the TV, not here.
 

@@ -20,13 +20,24 @@ import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.eumeter.eutube.films.Film
+import com.eumeter.eutube.films.FilmAnswer
+import com.eumeter.eutube.films.FilmOpen
+import com.eumeter.eutube.films.FilmShelf
+import com.eumeter.eutube.films.FilmWords
+import com.eumeter.eutube.films.Place
 import com.eumeter.eutube.phone.R
 import com.eumeter.eutube.phone.core.Card
 import com.eumeter.eutube.phone.core.SearchModel
 import com.eumeter.eutube.phone.core.SearchState
+import com.eumeter.eutube.phone.core.Shelf
 import com.eumeter.eutube.phone.ui.Look.show
 
-/** Search: a field, suggestions while typing, results as cards. The rules are core/SearchModel. */
+/**
+ * Search: a field, suggestions while typing, results as cards. The rules are core/SearchModel.
+ * Over YouTube's results, when the person set it up: the films and series of that name on the
+ * services they have (common's films/), each opening in its service's own app.
+ */
 class PhoneSearchActivity : Activity() {
     private lateinit var model: SearchModel
     private lateinit var field: EditText
@@ -38,6 +49,10 @@ class PhoneSearchActivity : Activity() {
     private val suggestions = LineAdapter(::pick)
     private val results = CardAdapter(wide = true, cardWidth = ViewGroup.LayoutParams.MATCH_PARENT) { PhonePlayerActivity.open(this, it) }
     private var settingText = false
+    private lateinit var stack: LinearLayout
+    private val films by lazy { FilmsView(this, ::openFilm) }
+    private var filmsFor: String? = null
+    private var asking: FilmShelf.Asked? = null
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -83,7 +98,7 @@ class PhoneSearchActivity : Activity() {
         body.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         spinner = ProgressBar(this)
         body.addView(spinner, FrameLayout.LayoutParams(Look.dp(this, 40), Look.dp(this, 40), Gravity.CENTER_HORIZONTAL).apply { topMargin = Look.dp(this@PhoneSearchActivity, 48) })
-        val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(Look.dp(context, 32), Look.dp(context, 48), Look.dp(context, 32), 0) }
+        stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(Look.dp(context, 32), Look.dp(context, 48), Look.dp(context, 32), 0) }
         message = Look.text(this, 16f, R.color.eutubephone_text_muted).apply { gravity = Gravity.CENTER; setTextIsSelectable(true) }
         again = Look.button(this, getString(R.string.eutubephone_try_again)) { model.retry() }
         stack.addView(message)
@@ -97,6 +112,29 @@ class PhoneSearchActivity : Activity() {
 
     private fun search(text: String) { if (model.submit(text)) keyboard(false) }
 
+    /** One question to the catalogue per search submitted; typing again takes the films away. */
+    private fun filmsFollow(query: String?) {
+        if (query == filmsFor) return
+        filmsFor = query
+        asking?.stop(); asking = null
+        results.head = null
+        if (query == null) return
+        asking = FilmShelf(this).search(query) { answer ->
+            // Most searches are not for a film: none found is not said, only a catalogue that gave no answer.
+            if (answer is FilmAnswer.Found && answer.films.isEmpty()) return@search
+            films.show(answer)
+            results.head = films
+            draw(model.state)
+            (list.layoutManager as? LinearLayoutManager)?.let { if (it.findFirstVisibleItemPosition() <= 1) list.scrollToPosition(0) }
+        }
+    }
+
+    private fun openFilm(film: Film) {
+        fun open(place: Place) { FilmWords.after(this, place, FilmOpen.open(this, place))?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() } }
+        film.places.singleOrNull()?.let { open(it); return }
+        Sheet.show(this, film.title, film.places.map { place -> Sheet.Row(getString(com.liskovsoft.smartyoutubetv2.common.R.string.eutube_films_open_in, place.service.name)) { open(place) } })
+    }
+
     private fun setField(text: String) {
         settingText = true
         field.setText(text); field.setSelection(text.length)
@@ -109,23 +147,37 @@ class PhoneSearchActivity : Activity() {
     }
 
     private fun draw(state: SearchState) {
+        filmsFollow(model.query)
+        val withFilms = results.head != null
         spinner.show(state is SearchState.Loading)
         message.show(state is SearchState.Empty || state is SearchState.Failed)
         again.show(state is SearchState.Failed)
-        list.show(state is SearchState.Typing || state is SearchState.Results)
+        list.show(state is SearchState.Typing || state is SearchState.Results || withFilms)
+        // YouTube still loading, empty or failed under films already found: what is said of it stands below them.
+        val below = if (withFilms && state !is SearchState.Results) films.heightIn(list.width) else 0
+        stack.translationY = below.toFloat(); spinner.translationY = below.toFloat()
         when (state) {
             is SearchState.Typing -> {
                 if (list.adapter !== suggestions) { list.layoutManager = LinearLayoutManager(this); list.adapter = suggestions }
                 suggestions.show(state.suggestions)
             }
             is SearchState.Results -> {
-                if (list.adapter !== results) { list.layoutManager = GridLayoutManager(this, columns()); list.adapter = results }
+                showGrid()
                 results.show(state.cards)
             }
             is SearchState.Empty -> message.text = getString(R.string.eutubephone_no_results, state.query)
             is SearchState.Failed -> message.text = state.message
             is SearchState.Loading -> Unit
         }
+        if (withFilms && state !is SearchState.Results && state !is SearchState.Typing) { showGrid(); results.show(emptyList()) }
+    }
+
+    private fun showGrid() {
+        if (list.adapter === results) return
+        list.layoutManager = GridLayoutManager(this, columns()).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = if (results.isHead(position)) spanCount else 1 }
+        }
+        list.adapter = results
     }
 
     private fun columns(): Int = (resources.configuration.screenWidthDp / 300).coerceAtLeast(1)
@@ -141,9 +193,40 @@ class PhoneSearchActivity : Activity() {
     }
 
     override fun onDestroy() {
+        asking?.stop()
         model.close()
         super.onDestroy()
     }
 
     private companion object { const val KEY_QUERY = "query" }
+}
+
+/** The films found, as one row of cards that scrolls sideways; or, in their place, a line that says why there are none. */
+internal class FilmsView(context: Context, private val onOpen: (Film) -> Unit) : LinearLayout(context) {
+    private var found: Map<String, Film> = emptyMap()
+    private val row = ShelfView(context, onOpen = { card -> found[card.videoId]?.let(onOpen) }, onEnd = { })
+    private val said = Look.text(context, 14f, R.color.eutubephone_text_muted).apply { setPadding(Look.dp(context, 16), Look.dp(context, 12), Look.dp(context, 16), Look.dp(context, 4)); setTextIsSelectable(true) }
+
+    init {
+        orientation = VERTICAL
+        addView(said, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    fun show(answer: FilmAnswer) {
+        val films = (answer as? FilmAnswer.Found)?.films.orEmpty()
+        found = films.associateBy { "film:" + it.id }
+        row.show(films.isNotEmpty()); said.show(films.isEmpty())
+        val name = context.getString(com.liskovsoft.smartyoutubetv2.common.R.string.eutube_films)
+        if (answer is FilmAnswer.Failed) said.text = name + ": " + FilmWords.trouble(context, answer.why)
+        row.bind(Shelf(name, films.map { film ->
+            Card(videoId = "film:" + film.id, title = film.title, subtitle = FilmWords.line(context, film), thumbnail = film.picture, link = film.places.first().link, description = film.overview, fromSource = true)
+        }), 0)
+    }
+
+    fun heightIn(width: Int): Int {
+        if (width <= 0) return 0
+        measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        return measuredHeight
+    }
 }
