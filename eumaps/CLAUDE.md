@@ -55,7 +55,8 @@ where the spec left them open.
 - Every search result must carry its evidence list with sources (OSM / Ours /
   Google); the UI depends on it.
 - Respect the public Overpass servers (`docs/LIVE_DATA.md`): ONE request per
-  explicit search, never on pan, one in flight, no parallel "hedging";
+  explicit search (and, when it found too few answers, one more for the wider
+  ring, after it: `reachFurther`), never on pan, one in flight, no parallel "hedging";
   cache by tile (zoom 14, 7 days, ≤36 tiles per request); fail-over only on
   failure with a doubling set-aside. All of it is the `LIVE` object in
   `web/src/overpass.js`. Never run anything from the dev machine against a

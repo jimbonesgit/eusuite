@@ -17,7 +17,7 @@ import { euTideFollow } from './eu-tide.js';
 import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
 import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
-import { SearchSession, paddedArea, inArea } from './area.js';
+import { SearchSession, aroundArea, inArea, ENOUGH } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, TIERS, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, CLOSED_DIM, CLOSED_LABEL, mapPriority, pickTap, geoFromLabel, GEO_LAYERS, fadedInCity, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom, meSize } from './markers.js';
 import { Chips, renderChips, renderRow, renderPlaceCard, renderLegend, renderLayersSheet, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
@@ -1236,12 +1236,12 @@ function currentBounds() {
 function currentView() { return { bounds: currentBounds(), zoom: app.map.getZoom() }; }
 
 /** The area the list answers for: the one searched; before any search, around the view (area.js). */
-function searchBounds() { return app.session.area || paddedArea(currentBounds()); }
+function searchBounds() { return app.session.area || aroundArea(currentBounds()); }
 
 /**
  * AN EXPLICIT SEARCH where the map is now — the only thing that sets (or moves) the area
- * the results come from. 'around' is the ordinary, generous search: the view and a margin
- * beyond it. 'rigid' is "Search this area": the view exactly. Returns false when the map is
+ * the results come from. 'around' is the ordinary, generous search: round, the view and a margin
+ * beyond it, and further where that finds too little (reachFurther). 'rigid' is "Search this area": the view exactly. Returns false when the map is
  * too far out to search.
  */
 function searchHere(mode = 'around') {
@@ -1267,12 +1267,12 @@ function searchHere(mode = 'around') {
  * "Search this area" is on show only while there IS a search (words typed) and the map stands away
  * from where it was made. With nothing searched the list simply follows the map (followHere).
  */
-function syncOffer() {
+function syncOffer(self = false) {
   const b = $('#search-area'), q = !!app.state.query.trim();
   // Nothing searched and the list followed the map onto ground this device does not hold: the
   // one way to bring its cuisines and hours is a tap, never the pan itself (docs/LIVE_DATA.md).
   // ONE label for the one act (2026-11-22; it was “Load places here” without words): look for places where the map is now.
-  b.hidden = !((q ? app.session.offer : app.areaDeviceOnly) && app.map.getZoom() >= MIN_ZOOM_FOR_PLACES);
+  b.hidden = !((q ? (self ? app.session.offer : app.session.offerNow) : app.areaDeviceOnly) && app.map.getZoom() >= MIN_ZOOM_FOR_PLACES);
 }
 
 /**
@@ -1331,7 +1331,24 @@ function onMoveEnd() {
   // be; the app bringing a place or a route into view is not looking elsewhere).
   const self = app.selfMove; app.selfMove = false;
   if (!app.state.query.trim() && app.session.offer && !self) { followHere(); return; }
-  syncOffer();
+  syncOffer(self); // a person's own zoom or pan offers it at once; the app bringing a place into view, only once it is far
+}
+
+/**
+ * TOO FEW GOOD ANSWERS AROUND HERE: the search reaches further by itself, once, within reason
+ * (area.js WIDEN; Jim, 2026-12-17). Good = it is or says what was searched, with the filters on; for food, fewer than three, beyond food, none.
+ * `ask` = this came of an explicit search, so ground the device lacks may be asked for — one more
+ * request, after the first has ended; typing only looks at what the device holds.
+ */
+function reachFurther(ask) {
+  if (!app.state.query.trim() || !app.areaSettled || app.liveInFlight || app.askPending || app.session.mode !== 'around') return;
+  // Food: a few to choose between. A pharmacy, a station, a cash machine: one near is what was wanted.
+  const enough = generalNeed(false)?.kinds?.size ? 1 : ENOUGH;
+  if (app.results.filter((r) => r.tier === TIER.ANSWER).length >= enough || app.goto?.length) return;
+  if (!app.session.widen()) return;
+  app.areaSettled = false;
+  runSearch();
+  loadView({ deviceOnly: !ask });
 }
 
 /** Baked places say their age only once it matters (the date is always in Settings). */
@@ -1344,6 +1361,7 @@ function bakedNote(baked) {
 /** Load the places of the searched area (never of wherever the map has wandered since). */
 async function loadView({ deviceOnly = false } = {}) {
   app.loadCtrl?.abort();
+  app.askPending = false;
   if (!app.session.area) return;
   const bounds = app.session.area;
   const c = { lat: (bounds.north + bounds.south) / 2, lng: (bounds.east + bounds.west) / 2 };
@@ -1381,6 +1399,7 @@ async function loadView({ deviceOnly = false } = {}) {
     runSearch();
     app.pendingPlace = null; // everything for this view is here: a place from the URL that is not among it is gone
     scheduleGoogle();
+    reachFurther(!deviceOnly);
   } catch (e) {
     if (token === app.loadToken || e?.name === 'AbortError') app.liveInFlight = false;
     if (token !== app.loadToken || e?.name === 'AbortError') return;
@@ -1447,7 +1466,7 @@ function setQuery(text, { push }) {
   // last one — or when the list only followed the map there, from what the device held —
   // otherwise it asks the same area a new question. Words taken away: the list follows the map again.
   if (!text.trim()) { if (!(app.session.offer && followHere())) runSearch(); syncOffer(); }
-  else if (!((app.session.offer || !app.session.area || app.areaDeviceOnly) && searchHere('around'))) { runSearch(); quietGeneral(); }
+  else if (!((app.session.offer || !app.session.area || app.areaDeviceOnly) && searchHere('around'))) { app.session.narrow(); runSearch(); quietGeneral().then(() => { if (text === app.state.query) reachFurther(false); }); }
   $('#list-wrap').scrollTop = 0;
   scheduleGoogle();
 }
@@ -1547,7 +1566,8 @@ function explicitSearch() {
 
 function explicitSearchNow() {
   if (!app.session.area || app.areaDeviceOnly) { searchHere('around'); return; }
-  if (generalNeed(true)) { clearTimeout(app.loadTimer); app.loadTimer = setTimeout(loadView, LOAD_QUIET_MS); }
+  if (generalNeed(true)) { clearTimeout(app.loadTimer); app.askPending = true; app.loadTimer = setTimeout(loadView, LOAD_QUIET_MS); }
+  else reachFurther(true);
   lookupStreets();
 }
 
@@ -2999,7 +3019,7 @@ function renderList() {
   document.querySelector('[data-sort="google"]').hidden = !(app.googleRanks.size && app.googleKey === googleKey());
   syncOrderWords();
   const total = app.results.length;
-  $('#count').textContent = total ? `${app.state.query ? `${answers} answer${answers === 1 ? '' : 's'}` : `${total} place${total === 1 ? '' : 's'}`}${app.session.mode === 'rigid' ? ' in this view' : ''}` : '';
+  $('#count').textContent = total ? `${app.state.query ? `${answers} answer${answers === 1 ? '' : 's'}` : `${total} place${total === 1 ? '' : 's'}`}${app.session.mode === 'rigid' ? ' in this view' : app.session.wide && app.session.near ? ` within ${(app.session.area.round.m / 1000).toFixed(1)} km` : ''}` : '';
   if (!total) {
     empty.hidden = false;
     // (What was being typed into “Where to?” survives a redraw of these words.)
@@ -3407,7 +3427,7 @@ function toggleLegend() {
   const sort = app.state.sort === 'google' && !app.state.query ? 'evidence' : app.state.sort;
   const minutes = app.originUsed && app.results.length ? minutesLegend({ mode: travelMode(), ...app.travel.stats(app.results), originName: app.originName }) : '';
   const general = app.parsed.chips.some((c) => c.general), likely = app.results.filter((r) => r.likely).length;
-  const lines = legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general, likely });
+  const lines = legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, reachM: app.session.area?.round?.m, wide: !!(app.session.wide && app.session.near), fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general, likely });
   if (app.saved.length) lines.push(['Stars', 'Your saved places (“Saved” under the search box lists them).']);
   renderLegend(box, lines, { onClose: closeLegend, cats: app.state.query ? null : CATEGORIES, key: legendKey({ hasQuery: !!app.state.query, general, likely }) });
   box.hidden = false;

@@ -3,7 +3,7 @@
 // never drift from the drawing.
 
 import { SHOP_KINDS } from './kinds.js';
-import { AREA_PAD, MIN_HALF_SPAN_M } from './area.js';
+import { MIN_REACH_M, ENOUGH } from './area.js';
 
 /**
  * ZOOM IS A DIMENSION (Jim, 2026-11-22; docs/ZOOM.md). What the map is FOR changes with how far
@@ -232,7 +232,7 @@ const SORT_RULE = {
  */
 const SHRINK = ` Zoomed out, and where places crowd together, every dot is drawn smaller (down to ${Math.round(DOT_SCALE.far * (1 - DOT_SCALE.crowdShrink) * 100)}%) so they do not cover each other; from zoom ${DOT_SCALE.fullZoom} they are full size. The finger’s target does not shrink with them.`;
 
-export function legendLines({ hasQuery, sort, mode, fromMe, minutes = '', fromName = '', general = false, likely = 0 }) {
+export function legendLines({ hasQuery, sort, mode, reachM = 0, wide = false, fromMe, minutes = '', fromName = '', general = false, likely = 0 }) {
   const pct = Math.round(DOT.dim.opacity * 100);
   const lpct = Math.round(DOT.likely.opacity * 100);
   const lines = [];
@@ -261,6 +261,6 @@ export function legendLines({ hasQuery, sort, mode, fromMe, minutes = '', fromNa
   if (minutes) lines.push(['Minutes', minutes]);
   if (mode) lines.push(['Area', mode === 'rigid'
     ? 'Searched: exactly what the map showed when you tapped “Search this area”.'
-    : `Searched: the map as it stood, plus ${Math.round(AREA_PAD * 100)}% beyond each edge and at least ${(MIN_HALF_SPAN_M / 1000).toFixed(1)} km each way. Moving the map does not change the results.`]);
+    : `Searched: all around the middle of the map as it stood${reachM ? `, ${(reachM / 1000).toFixed(1)} km each way` : ''} — the whole picture and a little beyond it, at least ${(MIN_REACH_M / 1000).toFixed(1)} km.${wide ? ` It found ${general ? 'none' : `fewer than ${ENOUGH} good answers`} close by, so it looked further out once.` : ''} Moving the map does not change the results; “Search this area” looks at exactly what it shows.`]);
   return lines;
 }

@@ -311,7 +311,7 @@ Nothing above changes; this is what was added to the live path.
 | In any language | the SAME request: "pharmacy", "Apotheke", "farmacia", "薬局" all become `amenity=pharmacy` on the device — the language typed never reaches the server (`tests/languages.test.js`, all 26 languages). Only a name search sends words, as typed |
 | Never | "everything": no query asks for all tags of an area |
 | When | only on an explicit search: Enter, a kind chip, "Search this area", the location button, the status line's **Search**. **Typing sends nothing** — the status says "Not on this device yet — a search asks OpenStreetMap once." |
-| How many | still **one** request per explicit search: new ground and a kind together are one query holding both parts |
+| How many | still **one** request per explicit search: new ground and a kind together are one query holding both parts. One more, at most, once the first has ended, when it found too few answers and the search reaches further (`reachFurther` in main.js, docs/DECISIONS.md 2026-12-17): only the ring it newly covers is asked |
 | Kept | per kind and tile (`g/<kind>/<tile>` in the tile store), a week, empty tiles included; a name search's answer with the box it covered. The same kind or name again in the same ground asks nothing. "Save this area for offline" keeps the kinds searched there too |
 | Declared cost, fail-over, set-asides | unchanged — the same `LIVE`, the same `OverpassClient.run` |
 | In a baked region | nothing is sent: the layer's `places/` bundles answer |

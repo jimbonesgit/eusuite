@@ -44,7 +44,8 @@
       ov.fetch = async (url, init) => {
         if (String(url).includes('nominatim')) throw new Error('the country is found on this device: no name server is asked for it');
         const a = A.session.area; // the places are put inside the searched area, so all of them list
-        return answer(200, { elements: placesFor(a.south, a.west, a.north, a.east) });
+        const k = 0.16, dLat = (a.north - a.south) * k, dLon = (a.east - a.west) * k; // its round middle, not its box's corners
+        return answer(200, { elements: placesFor(a.south + dLat, a.west + dLon, a.north - dLat, a.east - dLon) });
       };
       A.map.querySourceFeatures = () => [];
       // … and so are the routing and transit servers: every request they would get lands in `asked`.

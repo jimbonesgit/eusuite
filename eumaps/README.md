@@ -77,9 +77,10 @@ been exercised against the live API yet.
   whom** (`docs/ROUTING.md`). A long press on the map marks any spot;
   "Minutes from here" measures the list from a hotel or a meeting point.
 - **A search stays put.** Results are computed once per explicit search (a
-  query, a chip, "Search this area", the location button) over the view plus
-  a margin; moving, zooming or resizing the map never changes them — it only
-  offers **Search this area**, which is strict (`web/src/area.js`).
+  query, a chip, "Search this area", the location button) over a round area
+  holding the view and a margin, reaching further once when it finds too little;
+  moving, zooming or resizing the map never changes them — it only offers
+  **Search this area**, which is strict (`web/src/area.js`).
 - **Not only food.** Food is what eumaps is for and what leads every screen;
   beside it, it is a map that finds places. Kinds: `pharmacy`, `Apotheke`,
   `cash machine`, `Bahnhof`, `museum`, `bike shop`, `playground`, `hotel` —
@@ -166,8 +167,10 @@ and what the dots mean — a key of every kind of dot, then size, opacity,
 colour and order (`web/src/markers.js` — the legend and the drawing read the
 same numbers). The list is **Recommended** (what you searched, then open now,
 then nearest — said in a few words under its header) or **Nearest**
-(docs/DECISIONS.md 2026-11-21). The list covers the view plus 35%
-beyond each edge, and at least 2.5 km each way.
+(docs/DECISIONS.md 2026-11-21). The list covers a round area around
+the middle of the view: the whole picture and 15% beyond its corners, at least 2.5 km.
+With fewer than three good answers (none, beyond food) it reaches 1.8 times further,
+once, up to 15 km.
 
 ### Tests
 

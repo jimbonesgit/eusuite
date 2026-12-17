@@ -100,8 +100,11 @@ export function tilesForBounds(b, z = TILE_ZOOM) {
   const x0 = lonToX(b.west, z), x1 = lonToX(b.east, z);
   const y0 = latToY(b.north, z), y1 = latToY(b.south, z);
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  // A round area (area.js) needs no tile that lies wholly in a corner outside it.
+  const rx = b.round ? ((b.round.lon + 180) / 360) * 2 ** z : 0, ry = b.round ? ((b.round.lat < 85 ? 1 - Math.asinh(Math.tan((b.round.lat * Math.PI) / 180)) / Math.PI : 0) / 2) * 2 ** z : 0, rr = b.round ? ((b.east - b.west) / 720) * 2 ** z : 0;
+  const touches = (x, y) => Math.hypot(Math.max(x - rx, 0, rx - x - 1), Math.max(y - ry, 0, ry - y - 1)) <= rr * 1.02;
   const out = [];
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push({ x, y, z, key: tileKey(x, y, z), d: (x - cx) ** 2 + (y - cy) ** 2 });
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (!b.round || touches(x, y)) out.push({ x, y, z, key: tileKey(x, y, z), d: (x - cx) ** 2 + (y - cy) ** 2 });
   out.sort((a, b2) => a.d - b2.d);
   return out;
 }

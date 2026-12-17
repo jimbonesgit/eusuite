@@ -8,7 +8,7 @@ import { placeFromOsm, distanceM, kindsCompatible, mapsHandoff, googleMapsUrl, g
 import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER, nameTyped, openRank } from '../web/src/search.js';
 import { encodeState, parseState } from '../web/src/state.js';
 import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend } from '../web/src/ui.js';
-import { SearchSession, paddedArea, rigidArea, movedAway, inArea, MIN_HALF_SPAN_M, AREA_PAD } from '../web/src/area.js';
+import { SearchSession, aroundArea, rigidArea, movedAway, inArea, MIN_REACH_M, MAX_REACH_M, WIDEN } from '../web/src/area.js';
 import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, crowding, scaledByZoom, DOT_SCALE, LIT, TIERS, tierOf, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, mapPriority, pickTap, TAP_PENALTY, geoFromLabel, fadedInCity } from '../web/src/markers.js';
 import { nameSimilarity } from '../web/src/google.js';
 import { tilesForBounds, buildFoodQuery, tileBounds, OverpassClient, LiveError, LIVE, tileRects, planRequest, rectBounds, liveMessage, retryAfterSeconds, cleanEndpoints, waitWords, tileKey, lonToX, latToY } from '../web/src/overpass.js';
@@ -516,14 +516,25 @@ async function main() {
   {
     // A phone's view of central Leipzig at street zoom: about 400 m × 340 m.
     const view = { bounds: { south: 51.3385, north: 51.3415, west: 12.3720, east: 12.3780 }, zoom: 15.5 };
-    const pad = paddedArea(view.bounds);
+    const pad = aroundArea(view.bounds);
     ok(pad.south < view.bounds.south && pad.north > view.bounds.north && pad.west < view.bounds.west && pad.east > view.bounds.east, 'the ordinary search reaches beyond every edge of the view');
     const halfM = ((pad.north - pad.south) / 2) * 111320;
-    ok(Math.abs(halfM - MIN_HALF_SPAN_M) < 5, `at street zoom it reaches ${Math.round(halfM)} m each way (the ${MIN_HALF_SPAN_M} m floor)`);
-    // A city-wide view: the margin is a share of the view itself.
+    ok(Math.abs(halfM - MIN_REACH_M) < 5, `at street zoom it reaches ${Math.round(halfM)} m each way (the ${MIN_REACH_M} m floor)`);
+    // A city-wide view: round, the whole picture in it.
     const wide = { south: 51.25, north: 51.43, west: 12.20, east: 12.55 };
-    const wp = paddedArea(wide);
-    ok(Math.abs((wp.north - wp.south) - (wide.north - wide.south) * (1 + 2 * AREA_PAD)) < 1e-9 && Math.abs((wp.east - wp.west) - (wide.east - wide.west) * (1 + 2 * AREA_PAD)) < 1e-9, `a wide view is widened by ${AREA_PAD * 100}% beyond each edge`);
+    const wp = aroundArea(wide);
+    ok([[wide.north, wide.east], [wide.south, wide.west], [wide.north, wide.west]].every(([a, o]) => inArea(wp, a, o)), 'every corner of a wide view is in it');
+    ok(!inArea(wp, wp.north - 0.001, wp.east - 0.001), 'and it is round: the corner of its box is not');
+    const tilesR = tilesForBounds(wp), tilesB = tilesForBounds({ south: wp.south, north: wp.north, west: wp.west, east: wp.east });
+    ok(tilesR.length < tilesB.length && tilesR.length > tilesB.length * 0.7, `its corners are not loaded: ${tilesR.length} tiles of ${tilesB.length}`);
+    {
+      const f = new SearchSession(); f.searchAt(view); const near = f.area;
+      ok(f.widen() && Math.abs(f.area.round.m - near.round.m * WIDEN) < 1 && !f.widen(), 'too few good answers: it reaches further, once');
+      f.narrow(); ok(f.area === near && f.widen(), 'other words start from what is near again, and may reach further too');
+      f.searchAt({ bounds: wide, zoom: 10 }); ok(!f.widen() && f.area.round.m > MAX_REACH_M / 1.8, 'a view already wide is not widened');
+      f.searchAt(view, 'rigid'); ok(!f.widen(), '“Search this area” never is');
+      f.searchAt(view); f.viewChanged({ ...view, zoom: 15.7 }); ok(f.offerNow && !f.offer, 'a small zoom offers “Search this area” at once, though the map has not gone elsewhere');
+    }
     eq(rigidArea(view.bounds), { south: 51.3385, west: 12.3720, north: 51.3415, east: 12.3780 }, '“Search this area” is the view exactly');
     ok(inArea(pad, 51.36, 12.375) && !inArea(view.bounds, 51.36, 12.375), 'a place two kilometres north: in the generous area, outside the strict one');
   }
@@ -677,7 +688,7 @@ async function main() {
     ok(withQ.Size.includes(`${TOP_N} results`) && withQ.Size.includes(`${DOT.top.radius} px`) && withQ.Size.includes(`${DOT.dim.radius} px`), `the legend states the size rule with the code's numbers: ${withQ.Size}`);
     ok(withQ.Opacity.includes(`first ${TOP_N}`) && withQ.Opacity.includes(`${DOT.dim.opacity * 100}%`), `and the opacity rule: ${withQ.Opacity}`);
     ok(withQ.Names.includes(String(LABEL_TOP_N)) && withQ.Names.includes(`zoom ${LABEL_ALL_ZOOM}`), 'and when names show');
-    ok(/Recommended/.test(withQ.Order) && /open now first/.test(withQ.Order) && /35%/.test(withQ.Area) && /2\.5 km/.test(withQ.Area), 'and the order and the area searched');
+    ok(/Recommended/.test(withQ.Order) && /open now first/.test(withQ.Order) && /all around/.test(withQ.Area) && /2\.5 km/.test(withQ.Area), 'and the order and the area searched');
     const noQ = Object.fromEntries(legendLines({ hasQuery: false, sort: 'nearest', mode: 'rigid', fromMe: true }));
     ok(noQ.Size.includes(`${DOT.plain.radius} px`) && noQ.Size.includes(`${DOT.shop.radius} px`) && /open now/.test(noQ.Opacity) && /kind of place/.test(noQ.Colour) && /from you/.test(noQ.Order) && /exactly what the map showed/.test(noQ.Area), 'without a search it says what applies then');
     ok(/Nearest/.test(Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' })).Order) && !('Area' in Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' }))), 'Nearest is named when chosen; no area line before any search');

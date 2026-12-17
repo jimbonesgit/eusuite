@@ -1424,3 +1424,19 @@ stars quieter and smaller far out stay.
 - **Strings**: the sheet's 27 strings go through `Knowledge.t` (`words/<lang>.json` › `ui`, English where a
   language has none): English, German, French and Japanese are written; the other 22 languages show English.
 
+
+## 2026-12-17 — a search reaches further when it finds too little; "Search this area" at once
+
+Jim: "eumaps search should expand radius if no good hits in its smart feature slighly, within reason, rectangles arent a
+natural shape so dont force it to be precise, but a search of reasonable balance, then as users zoom in or out it
+immediately offers search this area which does do direcly exactly in the rectangle."
+
+- **Round.** The ordinary search is a circle around the middle of the view (`area.js aroundArea`): the whole picture and
+  15% beyond its corners, at least 2.5 km. The box around it is what is loaded, less the tiles wholly in its corners.
+- **Further, once.** Fewer than three answers (tier ANSWER, the filters on) for food, or none for a kind beyond food: the
+  circle grows 1.8 times, up to 15 km (`SearchSession.widen`, `reachFurther`). While typing only what the device holds
+  is looked at; after an explicit search, one more request for the new ring, after the first ended. The count says
+  "within 4.5 km"; the legend says why. Other words over the same ground start from the near circle again.
+- **"Search this area" at once.** With words on the list, any zoom of a tenth of a level or a pan of 8% of the view a
+  person makes offers it (`OFFER_ZOOM`, `OFFER_SHARE`); the app bringing a place into view still needs the old, larger
+  move. It is the view exactly and never reaches further. With nothing typed the list still follows the map as before.

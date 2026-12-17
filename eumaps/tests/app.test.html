@@ -277,6 +277,27 @@
         ok(A.session.mode === 'around' && A.session.searches === stable.searches + 2, 'typing a search after moving the map searches around the new view');
         q0.value = 'late night pizza'; q0.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(700);
         ok(A.session.searches === stable.searches + 2, 'typing again without moving the map asks the same area');
+        // Too few good answers around here: it reaches further by itself, once — and never for "Search this area".
+        {
+          const was = ov.loadBounds, asks = [], at = A.map.getCenter();
+          const far = [0.004, 0.031, 0.033, 0.035, -0.032].map((dLat, i) => ({ type: 'node', id: 990001 + i, lat: at.lat + dLat, lon: at.lng, tags: { amenity: 'restaurant', cuisine: 'georgian', name: `Suliko ${i}` } }));
+          ov.loadBounds = async (b, o = {}) => { asks.push([!!o.deviceOnly, (b.north - b.south) * 55660]); const got = far.filter((e) => e.lat < b.north && e.lat > b.south); o.onPartial?.({ elements: got, pending: 0, oldest: null }); return { elements: got, tiles: 4, truncated: false, missing: 0, fromCache: 0, fetched: 4, oldest: null }; };
+          const georgian = () => A.results.filter((r) => /^Suliko/.test(r.place.name)).length;
+          A.map.jumpTo({ center: [at.lng + 0.02, at.lat] }); await sleep(200); A.map.jumpTo({ center: [at.lng + 0.0001, at.lat] }); await sleep(200);
+          A.state.query = ''; w.__eumaps.searchHere('around'); await sleep(400); asks.length = 0;
+          q0.value = 'georgian'; q0.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(900);
+          ok(asks.length === 1 && asks[0][0] && Math.abs(asks[0][1] - 4500) < 60, `typing: it reaches further over what the device holds, and asks no server (${JSON.stringify(asks)})`);
+          ok(georgian() === 5 && A.session.wide && /within 4\.5 km$/.test(d.querySelector('#count').textContent), `one near and four further out, and the count says how far (“${d.querySelector('#count').textContent}”)`);
+          asks.length = 0; w.__eumaps.searchHere('around'); await sleep(900);
+          ok(asks.length === 2 && !asks[0][0] && !asks[1][0] && asks[0][1] < asks[1][1], `an explicit search: what is near, then once further (${JSON.stringify(asks)})`);
+          A.map.jumpTo({ zoom: A.map.getZoom() + 0.2 }); await sleep(250);
+          ok(!d.querySelector('#search-area').hidden, 'a small zoom offers “Search this area” at once');
+          asks.length = 0; d.querySelector('#search-area').click(); await sleep(700);
+          ok(asks.length === 1 && A.session.mode === 'rigid' && !A.session.wide && georgian() < 5, 'which is the view exactly, however little is in it');
+          ov.loadBounds = was;
+          A.map.jumpTo({ center: [c0.lng, c0.lat], zoom: 15.5 }); await sleep(250);
+          q0.value = 'late night pizza'; q0.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(700); w.__eumaps.searchHere('around'); await sleep(500);
+        }
       }
       // ── filter and sort live in the list's own header ────────────────────
       const head = d.querySelector('#list-head');
