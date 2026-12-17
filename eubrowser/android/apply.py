@@ -525,6 +525,31 @@ def main(src):
         pic.alpha_composite(hint, (round(66 * k), (H - round(8 * k) - hint.size[1]) // 2 + round(2 * k)))
         overlay(f"drawable-{d}", "fenix_search_widget.webp", pic)
     print("  · wordmark (home, About), search-widget preview")
+    # A SITE TRANSLATED ONCE STAYS TRANSLATED (Jim, 2026-12-17). Two files of ours beside Firefox's translation
+    # screens, and one line that lets them hear what the tabs do. The rules and their test: layer/translate,
+    # tests/translate_site_test.sh; the desktop's are desktop/layer/menu/EubrowserTranslateSites.sys.mjs.
+    into = os.path.join(app, "src/main/java/org/mozilla/fenix/translations")
+    for name in ("EubrowserTranslateCore.kt", "EubrowserTranslateSites.kt"):
+        shutil.copyfile(os.path.join(here, "layer", "translate", name), os.path.join(into, name))
+    core = "src/main/java/org/mozilla/fenix/components/Core.kt"
+    edit(core, "a site stays translated (import)", "import org.mozilla.fenix.translations.TranslationsEnabledSettings\n",
+         "import org.mozilla.fenix.translations.EubrowserTranslateSites\nimport org.mozilla.fenix.translations.TranslationsEnabledSettings\n")
+    edit(core, "a site stays translated", "                AboutHomeMiddleware(homepageTitle", "                EubrowserTranslateSites(context),\n                AboutHomeMiddleware(homepageTitle")
+    # The sheet knows what language you read: "to" is the app's own where Firefox leaves it at "Choose a language"
+    # (a page it could not tell, or took to be in your language already); "from" is then left open to choose.
+    sheet = "src/main/java/org/mozilla/fenix/translations/TranslationsDialogBinding.kt"
+    edit(sheet, "the sheet's to",
+         "sessionTranslationsState.translationEngineState?.initialToLanguage(translateToLanguages)\n",
+         "sessionTranslationsState.translationEngineState?.let { it.initialToLanguage(translateToLanguages) ?: reading }\n")
+    edit(sheet, "the sheet's from",
+         """                val fromSelected =
+                    sessionTranslationsState.translationEngineState?.initialFromLanguage(translateFromLanguages)
+""",
+         """                val reading = translateToLanguages?.find { sameLanguage(it.code, Locale.getDefault().toLanguageTag()) }
+                val fromSelected =
+                    sessionTranslationsState.translationEngineState?.initialFromLanguage(translateFromLanguages)
+                        ?.takeUnless { !sessionTranslationsState.isTranslated && sameLanguage(it.code, reading?.code) }
+""")
     print("eubrowser layer laid over", os.path.relpath(app))
 
 if __name__ == "__main__":
