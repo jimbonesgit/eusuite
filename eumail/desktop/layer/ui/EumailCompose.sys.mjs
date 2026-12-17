@@ -309,17 +309,7 @@ class Pane {
       if (ev.repeat) return;
       this.format(cmd);
     });
-    // files dropped onto the pane are attached
-    root.addEventListener("dragover", ev => { if (ev.dataTransfer && ev.dataTransfer.types.includes("application/x-moz-file")) ev.preventDefault(); });
-    root.addEventListener("drop", ev => {
-      const dt = ev.dataTransfer;
-      if (!dt || !dt.types.includes("application/x-moz-file")) return;
-      ev.preventDefault();
-      for (let i = 0; i < dt.mozItemCount; i++) {
-        const f = dt.mozGetDataAt("application/x-moz-file", i);
-        if (f instanceof Ci.nsIFile) this.addFile(f);
-      }
-    });
+    this.takesDrops();
     for (const input of [this.toIn, this.ccIn, this.bccIn]) suggest(this, input);
     caretKeys(this.editor);
     cleanPaste(this);
@@ -424,8 +414,10 @@ class Pane {
       if (c.html) this.setHtml(c.html); else this.setText(c.text);
       for (const a of c.attachments) this.attachments.push(a);
       this.drawFiles();
+      this.lacks(c.missing);
       if (kind == "draft") {
-        this.draft = { id: hdr.messageId, folder: hdr.folder.URI, key: hdr.messageKey };
+        // (a draft some of whose files could not be read is kept: what is written goes into a new one)
+        if (!c.missing.length) this.draft = { id: hdr.messageId, folder: hdr.folder.URI, key: hdr.messageKey };
         const s = (await readSchedule()).find(x => x.id == hdr.messageId);
         if (s) {
           await cancelSchedule(s.id);
@@ -461,8 +453,10 @@ class Pane {
       this.setText("");
       this.signature(identity && identity.sigOnForward === false);
       this.appendHtml(forwardHeader(hdr) + body);
-      for (const a of await attachmentsOf(hdr)) this.attachments.push(a);
+      const got = await attachmentsOf(hdr);
+      this.attachments.push(...got.files);
       this.drawFiles();
+      this.lacks(got.missing);
       this.focus(this.toIn);
     } else if (kind == "forward-attached") {
       this.subjectIn.value = forwardSubject(hdr);
@@ -610,13 +604,64 @@ class Pane {
     });
   }
 
+  // ── dropped onto the pane ──
+  /** Files from any program, attachments of another mail, whole mails from the list: attached, wherever on the pane
+   *  they are let go (asked many times; Jim, 2026-12-17: "nothing receives attachment drop"). Until then nothing
+   *  ever was: [types] calls a file "Files" and never "application/x-moz-file", which only [mozTypesAt] names.
+   *  Text and links keep to the field they are dropped on. Real drags: tests/drop_test.sh. */
+  takesDrops() {
+    const root = this.root;
+    const hint = on => root.classList.toggle("ec-dropping", on);
+    root.addEventListener("dragover", ev => {
+      if (!attachable(ev.dataTransfer)) return;
+      ev.preventDefault(); ev.stopPropagation();
+      ev.dataTransfer.dropEffect = "copy";   // never "move": the file stays where it was
+      hint(true);
+    }, true);
+    root.addEventListener("dragleave", ev => { if (!ev.relatedTarget || !root.contains(ev.relatedTarget)) hint(false); }, true);
+    root.addEventListener("drop", ev => {
+      hint(false);
+      const dt = ev.dataTransfer;
+      if (!attachable(dt)) return;
+      ev.preventDefault(); ev.stopPropagation();
+      if (this.minimised) this.minimise(false);
+      this.takeDrop(carried(dt)).catch(e => H.report("drop", e));
+    }, true);
+  }
+
+  /** Says which files of the mail this one started from are not here. */
+  lacks(names) {
+    if (names.length) this.note("Could not read, so not attached: " + names.join(", ") + ".", "error");
+  }
+
+  async takeDrop(things) {
+    const refused = [];
+    if (this.dropNote) this.note("");   // what was said of the last drop
+    this.dropNote = false;
+    for (const t of things) {
+      try {
+        if (t.file) { if (!this.addFile(t.file)) refused.push(t.file.leafName); continue; }
+        if (t.mail) {
+          const { MailServices } = lazy();
+          this.attachments.push(await wholeMessage(MailServices.messageServiceFromURI(t.mail).messageURIToMsgHdr(t.mail)));
+        } else this.attachments.push(await asFile(t.url, t.name, t.type));
+        this.drawFiles(); this.changed();
+      } catch (e) { H.report("drop", e); refused.push(t.name || "a mail"); }
+    }
+    this.dropNote = !things.length || refused.length > 0;
+    if (!things.length) this.note("What was dropped could not be read as a file. Save it first, then drop it or use Attach.", "error");
+    else if (refused.length) this.note("Not attached: " + refused.join(", ") + ". To send a folder, make a zip of it first.", "error");
+  }
+
+  /** @returns whether it was attached (a folder, or a file that has gone, is not). */
   addFile(file) {
-    if (!file.exists() || file.isDirectory()) return;
+    if (!file.exists() || file.isDirectory()) return false;
     let type = "";
     try { type = Cc["@mozilla.org/mime;1"].getService(Ci.nsIMIMEService).getTypeFromFile(file); } catch (e) {}
     this.attachments.push({ name: file.leafName, url: Services.io.newFileURI(file).spec, type, size: file.fileSize, file });
     this.drawFiles();
     this.changed();
+    return true;
   }
 
   drawFiles() {
@@ -840,6 +885,7 @@ class Pane {
     }
     for (const a of c.attachments) this.attachments.push(a);
     this.drawFiles();
+    this.lacks(c.missing);
     this.changed();
   }
 
@@ -1296,25 +1342,32 @@ async function tempFile(name) {
   return f;
 }
 
-function fetchBytes(url) {
-  const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+/** Everything a stream brings, as it comes. Read to its end and not "while there is more to read": a stream that has
+ *  ended answers that question with an error, so every file of a forwarded mail or reopened draft was lost (2026-12-17). */
+function allOf(start, what) {
   return new Promise((resolve, reject) => {
-    const channel = NetUtil.newChannel({ uri: url, loadUsingSystemPrincipal: true });
-    NetUtil.asyncFetch(channel, (stream, status) => {
-      if (!Components.isSuccessCode(status)) { reject(new Error("could not read " + url)); return; }
-      try {
+    const chunks = [];
+    start({
+      QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
+      onStartRequest() {},
+      onDataAvailable(request, stream, offset, count) {
         const bin = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
         bin.setInputStream(stream);
-        const chunks = [];
-        let n;
-        while ((n = stream.available()) > 0) chunks.push(new Uint8Array(bin.readByteArray(n)));
-        stream.close();
+        chunks.push(new Uint8Array(bin.readByteArray(count)));
+      },
+      onStopRequest(request, status) {
+        if (!Components.isSuccessCode(status)) { reject(new Error("could not read " + what + " (" + status.toString(16) + ")")); return; }
         const all = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
         let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
         resolve(all);
-      } catch (e) { reject(e); }
+      },
     });
   });
+}
+
+function fetchBytes(url) {
+  const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+  return allOf(listener => NetUtil.newChannel({ uri: url, loadUsingSystemPrincipal: true }).asyncOpen(listener), url);
 }
 
 async function asFile(url, name, type) {
@@ -1324,22 +1377,66 @@ async function asFile(url, name, type) {
   return { name, url: Services.io.newFileURI(f).spec, type: type || "", size: bytes.length, file: f };
 }
 
-async function attachmentsOf(hdr, m) {
-  try { m = m || await mimeOf(hdr); } catch (e) { return []; }
+const FILE = "application/x-moz-file", MAIL = "text/x-moz-message", PROMISE = "application/x-moz-file-promise";
+
+/** Whether a drag carries something to attach: files, whole mails, another mail's attachments. */
+function attachable(dt) {
+  if (!dt || !dt.mozItemCount) return false;
+  const types = [...dt.mozTypesAt(0)];
+  return types.includes(FILE) || types.includes(MAIL) || (types.includes(PROMISE) && types.includes("text/x-moz-url"));
+}
+
+/** What a drop carries, one entry a thing: {file} | {mail: its address} | {url, name, type} (an attachment). */
+function carried(dt) {
   const out = [];
-  for (const a of m.allUserAttachments || []) {
-    if (!a.url || a.isExternal) continue;
-    try { out.push(await asFile(a.url, a.name, a.contentType)); } catch (e) { H.report("attachment", e); }
+  for (let i = 0; i < dt.mozItemCount; i++) {
+    const types = [...dt.mozTypesAt(i)];
+    const get = t => { try { return types.includes(t) ? dt.mozGetDataAt(t, i) : null; } catch (e) { return null; } };
+    const f = get(FILE);
+    if (f instanceof Ci.nsIFile) { out.push({ file: f }); continue; }
+    const mail = get(MAIL);
+    if (mail) { out.push({ mail: String(mail) }); continue; }
+    // Thunderbird's attachment list: address, name, size, type, one to a line
+    const [url, name, , type] = String(get("text/x-moz-url") || "").split("\n");
+    if (url && types.includes(PROMISE)) out.push({ url, name: name || "attachment", type });
   }
   return out;
 }
 
+/** @returns {{files, missing}}: the mail's files, and the names of those that could not be read. */
+async function attachmentsOf(hdr, m) {
+  const files = [], missing = [];
+  try { m = m || await mimeOf(hdr); } catch (e) { H.report("attachments", e); return { files, missing: hdr.flags & Ci.nsMsgMessageFlags.Attachment ? ["its files"] : [] }; }
+  for (const a of m.allUserAttachments || []) {
+    if (!a.url || a.isExternal) { missing.push(a.name || "a file kept elsewhere"); continue; }
+    try { files.push(await asFile(a.url, a.name, a.contentType)); } catch (e) { H.report("attachment", e); missing.push(a.name || "a file"); }
+  }
+  return { files, missing };
+}
+
+/** A mail as it arrived, as an .eml file. Asked of the message service, as Thunderbird does itself. */
 async function wholeMessage(hdr) {
   const { MailServices } = lazy();
   const uri = hdr.folder.getUriForMsg(hdr);
-  const url = MailServices.messageServiceFromURI(uri).getUrlForUri(uri).spec;
+  const bytes = await allOf(listener => MailServices.messageServiceFromURI(uri).streamMessage(uri, listener, null, false, ""), uri);
+  if (!bytes.length) throw new Error("nothing came of " + uri);
   const name = (hdr.mime2DecodedSubject || "Forwarded message").replace(/[\/\\:*?"<>|]/g, "_").slice(0, 100) + ".eml";
-  return asFile(url, name, "message/rfc822");
+  const f = await tempFile(name);
+  const mail = asItArrived(bytes);
+  await IOUtils.write(f.path, mail);
+  return { name, url: Services.io.newFileURI(f).spec, type: "message/rfc822", size: mail.length, file: f };
+}
+
+/** Without the lines this computer's own mail folder added above the mail (read or not, tags, which account). */
+export function asItArrived(bytes) {
+  let text = "", at = 0;
+  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  const gap = text.search(/\r?\n\r?\n/), end = gap < 0 ? text.length : gap + 1;
+  const head = text.slice(0, end).replace(/^From [^\n]*\n/, "").replace(/^(X-Mozilla-(Status2?|Keys)|X-Account-Key|X-UIDL):[^\n]*\n(?:[ \t][^\n]*\n)*/gim, "");
+  const out = new Uint8Array(head.length + text.length - end);
+  for (; at < head.length; at++) out[at] = head.charCodeAt(at);
+  out.set(bytes.subarray(end), at);
+  return out;
 }
 
 /** A saved mail (a draft, a scheduled mail) as a pane or a send wants it. */
@@ -1347,6 +1444,7 @@ export async function compositionFrom(hdr) {
   const m = await mimeOf(hdr);
   const h = name => { const v = m.headers && m.headers[name]; return Array.isArray(v) ? v.join(", ") : (v || ""); };
   const b = bodies(m);
+  const got = await attachmentsOf(hdr, m);
   return {
     to: h("to"), cc: h("cc"), bcc: h("bcc"),
     subject: hdr.mime2DecodedSubject ? (hdr.flags & Ci.nsMsgMessageFlags.HasRe ? "Re: " : "") + hdr.mime2DecodedSubject : h("subject"),
@@ -1354,7 +1452,7 @@ export async function compositionFrom(hdr) {
     identityKey: h("x-identity-key"),
     html: b.html != null ? b.html : null,
     text: b.text != null ? b.text : "",
-    attachments: await attachmentsOf(hdr, m),
+    attachments: got.files, missing: got.missing,
   };
 }
 
@@ -1765,6 +1863,7 @@ export async function sendDue(atStart = false) {
     }
     try {
       const c = await compositionFrom(hdr);
+      if (c.missing.length) throw new Error("could not read its " + (c.missing.length == 1 ? "file " : "files ") + c.missing.join(", "));   // never sent without them
       const { MailServices } = lazy();
       c.identity = MailServices.accounts.allIdentities.find(i => i.key == (c.identityKey || e.identity)) || MailServices.accounts.defaultAccount?.defaultIdentity;
       c.plain = c.html == null;

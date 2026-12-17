@@ -355,6 +355,12 @@ change is Jim's call).
   to eubrowser, they go to that window over the tab wire, below),
   attachments with their default; our "Open with" lists every program the
   system has for the kind, the default first, none first for being ours.
+- **Files in the composer** (Jim, 2026-12-17: "nothing receives attachment drop"). `DataTransfer.types` names a file
+  only "Files"; ask `mozTypesAt(i)` for `application/x-moz-file` (`attachable`, `carried`). Files of another mail and whole
+  mails are read by `allOf` (a stream listener): the old loop asked an ended stream for more and threw every time, so a
+  forward, a reopened draft and a scheduled mail went without their files, silently. Now a file that cannot be read is
+  named in the pane, such a draft is not replaced, and a scheduled mail is not sent without it.
+  `eumail/desktop/tests/drop_test.sh [pictures' folder]`: real drags on an invisible desktop, ~3 min.
 - **Tests:** `python3 eumail/desktop/tests/compose_test.py <unpacked thunderbird>` (the composer's keys, suggestions, From; ~1 min), `python3 eumail/desktop/tests/search_test.py <unpacked thunderbird>` (search ranking against Thunderbird's
   own, suggestions' speed, in-place opening and Back; ~3 min), `python3 eumail/desktop/tests/ui_test.py <unpacked
   thunderbird>` (the module's touches; three starts, the third lent to a stand-in host with Drafts and Sent on

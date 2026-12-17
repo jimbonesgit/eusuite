@@ -540,7 +540,9 @@ checked by `ui_test.py`. Not yet seen in a real window.
   written with, under every name their mails have given them, then the
   address books, Subject, the text (bold,
   italic, underline, lists, quote, link, remove formatting behind "Aa";
-  "Plain text only" in ⋯), attachments (Attach, or drop files on the pane),
+  "Plain text only" in ⋯), attachments (Attach, or drop files anywhere on the pane: from a file manager, eubrowser's Downloads,
+  another mail's file, a whole mail from the list; a drop did nothing until 2026-12-17, `tests/drop_test.sh` now
+  makes each with a real pointer),
   the identity's signature (under the text, above the quote; Thunderbird's
   signature settings), a reply's quote folded under the text behind "···"
   (Gmail's), a forward with the mail and its files, Ctrl+Enter to send,

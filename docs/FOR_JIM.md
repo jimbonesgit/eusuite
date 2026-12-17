@@ -30,6 +30,7 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eumail on the phone: sign in with Google | Waits for the Google registration (section 1, M3). An app password works meanwhile |
 | eumail: Gmail's other sending addresses brought in by themselves | Built on the desktop: the gear lists those your sent mail shows, one click adds one or all. Each address's signature is still by hand |
 | eumail: name suggestions (4 times) | Built on the desktop: every name an address has used finds it, the one in use first. Noreply senders come last. Phone: the people of your mails beside your contacts, built, not yet seen on a phone |
+| eumail: files dragged onto a mail (many times) | Built on the desktop, 2026-12-17: from GNOME Files, eufiles, eubrowser's Downloads, another mail. Comes with ./install-desktop.sh eumail, then close and reopen eumail |
 | eumail: an empty area you can arrange | Not done |
 | eutube: home as a grid with the people you follow | Built. Phone: one page of tiles you arrange. TV: the same parts as rows you choose (hold Home, "What Home shows"). Never seen on a TV |
 | eutube: phone and TV find each other with nothing to set up | Built for a TV with eutube: nothing to switch on. A TV with SmartTube itself still needs its own switch. Never tried on a real TV. Anyone on your Wi-Fi can then send a video to it, as with any TV |

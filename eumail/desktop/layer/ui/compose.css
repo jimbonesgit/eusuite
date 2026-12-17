@@ -33,6 +33,22 @@
 .eumail-compose[hidden] { display: none; }
 .eumail-compose.min { height: auto; width: 280px; }
 .eumail-compose.min .ec-body { display: none; }
+/* something that can be attached is held over the pane: the whole pane takes it, and says so */
+.eumail-compose.ec-dropping { position: relative; }
+.eumail-compose.ec-dropping::after {
+  content: "Drop to attach";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;          /* the fields under it stay what the pointer is over */
+  border: 2px dashed light-dark(#8A5500, #E09A2B);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--layout-background-0) 78%, transparent);
+  color: var(--layout-color-0);
+  font-size: 1.1em;
+}
 .eumail-compose.in-tab {
   width: auto;
   height: auto;
