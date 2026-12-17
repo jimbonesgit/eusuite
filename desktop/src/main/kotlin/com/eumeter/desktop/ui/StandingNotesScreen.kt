@@ -636,8 +636,13 @@ private fun StandingEditor(
     // wrong question); when it says the period has lapsed the editor starts
     // empty and the old text stays where it belongs, in versions below.
     val head: JSONObject? = versions.firstOrNull()
-    val headIsCurrent: Boolean = remember(head?.optString("uid"), metric.rowUid) {
+    // A boundary AFTER the newest version closes it, whatever the note's period says: a submit, and a reset another
+    // device wrote. Without this a submitted note with no period of its own came straight back into the editor it had
+    // just been cleared from, and looked as if it had never been submitted (Jim, 2026-12-17).
+    val headClosed: Boolean = head != null && boundaries.any { it > head.timestampMs }
+    val headIsCurrent: Boolean = remember(head?.optString("uid"), metric.rowUid, headClosed) {
         val newest = head ?: return@remember false
+        if (headClosed) return@remember false
         isEntryInCurrentPeriod(
             metricConfig = metric.strOrNull("config"),
             inputType = runCatching {
@@ -737,6 +742,7 @@ private fun StandingEditor(
     var picking by remember(metric.rowUid) { mutableStateOf<Picking?>(null) }
     var showSource by remember(metric.rowUid) { mutableStateOf(false) }
     var showSubmit by remember(metric.rowUid) { mutableStateOf(false) }
+    var submitSaid by remember(metric.rowUid) { mutableStateOf<String?>(null) }
     var showAddPage by remember(metric.rowUid) { mutableStateOf(false) }
     var showAddWindow by remember(metric.rowUid) { mutableStateOf(false) }
     var windowNote by remember(metric.rowUid) { mutableStateOf<String?>(null) }
@@ -892,9 +898,10 @@ private fun StandingEditor(
     // version DAG, and the DAG only changes when the record does. Unmemoised
     // it ran per keystroke — and since autosave appends a version every two
     // seconds, it got steadily slower the longer the sitting went on.
-    val analysis = remember(versions) {
+    val analysis = remember(versions, headClosed) {
         com.eumeter.app.domain.sync.VersionGraph.analyze(
-            versions.filter { it.strOrNull("uid") != null }.map { v ->
+            // (a closed period's forks are finished history: nothing to ask, nothing for the next entry to descend from)
+            (if (headClosed) emptyList() else versions).filter { it.strOrNull("uid") != null }.map { v ->
                 com.eumeter.app.domain.sync.VersionGraph.V(
                     uid = v.optString("uid"),
                     parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(v.strOrNull("basedOnUids")),
@@ -1414,6 +1421,18 @@ private fun StandingEditor(
             setDoc(mergedText)
             resolveWith(mergedText)
             mergedFlash = store.displayNameFor(fork.strOrNull("writerId"))
+        }
+        // SUBMITTED, AND SAID SO (Jim, 2026-12-17: "it feels like it never confirms to you it was submitted"): the
+        // note stands cleared, and this says where what was written went. A click on it opens the history.
+        LaunchedEffect(submitSaid) { if (submitSaid != null) { kotlinx.coroutines.delay(6_000); submitSaid = null } }
+        submitSaid?.let { said ->
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                com.eumeter.look.EuChip(
+                    text = said,
+                    onDismiss = { submitSaid = null },
+                    onText = { if (said == SUBMITTED) showHistory = true; submitSaid = null },
+                )
+            }
         }
         // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14), the phone's.
         mergedFlash?.let { who ->
@@ -2662,7 +2681,9 @@ private fun StandingEditor(
 
         if (showSubmit) {
             SubmitDialog(
-                onSubmit = {
+                onSubmit = submit@{
+                    showSubmit = false
+                    if (docNow().isBlank()) { submitSaid = "There is nothing written to submit yet"; return@submit }
                     Ops.submitStandingNote(
                         store, metric, docNow(),
                         // Same chain rule as every save — see saveWith.
@@ -2681,7 +2702,12 @@ private fun StandingEditor(
                     title = ""
                     periodTags = null
                     tagsDirty = false
-                    showSubmit = false
+                    mergedInUids.clear()
+                    mergeOffer = null
+                    userEdited = false
+                    emptiedOnPurpose = false
+                    submitSaid = SUBMITTED
+                    onSavedByHand()      // Settings > Notes: where Save also goes back, a submit does too
                 },
                 onDismiss = { showSubmit = false },
             )
@@ -2846,6 +2872,8 @@ private fun openNoteLink(
         }
     }
 }
+
+private const val SUBMITTED = "Submitted \u00B7 kept in History"
 
 @Composable
 private fun SubmitDialog(onSubmit: () -> Unit, onDismiss: () -> Unit) {

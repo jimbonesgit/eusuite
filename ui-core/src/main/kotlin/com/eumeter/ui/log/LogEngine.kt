@@ -459,14 +459,15 @@ private fun stepBack(start: Long, unit: GridPeriodUnit, steps: Int, dayOffsetMs:
     return cal.timeInMillis
 }
 
-private fun bucketLabel(start: Long, unit: GridPeriodUnit): String {
-    val pattern = when (unit) {
+/** How a column's period is written. One for a whole grid: making one for every cell was half the log's opening time. */
+private fun bucketLabels(unit: GridPeriodUnit): SimpleDateFormat = SimpleDateFormat(
+    when (unit) {
         GridPeriodUnit.DAY -> "MM/dd"
         GridPeriodUnit.WEEK -> "'w/c' MM/dd"
         GridPeriodUnit.MONTH -> "yyyy/MM"
-    }
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(start))
-}
+    },
+    Locale.getDefault(),
+)
 
 /**
  * The metrics × periods matrix.
@@ -499,6 +500,7 @@ fun buildGrid(
 
     val currentStart = bucketStart(now, gridUnit, dayOffsetMs, weekStartDay)
     val gridZone = java.util.TimeZone.getDefault()
+    val labels = bucketLabels(gridUnit)
     val rows = gridMetrics.map { metric ->
         // AN ENTRY IS IN THE PERIOD ITS OWN CLOCK SAYS, as on the data pages (recordedLocalShift) and in the
         // engine (wallClockMs): the columns are this device's days, and an entry is placed in them by the time
@@ -556,7 +558,7 @@ fun buildGrid(
                 display = display,
                 startMs = start,
                 endMs = end,
-                label = bucketLabel(start, gridUnit),
+                label = labels.format(Date(start)),
                 entries = inPeriod,
                 lit = lit,
                 carried = inPeriod.isEmpty() && display.isNotEmpty(),

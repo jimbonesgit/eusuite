@@ -1544,6 +1544,8 @@ fun HomeScreen(
                         delay(450)
                         neighboursReady = true
                     }
+                    val rowStridePx = with(LocalDensity.current) { 44.dp.toPx() }
+                    val screenPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }
                     HorizontalPager(
                         state                   = pagerState,
                         // Swiping between pages works in edit mode too: panel
@@ -1570,6 +1572,10 @@ fun HomeScreen(
                             onTogglePick            = { id -> editPicked = if (id in editPicked) editPicked - id else editPicked + id },
                             // (Jim, 2026-10-30: "tapping away in dead space when edit menu of
                             // small panel up should return to unselected edit mode, not leave").
+                            rowsInView              = {
+                                // (what stands above the grid, greeting or banner, only makes this generous)
+                                (scrollState.value / rowStridePx).toInt() - 6..((scrollState.value + screenPx) / rowStridePx).toInt() + 1
+                            },
                             onEditDeadSpace         = { if (editPicked.isNotEmpty()) editPicked = emptySet() else viewModel.exitEditMode() },
                             onPutPickedInto         = { target -> viewModel.mergePanelsInto(editPicked.toList(), target); editPicked = emptySet() },
                             allMetrics              = allMetrics,
@@ -3053,6 +3059,8 @@ private fun HomePanelGrid(
      *  only leaves edit mode when nothing was. */
     onEditDeadSpace         : () -> Unit = {},
     onPutPickedInto         : (drawerPanelId: Long) -> Unit = {},
+    /** The grid rows meeting the screen now, generously: they are built first (rememberArrivingRows). */
+    rowsInView              : () -> IntRange = { 0..Int.MAX_VALUE / 2 },
 ) {
     // THE PANEL'S OWN FACE IN EDIT MODE (Jim, 2026-10-30: "taking
     // standing view as it looks already and highlighting boundary for
@@ -3552,6 +3560,7 @@ private fun HomePanelGrid(
             }
             PanelGridLayout(
                 items     = items,
+                rowWindow = com.eumeter.ui.grid.rememberArrivingRows(panels.maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0, restAfterMs = 200, inView = rowsInView),
                 modifier  = Modifier.pointerInput(panelsLatest, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx) {
                     // Empty-space tap → create new panel. Runs on the Final pass so panels'
                     // own pointer handlers see every event first. We also hit-test against
@@ -6650,7 +6659,11 @@ private fun homeCabinetItems(
  */
 @Composable
 private fun HomeBackdrop(path: String, shown: Boolean = true) {
-    val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, path) {
+    // The picture read last is there at once: read from its file again at every return home, the page stood on black
+    // first and the picture came after (Jim, 2026-12-17: "going back home can be weirdly jumpy").
+    val key = remember(path) { val f = java.io.File(path); "$path|${f.length()}|${f.lastModified()}" }
+    val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(LastBackdrop.of(key), key) {
+        if (LastBackdrop.of(key) != null) { value = LastBackdrop.of(key); return@produceState }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -6661,7 +6674,7 @@ private fun HomeBackdrop(path: String, shown: Boolean = true) {
                     path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
                 )
             }.getOrNull()
-        }
+        }?.also { LastBackdrop.keep(key, it) }
     }
     if (!shown) return
     bitmap?.let { bmp ->
@@ -6673,6 +6686,13 @@ private fun HomeBackdrop(path: String, shown: Boolean = true) {
         )
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.45f)))
     }
+}
+
+/** The one backdrop read last (a write-once file, known by its path, size and time). */
+private object LastBackdrop {
+    @Volatile private var kept: Pair<String, android.graphics.Bitmap>? = null
+    fun of(key: String) = kept?.takeIf { it.first == key }?.second
+    fun keep(key: String, b: android.graphics.Bitmap) { kept = key to b }
 }
 
 /** Is eumeter the phone's home screen right now? Re-checked on every resume. */

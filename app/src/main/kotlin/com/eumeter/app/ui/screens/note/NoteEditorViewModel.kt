@@ -390,8 +390,10 @@ class NoteEditorViewModel @Inject constructor(
             // the period that boundary opens.
             val newestTs = metricRepository.getLatestVersionTimestamp(metricId)
                 ?: return@withContext emptyList()
-            val start = metricRepository.getResetTimestamps(metricId)
-                .filter { it <= newestTs }.maxOrNull() ?: 0L
+            val resets = metricRepository.getResetTimestamps(metricId)
+            // closed by a submit (or a reset) since: finished history, never merged into the cleared note
+            if (resets.any { it > newestTs }) return@withContext emptyList()
+            val start = resets.maxOrNull() ?: 0L
             metricRepository.getVersionMetasFrom(metricId, start)
         }
 
@@ -968,6 +970,7 @@ class NoteEditorViewModel @Inject constructor(
      *  the user's text, and their save forks against the newcomer, which the
      *  banner then surfaces. */
     private suspend fun onExternalChange() {
+        submitting?.join()      // else a sync at that moment would put the submitted text back on the cleared page
         // AUTO-MERGE FIRST (Jim: git has done line management well for
         // ages — don't hand the user two documents and call it a feature).
         // Most concurrent edits are additions and deletions in different
@@ -1094,10 +1097,13 @@ class NoteEditorViewModel @Inject constructor(
      * (the to-do carry-over pattern). Title and period tags ride the
      * submitted version and start fresh, same as at a period boundary.
      */
+    /** The submit being written: until its rows are in, the record still shows the note as it was before. */
+    private var submitting: kotlinx.coroutines.Job? = null
+
     fun submit(pageIndex: Int?) {
         val pagesNow = _pages.value
         val doc = buildDoc(pagesNow)
-        if (doc.isBlank()) return
+        if (doc.isBlank()) { say("There is nothing written to submit yet"); return }
         val remainderPages =
             if (pageIndex == null) listOf(NotePage("", ""))
             else pagesNow.mapIndexed { i, p -> if (i == pageIndex) p.copy(content = "") else p }
@@ -1121,7 +1127,8 @@ class NoteEditorViewModel @Inject constructor(
         val remainderUid = remainder?.let { com.eumeter.app.domain.sync.SyncStamp.newUid() }
         headUid = remainderUid
         _forks.value = emptyList()
-        saveScope.launch {
+        say(if (pageIndex == null) "Submitted \u00B7 kept in History" else "Page submitted \u00B7 kept in History")
+        submitting = saveScope.launch {
             logMetricEntry(
                 metricId, valueText = doc, tags = tags, note = name,
                 uid = submitUid, basedOnUids = submitParents,

@@ -1818,7 +1818,9 @@ IconButton(
                 // Not an error — just a small line at the top of Home with
                 // the one-click fix, for whoever didn't know.
                 if (tab == Tab.HOME) {
-                    val eusyncUp by androidx.compose.runtime.produceState(true) {
+                    // It starts from what was seen last: from "true", the line came a moment after every return home
+                    // and pushed every tile down (Jim, 2026-12-17: "weirdly jumpy").
+                    val eusyncUp by androidx.compose.runtime.produceState(LastSeen.eusyncUp) {
                         while (true) {
                             // "Closed" = installed but not listening. Not
                             // installed is Settings' story, not a nag here.
@@ -1831,6 +1833,7 @@ IconButton(
                                         com.eumeter.desktop.store.EusyncCall.available()
                                 }.getOrDefault(true)
                             }
+                            LastSeen.eusyncUp = value
                             kotlinx.coroutines.delay(5_000)
                         }
                     }
@@ -2220,6 +2223,32 @@ IconButton(
             }
             }
         }
+    }
+}
+
+/** What a screen asked of the world the last time it stood: where it starts from the next time, so nothing arrives late. */
+internal object LastSeen {
+    @Volatile var eusyncUp = true
+    private val sessions = java.util.WeakHashMap<DesktopStore, Map<String, org.json.JSONObject>>()
+    @Synchronized fun sessionsOf(store: DesktopStore): Map<String, org.json.JSONObject> = sessions[store] ?: emptyMap()
+    @Synchronized fun sawSessions(store: DesktopStore, m: Map<String, org.json.JSONObject>) { sessions[store] = m }
+
+    private val layouts = java.util.WeakHashMap<DesktopStore, Pair<Long, org.json.JSONObject?>>()
+    fun layout(store: DesktopStore, revision: Long, make: () -> org.json.JSONObject?): org.json.JSONObject? {
+        synchronized(this) { layouts[store] }?.let { if (it.first == revision) return it.second }
+        return make().also { synchronized(this) { layouts[store] = revision to it } }
+    }
+
+    private class Home(val revision: Long, val at: Long, val panels: List<com.eumeter.ui.model.PanelWithContent>)
+    private val homes = java.util.WeakHashMap<DesktopStore, Home>()
+    /** The home's tiles as worked out last, while the record has not changed and a minute has not passed (periods turn
+     *  with the clock). Working them out reads every entry of the record. */
+    fun tiles(store: DesktopStore, revision: Long, make: () -> List<com.eumeter.ui.model.PanelWithContent>): List<com.eumeter.ui.model.PanelWithContent> {
+        val now = System.currentTimeMillis()
+        synchronized(this) { homes[store] }?.let { if (it.revision == revision && now - it.at in 0..60_000) return it.panels }
+        val made = make()
+        synchronized(this) { homes[store] = Home(revision, now, made) }
+        return made
     }
 }
 

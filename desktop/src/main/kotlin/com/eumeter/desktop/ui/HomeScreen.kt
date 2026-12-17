@@ -445,7 +445,10 @@ fun LayoutGridScreen(
     // tick of the scaffold (timers, eusync polls). Once per change is the
     // right number of times.
     val layoutRev by (if (inRoom) roomStore!!.revision else store.revision).collectAsState()
-    val own = remember(layoutRev, inRoom) { if (inRoom) roomStore!!.ownRoomLayout() else store.ownLayout() }
+    val own = remember(layoutRev, inRoom) {
+        // (a copy of the whole layout, read for looking only: made once per change, not at every return home)
+        LastSeen.layout(if (inRoom) roomStore!! else store, layoutRev) { if (inRoom) roomStore!!.ownRoomLayout() else store.ownLayout() }
+    }
     val others = remember(layoutRev, inRoom) { if (inRoom) roomStore!!.otherRoomLayouts() else store.otherLayouts() }
     // Only auto-adopt when every offer is one of YOUR OWN devices.
     val ownWriters = remember(others.size) {
@@ -570,18 +573,21 @@ fun LayoutGridScreen(
     // A tile whose look follows the clock alone (time left, freshness) is
     // redrawn once a minute, as the phone does; with no such tile nothing ticks.
     var lookTick by remember { mutableStateOf(0) }
-    val allPanels = remember(revision, own, lookTick) { adapter.panels(own) }
+    val allPanels = remember(revision, own, lookTick) {
+        if (lookTick == 0 && own != null) LastSeen.tiles(contentStore, revision) { adapter.panels(own) } else adapter.panels(own)
+    }
     val looksFollowTime = remember(allPanels) { com.eumeter.ui.model.tilesMoveWithTime(allPanels) }
     LaunchedEffect(looksFollowTime) {
         if (looksFollowTime) while (true) { kotlinx.coroutines.delay(60_000); lookTick++ }
     }
     // Sessions running in any room, on any device — read off the room
     // folders in the background (docs/SESSIONS_ACROSS_DEVICES.md).
-    val runningSessions by androidx.compose.runtime.produceState(emptyMap<String, org.json.JSONObject>(), store) {
+    val runningSessions by androidx.compose.runtime.produceState(LastSeen.sessionsOf(store), store) {
         while (true) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { com.eumeter.desktop.store.SessionsHere.runningByRoom(store) }.getOrDefault(value)
             }
+            LastSeen.sawSessions(store, value)
             kotlinx.coroutines.delay(15_000L)
         }
     }
@@ -2275,6 +2281,7 @@ fun LayoutGridScreen(
                 },
         ) {
             val windowWidth = maxWidth
+            val windowHeight = maxHeight
             val pageWidth = pageWidthFor(windowWidth, chosenPageWidth)
             val gutter = if (paged) gutterFor(windowWidth, pageWidth) else 0.dp
             Box(
@@ -2574,8 +2581,15 @@ fun LayoutGridScreen(
                     label = "homePage",
                 ) { shownPage ->
                 pageStateHolder.SaveableStateProvider(shownPage) {
+                val onThisPage = surfacePanels.onPage(shownPage)
+                val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.toPx() }
+                val viewPx = with(androidx.compose.ui.platform.LocalDensity.current) { windowHeight.toPx() }
+                val rows = com.eumeter.ui.grid.rememberArrivingRows(onThisPage.maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0) {
+                    (gridScroll.value / rowPx).toInt() - 1..((gridScroll.value + viewPx) / rowPx).toInt() + 1
+                }
                 PanelGridLayout(
-                    items = surfacePanels.onPage(shownPage).map { pwm ->
+                    rowWindow = rows,
+                    items = onThisPage.map { pwm ->
                         PanelGridItem(
                             panel = pwm.panel,
                             content = {
