@@ -28,6 +28,9 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.coroutines.swing)
+    // standing in for GNOME's Files when the person turns it on: org.freedesktop.FileManager1 on the session bus (SystemFiles)
+    implementation(libs.dbus.java.core)
+    implementation(libs.dbus.java.unixsocket)
     testImplementation(libs.junit)
 }
 
@@ -113,6 +116,9 @@ compose.desktop {
         javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
+            // dbus-java (SystemFiles) signs in to the session bus with the user's uid (com.sun.security.auth.module.UnixSystem)
+            // and needs sun.misc.Unsafe, as euweather's tray does
+            modules("jdk.unsupported", "jdk.security.auth")
             packageName = "eufiles"
             packageVersion = "0.1.0"
             description = "eufiles — every device's folders in one place"

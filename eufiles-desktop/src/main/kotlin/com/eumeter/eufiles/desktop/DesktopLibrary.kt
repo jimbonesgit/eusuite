@@ -180,6 +180,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
     /** eusync installed (its .deb): only then is "Back up with eusync" offered. */
     override val eusyncHere: Boolean get() = File("/opt/eusync/bin/eusync").exists()
+    override val systemRole: com.eumeter.ui.filesmanager.SystemRole get() = systemFiles
 
     init {
         // THE WINDOW FIRST, THEN THE REST (Jim, 2026-11-30: "takes a really long time to open sometimes"): reading every

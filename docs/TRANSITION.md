@@ -11,7 +11,7 @@ You need an Android phone, a computer with Linux (the steps are written for Ubun
 |---|---|---|---|
 | 0 | | Install the apps | Do this first |
 | 1 | 1Password | eusafe | Yes. Keep 1Password for a month beside it |
-| 2 | GNOME Files | eufiles | Yes for opening folders. "Show in folder" still opens GNOME Files |
+| 2 | GNOME Files | eufiles | Yes: one switch in eufiles' Settings (folders and "Show in folder"); new, not yet tried on this computer |
 | 3 | Thunderbird, or Gmail's page | eumail on the computer | Yes |
 | 4 | Gmail's app | eumail on the phone | Yes, with an app password |
 | 5 | Chrome or Firefox | eubrowser | Yes |
@@ -91,27 +91,27 @@ In a terminal, from the folder that holds eusuite's source:
 
 ## 2. GNOME Files → eufiles
 
-**Do**, in a terminal:
-
-    xdg-mime default eufiles.desktop inode/directory
-
-Then pin eufiles to the dock (right-click its icon › Pin to Dash) and unpin Files. To go back:
-
-    xdg-mime default org.gnome.Nautilus.desktop inode/directory
+**Do**: in eufiles, Settings › This computer's file manager › **Open folders for other programs**. If GNOME Files
+is open, it closes (its windows with it). Then pin eufiles to the dock (right-click its icon › Pin to Dash) and unpin
+Files. To go back, turn the same switch off: GNOME Files becomes the program for folders again.
 
 **How it should work**
 - Any program that opens a folder opens it in eufiles. Downloads, Documents and drives are in its sidebar.
+- **"Show in folder"** in a browser's downloads or another program opens the folder in a new eufiles tab with the
+  file picked. If eufiles is closed, it starts for it.
 - A click on a name opens it; Delete goes to the bin, and deleting for good is a separate, asked choice.
 
 **Test**
 - `xdg-open ~/Downloads` opens eufiles.
+- Download something in eubrowser, then "Show in folder" in its Downloads list: eufiles opens Downloads with the
+  file picked. Close eufiles and do it again: eufiles starts and does the same.
 - Plug in a USB stick: it is listed, opens, and a file copies both ways.
 - Drag a file from eufiles onto a mail in eumail.
 - Delete a file, find it in Trash, put it back.
 
 **Cannot do yet**
-- **"Show in folder"** in a browser or another program still opens GNOME Files: those programs ask for it by another
-  road that eufiles does not answer yet.
+- Programs that ask for a file's "Properties" get the file picked in its folder: eufiles has no separate
+  properties window.
 - The window that asks "which file?" inside other programs stays GNOME's. So do icons on the desktop.
 - Keep GNOME Files installed: other parts of Ubuntu use it.
 

@@ -1,6 +1,8 @@
 package com.eumeter.ui.filesmanager
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.eumeter.ui.files.core.Catalog
 import com.eumeter.ui.files.core.InvEntry
 import com.eumeter.ui.files.core.Inventory
@@ -62,6 +64,8 @@ interface FilesHost {
      * turned off.
      */
     val eusyncHere: Boolean get() = false
+    /** Being the computer's file manager in GNOME's place (desktop only; null where there is no such thing to be). */
+    val systemRole: SystemRole? get() = null
     /** Connect the eumeter folder the shortest way this device has. */
     fun connectRecordEasily() { if (eumeterHere) connectEumeter() else connectRecord() }
     fun unlink(uid: String)
@@ -399,4 +403,20 @@ object FolderLinks {
         val root = link.id.substringBefore('|', "").takeIf { it.isNotBlank() } ?: return null
         return Loc(root, link.id.substringAfter('|', ""))
     }
+}
+
+/**
+ * EUFILES IN GNOME FILES' PLACE (Jim, 2026-12-17: "eufiles as fully capable replacement … not turned on yet but
+ * capable"): what opens a folder for other programs, and "Show in folder". Off until the person turns it on.
+ */
+interface SystemRole {
+    /** Turned on: folders and "Show in folder" come to eufiles. */
+    val on: Boolean
+    /** Turns it on or off; the words say what was done (or what stood in the way). */
+    fun turn(on: Boolean): String
+}
+
+/** A file another program asked to be shown in its folder: picked there once its folder is on screen. */
+object Reveal {
+    var wanted by androidx.compose.runtime.mutableStateOf<Loc?>(null)
 }

@@ -35,6 +35,8 @@ private val raiseCount = androidx.compose.runtime.mutableStateOf(0)
  * it ends once nothing of it is lent any more and no window was asked for.
  */
 private val windowWanted = androidx.compose.runtime.mutableStateOf(true)
+/** eufiles answering for other programs' folders, when the person turned that on (SystemFiles). */
+internal val systemFiles = SystemFiles()
 /** A folder a family link asked for while eufiles runs: opened in a new tab. */
 private val handedFolder = androidx.compose.runtime.mutableStateOf<com.eumeter.ui.filesmanager.Loc?>(null)
 
@@ -93,7 +95,8 @@ fun main(args: Array<String>) {
         // STARTED AGAIN WITH A LINK OR A FOLDER (another app's "open folder", the dock's %U) while a window is open:
         // that window takes it as a new tab (Jim, 2026-11-23: "a new tab in the existing window, never a new
         // window"); with neither it only comes forward. The family's one way: eu-desk FamilyOpen.
-        else com.eumeter.desk.FamilyOpen.handOver("eufiles", args)
+        // started by the bus for a call while a copy runs (it answers for the name itself): nothing to hand over
+        else if (SystemFiles.START_ARG !in args) com.eumeter.desk.FamilyOpen.handOver("eufiles", args)
         return
     }
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
@@ -103,6 +106,18 @@ fun main(args: Array<String>) {
     // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
     com.eumeter.desk.DeskClock.follow()
     if (com.eumeter.look.desk.HostTabs.WAIT in args) windowWanted.value = false
+    // IN GNOME FILES' PLACE (Settings › This computer's file manager): other programs' folders and "Show in folder";
+    // started by the bus for one of those calls, no window until the call asks for one
+    if (SystemFiles.START_ARG in args) windowWanted.value = false
+    systemFiles.onAsk = { ask ->
+        val dir = ask.folders.firstOrNull()
+        if (dir != null) {
+            ask.pick?.let { com.eumeter.ui.filesmanager.Reveal.wanted = com.eumeter.ui.filesmanager.Loc("fs", it.absolutePath) }
+            handedFolder.value = com.eumeter.ui.filesmanager.Loc("fs", dir.absolutePath)
+            windowWanted.value = true; raiseCount.value++; com.eumeter.desk.SelfWindow.raise()
+        }
+    }
+    systemFiles.startIfOn()
     run(args)
 }
 

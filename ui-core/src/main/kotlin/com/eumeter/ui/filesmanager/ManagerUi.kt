@@ -1530,6 +1530,22 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
                 }
                 gap()
             }
+            // IN GNOME FILES' PLACE: off until turned on, and back as it was when turned off
+            lib.systemRole?.let { role ->
+                var on by remember { mutableStateOf(role.on) }
+                var said by remember { mutableStateOf("") }
+                com.eumeter.look.EuSettingAnchor("This computer's file manager") {
+                    com.eumeter.look.EuSection("This computer's file manager")
+                    val roleScope = androidx.compose.runtime.rememberCoroutineScope()
+                    var busy by remember { mutableStateOf(false) }
+                    com.eumeter.look.EuSwitchRow("Open folders for other programs", on, { want -> busy = true; on = want
+                        roleScope.launch { val w = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { role.turn(want) }; said = w; on = role.on; busy = false } },
+                        enabled = !busy,
+                        about = "Folders other programs open, and their “Show in folder”, come to eufiles instead of GNOME's Files. Off puts GNOME's Files back")
+                    if (said.isNotEmpty()) SelectionContainer { Text(said, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp)) }
+                }
+                gap()
+            }
             // HOW FOLDERS ARE SHOWN — the same choices the gear on Home and a folder's own strip change
             com.eumeter.look.EuSettingAnchor("Show hidden files", "View", "Sort by") {
                 com.eumeter.look.EuSection("Browsing")

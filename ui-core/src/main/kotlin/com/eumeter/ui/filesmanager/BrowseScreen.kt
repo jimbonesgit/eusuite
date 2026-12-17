@@ -641,6 +641,15 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             if (top < sc.value || bottom > sc.value + sc.viewportSize) sc.scrollTo(maxOf(0, top - stride.toInt())) } }
         else { val v = listState.layoutInfo.visibleItemsInfo; if (v.size < 3 || i <= v.first().index || i >= v.last().index) listState.scrollToItem(maxOf(0, i - 2)) }
     }
+    // A FILE ANOTHER PROGRAM ASKED TO SEE ("Show in folder"): picked as by one click, and brought into view
+    androidx.compose.runtime.LaunchedEffect(Reveal.wanted, shown) {
+        val w = Reveal.wanted ?: return@LaunchedEffect
+        if (w.root != loc.root || w.path.substringBeforeLast('/', "") != loc.path) return@LaunchedEffect
+        val idx = shown.indexOfFirst { it.loc == w }
+        if (idx < 0) return@LaunchedEffect
+        Reveal.wanted = null
+        selected = setOf(keyOf(shown[idx])); anchor = keyOf(shown[idx]); plain = true; cursor = idx; bringIntoView(idx)
+    }
     fun columns(): Int = if (!gridOn) 1 else (com.eumeter.ui.grid.GRID_COLUMNS / zoomSpan).coerceAtLeast(1)
     // what the pointer handlers read now (they are started once, so they read these rather than what was there then)
     val shownNow by androidx.compose.runtime.rememberUpdatedState(shown)

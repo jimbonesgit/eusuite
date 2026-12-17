@@ -22,7 +22,7 @@ the step and the line that did not hold ("2, Show in folder"), and what you saw.
 | Step | Not proven, or waiting |
 |---|---|
 | 1 eusafe | The import has never met a real 1Password file. The phone's app has only been compiled, never run. Passkeys on the computer: [decision B14](FOR_JIM_DECISIONS.md), number 1 |
-| 2 eufiles | "Show in folder" from other programs is mine to build |
+| 2 eufiles | Built: the switch in eufiles' Settings; only trying it here is left |
 | 4 eumail, phone | Never seen on a phone by me. Google's own sign-in: [decision M3](FOR_JIM_DECISIONS.md), then [developer steps, K2](DEVELOPER_STEPS.md#1-keys-and-registrations) |
 | 6 eumessages | Neither link has ever talked to the real service. If one fails, send me the exact words. Which app to silence: [decision M1](FOR_JIM_DECISIONS.md). Telegram needs an `api_id`: [developer steps, K3](DEVELOPER_STEPS.md#1-keys-and-registrations) |
 | 7 eubooks | All highlights at once from your notebook page: [a decision](FOR_JIM_DECISIONS.md) (eubooks B3) |
