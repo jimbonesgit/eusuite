@@ -271,15 +271,12 @@ object RecordNav {
     }
 
     private fun cabinetRow(m: Model, c: RecordMap.Cabinet, where: Boolean): Row {
-        val inside = m.thingsIn(c).size
-        val drawers = m.children(c).size
         return Row("c:" + c.uid, RowKind.CABINET, m.label(c),
             listOfNotNull(
                 // under its kind's header the word is said already; in search and tidy up it isn't
                 if (!where) null else if (m.isUnsorted(c)) "Unsorted" else if (c.isTop) "Cabinet" else "Drawer",
                 if (where) m.whereOf(c.record, c.parentUid) else null,
-                if (inside + drawers == 0) "empty" else listOfNotNull(
-                    drawers.takeIf { it > 0 }?.let { counted(it, "drawer") }, inside.takeIf { it > 0 }?.let { counted(it, "thing") }).joinToString(", "),
+                holds(m, cab(c.uid)).words(),
                 if (m.cabinetDoor(c) == null && !m.isUnsorted(c)) "no door" else null,
             ),
             maxOf(c.updatedAt, m.thingsIn(c).maxOfOrNull { it.changed } ?: 0L),
@@ -287,7 +284,6 @@ object RecordNav {
     }
 
     private fun roomRow(m: Model, r: RecordMap.Room): Row {
-        val things = m.things.count { it.record == r.uid && !it.archived }
         return Row("r:" + r.uid, RowKind.ROOM, r.name.ifBlank { "Room" },
             listOfNotNull(
                 when {
@@ -296,7 +292,7 @@ object RecordNav {
                     !m.hasDoor(r) -> "no door"
                     else -> null
                 },
-                if (!r.deleted) counted(things, "thing") else null,
+                if (!r.deleted) holds(m, room(r.uid)).words() else null,
                 if (!r.deleted && r.usesSessions) (if (r.openSessions.isNotEmpty()) "session open now" else if (r.sessions.isNotEmpty()) counted(r.sessions.size, "session") else null) else null,
                 r.parentRoom?.let { p -> "in " + (m.roomBy[p]?.name ?: "a room") },
             ),
@@ -306,6 +302,40 @@ object RecordNav {
 
     private fun place(key: String, title: String, glyph: Glyph, facts: List<String>, opens: String) =
         Row("p:$key", RowKind.PLACE, title, facts, glyph = glyph, opens = opens)
+
+    /**
+     * HOW MUCH IS IN A PLACE (Jim, 2026-12-17: "maybe users want to see like on home not counting buried in buried in buried
+     * in right, just straight?"): what is straight there, the same things its page lists; [everything] = all that is inside
+     * what is there too, however deep. A place's row says the first; the second is for its details.
+     */
+    data class Holds(val things: Int = 0, val cabinets: Int = 0, val rooms: Int = 0, val drawers: Int = 0) {
+        val all get() = things + cabinets + rooms + drawers
+        operator fun plus(o: Holds) = Holds(things + o.things, cabinets + o.cabinets, rooms + o.rooms, drawers + o.drawers)
+        /** "2 cabinets, 1 room, 12 things"; "empty". */
+        fun words(): String = listOf(cabinets to "cabinet", drawers to "drawer", rooms to "room", things to "thing").filter { it.first > 0 }
+            .joinToString(", ") { (n, w) -> counted(n, w) }.ifEmpty { "empty" }
+    }
+
+    fun holds(m: Model, place: String, everything: Boolean = false): Holds = when {
+        place.startsWith("cab:") -> m.cabinetBy[place.removePrefix("cab:")]?.let { c ->
+            val kids = m.children(c)
+            val here = Holds(things = m.thingsIn(c).size, drawers = kids.size)
+            if (everything) kids.fold(here) { sum, k -> sum + holds(m, cab(k.uid), true) } else here
+        } ?: Holds()
+        place == TOP || place.startsWith("room:") -> {
+            val rec = if (place == TOP) "" else place.removePrefix("room:")
+            val cabs = m.topCabinets(rec); val rooms = m.roomsIn(rec)
+            val here = Holds(things = homeThings(m, rec).size, cabinets = cabs.size, rooms = rooms.size)
+            if (everything) (cabs.map { cab(it.uid) } + rooms.map { room(it.uid) }).fold(here) { sum, p -> sum + holds(m, p, true) } else here
+        }
+        else -> Holds()
+    }
+
+    /** For a place's details: "12 here, 340 with everything inside"; just "12 here" where nothing is buried. */
+    fun holdsWords(m: Model, place: String): String {
+        val here = holds(m, place).all; val all = holds(m, place, everything = true).all
+        return if (here == 0) "empty" else "%,d here".format(here) + if (all > here) ", %,d with everything inside".format(all) else ""
+    }
 
     /** Things housed at a record's home (no cabinet). */
     fun homeThings(m: Model, rec: String) = m.things.filter { it.record == rec && it.drawerUid == null && !it.archived }

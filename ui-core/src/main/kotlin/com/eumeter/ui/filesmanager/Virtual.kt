@@ -90,7 +90,7 @@ object Virtual {
             val inv = inventoryOf(lib, loc.root) ?: error("This folder isn't listed by any device yet.")
             Tree.children(inv, loc.path).map { n ->
                 Item(Loc(loc.root, n.entry.path), n.entry.name, n.entry.isDir, n.entry.size, n.entry.modified, n.entry.mime,
-                    if (n.entry.isDir) n.fileCount else null)
+                    if (n.entry.isDir) n.here else null)
             }
         }
         else -> emptyList()

@@ -129,7 +129,8 @@ class DeviceReport(val device: Catalog.Device, val sources: List<SourceReport>) 
 
 /** A folder's direct contents and running totals, for browsing an inventory. */
 object Tree {
-    class Node(val entry: InvEntry, val fileCount: Int, val bytes: Long)
+    /** [fileCount], [bytes]: with everything inside; [here]: how many files and folders are straight in it. */
+    class Node(val entry: InvEntry, val fileCount: Int, val bytes: Long, val here: Int = 0)
 
     /** Children of [dir] ("" = the source's top), folders first, then by name. */
     fun children(inv: Inventory, dir: String): List<Node> {
@@ -138,9 +139,12 @@ object Tree {
         return direct.map { e ->
             if (!e.isDir) Node(e, 1, e.size) else {
                 val inner = "${e.path}/"
-                var n = 0; var b = 0L
-                for (x in inv.entries) if (!x.isDir && x.path.startsWith(inner)) { n++; b += x.size }
-                Node(e, n, b)
+                var n = 0; var b = 0L; var straight = 0
+                for (x in inv.entries) if (x.path.startsWith(inner)) {
+                    if (!x.isDir) { n++; b += x.size }
+                    if (x.path.indexOf('/', inner.length) < 0) straight++
+                }
+                Node(e, n, b, straight)
             }
         }.sortedWith(compareBy({ !it.entry.isDir }, { it.entry.name.lowercase() }))
     }

@@ -86,6 +86,10 @@ class CatalogTest {
         val kids = Tree.children(phoneCamera, "")
         assertEquals(listOf("2026", "c.mp4"), kids.map { it.entry.name })
         assertEquals(2, kids[0].fileCount); assertEquals(300L, kids[0].bytes)
+        // a folder's row says what is straight in it; how much there is in all of it is another number
+        val deep = Inventory(phoneCamera.source, listOf("A", "A/B", "A/B/C").map { InvEntry(it, true, 0, 0, null) } + listOf("A/1", "A/B/2", "A/B/C/3", "A/B/C/4").map { InvEntry(it, false, 1, 0, null) })
+        Tree.children(deep, "").single().let { assertEquals(2, it.here); assertEquals(4, it.fileCount) }
+        assertEquals(1, deep.hereCount)
         assertEquals(listOf("a.jpg", "b.jpg"), Tree.children(phoneCamera, "2026").map { it.entry.name })
         assertEquals(listOf("a" to "a", "b" to "a/b"), Tree.crumbs("a/b"))
     }

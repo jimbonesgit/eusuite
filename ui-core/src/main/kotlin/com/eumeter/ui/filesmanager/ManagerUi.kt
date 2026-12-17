@@ -942,8 +942,8 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 Column {
                     Section("eumeter")
                     NavRow(Icons.Outlined.Inventory2, "Your record",
-                        m?.let { r -> listOf(counted(r.things.count { !it.archived }, "thing"), counted(r.cabinets.size, "cabinet"),
-                            counted(r.rooms.count { !it.deleted }, "room")).joinToString(" · ") } ?: "Home, cabinets, rooms — everything in it",
+                        // what stands on home itself, not all that is buried below it (its page's details have the whole)
+                        m?.let { r -> com.eumeter.ui.files.core.RecordNav.holds(r, com.eumeter.ui.files.core.RecordNav.TOP).words() } ?: "Home, cabinets, rooms — everything in it",
                         onClick = onRecord)
                 }
             }
@@ -1033,7 +1033,7 @@ private fun SourceRow(inv: Inventory, onClick: () -> Unit) {
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOf(s.provider, counted(inv.fileCount, "file"), humanSize(inv.totalBytes)).joinToString(" · "),
+            Text(listOf(s.provider, counted(inv.hereCount, "item"), humanSize(inv.totalBytes)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         FolderMarks(s)
@@ -1117,7 +1117,7 @@ private fun FolderScreen(lib: FilesHost, prefs: UiPrefs, s: Screen.Folder, onBac
                 val locs = if (e.isDir) emptyList() else lib.catalog.locations(inv, e)
                 val conflictOf = conflicts[e.path]
                 val excluded = inv.source.backup && inv.source.excluded(e.path)
-                val sub = if (e.isDir) counted(n.fileCount, "file") + " · " + humanSize(n.bytes) + if (excluded && inv.source.backupExcluded.contains(e.path)) " · not backed up" else ""
+                val sub = if (e.isDir) counted(n.here, "item") + " · " + humanSize(n.bytes) + if (excluded && inv.source.backupExcluded.contains(e.path)) " · not backed up" else ""
                     else listOfNotNull(humanSize(e.size), e.modified.takeIf { it > 0 }?.let { date(it) },
                         conflictOf?.let { "conflict copy of ${it.substringAfterLast('/')}" }).joinToString(" · ")
                 EntryRow(e, sub, marks = { if (!e.isDir) FileMarks(locs, inv.source) }, onClick = {
@@ -1396,7 +1396,7 @@ private fun PickScreen(lib: FilesHost, s: Screen.Pick, onBack: () -> Unit, onNav
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
         LazyColumn(Modifier.weight(1f)) {
             if (dirs.isEmpty()) item { Quiet("No folders inside — this is the place, or go back.") }
-            items(dirs, key = { it.entry.path }) { n -> EntryRow(n.entry, counted(n.fileCount, "file"), onClick = { onNavigate(s.copy(dir = n.entry.path)) }) }
+            items(dirs, key = { it.entry.path }) { n -> EntryRow(n.entry, counted(n.here, "item"), onClick = { onNavigate(s.copy(dir = n.entry.path)) }) }
         }
         val src = s.op
         val intoItself = !src.fromBackup && src.entry.isDir && s.uid == src.fromUid && (s.dir == src.entry.path || s.dir.startsWith(src.entry.path + "/"))

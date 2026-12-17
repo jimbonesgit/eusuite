@@ -307,7 +307,9 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                 Column(Modifier.weight(1f)) {
                     Text(RecordNav.title(m, place), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     if (m != null) Text(when {
-                            place == RecordNav.TOP -> "Your whole record, as eumeter keeps it"
+                            place == RecordNav.TOP -> "Your record: " + RecordNav.holdsWords(m, place)
+                            // a place: what is straight in it, and what with everything inside, told apart
+                            place.startsWith("room:") || place.startsWith("cab:") -> RecordNav.holdsWords(m, place)
                             // a room's sessions, one session, one thing's sessions: whose they are
                             else -> RecordNav.subtitle(m, place) ?: counted(rows.count { it.item != null }, "item")
                         },

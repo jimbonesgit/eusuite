@@ -383,4 +383,36 @@ class RecordMapTest {
         assertEquals("Leave", leave.confirm)
         assertFalse(RecordAsk.ask(RecordAsk.MOVE, found.take(1), toLabel = "Work").destructive)
     }
+
+    /**
+     * WHAT IS STRAIGHT THERE (Jim, 2026-12-17: "maybe users want to see like on home not counting buried in buried in buried
+     * in right, just straight?"): a record nested three deep. Each place's own count is the rows its page lists; the whole is
+     * said apart.
+     */
+    @Test fun aPlacesCountIsWhatItsPageListsNotWhatIsBuriedInIt() {
+        val f = Fake(mapOf(
+            "data.json" to JSONObject().put("version", 2)
+                .put("metrics", arr(metric("h1", "Home one"), metric("h2", "Home two", "NUMERIC"), metric("gone", "Archived", archived = true),
+                    metric("a1", "In A", drawer = "A"), metric("b1", "In B", drawer = "B"), metric("b2", "In B too", drawer = "B"),
+                    metric("c1", "In C", drawer = "C"), metric("c2", "In C too", drawer = "C"), metric("c3", "In C also", drawer = "C")))
+                .put("drawers", arr(drawer("A", "A"), drawer("B", "B", parent = "A"), drawer("C", "C", parent = "B")))
+                .put("rooms", arr(JSONObject().put("uid", ROOM).put("name", "Band").put("deletedAt", JSONObject.NULL))).toString(),
+            "rooms/Band/data.json" to roomRecord(ROOM, "Band", arr(metric("r1", "On the room's home"), metric("r2", "In its cabinet", drawer = "RC")),
+                arr(drawer("RC", "Gigs", room = ROOM))).toString(),
+            "rooms/Band/rooms/Inner/data.json" to roomRecord(NESTED, "Inner", arr(metric("i1", "Deep one"), metric("i2", "Deep two"))).toString(),
+        ))
+        val m = RecordMap.load(f)
+        fun listed(place: String) = RecordNav.rows(m, place).count { it.kind in setOf(RecordNav.RowKind.THING, RecordNav.RowKind.CABINET, RecordNav.RowKind.ROOM) }
+        for ((place, here) in listOf(RecordNav.TOP to 4, RecordNav.cab("A") to 2, RecordNav.cab("B") to 3, RecordNav.cab("C") to 3, RecordNav.room(ROOM) to 3)) {
+            assertEquals("$place: as many as its page lists", listed(place), RecordNav.holds(m, place).all); assertEquals(place, here, listed(place))
+        }
+        assertEquals("1 cabinet, 1 room, 2 things", RecordNav.holds(m, RecordNav.TOP).words())
+        fun facts(place: String, key: String) = RecordNav.rows(m, place).single { it.key == key }.facts
+        assertTrue("2 rows inside, not the 8 below it", "1 drawer, 1 thing" in facts(RecordNav.TOP, "c:A"))
+        assertTrue(facts(RecordNav.TOP, "r:$ROOM").toString(), "1 cabinet, 1 room, 1 thing" in facts(RecordNav.TOP, "r:$ROOM"))
+        // the whole, where the place itself is looked at: never to be taken for the other
+        assertEquals("2 here, 8 with everything inside", RecordNav.holdsWords(m, RecordNav.cab("A")))
+        assertEquals("3 here", RecordNav.holdsWords(m, RecordNav.cab("C")))
+        assertEquals("4 here, 18 with everything inside", RecordNav.holdsWords(m, RecordNav.TOP))
+    }
 }

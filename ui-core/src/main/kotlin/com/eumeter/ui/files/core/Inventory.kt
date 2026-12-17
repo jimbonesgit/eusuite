@@ -62,6 +62,8 @@ class Inventory(val source: InvSource, entries: List<InvEntry>) {
     val entries: List<InvEntry> = entries.sortedBy { it.path }
     val files: List<InvEntry> get() = entries.filter { !it.isDir }
     val fileCount: Int get() = entries.count { !it.isDir }
+    /** Files and folders straight in it, not counting what is inside those. */
+    val hereCount: Int get() = entries.count { '/' !in it.path }
     val totalBytes: Long get() = entries.sumOf { if (it.isDir) 0L else it.size }
 }
 

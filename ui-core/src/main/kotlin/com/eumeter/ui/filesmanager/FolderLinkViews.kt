@@ -83,7 +83,7 @@ fun FolderLinkPicker(catalog: Catalog, current: FolderLink?, onPick: (FolderLink
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(s.name, style = MaterialTheme.typography.bodyLarge)
-                            Text("${s.provider} · ${counted(inv.fileCount, "file")} · ${humanSize(inv.totalBytes)}",
+                            Text("${s.provider} · ${counted(inv.hereCount, "item")} · ${humanSize(inv.totalBytes)}",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         FolderMarks(s)
@@ -105,7 +105,7 @@ fun LinkedFolderStrip(catalog: Catalog, link: FolderLink, onClick: () -> Unit, m
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(link.name.ifEmpty { "Folder" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(inv?.let { "${it.source.deviceName} · ${counted(it.fileCount, "file")} · ${humanSize(it.totalBytes)}" }
+            Text(inv?.let { "${it.source.deviceName} · ${counted(it.hereCount, "item")} · ${humanSize(it.totalBytes)}" }
                 ?: "not listed yet — eusync may still be carrying it", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -152,7 +152,7 @@ fun LinkedFolderPanel(catalog: Catalog, link: FolderLink, onOpenFile: (Inventory
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (e.isDir) counted(n.fileCount, "file") + " · " + humanSize(n.bytes)
+                                Text(if (e.isDir) counted(n.here, "item") + " · " + humanSize(n.bytes)
                                     else listOfNotNull(humanSize(e.size), e.modified.takeIf { it > 0 }?.let { date(it) }).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }

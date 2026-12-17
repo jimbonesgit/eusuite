@@ -860,6 +860,12 @@ private fun BrowseSearch(lib: FilesHost, query: String, onQuery: (String) -> Uni
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
 }
 
+/** What a folder holds, for its details: what is straight in it, and with everything inside, told apart (Jim, 2026-12-17: "just straight"). */
+internal class Inside(val here: Int, val all: Int, val bytes: Long) {
+    fun words() = (if (here == 0 && all == 0) "empty" else "%,d here".format(here) + if (all > here) ", %,d with everything inside".format(all) else "") +
+        if (bytes > 0) " · " + humanSize(bytes) else ""
+}
+
 /**
  * THE ASKS of a folder's screen (new, rename, delete, templates, compress, move/copy to, details): what [asking] names,
  * about [targets]. Its own function since 2026-12-13: as part of [BrowseScreen] that one function grew past what
@@ -996,15 +1002,17 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
             val e = entryOf(i)
             val path = lib.pathOf(i.loc)
             // a folder's size is worth the walk, off the main thread
-            val inside by produceState<Pair<Int, Long>?>(null, i) {
+            val inside by produceState<Inside?>(null, i) {
                 if (i.isDir) value = withContext(Dispatchers.IO) {
-                    var files = 0; var bytes = 0L; var dirs = 0
+                    var things = 0; var bytes = 0L; var dirs = 0
+                    // what is straight in it, as its row counts and its page lists (hidden files only where they are shown)
+                    val straight = i.children ?: runCatching { listAny(lib, i.loc, prefs.showHidden).size }.getOrDefault(0)
                     val queue = ArrayDeque(listOf(i.loc))
                     while (queue.isNotEmpty() && dirs < 20_000) {
                         val d = queue.removeFirst(); dirs++
-                        for (k in runCatching { listAny(lib, d, true) }.getOrDefault(emptyList())) { if (k.isDir) queue += k.loc else { files++; bytes += k.size } }
+                        for (k in runCatching { listAny(lib, d, true) }.getOrDefault(emptyList())) { things++; if (k.isDir) queue += k.loc else bytes += k.size }
                     }
-                    files to bytes
+                    Inside(straight, things, bytes)
                 }
             }
             AlertDialog(onDismissRequest = { setAsking(null) }, title = { Text(i.name) }, text = {
@@ -1014,7 +1022,7 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                         Text(path ?: lib.crumbs(i.loc).joinToString(" › ") { it.first }.ifEmpty { lib.label(i.loc) })
                         i.link?.let { Text("Link to $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Text(listOfNotNull(if (i.isDir) "Folder" else FileKinds.of(i.name, i.mime).label,
-                            if (i.isDir) inside?.let { (n, b) -> counted(n, "file") + " · " + humanSize(b) } ?: "counting…" else humanSize(i.size),
+                            if (i.isDir) inside?.let { it.words() } ?: "counting…" else humanSize(i.size),
                             i.modified.takeIf { it > 0 }?.let { "changed " + dateTime(it) }).joinToString(" · "),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         i.mime?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
