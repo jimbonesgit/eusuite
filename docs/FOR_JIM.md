@@ -18,7 +18,7 @@ device it is for. "Built" means built and tested here; it is on your devices aft
 | eumusic (3 times) | First version for the phone built. Not yet tried against Spotify or YouTube |
 | Dates year/month/day everywhere | Built |
 | Each app's line as it opens ("know thy weather") | Built in every phone app |
-| Tones by day and season that can be seen | Built on the computer in every app. On the phone not yet in eumail and eubrowser; euoffice's needs one more phone build |
+| Tones by day and season that can be seen | Built on the computer in every app. euoffice's phone build has them too (2026-12-17; not yet seen on a phone). On the phone not yet in eumail and eubrowser |
 | One Java for all the desktop apps (you agreed 27 November) | Built: 2.3 GB on disk becomes 0.4 GB, a quarter less memory. Comes with the next ./install-desktop.sh |
 | euoffice on the phone as good as on the desktop (twice) | The same work is in the phone's build. Not seen running |
 | WhatsApp on the phone through its web page (twice) | Built. Only tried on a stand-in page: it needs you to link it once (eumessages › Settings) |
