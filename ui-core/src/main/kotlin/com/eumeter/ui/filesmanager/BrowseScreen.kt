@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
@@ -441,6 +442,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     if (!canArrange && arranging) arranging = false
     /** Into eumeter's edit mode. Arranging is always of the Custom order: a folder showing a sort goes back to its arrangement first. */
     fun startArranging() { if (!canArrange) return; leaveSelection(); prefs.showCustom(loc, true); arranging = true }
+    /** "Arrange" in the bar: from a list too, which becomes the grid it is arranged in (and stays so: what is arranged is seen there). */
+    fun arrangeHere() {
+        if (gridOn) return startArranging()
+        prefs.chooseGridFor(loc, true); leaveSelection(); prefs.showCustom(loc, true); arranging = true
+    }
 
     // EUMETER'S PARTS (RecordRoles, docs/EUFILES_RECORD_OPS.md): inside eumeter's folder, or its own view of cabinets and
     // rooms, each thing's role — what eumeter knows it as, and so what eufiles may do to it or ask eumeter to do.
@@ -670,7 +676,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     parts.onForward = onForward; parts.onMenu = onMenu; parts.onHome = onHome; parts.onUp = onUp; parts.split = split; parts.splitOn = splitOn;
     parts.zoomSpan = zoomSpan; parts.zoomRows = zoomRows; parts.click = ::click; parts.toggle = ::toggle; parts.dropped = ::dropped;
     parts.closed = ::closed; parts.rename = ::rename; parts.editInEumeter = { editInEumeter(it) }; parts.ask = ::ask;
-    parts.startArranging = ::startArranging; parts.entryOf = { entryOf(it) }; parts.pasteBlock = ::pasteBlock; parts.pasteHere = ::pasteHere;
+    parts.startArranging = ::startArranging; parts.arrangeHere = ::arrangeHere; parts.entryOf = { entryOf(it) }; parts.pasteBlock = ::pasteBlock; parts.pasteHere = ::pasteHere;
     parts.copyLocation = ::copyLocation; parts.zoomBy = ::zoomBy; parts.openIt = { openIt(it) }; parts.cutOk = ::cutOk;
     parts.copyPaths = { copyPaths(it) }; parts.leaveSelection = ::leaveSelection; parts.pasteInto = ::pasteInto; parts.makeLink = { makeLink(it) };
     parts.measured = ::measured; parts.shownNow = { shownNow }; parts.dropInto = { dir, key -> dropInto(dir, key) }
@@ -1840,6 +1846,7 @@ private class BrowseParts {
     lateinit var editInEumeter: (com.eumeter.ui.files.core.RecordRefs.NoteRef) -> Unit
     lateinit var ask: (String, List<Item>) -> Unit
     lateinit var startArranging: () -> Unit
+    lateinit var arrangeHere: () -> Unit
     lateinit var entryOf: (Item) -> com.eumeter.ui.files.core.InvEntry?
     lateinit var pasteBlock: (Clip) -> String?
     lateinit var pasteHere: () -> Unit
@@ -2177,6 +2184,9 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
             narrowTo = narrowTo, onTo = { narrowTo = it }, deepNote = deepNote, deepOn = deepOn)
     } else {
         // ── sort and view: one quiet strip — the family's controls (FileSort → eu-look EuListControls) ──
+        BoxWithConstraints {
+        // (a narrow phone with large letters has no room for both words: there it is in the folder's ⋮)
+        val roomy = maxWidth >= 340.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
         com.eumeter.look.EuListBar(sort = sortNow,
             // "Custom" is one of the orders of a folder that can be arranged (the grid) or already is
             keys = FileSort.keysFor(loc, custom = !collection && (gridOn || arranged.isNotEmpty())),
@@ -2191,6 +2201,12 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
             listView = !gridOn, onListView = { list -> prefs.chooseGridFor(loc, !list); arranging = false }) {
             // ARRANGING: eumeter's edit mode for this folder's grid, left by eumeter's Done (entered by a hold on
             // empty space, or ⋮ › Arrange tiles — eumeter's gear › Arrange tiles)
+            // ARRANGE, in plain sight beside it (Jim, 2026-12-17: "dont see an obvious "arrange" button as if like in grid mode to
+            // visually sort and order"): it was a hold on empty space, or a line in a menu that only the grid had
+            if (!arranging && !collection && !lib.picking && shown.isNotEmpty() && roomy)
+                TextButton(onClick = arrangeHere) {
+                    if (computer) { Icon(Icons.Outlined.DashboardCustomize, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(6.dp)) }
+                    EuLabel("Arrange", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             // SELECT, as a word in plain sight (U64): a long press still starts it, but is no longer the only way in
             if (!arranging && shown.isNotEmpty() && !(lib.picking && !lib.pickMultiple))
                 TextButton(onClick = { selectMode = true }) { EuLabel("Select", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -2202,6 +2218,7 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
                 // eumeter's Done (HomeHeader's, the same component)
                 com.eumeter.ui.grid.EditDoneButton(onDone = { arranging = false })
             }
+        }
         }
     }
 

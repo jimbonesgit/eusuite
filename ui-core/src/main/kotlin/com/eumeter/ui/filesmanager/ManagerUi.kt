@@ -979,7 +979,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
         // (a right click nothing on it takes: home's own menu, on a computer)
         menuAt?.let { at -> Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(at.x.toInt(), at.y.toInt()) }) {
             DropdownMenu(expanded = true, onDismissRequest = { menuAt = null }) { homeMenu { menuAt = null } } } }
-        Column(Modifier.fillMaxSize().onRightClick { if (lib.deviceNoun != "phone") menuAt = it }.verticalScroll(homeScroll).arrangeOnHold { searching = false; query = ""; arranging = true }) {
+        Column(Modifier.fillMaxSize().onRightClick { if (lib.deviceNoun != "phone") menuAt = it }.verticalScroll(homeScroll).arrangeOnHold(rightClick = lib.deviceNoun == "phone") { searching = false; query = ""; arranging = true }) {
             HomeTiles(cells, homeHeights, homeFace)
             Spacer(Modifier.fillMaxWidth().height(160.dp))
         }

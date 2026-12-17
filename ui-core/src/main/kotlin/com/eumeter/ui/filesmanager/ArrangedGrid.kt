@@ -70,6 +70,9 @@ internal fun ArrangedGrid(
         onPageChange = onPage,
         editing = arranging,
         onEdit = onArrange,
+        // a right click there is the folder's menu, which has "Arrange tiles": it used to open the menu AND start arranging
+        // under it (Jim, 2026-12-17: "there is cleraly one and only one function intended")
+        rightClickArranges = false,
         onDone = onDone,
         face = { i -> tile(i) },
         editLook = { i -> EditTileLook(label = i.name, face = { tile(i) }) },

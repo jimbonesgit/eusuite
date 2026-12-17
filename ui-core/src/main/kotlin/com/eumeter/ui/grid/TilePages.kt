@@ -233,6 +233,8 @@ fun Modifier.ownsHold(): Modifier = pointerInput(Unit) {
 fun Modifier.arrangeOnHold(
     enabled: Boolean = true,
     free: (Offset) -> Boolean = { true },
+    /** False where a right click there has a menu of its own (eufiles'): it is that alone. */
+    rightClick: Boolean = true,
     onArrange: () -> Unit,
 ): Modifier = composed {
     if (!enabled) return@composed this
@@ -251,7 +253,7 @@ fun Modifier.arrangeOnHold(
                 down = ch
                 secondary = e.buttons.isSecondaryPressed
             }
-            if (secondary) { arrange(); return@awaitEachGesture }
+            if (secondary) { if (rightClick) arrange(); return@awaitEachGesture }
             val first = down ?: return@awaitEachGesture
             val start = first.position
             val id = first.id
@@ -324,6 +326,8 @@ fun <T> PagedTileGrid(
     pickHint: String = "Hold a tile to pick it too.",
     /** The phone's dot spacing (false where a pointer clicks the dots: the desktop). */
     compactDots: Boolean = true,
+    /** Does a right click on empty space arrange ([arrangeOnHold])? */
+    rightClickArranges: Boolean = true,
 ) {
     var picked by remember { mutableStateOf<Set<Long>>(emptySet()) }
     if (!editing && picked.isNotEmpty()) picked = emptySet()
@@ -364,7 +368,7 @@ fun <T> PagedTileGrid(
                 }
                 // a HOLD (or a right-click) on empty space arranges, as on eumeter's home: between the
                 // tiles, beside the grid, under it to the foot of the screen
-                Box(Modifier.fillMaxSize().arrangeOnHold(enabled = !editing, free = { !onTile(it) }) { edit() }, contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.fillMaxSize().arrangeOnHold(enabled = !editing, free = { !onTile(it) }, rightClick = rightClickArranges) { edit() }, contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.width(w).fillMaxHeight().verticalScroll(scroll)) {
                     if (!editing) {
                         PanelGridLayout(
