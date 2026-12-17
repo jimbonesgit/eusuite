@@ -32,6 +32,7 @@ context), **`eu-look`** (the family look, compiled as source, package
 app `com.eumeter.<name>.family`, the client), **`eu-desk`** (desktop: the
 family socket `$XDG_RUNTIME_DIR/eu/<app>.sock`, windows, paths). Reach for
 these before writing another copy; `eu-widget-kit` is the phone widget face.
+The desktop apps stand on one Java, packed at install (`eu-runtime/`, `scripts/desktop-runtime/`, docs/SHARED_RUNTIME.md).
 
 ## Leave nothing running (every agent, every time)
 

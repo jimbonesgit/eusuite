@@ -7,7 +7,7 @@
 # is no network, and it all ends with the command.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-if [ -z "${EU_JOB:-}" ]; then exec "$REPO/scripts/eu-run" --mem 7G --hours 1 eushell-tabs -- "$0" "$@"; fi
+if [ -z "${EU_JOB:-}" ]; then exec "$REPO/scripts/eu-run" --heavy --mem 7G --hours 1 eushell-tabs -- "$0" "$@"; fi
 if [ -z "${EUT_IN:-}" ]; then
   OUT="$(realpath -m "${1:-$(mktemp -d)}")"; mkdir -p "$OUT"
   # (the packages themselves, unpacked: what is installed is what is tested)
@@ -19,11 +19,13 @@ if [ -z "${EUT_IN:-}" ]; then
     apps+=(--ro-bind "$IN/opt/$n" "/opt/$n"); done
   env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
-    sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" \
+    sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd \
       --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out "${apps[@]}" --ro-bind "$REPO/euoffice/desktop/out/stage/opt/euoffice" /opt/euoffice \
       --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --chdir / dbus-run-session -- "$HERE/run.sh"; exit
 fi
 chmod 700 "$XDG_RUNTIME_DIR"
+# a system bus of its own, with nobody on it: the computer itself is out of reach from in here
+dbus-daemon --session --fork --nopidfile --address=unix:path=/run/dbus/system_bus_socket >/dev/null 2>&1
 ext="$HOME/.local/share/gnome-shell/extensions/eushell@eumeter.com"; mkdir -p "$ext" "$HOME/.config/glib-2.0/settings"
 cp "$REPO/eushell/eushell@eumeter.com/"* "$ext/"
 printf "[org/gnome/shell]\nenabled-extensions=['eushell@eumeter.com']\ndisable-user-extensions=false\nwelcome-dialog-last-shown-version='99'\n" > "$HOME/.config/glib-2.0/settings/keyfile"

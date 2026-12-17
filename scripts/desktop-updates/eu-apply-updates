@@ -30,6 +30,10 @@
 # kept in keep/<app>/ and put back if anything goes wrong; a shim found at
 # the start of a run (power cut mid-update) is put back first.
 #
+# THE JAVA THE APPS SHARE (docs/SHARED_RUNTIME.md) is a package of its own, euruntime<id>, in /opt/euruntime/<id>. One
+# never changes: a new one stands beside the old. It goes on before the apps that need it (an app whose runtime is not on
+# the computer is not installed), and is taken off when no app on the computer needs it any more.
+#
 # WHAT A FAILURE LEAVES. The new .deb goes to failed/<app>.deb with the log
 # beside it (failed/<app>.log, also log/<app>.log); the version that was
 # installed is installed again from current/<app>.deb (the last .deb this
@@ -162,6 +166,20 @@ restore_shims() { # restore_shims <pkg>: any program still a shim gets its origi
   rm -rf "$STATE/keep/$p"
 }
 
+runtime_of() { dpkg-deb -f "$1" Depends 2>/dev/null | grep -oE 'euruntime[0-9a-f]+' | head -1; }   # the shared Java a .deb needs, if any
+has_pkg() { "${DPKG[@]}" -s "$1" 2>/dev/null | grep -q '^Status: .* installed$'; }
+sweep_runtimes() { # shared runtimes no app needs: not one installed, not one waiting, not one kept to go back to, not one running
+  local r d needed
+  needed=$( { for d in "$STATE"/pending/*.deb "$STATE"/current/eu*.deb; do [ -f "$d" ] && case "$d" in */euruntime*) ;; *) runtime_of "$d" ;; esac; done
+              "${DPKG[@]}" -s $("${DPKG[@]}" -l 'eu*' 2>/dev/null | awk '$2 !~ /^euruntime/ && /^.i/ {print $2}') 2>/dev/null | sed -n 's/^Depends: //p' | grep -oE 'euruntime[0-9a-f]+'; } | sort -u)
+  for r in $("${DPKG[@]}" -l 'euruntime*' 2>/dev/null | awk '/^.i/ {print $2}'); do
+    grep -qxF "$r" <<<"$needed" && continue
+    [ -e "$STATE/pending/$r.deb" ] && continue
+    grep -qsF "$OPT/euruntime/${r#euruntime}/" /proc/[0-9]*/maps && continue
+    if "${DPKG[@]}" -r "$r" >/dev/null 2>&1; then rm -f "$STATE/current/$r.deb" "$STATE/status/$r" "$STATE/log/$r.log"; say "$r taken off: no app uses it"; fi
+  done
+}
+
 LOGF=""
 logrun() { # logrun <cmd…>: run, output to the app's log; returns the command's status
   "$@" >>"$LOGF" 2>&1 8>&-   # the run lock is not handed to dpkg and what it starts
@@ -184,10 +202,23 @@ apply_one() { # apply_one <pkg>: 0 installed, 1 failed, 2 put back to wait (race
     rm -f "$deb" "$STATE/work/$p.remove"
   }
 
+  # A shared Java already here is the same to the byte (its name says what is in it): never written again under running apps.
+  if [[ "$p" == euruntime* ]] && has_pkg "$p"; then
+    rm -f "$deb"; set_status "$p" installed "$ver"; echo "already here" >>"$LOGF"; return 0
+  fi
+
+  # The Java it shares with the others, first: without it nothing of the app is touched, and the version it had stays.
+  local rt; rt=$(runtime_of "$deb")
+  if [ -n "$rt" ] && ! has_pkg "$rt"; then
+    echo "the shared Java $rt is not on the computer" >>"$LOGF"
+    mv -f "$deb" "$STATE/failed/$p.deb"; rm -f "$STATE/work/$p.remove"; cp -f "$LOGF" "$STATE/failed/$p.log"
+    set_status "$p" failed "$ver" "$STATE/failed/$p.log"; say "$p $ver FAILED: no $rt"; return 1
+  fi
+
   # Anything the package needs that is not on the computer is put on first,
   # never removing anything (euoffice needs Qt6 WebEngine). If this fails,
   # dpkg below says why and the old version is put back.
-  deps=$(dpkg-deb -f "$deb" Depends 2>/dev/null || true)
+  deps=$(dpkg-deb -f "$deb" Depends 2>/dev/null | sed -E 's/, euruntime[0-9a-f]+//; s/^euruntime[0-9a-f]+$//' || true)
   if [ "$USE_APT" = 1 ] && [ -n "$deps" ] && command -v apt-get >/dev/null; then
     logrun apt-get satisfy -y --no-remove -o DPkg::Lock::Timeout=600 "$deps" \
       || echo "(apt-get could not satisfy: $deps — trying dpkg anyway)" >>"$LOGF"
@@ -281,7 +312,7 @@ cmd_run() {
   while :; do
     any=""
     INUSE=$(in_use)
-    for f in "$STATE"/pending/*.deb; do
+    for f in "$STATE"/pending/euruntime*.deb "$STATE"/pending/*.deb; do   # (one put on already is gone from pending by the second)
       [ -f "$f" ] || continue
       p=$(basename "$f" .deb)
       if ! valid_pkg "$p" || [ "$(stat -c %u "$f")" != "$(id -u)" ] || [ "$(dpkg-deb -f "$f" Package 2>/dev/null)" != "$p" ]; then
@@ -301,7 +332,7 @@ cmd_run() {
       INUSE=$(in_use)
     done
     [ -n "$STOP" ] && { say "stopping; anything still waiting is applied at the next start"; return 0; }
-    [ -z "$any" ] && return 0
+    [ -z "$any" ] && { sweep_runtimes; return 0; }
     sleep "$POLL"
   done
 }

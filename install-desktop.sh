@@ -113,6 +113,7 @@ RESULTS=()     # "<app>|<what happened>" for the last lines
 if [ "${#DEB_APPS[@]}" -gt 0 ]; then
   TASKS=()
   for app in "${DEB_APPS[@]}"; do TASKS+=(":$(module_of "$app"):packageDeb"); done
+  TASKS+=(":eu-runtime:sharedRuntime")   # the Java they share (docs/SHARED_RUNTIME.md)
   # packaging works on the real disk: /tmp is in memory and ten apps at once filled it (2026-12-01: truncated .debs)
   EU_TMP="$HOME/.cache/eu-build-tmp"; mkdir -p "$EU_TMP"; export TMPDIR="$EU_TMP"
   # jpackage is its own Java process and ignores TMPDIR: without this it copied every runtime into /tmp and hit the quota (2026-12-02: four packageDeb FAILED)
@@ -133,6 +134,23 @@ if [ "${#DEB_APPS[@]}" -gt 0 ]; then
     DEBS+=("$(ls "$(module_of "$app")"/build/compose/binaries/main/deb/*.deb)")
   done
 
+  # ONE JAVA FOR ALL OF THEM (Jim, 2026-11-27; docs/SHARED_RUNTIME.md): each package goes on without its own copy of
+  # the runtime and the common libraries, which stand once in /opt/euruntime. Whatever does not match, or any failure
+  # here: that app goes on whole, with its own copy, as before.
+  SLIM="$HOME/.cache/eu-build-tmp/shared"; rm -rf "$SLIM"
+  if [ "$(eu_task_state ":eu-runtime:sharedRuntime")" = ok ] && SHARE=$(python3 -I scripts/desktop-runtime/share.py --shared eu-runtime/build/shared --out "$SLIM" "${DEBS[@]}"); then
+    RUNTIME_DEB=$(awk '$1=="runtime"{print $2}' <<<"$SHARE")
+    if dpkg -s "$(basename "$RUNTIME_DEB" .deb)" >/dev/null 2>&1 || sudo "$EU_UPDATE" stage "$RUNTIME_DEB" >/dev/null; then
+      for i in "${!DEB_APPS[@]}"; do
+        slim=$(awk -v a="${DEB_APPS[$i]}" '$1=="shared" && $2==a {print $3}' <<<"$SHARE")
+        [ -n "$slim" ] && DEBS[$i]=$slim
+      done
+    fi
+    grep '^whole' <<<"$SHARE" | while read -r _ app _ why; do echo "$app keeps its own copy of Java: $why"; done
+  else
+    echo "The shared Java could not be made; each app goes on with its own copy."
+  fi
+
   # NO APP IS STOPPED. Installing over a running JVM swaps the jars under
   # it and its next class load throws (2026-09-13/14); that used to be met by
   # killing the app first, which was the wrong cure. Now each .deb is STAGED
@@ -151,6 +169,7 @@ if [ "${#DEB_APPS[@]}" -gt 0 ]; then
     sudo "$EU_UPDATE" stage "${DEBS[$i]}" "${extra[@]}" >/dev/null && STAGED+=("$app") \
       || res "$app" "NOT updated: its .deb could not be staged (see above)"
   done
+  rm -rf "$SLIM"
   sudo systemctl start --no-block eu-updates.service
 
   # NOTHING IS RELAUNCHED. eusync never was (Jim, 2026-09-15: a carrier
@@ -186,6 +205,20 @@ if [ "$WANT_EUMAIL" = 1 ]; then
   else echo "eumail NOT installed — see the message above" >&2; res "eumail" "NOT updated (see above)"; fi
 fi
 
+# What a .deb Recommends, put on by name, one at a time (dpkg -i never does): one missing package doesn't stop the rest.
+recommended() { # recommended <app> <its .deb> <what is missing without them>
+  for pkg in $(dpkg-deb -f "$2" Recommends 2>/dev/null | tr ',' '\n' | sed 's/|.*//; s/(.*//; s/[[:space:]]//g' | grep -v '^$' || true); do
+    dpkg -s "$pkg" >/dev/null 2>&1 || sudo apt-get install -y -o DPkg::Lock::Timeout=600 "$pkg" \
+      || echo "$1: couldn't install $pkg ($3)" >&2
+  done
+}
+
+# euview draws a PDF with poppler-utils and plays sound and video with VLC's engine.
+case " ${STAGED[*]:-} " in *" euview "*)
+  EUVIEW_DEB=$(ls -t euview-desktop/build/compose/binaries/main/deb/*.deb 2>/dev/null | head -1 || true)
+  [ -z "$EUVIEW_DEB" ] || recommended euview "$EUVIEW_DEB" "PDFs, sound or video may not open in it" ;;
+esac
+
 # euoffice: not a Gradle module either (euoffice/CLAUDE.md). Its .deb is made by
 # euoffice/desktop/build.sh, whose first run takes hours, so it is never built
 # here: this installs the last build, if there is one, and says how old it is.
@@ -208,10 +241,7 @@ if [ "$WANT_EUOFFICE" = 1 ]; then
     # someone else look right; dpkg -i never installs those. Asked for by
     # name, one at a time, so one missing package doesn't stop the rest.
     # Separate packages: put on now, even while euoffice runs.
-    for pkg in $(dpkg-deb -f "$EUOFFICE_DEB" Recommends 2>/dev/null | tr ',' '\n' | sed 's/|.*//; s/(.*//; s/[[:space:]]//g' | grep -v '^$' || true); do
-      dpkg -s "$pkg" >/dev/null 2>&1 || sudo apt-get install -y -o DPkg::Lock::Timeout=600 "$pkg" \
-        || echo "euoffice: couldn't install $pkg (spelling or fonts may be missing for some languages)" >&2
-    done
+    recommended euoffice "$EUOFFICE_DEB" "spelling or fonts may be missing for some languages"
   fi
 fi
 

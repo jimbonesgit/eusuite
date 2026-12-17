@@ -181,5 +181,31 @@ cp "$T/debs/notours.deb" "$T/state/pending/eufake.deb"
 check "run refuses a deb whose name is not its package" [ -f "$T/state/failed/eufake.deb" ]
 check "status lists apps" bash -c "'$H' status eut | grep -q '^eut installed 8 '"
 
+echo "12. the Java the apps share (docs/SHARED_RUNTIME.md)"
+mkrt() { mkdeb "euruntime$1" 1 "" "opt/euruntime/$1/java" >/dev/null; rm -rf "$T/build/euruntime$1-1/opt/euruntime$1"
+  echo "java $1" > "$T/build/euruntime$1-1/opt/euruntime/$1/java"; dpkg-deb --root-owner-group -b "$T/build/euruntime$1-1" "$T/debs/euruntime$1-1.deb" >/dev/null; echo "$T/debs/euruntime$1-1.deb"; }
+needs() { # needs <pkg> <ver> <runtime>: a .deb that needs that runtime
+  mkdeb "$1" "$2" >/dev/null; echo "Depends: euruntime$3" >> "$T/build/$1-$2/DEBIAN/control"
+  dpkg-deb --root-owner-group -b "$T/build/$1-$2" "$T/debs/$1-$2.deb" >/dev/null; echo "$T/debs/$1-$2.deb"; }
+"$H" stage "$(needs euaa 1 11aa)" >/dev/null; "$H" run >>"$T/helper.out" 2>&1
+check "an app whose runtime is not there is not touched" [ -z "$(ver_of euaa)" ]
+check "and it is said" [ "$(st euaa)" = failed ]
+"$H" stage "$(needs euaa 1 11aa)" >/dev/null; "$H" stage "$(needs eubb 1 11aa)" >/dev/null; "$H" stage "$(mkrt 11aa)" >/dev/null
+"$H" run >>"$T/helper.out" 2>&1
+check "the runtime goes on before the apps" [ "$(ver_of euaa)$(ver_of eubb)$(ver_of euruntime11aa)" = 111 ]
+was=$(stat -c %i "$OPT/euruntime/11aa/java")
+"$H" stage "$T/debs/euruntime11aa-1.deb" >/dev/null; "$H" run >>"$T/helper.out" 2>&1
+check "one that is there is never written again" [ "$(stat -c %i "$OPT/euruntime/11aa/java")" = "$was" ]
+start_app eubb; sleep 0.3
+"$H" stage "$(mkrt 22bb)" >/dev/null; "$H" stage "$(needs euaa 2 22bb)" >/dev/null; "$H" stage "$(needs eubb 2 22bb)" >/dev/null
+run_bg
+check "the app at rest moves to the new runtime" wait_for '[ "$(ver_of euaa)" = 2 ]' 8
+check "the running one keeps the old" [ -f "$OPT/euruntime/11aa/java" ]
+kill "$AP"; wait "$AP" 2>/dev/null; wait "$HP"
+check "once it has moved too, the old one is taken off" [ "$(ver_of eubb)" = 2 ] && check "(gone)" [ ! -e "$OPT/euruntime/11aa/java" ]
+check "the one in use stays" [ -f "$OPT/euruntime/22bb/java" ]
+"$H" stage "$(mkdeb euaa 3)" >/dev/null; "$H" stage "$(mkdeb eubb 3)" >/dev/null; "$H" run >>"$T/helper.out" 2>&1
+check "with no app left that needs one, none stays" [ -z "$(ver_of euruntime22bb)" ]
+
 echo; echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

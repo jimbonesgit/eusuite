@@ -72,6 +72,9 @@ anyone: the helper installs only `.deb`s that root itself put in a
 root-owned folder (staging needs `sudo`, as `dpkg -i` always did), only
 packages named `eu…` in a file of that name, owned by root.
 
+**The Java they share** (docs/SHARED_RUNTIME.md) is a package too, `euruntime<id>`: it goes on before the apps that need
+it, is never written again once there, and is taken off when no app needs it any more.
+
 ## eubrowser and eumail
 
 No root involved (everything under `~/.local/share/<app>`). `install.sh`
