@@ -6,7 +6,7 @@ import app.k9mail.legacy.mailstore.MessageMapper
 import com.fsck.k9.Preferences
 import com.fsck.k9.mail.Address
 import com.fsck.k9.view.RecipientSelectView.Recipient
-import net.thunderbird.core.logging.legacy.Log
+import net.thunderbird.legacy.logging.Log
 
 /**
  * eumail (layer file; docs/EUMAIL.md §13): the people you have exchanged mail with are suggested in To, Cc and Bcc, not only

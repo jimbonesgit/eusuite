@@ -13,15 +13,18 @@ fun main() {
     mails(40, "wanda.quill@oldmail.invalid", "Wanda Quill", 1500)
     mails(30, "wanda.r@club.invalid", "Wanda Regular", 5, 7)
     mails(2, "ztern@uni.invalid", "Zoë Tern", 9)
+    repeat(200) { d.met("noreply@bookings.invalid", if (it % 2 == 1) "Hotel Wanda $it" else "Pension Alder $it", now - it * day / 2) }
     mails(5, "robin@hale.invalid", "Robin Hale", 1)
     fun ask(q: String, contacts: Map<String, String> = emptyMap()) = d.find(q, contacts, now)
     for (q in listOf("wanda", "wan", "WANDA")) check("'$q': in use and regular first, the dead one last", ask(q).map { it.first }.let { it.take(2).toSet() to it.drop(2) },
-        setOf("wquill@work.invalid", "wanda.r@club.invalid") to listOf("wanda.quill@oldmail.invalid"))
+        setOf("wquill@work.invalid", "wanda.r@club.invalid") to listOf("wanda.quill@oldmail.invalid", "noreply@bookings.invalid"))
     for (q in listOf("wanda quill", "quill, wanda", "quill")) check("'$q': in use, then dead", ask(q).map { it.first }, listOf("wquill@work.invalid", "wanda.quill@oldmail.invalid"))
     check("the name its mails give", ask("wquill").first(), "wquill@work.invalid" to "Quill, Wanda")
     check("accents", ask("zoe") to ask("zoë"), listOf("ztern@uni.invalid" to "Zoë Tern").let { it to it })
     check("never yourself", ask("robin"), emptyList<Any>())
     check("a contact under another name is ranked with the rest", ask("wendy", mapOf("wquill@work.invalid" to "Wendy")), listOf("wquill@work.invalid" to "Wendy"))
+    check("a noreply address shows the name asked for", ask("pension alder 42"), listOf("noreply@bookings.invalid" to "Pension Alder 42"))
+    check("which addresses are noreply", listOf("no-reply@a.b", "messages-noreply@a.b", "notifications@a.b", "noah.reply@a.b", "info@a.b").map(EumailPeopleCore::noReply), listOf(true, true, true, false, false))
     check("no one", ask("xyz") to ask(" "), emptyList<Any>() to emptyList<Any>())
     val big = EumailPeopleCore.Directory(emptySet()); repeat(20_000) { big.met("p$it@x.invalid", "Person Number$it", now - it * 1000L) }
     big.find("per", now = now); val t = System.nanoTime(); repeat(10) { big.find("number1", now = now) }; val ms = (System.nanoTime() - t) / 10_000_000

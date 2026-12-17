@@ -111,13 +111,20 @@ export function words(text) {
   return out;
 }
 const cjk = s => s.length <= 2 && [...s].every(c => c.charCodeAt(0) >= 0x2000);
+/** Words the index does not hold: it keeps none of one or two letters or figures ("Le", "Bo", "42"), so asking it for one
+ *  finds nothing. They are left out of its question and looked for in the mails it gives (ftsRows). Never all of the words. */
+const tiny = w => /^[\p{Script=Latin}\p{N}]{1,2}$/u.test(w);
+function shortWords(ws, prefixLast) {
+  const out = ws.filter((w, i) => tiny(w) && !(prefixLast && i == ws.length - 1));
+  return out.length < ws.length ? out : [];
+}
 /** The index's question for [ws]: each word or phrase quoted (the index's own tokenizer splits it as it split the
  *  mails), the last one a prefix while typing. Every word must be there (AND). */
 export function ftsQuery(ws, prefixLast) {
-  const parts = [];
+  const parts = [], short = shortWords(ws, prefixLast);
   ws.forEach((w, i) => {
     const clean = w.replace(/"/g, " ").trim();
-    if (!clean) return;
+    if (!clean || short.includes(w)) return;
     if (cjk(clean) && clean.length == 1) parts.push(clean + "*");
     else if (prefixLast && i == ws.length - 1 && /^[\p{L}\p{N}]+$/u.test(clean)) parts.push(clean + "*");
     else parts.push('"' + clean + '"');
@@ -142,6 +149,15 @@ function personMatch(names, addr, ws, prefix) {
     }
   }
   return exact ? 2 : 1;
+}
+
+/** An address no one reads: "noreply@", "messages-noreply@", "notifications@"… Such a sender writes under a new name each
+ *  time (a booking site: every property), so it is no person: suggested after everyone else however many its mails, and a
+ *  search for one of its names does not bring the mails of all the others (Jim, 2026-12-17). */
+export function noReply(addr) {
+  const ws = parts(String(addr).split("@")[0]), run = ws.join("");
+  return /noreply|donotreply|dontreply|notreply|nichtantworten|nepasrepondre/.test(run) ||
+    ws.some(w => /^(mailer|daemon|postmaster|bounces?|notifications?|notify|automated|automailer)$/.test(w));
 }
 
 // ── who ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -175,7 +191,8 @@ async function learnNames(ws, prefix) {
   const key = ps.join(" ") + (prefix ? "*" : "");
   if (Date.now() - (asked.get(key) || 0) < 120000) return;
   // the accents as typed and without: the index keeps some and folds others
-  const raw = ws.flatMap(w => w.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const all = ws.flatMap(w => w.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)), gone = shortWords(all, prefix);
+  const raw = all.filter((w, i) => !gone.includes(w) || (prefix && i == all.length - 1));
   const q = col => raw.map((p, i) => `${col}:${p}${prefix && i == raw.length - 1 ? "*" : ""}`).join(" ");
   const read = async (col, limit) => {
     const rows = await sql(`SELECT t.${col} AS line, max(x.date) AS date FROM (SELECT m.id AS id, m.date AS date FROM messages m
@@ -222,7 +239,10 @@ async function findPeople(ws, prefix) {
     const said = [...(seen.get(addr) || [])].sort((a, b) => b[1] - a[1]).map(x => x[0]);
     const names = [cards.get(addr), ...said, own].filter(Boolean);
     const m = personMatch(names, r.addr, ws, prefix);
-    if (m) out.push({ id: r.id, addr: r.addr, name: names[0] || "", exact: m == 2 });
+    if (!m) continue;
+    // (of the many names of a noreply address, the one that was asked for)
+    const auto = noReply(addr), name = auto && names.find(n => personMatch([n], "", ws, prefix)) || names[0] || "";
+    out.push({ id: r.id, addr: r.addr, name, exact: m == 2, auto });
   }
   return out;
 }
@@ -256,9 +276,9 @@ async function candidates(ws, { prefix = false, limit = 5000, people = null } = 
   const A = await attrs();
   const q = ftsQuery(ws, prefix);
   const who = people || await findPeople(ws, prefix);
-  const pids = who.slice(0, COUNTED).map(p => p.id);
+  const pids = who.filter(p => !p.auto).slice(0, COUNTED).map(p => p.id);   // (a noreply's mails: by their words alone)
   const [fts, ppl, phrase] = await Promise.all([
-    q ? ftsRows(q, limit) : [],
+    q ? ftsRows(q, limit, shortWords(ws, prefix)) : [],
     pids.length && A.involves ? sql(`SELECT ${MSG}, m.jsonAttributes AS j FROM messageAttributes a JOIN messages m ON m.id = a.messageID
       WHERE a.attributeID = ${A.involves} AND a.value IN (${ints(pids)}) AND ${LIVE} ORDER BY m.date DESC LIMIT ${limit}`, [], COLS.concat("j")) : [],
     ws.length > 1 && !prefix ? sql(`SELECT docid AS id FROM messagesText WHERE messagesText MATCH ?1`, ['"' + ws.join(" ").replace(/"/g, " ") + '"'], ["id"]) : [],
@@ -282,9 +302,19 @@ async function candidates(ws, { prefix = false, limit = 5000, people = null } = 
 
 /** The mails whose words answer [q], newest first, each with where the words were found. (Two questions: asked as one
  *  JOIN, SQLite walks the full-text table once per mail — 0.5 s for a common word, against 10 ms this way.) */
-async function ftsRows(q, limit) {
-  const rows = await sql(`SELECT ${MSG} FROM messages m WHERE m.id IN (SELECT docid FROM messagesText WHERE messagesText MATCH ?1)
+async function ftsRows(q, limit, short = []) {
+  let rows = await sql(`SELECT ${MSG} FROM messages m WHERE m.id IN (SELECT docid FROM messagesText WHERE messagesText MATCH ?1)
     AND ${LIVE} ORDER BY m.date DESC LIMIT ${limit}`, [q], COLS);
+  if (rows.length && short.length) {
+    // the short words: whole words of the sender, the recipients, the subject or the text
+    const has = new Set();
+    for (const r of await sql(`SELECT docid AS id, author || ' ' || coalesce(recipients, '') || ' ' || coalesce(subject, '') || ' ' || coalesce(body, '') AS t FROM messagesText
+      WHERE docid IN (${ints(rows.map(r => r.id))}) AND ${short.map((w, i) => `t LIKE ?${i + 1}`).join(" AND ")}`, short.map(w => "%" + w + "%"), ["id", "t"])) {
+      const ws = new Set(parts(r.t));
+      if (short.every(w => ws.has(fold(w)))) has.add(r.id);
+    }
+    rows = rows.filter(r => has.has(r.id));
+  }
   if (!rows.length) return rows;
   const mi = await sql(`SELECT docid AS id, matchinfo(messagesText) AS mi FROM messagesText WHERE messagesText MATCH ?1 AND docid IN (${ints(rows.map(r => r.id))})`, [q], ["id", "mi"]);
   const by = new Map(mi.map(r => [r.id, r.mi]));
@@ -489,13 +519,13 @@ function rankPeople(who, counts, now = Date.now()) {
     // year, never under a fifth), so years of mail at an address someone left no longer outrank the one in use.
     p.rank = (p.exact ? 10 : 0) + 12 * Math.log2(1 + p.n) * Math.max(0.2, Math.pow(0.5, days / 365)) + 40 * Math.pow(0.5, days / 45);
   }
-  people.sort((a, b) => b.rank - a.rank);
+  people.sort((a, b) => (a.auto ? 1 : 0) - (b.auto ? 1 : 0) || b.rank - a.rank);
   // ONE PERSON'S ADDRESSES, THE ONE LAST USED FIRST: of the places the addresses sharing a name have earned, the best goes
   // to the one with the newest mail. Each keeps to those places: an old address does not ride up beside the one in use,
   // past other people written to every week. "Doe, Jane" and "Jane Doe" are one name.
   const key = p => { const k = parts(p.name); return k.length > 1 ? k.sort().join(" ") : ""; };
   const places = new Map();
-  people.forEach((p, i) => { const k = key(p); if (k) places.set(k, (places.get(k) || []).concat(i)); });
+  people.forEach((p, i) => { const k = key(p); if (k && !p.auto) places.set(k, (places.get(k) || []).concat(i)); });
   const out = people.slice();
   for (const at of places.values()) at.map(i => people[i]).sort((a, b) => b.last - a.last).forEach((p, n) => { out[at[n]] = p; });
   return out;

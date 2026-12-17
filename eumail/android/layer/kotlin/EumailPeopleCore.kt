@@ -44,7 +44,7 @@ object EumailPeopleCore {
         fun find(query: String, contacts: Map<String, String> = emptyMap(), now: Long = System.currentTimeMillis(), most: Int = 20): List<Pair<String, String?>> {
             val asked = words(query)
             if (asked.isEmpty()) return emptyList()
-            class Hit(val p: Person, val name: String?, val rank: Double)
+            class Hit(val p: Person, val name: String?, val rank: Double, val auto: Boolean)
             val hits = people.values.mapNotNull { p ->
                 if (p.words.isEmpty()) p.words = (p.names.keys + p.address).flatMapTo(HashSet()) { words(it) }
                 val contact = contacts[p.address]
@@ -52,16 +52,26 @@ object EumailPeopleCore {
                 if (contact == null && !whole && !asked.all { w -> p.words.any { it.startsWith(w) } }) return@mapNotNull null
                 val days = max(0.0, (now - p.last) / 86_400_000.0)
                 val rank = (if (whole) 10 else 0) + 12 * ln(1.0 + p.mails) / ln(2.0) * max(0.2, 0.5.pow(days / 365)) + 40 * 0.5.pow(days / 45)
-                Hit(p, contact ?: p.names.maxByOrNull { it.value }?.key, rank)
-            }.sortedByDescending { it.rank }
+                val auto = noReply(p.address)
+                // (of the many names of a noreply address, the one that was asked for)
+                val fits = if (!auto) null else p.names.filterKeys { n -> words(n).let { ws -> asked.all { w -> ws.any { it.startsWith(w) } } } }.maxByOrNull { it.value }?.key
+                Hit(p, contact ?: fits ?: p.names.maxByOrNull { it.value }?.key, rank, auto)
+            }.sortedWith(compareBy<Hit> { it.auto }.thenByDescending { it.rank })
             val out = hits.toMutableList()
             // one person's addresses: the best place any of them earned goes to the one last used; none rides up past others
-            hits.indices.filter { personKey(hits[it].name) != null }.groupBy { personKey(hits[it].name) }.values.forEach { at ->
+            hits.indices.filter { !hits[it].auto && personKey(hits[it].name) != null }.groupBy { personKey(hits[it].name) }.values.forEach { at ->
                 at.map { hits[it] }.sortedByDescending { it.p.last }.forEachIndexed { n, h -> out[at[n]] = h }
             }
             return out.take(most).map { it.p.address to it.name }
         }
     }
+
+    private val NOREPLY = Regex("noreply|donotreply|dontreply|notreply|nichtantworten|nepasrepondre")
+    private val MACHINE = setOf("mailer", "daemon", "postmaster", "bounce", "bounces", "notification", "notifications", "notify", "automated", "automailer")
+
+    /** An address no one reads. It writes under a new name each time (a booking site: every property), so it is suggested
+     *  after everyone else, however many its mails (Jim, 2026-12-17). The desktop's rule: EumailSearch.sys.mjs `noReply`. */
+    fun noReply(address: String): Boolean = words(address.substringBefore('@')).let { w -> NOREPLY.containsMatchIn(w.joinToString("")) || w.any { it in MACHINE } }
 
     private val MARKS = Regex("\\p{M}+")
     private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")

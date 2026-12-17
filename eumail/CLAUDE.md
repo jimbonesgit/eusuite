@@ -150,7 +150,7 @@ change is Jim's call).
   over 2026-12-17): Thunderbird's index names an address ONCE, from the first mail it saw, so `EumailSearch.sys.mjs` reads
   every name an address goes by from the mails' own From/To lines (`learnNames`) and the address books; accents and
   "Surname, Firstname" do not matter; of one person's addresses the one last used comes first, and a dead one keeps its own
-  low place (`rankPeople`). search_test.py's "Wanda" and compose_test.py. The phone by the same rules: `EumailPeople`,
+  low place (`rankPeople`); noreply addresses come after everyone and are no person in a search (`noReply`). search_test.py's "Wanda" and compose_test.py. The phone by the same rules: `EumailPeople`,
   `EumailPeopleCore` (tests/people_test.sh), the people of the mails beside the phone's contacts.
 - **How new mail arrives** (Jim 2026-12-01: "transparent and editable, easy to find"): the gear's section of that
   name shows each account's line in plain words; each line is a submenu that changes it on the spot (push on/off for IMAP,

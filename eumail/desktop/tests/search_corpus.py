@@ -119,6 +119,10 @@ add("Archive", ("ztern", "ztern@uni.invalid"), [ME], [], "Hi", when(800), para(1
 add("Inbox", ("Zoë Tern", "ztern@uni.invalid"), [ME], [], "Hello", when(9), para(1))
 add("Sent", ME, [("", "bvance@uni.invalid")], [], "First", when(700), para(1))
 add("Sent", ME, [("Vance, Beatrix", "bvance@uni.invalid"), ("Anyone Else", "else@uni.invalid")], [], "Second", when(8), para(1))
+add("Archive", ("", "blind@uni.invalid"), [ME], [], "Auto", when(600), para(1))
+add("Inbox", ("Lindberg, Bo", "blind@uni.invalid"), [ME], [], "Hej", when(6), para(1))
+# 7. a booking site: one noreply address, another property's name on every mail, far more mails than any person
+for k in range(200): add("Inbox", (f"Hotel Wanda {k} via Bookings" if k % 2 else f"Pension Alder {k}", "noreply@bookings.invalid"), [ME], [], f"Your booking {k}", when(1 + k * 0.5), para(1))
 for name, box in boxes.items():
     with open(os.path.join(OUT, name), "w") as f: f.write("".join(box))
 json.dump({"people": [{"name": n, "addr": a, "newest": truth[a][1], "date": truth[a][0].isoformat(), "subject": truth[a][3]} for n, a in PEOPLE if a in truth],

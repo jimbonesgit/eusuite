@@ -72,9 +72,13 @@
     }
     // every name an address goes by, in the box and in To
     out.names = {};
-    for (const q of ["wanda", "wan", "wanda quill", "quill", "wquill", "zoe", "zoë", "beatrix", "beatrix vance"])
+    for (const q of ["wanda", "wan", "wanda quill", "quill", "wquill", "zoe", "zoë", "beatrix", "beatrix vance", "pension alder 42"])
       out.names[q] = { box: ((await S.suggest(q))?.people || []).map(p => p.addr), to: (await S.people(q)).map(p => [p.addr, p.name]) };
     out.namesSearch = (await S.search("wanda")).results.slice(0, 12).map(o => o.hdr?.mime2DecodedAuthor || "");
+    out.auto = ["noreply@a.b", "no-reply@a.b", "messages-noreply@a.b", "do_not_reply@a.b", "notifications@a.b", "noreen.plya@a.b", "noah.reply@a.b", "info@a.b"].map(S.noReply);
+    out.tiny = await (async () => { const st = GlodaDatastore.syncConnection.createStatement("SELECT count(*) AS n FROM messagesText WHERE messagesText MATCH '42'"); st.executeStep(); const n = st.row.n; st.finalize(); return n; })();
+    out.bo = [(await S.people("bo lindberg")).map(p => p.addr), (await S.search("bo lindberg")).results.length];
+    out.hotel = (await S.search("pension alder 42")).results.length;
     out.namesIn = S.namesIn('a@b.c, Doe, Jane <j@x.y>, "Roe, R." <r@x.y>, Ann <a@x.y> undefined');
     // 4. in place: searches, a folder chosen, Back / Forward, a mail read whole, Thunderbird's own ways to its tabs
     const about = tabmail.currentAbout3Pane, cc = about.commandController;
