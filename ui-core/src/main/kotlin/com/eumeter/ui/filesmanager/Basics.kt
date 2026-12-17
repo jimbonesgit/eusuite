@@ -166,6 +166,9 @@ internal class UiPrefs(private val lib: FilesHost) {
     /** The order of eumeter's places ("HOME:asc" — FileSort.currentFor); null = home's order. */
     var recordSort by mutableStateOf(lib.pref("record.sort")); private set
     fun sortRecord(encoded: String) { recordSort = encoded; lib.setPref("record.sort", encoded) }
+    /** The order of a gathered list (Gathered), each its own; null = the one it starts in. */
+    fun placeSort(loc: Loc): String? { folderVersion; return lib.pref("sort:" + keyOf(loc)) }
+    fun sortPlace(loc: Loc, encoded: String) { lib.setPref("sort:" + keyOf(loc), encoded); folderVersion++ }
     /** The record navigator as a grid (true) or a list; null = eufiles' usual view ([grid]). */
     var recordGrid by mutableStateOf(when (lib.pref("record.view")) { "grid" -> true; "list" -> false; else -> null }); private set
     fun chooseRecordGrid(on: Boolean) { recordGrid = on; lib.setPref("record.view", if (on) "grid" else "list") }
@@ -180,9 +183,11 @@ internal class UiPrefs(private val lib: FilesHost) {
     private fun readIds(key: String): List<String>? = lib.pref(key)?.let { runCatching { JSONArray(it).let { a -> (0 until a.length()).map { i -> a.getString(i) } } }.getOrNull() }
     /** Bumped on every per-folder write, so screens reading these follow. */
     var folderVersion by mutableStateOf(0); private set
-    fun gridFor(loc: Loc): Boolean { folderVersion; return when (lib.pref("view:" + keyOf(loc))) { "grid" -> true; "list" -> false; else -> grid } }
+    fun gridFor(loc: Loc): Boolean { folderVersion; return when (lib.pref("view:" + keyOf(loc))) { "grid" -> true; "list" -> false; else -> usualGrid(loc) } }
+    /** A gathered list (Recent, Starred, the trash) starts as the list, with its columns, whatever a folder's usual view is. */
+    private fun usualGrid(loc: Loc) = grid && !Gathered.isOne(loc)
     fun chooseGridFor(loc: Loc, on: Boolean) {
-        lib.setPref("view:" + keyOf(loc), if (on == grid) null else if (on) "grid" else "list"); folderVersion++
+        lib.setPref("view:" + keyOf(loc), if (on == usualGrid(loc)) null else if (on) "grid" else "list"); folderVersion++
     }
     fun arrangementOf(loc: Loc): Map<String, FolderLayout.Cell> { folderVersion; return FolderLayout.decode(lib.pref("arr:" + keyOf(loc))) }
     /** Storing an arrangement shows it: a change made while arranging is always to the Custom order. */

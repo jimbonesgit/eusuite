@@ -13,6 +13,8 @@ import com.eumeter.look.EuSortKey
  */
 internal enum class SortBy(val label: String) {
     NAME("Name"), DATE("Modified"), SIZE("Size"), KIND("Type"),
+    /** Where a thing is and when it was used or deleted: in lists gathered from many folders only (Gathered, a search's finds). */
+    WHERE("Where"), USED("Used"),
     /** Where home shows it (page → row → column): offered only in eumeter's places, where it is the default. */
     HOME("Home"),
     /**
@@ -26,11 +28,11 @@ internal enum class SortBy(val label: String) {
 
 internal object FileSort {
     /** Names and kinds start A→Z; dates and sizes start newest / biggest first ([com.eumeter.look.EuSorts.pick]). */
-    val KEYS: List<EuSortKey<SortBy>> = SortBy.entries.filter { it != SortBy.HOME && it != SortBy.CUSTOM }
+    val KEYS: List<EuSortKey<SortBy>> = listOf(SortBy.NAME, SortBy.DATE, SortBy.SIZE, SortBy.KIND)
         .map { EuSortKey(it, it.label, startsAscending = it == SortBy.NAME || it == SortBy.KIND) }
 
     fun current(prefs: UiPrefs): EuSort<SortBy> =
-        EuSort(runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME).takeIf { it != SortBy.HOME && it != SortBy.CUSTOM } ?: SortBy.NAME,
+        EuSort(runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME).takeIf { k -> KEYS.any { it.key == k } } ?: SortBy.NAME,
             ascending = !prefs.descending)
 
     fun choose(prefs: UiPrefs, s: EuSort<SortBy>) = prefs.sortBy(s.key.name, !s.ascending)
@@ -45,7 +47,10 @@ internal object FileSort {
 
     /** The order [loc]'s things flow in: what shows when its arrangement doesn't, and where the unarranged go when it does. */
     fun flowFor(prefs: UiPrefs, loc: Loc): EuSort<SortBy> =
-        if (isRecordPlace(loc)) com.eumeter.look.EuSorts.decode(prefs.recordSort, RECORD_KEYS, RECORD_DEFAULT) { it.name } else current(prefs)
+        if (isRecordPlace(loc)) com.eumeter.look.EuSorts.decode(prefs.recordSort, RECORD_KEYS, RECORD_DEFAULT) { it.name }
+        // Recent, Starred and the trash each keep their own, so sorting one never sorts every folder
+        else if (Gathered.isOne(loc)) com.eumeter.look.EuSorts.decode(prefs.placeSort(loc), Gathered.keys(loc), Gathered.start(loc)) { it.name }
+        else current(prefs)
 
     /** Custom has no direction: no arrow, and picking it again changes nothing (eu-look EuSortKey.directed). */
     private val CUSTOM_KEY = EuSortKey(SortBy.CUSTOM, SortBy.CUSTOM.label, directed = false)
@@ -56,7 +61,7 @@ internal object FileSort {
 
     /** [custom]: this folder can be arranged (or already is), so Custom is one of its orders — last, after the sorts. */
     fun keysFor(loc: Loc, custom: Boolean = false): List<EuSortKey<SortBy>> =
-        (if (isRecordPlace(loc)) RECORD_KEYS else KEYS) + (if (custom) listOf(CUSTOM_KEY) else emptyList())
+        (if (isRecordPlace(loc)) RECORD_KEYS else if (Gathered.isOne(loc)) Gathered.keys(loc) else KEYS) + (if (custom) listOf(CUSTOM_KEY) else emptyList())
 
     /**
      * A sort leaves the arrangement stored and stops showing it; Custom shows it again, exactly as it was left.
@@ -65,6 +70,7 @@ internal object FileSort {
     fun chooseFor(prefs: UiPrefs, loc: Loc, s: EuSort<SortBy>) {
         if (s.key == SortBy.CUSTOM) { prefs.showCustom(loc, true); return }
         prefs.showCustom(loc, false)
-        if (isRecordPlace(loc)) prefs.sortRecord(com.eumeter.look.EuSorts.encode(s) { it.name }) else choose(prefs, s)
+        if (Gathered.isOne(loc)) prefs.sortPlace(loc, com.eumeter.look.EuSorts.encode(s) { it.name })
+        else if (isRecordPlace(loc)) prefs.sortRecord(com.eumeter.look.EuSorts.encode(s) { it.name }) else choose(prefs, s)
     }
 }

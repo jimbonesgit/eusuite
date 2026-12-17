@@ -823,7 +823,9 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
     override fun locOfTracked(uid: String) = deskFolders.firstOrNull { it.uid == uid }?.let { Loc("fs", it.path) }
 
-    override fun openItem(item: Item) = xdgOpen(File(item.loc.path))
+    override fun openItem(item: Item) { val f = File(item.loc.path); if (there(f)) xdgOpen(f) else goneBy(item) }
+    /** Deleted or moved elsewhere while it was still listed (Jim, 2026-12-17: "dont show dead stuff"): said quietly, and the lists are read again. */
+    private fun goneBy(item: Item) = operate("Looking…") { "“${item.name}” isn't there any more" }
 
     // ── the basics every file manager has (2026-11-15) ──
 
@@ -853,8 +855,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             val f = runCatching { File(java.net.URI(href.replace("&amp;", "&"))) }.getOrNull()?.takeIf { it.isFile && !it.name.startsWith(".") } ?: return@mapNotNull null
             val at = (attr("modified") ?: attr("visited"))?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: f.lastModified()
             at to f
-        }.sortedByDescending { it.first }.map { it.second }.distinctBy { it.absolutePath }.take(limit)
-            .map { f -> Item(Loc("fs", f.absolutePath), f.name, false, f.length(), f.lastModified(), mimeOf(f)) }.toList()
+        }.sortedByDescending { it.first }.distinctBy { it.second.absolutePath }.take(limit)
+            .map { (at, f) -> Item(Loc("fs", f.absolutePath), f.name, false, f.length(), f.lastModified(), mimeOf(f), used = at) }.toList()
     }
 
     /**
@@ -1106,6 +1108,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun renameItem(item: Item, newName: String) = renameItem(item, newName) {}
     override fun renameItem(item: Item, newName: String, then: (Boolean) -> Unit) = operate("Renaming…", touched(item.loc.path)) {
         val f = File(item.loc.path); val to = File(f.parentFile, newName)
+        if (!there(f)) { then(false); return@operate "“${item.name}” isn't there any more" }
         val r = runCatching {
             if (to.exists()) error("Something called “$newName” is already there.")
             if (!f.renameTo(to)) error("Couldn't rename ${f.name}.")

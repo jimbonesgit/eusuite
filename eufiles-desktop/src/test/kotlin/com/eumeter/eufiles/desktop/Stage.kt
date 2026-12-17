@@ -109,6 +109,11 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
         scene.sendKeyEvent(KeyEvent(k, KeyEventType.KeyDown, isCtrlPressed = ctrl, isShiftPressed = shift))
         scene.sendKeyEvent(KeyEvent(k, KeyEventType.KeyUp, isCtrlPressed = ctrl, isShiftPressed = shift)); settle(120)
     }
+    /** [text] written in the field that has the cursor (the first one on the screen). */
+    suspend fun write(text: String) {
+        val field = nodes().firstOrNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.SetText) != null } ?: throw AssertionError("no field: ${words()}")
+        field.config[androidx.compose.ui.semantics.SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString(text)); settle(200)
+    }
     /** A picture of it, for looking at by hand: only where EUFILES_SHOTS names a folder. */
     fun shot(name: String) { val d = System.getenv("EUFILES_SHOTS") ?: return
         draw(); surface.makeImageSnapshot().use { im -> File(d, "$name.png").writeBytes(im.encodeToData()!!.bytes) } }

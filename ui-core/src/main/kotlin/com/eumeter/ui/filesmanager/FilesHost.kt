@@ -347,6 +347,10 @@ data class Item(
     val children: Int? = null,
     /** A link (a symbolic link on a computer): where it points, as a path. */
     val link: String? = null,
+    /** When it was last used, or deleted, where the list it is in goes by that (Gathered); 0 elsewhere. */
+    val used: Long = 0L,
+    /** Where it is said to be, where [loc] doesn't say (the trash: the folder it came from). */
+    val where: String? = null,
 )
 
 enum class RootKind { STORAGE, CARD, HOME, COMPUTER, DRIVE, LINKED, DESKTOP, DOCUMENTS, DOWNLOADS, PICTURES, CAMERA, MUSIC, VIDEOS, NETWORK, APPS }

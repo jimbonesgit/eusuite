@@ -195,7 +195,9 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                           /** Opens the places drawer (narrow windows): the hamburger is in every folder's bar, not only on Home (U120). */
                           onMenu: (() -> Unit)? = null,
                           /** The window's way of putting things somewhere (paste, paste into, drops), with its asks and Undo. */
-                          paster: Paster? = null) {
+                          paster: Paster? = null,
+                          /** A place with ways of its own (the trash: Gathered). */
+                          special: PlaceActs? = null) {
     // THE SCREEN'S OWN STATES LIVE IN ONE HOLDER (BrowseParts), read here as its members: as some sixty locals of this one
     // function they took it past what Android's verifier accepts (over 330 registers; eufiles on the phone stopped at
     // every start, 2026-12-13). A new holder each time, so the two halves drawn from it (BrowseTop, BrowseContents)
@@ -231,6 +233,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     val mods = remember { BooleanArray(2) }     // ctrl, shift — at the last press
     val acts = remember { RowActs() }
     parts.acts = acts
+    parts.special = special
+    parts.foundSortS = remember(loc) { mutableStateOf<com.eumeter.look.EuSort<SortBy>?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     parts.moreMenuS = remember { mutableStateOf(false) }
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
@@ -281,7 +285,9 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     // A FOLDER SEEN A MOMENT AGO (the tab switched back to, Back) shows its last listing at once, at its scroll, while
     // the fresh one is read; a blank bar and a jump on every tab switch was the old way
     var listing by remember(loc, showHidden) { mutableStateOf(LastListings.of(loc, showHidden, lib.browseVersion)) }
-    LaunchedEffect(loc, showHidden, lib.browseVersion, tick) {
+    // (a star given or taken, a file taken out of Recent, changes those lists)
+    val mine = if (Gathered.isOne(loc)) prefs.starred.hashCode() * 31 + prefs.recentHidden.size else 0
+    LaunchedEffect(loc, showHidden, lib.browseVersion, tick, mine, if (Gathered.isOne(loc)) lib.fullAccess else null) {
         listing = withContext(Dispatchers.IO) { runCatching { listAny(lib, loc, showHidden) } }
         listing?.getOrNull()?.let { LastListings.keep(loc, showHidden, lib.browseVersion, it) }
     }
@@ -340,13 +346,14 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         }
     }
     // eumeter's cabinets/rooms and other devices' folders are shown, never changed here
-    val readOnly = Virtual.isVirtual(loc)
+    val virtual = Virtual.isVirtual(loc)
+    val readOnly = virtual || special != null
     // a COLLECTION (every image on the phone…): its files can be acted on, but it isn't a folder to put things in
     val collection = loc.root.startsWith("cat:")
     // ...and eumeter's parts of its folder take nothing new (its cabinet folders and the folder's top do)
     val fixed = readOnly || collection || RecordRoles.closedFolder(lib, loc)
     // where this folder sits: the crumbs, and the folder above it (none above a top folder: there the arrow leads Home)
-    val crumbs = if (readOnly) Virtual.crumbs(lib, loc) else lib.crumbs(loc)
+    val crumbs = if (virtual) Virtual.crumbs(lib, loc) else lib.crumbs(loc)
     parts.wholePathS = remember(loc) { mutableStateOf(false) }
     val shownCrumbs = anchoredCrumbs<Loc>(crumbs, landing, wholePath)
 
@@ -417,7 +424,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         }
     }
     val shown = when {
-        deepOn -> deepHits
+        // in the order they are found, until a heading is clicked: that sorts these and no folder
+        deepOn -> foundSort?.let { ListColumns.ordered(deepHits, it.key, !it.ascending) } ?: deepHits
         searching && (q.isNotEmpty() || narrowOn) -> items.filter {
             (q.isEmpty() || it.name.contains(q, ignoreCase = true)) && (!narrowOn || SearchNarrow.matches(it, narrow.kinds, narrowRange)) }
         else -> items
@@ -459,15 +467,16 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     fun editInEumeter(n: com.eumeter.ui.files.core.RecordRefs.NoteRef) = lib.openInEumeter(com.eumeter.ui.files.core.EumeterAsks.noteLink(n.uid, n.name))
 
     // the marks, inside a tracked folder
-    val spot = if (readOnly) null else lib.trackedSpot(loc)
-    val vspot = if (readOnly) Virtual.spot(lib, loc) else null
+    val spot = if (virtual) null else lib.trackedSpot(loc)
+    val vspot = if (virtual) Virtual.spot(lib, loc) else null
     val inv = vspot?.first ?: spot?.let { lib.localInventory(it.first) }
     val relHere = vspot?.second ?: spot?.second
     val byPath = remember(inv) { inv?.entries?.associateBy { it.path }.orEmpty() }
-    fun entryOf(i: Item) = if (parentOf(i.loc) != loc && !readOnly) null else relHere?.let { rel -> byPath[if (rel.isEmpty()) i.name else "$rel/${i.name}"] }
+    fun entryOf(i: Item) = if (parentOf(i.loc) != loc && !virtual) null else relHere?.let { rel -> byPath[if (rel.isEmpty()) i.name else "$rel/${i.name}"] }
 
     // ── what the actions do ──
     fun openIt(i: Item) = when {
+        special != null -> special.open(i)
         i.isDir -> onOpen(i.loc)
         readOnly -> Virtual.open(lib, i)
         lib.picking -> pickOrSay(lib, i)
@@ -513,6 +522,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
      */
     fun delete(t: List<Item>, forGood: Boolean = false) {
         if (t.isEmpty()) return
+        if (special != null) { special.delete(t); return }
         val (theirs, own) = t.partition { eumeters(it) }
         val asked = theirs.mapNotNull { roles[keyOf(it)]?.item }
         val stuck = asked.size < theirs.size || theirs.isNotEmpty() && com.eumeter.ui.files.core.RecordAsk.DELETE !in offers
@@ -523,6 +533,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         if (asked.isNotEmpty()) scope.launch { askDelete(lib, asked) { tick++ } }
     }
     fun ask(what: String, t: List<Item>) = when {
+        special != null && what == "details" -> t.firstOrNull()?.let(special.open).let {}
         what == "delete" -> delete(t)
         what == "delete-forever" -> delete(t, forGood = true)
         // this folder itself (a room's, a cabinet's): eumeter asks, or it is said why it stays
@@ -713,7 +724,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             ctrl && e.key == Key.V -> { pasteHere(); true }
             // SHIFT+DELETE: gone at once, never to the trash — asked first, in words that say so (GNOME's Files)
             e.key == Key.Delete && shift && !readOnly && lib.canDeleteForever -> { delete(t, forGood = true); true }
-            e.key == Key.Delete && (!readOnly || inRecord) -> { delete(t); true }
+            e.key == Key.Delete && (!readOnly || inRecord || special != null) -> { delete(t); true }
             ctrl && e.key == Key.M && !readOnly -> { t.singleOrNull()?.let { makeLink(it) }; true }
             // ZOOM: Ctrl and + / − / 0, kept for the list and the grid apart (Zoom)
             ctrl && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) -> { zoomBy(1); true }
@@ -741,8 +752,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 ctx = Ctx(cur, at?.let { Offset(it.left + 24f, it.bottom) } ?: Offset(24f, 24f)); true }
             e.key == Key.F5 || (ctrl && e.key == Key.R) -> { tick++; true }
             // CTRL+.: a terminal here (GNOME's "Open in Console")
-            ctrl && e.key == Key.Period && lib.canTerminal && !readOnly -> { lib.openTerminal(loc); true }
-            ctrl && e.key == Key.D -> { prefs.toggleBookmark(loc, lib.label(loc)); true }
+            ctrl && e.key == Key.Period && lib.canTerminal && !readOnly && !collection -> { lib.openTerminal(loc); true }
+            ctrl && e.key == Key.D && !Gathered.isOne(loc) -> { prefs.toggleBookmark(loc, lib.label(loc)); true }
             ctrl && e.key == Key.One -> { prefs.chooseGridFor(loc, false); arranging = false; true }
             ctrl && e.key == Key.Two -> { prefs.chooseGridFor(loc, true); true }
             ctrl && e.key == Key.I -> { if (t.size == 1) ask("details", t); true }
@@ -793,7 +804,8 @@ private fun BrowseSelectionBar(lib: FilesHost, prefs: UiPrefs, loc: Loc, selecte
                                computer: Boolean, inRecord: Boolean, roles: Map<String, RecordRole>, offers: Set<String>, spot: Pair<String, String>?,
                                moreMenu: Boolean, onMore: (Boolean) -> Unit, select: (Set<String>) -> Unit, leaveSelection: () -> Unit,
                                onClip: (Clip?) -> Unit, cutOk: (List<Item>) -> Boolean, rename: (List<Item>) -> Unit, ask: (String, List<Item>) -> Unit,
-                               openIt: (Item) -> Unit, onOpen: (Loc) -> Unit, onArchive: (Item) -> Unit, copyPaths: (List<Item>) -> Unit) {
+                               openIt: (Item) -> Unit, onOpen: (Loc) -> Unit, onArchive: (Item) -> Unit, copyPaths: (List<Item>) -> Unit,
+                               special: PlaceActs? = null) {
     // On a phone six icons squeezed the title into three lines ("1 / selec / ted"). A narrow bar now keeps the
     // three everyone looks for — Select all, Share, Delete — and the ⋮, where Copy and Move are WORDS (U64:
     // Share and Select all used to be the ones buried); the title never wraps.
@@ -805,7 +817,8 @@ private fun BrowseSelectionBar(lib: FilesHost, prefs: UiPrefs, loc: Loc, selecte
     com.eumeter.look.EuSelectionBar(selectedCount, onClose = { leaveSelection() },
         subtitle = chosen.filter { !it.isDir }.sumOf { it.size }.takeIf { it > 0 }?.let { humanSize(it) }) {
         IconButton(onClick = selectAll) { Icon(Icons.Outlined.SelectAll, "Select all") }
-        if (lib.picking) {
+        if (special != null) special.picked(chosen, leaveSelection)
+        else if (lib.picking) {
             // CHOOSING FOR ANOTHER APP: the one act is handing them back
             FilledTonalButton(enabled = chosen.any { !it.isDir }, onClick = { lib.pick(chosen.filter { !it.isDir }) }, modifier = Modifier.padding(end = 8.dp)) {
                 EuLabel(if (chosen.size > 1) "Send ${chosen.size}" else "Send") }
@@ -992,7 +1005,7 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                 dismissButton = { TextButton(onClick = { setAsking(null) }) { EuLabel("Cancel") } })
         }
         // this folder itself (a room's, a cabinet's): eumeter is asked
-        "delete-here" -> EumeterStaysDialog(lib, Item(loc, if (readOnly) Virtual.label(lib, loc) else lib.label(loc), true), folderRole, onDone = { setAsking(null) })
+        "delete-here" -> EumeterStaysDialog(lib, Item(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc), true), folderRole, onDone = { setAsking(null) })
         "zip" -> {
             val t = targets
             var name by remember { mutableStateOf(TextFieldValue((if (t.size == 1) t[0].name.substringBeforeLast('.').ifEmpty { t[0].name } else lib.label(loc)) + ".zip")) }
@@ -1281,7 +1294,7 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(i.name, style = MaterialTheme.typography.bodyMedium.opening(opening), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    listOfNotNull(where, i.link?.let { "→ $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                    listOfNotNull(where.takeIf { ListColumns.Col.WHERE !in cols.cols }, i.link?.let { "→ $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                         Text(it, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
                 }
@@ -1294,6 +1307,8 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
                 modifier = Modifier.width(width.dp).padding(horizontal = 8.dp))
             for (c in cols.cols) when (c) {
                 ListColumns.Col.NAME -> {}
+                ListColumns.Col.WHERE -> cell(whereOf(lib, i), cols.of(c))
+                ListColumns.Col.USED -> cell(i.used.takeIf { it > 0 }?.let { dateTime(it) }.orEmpty(), cols.of(c))
                 ListColumns.Col.SIZE -> cell(if (i.isDir) i.children?.let { counted(it, "item") }.orEmpty() else humanSize(i.size), cols.of(c), end = true)
                 ListColumns.Col.KIND -> cell(if (i.isDir) "Folder" else FileKinds.of(i.name, i.mime).label, cols.of(c))
                 ListColumns.Col.DATE -> cell(i.modified.takeIf { it > 0 }?.let { dateTime(it) }.orEmpty(), cols.of(c))
@@ -1309,7 +1324,8 @@ private fun BrowseRow(lib: FilesHost, acts: RowActs, i: Item, inv: com.eumeter.u
                 where,
                 i.link?.let { "→ $it" },
                 if (i.isDir) i.children?.let { counted(it, "item") } else humanSize(i.size),
-                i.modified.takeIf { it > 0 }?.let { if (lib.deviceNoun == "phone") date(it) else dateTime(it) },
+                // (a list that goes by when things were used says that: "2 h ago")
+                if (i.used > 0) ago(i.used) else i.modified.takeIf { it > 0 }?.let { if (lib.deviceNoun == "phone") date(it) else dateTime(it) },
             ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // the star is its own switch: a tap takes it off again (GNOME's star column); with columns its place is kept
@@ -1414,6 +1430,11 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
         val all = s.all { prefs.isStarred(it.loc) }
         entry(if (all) "Unstar" else "Star") { s.filter { prefs.isStarred(it.loc) == all }.forEach { prefs.toggleStar(it) } }
     }
+    // OUT OF RECENT (GNOME's Files): out of this list only, with Undo; the files are not touched, and the words say so
+    if (loc == Gathered.RECENT) com.eumeter.look.EuMenuItem(text = { Column {
+        Text("Remove from Recent")
+        Text("Only from this list; the file stays", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } }, onClick = { close(); t.forEach { prefs.hideFromRecent(it) }; done() })
     @Composable fun rest() {
         if (one != null && one.isDir) entry(if (prefs.isBookmarked(one.loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(one.loc, one.name) }
         // A TILE ON EUFILES' OWN HOME for this folder or file (2026-11-23, HomeLayout): it lands at the foot, to be moved from there
@@ -1486,6 +1507,19 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
         if (clip != null) entry(if (clip.move) "Move here" else "Paste here", enabled = pasteBlock(clip) == null) { paste() }
         HorizontalDivider()
     }
+    // RECENT, STARRED, THE TRASH are not folders: what can be done is about the list
+    if (Gathered.isOne(loc)) {
+        if (select != null) entry("Select", run = select)
+        entry("Select all", run = selectAll)
+        entry("Select matching…") { ask("match") }
+        if (zoomIn != null || zoomOut != null) {
+            entry("Bigger", enabled = zoomIn != null) { zoomIn?.invoke() }
+            entry("Smaller", enabled = zoomOut != null) { zoomOut?.invoke() }
+        }
+        entry("Look again", run = refresh)
+        if (split != null) entry(if (splitOn) "Close split view" else "Split view", run = split)
+        return
+    }
     if (!tight) {
         if (arrange != null) entry("Arrange tiles", run = arrange)
         if (newTab != null) entry("Open in new tab", run = newTab)
@@ -1550,38 +1584,6 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
     if (eumeterAsk != null) { HorizontalDivider(); com.eumeter.look.EuMenuItem(text = { Text("Delete in eumeter…", color = MaterialTheme.colorScheme.error) }, onClick = { close(); eumeterAsk() }) }
 }
 
-// ── recent ──────────────────────────────────────────────────────────────────
-
-/** A row's ⋮ outside a folder listing (Recent, Starred): the few things that can be done to a file from there, as words. */
-@Composable
-private fun LooseMenu(lib: FilesHost, i: Item, onFolder: (Loc) -> Unit,
-                      /** Its being open, where the row's right click opens it too. */
-                      state: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) },
-                      extra: @Composable (close: () -> Unit) -> Unit = {}) {
-    var open by state
-    Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, "More for ${i.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            com.eumeter.look.EuMenuItem(text = { Text("Open") }, onClick = { open = false; openOrPick(lib, i) })
-            if (!i.isDir && !lib.picking && lib.canOpenWith && !Virtual.isVirtual(i.loc)) com.eumeter.look.EuMenuItem(text = { Text("Open with…") }, onClick = { open = false; lib.openItemWith(i) })
-            if (!i.isDir && !lib.picking && lib.canShare && !Virtual.isVirtual(i.loc)) com.eumeter.look.EuMenuItem(text = { Text("Share") }, onClick = { open = false; lib.shareItems(listOf(i)) })
-            lib.sendAcrossLabel?.let { label -> if (!i.isDir && !lib.picking && !Virtual.isVirtual(i.loc)) com.eumeter.look.EuMenuItem(text = { Text(label) }, onClick = { open = false; lib.sendAcross(listOf(i)) }) }
-            parentOf(i.loc)?.let { p -> com.eumeter.look.EuMenuItem(text = { Text("Show in its folder") }, onClick = { open = false; onFolder(p) }) }
-            extra { open = false }
-        }
-    }
-}
-
-/** A click on a file or folder outside a folder listing, by the same rules ([ClickRules]): one opens or two do, as chosen. */
-private fun looseClick(lib: FilesHost, prefs: UiPrefs, i: Item, choose: () -> Unit, open: () -> Unit) {
-    if (lib.deviceNoun == "phone" || lib.picking) open()
-    else when (prefs.clicks.click(keyOf(i), i.isDir, if (i.isDir) prefs.twoForFolders else prefs.twoForFiles, false, System.currentTimeMillis())) {
-        ClickRules.Act.OPEN -> open()
-        ClickRules.Act.CHOOSE -> choose()
-        else -> {}
-    }
-}
-
 /** A right click nothing inside took. */
 @Composable
 internal fun Modifier.onRightClick(run: (Offset) -> Unit): Modifier {
@@ -1598,99 +1600,17 @@ internal fun Modifier.onRightClick(run: (Offset) -> Unit): Modifier {
     }
 }
 
-/** Files touched lately, newest first (the desktop's recent list; on the phone, its media index). */
-@Composable
-internal fun RecentScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, onFolder: (Loc) -> Unit, onMenu: (() -> Unit)? = null) {
-    // a failure to read is said (it used to read as "Nothing touched lately")
-    val items by produceState<Result<List<Item>>?>(null, lib.browseVersion, lib.fullAccess) {
-        value = withContext(Dispatchers.IO) { runCatching { lib.recent(200) } }
-    }
-    var chosen by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { TopBar("Recent", null, onBack = onBack) { MenuDoor(onMenu) } }
-        val r = items
-        // what the person took out of this list is left out (RecentHidden): the list is the system's, the files untouched
-        val hidden = prefs.recentHidden
-        val l = r?.getOrNull()?.let { all -> RecentHidden.shown(all, hidden) }
-        if (r == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
-        else if (l == null) item { Text("Recent files can't be read: ${r.exceptionOrNull()?.message ?: "the ${lib.deviceNoun} didn't say why"}.",
-            color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-        else if (l.isEmpty()) item {
-            if (lib.fullAccess == false) Column {
-                Quiet("Recent files show once eufiles can see all files — Android only lists them for an app with all-files access.")
-                FilledTonalButton(onClick = { lib.requestFullAccess() }, modifier = Modifier.padding(horizontal = 16.dp)) { EuLabel("Allow access to all files") }
-            } else Quiet("Nothing touched lately.")
-        }
-        else itemsIndexed(l, key = { _, i -> keyOf(i) }) { _, i ->
-            val ok = !lib.picking || lib.pickAccepts(i)
-            // while another app is choosing, a tap hands the file back (U67): it used to open it instead
-            val menu = remember { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth().then(if (keyOf(i) == chosen) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
-                .onRightClick { menu.value = true }
-                .clickable { looseClick(lib, prefs, i, { chosen = keyOf(i) }) { openOrPick(lib, i) } }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ItemThumb(lib, i, 40.dp)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(i.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (ok) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(listOfNotNull(parentOf(i.loc)?.let { lib.label(it) }, humanSize(i.size), i.modified.takeIf { it > 0 }?.let { ago(it) }).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                // REMOVE FROM RECENT (GNOME's Files): out of this list only, with Undo; the file is not touched, and the words say so
-                LooseMenu(lib, i, onFolder, menu) { close ->
-                    HorizontalDivider()
-                    com.eumeter.look.EuMenuItem(text = { Column {
-                        Text("Remove from Recent")
-                        Text("Only from this list; the file stays", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } }, onClick = { close(); if (chosen == keyOf(i)) chosen = null; prefs.hideFromRecent(i) })
-                }
-            }
-        }
-        item { Spacer(Modifier.height(32.dp)) }
-    }
-}
-
 /** The places drawer's door for a screen under [TopBar] (narrow windows only). */
 @Composable
 internal fun MenuDoor(onMenu: (() -> Unit)?) {
     if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Places", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
-// ── starred ─────────────────────────────────────────────────────────────────
-
-/** Files and folders starred anywhere, in the order they were starred. */
-@Composable
-internal fun StarredScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, onFolder: (Loc) -> Unit, onMenu: (() -> Unit)? = null) {
-    var chosen by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { TopBar("Starred", null, onBack = onBack) { MenuDoor(onMenu) } }
-        if (prefs.starred.isEmpty()) item { Quiet("Nothing starred. A file's or folder's ⋮ › Star keeps it here, one tap away.") }
-        itemsIndexed(prefs.starred.reversed(), key = { _, b -> b.loc.root + "|" + b.loc.path }) { _, b ->
-            val i = Item(b.loc, b.label, b.isDir, mime = if (b.isDir) null else lib.mimeOf(b.label))
-            val menu = remember { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth().then(if (keyOf(i) == chosen) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
-                .onRightClick { menu.value = true }.clickable {
-                looseClick(lib, prefs, i, { chosen = keyOf(i) }) { if (b.isDir) onFolder(b.loc) else openOrPick(lib, i) }
-            }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ItemThumb(lib, i, 40.dp)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(b.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    parentOf(b.loc)?.let { Text(lib.pathOf(it) ?: lib.label(it), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                }
-                IconButton(onClick = { prefs.toggleStar(i) }) { Icon(Icons.Outlined.Star, "Unstar", tint = MaterialTheme.colorScheme.primary) }
-                LooseMenu(lib, i, onFolder, menu) { close -> com.eumeter.look.EuMenuItem(text = { Text("Unstar") }, onClick = { close(); prefs.toggleStar(i) }) }
-            }
-        }
-        item { Spacer(Modifier.height(32.dp)) }
-    }
-}
-
 /** THE BAR of a folder's screen when nothing is being selected: Back, Forward, the folder's name and count, Places, Search, ⋮ ([menu]). */
 @Composable
 private fun BrowseTitleBar(lib: FilesHost, loc: Loc, readOnly: Boolean, count: Int?, tracked: Boolean, onBack: () -> Unit, onForward: (() -> Unit)?,
                            onMenu: (() -> Unit)?, searching: Boolean, onSearch: () -> Unit, moreMenu: Boolean, onMore: (Boolean) -> Unit,
+                           special: PlaceActs? = null,
                            menu: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         // THE BAR'S ARROW IS BACK, the history, as the system's Back is (2026-11-21): from the
@@ -1702,10 +1622,11 @@ private fun BrowseTitleBar(lib: FilesHost, loc: Loc, readOnly: Boolean, count: I
         Column(Modifier.weight(1f)) {
             Text(if (readOnly) Virtual.label(lib, loc) else lib.label(loc), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             count?.let { n ->
-                Text(counted(n, "item") + (if (tracked) " · tracked" else ""), style = MaterialTheme.typography.bodySmall,
+                Text(counted(n, "item") + (if (tracked) " · tracked" else "") + special?.note?.let { " · $it" }.orEmpty(), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        special?.bar?.invoke(count ?: 0)
         val tint = MaterialTheme.colorScheme.onSurfaceVariant
         // the places drawer's door, in every folder (U120: it used to exist only on Home)
         if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Places", tint = tint) }
@@ -1776,7 +1697,8 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
                        listState: androidx.compose.foundation.lazy.LazyListState, listThumb: androidx.compose.ui.unit.Dp,
                        inv: com.eumeter.ui.files.core.Inventory?, entryOf: (Item) -> com.eumeter.ui.files.core.InvEntry?, selected: Set<String>, lit: Int,
                        dropOver: String?, starredKeys: Set<Loc>, where: (Item) -> String?, roles: Map<String, RecordRole>, picking: Boolean,
-                       readOnly: Boolean, onSorted: () -> Unit) {
+                       readOnly: Boolean, columns: List<ListColumns.Col>, found: Boolean, foundSort: com.eumeter.look.EuSort<SortBy>?,
+                       onSort: (ListColumns.Col) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // THE LIST WITH COLUMNS on a wide window (GNOME's list view: Name, Size, Type, Modified, each heading
     // sorts, each edge drags); the two-line rows on a phone or a narrow window
@@ -1786,7 +1708,7 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
     var dragged by remember { mutableStateOf<Map<ListColumns.Col, Int>?>(null) }
     val widths = dragged ?: prefs.columnWidths
     val room = maxWidth.value.toInt() - lead.value.toInt() - ROW_TRAIL.value.toInt()
-    val cols = if (wide) ColumnsDrawn(widths, room, ListColumns.FOLDER) else null
+    val cols = if (wide) ColumnsDrawn(widths, room, columns) else null
     // WIDER THAN THE WINDOW, once a column was dragged so (Jim, 2026-12-17: "cant resize column more than a limited amount"):
     // headings and rows go sideways together, with a bar under them (and Shift and the wheel)
     val side = rememberScrollState()
@@ -1795,8 +1717,8 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
     Column(Modifier.fillMaxSize()) {
     Column(Modifier.weight(1f).then(if (cols != null) Modifier.horizontalScroll(side).width(whole) else Modifier)) {
     // (an empty folder has nothing to sort: no headings, which lay over its "Nothing here" — GNOME's empty page)
-    if (cols != null && shown.isNotEmpty()) ColumnHeads(sortNow, widths, cols, room, lead,
-        onSort = { c -> FileSort.chooseFor(prefs, loc, ListColumns.clicked(sortNow, c)); onSorted() },
+    if (cols != null && shown.isNotEmpty()) ColumnHeads(if (found) foundSort ?: com.eumeter.look.EuSort(SortBy.HOME, true) else sortNow, widths, cols, room, lead,
+        onSort = onSort, labelOf = { if (Gathered.isOne(loc)) Gathered.label(loc, it) else it.label },
         onLive = { dragged = it }, cursor = lib.widthCursor,
         onWidths = { prefs.chooseColumnWidths(it) })
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -1821,6 +1743,9 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
 private class BrowseParts {
     lateinit var lib: FilesHost
     lateinit var acts: RowActs
+    var special: PlaceActs? = null
+    lateinit var foundSortS: androidx.compose.runtime.MutableState<com.eumeter.look.EuSort<SortBy>?>
+    var foundSort: com.eumeter.look.EuSort<SortBy>? get() = foundSortS.value; set(v) { foundSortS.value = v }
     lateinit var prefs: UiPrefs
     lateinit var loc: Loc
     var clip: Clip? = null
@@ -2090,6 +2015,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
         val starredKeys = remember(starredNow) { starredNow.mapTo(HashSet()) { it.loc } }
 
         val where: (Item) -> String? = { i -> when {
+            i.where != null -> i.where
             collection -> parentOf(i.loc)?.let { lib.label(it) }
             !deepOn -> null
             else -> parentOf(i.loc)?.let { p -> p.path.removePrefix(loc.path).trim('/').replace("/", " › ").ifEmpty { null } }
@@ -2100,7 +2026,9 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                 // narrowed: what it was narrowed to is said, so an empty answer isn't read as "no such file"
                 (if (narrowOn) " among " + SearchNarrow.words(narrow) else "") + ".")
         // AN EMPTY FOLDER SAYS SO, with what can be done next — it used to be a blank screen
-        if (shown.isEmpty() && !searching) Column(Modifier.padding(bottom = 8.dp)) {
+        if (shown.isEmpty() && !searching && Gathered.isOne(loc)) {
+            if (loc == Gathered.RECENT && lib.fullAccess == false) RecentNeedsAccess(lib) else Quiet(Gathered.empty(loc, !computer))
+        } else if (shown.isEmpty() && !searching) Column(Modifier.padding(bottom = 8.dp)) {
             Quiet(when {
                 collection -> "No files of this kind on this ${lib.deviceNoun}."
                 items.isEmpty() && !showHidden && !readOnly -> "Nothing here. (Hidden files aren't shown.)"
@@ -2136,7 +2064,11 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
             }
         } else BrowseList(lib, prefs, loc, acts, shown, sortNow, listState, listThumb, inv, entryOf = { entryOf(it) }, selected = selected,
             lit = if (kbd) cursor else -1, dropOver = dropOver, starredKeys = starredKeys, where = where, roles = roles, picking = picking,
-            readOnly = readOnly, onSorted = { arranging = false })
+            readOnly = readOnly, columns = if (Gathered.isOne(loc)) Gathered.columns(loc) else if (collection || deepOn) ListColumns.FOUND else ListColumns.FOLDER,
+            found = deepOn, foundSort = foundSort, onSort = { c ->
+                // what a search found is sorted on its own; a heading clicked anywhere else is the folder's order, kept
+                if (deepOn) foundSort = ListColumns.clicked(foundSort ?: com.eumeter.look.EuSort(SortBy.HOME, true), c)
+                else { FileSort.chooseFor(prefs, loc, ListColumns.clicked(sortNow, c)); arranging = false } })
 
         // the rubber band's box, while it is drawn
         band?.let { b ->
@@ -2160,6 +2092,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                         copyPath = { copyLocation(loc) },
                         arrange = if (canArrange && !arranging) startArranging else null, templates = { ask("templates", emptyList()) },
                     zoomIn = { zoomBy(1) }.takeIf { zoom < Zoom.levels(gridOn) - 1 }, zoomOut = { zoomBy(-1) }.takeIf { zoom > 0 })
+                    else if (special != null) special!!.menu(if (keyOf(c.item) in selected) chosen else listOf(c.item)) { ctx = null }
                     else ItemMenu(lib, prefs, loc, if (keyOf(c.item) in selected) chosen else listOf(c.item), readOnly, basics = true, spot = spot,
                         roles = roles, offers = offers,
                         close = { ctx = null }, open = openIt, onOpen = onOpen, onArchive = onArchive, ask = { w, t -> ask(w, t) },
@@ -2182,9 +2115,9 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
         BrowseSelectionBar(lib, prefs, loc, selected.size, shown, chosen, readOnly, computer, inRecord, roles, offers, spot,
             moreMenu, { moreMenu = it }, select = { selected = it }, leaveSelection = { leaveSelection() }, onClip = onClip,
             cutOk = { cutOk(it) }, rename = { rename(it) }, ask = { w, t -> ask(w, t) }, openIt = { openIt(it) }, onOpen = onOpen,
-            onArchive = onArchive, copyPaths = { copyPaths(it) })
+            onArchive = onArchive, copyPaths = { copyPaths(it) }, special = special)
     } else {
-        BrowseTitleBar(lib, loc, readOnly, count, tracked = spot != null, onBack = onBack, onForward = onForward, onMenu = onMenu,
+        BrowseTitleBar(lib, loc, Virtual.isVirtual(loc), count, tracked = spot != null, special = special, onBack = onBack, onForward = onForward, onMenu = onMenu,
             searching = searching, onSearch = { searching = !searching; if (!searching) query = "" }, moreMenu = moreMenu, onMore = { moreMenu = it }) {
             FolderMenu(lib, prefs, loc, fixed, spot, clip, pasteBlock, close = { moreMenu = false },
                 eumeterAsk = folderRole?.item?.let { { ask("delete-here", emptyList()) } },

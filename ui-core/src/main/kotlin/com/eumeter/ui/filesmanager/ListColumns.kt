@@ -12,13 +12,16 @@ import com.eumeter.ui.files.FileKinds
  */
 internal object ListColumns {
     enum class Col(val label: String, val sort: SortBy, val defaultWidth: Int) {
-        NAME("Name", SortBy.NAME, 0), SIZE("Size", SortBy.SIZE, 96), KIND("Type", SortBy.KIND, 140), DATE("Modified", SortBy.DATE, 150),
+        NAME("Name", SortBy.NAME, 0), WHERE("Where", SortBy.WHERE, 200), USED("Used", SortBy.USED, 150),
+        SIZE("Size", SortBy.SIZE, 96), KIND("Type", SortBy.KIND, 140), DATE("Modified", SortBy.DATE, 150),
     }
 
     /** The columns after Name, which always have widths of their own. */
     val SIZED = Col.entries - Col.NAME
     /** A folder's columns, in order. */
     val FOLDER = listOf(Col.NAME, Col.SIZE, Col.KIND, Col.DATE)
+    /** What was found below a folder, or in many: where each is comes after its name. */
+    val FOUND = listOf(Col.NAME, Col.WHERE, Col.SIZE, Col.KIND, Col.DATE)
     /** No column gets narrower than this: its heading can still be read and its edge still be taken hold of. */
     const val MIN_WIDTH = 56
     /** Not a limit anyone reaches (Jim, 2026-12-17: "cant resize column more than a limited amount"): only a broken setting's. */
@@ -32,7 +35,7 @@ internal object ListColumns {
      */
     fun clicked(now: EuSort<SortBy>, col: Col): EuSort<SortBy> =
         if (now.key == col.sort) EuSort(col.sort, ascending = !now.ascending)
-        else EuSort(col.sort, ascending = col == Col.NAME || col == Col.KIND)
+        else EuSort(col.sort, ascending = col == Col.NAME || col == Col.KIND || col == Col.WHERE)
 
     /**
      * Widths, in dp, as kept: "SIZE:96,KIND:140,DATE:150". Missing or broken parts are the defaults. Name's is kept only
@@ -56,9 +59,15 @@ internal object ListColumns {
 
     fun clamp(w: Int) = w.coerceIn(MIN_WIDTH, MAX_WIDTH)
 
-    /** Every one of [cols]' widths as drawn where there is [room] for them all: Name as dragged, or what is left, whichever is more. */
+    /**
+     * Every one of [cols]' widths as drawn where there is [room] for them all: Name as dragged, or what is left, whichever is
+     * more. Where Name was never dragged and little is left of it, the others give way a little so it can be read.
+     */
     fun drawn(w: Map<Col, Int>, room: Int, cols: List<Col> = FOLDER): Map<Col, Int> {
-        val sized = (cols - Col.NAME).associateWith { clamp(w[it] ?: it.defaultWidth) }
+        val wanted = (cols - Col.NAME).associateWith { clamp(w[it] ?: it.defaultWidth) }
+        val short = if (Col.NAME in w) 0 else maxOf(0, wanted.values.sum() - (room - NAME_ROOM))
+        val give = wanted.values.sumOf { it - MIN_WIDTH }
+        val sized = if (short == 0 || give == 0) wanted else wanted.mapValues { (_, v) -> v - ((v - MIN_WIDTH).toLong() * minOf(short, give) / give).toInt() }
         return mapOf(Col.NAME to maxOf(clamp(w[Col.NAME] ?: NAME_ROOM), room - sized.values.sum())) + sized
     }
 
@@ -110,9 +119,13 @@ internal object ListColumns {
             SortBy.DATE -> compareBy { it.modified }
             SortBy.SIZE -> compareBy<Item> { if (it.isDir) (it.children ?: 0).toLong() else it.size }.then(NaturalNames.ITEMS)
             SortBy.KIND -> compareBy<Item> { FileKinds.of(it.name, it.mime).ordinal }.then(NaturalNames.ITEMS)
+            SortBy.WHERE -> compareBy<Item> { (it.where ?: parentOf(it.loc)?.path).orEmpty().lowercase() }.then(NaturalNames.ITEMS)
+            SortBy.USED -> compareBy { it.used }
             SortBy.HOME, SortBy.CUSTOM -> compareBy { 0 }
         }
-        return if (sort == SortBy.HOME) (if (descending) l.reversed() else l)
+        // by when things were used (or deleted): nothing but that, folders among the files
+        return if (sort == SortBy.USED) l.sortedWith(if (descending) by.reversed() else by)
+        else if (sort == SortBy.HOME) (if (descending) l.reversed() else l)
         else l.sortedWith(compareBy<Item> { !it.isDir }.then(if (descending) by.reversed() else by))
     }
 }

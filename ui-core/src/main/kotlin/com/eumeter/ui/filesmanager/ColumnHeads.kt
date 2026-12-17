@@ -58,8 +58,8 @@ internal fun ColumnHeads(sort: EuSort<SortBy>, widths: Map<ListColumns.Col, Int>
                          onLive: (Map<ListColumns.Col, Int>?) -> Unit = {},
                          /** The pointer over an edge ([FilesHost.widthCursor]). */
                          cursor: androidx.compose.ui.input.pointer.PointerIcon? = null,
-                         /** What the time column is called here ("Modified", "Used", "Deleted"). */
-                         timeLabel: String = ListColumns.Col.DATE.label,
+                         /** What a column is called here (Gathered.label). */
+                         labelOf: (ListColumns.Col) -> String = { it.label },
                          onWidths: (Map<ListColumns.Col, Int>) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
@@ -68,10 +68,9 @@ internal fun ColumnHeads(sort: EuSort<SortBy>, widths: Map<ListColumns.Col, Int>
             Spacer(Modifier.width(lead - 8.dp))
             for (c in drawn.cols) {
                 val on = sort.key == c.sort
-                val label = if (c == ListColumns.Col.DATE) timeLabel else c.label
                 Row(Modifier.width(drawn.of(c).dp + if (c == ListColumns.Col.NAME) 8.dp else 0.dp).height(32.dp).clip(RoundedCornerShape(6.dp))
                     .clickable { onSort(c) }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.SemiBold else null,
+                    Text(labelOf(c), style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.SemiBold else null,
                         color = if (on) MaterialTheme.colorScheme.onSurface else muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
                     if (on) Icon(if (sort.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,

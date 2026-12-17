@@ -635,9 +635,15 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
                 onBack = back, onHome = { p.home() }, memory = p.memoryOf(s))
         }
         Screen.Duplicates -> DuplicatesScreen(lib, prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) })
-        Screen.Trash -> TrashScreen(lib, onBack = back, onMenu = onMenu)
-        Screen.Recent -> RecentScreen(lib, prefs = prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) }, onMenu = onMenu)
-        Screen.Starred -> StarredScreen(lib, prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) }, onMenu = onMenu)
+        // gathered lists, each shown by the screen a folder is (Gathered)
+        Screen.Trash, Screen.Recent, Screen.Starred -> androidx.compose.runtime.key(s) {
+            val host = remember(lib, prefs) { GatheredHost(lib, prefs) }
+            BrowseScreen(host, prefs, when (s) { Screen.Trash -> Gathered.TRASH; Screen.Recent -> Gathered.RECENT; else -> Gathered.STARRED }, clip, onClip = onClip,
+                onUp = { above -> if (above == null) p.home() else p.go(Pane.jump(above)) }, onBack = back, onHome = { p.home() },
+                onForward = { p.forward() }.takeIf { p.ahead.isNotEmpty() }, onOpen = { p.go(Pane.jump(it)) }, onArchive = { p.go(Screen.Archive(it)) },
+                onNewTab = onNewTab, split = split, splitOn = splitOn, memory = p.memoryOf(s), onMoved = { p.moved++ }, active = active, onMenu = onMenu,
+                paster = paster, special = if (s == Screen.Trash) trashActs(lib) else null)
+        }
         Screen.Home -> HomeScreen(lib, prefs, wide, memory = p.memoryOf(Screen.Home), onRecent = { p.go(Screen.Recent) }, onOpenFolder = { d, u ->
                 val live = if (d == lib.deviceId) lib.locOfTracked(u) else null
                 p.go(if (live != null) Pane.jump(live) else Screen.Folder(d, u, "")) },

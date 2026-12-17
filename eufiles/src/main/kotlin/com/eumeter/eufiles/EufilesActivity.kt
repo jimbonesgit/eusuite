@@ -445,7 +445,10 @@ class EufilesActivity : ComponentActivity() {
         override fun locOfPath(text: String) = if (full) storage.locOfPath(text) else null
         override fun changeStamp(loc: com.eumeter.ui.filesmanager.Loc) = if (loc.root == "fs") java.io.File(loc.path).lastModified() else null
 
-        override fun openItem(item: com.eumeter.ui.filesmanager.Item) { uriOfItem(item)?.let { openUri(it, item.mime) } ?: run { lib.problem = "Can't open ${item.name}." } }
+        override fun openItem(item: com.eumeter.ui.filesmanager.Item) {
+            // deleted or moved elsewhere while it was still listed: said quietly, and the lists are read again
+            if (item.loc.root == "fs" && storage.isGone(item)) { lib.operate("Looking…") { "“${item.name}” isn't there any more" }; return }
+            uriOfItem(item)?.let { openUri(it, item.mime) } ?: run { lib.problem = "Can't open ${item.name}." } }
         override val canOpenWith: Boolean get() = true
         override fun openItemWith(item: com.eumeter.ui.filesmanager.Item) {
             uriOfItem(item)?.let { chooserFor(intentFor(Intent.ACTION_VIEW, it, item.mime), "open", item.name) } ?: run { lib.problem = "Can't open ${item.name}." }
@@ -513,7 +516,7 @@ class EufilesActivity : ComponentActivity() {
             }.let {}
         override fun renameItem(item: com.eumeter.ui.filesmanager.Item, newName: String) = renameItem(item, newName) {}
         override fun renameItem(item: com.eumeter.ui.filesmanager.Item, newName: String, then: (Boolean) -> Unit) =
-            lib.operate("Renaming…", touched(item.loc)) { runCatching { storage.rename(item, newName) }.onFailure { then(false) }.getOrThrow(); then(true); "Renamed to $newName" }.let {}
+            lib.operate("Renaming…", touched(item.loc)) { if (storage.isGone(item)) { then(false); return@operate "“${item.name}” isn't there any more" }; runCatching { storage.rename(item, newName) }.onFailure { then(false) }.getOrThrow(); then(true); "Renamed to $newName" }.let {}
         override fun trashItems(items: List<com.eumeter.ui.filesmanager.Item>) = trashItems(items) {}
         override fun trashItems(items: List<com.eumeter.ui.filesmanager.Item>, then: (List<com.eumeter.ui.filesmanager.Item>) -> Unit) =
             lib.operate("Deleting…", touched(*items.map { parent(it.loc) }.toTypedArray())) {
