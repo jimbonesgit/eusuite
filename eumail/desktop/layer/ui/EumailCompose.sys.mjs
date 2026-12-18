@@ -511,7 +511,9 @@ class Pane {
     if (!text.trim()) return;
     const box = H.el(this.doc, "div", { class: "moz-signature" });
     const sep = i.suppressSigSep ? "" : "-- <br>";
-    const parsed = new this.win.DOMParser().parseFromString(sanitize(sep + (html ? text : escape(text).replace(/\n/g, "<br>"))), "text/html");
+    // the person's own signature: cleaned as one brought from the sent mail is (EumailAddresses), which keeps its colours
+    // and a picture carried inside it (data:), where the mail sanitizer would drop them; still no script, nothing remote
+    const parsed = new this.win.DOMParser().parseFromString(Addresses.cleanSignature(sep + (html ? text : escape(text).replace(/\n/g, "<br>"))) || "", "text/html");
     for (const n of [...parsed.body.childNodes]) box.appendChild(this.doc.importNode(n, true));
     const blank = H.el(this.doc, "div"); blank.appendChild(H.el(this.doc, "br"));
     this.editor.append(blank, box);

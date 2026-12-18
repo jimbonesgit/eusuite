@@ -20,7 +20,30 @@ INBOX = ([("Sarah Chen <sarah.chen@north.invalid>", ME, f"Plans {i}", i * 3) for
          # Dana Moor: forty mails at an address left three years ago, two this week at the one in use
          + [("Dana Moor <dana@old-job.invalid>", ME, f"Old {i}", 1100 + i * 5) for i in range(40)]
          + [("Dana Moor <dana@now.invalid>", ME, f"New {i}", 2 + i) for i in range(2)])
-SENT = [(ME, "Tom Reed <tom@reed.invalid>", f"To Tom {i}", 2 + i) for i in range(4)]
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+
+def gmail(sig, text="Hi."):
+    """A mail as Gmail's page writes it: text and HTML, the signature in its gmail_signature div after Gmail's "-- ";
+    a quoted mail before it carries someone else's signature, which must not be taken."""
+    return ("multipart/alternative; boundary=\"b1\"",
+            f"--b1\nContent-Type: text/plain; charset=UTF-8\n\n{text}\n\n-- \nsignature\n"
+            f"--b1\nContent-Type: text/html; charset=UTF-8\n\n<div dir=\"ltr\">{text}<br><blockquote class=\"gmail_quote\">"
+            f"<div class=\"gmail_signature\" data-smartmail=\"gmail_signature\">Someone Else, quoted</div></blockquote>"
+            f"<span class=\"gmail_signature_prefix\">-- </span><br><div dir=\"ltr\" class=\"gmail_signature\" data-smartmail=\"gmail_signature\">"
+            f"{sig}</div></div>\n--b1--\n")
+
+
+SIG = (f'<b>Robin Sig</b><br>Office line<script>alert(1)</script><img src="https://pics.invalid/logo.png" alt="Logo">'
+       f'<img src="data:image/png;base64,{PNG}" alt="dot"><a href="javascript:alert(2)">bad link</a> <a href="https://hale.invalid/">site</a>'
+       f'<span onclick="alert(3)" style="color:#c60">orange</span><span style="background:url(https://pics.invalid/bg.png)">ground</span>')
+DASH = ("text/plain; charset=UTF-8", "Hi.\n\n-- \nRobin Dash\n+1 555 0100\n")
+SENT = [(ME, "Tom Reed <tom@reed.invalid>", f"To Tom {i}", 2 + i) + ((gmail("Robin Hale<br>Main line"),) if i == 0 else ()) for i in range(4)]
+# signatures (2026-12-18): sig@ as Gmail writes them (the newest wins, cleaned), dash@ a plain "-- " block (a reply's quote
+# after it in the newest), club@ none
+SENT += [("Robin Sig <sig@hale.invalid>", "a@b.invalid", "Sig new", 1, gmail(SIG)), ("Robin Sig <sig@hale.invalid>", "a@b.invalid", "Sig old", 50, gmail("Old signature"))]
+SENT += [("Robin Dash <dash@hale.invalid>", "a@b.invalid", "Dash 0", 3, ("text/plain; charset=UTF-8", DASH[1] + "\nOn Mon, 1 Dec 2026, Ann <a@b.invalid> wrote:\n> quoted\n> -- \n> Ann\n"))]
+SENT += [("Robin Dash <dash@hale.invalid>", "a@b.invalid", f"Dash {i}", 3 + i, DASH) for i in (1, 2)]
 # sent from other addresses of the person's own: one with two names over time, one used less, one with no name
 SENT += [("R. Hale <office@hale.invalid>", "a@b.invalid", f"Office old {i}", 400 + i) for i in range(3)]
 SENT += [('"Hale, Robin (Office)" <Office@hale.invalid>', "a@b.invalid", f"Office {i}", 5 + i) for i in range(3)]
@@ -30,10 +53,12 @@ SENT += [("club@hale.invalid", "a@b.invalid", f"Club {i}", 30 + i) for i in rang
 def mbox(path, mails, tag):
     import email.utils, time
     with open(path, "w") as f:
-        for n, (frm, to, subj, ago) in enumerate(mails):
+        for n, (frm, to, subj, ago, *rest) in enumerate(mails):
             date = email.utils.formatdate(time.time() - ago * 86400)
+            kind, body = rest[0] if rest else ("text/plain; charset=UTF-8", "Hello.\n")
             f.write(f"From - Thu Nov 19 10:00:00 2026\nFrom: {frm}\nTo: {to}\nSubject: {subj}\nDate: {date}\n"
-                    f"Message-ID: <{tag}{n}@test.invalid>\nX-Mozilla-Status: 0001\nX-Mozilla-Status2: 00000000\n\nHello.\n\n")
+                    f"Message-ID: <{tag}{n}@test.invalid>\nMIME-Version: 1.0\nContent-Type: {kind}\n"
+                    f"X-Mozilla-Status: 0001\nX-Mozilla-Status2: 00000000\n\n{body}\n")
 
 
 def main():
@@ -128,14 +153,38 @@ def main():
     fr = r.get("from") or {}
     check("From: one address, no row", fr.get("oneHidden") is True, fr)
     check("From: ⋯ offers another address to send from", "Send from another address…" in (fr.get("menu") or []), fr.get("menu"))
-    check("From: ⋯ lists the addresses the sent mail shows, the most used first, with the name last used", (fr.get("found") or [])[:3] == [
-        "Hale, Robin (Office) <Office@hale.invalid> (6 sent)", "club@hale.invalid (2 sent)", "All 2 of them"], fr.get("found"))
+    check("From: ⋯ lists the addresses the sent mail shows, the most used first, with the name last used", (fr.get("found") or [])[:5] == [
+        "Hale, Robin (Office) <Office@hale.invalid> (6 sent)", "Robin Dash <dash@hale.invalid> (3 sent)", "Robin Sig <sig@hale.invalid> (2 sent)",
+        "club@hale.invalid (2 sent)", "All 4 of them"], fr.get("found"))
     check("From: the gear lists them too", fr.get("gear") == fr.get("found"), fr.get("gear"))
     check("From: one click sets it up and writes from it, its name on it, the account's signature not", fr.get("added") == ["Office@hale.invalid", "Hale, Robin (Office)", "", True], fr.get("added"))
-    check("From: what is set up is no longer offered", fr.get("left") == ["club@hale.invalid (2 sent)"], fr.get("left"))
+    check("From: what is set up is no longer offered", fr.get("left") == ["Robin Dash <dash@hale.invalid> (3 sent)", "Robin Sig <sig@hale.invalid> (2 sent)",
+        "club@hale.invalid (2 sent)", "All 3 of them"], fr.get("left"))
     check("From: that opens Thunderbird's identities of the account", fr.get("settingsTab") and fr.get("identitiesList"), fr)
     check("From: a second address → the row in the open pane and in a new one", fr.get("twoShown") and fr.get("newPaneShown") and len(fr.get("options") or []) == 2, fr)
     check("From: choosing it sends from it", fr.get("chosen") == "robin.alias@hale.invalid", fr.get("chosen"))
+    sg = r.get("sig") or {}
+    check("signatures: ran without an error", not sg.get("error"), sg.get("error"))
+    h = (sg.get("html") or ["", None])
+    check("signatures: an address added takes Gmail's signature from its newest mail, as HTML", h[1] is True and "<b>Robin Sig</b><br>Office line" in (h[0] or "")
+          and "Old signature" not in h[0] and "Someone Else" not in h[0], h)
+    check("signatures: what came is cleaned (no script, no handler, no javascript: link, no remote picture or ground; its alt text, the inline picture, the plain link and colour kept)",
+          all(x not in (h[0] or "x<script") for x in ("<script", "alert", "onclick", "javascript:", "pics.invalid", "url("))
+          and "Logo" in h[0] and f"data:image/png;base64,{PNG}" in h[0] and 'href="https://hale.invalid/"' in h[0] and "color:#c60" in h[0].replace(" ", ""), h[0])
+    ps = (sg.get("paneSig") or "").replace(" ", "")
+    check("signatures: the pane writing from it shows it at once, its colour and inline picture with it, nothing remote",
+          sg.get("paneFrom") == "sig@hale.invalid" and "RobinSig" in ps and "data:image/png" in ps and "color:#c60" in ps and "pics.invalid" not in ps, [sg.get("paneFrom"), sg.get("paneSig")])
+    check("signatures: a plain '-- ' signature the same in the newest mails comes as plain text, the quote after it left", sg.get("plain") == ["Robin Dash\n+1 555 0100", False], sg.get("plain"))
+    check("signatures: an address with none gets none", sg.get("none") == ["", False], sg.get("none"))
+    off = sg.get("offered") or []
+    check("signatures: the address set up from the start is offered the one found under the gear, and only it",
+          len(off) == 1 and off[0].startswith("Signature found for robin@hale.invalid: take it") and "Robin Hale Main line" in off[0], off)
+    check("signatures: nothing changed before the click", sg.get("untouched") == ["", False], sg.get("untouched"))
+    check("signatures: the click takes it", (sg.get("taken") or [""])[0] == "Robin Hale<br>Main line" and sg["taken"][1] is True, sg.get("taken"))
+    check("signatures: once taken, not offered again", sg.get("afterTaken") == [], sg.get("afterTaken"))
+    dif = sg.get("differs") or []
+    check("signatures: one of the person's own that differs is offered to replace, and kept until clicked",
+          len(dif) == 1 and "use it instead of yours" in dif[0] and sg.get("keptOwn") == ["My own words", False], [dif, sg.get("keptOwn")])
     import re as _re
     ln = r.get("lines") or {}
     mails = {}

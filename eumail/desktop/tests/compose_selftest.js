@@ -260,6 +260,58 @@
         fr.newPaneShown = !p2.fromRow.hidden;
         p2.fromSel.value = id2.key; p2.fromSel.dispatchEvent(new win.Event("change"));
         fr.chosen = p2.identity && p2.identity.email;
+        // signatures (Jim 2026-12-18): an address added takes the signature found in its sent mail; one set up already
+        // is offered the one found, changed only by the click; a script or a remote picture never comes with it
+        var sg = out.sig = {};
+        try {
+          var acct = MailServices.accounts.defaultAccount, me = acct.defaultIdentity;
+          me.htmlSigText = ""; me.htmlSigFormat = false;
+          var byMail = function (m) { return acct.identities.find(function (i) { return (i.email || "").toLowerCase() == m; }); };
+          var addVia = async function (label) {
+            p.moreMenu(); await until(win, function () { return found(popup()).length; }, 20);
+            var it = found(popup()).find(function (m) { return m.getAttribute("label").indexOf(label) >= 0; });
+            if (!it) { popup().hidePopup(); return null; }
+            it.doCommand();
+            var id = await until(win, function () { return byMail(label); }, 40);
+            popup().hidePopup(); await wait(win, 300);
+            return id;
+          };
+          var s1 = await addVia("sig@hale.invalid");
+          sg.html = s1 ? [s1.htmlSigText, s1.htmlSigFormat] : null;
+          sg.paneFrom = p.identity && p.identity.email;
+          var box = p.editor.querySelector(".moz-signature");
+          sg.paneSig = box ? box.innerHTML : null;
+          var s2 = await addVia("dash@hale.invalid");
+          sg.plain = s2 ? [s2.htmlSigText, s2.htmlSigFormat] : null;
+          var s3 = await addVia("club@hale.invalid");
+          sg.none = s3 ? [s3.htmlSigText, s3.htmlSigFormat] : null;
+          // the address set up from the start: offered under the gear, not changed until clicked
+          var gearSigs = async function () {
+            gear.click(); await wait(win, 600);
+            var g = doc.querySelector("menu.eumail-addresses");
+            if (!g) return { labels: null };
+            g.openMenu ? g.openMenu(true) : (g.open = true);
+            await until(win, function () { return g.querySelector(".eumail-found-signature") || g.querySelector(".eumail-found-address"); }, 20);
+            await wait(win, 1500);   // every address looked at
+            var items = [...g.querySelectorAll(".eumail-found-signature")];
+            return { g: g, items: items, labels: items.map(function (m) { return m.getAttribute("label"); }) };
+          };
+          var closeAll = function (g) { for (var q = g; q; q = q.parentNode) if (q.hidePopup) q.hidePopup(); };
+          var o = await gearSigs();
+          sg.offered = o.labels;
+          sg.untouched = [me.htmlSigText, me.htmlSigFormat];
+          if (o.items && o.items[0]) { o.items[0].doCommand(); await wait(win, 300); }
+          sg.taken = [me.htmlSigText, me.htmlSigFormat];
+          closeAll(o.g);
+          o = await gearSigs(); sg.afterTaken = o.labels; closeAll(o.g);
+          me.htmlSigText = "My own words"; me.htmlSigFormat = false;
+          o = await gearSigs(); sg.differs = o.labels; closeAll(o.g);
+          sg.keptOwn = [me.htmlSigText, me.htmlSigFormat];
+          me.htmlSigText = ""; me.htmlSigFormat = false;
+          for (var x of [s1, s2, s3]) if (x) acct.removeIdentity(x);
+          p.freshIdentities(); p2.freshIdentities && p2.freshIdentities();
+          p.fromSel.value = me.key; p.fromSel.dispatchEvent(new win.Event("change"));
+        } catch (e) { sg.error = String(e) + " @ " + e.stack; }
         // right click on a misspelt word in the text: suggestions, Add to dictionary, the editing commands
         var sp = out.spell = {};
         p.setText("The quick brown fox is mispeled today"); p.editor.focus();

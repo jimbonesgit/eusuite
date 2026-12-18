@@ -483,8 +483,12 @@ function addressMenu(win, popup, s, named) {
     const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
     const account = MailServices.accounts.findAccountForServer(s.server);
     Addresses.offer(doc, sub, other, account, (ids, who) => {
-      if (ids.length) win.eumailCompose?.say?.(`Added: ${who.map(w => w.email).join(", ")}. Choose it under From when you write.`);
+      if (ids.length) win.eumailCompose?.say?.(`Added: ${who.map(w => w.email).join(", ")}${who.some(w => w.signature) ? ", with the signature found in your sent mail" : ""}. Choose it under From when you write.`);
     }).catch(e => report("addresses", e));
+    // the addresses already set up: a signature found in their sent mail is offered, never put on unasked
+    Addresses.offerSignatures(doc, sub, other, account, id => {
+      win.eumailCompose?.say?.(`Signature taken for ${id.email}. Change it in Account settings.`);
+    }).catch(e => report("signatures", e));
   });
 }
 

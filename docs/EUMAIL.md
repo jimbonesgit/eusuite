@@ -702,8 +702,40 @@ mail sent from such an address lies in Sent with its name and address on it, so 
 "Your other addresses (send as)" and ⋯ in a mail being written list them, the most used first, with the name last used
 and how many mails; a click sets one up (same server, same Sent, no signature or reply-to taken over from the other
 address), "All of them" the lot, and From offers it. Thunderbird then answers from the address a mail came to. "Another
-address…" is still Thunderbird's own page. Not carried over: Gmail's signature per address. An address never yet sent
-from is not found. Checked in `tests/compose_test.py`.
+address…" is still Thunderbird's own page. An address never yet sent from is not found. Checked in `tests/compose_test.py`.
+
+**Each address's signature** (built 2026-12-18; Jim: "go ahead with the gmail signatures. of course nothing on by
+default that wouldnt be already"), the same way and in the same module, still with no permission from Google (the API's
+`sendAs` signature needs the same settings scope) and nothing fetched:
+
+- **Where it is read.** The newest mails sent from that address (up to 8), as kept on this computer: Thunderbird's own
+  reading of a mail (`MsgHdrToMimeMessage`, download not allowed). A mail in an IMAP folder that is not kept offline is
+  skipped, never fetched for this; Thunderbird keeps IMAP mail on the computer by default, Sent included, so an address
+  whose mails are not kept here simply has no signature found.
+- **What counts as one.** (1) The newest of those mails whose HTML carries Gmail's signature, `<div class="gmail_signature"
+  data-smartmail="gmail_signature">` (Gmail's page writes it after its `-- ` prefix), or Thunderbird's own `moz-signature`:
+  that element's HTML, never one inside a quote (`blockquote`, `gmail_quote`, a forward). (2) Otherwise a plain block
+  after a `-- ` line, up to a quoted mail, at most 12 lines: taken only when the newest mail that could be read has it and
+  at least two of the newest three carry the same block. Nothing else is guessed (a trailing block without `-- ` is not
+  taken): a wrong signature is worse than none.
+- **Cleaned** (`cleanSignature`): Gecko's sanitizer (no scripts, handlers, forms), then: no sheets, frames, media; a
+  picture stays only when it is carried inside the signature (`data:` PNG/GIF/JPEG/WebP/BMP); a picture on a web server
+  is dropped, its alt text kept in its place (it would be fetched each time a mail is written, and Gmail's are on
+  Google's servers); a style that fetches (`url(…)`) goes; links only http(s), mailto, tel. Colours and bold stay. The
+  composer pane now lays every identity's signature through the same cleaning, so a colour or an inline picture in one
+  shows (the mail sanitizer it used dropped both).
+- **What happens on its own:** an address added from the sent mail (gear or ⋯) takes its signature with it, HTML as HTML
+  (`htmlSigText` + `htmlSigFormat`), plain as plain; Gmail already put that signature on that address's mails. None found:
+  none set. The pane writing from it shows it at once; changing From re-applies each identity's (Thunderbird's own
+  fields, so Thunderbird's full composer shows the same).
+- **What is only offered:** an address already set up, the main one included, is never changed unasked. The gear's "Your
+  other addresses (send as)" adds a line for each one that has no signature here but one was found: "Signature found for
+  x@y: take it (“the first words”)", the whole of it in the line's tip; one click takes it. One that has a signature of
+  its own gets a line only when the one found differs ("Another signature found for x@y: use it instead of yours").
+  A signature kept in a file is left alone. No pref, nothing on by default, no signature of eumail's own anywhere.
+- Checked in `tests/compose_test.py` (11 checks: Gmail's HTML from the newest mail with someone else's quoted signature
+  left, the cleaning, the pane, a plain `-- ` block with a reply's quote after it, an address with none, the main address
+  offered and unchanged until the click, a differing one offered and kept).
 
 The phone: Thunderbird's own "Export for Mobile" on the computer (a code the phone reads) takes the addresses with it.
 
@@ -1436,7 +1468,8 @@ button and four arrows after it did nothing; after it, the caret went where each
 lent into eubrowser's tab; the suggestion list under To with real typing.
 
 Not done: a real Gmail account's index (suggestions are as good as Thunderbird's index of that mailbox); Gmail's
-"send as" addresses were still added by hand then (§10.11 since 2026-12-16: found in the sent mail).
+"send as" addresses were still added by hand then (§10.11 since 2026-12-16: found in the sent mail; since 2026-12-18
+with each address's signature).
 
 ## 14. Round 2026-12-07: a mail in another language is translated (desktop)
 

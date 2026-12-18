@@ -227,6 +227,11 @@ change is Jim's call).
   or more addresses across accounts (as before); ⋯ "Send from another address…" opens Thunderbird's own "Manage
   Identities…" for the account (account settings tab, its identities list opened there); a pane picks up a new address the
   next time it is used. `tests/compose_test.py` (+ `compose_selftest.js`).
+- **Gmail's "send as" addresses and their signatures** (2026-12-16 / 12-18, docs/EUMAIL.md §10.11): `layer/ui/EumailAddresses.sys.mjs`
+  reads them from the person's own Sent, no Google permission: the gear's "Your other addresses (send as)" and ⋯ in a pane.
+  An address added takes the signature its newest mails carry (Gmail's `gmail_signature` div, or a `-- ` block the same in
+  two of the newest three; read only from the copy on this computer, never fetched; cleaned by `cleanSignature`: no script,
+  no remote picture). An identity already set up is never changed unasked: the gear offers the one found, one click.
 - **The composer's format keys** (2026-12-13, Jim: "ctrl i ctrl b for text editing dont even work"): same cause as the
   arrows (an editable `<div>` in a chrome document gets none of a web editor's keys; the window's own took them, Ctrl+U
   the mail's source). EumailCompose.sys.mjs `formatKey`: Ctrl/⌘ + B I U, K (link), \\ (remove formatting), Z / Shift+Z / Y,
