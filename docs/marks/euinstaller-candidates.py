@@ -7,8 +7,8 @@ Family parts only, LogoOrange -> LogoAmber on #0D0A08. No other product's mark.
 
   python3 docs/marks/euinstaller-candidates.py
 
-writes the sheets (euinstaller-candidates.svg/.png, round 2 euinstaller-candidates-2.*) and euinstaller/mark-<name>.xml and -512.png.
-On the phone: I2a (round 2, Jim 2026-12-18: I2 with the dots curving in).
+writes the sheets (euinstaller-candidates.svg/.png, round 2 euinstaller-candidates-2.*, round 3 euinstaller-candidates-3.*) and euinstaller/mark-<name>.xml and -512.png.
+On the phone: I2e (round 3, Jim 2026-12-18: I2 as it was, the column only lightly curved; round 2's I2a was overdone).
 """
 import importlib.util, math, os
 
@@ -110,6 +110,17 @@ def i2d():
     return tray() + curve((18.0, 48.0), (34.0, 2.0), (56.0, 64.0), 7, 2.3, 5.0)
 
 
+def i2e():
+    """I2 as it was (its tray, its dot sizes), the column only bent a little from the vertical: no hook, no depth."""
+    out = [bar((28.0, 60.0), (28.0, 80.0), 6.0), bar((28.0, 80.0), (80.0, 80.0), 6.0), bar((80.0, 80.0), (80.0, 60.0), 6.0)]
+    return out + curve((45.0, 27.0), (52.0, 42.0), (54.0, 66.0), 5, 2.4, 4.4)
+
+
+DESIGNS3 = {
+    'I2': ('I2 as chosen, the column straight', i2),
+    'I2e': ('I2, the column bent lightly from the vertical', i2e),
+}
+
 DESIGNS2 = {
     'I2a': ('I2, the dots curving in from the upper left', i2a),
     'I2b': ('I2, the dots curving in from the upper right', i2b),
@@ -130,9 +141,12 @@ DESIGNS = {
 MARKS = [(k, d, M.fitted(f)) for k, (d, f) in DESIGNS.items()]
 
 MARKS2 = [(k, d, M.fitted(f)) for k, (d, f) in DESIGNS2.items()]
+MARKS3 = [(k, d, M.fitted(f)) for k, (d, f) in DESIGNS3.items()]
 
 if __name__ == '__main__':
-    M.write_marks(MARKS + MARKS2, os.path.join(HERE, 'euinstaller'), 'euinstaller', 'docs/marks/euinstaller-candidates.py')
+    M.write_marks(MARKS + MARKS2 + MARKS3[1:], os.path.join(HERE, 'euinstaller'), 'euinstaller', 'docs/marks/euinstaller-candidates.py')
+    M.render(os.path.join(HERE, 'euinstaller-candidates-3'), MARKS3, 'euinstaller — round 3: I2, lightly curved',
+             'Jim, 2026-12-18: "not 3d and not a hook ... just a light curve from the vertical it was at".', cols=2)
     M.render(os.path.join(HERE, 'euinstaller-candidates-2'), MARKS2, 'euinstaller — round 2: I2 with the dots curving in',
              'Jim, 2026-12-18: "i2 is better there, but dots can be a bit curved coming in for more playful vibe".', cols=4)
     M.render(os.path.join(HERE, 'euinstaller-candidates'), MARKS, 'euinstaller — candidate marks',

@@ -117,10 +117,11 @@ across restarts), POST_NOTIFICATIONS (asked only when switched on).
 
 ## Mark
 
-I2a: a tray, solid, with the dots curving in from the upper left and dropping into it. Jim, 2026-12-18, after
+I2e: I2's tray and dots as they were, the column only bent a little from the vertical. Jim, 2026-12-18, after
 round 1 (`docs/marks/euinstaller-candidates.png`): "i1 too much like eusync, i think i2 is better there, but dots can
-be a bit curved coming in for more playful vibe more like other apps." Round 2 (`docs/marks/euinstaller-candidates-2.png`)
-has four ways of that; I2a is in, the others are there to swap to.
+be a bit curved coming in for more playful vibe more like other apps." Round 2 (`docs/marks/euinstaller-candidates-2.png`,
+I2a was in for a while) overdid it, and he said: "not 3d and not a hook i want, just a light curve from the vertical it
+was at". Round 3 (`docs/marks/euinstaller-candidates-3.png`) is I2 beside I2e; I2e is in.
 
 ## Later
 
