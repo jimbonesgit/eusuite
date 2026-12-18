@@ -97,8 +97,9 @@ A checkout without `keystore.properties` installs as built.
   notification only if "Tell me when an update needs me" is switched on (which is when Android asks for that
   permission).
 
-Permissions: INTERNET, REQUEST_INSTALL_PACKAGES, UPDATE_PACKAGES_WITHOUT_USER_ACTION, RECEIVE_BOOT_COMPLETED (the daily
-check kept across restarts), POST_NOTIFICATIONS (asked only when switched on).
+Permissions: INTERNET, REQUEST_INSTALL_PACKAGES, UPDATE_PACKAGES_WITHOUT_USER_ACTION, ACCESS_NETWORK_STATE (the daily
+check waits for an unmetered network; Android requires it for that), RECEIVE_BOOT_COMPLETED (the daily check kept
+across restarts), POST_NOTIFICATIONS (asked only when switched on).
 
 ## Tests
 
@@ -107,9 +108,12 @@ check kept across restarts), POST_NOTIFICATIONS (asked only when switched on).
 - `scripts/desktop-updates/test_fetch.sh`: the computer's fetch on a throwaway tree with a key of its own and file://
   addresses: staged when newer, not when not installed, not over a newer local build, not over the same source; a bad
   signature, a wrong file and an older list refused; off and on. `scripts/desktop-updates/test.sh` still passes (48).
-- `euinstaller/tests/e2e.sh` (emulator, under `scripts/eu-run`): a list signed with the real key served to the emulator
-  from this computer; Update over a debug-signed app (one question), the next build by the daily job (none), Get, a
-  changed list refused. Not run yet: it waits for Jim's word to start the emulator.
+- `euinstaller/tests/e2e.sh` (emulator, under `scripts/eu-run --mem 10G`): a list signed with the real key served to
+  the emulator from this computer. 14 of 14 on 2026-12-18 (Pixel_8, Android 15, given 6 GB): Update over a
+  debug-signed eumusic (one question; files kept, key move carried, euinstaller its installer), the next build by the
+  daily job with no question, Get for eutime (holding the family door permission), a changed list refused. It found
+  a crash first: Android 15 refuses a job that waits for Wi-Fi from an app without ACCESS_NETWORK_STATE, which
+  ended euinstaller as it started; added, and a failed schedule can no longer end the app.
 
 ## Mark
 

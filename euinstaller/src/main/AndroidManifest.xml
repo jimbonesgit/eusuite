@@ -3,6 +3,8 @@
      INTERNET                              reads the family's list and the apps from the public releases, nothing else
      REQUEST_INSTALL_PACKAGES              installs them (Android also asks the person once, in its own settings)
      UPDATE_PACKAGES_WITHOUT_USER_ACTION   Android 12 on: updates of apps it installed go on without a question
+     ACCESS_NETWORK_STATE                  the daily check waits for Wi-Fi or another unmetered network (Android requires
+                                           it for a job with that condition; it shows whether and how the phone is connected)
      RECEIVE_BOOT_COMPLETED                the daily check is kept across a restart (JobScheduler)
      POST_NOTIFICATIONS                    only asked for when "Tell me when an update needs me" is switched on -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -10,6 +12,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

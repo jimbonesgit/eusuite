@@ -234,12 +234,14 @@ object Updater {
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return
         if (!Store(ctx).auto) { js.cancel(CheckJob.ID); return }
         if (js.getPendingJob(CheckJob.ID) != null) return
-        js.schedule(JobInfo.Builder(CheckJob.ID, ComponentName(ctx, CheckJob::class.java))
+        // never fatal: without the daily check the page still works (2026-12-18, the emulator test: a missing
+        // permission here ended the app as it started)
+        runCatching { js.schedule(JobInfo.Builder(CheckJob.ID, ComponentName(ctx, CheckJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
             .setRequiresBatteryNotLow(true)
             .setPeriodic(24 * 60 * 60_000L)
             .setPersisted(true)   // (kept across a restart: the one reason for RECEIVE_BOOT_COMPLETED)
-            .build())
+            .build()) }.onFailure { android.util.Log.w("euinstaller", "the daily check could not be set", it) }
     }
 
     // ------------------------------------------------------------------------------------------------- helpers

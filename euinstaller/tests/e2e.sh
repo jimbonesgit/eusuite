@@ -3,7 +3,7 @@
 # made and signed here with the family's real list key and served to the emulator from this computer (10.0.2.2), which
 # only a debug build of euinstaller may read (src/debug).
 #
-#   scripts/eu-run --mem 6G --hours 1 euinstaller-e2e -- euinstaller/tests/e2e.sh
+#   scripts/eu-run --mem 10G --hours 1 euinstaller-e2e -- euinstaller/tests/e2e.sh
 #
 # Needs: the emulator Pixel_8, eu-index-key.pem, keystore.properties, and these builds:
 #   euinstaller-debug, eumusic-debug, eumusic-release, eutime-debug (scripts/gb :<app>:assembleDebug …).
@@ -44,16 +44,21 @@ scripts/release/make-index.py "$REL" test --base "http://10.0.2.2:$PORT/" || { e
 python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$REL" >"$T/web.log" 2>&1 & WEB=$!
 
 # ---- the phone
-"$SDK/emulator/emulator" -avd Pixel_8 -no-window -no-audio -no-boot-anim -no-snapshot-save -read-only -port 5580 >"$T/emu.log" 2>&1 & EMU=$!
+# 6 GB for Android (the AVD keeps its own 2 GB setting): with 2 GB, and even 4, Android 15 and its Google apps left so
+# little that its low-memory killer ended euinstaller and Android's installer screen (2026-12-18). Google Play is switched
+# off for this session too (its app checks were the biggest; -read-only keeps nothing of it).
+"$SDK/emulator/emulator" -avd Pixel_8 -memory 6144 -no-window -no-audio -no-boot-anim -no-snapshot-save -read-only -port 5580 >"$T/emu.log" 2>&1 & EMU=$!
 export ANDROID_SERIAL=emulator-5580
 "$ADB" wait-for-device
 for i in $(seq 1 150); do [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 "$ADB" shell settings put global package_verifier_enable 0 >/dev/null 2>&1
+"$ADB" shell settings put global verifier_verify_adb_installs 0 >/dev/null 2>&1
+"$ADB" shell pm disable-user --user 0 com.android.vending >/dev/null 2>&1
 for p in com.eumeter.eumusic com.eumeter.euclock com.eumeter.euinstaller; do "$ADB" uninstall $p >/dev/null 2>&1; done
 "$ADB" install eumusic/build/outputs/apk/debug/eumusic-debug.apk >/dev/null && "$ADB" install "$T/euinstaller.apk" >/dev/null \
   || { echo "NOT RUN: could not install the starting apps"; exit 1; }
 "$ADB" shell appops set com.eumeter.euinstaller REQUEST_INSTALL_PACKAGES allow
-"$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" >/dev/null
+"$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" --ez auto false >/dev/null
 
 ui() { "$ADB" shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; "$ADB" shell cat /sdcard/ui.xml 2>/dev/null; }
 # tap <text> [nth]: presses the middle of the first (or nth) element showing exactly that text
@@ -70,9 +75,18 @@ wait_text() { local n=0; until ui | grep -q "$1"; do n=$((n+1)); [ $n -gt "${2:-
 updated() { "$ADB" shell dumpsys package "$1" | sed -n 's/.*lastUpdateTime=//p' | head -1 | tr -d '\r'; }
 installer_of() { "$ADB" shell dumpsys package "$1" | sed -n 's/.*installerPackageName=//p' | head -1 | tr -d '\r'; }
 sum_on_phone() { local p; p=$("$ADB" shell pm path "$1" | head -1 | tr -d '\r' | sed 's/^package://'); "$ADB" shell sha256sum "$p" | cut -d' ' -f1; }
-allow_android() { # Android's own question: its Update / Install button
-  local n=0
-  until tap "Update" 2 || tap "Install"; do n=$((n+1)); [ $n -gt 20 ] && return 1; sleep 1; done
+allow_android() { # Android's own question ("Update this app?" / "Do you want to install this app?"): its last button
+  local n=0 x
+  while [ $n -lt 30 ]; do
+    x=$(ui)
+    if grep -q -E 'text="(Update this app\?|Do you want to install this app\?|Install this app\?)"' <<<"$x"; then
+      for w in Update Install; do
+        k=$(grep -o "text=\"$w\"" <<<"$x" | wc -l); [ "$k" -gt 0 ] && { tap "$w" "$k"; return 0; }
+      done
+    fi
+    n=$((n+1)); sleep 1
+  done
+  return 1
 }
 
 echo "== 1. what the page shows"
@@ -87,7 +101,7 @@ allow_android && ok "Android asked once, and was answered" || bad "Android's que
 n=0; until [ "$(updated com.eumeter.eumusic)" != "$before" ]; do n=$((n+1)); [ $n -gt 60 ] && break; sleep 1; done
 [ "$(updated com.eumeter.eumusic)" != "$before" ] && ok "eumusic was updated in place" || bad "eumusic was updated"
 [ "$(sum_on_phone com.eumeter.eumusic)" = "$(sha256sum "$REL/eumusic-$DAY.apk" | cut -d' ' -f1)" ] && ok "  with the list's file" || bad "  with the list's file"
-"$ADB" shell dumpsys package com.eumeter.eumusic | grep -q "past signatures:\[[0-9a-f]* flags" && ok "  carrying the move from the debug key" || bad "  carrying the key move"
+"$ADB" shell dumpsys package com.eumeter.eumusic | grep -q -E "past signatures:\[[0-9a-f]+ flags: [0-9]+, [0-9a-f]+ flags" && ok "  carrying the move from the debug key" || bad "  carrying the key move"
 [ "$(installer_of com.eumeter.eumusic)" = com.eumeter.euinstaller ] && ok "  euinstaller is now its installer" || bad "  installer is $(installer_of com.eumeter.eumusic)"
 
 echo "== 3. a newer build, the daily check, no question"
@@ -96,6 +110,7 @@ scripts/release/family-sign.sh eumusic/build/outputs/apk/release/eumusic-release
 touch -d '+20 minutes' "$REL/eumusic-$DAY.apk"; sleep 1
 scripts/release/make-index.py "$REL" test --base "http://10.0.2.2:$PORT/" >/dev/null
 "$ADB" shell input keyevent KEYCODE_HOME
+"$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" --ez auto true >/dev/null
 before=$(updated com.eumeter.eumusic)
 "$ADB" shell cmd jobscheduler run -f com.eumeter.euinstaller 1 >/dev/null
 n=0; until [ "$(updated com.eumeter.eumusic)" != "$before" ]; do n=$((n+1)); [ $n -gt 90 ] && break; sleep 1; done
@@ -103,6 +118,7 @@ n=0; until [ "$(updated com.eumeter.eumusic)" != "$before" ]; do n=$((n+1)); [ $
 [ "$(sum_on_phone com.eumeter.eumusic)" = "$(sha256sum "$REL/eumusic-$DAY.apk" | cut -d' ' -f1)" ] && ok "  the list's file" || bad "  the list's file"
 "$ADB" shell dumpsys package com.eumeter.eumusic | grep -q "pkgFlags=\[.*DEBUGGABLE" && bad "  (still the debug build)" || ok "  (the release build, not debuggable)"
 
+"$ADB" shell am broadcast -n com.eumeter.euinstaller/.TestList --es url "http://10.0.2.2:$PORT/eu-index.json" --ez auto false >/dev/null
 echo "== 4. Get"
 "$ADB" shell am start -n com.eumeter.euinstaller/.MainActivity >/dev/null
 wait_text 'text="Get"' 30
