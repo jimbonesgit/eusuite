@@ -15,6 +15,8 @@ import java.util.zip.ZipInputStream
  * - the e-reader's per-book Export Notes, the CSV that Amazon's email links to → [KindleCsv]
  * - the web notebook page (read.amazon.com/notebook) saved by the person from their own
  *   browser, or its words copied and pasted → [KindleWebNotebook]
+ * - every book of that page in one file, saved by the helper the person runs on it in their
+ *   own browser ("All books at once", off until switched on) → [KindleAllBooks]
  * - one passage shared from a Kindle app's selection → [KindleQuote]
  * - an EPUB → a book for the library; a zip (a mail's attachments, a folder sent
  *   as one file) → what is inside it
@@ -30,6 +32,7 @@ object KindleIntake {
         CLIPPINGS("My Clippings from a Kindle e-reader"),
         CSV("Kindle notes (CSV)"),
         WEB("the Kindle notebook page"),
+        WEB_ALL("the Kindle notebook page, every book"),
         QUOTE("a passage shared from Kindle"),
         BOOK("a book"),
         NOT_READ("a file eubooks doesn't read"),
@@ -63,13 +66,14 @@ object KindleIntake {
             val clips = books.sumOf { b -> b.clips.size }
             val said = when {
                 books.isEmpty() || clips == 0 -> "$name looks like ${f.words}, but has no highlights or notes in it."
-                books.size == 1 -> "${books[0].title.ifBlank { "A book" }}: ${count(books[0].clips)} (${f.words})."
-                else -> "${books.size} books, ${count(books.flatMap { it.clips })} (${f.words})."
+                books.size == 1 && f != Format.WEB_ALL -> "${books[0].title.ifBlank { "A book" }}: ${count(books[0].clips)} (${f.words})."
+                else -> "${plural(books.size, "book")}, ${count(books.flatMap { it.clips })} (${f.words})."
             }
             return Piece(name, f, books, bytes, said)
         }
         val head = text.take(200_000)
         return when {
+            KindleAllBooks.looksLike(head) -> piece(Format.WEB_ALL, KindleAllBooks.parse(text))
             head.contains("noteHeading", true) || head.contains("class=\"bookTitle\"", true) || head.contains("class='bookTitle'", true) ->
                 piece(Format.NOTEBOOK, listOfNotNull(KindleNotebook.parse(text)))
             head.contains("kp-notebook", true) || head.contains("annotationHighlightHeader") ->

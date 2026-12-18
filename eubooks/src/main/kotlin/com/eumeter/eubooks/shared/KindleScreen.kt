@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.eubooks.core.Kind
+import com.eumeter.eubooks.core.KindleHelper
 import com.eumeter.eubooks.core.KindleTransfer
 import com.eumeter.look.EuFoldHeader
 import com.eumeter.look.EuSwitchRow
@@ -64,8 +65,13 @@ enum class KindleWay(val key: String, val label: String) {
  * reported (docs/EUBOOKS.md lists what is still to be checked on a real device).
  */
 object KindleSteps {
-    fun steps(way: KindleWay, here: String): List<String> {
+    /**
+     * [allAtOnce]: the switch "All books at once from Kindle in a browser" is on, so the browser way is the
+     * helper's (docs/EUBOOKS.md, "All books at once"). [downloads]: the desktop also looks in Downloads.
+     */
+    fun steps(way: KindleWay, here: String, allAtOnce: Boolean = false, downloads: Boolean = false): List<String> {
         val phone = here == "phone"
+        if (way == KindleWay.WEB && allAtOnce) return allAtOnce(phone, downloads)
         val appSteps = listOf(
             "In the Kindle app, open a book you highlighted.",
             "Tap the middle of the page, then the notebook icon at the top.",
@@ -89,7 +95,7 @@ object KindleSteps {
                 "In your own browser, open read.amazon.com/notebook (Amazon's page of your notes and highlights) and sign in as you usually do.",
                 "Choose a book on the left.",
                 if (phone) "Select all the page's words, copy them, and tap Paste here."
-                else "Save the page (Ctrl+S, “Webpage, HTML only”) into the folder below — or select all (Ctrl+A), copy, and press Paste here.",
+                else "Save the page (Ctrl+S, “Webpage, HTML only”) into the folder below, or select all (Ctrl+A), copy, and press Paste here.",
             )
             KindleWay.EREADER -> if (phone) listOf(
                 "Connect the Kindle to this phone with a USB cable (USB-C, or with an adapter).",
@@ -101,11 +107,32 @@ object KindleSteps {
         }
     }
 
+    /** Every book's notes in one file, by the helper the person runs on their own notebook page. */
+    fun allAtOnce(phone: Boolean, downloads: Boolean): List<String> = if (phone) listOf(
+        "Tap Copy the helper below.",
+        "In your phone's browser, bookmark any page, then edit that bookmark: name it eubooks and paste the helper as its address.",
+        "Open read.amazon.com/notebook and sign in as you usually do. Then type eubooks in the address bar and tap the bookmark of that name. A small box counts your books, about one a second; keep the page open until it says saved.",
+        "Open the file it saved, kindle-notebook-(date).html, from the browser's downloads, and share it to eubooks or open it with eubooks.",
+    ) else listOf(
+        "Press Open the helper page below. It opens in your browser: drag the link “eubooks: Kindle notes” to the bookmarks bar (Ctrl+Shift+B shows the bar).",
+        "Open read.amazon.com/notebook and sign in as you usually do.",
+        "Click “eubooks: Kindle notes” in the bookmarks bar. A small box counts your books, about one a second; keep the page open until it says saved.",
+        if (downloads) "Your browser saves kindle-notebook-(date).html in Downloads, and eubooks finds it there by itself."
+        else "Your browser saves kindle-notebook-(date).html in Downloads. Put it in the folder below, or drop it on this window. (With Also look in Downloads switched on under More, it is found by itself.)",
+    )
+
+    fun note(way: KindleWay, phone: Boolean, allAtOnce: Boolean): String? =
+        if (way == KindleWay.WEB && allAtOnce) (if (phone) "Some phone browsers don't run bookmarks like this one. Then run it on a computer and send the file to this phone. "
+            else "No bookmarks bar? The helper page also has the same code to paste into the browser's console (F12, then Console). ") +
+            "The helper only reads your notebook page: it changes nothing and sends nothing anywhere, and eubooks itself never contacts Amazon. " +
+            "Kindle lets out at most what the publisher allows of each book; highlights past that come over cut short, and eubooks finds where they end in your copy."
+        else note(way)
+
     fun note(way: KindleWay): String? = when (way) {
         KindleWay.ANDROID, KindleWay.IOS, KindleWay.PC, KindleWay.WEB ->
             "One export per book, and only books with highlights need one. Kindle lets out at most what the publisher allows of each book (often about a tenth); highlights past that come over cut short, and eubooks finds where they end in your copy."
         KindleWay.EREADER ->
-            "My Clippings holds every highlight made on that e-reader, never cut short — but not those made in the Kindle apps: bring those by the app's Export notebook."
+            "My Clippings holds every highlight made on that e-reader, never cut short, but not those made in the Kindle apps: bring those by the app's Export notebook."
     }
 }
 
@@ -122,7 +149,8 @@ fun KindleScreen(store: Store, kindle: KindleIn, onClose: () -> Unit, onOpen: (S
     var open by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(false) }
     var stepsOpen by remember { mutableStateOf(false) }
-    val ways = store.kindleWays.mapNotNull { KindleWay.of(it) }.sortedBy { it.ordinal }
+    // with "All books at once" on, the browser way is shown whichever ways were chosen: it is how every book comes at once
+    val ways = (store.kindleWays.mapNotNull { KindleWay.of(it) } + listOfNotNull(KindleWay.WEB.takeIf { store.kindleAllAtOnce })).distinct().sortedBy { it.ordinal }
     val pad = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
 
     fun receive(files: List<Pair<String, () -> java.io.InputStream>>) { scope.launch { kindle.receive(files) } }
@@ -164,7 +192,7 @@ fun KindleScreen(store: Store, kindle: KindleIn, onClose: () -> Unit, onOpen: (S
                     EuFoldHeader("How to bring more", ways.size, stepsOpen, modifier = pad) { stepsOpen = !stepsOpen }
                 }
                 if (st.isEmpty() || stepsOpen) {
-                    for (w in ways) item(key = "way-" + w.key) { WayCard(w, host.device, pad) }
+                    for (w in ways) item(key = "way-" + w.key) { WayCard(w, host.device, store, pad) }
                     item {
                         Row(pad, horizontalArrangement = Arrangement.End) { TextButton(onClick = { choosing = true }) { Text("Another way, or fewer") } }
                     }
@@ -217,23 +245,40 @@ private fun summary(st: List<KindleTransfer.Status>): String {
     ).joinToString(" · ")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WayCard(w: KindleWay, here: String, modifier: Modifier) {
+private fun WayCard(w: KindleWay, here: String, store: Store, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    val host = LocalHost.current
+    val helper = w == KindleWay.WEB && store.kindleAllAtOnce
+    var copied by remember { mutableStateOf("") }
     Surface(modifier, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
         Column(Modifier.padding(14.dp)) {
-            Text(w.label, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+            Text(if (helper) "All your books at once, from Kindle in a browser" else w.label, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
             Spacer(Modifier.height(6.dp))
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KindleSteps.steps(w, here).forEachIndexed { i, s ->
+                    KindleSteps.steps(w, here, store.kindleAllAtOnce, store.kindleDownloads).forEachIndexed { i, s ->
                         Row {
                             Text("${i + 1}.", Modifier.width(22.dp), color = colors.primary, fontWeight = FontWeight.SemiBold)
                             Text(s, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    KindleSteps.note(w)?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+                    KindleSteps.note(w, here == "phone", store.kindleAllAtOnce)?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
                 }
+            }
+            if (helper) {
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (here != "phone") FilledTonalButton(onClick = {
+                        // a page of our own, opened in the person's browser: the link to drag, and the code for the console
+                        val f = java.io.File(host.dataDir, "kindle-helper.html")
+                        runCatching { f.parentFile?.mkdirs(); f.writeText(KindleHelper.page()); host.openOutside(f.toURI().toString()) }
+                    }) { Text("Open the helper page") }
+                    FilledTonalButton(onClick = { host.copy(KindleHelper.bookmarklet); copied = "The helper is copied, as a bookmark's address." }) { Text("Copy the helper") }
+                    if (here != "phone") TextButton(onClick = { host.copy(KindleHelper.script); copied = "The helper is copied, to paste into the browser's console." }) { Text("Copy it for the console") }
+                }
+                if (copied.isNotEmpty()) Text(copied, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -262,10 +307,12 @@ private fun DoorCard(store: Store, kindle: KindleIn, modifier: Modifier, more: B
                 FilledTonalButton(onClick = { val t = host.paste(); scope.launch { kindle.receivePasted(t.orEmpty()) } }) { Text("Paste") }
                 if (door != null) TextButton(onClick = { door.mkdirs(); host.showFolder(door) }) { Text("Open the folder") }
             }
-            if (door != null) {
-                if (!more) TextButton(onClick = { setMore(true) }) { Text("More") }
-                else EuSwitchRow("Also look in Downloads", store.kindleDownloads, { store.chooseKindleDownloads(it) },
+            if (!more) TextButton(onClick = { setMore(true) }) { Text("More") }
+            else {
+                if (door != null) EuSwitchRow("Also look in Downloads", store.kindleDownloads, { store.chooseKindleDownloads(it) },
                     about = "Kindle's exports saved there come in by themselves. Only Kindle notes are taken; nothing else there is read twice or moved.")
+                EuSwitchRow("All books at once from Kindle in a browser", store.kindleAllAtOnce, { store.chooseKindleAllAtOnce(it) },
+                    about = "A helper you run on your own Kindle notebook page, in your own browser, saves every book's highlights and notes in one file for eubooks. It only reads that page; eubooks itself never contacts Amazon.")
             }
         }
     }

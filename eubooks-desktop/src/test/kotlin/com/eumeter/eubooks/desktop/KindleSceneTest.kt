@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import com.eumeter.eubooks.BooksApp
 import com.eumeter.eubooks.KindleIn
+import com.eumeter.eubooks.KindleSteps
+import com.eumeter.eubooks.KindleWay
 import com.eumeter.eubooks.LocalHost
 import com.eumeter.eubooks.Store
 import com.eumeter.eubooks.core.KindleTransfer
@@ -17,6 +19,7 @@ import com.eumeter.look.EuFamily
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -92,6 +95,56 @@ class KindleSceneTest {
         scene.close()
     }
 
+    /**
+     * "All books at once" (docs/EUBOOKS.md): off, the browser way's steps are the old one-book ones and the
+     * helper is nowhere; switched on, the browser way shows the helper's steps even though only the Android
+     * app was chosen, and the one file the helper saves, put in the door folder, brings every book.
+     */
+    @Test fun allBooksAtOnceThroughTheDoor() {
+        val root = Files.createTempDirectory("eubooks-kindle-all").toFile()
+        val lib = File(root, "library").apply { mkdirs() }
+        val data = File(root, "data").apply { mkdirs() }
+        System.setProperty("eubooks.library", lib.path)
+        System.setProperty("eubooks.data", data.path)
+        val host = DeskHost(DeskBack())
+        val store = Store(host, "test")
+        store.chooseKindleWays(setOf("android"))
+        assertFalse("off until switched on", store.kindleAllAtOnce)
+        assertTrue(KindleSteps.steps(KindleWay.WEB, "computer", store.kindleAllAtOnce).none { it.contains("helper") })
+        store.chooseKindleAllAtOnce(true)
+        assertTrue(Store(host, "test").kindleAllAtOnce)
+        val steps = KindleSteps.steps(KindleWay.WEB, "computer", true, downloads = false)
+        assertTrue(steps.first().contains("Open the helper page")); assertTrue(steps.last().contains("Also look in Downloads"))
+        assertTrue(KindleSteps.steps(KindleWay.WEB, "computer", true, downloads = true).last().contains("finds it there by itself"))
+        assertTrue(KindleSteps.steps(KindleWay.WEB, "phone", true).first().contains("Copy the helper"))
+        assertTrue((steps + KindleSteps.allAtOnce(true, false) + KindleSteps.note(KindleWay.WEB, false, true)!!).none { it.contains("—") })
+        val kindle = KindleIn(store, host)
+
+        val w = 720; val h = 1400
+        val scene = ImageComposeScene(w, h, Density(1.5f)) {
+            CompositionLocalProvider(LocalHost provides host) {
+                EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { BooksApp(store, kindle, startOnKindle = true) } }
+            }
+        }
+        var t = pump(scene, 0, 60)
+        shot(scene, "k3-all-at-once-steps", t)
+
+        host.doorDir.mkdirs()
+        File(host.doorDir, "kindle-notebook-2026-12-19.html").writeText(ALL_BOOKS)
+        PrideBook.write(File(host.doorDir, "pride.epub"))
+        runBlocking { kindle.look() }
+        val st = kindle.statuses
+        assertEquals(2, st.size)
+        val pride = st.first { it.incoming.book.title.startsWith("Pride") }
+        assertEquals(KindleTransfer.State.IN_BOOK, pride.state)
+        assertEquals(setOf("yellow", "blue"), store.notes(pride.book!!.id).map { it.colour }.toSet())
+        assertEquals("a note on its highlight", "the opening", store.notes(pride.book!!.id).first { it.colour == "yellow" }.note)
+        assertEquals(KindleTransfer.State.WAITING, st.first { it.incoming.book.title == "Persuasion" }.state)
+        t = pump(scene, t, 60)
+        shot(scene, "k4-all-at-once-came", t)
+        scene.close()
+    }
+
     companion object {
         val NOTEBOOK = """<?xml version="1.0" encoding="UTF-8" ?><html><body><div class="bodyContainer">
 <div class="notebookFor">Notebook Export</div><div class="bookTitle">Pride and Prejudice
@@ -102,6 +155,18 @@ class KindleSceneTest {
 </h3><div class="noteHeading">Highlight(<span class="highlight_blue">blue</span>) - Page 2 &middot; Location 21
 </div><div class="noteText">My dear Mr. Bennet, said his lady to him one day, have you heard that Netherfield Park is let at last?
 </h3></div></body></html>"""
+
+        /** The shape the helper saves (eubooks-core's kindle-helper.js; its real output is a fixture in eubooks-core). */
+        val ALL_BOOKS = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="generator" content="eubooks-kindle-notebook 1"></head><body>
+<section class="eubooks-book" data-asin="B000PRIDE1"><h2 class="eubooks-title">Pride and Prejudice</h2><p class="eubooks-author">Jane Austen</p>
+<div class="eubooks-entry" data-kind="highlight" data-colour="yellow" data-location="7" data-page=""><p class="eubooks-where">yellow highlight · location 7</p>
+<p class="eubooks-words">It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.</p><p class="eubooks-note">the opening</p></div>
+<div class="eubooks-entry" data-kind="highlight" data-colour="blue" data-location="21" data-page=""><p class="eubooks-where">blue highlight · location 21</p>
+<p class="eubooks-words">“My dear Mr. Bennet,” said his lady to him one day, “have you heard that Netherfield Park is let at last?”</p></div></section>
+<section class="eubooks-book" data-asin="B000PERSU2"><h2 class="eubooks-title">Persuasion</h2><p class="eubooks-author">Jane Austen</p>
+<div class="eubooks-entry" data-kind="highlight" data-colour="pink" data-location="12" data-page=""><p class="eubooks-words">Sir Walter Elliot, of Kellynch Hall, in Somersetshire, was a man who, for his own amusement, never took up any book but the Baronetage.</p></div></section>
+<section class="eubooks-book" data-asin="B000EMPTY3"><h2 class="eubooks-title">Never Highlighted</h2><p class="eubooks-author">No One</p></section>
+</body></html>"""
     }
 }
 

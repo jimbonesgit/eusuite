@@ -231,6 +231,104 @@ class KindleDoorTest {
         assertEquals(1, t.arrivals().size)
     }
 
+    // ── all books at once: the helper's one file (docs/EUBOOKS.md, "All books at once") ──
+
+    /** The fixture is what the real helper saved from the stand-in page (src/test/browser/kindle_helper_test.py --out). */
+    @Test fun theHelpersOneFileIsRead() {
+        val p = one("all-books-helper.html")
+        assertEquals(KindleIntake.Format.WEB_ALL, p.format)
+        assertEquals("the book with no notes and the one the page refused bring nothing",
+            listOf("Pride and Prejudice", "The Long Book", "Odd <Characters> & \"Quotes\""), p.books.map { it.title })
+        val pride = p.books[0]
+        assertEquals("Jane Austen", pride.author)
+        assertEquals(listOf(Kind.HIGHLIGHT, Kind.HIGHLIGHT, Kind.NOTE), pride.clips.map { it.kind })
+        assertEquals(listOf("yellow", "blue", ""), pride.clips.map { it.colour })
+        assertEquals(listOf(7, 1021, 1500), pride.clips.map { it.locStart })
+        assertEquals("Elizabeth, chapter 5", pride.clips[1].note)
+        assertEquals("A note alone, on no highlight.", pride.clips[2].text)
+        assertTrue(pride.clips.all { it.source == KindleWebNotebook.SOURCE })
+        val long = p.books[1]
+        assertEquals(25, long.clips.size); assertEquals(268, long.clips.last().locStart); assertEquals(5, long.clips.count { it.note.isNotEmpty() })
+        val odd = p.books[2]
+        assertEquals("Ætna Ørsted", odd.author)
+        assertEquals(listOf("xii", "42"), odd.clips.map { it.page })
+        assertEquals(listOf("pink", "orange"), odd.clips.map { it.colour })
+        assertTrue(odd.clips[0].text.contains("<angle> & ampersand, “curly” quotes and an emoji 📚"))
+        assertEquals("日本語のメモ", odd.clips[0].note)
+        assertEquals("3 books, 29 highlights, 8 notes (the Kindle notebook page, every book).", p.said)
+    }
+
+    @Test fun hundredsOfBooksAndThousandsOfHighlights() {
+        val sb = StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"generator\" content=\"eubooks-kindle-notebook 1\"></head><body>\n")
+        for (b in 1..400) {
+            sb.append("<section class=\"eubooks-book\" data-asin=\"B$b\"><h2 class=\"eubooks-title\">Book number $b</h2><p class=\"eubooks-author\">Author $b</p>\n")
+            for (h in 1..15) sb.append("<div class=\"eubooks-entry\" data-kind=\"highlight\" data-colour=\"yellow\" data-location=\"${h * 10}\" data-page=\"\">" +
+                "<p class=\"eubooks-words\">Highlight $h of book $b, words enough to be one.</p></div>\n")
+            sb.append("</section>\n")
+        }
+        sb.append("</body></html>")
+        val t0 = System.nanoTime()
+        val p = KindleIntake.read("kindle-notebook-2026-12-19.html", sb.toString().toByteArray()).single()
+        assertEquals(400, p.books.size); assertEquals(6000, p.books.sumOf { it.clips.size })
+        val t = KindleTransfer(Files.createTempDirectory("kindle-many").toFile(), "computer")
+        t.receive("kindle-notebook-2026-12-19.html", sb.toString().toByteArray())
+        val st = t.status(listOf(pp))
+        assertEquals("every book its own, none merged into another", 400, st.size)
+        assertTrue("read and put together in reasonable time", System.nanoTime() - t0 < 30_000_000_000L)
+    }
+
+    @Test fun allBooksBesideAnAppExportAndReImportedSafely() {
+        val dir = Files.createTempDirectory("kindle-all").toFile()
+        val t = KindleTransfer(File(dir, "kindle"), "computer")
+        val rows = Rows()
+        fun settle() = t.settle(t.status(listOf(pp)), { if (it == "pp") BookText(chapters) else null }, rows::of, rows::write, now = 1)
+
+        t.receive("Notebook.html", sample("notebook-android.html"), now = 1)
+        val all = sample("all-books-helper.html")
+        t.receive("kindle-notebook-2026-12-19.html", all, now = 2)
+        t.receive("kindle-notebook-2026-12-19 (1).html", all, now = 3)
+        assertEquals("the same file twice is one", 2, t.arrivals().size)
+        val pride = t.incoming().filter { it.book.title.startsWith("Pride") }
+        assertEquals("the app's export and the helper's are one book", 1, pride.size)
+        assertEquals(setOf(KindleIntake.Format.NOTEBOOK, KindleIntake.Format.WEB_ALL), pride.single().from)
+        val hs = pride.single().book.clips.filter { it.kind == Kind.HIGHLIGHT }
+        assertEquals("location 7 from both is one highlight", listOf(7, 21, 98, 1021), hs.map { it.locStart })
+
+        settle()
+        val placed = rows.current("pp")
+        val forgive = placed.first { it.quote.startsWith("I could easily forgive") }
+        assertEquals("Elizabeth, chapter 5", forgive.note); assertEquals("blue", forgive.colour)
+        assertEquals(1, placed.count { it.quote.startsWith("It is a truth") })
+        rows.write(forgive.copy(deleted = true))
+
+        // saved again a month later (a new date, so a new file): nothing doubled, nothing removed comes back
+        val later = String(all).replace("2026-12-19", "2027-01-19").toByteArray()
+        t.receive("kindle-notebook-2027-01-19.html", later, now = 4)
+        assertEquals(3, t.arrivals().size)
+        settle()
+        val now = rows.current("pp")
+        assertFalse("removed stays removed", now.any { it.quote.startsWith("I could easily forgive") })
+        assertEquals(1, now.count { it.quote.startsWith("It is a truth") })
+        assertTrue("nothing changed, nothing placed again", settle().isEmpty())
+    }
+
+    @Test fun theHelperAsABookmarkIsTheSameCode() {
+        val js = KindleHelper.script
+        assertTrue(js.contains("eubooks-kindle-notebook 1"))
+        assertFalse("only block comments: a browser may join it into one line", js.lines().any { it.trim().startsWith("//") || Regex("""[;{})]\s*//""").containsMatchIn(it) })
+        val b = KindleHelper.bookmarklet
+        assertTrue(b.startsWith("javascript:"))
+        assertTrue("nothing but unreserved characters and %XX", Regex("""[A-Za-z0-9\-_.!~*'()%]+""").matches(b.removePrefix("javascript:")))
+        val decoded = java.net.URLDecoder.decode(b.removePrefix("javascript:").replace("+", "%2B"), "UTF-8")
+        assertEquals(KindleHelper.oneLine(js), decoded)
+        assertFalse(decoded.contains("\n")); assertFalse("comments out", decoded.contains("It only reads"))
+        assertTrue("its own requests only, to the page's own address", decoded.contains("path: '/notebook'") && !decoded.contains("http"))
+        val page = KindleHelper.page()
+        assertTrue(page.contains("href=\"javascript:")); assertTrue(page.contains("read.amazon.com/notebook"))
+        assertFalse("the page loads nothing from anywhere", Regex("""(src|href)="https?:""").containsMatchIn(page))
+        assertFalse("no em dashes in what a person reads", page.contains("—") || js.contains("—"))
+    }
+
     private fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { z -> for ((n, b) in entries) { z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() } }

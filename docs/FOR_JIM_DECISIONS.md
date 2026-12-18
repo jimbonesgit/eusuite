@@ -12,7 +12,6 @@ you say nothing, the answer named is the one in force.
 | eusafe's window inside other apps | Just below |
 | Opening a film on the TV from the phone | U9 |
 | Passkeys on the computer | B14, number 1 |
-| Every Kindle book's highlights at once | eubooks B3 |
 
 **Yours to decide: should eusafe's window be a tab in other apps?** I left it out. If you get used to typing your
 passphrase inside a browser window, a web page could draw the same lock and catch it. My advice is to leave it out.
@@ -270,7 +269,7 @@ you did so i can correct small things") the ordinary ones are built on my best r
 |---|---|---|
 | B1 | A real export from you (one book's Export notebook from the Kindle app, and My Clippings.txt if you have an e-reader) would settle most open points. | Tested on invented samples only. |
 | B2 | Watch Downloads by default on the desktop for people who chose a Kindle app? | Off until switched on. |
-| B3 | A helper you run in your own browser on your own notebook page, to save every book's highlights at once? | Not built. |
+| B3 | A helper you run in your own browser on your own notebook page, to save every book's highlights at once? | **Decided 19 Dec: built, off until switched on** (Jim: "yes build b3 behind a switch, off by default. include it in the transition guide as the usage"). Bring your Kindle › More › "All books at once from Kindle in a browser"; the transition guide's step 7 uses it. |
 | B4 | The library's place: `~/Documents/eubooks/`? | That place. |
 
 ### eumessages, eumail, euoffice, euweather

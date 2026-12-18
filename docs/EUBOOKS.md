@@ -363,6 +363,78 @@ the EPUB put in the door folder is added, matched and placed by itself, and read
 observed: a real Export notebook from today's Android/iOS app, the share sheet path, a real CSV, a saved
 notebook page, a real Kindle over MTP, any of it on a phone or in a real window.
 
+#### All books at once (B3, built 2026-12-19, off until switched on)
+
+Jim, 2026-12-19, answering B3: "yes build b3 behind a switch, off by default. include it in the transition guide
+as the usage." The one way past one-export-per-book: a **helper the person runs in their own browser, on their own
+signed-in notebook page**, that saves every book's highlights in one file. eubooks itself still has no internet,
+never contacts Amazon and never runs the helper; it shows it and reads what it saved.
+
+**The switch.** Bring your Kindle › More › **"All books at once from Kindle in a browser"** (phone and desktop;
+`Store.kindleAllAtOnce`, settings key `kindleAllAtOnce`, false by default). Off: nothing of it is shown anywhere. On:
+the browser way is shown whichever ways were chosen, titled "All your books at once, from Kindle in a browser", with
+the helper's steps (`KindleSteps.allAtOnce`):
+- desktop: **Open the helper page** (eubooks writes `kindle-helper.html` into its data folder and opens it in the
+  person's own browser: the link "eubooks: Kindle notes" to drag to the bookmarks bar, and the same code in a box for
+  the console) · open read.amazon.com/notebook signed in · click the bookmark · the file lands in Downloads → into
+  `From Kindle/` or dropped on the window; with "Also look in Downloads" on, the step says it is found by itself.
+  **Copy the helper** (the bookmarklet) and **Copy it for the console** (the readable script) beside it.
+- phone: **Copy the helper** · bookmark any page and paste it as the bookmark's address · on the notebook page type
+  the bookmark's name in the address bar and tap it · share the saved file to eubooks (its VIEW/SEND door takes HTML).
+  Some phone browsers do not run bookmarklets; the note says to use a computer then.
+
+**The helper** (`eubooks-core/src/main/resources/com/eumeter/eubooks/core/kindle-helper.js`, about 11 KB, readable,
+no third-party code; `KindleHelper.script`, `KindleHelper.bookmarklet`, `KindleHelper.page()`):
+1. refuses, with one sentence, on any page without the notebook's book list;
+2. reads the left column: `.kp-notebook-library-each-book` (its id is the ASIN), `h2.kp-notebook-searchable` (title),
+   `p.kp-notebook-searchable` ("By: author");
+3. for each book asks the page's own address, as the page does when a book is clicked:
+   `GET /notebook?asin=<ASIN>&token=<t>&contentLimitState=<s>` (relative, same origin, the person's own session),
+   reads `#kp-notebook-annotations` › `.a-row.a-spacing-base` rows (`#annotationHighlightHeader` /
+   `#annotationNoteHeader` "Yellow highlight | Location: 1,234" or "Page: 12", `#kp-annotation-location`,
+   `.kp-notebook-highlight-<colour>` › `#highlight`, `#note`), and follows `.kp-notebook-annotations-next-page-start`
+   (the next page's token, carried with `.kp-notebook-content-limit-state`) until it is empty;
+4. waits one second between requests (never two at once), shows "reading 12 of 87 books: <title>" in a small box
+   on the page, with "Stop and save what is read";
+5. downloads ONE file, `kindle-notebook-<date>.html`; a book the page refused is named in it ("Not read: …") and in
+   the box, and the rest go on.
+
+Amazon's names are all in one table at the top of the script (`PAGE`). They follow the open-source readers of this
+page, chiefly the Obsidian Kindle plugin's scraper (hadynz/obsidian-kindle-plugin, `src/scraper/`: the library's
+`.kp-notebook-library-each-book` / `kp-notebook-searchable`, the per-book `notebook?asin=…&token=…&contentLimitState=…`
+request and its next-page and limit-state inputs, the row ids above), as already used by `KindleWebNotebook` for a
+saved page. Never checked against the real page from here (see "To check by hand", 9).
+
+It only reads: it changes nothing on the page or the account (its only addition is its own progress box), sends
+nothing anywhere but the page's own read requests, and keeps nothing. Written with block comments and explicit
+semicolons only, so it still runs when a browser joins a bookmark into one line; the bookmarklet is the script with
+its comments out, on one line, every character outside encodeURIComponent's unreserved set as %XX.
+
+**The file** (ours, versioned): `<meta name="generator" content="eubooks-kindle-notebook 1">`, then per book
+`<section class="eubooks-book" data-asin="…">` with `.eubooks-title`, `.eubooks-author`, and per entry
+`<div class="eubooks-entry" data-kind="highlight|note" data-colour="…" data-location="1234" data-page="xii">` holding
+`.eubooks-where` (words for a person), `.eubooks-words`, `.eubooks-note`. HTML rather than JSON so the person can open
+and read it. `KindleIntake` recognises it by that mark before anything else (`Format.WEB_ALL`, "the Kindle notebook
+page, every book") and `KindleAllBooks` reads it; a book with no notes, or one not read, brings nothing. Its entries
+carry the web notebook's source (`kindle-web`), so the same highlight saved one book at a time and all at once is one.
+From there it is the door as before: kept as it came, combined (`KindleImport`), matched, placed, waiting for a copy;
+saved again later, nothing doubles and nothing removed comes back.
+
+**Tests.** `kindle_helper_test.py` (`eubooks-core/src/test/browser/`, run through `scripts/eu-run`): the real helper,
+started as a bookmarklet, in a headless Chrome with a throwaway profile against a **stand-in notebook page** on
+127.0.0.1 (every other host name made to fail; Chrome's background requests off): 5 books, one of 25 highlights over
+3 pages, a note alone, colours, location vs page (roman too), odd characters, a book with no notes, a book the page
+refuses with 500. 18 checks: every book asked in order, tokens and limit state carried, ≥ 1 s between requests (1.00 s
+measured), the box counted, the file's every part. Its output is the fixture `all-books-helper.html`. `KindleDoorTest`
+(+4): that file read; 400 books × 15 highlights read and put together; beside the app export of the same book (one
+book, location 7 from both is one highlight), the same file twice is one, saved again a month later nothing doubles and
+a removed highlight stays removed; the bookmarklet decodes to the script's one line. `KindleSceneTest` (+1, desktop,
+off screen): off by default, on shows the steps, the helper's file in the door folder brings every book and places
+the one with a copy.
+
+**Not observed:** the real read.amazon.com page (markup, the request, its paging, whether a long library loads in
+parts as one scrolls), a real bookmark in Chrome, Firefox or a phone browser, the console route, the file on a phone.
+
 #### To check by hand (✱ above)
 
 1. Android Kindle app, current version: the exact menu words and that Export notebook reaches the share sheet
@@ -375,6 +447,8 @@ notebook page, a real Kindle over MTP, any of it on a phone or in a real window.
 6. Whether Export notebook is offered for personal documents and for borrowed (Kindle Unlimited / library) books.
 7. What the publisher cap does to an export past the limit: cut with "…", or missing entries.
 8. What Amazon's "Request your data" zip holds for Kindle (a library list? annotations?).
+9. The helper on the real notebook page (it reads only; run it yourself, signed in): every book found (and whether
+   a long list on the left loads in parts as you scroll), the per-book request and its paging, colours, pages, notes.
 
 #### Open questions for Jim (Bring your Kindle)
 
@@ -382,9 +456,8 @@ notebook page, a real Kindle over MTP, any of it on a phone or in a real window.
   e-reader) would settle most of the ✱ at once.
 - Should the desktop **watch Downloads by default** for people who chose a Kindle app? (Now: off until
   switched on, per "nothing forced".)
-- Should a **web notebook helper** exist — e.g. a bookmarklet the person runs in their own browser on their own
-  notebook page to save every book's highlights in one file? It is the only way past "one export per book",
-  but it reads Amazon's page (in the person's hands, not ours); left out until you decide.
+- ~~Should a web notebook helper exist?~~ Answered 2026-12-19: built behind a switch, off by default ("All books
+  at once" above).
 - The phone has no folder door (Android won't let an app watch Downloads without a broad storage permission);
   the share sheet is the door. OK?
 
@@ -403,7 +476,8 @@ Sources: [Lifehacker JP: Kindle page turn animation](https://www.lifehacker.jp/a
 [kindle-my-clippings-parser (duplicates)](https://github.com/icyflame/kindle-my-clippings-parser/blob/master/README.org) ·
 [chokitto (append-only log)](https://github.com/personads/chokitto) · [AKClipper (localised name)](https://github.com/DazEdword/AKClipper) ·
 [flaviocopes: where My Clippings comes from](https://flaviocopes.com/apps/tutorials/kindle-my-clippings-mac/) ·
-[Readwise: Kindle export limit](https://docs.readwise.io/readwise/docs/importing-highlights/kindle)
+[Readwise: Kindle export limit](https://docs.readwise.io/readwise/docs/importing-highlights/kindle) ·
+[obsidian-kindle-plugin (the notebook page's names and requests)](https://github.com/hadynz/obsidian-kindle-plugin)
 
 ## The conversation this started from (2026-11-26, pasted by Jim)
 

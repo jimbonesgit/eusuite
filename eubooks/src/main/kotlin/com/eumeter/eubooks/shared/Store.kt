@@ -65,12 +65,19 @@ class Store(private val host: BooksHost, deviceName: String) {
     /** The desktop also looks in Downloads for Kindle's exports (asked for, never by itself). */
     var kindleDownloads by mutableStateOf(settings.getProperty("kindleDownloads") == "true")
         private set
+    /**
+     * "All books at once from Kindle in a browser" (docs/EUBOOKS.md, "All books at once"): the helper the person runs
+     * on their own notebook page. Off until switched on (Jim, 2026-12-19); off, nothing of it is shown.
+     */
+    var kindleAllAtOnce by mutableStateOf(settings.getProperty("kindleAllAtOnce") == "true")
+        private set
     /** Bumped when a book comes into the library, so the shelf reads it again. */
     var libraryVersion by mutableStateOf(0)
         private set
 
     fun chooseKindleWays(w: Set<String>) { kindleWays = w; set("kindleWays", w.joinToString(",")) }
     fun chooseKindleDownloads(on: Boolean) { kindleDownloads = on; set("kindleDownloads", on.toString()) }
+    fun chooseKindleAllAtOnce(on: Boolean) { kindleAllAtOnce = on; set("kindleAllAtOnce", on.toString()) }
 
     fun chooseTurn(t: TurnStyle) { turn = t; set("turn", t.key) }
     fun chooseTextSize(s: Float) { textSize = s.coerceIn(12f, 40f); set("textSize", textSize.toString()) }

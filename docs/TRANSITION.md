@@ -16,7 +16,7 @@ You need an Android phone, a computer with Linux (the steps are written for Ubun
 | 4 | Gmail's app | eumail on the phone | Yes, with an app password |
 | 5 | Chrome or Firefox | eubrowser | Yes |
 | 6 | Signal and WhatsApp | eumessages | New: keep the original apps |
-| 7 | Kindle | eubooks | Yes; books read in the Kindle app go one by one |
+| 7 | Kindle | eubooks | Yes: every book at once, with one switch in eubooks |
 | 8 | Zotero | eureferences | First try. Keep Zotero for shared papers |
 | 9 | Word or WPS | euoffice | Yes |
 | 10 | Google Calendar or Outlook | eucalendar | Yes |
@@ -36,7 +36,7 @@ works. "Tried" is what has been checked so far.
 | eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | Accept the pairing the first time eubrowser asks (step 1, step 5) | Here, with test entries |
 | eusafe as the phone's autofill | eusafe | Logins filled in other apps | Step 1, point 5 | Compiled, never run on a phone |
 | Your Zotero, read | eureferences, euoffice | Your library and live citations | Step 8; Zotero's "Allow other applications…" switch | One real library read, nothing written |
-| Kindle highlights | eubooks | Highlights placed in your own EPUBs | Step 7 | Made-up exports only |
+| Kindle highlights | eubooks | Highlights placed in your own EPUBs, every book at once | Step 7: the switch "All books at once from Kindle in a browser" | Made-up exports and a stand-in of Amazon's notebook page only |
 | Films and series | eutube | Netflix, Disney+ and others in the one search | Step 11, last part; a free key | Made-up catalogue only |
 | The phone as the TV's remote | eutube | Play on TV, controls from the phone | Step 11 | Made-up TV and phone only |
 | Notification access | eumusic, eumessages | Every player in one place; every app's messages in the inbox | Android asks the first time; Settings › Apps › Special access › Notification access | eumessages: yes. eumusic: never run |
@@ -224,19 +224,32 @@ Both keep working in their own apps; eumessages joins as a linked device, as a c
 **Do**
 1. Put the EPUBs you own into eubooks: "Find my copies in a folder", or drop them on the window.
 2. Books read on a Kindle e-reader: connect it by USB with eubooks open. All its highlights come at once.
-3. Books read in the Kindle app, one by one (Kindle has no "all books"): open the book › notebook icon › Export
-   notebook › None › share to **eubooks** on the phone. Only books with highlights need it.
-   `read.amazon.com/notebook` lists exactly those.
+3. Books read in the Kindle app, all at once:
+   1. Switch it on first: eubooks › Bring your Kindle › **More** › **All books at once from Kindle in a browser**.
+   2. On the computer, press **Open the helper page** there and drag its link "eubooks: Kindle notes" to your
+      browser's bookmarks bar. (On the phone: **Copy the helper**, then make a bookmark with it as the address.)
+   3. Open `read.amazon.com/notebook` in that browser, signed in, and click the bookmark. Leave the page open until
+      its small box says "saved" (about a second a book).
+   4. Put the file it saved, `kindle-notebook-<date>.html`, in `~/Documents/eubooks/From Kindle/` or drop it on
+      eubooks' window. With "Also look in Downloads" on (same place), it is found by itself. On the phone, share
+      the file to eubooks.
+
+   The other way, one book at a time: in the Kindle app open the book › notebook icon › Export notebook › None ›
+   share to **eubooks**. Use it when the helper cannot run (some phone browsers do not run bookmarks).
 
 **How it should work**
 - Books you own as EPUB get their highlights placed in the text. The others are kept as a book of highlights only, and
   are placed the day a copy arrives.
 - A book opens where you left it, and the page follows your finger.
 
-**Test:** one book with many highlights. Count them against Kindle's, and look at three in the text.
+**Test:** one book with many highlights. Count them against Kindle's, and look at three in the text. Run the helper
+again a week later: nothing doubles, and a highlight you removed in eubooks stays removed.
 
 **Cannot do yet**
-- Kindle cuts highlights short in the app's export once a book's limit is reached; the e-reader's file has no limit.
+- Kindle cuts highlights short in the app's export and on its notebook page once a book's limit is reached; the
+  e-reader's file has no limit.
+- The helper has only been run against a stand-in of Amazon's page. If Amazon changes its page, it may stop
+  finding your books; the one-book-at-a-time way still works.
 
 ## 8. Zotero → eureferences
 
